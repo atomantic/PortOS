@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { readFile } from 'fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { RECEIPT_MANIFEST_BYTES, RECEIPT_SEGMENT_BYTES } from '../../lib/usageReceiptSegments.js';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-peer-usage-' });
@@ -37,6 +41,7 @@ const { familyForProviderId } = await import('../../lib/provider/providerFamilie
 const {
   getUsageSnapshot,
   getUsageManifest,
+  getUsageReceiptPart,
   applyUsageRemote,
   getFleetUsage,
   getFleetQuotaEntries,
@@ -1015,6 +1020,126 @@ describe('selected-period hourly and image observations', () => {
     expect(result.blocks.map((block) => block.originName).sort()).toEqual(['Studio', 'Workshop']);
     expect(JSON.stringify((await getUsageSnapshot()).data)).not.toMatch(/private (?:error content|hint)/);
   });
+});
+
+describe('segmented fleet image history', () => {
+  it('converges past 10,000 receipts, forwards, and atomically retries a changed projection', async () => {
+    const { ensureRenderAggregate, getImageRenderUsage, summarizeRenderReceipts } = await import('../imageRenderUsage.js');
+    const { PATHS } = await import('../../lib/fileUtils.js');
+    const directory = join(PATHS.data, 'image-render-usage');
+    const origin = self.instanceId;
+    const oldest = '2025-01-01';
+    const newDay = '2026-08-30';
+    const makeReceipt = (i, day = newDay) => {
+      const id = createHash('sha256').update(String(i)).digest('hex');
+      return { version: 1, id, renderKey: id, occurredAt: `${day}T00:00:00.000Z`,
+        timestampSource: 'createdAt', identitySource: 'codex-session', driverModel: null,
+        driverTokens: { reportedTotal: 12, source: 'codex-cli-footer' },
+        imageTokens: null, imageCostUsd: null, allowanceUnits: null, source: 'portos-saved-render' };
+    };
+    const receipts = [makeReceipt(0, oldest), ...Array.from({ length: 10_000 }, (_, i) => makeReceipt(i + 1))];
+    const writeReceipt = receipt => writeFile(join(directory, `${receipt.id}.json`), JSON.stringify(receipt));
+    const parts = new Map();
+    // A real source capture through the aggregate and part endpoints. Freeze its
+    // responses to simulate a different machine receiving via the sync service.
+    async function capture() {
+      const { data } = await getUsageSnapshot({ slots: [origin], receiptSegments: true });
+      const entry = data.instances[origin];
+      const options = { slot: origin, fingerprint: entry.imageReceiptProjection };
+      expect(entry).not.toHaveProperty('imageReceipts');
+      expect(Buffer.byteLength(JSON.stringify(entry))).toBeLessThan(4096);
+      const manifest = await getUsageReceiptPart(options);
+      expect(Buffer.byteLength(JSON.stringify(manifest))).toBeLessThan(RECEIPT_MANIFEST_BYTES);
+      const pieces = new Map([[undefined, manifest]]);
+      const previous = parts.get(options.fingerprint);
+      for (const { key } of manifest.segments) {
+        const part = previous?.get(key) ?? await getUsageReceiptPart({ ...options, segment: key });
+        expect(part.rows.length).toBeLessThanOrEqual(128);
+        expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(RECEIPT_SEGMENT_BYTES);
+        pieces.set(key, part);
+      }
+      parts.set(options.fingerprint, pieces);
+      return data;
+    }
+    try {
+      await mkdir(directory, { recursive: true });
+      await mapWithConcurrency(receipts, 32, writeReceipt);
+      await ensureRenderAggregate({ directory });
+      const first = await capture();
+      const local = await getImageRenderUsage({ directory, from: oldest, to: oldest });
+      const legacy = await getUsageSnapshot({ slots: [origin] });
+      expect(legacy.data.instances[origin].imageReceipts).toMatchObject({ complete: false });
+      expect(legacy.data.instances[origin].imageReceipts.receipts).toHaveLength(10_000);
+      expect(legacy.data.instances[origin].imageReceipts.receipts.every(row => !row.occurredAt.startsWith(oldest))).toBe(true);
+
+      localUsage = usageFixture({ tokensOut: 6000, lastUpdated: '2026-08-30T14:00:00.000Z' });
+      const counters = await capture();
+      expect(counters.instances[origin].imageReceiptProjection).toBe(first.instances[origin].imageReceiptProjection);
+      const added = makeReceipt(10_001, oldest);
+      await writeReceipt(added);
+      const next = await capture();
+      const nextFingerprint = next.instances[origin].imageReceiptProjection;
+      expect(await getUsageReceiptPart({ slot: origin, fingerprint: first.instances[origin].imageReceiptProjection })).toBeNull();
+      // A real damaged receipt leaves a complete transfer of an incomplete ledger.
+      await writeFile(join(directory, `${'f'.repeat(64)}.json`), 'invalid');
+      const damaged = await capture();
+
+      await rm(directory, { recursive: true });
+      self.instanceId = 'forwarder';
+      await applyUsageRemote(legacy.data);
+      expect((await getFleetUsage({ from: oldest, to: oldest })).imageRenders.incomplete).toBe(true);
+      const fetchReceiptPart = vi.fn(async (_slot, fingerprint, segment) => parts.get(fingerprint)?.get(segment));
+      const apply = data => applyUsageRemote(data, null, { fetchReceiptPart });
+      expect(await apply(first)).toEqual({ applied: true, count: 1 });
+      const relayed = await getUsageSnapshot({ slots: [origin], receiptSegments: true });
+      expect(relayed.data.instances[origin].imageReceiptProjection).toBe(first.instances[origin].imageReceiptProjection);
+      const firstKey = parts.get(first.instances[origin].imageReceiptProjection).get(undefined).segments[0].key;
+      expect(await getUsageReceiptPart({ slot: origin, fingerprint: first.instances[origin].imageReceiptProjection, segment: firstKey }))
+        .toEqual(parts.get(first.instances[origin].imageReceiptProjection).get(firstKey));
+
+      // Model a mirrored receipt and still require exact local ledger parity.
+      await applyUsageRemote({ instances: { mirror: peerEntry({ instanceId: 'mirror', imageReceipts: {
+        complete: true, receipts: [{ ...receipts[0], driverTotal: 12 }],
+      } }) } });
+      const fleet = (await getFleetUsage({ from: oldest, to: oldest })).imageRenders;
+      expect(fleet).toMatchObject({ savedOutputs: local.savedOutputs, codexSessions: local.codexSessions,
+        driverTokens: local.driverTokens, imageCostUsd: local.imageCostUsd, incomplete: false });
+      expect((await getFleetUsage()).imageRenders).toMatchObject({
+        ...summarizeRenderReceipts(receipts), scope: 'federated-codex-saved-renders', incomplete: false,
+      });
+
+      fetchReceiptPart.mockClear();
+      expect((await apply(counters)).applied).toBe(true);
+      expect(fetchReceiptPart).not.toHaveBeenCalled();
+
+      const held = (await readStoreFile()).instances[origin];
+      fetchReceiptPart.mockImplementationOnce(async () => parts.get(nextFingerprint).get(undefined))
+        .mockRejectedValueOnce(new Error('transfer interrupted'));
+      expect(await apply(next)).toEqual({ applied: false, count: 0, retryFullSnapshot: true });
+      expect((await readStoreFile()).instances[origin]).toEqual(held);
+
+      fetchReceiptPart.mockClear();
+      fetchReceiptPart.mockImplementationOnce(async () => parts.get(nextFingerprint).get(undefined))
+        .mockImplementationOnce(async (_slot, _fingerprint, segment) => ({
+          ...parts.get(nextFingerprint).get(segment), fingerprint: held.imageReceiptProjection,
+        }));
+      expect(await apply(next)).toEqual({ applied: false, count: 0, retryFullSnapshot: true });
+      expect((await readStoreFile()).instances[origin]).toEqual(held);
+
+      fetchReceiptPart.mockClear();
+      expect((await apply(next)).applied).toBe(true);
+      expect(fetchReceiptPart.mock.calls.map(([, , segment]) => segment)).toEqual([undefined, `${oldest}:`]);
+      expect((await getFleetUsage()).imageRenders.savedOutputs).toBe(receipts.length + 1);
+
+      fetchReceiptPart.mockClear();
+      expect((await apply(damaged)).applied).toBe(true);
+      expect(fetchReceiptPart.mock.calls.map(([, , segment]) => segment)).toEqual([undefined]);
+      expect((await getFleetUsage()).imageRenders).toMatchObject({ savedOutputs: receipts.length + 1, incomplete: true });
+    } finally {
+      self.instanceId = origin;
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe('fleet rolling 30-day cost', () => {

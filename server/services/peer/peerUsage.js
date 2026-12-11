@@ -56,6 +56,7 @@ import { nativeUsageSignature, withNativeUsage } from '../nativeUsageHistory.js'
 import { readRenderProjectionRows, summarizeRenderReceipts } from '../imageRenderUsage.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
+import { receiptSegments, receiveReceiptProjection, sanitizeImageReceipts } from '../../lib/usageReceiptSegments.js';
 
 const PEER_USAGE_FILE = join(PATHS.data, 'peer-usage.json');
 const PROVIDERS_FILE = join(PATHS.data, 'providers.json');
@@ -192,12 +193,19 @@ async function readSelfIdentity() {
 
 const writeStore = (store) => atomicWrite(PEER_USAGE_FILE, JSON.stringify(store));
 
+let storeMemo;
 async function readStore() {
   // Retirements are durable tombstones: peers cannot rebuild a deletion that
   // has not propagated yet. Never replace an unreadable store with a new digest.
-  const raw = await readJSONFile(PEER_USAGE_FILE, null, { strict: true });
+  const stamp = fileStamp(await optionalStat(PEER_USAGE_FILE));
+  if (storeMemo?.stamp !== stamp) {
+    const { value, info } = await stableProjection(PEER_USAGE_FILE,
+      () => readJSONFile(PEER_USAGE_FILE, null, { strict: true }));
+    storeMemo = { stamp: fileStamp(info), raw: value };
+  }
+  const { raw } = storeMemo;
   return {
-    instances: isPlainObject(raw?.instances) ? raw.instances : {},
+    instances: isPlainObject(raw?.instances) ? { ...raw.instances } : {},
     tombstones: normalizeTombstones(raw?.tombstones, 'instanceId'),
     selfVersion: isPlainObject(raw?.selfVersion) ? raw.selfVersion : null,
   };
@@ -226,24 +234,19 @@ function sanitizeProviderClasses(raw) {
   return out;
 }
 
-// Only stable hashed identities and accounting evidence cross the wire. A
-// capped or malformed projection is explicitly partial, never an empty set.
-function sanitizeImageReceipts(raw) {
-  if (!isPlainObject(raw) || !Array.isArray(raw.receipts)) return null;
-  const receipts = [];
-  let complete = raw.complete === true && raw.receipts.length <= MAX_IMAGE_RECEIPTS;
-  for (const item of raw.receipts.slice(0, MAX_IMAGE_RECEIPTS)) {
-    if (!/^[a-f0-9]{64}$/.test(item?.id || '') || !/^[a-f0-9]{64}$/.test(item?.renderKey || '')
-      || typeof item.occurredAt !== 'string' || parseTsMs(item.occurredAt) === null
-      || new Date(item.occurredAt).toISOString() !== item.occurredAt
-      || !['codex-session', 'portos-job'].includes(item.identitySource)
-      || (item.driverTotal !== null && (!Number.isSafeInteger(item.driverTotal) || item.driverTotal < 0))) {
-      complete = false;
-      continue;
-    }
-    receipts.push({ id: item.id, renderKey: item.renderKey, occurredAt: item.occurredAt, identitySource: item.identitySource, driverTotal: item.driverTotal });
-  }
-  return { complete, receipts };
+// Keep the original full-slot contract for peers without segment support.
+const legacyMemo = new WeakMap();
+function legacyReceiptProjection(projection) {
+  if (!Array.isArray(projection?.receipts)) return {};
+  if (legacyMemo.has(projection)) return legacyMemo.get(projection);
+  const imageReceipts = projection.receipts.length <= MAX_IMAGE_RECEIPTS ? projection : {
+    complete: false,
+    receipts: projection.receipts.toSorted((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id))
+      .slice(0, MAX_IMAGE_RECEIPTS),
+  };
+  const result = { imageReceipts, imageReceiptsFingerprint: canonicalSnapshotChecksum(imageReceipts) };
+  legacyMemo.set(projection, result);
+  return result;
 }
 
 function sanitizeBlocks(raw) {
@@ -259,15 +262,20 @@ function sanitizeBlocks(raw) {
 
 let imageProjectionMemo = null;
 async function readImageProjection(directoryStat) {
-  const stamp = directoryStat ? `${directoryStat.ino}:${directoryStat.mtimeMs}:${directoryStat.size}` : 'missing';
+  const stamp = fileStamp(directoryStat);
   if (imageProjectionMemo?.stamp === stamp) return imageProjectionMemo.projection;
   // Rows come from the derived per-day aggregates; a damaged receipt makes the projection partial.
-  const { receipts, complete } = await readRenderProjectionRows({ directory: IMAGE_RECEIPTS_DIR, limit: MAX_IMAGE_RECEIPTS });
-  const imageReceipts = { complete, receipts: receipts.map((receipt) => ({
+  const { receipts, complete } = await readRenderProjectionRows({ directory: IMAGE_RECEIPTS_DIR });
+  const imageReceipts = sanitizeImageReceipts({ complete, receipts: receipts.map((receipt) => ({
     id: receipt.id, renderKey: receipt.renderKey, occurredAt: receipt.occurredAt, identitySource: receipt.identitySource,
     driverTotal: receipt.driverTokens?.reportedTotal ?? null,
-  })) };
-  const projection = { imageReceipts, imageReceiptsFingerprint: canonicalSnapshotChecksum(imageReceipts) };
+  })) }, Infinity);
+  const parts = receiptSegments(imageReceipts);
+  const projection = {
+    imageReceipts,
+    ...(parts ? { imageReceiptProjection: parts.fingerprint }
+      : { imageReceiptsFingerprint: legacyReceiptProjection(imageReceipts).imageReceiptsFingerprint }),
+  };
   imageProjectionMemo = { stamp, projection };
   return projection;
 }
@@ -323,7 +331,7 @@ async function versionSelfProjection(projection, componentTimes) {
  * Pins identity (the entry must belong to the map key it arrived under),
  * orderability (a parseable stamp), and shape (`sanitizeDigest`).
  */
-function sanitizeEntry(entry, expectedId, held) {
+function sanitizeEntry(entry, expectedId, held, verifiedProjection) {
   if (!isPlainObject(entry) || !isPlainObject(entry.usage)) return null;
   // A digest may omit its own id (the key is authoritative), but it may never
   // claim a DIFFERENT one — that would let a peer smuggle a digest in under our
@@ -332,8 +340,9 @@ function sanitizeEntry(entry, expectedId, held) {
   if (parseTsMs(entry.capturedAt) === null) return null;
   // Full snapshots (including older peers) are normalized before fingerprinting.
   // A negotiated omission reuses only the local projection verified under the write lock.
-  const imageReceipts = held ? held.imageReceipts : sanitizeImageReceipts(entry.imageReceipts);
-  const imageReceiptsFingerprint = held ? held.imageReceiptsFingerprint : imageReceipts && canonicalSnapshotChecksum(imageReceipts);
+  const imageReceipts = verifiedProjection ?? held?.imageReceipts ?? sanitizeImageReceipts(entry.imageReceipts, MAX_IMAGE_RECEIPTS);
+  const imageReceiptProjection = verifiedProjection ? entry.imageReceiptProjection : held?.imageReceiptProjection;
+  const { imageReceiptsFingerprint } = legacyReceiptProjection(imageReceipts);
   return {
     instanceId: expectedId,
     name: isNonBlankStr(entry.name) ? entry.name.slice(0, 120) : expectedId,
@@ -349,6 +358,7 @@ function sanitizeEntry(entry, expectedId, held) {
     providerClasses: sanitizeProviderClasses(entry.providerClasses),
     imageReceipts,
     ...(imageReceiptsFingerprint && { imageReceiptsFingerprint }),
+    ...(imageReceiptProjection && { imageReceiptProjection }),
     blockEvents: sanitizeBlocks(entry.blockEvents),
   };
 }
@@ -399,7 +409,7 @@ async function buildSelfEntry() {
     const projection = {
       instanceId, name: name || instanceId, usage, quotas, quotaReported,
       ...(claudeCode && { claudeCode }), ...(providerClasses && { providerClasses }),
-      ...(imageProjection && { imageReceiptsFingerprint: imageProjection.imageReceiptsFingerprint }),
+      ...(imageProjection && { imageReceiptsFingerprint: imageProjection.imageReceiptProjection ?? imageProjection.imageReceiptsFingerprint }),
       ...(blockEvents && { blockEvents }),
     };
     const capturedAt = await versionSelfProjection(projection, [usage.lastUpdated, quotasAt, claudeCode?.updatedAt, providerStat?.mtime?.toISOString(), imageStat?.mtime?.toISOString()]);
@@ -409,9 +419,7 @@ async function buildSelfEntry() {
 
 /**
  * Every instance we can report on: the peer digests we hold, plus our own live
- * entry. Our own slot is always regenerated — a stale copy of us that came back
- * from a peer never wins. A digest with no activity yet has a null
- * `lastUpdated` and is dropped from the wire rather than shipped unorderable.
+ * entry. A stale copy of our slot that came back from a peer never wins.
  */
 async function entriesWithSelf() {
   const [store, self] = await Promise.all([readStore(), buildSelfEntry()]);
@@ -435,20 +443,16 @@ function manifestOf(self, peers, tombstones) {
   return { instances, tombstones };
 }
 
-/**
- * CANONICAL: the payload is a map keyed by instance ids arriving over the wire,
- * so two converged peers would otherwise hash differently purely from the order
- * they happened to learn each other — which the sync UI reads as "behind"
- * forever.
- *
- * Hashed over the MANIFEST rather than the digests themselves. The digests are
- * a pure function of the (instanceId, capturedAt) pairs — a slot is replaced
- * whole under that stamp and never edited in place — so the manifest is a
- * faithful fingerprint of the payload, and it is what `getUsageSnapshot`
- * reports too. A peer that only knows `/checksum` + `/snapshot` therefore still
- * sees the checksum change exactly when a slot advances.
- */
-const usageChecksum = (manifest) => canonicalSnapshotChecksum(manifest);
+function receiptProjectionsOf(self, peers) {
+  return Object.fromEntries([self, ...peers].filter(entry => entry?.imageReceiptProjection)
+    .map(entry => [entry.instanceId, entry.imageReceiptProjection]));
+}
+
+// Hash the canonical version map, including receipt capability so a forwarder
+// can restore older history at the same LWW stamp.
+const usageChecksum = (manifest, receiptProjections) => canonicalSnapshotChecksum(
+  Object.keys(receiptProjections).length ? { ...manifest, receiptProjections } : manifest,
+);
 
 /**
  * dataSync `getManifest` for the `usage` category. Served at
@@ -459,9 +463,11 @@ const usageChecksum = (manifest) => canonicalSnapshotChecksum(manifest);
 export async function getUsageManifest({ includeHeld = false } = {}) {
   const { self, peers, tombstones } = await entriesWithSelf();
   const data = manifestOf(self, peers, tombstones);
-  const manifest = { data, checksum: usageChecksum(data) };
+  const receiptProjections = receiptProjectionsOf(self, peers);
+  const manifest = { data, checksum: usageChecksum(data, receiptProjections), receiptProjections };
   if (includeHeld) {
-    manifest.held = Object.fromEntries(peers.filter(e => e.imageReceipts && e.imageReceiptsFingerprint)
+    manifest.held = Object.fromEntries(peers.filter(e => e.imageReceipts && e.imageReceiptsFingerprint
+      && (!e.imageReceiptProjection || e.imageReceipts.receipts?.length < MAX_IMAGE_RECEIPTS))
       .map(e => [e.instanceId, e.imageReceiptsFingerprint]));
   }
   return manifest;
@@ -479,31 +485,55 @@ export async function getUsageManifest({ includeHeld = false } = {}) {
  * either way: it describes the category's state, not the slice we happened to
  * serve, so the two endpoints can never disagree.
  */
-export async function getUsageSnapshot({ slots = null, held } = {}) {
+export async function getUsageSnapshot({ slots = null, held, receiptSegments: useSegments = false } = {}) {
   const { self, peers, tombstones } = await entriesWithSelf();
   const wanted = slots instanceof Set ? slots : (Array.isArray(slots) && slots.length > 0 ? new Set(slots) : null);
   const keep = (id) => !wanted || wanted.has(id);
   const instances = Object.fromEntries(peers.filter((e) => keep(e.instanceId)).map((e) => [e.instanceId, e]));
   if (self && keep(self.instanceId)) instances[self.instanceId] = self;
-  for (const [id, fingerprint] of held || []) {
-    const entry = instances[id];
-    if (wanted?.has(id) && entry?.imageReceipts && entry.imageReceiptsFingerprint === fingerprint) {
-      const { imageReceipts, ...rest } = entry;
-      instances[id] = { ...rest, imageReceiptsOmitted: true };
+  for (const [id, entry] of Object.entries(instances)) {
+    const { imageReceipts, imageReceiptProjection, imageReceiptsFingerprint: _legacyFingerprint, ...rest } = entry;
+    if (useSegments && imageReceiptProjection) {
+      instances[id] = { ...rest, imageReceiptProjection };
+      continue;
+    }
+    const legacy = legacyReceiptProjection(imageReceipts);
+    if (wanted?.has(id) && imageReceipts && legacy.imageReceiptsFingerprint === held?.get(id)) {
+      instances[id] = { ...rest, imageReceiptsFingerprint: legacy.imageReceiptsFingerprint, imageReceiptsOmitted: true };
+    } else {
+      instances[id] = { ...rest, ...legacy, ...(!imageReceipts && entry.imageReceipts === null && { imageReceipts: null }) };
     }
   }
   // Tombstones ride EVERY response (slot-scoped included) so a retirement
   // propagates: an add-only merge alone would let any peer that still holds the
   // digest hand it straight back, and a retirement moves no slot's capturedAt.
-  return { data: { instances, tombstones }, checksum: usageChecksum(manifestOf(self, peers, tombstones)) };
+  return { data: { instances, tombstones }, checksum: usageChecksum(manifestOf(self, peers, tombstones), receiptProjectionsOf(self, peers)) };
 }
+
+/** Serve one piece from the current projection, including projections forwarded by this peer. */
+export async function getUsageReceiptPart({ slot, fingerprint, segment }) {
+  const { instanceId } = await readSelfIdentity();
+  const entry = slot === instanceId
+    ? (await stableProjection(IMAGE_RECEIPTS_DIR, readImageProjection)).value
+    : (await readStore()).instances[slot];
+  if (entry?.imageReceiptProjection !== fingerprint) return null;
+  const parts = receiptSegments(entry.imageReceipts);
+  if (parts?.fingerprint !== fingerprint) return null;
+  if (segment === undefined) return parts.manifest;
+  const rows = parts.byKey.get(segment);
+  return rows ? { fingerprint, key: segment, rows } : null;
+}
+
+const canApplyEntry = (rawEntry, previous) => compareNewerWins(rawEntry?.capturedAt, previous?.capturedAt)
+  || (rawEntry?.imageReceiptProjection && !previous?.imageReceiptProjection
+    && parseTsMs(rawEntry.capturedAt) !== null && parseTsMs(rawEntry.capturedAt) === parseTsMs(previous?.capturedAt));
 
 /**
  * dataSync `applyRemote` for the `usage` category. Per-instance LWW on
  * `capturedAt`; our own slot is skipped outright (we are the authority on our
  * own counters), and nothing is ever summed into `data/usage.json`.
  */
-export async function applyUsageRemote(remoteData) {
+export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart } = {}) {
   // A peer still running the retired cutover barrier (#15098) stamps `cutover` on
   // a payload only while it holds a fence or an epoch. Its digests then belong to
   // a cutover this version never joins, so the whole payload is skipped.
@@ -512,6 +542,19 @@ export async function applyUsageRemote(remoteData) {
   if (!incoming) return { applied: false, count: 0 };
 
   const { instanceId: selfId } = await readSelfIdentity();
+  // Transfer outside the write lock. The commit checks LWW and retirements again.
+  const heldStore = fetchReceiptPart ? await readStore() : null;
+  const verified = new Map();
+  if (heldStore) {
+    for (const [key, entry] of Object.entries(incoming)) {
+      if (!entry?.imageReceiptProjection || key === selfId || POLLUTING_KEYS.has(key)
+        || !canApplyEntry(entry, heldStore.instances[key])
+        || isTombstoned(heldStore.tombstones, key, entry.capturedAt, 'instanceId')) continue;
+      const projection = await receiveReceiptProjection(entry.imageReceiptProjection, heldStore.instances[key]?.imageReceipts,
+        segment => fetchReceiptPart(key, entry.imageReceiptProjection, segment)).catch(() => null);
+      if (projection) verified.set(key, projection);
+    }
+  }
 
   return withLock(async () => {
     const store = await readStore();
@@ -531,14 +574,19 @@ export async function applyUsageRemote(remoteData) {
       // back via a peer that hasn't seen the removal yet.
       if (isTombstoned(store.tombstones, key, rawEntry?.capturedAt, 'instanceId')) continue;
       const previous = store.instances[key];
-      if (!compareNewerWins(rawEntry?.capturedAt, previous?.capturedAt)) continue;
+      if (!canApplyEntry(rawEntry, previous)) continue;
+      const projection = verified.get(key);
+      if (rawEntry?.imageReceiptProjection && !projection) {
+        retryFullSnapshot = true;
+        continue;
+      }
       const omitted = rawEntry.imageReceiptsOmitted === true;
       if (omitted && (!previous?.imageReceipts || !previous.imageReceiptsFingerprint
         || previous.imageReceiptsFingerprint !== rawEntry.imageReceiptsFingerprint)) {
         retryFullSnapshot = true;
         continue;
       }
-      const entry = sanitizeEntry(rawEntry, key, omitted ? previous : null);
+      const entry = sanitizeEntry(rawEntry, key, omitted ? previous : null, projection);
       if (!entry) continue;
       store.instances[key] = entry;
       changed++;
@@ -778,8 +826,8 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
     || incompleteMonthsFor(subscriptionSources).length > 0;
   const report = reportFor(sources);
   const hourly = fleetHourlyActivity(sources, { from, to });
-  const localImage = self ? sanitizeImageReceipts(self.imageReceipts) : await stat(IMAGE_RECEIPTS_DIR).catch(() => null)
-    .then(readImageProjection).then(({ imageReceipts }) => sanitizeImageReceipts(imageReceipts)).catch(() => null);
+  const localImage = self ? self.imageReceipts : (await stableProjection(IMAGE_RECEIPTS_DIR, readImageProjection)
+    .catch(() => null))?.value.imageReceipts;
   const imageSources = [localImage, ...peers.map((peer) => peer.imageReceipts)];
   const imageRenders = summarizeRenderReceipts(imageSources.flatMap((source) => (source?.receipts || []).map((receipt) => ({
     ...receipt, driverTokens: receipt.driverTotal === null ? null : { reportedTotal: receipt.driverTotal, source: 'codex-cli-footer' },

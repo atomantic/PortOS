@@ -5,6 +5,8 @@
 
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { isManifestEnvelope, diffManifestSlots, HELD_RECEIPT_PAIR, MAX_HELD_QUERY_LENGTH, MAX_MANIFEST_SLOTS } from '../../lib/syncManifest.js';
+import { RECEIPT_MANIFEST_BYTES, RECEIPT_SEGMENT_BYTES, RECEIPT_SEGMENT_VERSION } from '../../lib/usageReceiptSegments.js';
+import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import * as dataSync from '../dataSync.js';
 import {
@@ -25,7 +27,8 @@ const lastLibraryFetchMs = new Map();
 // manifest resolved. Joined with `&` when `?forPeer=` already opened the query.
 function slotsQsOf(manifest, forPeerQs) {
   if (!manifest) return '';
-  const slots = `${forPeerQs ? '&' : '?'}slots=${manifest.slots.map(encodeURIComponent).join(',')}`;
+  const slots = `${forPeerQs ? '&' : '?'}slots=${manifest.slots.map(encodeURIComponent).join(',')}`
+    + (manifest.segmented ? `&receiptSegments=${RECEIPT_SEGMENT_VERSION}` : '');
   if (!manifest.held) return slots;
   // Leave oversized legacy slot queries unchanged; optional hints share one query budget.
   const budget = MAX_HELD_QUERY_LENGTH - forPeerQs.length - slots.length - '&held='.length;
@@ -49,12 +52,20 @@ async function resolveStaleSlots(peer, category, forPeerQs, includeHeld) {
   if (!local) return null;
   const remote = await fetchPeer(peer, `/api/sync/${category}/manifest${forPeerQs}`);
   if (!isManifestEnvelope(remote)) return null;
-  const stale = diffManifestSlots(remote.data.instances, local.data?.instances);
+  const stale = new Set(diffManifestSlots(remote.data.instances, local.data?.instances));
+  const segmented = category === 'usage' && isPlainObjectShallow(remote.receiptProjections);
+  if (segmented) {
+    for (const slot of Object.keys(remote.receiptProjections)) {
+      const stamp = parseTsMs(remote.data.instances[slot]);
+      if (!local.receiptProjections?.[slot] && stamp !== null && stamp === parseTsMs(local.data?.instances?.[slot])) stale.add(slot);
+    }
+  }
   return {
     // Do not cache checksum on a truncated diff so remaining slots pull next cycle.
-    checksum: stale.length > MAX_MANIFEST_SLOTS ? null : remote.checksum,
+    checksum: stale.size > MAX_MANIFEST_SLOTS ? null : remote.checksum,
+    segmented,
     held: includeHeld ? local.held : null,
-    slots: stale.slice(0, MAX_MANIFEST_SLOTS),
+    slots: [...stale].sort().slice(0, MAX_MANIFEST_SLOTS),
     // Tombstones ride the manifest so retirements propagate even when no slot moved.
     tombstones: Array.isArray(remote.data.tombstones) ? remote.data.tombstones : [],
     // Legacy cutover barrier forwarded so applyUsageRemote skips fenced payloads.
@@ -123,6 +134,14 @@ export async function syncDataCategoryFromPeer(peer, peerId, category, cachedChe
   const result = await dataSync.applyRemote(category, snapshot.data, {
     portosMeta: snapshot.portosMeta,
     peerId,
+    ...(manifest?.segmented && { fetchReceiptPart: (slot, fingerprint, segment) => {
+      if (!manifest.slots.includes(slot)) return null;
+      const query = new URLSearchParams({ slot, fingerprint });
+      if (segment !== undefined) query.set('segment', segment);
+      return fetchPeer(peer, `/api/sync/usage/receipt-part?${query}`, {
+        maxBytes: segment === undefined ? RECEIPT_MANIFEST_BYTES : RECEIPT_SEGMENT_BYTES,
+      });
+    } }),
   });
   if (result.blockedBySchema) {
     await recordPeerSchemaGap(peerId, category, { ...result.blockedBySchema, checksum: checksumRes.checksum })

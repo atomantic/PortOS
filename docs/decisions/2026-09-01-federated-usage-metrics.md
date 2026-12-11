@@ -31,6 +31,16 @@ locally from ordinary provider workflows. Locally retained app histories fold
 into daily stores and enter the digest from there. No federation read calls a
 model or launches a provider fetch.
 
+Saved-image accounting also shares compact rows with hashed output and render
+identities, timestamps, and driver token totals. Usage sync v1 negotiates a
+receipt manifest per slot. Segments cover UTC days and receipt-ID prefixes,
+with up to 128 rows per segment and 4,096 segments per manifest. Receivers reuse
+verified segments from the last applied projection and publish the new slot
+only after every segment matches its manifest. Forwarders serve the same
+projection fingerprint. Legacy peers receive up to 10,000 rows per slot with a
+partial indicator when history is truncated. Histories beyond the versioned
+manifest limit use the same partial fallback. Original receipts stay local.
+
 ## Consequences
 
 Absent peer data remains unknown. Legacy peers may omit additive fields.

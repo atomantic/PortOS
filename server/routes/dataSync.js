@@ -43,6 +43,8 @@ import {
   tombstoneSweepBodySchema,
 } from '../lib/dataSyncValidation.js';
 import * as dataSync from '../services/dataSync.js';
+import { getUsageReceiptPart } from '../services/peer/peerUsage.js';
+import { receiptPartQuerySchema } from '../lib/usageReceiptSegments.js';
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';
 import { authorizePeerPull } from '../services/sharing/peerPullAuthorization.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -124,12 +126,21 @@ router.get('/:category/checksum', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
+// Receipt manifests and segments have the same sharing scope as a Usage snapshot.
+router.get('/usage/receipt-part', asyncHandler(async (req, res) => {
+  const options = validateRequest(receiptPartQuerySchema, req.query);
+  await authorizeSyncPull(req, 'usage');
+  const part = await getUsageReceiptPart(options);
+  if (!part) throw new ServerError('Usage receipt projection is unavailable', { status: 404 });
+  res.json(part);
+}));
+
 // GET /api/sync/:category/snapshot — return category data + checksum
 router.get('/:category/snapshot', asyncHandler(async (req, res) => {
   const category = validateRequest(syncCategoryParamSchema, req.params.category);
-  const { forPeer, slots, held } = validateRequest(syncSnapshotQuerySchema, req.query);
+  const { forPeer, slots, held, receiptSegments } = validateRequest(syncSnapshotQuerySchema, req.query);
   await authorizeSyncPull(req, category);
-  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeer, slots, held });
+  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeer, slots, held, ...(receiptSegments && { receiptSegments: true }) });
   if (!snapshot) throw new ServerError('Category not found', { status: 404 });
   res.json(snapshot);
 }));

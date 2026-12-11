@@ -1587,6 +1587,30 @@ describe('syncOrchestrator', () => {
       expect(recovered.usage.checksum).toBe('remote-manifest');
     });
 
+    it('upgrades a previously capped forwarded slot at the same timestamp', async () => {
+      const fingerprint = 'b'.repeat(64);
+      const segment = '2026-09-01:ff';
+      mockFetch.mockImplementation(async url => {
+        if (url.includes('/usage/checksum')) return { ok: true, json: async () => ({ checksum: 'segmented-manifest' }) };
+        if (url.includes('/usage/manifest')) return { ok: true, json: async () => ({
+          ...localManifest, checksum: 'segmented-manifest', receiptProjections: { 'inst-b': fingerprint },
+        }) };
+        if (url.includes('/usage/snapshot')) return { ok: true, json: async () => ({
+          data: { instances: { 'inst-b': { imageReceiptProjection: fingerprint } } },
+        }) };
+        return { ok: true, json: async () => ({ fingerprint, key: segment, rows: [] }) };
+      });
+      dataSync.applyRemote.mockImplementationOnce(async (_category, _data, { fetchReceiptPart }) => {
+        expect(await fetchReceiptPart('inst-b', fingerprint, segment)).toEqual({ fingerprint, key: segment, rows: [] });
+        return { applied: true, count: 1 };
+      });
+      const result = await syncWithPeer({ ...mockPeer, syncCategories: { usage: true } });
+      expect(new URL(urlFor('snapshot')).searchParams.get('slots')).toBe('inst-b');
+      expect(new URL(urlFor('snapshot')).searchParams.get('receiptSegments')).toBe('1');
+      expect(Object.fromEntries(new URL(urlFor('receipt-part')).searchParams)).toEqual({ slot: 'inst-b', fingerprint, segment });
+      expect(result.usage.checksum).toBe('segmented-manifest');
+    });
+
     it('caches the manifest checksum, not the snapshot response checksum', async () => {
       // A digest landing between the two fetches would make the snapshot
       // describe state we did not pull; caching that would skip it forever.

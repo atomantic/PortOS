@@ -269,17 +269,15 @@ export async function ensureRenderAggregate({ directory = ledgerDir() } = {}) {
 export async function readRenderProjectionRows({ directory = ledgerDir(), limit = Infinity } = {}) {
   const index = await ensureRenderAggregate({ directory });
   const rows = [];
+  let damagedDay = false;
   for (const day of Object.keys(index.days).sort().reverse()) {
     if (rows.length >= limit) break;
-    let dayRows = await loadDay(directory, day);
-    if (!dayRows) {
-      await ensureRenderAggregate({ directory });
-      dayRows = await loadDay(directory, day) ?? [];
-    }
-    rows.push(...dayRows);
+    const dayRows = await loadDay(directory, day);
+    if (dayRows?.length !== index.days[day]) damagedDay = true;
+    for (const row of dayRows ?? []) rows.push(row);
   }
   const total = index.receiptFiles - index.damaged;
-  return { receipts: rows.slice(0, limit), total, damaged: index.damaged, complete: total <= limit && index.damaged === 0 };
+  return { receipts: rows.slice(0, limit), total, damaged: index.damaged, complete: total <= limit && index.damaged === 0 && !damagedDay && rows.length >= Math.min(total, limit) };
 }
 
 // Human-mode Codex prints a token footer, not image usage or a directional

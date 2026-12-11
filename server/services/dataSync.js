@@ -139,14 +139,14 @@ export async function getManifest(category, options) {
  * per-instance slots the caller diffed as stale. Absent — every non-manifest
  * category, and any older peer — serves the whole payload.
  */
-export async function getSnapshot(category, { forPeerId, slots, held } = {}) {
+export async function getSnapshot(category, { forPeerId, slots, held, receiptSegments } = {}) {
   const cat = CATEGORIES[category];
   if (!cat) return null;
   const exclude = await resolveExcludeSet(category, forPeerId);
   // `slots` narrows a manifest-serving category to the entries the caller says
   // it is missing. Every other category ignores the option and serves the whole
   // payload, exactly as before.
-  const snap = await cat.getSnapshot({ exclude, slots, held });
+  const snap = await cat.getSnapshot({ exclude, slots, held, receiptSegments });
   // Stamp the sender's PortOS version + schema versions on every outbound
   // snapshot. Receivers compare against their own PORTOS_SCHEMA_VERSIONS in
   // `applyRemote` and reject ahead-mismatches before any data is merged.
@@ -208,5 +208,5 @@ export async function applyRemote(category, remoteData, options = {}) {
   // Third arg: sender envelope details for appliers that disambiguate
   // omitted-vs-cleared fields by sender version (universe moodBoardId, #4188).
   // Appliers that don't need it ignore the extra argument.
-  return cat.applyRemote(remoteData, source, { senderSchemaVersions });
+  return cat.applyRemote(remoteData, source, { senderSchemaVersions, fetchReceiptPart: options.fetchReceiptPart });
 }

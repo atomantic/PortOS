@@ -41,10 +41,9 @@ function handlePeerBodyError(error) {
   return null;
 }
 
-export async function fetchPeer(peer, path) {
+export async function fetchPeer(peer, path, { maxBytes = PEER_BODY_DEFAULT_MAX_BYTES } = {}) {
   const url = `${peerBaseUrl(peer)}${path}`;
   // maxBytes caps the HTTPS shim; readPeerBody caps a native-fetch stream.
-  const maxBytes = PEER_BODY_DEFAULT_MAX_BYTES;
   const res = await withAbortTimeout(FETCH_TIMEOUT_MS, (signal) => peerFetch(url, { signal, maxBytes }, peer))
     .catch(() => null);
   if (!res?.ok) return null;
