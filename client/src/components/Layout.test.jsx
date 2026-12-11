@@ -791,6 +791,34 @@ describe('Layout — nav footer', () => {
     expect(screen.queryByRole('dialog', { name: "What's new and setup" })).not.toBeInTheDocument();
   });
 
+  it('puts verified features after unfinished ones and searches both groups', async () => {
+    api.getGettingStarted.mockResolvedValueOnce({ recipes: [
+      { id: 'calendar', title: 'Calendar', group: 'Explore', explore: 'planning', state: 'configured', decision: 'not_interested' },
+      { id: 'active', title: 'Active model', group: 'Core', state: 'configured' },
+      { id: 'pending', title: 'Pending model', group: 'Core', state: 'partly_set_up' },
+      { id: 'unknown', title: 'Unchecked model', group: 'Core', state: 'check_unavailable' },
+      { id: 'try', title: 'Model demo', group: 'Core', state: 'ready_to_try' },
+    ].map(row => ({ route: '/settings/example', ...row })) });
+    await renderLayout();
+    fireEvent.click(screen.getByRole('button', { name: /PortOS vtest:/ }));
+    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
+    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
+
+    const complete = await guide.findByRole('region', { name: 'Already configured' });
+    const core = guide.getByRole('region', { name: 'Core' });
+    expect(core.compareDocumentPosition(complete) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(core).getByText('Partly set up')).toBeInTheDocument();
+    expect(within(core).getByText('Check unavailable')).toBeInTheDocument();
+    expect(within(core).getByText('Ready to try')).toBeInTheDocument();
+    expect(within(complete).getAllByText('Configured')).toHaveLength(2);
+    expect(within(complete).getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
+    expect(within(complete).getByRole('button', { name: 'Reopen Calendar' })).toBeInTheDocument();
+    fireEvent.change(guide.getByRole('searchbox', { name: 'Search setup' }), { target: { value: 'Active model' } });
+    expect(guide.queryByRole('heading', { name: 'Pending model' })).not.toBeInTheDocument();
+    expect(within(complete).getByRole('heading', { name: 'Active model' })).toBeInTheDocument();
+    expect(within(complete).queryByRole('heading', { name: 'Calendar' })).not.toBeInTheDocument();
+  });
+
   it('closes the release guide before the mobile sidebar and returns focus to the version', async () => {
     desktopMedia.matches = false;
     await renderLayout();

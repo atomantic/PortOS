@@ -33,7 +33,7 @@ export default function VersionSetupGuide({ onClose }) {
       </div>
       {setup ? (
         <Suspense fallback={<p role="status">Opening setup…</p>}>
-          <GettingStarted showAccessError />
+          <GettingStarted showAccessError groupConfigured />
         </Suspense>
       ) : (
         <section aria-label="Installed release notes" className="rounded-lg border border-port-border bg-port-bg p-3">
