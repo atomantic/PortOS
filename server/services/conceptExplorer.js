@@ -196,6 +196,13 @@ export async function getExploreTree(filename) {
     ) SELECT ref FROM up ORDER BY depth DESC LIMIT 1`, [filename, EXPLORE_TREE_MAX_DEPTH]);
   const root = up.rows[0]?.ref;
   if (!root) throw new ServerError('Image not found in media history', { status: 404, code: 'NOT_FOUND' });
+  // A hidden ancestor cuts the opened image out of its root's visible tree; it then heads its own.
+  let tree = await readExploreSubtree(query, root);
+  if (root !== filename && !tree.rows.some((row) => row.filename === filename)) tree = await readExploreSubtree(query, filename);
+  return { root: tree.rows[0].filename, focus: filename, truncated: tree.truncated, nodes: tree.rows.map(toNode) };
+}
+
+async function readExploreSubtree(query, root) {
   const down = await query(`
     WITH RECURSIVE tree AS (
       SELECT ${NODE_COLUMNS}, 0 AS depth, ARRAY[ref] AS seen
@@ -207,8 +214,7 @@ export async function getExploreTree(filename) {
           AND tree.depth < $2 AND NOT (m.ref = ANY(tree.seen))
     ) SELECT filename, explore, width, height, created_at FROM tree ORDER BY depth ASC, created_at ASC NULLS LAST, filename ASC LIMIT $3`,
   [root, EXPLORE_TREE_MAX_DEPTH, EXPLORE_TREE_MAX_NODES + 1]);
-  const rows = down.rows.slice(0, EXPLORE_TREE_MAX_NODES);
-  return { root, focus: filename, truncated: down.rows.length > EXPLORE_TREE_MAX_NODES, nodes: rows.map(toNode) };
+  return { rows: down.rows.slice(0, EXPLORE_TREE_MAX_NODES), truncated: down.rows.length > EXPLORE_TREE_MAX_NODES };
 }
 
 /** The board: every starting point, newest first, with how many options branch from it. */

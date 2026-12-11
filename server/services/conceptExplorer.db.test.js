@@ -35,6 +35,7 @@ beforeAll(async () => {
     image('b.png', 2, { kind: 'place', parent: 'root.png', variation: 'Overgrown.' }),
     image('hidden.png', 3, { kind: 'place', parent: 'root.png' }, { hidden: true }),
     image('a1.png', 4, { kind: 'place', parent: 'a.png' }),
+    image('hidden-child.png', 4, { kind: 'place', parent: 'hidden.png' }),
     // Its parent was deleted from the gallery, so it heads its own tree.
     image('orphan.png', 5, { kind: 'object', parent: 'deleted.png' }),
     image('orphan-child.png', 6, { kind: 'object', parent: 'orphan.png' }),
@@ -60,6 +61,8 @@ it('returns the whole visible tree from the furthest ancestor, whichever node is
   expect(names(fromLeaf.nodes)).toEqual(['root.png', 'a.png', 'b.png', 'a1.png']);
   expect(fromLeaf.nodes[1]).toMatchObject({ parent: 'root.png', kind: 'place', variation: 'Neon still lit.', width: 1024, height: 576 });
   expect(names((await getExploreTree('root.png')).nodes)).toEqual(names(fromLeaf.nodes));
+  // A hidden ancestor cuts the branch out of the root's tree; the opened image heads what is left.
+  expect(await getExploreTree('hidden-child.png')).toMatchObject({ root: 'hidden-child.png', nodes: [{ filename: 'hidden-child.png' }] });
 });
 
 it('treats a child of a deleted image as the root of its own tree, and an untagged image as a tree of one', async context => {

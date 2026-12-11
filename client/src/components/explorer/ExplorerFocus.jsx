@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { GitBranch, LayoutGrid, Save, Sparkles } from '../icons';
-import { EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX, exploreTreeIndex } from '../../../../server/lib/conceptExplorer.js';
+import { EXPLORE_KINDS, EXPLORE_KIND_IDS, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX, exploreTreeIndex } from '../../../../server/lib/conceptExplorer.js';
 import { getExploreTree, previewExploreRound } from '../../services/apiExplorer';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import ModelInputPreview from '../media/ModelInputPreview';
@@ -34,6 +34,8 @@ export default function ExplorerFocus({ filename, kind, options }) {
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  // An image never explored before has no kind yet: the user says what it is.
+  const [pickedKind, setPickedKind] = useState(kind);
   const round = useExploreRound(filename);
 
   useEffect(() => {
@@ -47,9 +49,9 @@ export default function ExplorerFocus({ filename, kind, options }) {
 
   const { path, children, byName } = useMemo(() => exploreTreeIndex(tree.nodes, filename), [tree.nodes, filename]);
   const node = byName.get(filename) || null;
-  const options3 = children.get(filename) || [];
+  const deeper = children.get(filename) || [];
   const siblings = node?.parent ? children.get(node.parent) || [] : [];
-  const focusKind = node?.kind || kind;
+  const focusKind = node?.kind || pickedKind;
   const render = { imageMode: options.imageMode, imageModelId: options.imageModelId, referenceImageFiles: [] };
   const steer = note.trim();
   const subject = { kind: focusKind, parent: filename, ...(steer ? { note: steer } : {}) };
@@ -94,6 +96,14 @@ export default function ExplorerFocus({ filename, kind, options }) {
         </figure>
         <div className="min-w-0 space-y-3">
           <form onSubmit={more} className="space-y-3 rounded-lg border border-port-border bg-port-card p-3">
+            {!node.kind && (
+              <div>
+                <label htmlFor={`${id}-kind`} className="mb-1 block text-xs text-gray-400">This image is</label>
+                <select id={`${id}-kind`} value={pickedKind} disabled={busy} onChange={(e) => setPickedKind(e.target.value)} className={exploreFieldClass}>
+                  {EXPLORE_KIND_IDS.map((key) => <option key={key} value={key}>{EXPLORE_KINDS[key].label}</option>)}
+                </select>
+              </div>
+            )}
             <div>
               <label htmlFor={`${id}-note`} className="mb-1 block text-xs text-gray-400">Steer the next options (optional)</label>
               <textarea id={`${id}-note`} rows={2} value={note} maxLength={EXPLORE_TEXT_MAX} disabled={busy}
@@ -128,10 +138,10 @@ export default function ExplorerFocus({ filename, kind, options }) {
         <h2 className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-gray-500">
           <GitBranch size={12} aria-hidden="true" /> Deeper from here
         </h2>
-        {!options3.length && !round.pending.length && <p className="text-sm text-gray-400">Nothing branches from this image yet.</p>}
-        {(options3.length > 0 || round.pending.length > 0) && (
+        {!deeper.length && !round.pending.length && <p className="text-sm text-gray-400">Nothing branches from this image yet.</p>}
+        {(deeper.length > 0 || round.pending.length > 0) && (
           <ExplorerMasonry label="Options from this image">
-            {options3.map((child) => <ExplorerTile key={child.filename} node={child} badge={(children.get(child.filename) || []).length} />)}
+            {deeper.map((child) => <ExplorerTile key={child.filename} node={child} badge={(children.get(child.filename) || []).length} />)}
             <ExplorerPendingTiles pending={round.pending} onLanded={landed} onFailed={round.fail} />
           </ExplorerMasonry>
         )}
