@@ -5,6 +5,11 @@ import { FormField } from '../ui/FormField';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
 import useProviderModels from '../../hooks/useProviderModels';
 import AgentJobProviderFields from '../cos/AgentJobProviderFields';
+import CronSchedulePicker from '../CronSchedulePicker';
+import { DEFAULT_CRON, findCronExpressionError } from '../../lib/cronHelpers';
+
+const DEFAULT_SCHEDULE = { mode: 'cron', cronExpression: DEFAULT_CRON };
+const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenRunsMs: 60000 };
 
 function ArrayInput({ label, value, onChange, placeholder }) {
   const [text, setText] = useState((value || []).join('\n'));
@@ -44,7 +49,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     description: '',
     persona: '',
     appId: '',
-    schedule: { mode: 'continuous',  intervalMs: 3600000, pauseBetweenRunsMs: 60000 },
+    schedule: DEFAULT_SCHEDULE,
     goals: [],
     constraints: [],
     providerId: '',
@@ -56,6 +61,9 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
   const [saving, setSaving] = useState(false);
   const [startOnCreate, setStartOnCreate] = useState(true);
   const willStart = startOnCreate && form.autonomyLevel !== 'standby';
+  const usingCron = form.schedule.mode === 'cron';
+  const canKeepLegacy = !isCreate && agent && agent.schedule?.mode !== 'cron';
+  const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
 
   useEffect(() => {
     if (agent && !isCreate) {
@@ -64,7 +72,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
         description: agent.description || '',
         persona: agent.persona || '',
         appId: agent.appId || '',
-        schedule: agent.schedule || { mode: 'continuous',  intervalMs: 3600000, pauseBetweenRunsMs: 60000 },
+        schedule: agent.schedule || LEGACY_SCHEDULE,
         goals: agent.goals || [],
         constraints: agent.constraints || [],
         providerId: agent.providerId || '',
@@ -91,10 +99,15 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (scheduleError) return;
     setSaving(true);
 
+    const { mode, cronExpression, ...legacyTiming } = form.schedule;
     const payload = {
       ...form,
+      schedule: usingCron
+        ? { mode, cronExpression: cronExpression.trim() }
+        : { mode, ...legacyTiming },
       providerId: form.providerId || null,
       model: form.model || null,
       effort: form.effort || null
@@ -166,24 +179,40 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
       {/* Schedule */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Schedule</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <FormField label="Mode">
-            <select value={form.schedule.mode} onChange={e => set('schedule', { ...form.schedule, mode: e.target.value })} className={selectCls}>
-              <option value="continuous">Continuous</option>
-              <option value="interval">Interval</option>
-            </select>
-          </FormField>
-          {form.schedule.mode === 'interval' && (
-            <FormField label="Interval (minutes)">
-              <input type="number" value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v > 0) set('schedule', { ...form.schedule, intervalMs: v * 60000 }); }} className={inputCls} min={1} />
+        {canKeepLegacy && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Mode">
+              <select value={form.schedule.mode} onChange={e => set('schedule', {
+                ...form.schedule, mode: e.target.value,
+                cronExpression: form.schedule.cronExpression ?? DEFAULT_CRON,
+              })} className={selectCls}>
+                <option value="cron">Calendar schedule</option>
+                <option value="continuous">Continuous (legacy)</option>
+                <option value="interval">Interval (legacy)</option>
+              </select>
             </FormField>
-          )}
-          {form.schedule.mode === 'continuous' && (
-            <FormField label="Pause Between Runs (seconds)">
-              <input type="number" value={Math.round((form.schedule.pauseBetweenRunsMs || 60000) / 1000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v >= 0) set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 1000 }); }} className={inputCls} min={0} />
-            </FormField>
-          )}
-        </div>
+            {form.schedule.mode === 'interval' && (
+              <FormField label="Interval (minutes)">
+                <input type="number" value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v > 0) set('schedule', { ...form.schedule, intervalMs: v * 60000 }); }} className={inputCls} min={1} />
+              </FormField>
+            )}
+            {form.schedule.mode === 'continuous' && (
+              <FormField label="Pause Between Runs (seconds)">
+                <input type="number" value={Math.round((form.schedule.pauseBetweenRunsMs || 60000) / 1000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v >= 0) set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 1000 }); }} className={inputCls} min={0} />
+              </FormField>
+            )}
+          </div>
+        )}
+        {usingCron && (
+          <div>
+            <CronSchedulePicker value={form.schedule.cronExpression} onChange={value => set('schedule.cronExpression', value)} />
+            {scheduleError && <p className="mt-2 text-xs text-port-error" role="alert">{scheduleError}</p>}
+            <p className="mt-2 text-xs text-gray-500">
+              {form.schedule.timezone ? `Schedule timezone: ${form.schedule.timezone}.` : 'Uses this instance’s timezone when saved.'}
+              {' '}Runs don’t overlap.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Goals & Constraints */}
@@ -208,14 +237,14 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
       {isCreate && form.autonomyLevel !== 'standby' && (
         <label className="flex items-start gap-2 text-sm text-gray-400">
           <input type="checkbox" checked={startOnCreate} onChange={event => setStartOnCreate(event.target.checked)} className="mt-1 accent-port-accent" />
-          <span>Start after creating. The first run will start as soon as CoS can admit it.</span>
+          <span>Start after creating. {usingCron ? 'The first run waits for the next scheduled time.' : 'The first run will start as soon as CoS can admit it.'}</span>
         </label>
       )}
 
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || !!scheduleError}
           className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50"
         >
           <Save size={16} />

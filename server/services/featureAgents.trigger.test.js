@@ -26,6 +26,8 @@ vi.mock('./cos/cosAgentLifecycle.js', async (importActual) => ({
 }));
 vi.mock('./agent/agentManagement.js', () => ({ killAgent: vi.fn() }));
 
+vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'America/Los_Angeles' }));
+
 vi.mock('./apps.js', () => ({
   getAppById: vi.fn()
 }));
@@ -33,7 +35,7 @@ vi.mock('./apps.js', () => ({
 import { addTask, getTaskById } from './cos/cosTaskStore.js';
 import { forceSpawnTask } from './cos/cos.js';
 import { getAppById } from './apps.js';
-const { generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
+const { generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, queueFeatureAgentTask, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
 import { cosEvents } from './cos/cosEvents.js';
 
 const agent = {
@@ -250,6 +252,46 @@ describe('triggerFeatureAgent', () => {
       expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
       await vi.advanceTimersByTimeAsync(60000);
       expect(wake).toHaveBeenCalledOnce();
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
+  });
+
+  it('wakes at the saved local cron time, not immediately or during an existing run', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-11T16:59:55Z'));
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      const updated = await updateFeatureAgent(agent.id, { schedule: { mode: 'cron', cronExpression: '0 9 * * *' } });
+      expect(updated.schedule.timezone).toBe('America/Los_Angeles');
+      await startFeatureAgentSchedule();
+      wake.mockClear();
+      const early = await queueFeatureAgentTask(generateTaskFromFeatureAgent(updated));
+      expect(early.reason).toBe('Feature Agent is not due');
+      expect(addTask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+
+      const queued = await queueFeatureAgentTask(generateTaskFromFeatureAgent(updated));
+      expect(queued.task).toBeDefined();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(60000);
+      const recorded = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+      cosEvents.emit('agent:completed', {
+        id: 'agent-real', taskId: queued.task.id, metadata: runMetadata, result: { success: true }
+      });
+      await expect(recorded).resolves.toMatchObject({ status: 'completed' });
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60000 - 60000);
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
     } finally {
       stopFeatureAgentSchedule();
       cosEvents.off('cos:dequeue-requested', wake);

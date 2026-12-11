@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   createFeatureAgent: vi.fn(),
+  updateFeatureAgent: vi.fn(),
   getToolUseModels: vi.fn(),
 }));
 const providerHook = vi.hoisted(() => ({
@@ -17,7 +18,7 @@ const providerHook = vi.hoisted(() => ({
   activeProviderId: 'codex',
 }));
 
-vi.mock('../../services/apiAgents.js', () => ({ createFeatureAgent: api.createFeatureAgent }));
+vi.mock('../../services/apiAgents.js', () => ({ createFeatureAgent: api.createFeatureAgent, updateFeatureAgent: api.updateFeatureAgent }));
 vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: api.getToolUseModels }));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => providerHook }));
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -86,5 +87,38 @@ describe('Feature agent save failures', () => {
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Agent store unavailable'));
     expect(screen.getByLabelText('Name')).toHaveValue('Example Agent');
     vi.unstubAllGlobals();
+  });
+});
+
+
+describe('Feature agent calendar schedule', () => {
+  it('uses the shared day and time controls on new agents', async () => {
+    render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    expect(screen.queryByLabelText('Interval (minutes)')).not.toBeInTheDocument();
+    expect(screen.getByText(/first run waits for the next scheduled time/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mon', exact: true }));
+    fireEvent.change(screen.getByLabelText('Time of day'), { target: { value: '09:15' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Calendar Agent' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Improve the example app' } });
+    fireEvent.change(screen.getByLabelText('App'), { target: { value: 'app-example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create & start agent' }));
+    await waitFor(() => expect(api.createFeatureAgent).toHaveBeenCalledWith(expect.objectContaining({
+      schedule: { mode: 'cron', cronExpression: '15 9 * * 1' },
+    })));
+  });
+
+  it('keeps an existing interval unless the user switches to calendar scheduling', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'interval', intervalMs: 86400000 },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    expect(screen.getByLabelText('Interval (minutes)')).toHaveValue(1440);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
+      schedule: { mode: 'interval', intervalMs: 86400000 },
+    })));
+    fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'cron' } });
+    expect(screen.getByLabelText('Time of day')).toHaveValue('07:00');
   });
 });

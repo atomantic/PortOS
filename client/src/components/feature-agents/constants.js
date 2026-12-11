@@ -1,4 +1,5 @@
 import { LayoutDashboard, Settings, Play, GitBranch, Terminal } from '../icons';
+import { describeCron } from '../../lib/cronHelpers';
 export { timeAgo } from '../../lib/formatters';
 
 export const TABS = [
@@ -32,10 +33,19 @@ export const PRIORITY_COLORS = {
   CRITICAL: 'text-port-error'
 };
 
-export const SCHEDULE_LABELS = {
+const SCHEDULE_LABELS = {
   continuous: 'Continuous',
-  interval: 'Interval'
+  interval: 'Interval',
+  cron: 'Calendar schedule',
 };
+
+export function describeFeatureAgentSchedule(schedule) {
+  if (schedule?.mode === 'cron' && schedule.cronExpression) {
+    const description = describeCron(schedule.cronExpression) || schedule.cronExpression;
+    return schedule.timezone ? `${description} · ${schedule.timezone}` : description;
+  }
+  return SCHEDULE_LABELS[schedule?.mode] || 'Continuous';
+}
 
 export const AUTONOMY_LABELS = {
   standby: 'Standby',

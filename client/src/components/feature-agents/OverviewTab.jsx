@@ -1,5 +1,5 @@
 import { Play, Pause, Square, Zap, Clock, Target, GitBranch } from '../icons';
-import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, SCHEDULE_LABELS, AUTONOMY_LABELS, timeAgo } from './constants';
+import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule, AUTONOMY_LABELS, timeAgo } from './constants';
 
 export default function OverviewTab({ agent, onStart, onPause, onResume, onStop, onTrigger }) {
   const statusColor = STATUS_COLORS[agent.status] || 'text-gray-400';
@@ -57,7 +57,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
           </div>
           <div>
             <div className="text-xs text-gray-500 mb-1">Schedule</div>
-            <div className="text-sm text-white">{SCHEDULE_LABELS[agent.schedule?.mode] || 'Continuous'}</div>
+            <div className="text-sm text-white">{describeFeatureAgentSchedule(agent.schedule)}</div>
           </div>
           <div>
             <div className="text-xs text-gray-500 mb-1">Created</div>

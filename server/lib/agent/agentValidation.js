@@ -2,14 +2,19 @@
 
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { z } from '../schema/index.js';
+import { isValidCronExpression } from '../cronValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 
 // A feature agent's `status` is server-owned — stamped by the start/pause/
 // complete routes, never accepted from a request body — so it has no request
 // schema (#5730).
-export const featureAgentScheduleModeSchema = z.enum(['continuous', 'interval']);
+export const featureAgentScheduleModeSchema = z.enum(['continuous', 'interval', 'cron']);
 export const featureAgentAutonomySchema = z.enum(['standby', 'assistant', 'manager', 'yolo']);
 export const featureAgentPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+
+const cronExpressionSchema = z.string().trim().min(1).max(120).refine(isValidCronExpression, 'Invalid cron expression');
+const requireCronExpression = (schedule) => schedule.mode !== 'cron' || Boolean(schedule.cronExpression);
+const cronRequired = { path: ['cronExpression'], message: 'Enter a cron expression for this schedule' };
 
 export const featureAgentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -22,8 +27,9 @@ export const featureAgentSchema = z.object({
   schedule: z.object({
     mode: featureAgentScheduleModeSchema.default('continuous'),
     intervalMs: z.number().int().min(30000).optional(),
-    pauseBetweenRunsMs: z.number().int().min(0).default(60000)
-  }).prefault({}),
+    pauseBetweenRunsMs: z.number().int().min(0).default(60000),
+    cronExpression: cronExpressionSchema.optional(),
+  }).refine(requireCronExpression, cronRequired).prefault({}),
   goals: z.array(z.string()).default([]),
   constraints: z.array(z.string()).default([]),
   providerId: z.string().optional().nullable(),
@@ -44,8 +50,9 @@ export const featureAgentUpdateSchema = z.object({
   schedule: z.object({
     mode: featureAgentScheduleModeSchema.optional(),
     intervalMs: z.number().int().min(30000).optional(),
-    pauseBetweenRunsMs: z.number().int().min(0).optional()
-  }).optional(),
+    pauseBetweenRunsMs: z.number().int().min(0).optional(),
+    cronExpression: cronExpressionSchema.optional(),
+  }).refine(requireCronExpression, cronRequired).optional(),
   goals: z.array(z.string()).optional(),
   constraints: z.array(z.string()).optional(),
   providerId: z.string().optional().nullable(),
