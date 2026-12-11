@@ -1877,11 +1877,12 @@ Forgets the budget and recommends lodging that exceeds it.
     });
 
     it('should replace values hierarchy', async () => {
-      const meta = makeMeta({ traits: { valuesHierarchy: ['old'] } });
+      const meta = makeMeta({ traits: { valuesHierarchy: [{ value: 'old', priority: 1 }] } });
       await setupMetaFile(meta);
 
-      const result = await updateTraits({ valuesHierarchy: ['new1', 'new2'] });
-      expect(result.valuesHierarchy).toEqual(['new1', 'new2']);
+      const next = [{ value: 'new1', priority: 1 }, { value: 'new2', priority: 2 }];
+      const result = await updateTraits({ valuesHierarchy: next });
+      expect(result.valuesHierarchy).toEqual(next);
     });
 
     it('should merge communication profile', async () => {

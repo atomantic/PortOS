@@ -82,6 +82,12 @@ async function readMeta() {
   }
   const validated = digitalTwinMetaSchema.safeParse(parsed);
 
+  if (!validated.success) {
+    // Serve the file unvalidated (one bad value must not hide documents and
+    // histories) but say which value is wrong.
+    const issue = validated.error.issues[0];
+    console.warn(`⚠️ Digital twin meta.json failed schema validation at ${issue?.path?.join('.') || '(root)'}: ${issue?.message}; serving it unvalidated`);
+  }
   cache.meta.data = validated.success ? validated.data : { ...DEFAULT_META, ...parsed };
   cache.meta.timestamp = Date.now();
   return cache.meta.data;

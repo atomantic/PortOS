@@ -10,7 +10,7 @@ import { getActiveProvider, getProviderById } from '../provider/providers.js';
 vi.mock('fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\n') }));
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: run => run() }));
 vi.mock('../../lib/fileUtils.js', () => ({ atomicWrite: vi.fn() }));
-vi.mock('./digital-twin-analysis.js', () => ({ generateGapRecommendations: () => [] }));
+vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));
 vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinForPrompt: async () => 'Sample context' }));
 vi.mock('./digital-twin-helpers.js', () => ({
   DIGITAL_TWIN_DIR: '/example/digital-twin',

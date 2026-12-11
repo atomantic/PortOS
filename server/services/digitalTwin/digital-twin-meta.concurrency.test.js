@@ -33,7 +33,7 @@ vi.mock('./digital-twin-helpers.js', async () => {
       if (prompt === 'twin-trait-extractor') {
         return { text: JSON.stringify({ bigFive: { O: 0.9 }, valuesHierarchy: [], communicationProfile: {} }) };
       }
-      if (prompt === 'twin-confidence-analyzer') return { text: JSON.stringify({ overall: 0.5, dimensions: {}, gaps: [] }) };
+      if (prompt === 'twin-confidence-analyzer') return { text: JSON.stringify({ dimensions: { openness: 0.5 } }) };
       return { text: '{"result":"aligned"}' };
     },
   };

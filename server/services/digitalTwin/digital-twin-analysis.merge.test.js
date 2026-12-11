@@ -1,0 +1,173 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+const tempRoot = createTempDataRoot('portos-dt-analysis-merge-');
+const twinDir = join(tempRoot, 'digital-twin');
+
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
+  return makePathsProxy(actual, { dataRoot: tempRoot });
+});
+
+const mocks = vi.hoisted(() => ({
+  getProviderById: vi.fn(),
+  buildPrompt: vi.fn(),
+  callProviderAI: vi.fn(),
+}));
+
+vi.mock('../provider/providers.js', () => ({ getProviderById: mocks.getProviderById }));
+vi.mock('../promptService.js', () => ({ buildPrompt: mocks.buildPrompt }));
+vi.mock('./digital-twin-helpers.js', async () => {
+  const actual = await vi.importActual('./digital-twin-helpers.js');
+  return { ...actual, callProviderAI: mocks.callProviderAI };
+});
+
+const { saveMeta, loadMeta } = await import('./digital-twin-meta.js');
+const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
+const { analyzeTraits, calculateConfidence, updateTraits, mergeTraits, applyConfidenceDimensions } = await import('./digital-twin-analysis.js');
+
+const STORED_TRAITS = {
+  bigFive: { O: 0.6, C: 0.5, E: 0.4, A: 0.7, N: 0.3 },
+  valuesHierarchy: [{ value: 'Honesty', priority: 1 }],
+  communicationProfile: { formality: 4, verbosity: 6, emojiUsage: 'rare' },
+  lastAnalyzed: '2026-01-01T00:00:00.000Z',
+  analysisVersion: 'manual',
+};
+const STORED_CONFIDENCE = {
+  overall: 0.5,
+  dimensions: { openness: 0.4, values: 0.6 },
+  gaps: [],
+  lastCalculated: '2026-01-01T00:00:00.000Z',
+};
+
+async function seedMeta(extra = {}) {
+  mkdirSync(twinDir, { recursive: true });
+  writeFileSync(join(twinDir, 'SOUL.md'), 'My name is Example and I am a builder. '.repeat(10), 'utf-8');
+  await saveMeta({
+    version: '1.0.0',
+    documents: [{ id: 'doc-1', filename: 'SOUL.md', title: 'Soul', category: 'core', enabled: true, weight: 5, priority: 0 }],
+    deletedDocuments: [],
+    personas: [],
+    deletedPersonas: [],
+    settings: {},
+    traits: structuredClone(STORED_TRAITS),
+    confidence: structuredClone(STORED_CONFIDENCE),
+    ...extra,
+  });
+  invalidateDigitalTwinCaches();
+}
+
+const answer = (body) => mocks.callProviderAI.mockResolvedValue({ text: JSON.stringify(body) });
+
+beforeEach(() => {
+  rmSync(twinDir, { recursive: true, force: true });
+  vi.clearAllMocks();
+  mocks.getProviderById.mockResolvedValue({ id: 'example-provider', enabled: true });
+  mocks.buildPrompt.mockImplementation(async (_stage, vars) => JSON.stringify(vars));
+});
+
+afterAll(() => {
+  rmSync(tempRoot, { recursive: true, force: true });
+});
+
+describe('analyzeTraits keeps stored traits the model answer omits or gets wrong', () => {
+  it('leaves the stored communicationProfile unchanged when the answer has none', async () => {
+    await seedMeta();
+    answer({ bigFive: { O: 0.9 }, valuesHierarchy: [{ value: 'Craft', priority: 2 }] });
+
+    const { traits } = await analyzeTraits('example-provider', 'example-model', true);
+
+    expect(traits.communicationProfile).toEqual(STORED_TRAITS.communicationProfile);
+    expect((await loadMeta()).traits.communicationProfile).toEqual(STORED_TRAITS.communicationProfile);
+    expect(traits.bigFive).toEqual({ ...STORED_TRAITS.bigFive, O: 0.9 });
+    expect(traits.analysisVersion).toBe('1.0');
+  });
+
+  it('drops a non-number field only and applies the other valid fields', async () => {
+    await seedMeta();
+    answer({
+      bigFive: { O: 'high', C: 0.8, E: 1.7, A: 0.2 },
+      communicationProfile: { formality: 9, verbosity: 'wordy' },
+    });
+
+    const { traits } = await analyzeTraits('example-provider', 'example-model', true);
+
+    expect(traits.bigFive).toEqual({ O: 0.6, C: 0.8, E: 0.4, A: 0.2, N: 0.3 });
+    expect(traits.communicationProfile).toEqual({ formality: 9, verbosity: 6, emojiUsage: 'rare' });
+  });
+
+  it('clears the stored values with a valid empty valuesHierarchy but ignores a wholly invalid one', async () => {
+    await seedMeta();
+    answer({ valuesHierarchy: [] });
+    expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual([]);
+
+    await seedMeta();
+    answer({ valuesHierarchy: [{ value: 7 }, 'x'] });
+    expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual(STORED_TRAITS.valuesHierarchy);
+  });
+});
+
+describe('mergeTraits and updateTraits', () => {
+  it('keeps the stored section for a non-object or non-array candidate', () => {
+    const merged = mergeTraits(STORED_TRAITS, { bigFive: 'x', valuesHierarchy: { a: 1 }, communicationProfile: [1] });
+    expect(merged).toEqual(STORED_TRAITS);
+  });
+
+  it('lets a manual edit win over the stored field and rejects out-of-range edits', async () => {
+    await seedMeta();
+    const traits = await updateTraits({ bigFive: { O: 0.1, C: 5 }, communicationProfile: { formality: 2 } });
+    expect(traits.bigFive).toEqual({ ...STORED_TRAITS.bigFive, O: 0.1 });
+    expect(traits.communicationProfile.formality).toBe(2);
+    expect(traits.analysisVersion).toBe('manual');
+  });
+});
+
+describe('confidence writes', () => {
+  it('keeps the stored value for an out-of-range dimension and applies the rest', async () => {
+    await seedMeta();
+    answer({ overall: 99, dimensions: { openness: 7, values: 0.9, identity: 'high', bogus: 0.5, boundaries: 0.333 }, gaps: 'x' });
+
+    const { confidence } = await calculateConfidence('example-provider', 'example-model');
+
+    expect(confidence.dimensions).toEqual({ openness: 0.4, values: 0.9, boundaries: 0.33 });
+    expect(confidence.overall).toBe(0.54);
+    expect(Array.isArray(confidence.gaps)).toBe(true);
+    expect((await loadMeta()).confidence.dimensions).toEqual(confidence.dimensions);
+  });
+
+  it('falls back to the local calculation when the answer has no valid dimension', async () => {
+    await seedMeta();
+    answer({ overall: 0.8, dimensions: { openness: 'x' } });
+    const result = await calculateConfidence('example-provider', 'example-model');
+    expect(result.method).toBe('local');
+  });
+
+  it('applyConfidenceDimensions leaves meta untouched when nothing valid is supplied', () => {
+    const meta = { confidence: structuredClone(STORED_CONFIDENCE) };
+    expect(applyConfidenceDimensions(meta, { openness: Number.NaN })).toBeNull();
+    expect(meta.confidence).toEqual(STORED_CONFIDENCE);
+  });
+});
+
+describe('readMeta schema failures', () => {
+  it('logs the failing path once and keeps serving the file', async () => {
+    await seedMeta();
+    const raw = JSON.parse(JSON.stringify(await loadMeta()));
+    raw.traits.bigFive.O = 4;
+    mkdirSync(twinDir, { recursive: true });
+    writeFileSync(join(twinDir, 'meta.json'), JSON.stringify(raw), 'utf-8');
+    invalidateDigitalTwinCaches();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const first = await loadMeta();
+    await loadMeta();
+
+    expect(first.documents).toHaveLength(1);
+    const schemaWarnings = warn.mock.calls.filter(([line]) => String(line).includes('failed schema validation'));
+    expect(schemaWarnings).toHaveLength(1);
+    expect(schemaWarnings[0][0]).toContain('traits.bigFive.O');
+    warn.mockRestore();
+  });
+});
