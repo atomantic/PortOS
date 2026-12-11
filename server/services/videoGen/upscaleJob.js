@@ -33,6 +33,7 @@ import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv
 import { PYTHON_NOISE_RE } from '../../lib/sseUtils.js';
 import { resolveIcLoraWeightByKey } from '../../lib/icLoraWeights.js';
 import { hfChildEnv } from '../hfToken.js';
+import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { videoGenEvents } from './events.js';
 import {
@@ -63,13 +64,6 @@ const STAGE_RE = /^STAGE:\s*(\S+)\s*(.*)$/;
 // factor it enforced, the way a plain render's row carries `runtime`.
 const REFERENCE_DOWNSCALE_RE = /^UPSCALE_REFERENCE_DOWNSCALE:\s*(\d+)\s*$/;
 const STDERR_TAIL_LINES = 20;
-
-// jobId → the in-flight run's cancel handles. Module-local rather than the
-// shared `videoJobState`, because an upscale child is not a render child: the
-// GPU lane already serializes the two, and mixing them would let a plain
-// `videoGen.cancel()` kill an upscale (and vice versa) with no job id to
-// discriminate on.
-const activeUpscales = new Map();
 
 // Same suffix convention the Lanczos pass uses, so the gallery reads
 // "<original prompt> (2×)" whichever method produced the row.
@@ -130,23 +124,6 @@ export async function enqueueLtxUpscale(historyId, attribution = {}) {
   });
 }
 
-// Cancel the running upscale for `jobId`. Called by mediaJobQueue's cancelJob
-// and by its idle watchdog; both then read the resulting child death as the
-// job's terminal state.
-export function cancel(jobId) {
-  const entry = activeUpscales.get(jobId);
-  if (!entry) return false;
-  entry.canceled = true;
-  entry.abort.abort();
-  if (entry.proc) {
-    killWithEscalation(entry.proc, {
-      label: 'video upscale child',
-      stillRunning: () => activeUpscales.get(jobId)?.proc === entry.proc,
-    });
-  }
-  return true;
-}
-
 // Build the child env for the upscale runner, mirroring the render path: no
 // inherited PYTHONPATH (the venv owns its site-packages), unbuffered stdio so
 // STAGE lines reach the watchdog as they happen, and no ambient HF credential
@@ -176,21 +153,17 @@ const upscaleChildEnv = async (runtime) => {
  * forwarded as `activity` so the queue's idle watchdog measures real silence,
  * and `STAGE:` markers become status frames the UI can name.
  */
-const runUpscaleChild = async ({ jobId, bin, args, runtime, entry }) => {
+const runUpscaleChild = async ({ jobId, bin, args, runtime, signal }) => {
   // A cancel that landed while the alignment pass was still running has no
   // child to kill yet, so it is honored HERE rather than letting the runner
   // start and burn a GPU on work nobody is waiting for.
-  if (entry.canceled) return { ok: false, reason: 'canceled before the runner started' };
+  if (signal.aborted) return { ok: false, reason: 'canceled before the runner started' };
   const proc = await spawnDetached(bin, args, {
     env: await upscaleChildEnv(runtime),
     controlDir: join(PATHS.videos, '.detached', jobId),
     cleanup: true,
     killProcessGroup: runtimeNeedsProcessGroupKill(runtime),
   });
-  entry.proc = proc;
-  // …and a cancel that landed during the spawn itself: the handle exists now,
-  // so signal it immediately instead of waiting for a render nobody wants.
-  if (entry.canceled) cancel(jobId);
   const stderrTail = [];
   const provenance = { runtime: null, referenceDownscale: null, loraStrategy: null };
   const onLine = (line, isStderr) => {
@@ -232,9 +205,17 @@ const runUpscaleChild = async ({ jobId, bin, args, runtime, entry }) => {
   return new Promise((resolve) => {
     let settled = false;
     let processError;
+    const stopChild = () => {
+      try {
+        killWithEscalation(proc, { label: 'video upscale child', stillRunning: () => !settled });
+      } catch (err) {
+        console.error(`❌ Could not stop video upscale child [${jobId.slice(0, 8)}]: ${err.message}`);
+      }
+    };
     const settle = (result) => {
       if (settled) return;
       settled = true;
+      signal.removeEventListener('abort', stopChild);
       outReader.flush();
       errReader.flush();
       resolve(result);
@@ -243,52 +224,33 @@ const runUpscaleChild = async ({ jobId, bin, args, runtime, entry }) => {
       processError = err;
       if (!proc.pid) settle({ ok: false, reason: `spawn failed: ${err.message}` });
     });
-    proc.on('close', (code, signal) => {
+    proc.on('close', (code, exitSignal) => {
       if (processError) { settle({ ok: false, reason: `upscale process failed: ${processError.message}` }); return; }
       if (code === 0) { settle({ ok: true, ...provenance }); return; }
       const tail = stderrTail.slice(-4).join(' | ');
-      const how = signal ? `killed (${signal})` : `exit ${code}`;
+      const how = exitSignal ? `killed (${exitSignal})` : `exit ${code}`;
       settle({ ok: false, reason: tail ? `upscale runner ${how}: ${tail}` : `upscale runner ${how}` });
     });
+    // The abort may have arrived while the detached child was starting.
+    if (signal.aborted) stopChild();
+    else signal.addEventListener('abort', stopChild, { once: true });
   });
 };
 
-/**
- * The queue worker's entry point. Never throws — every outcome is reported on
- * `videoGenEvents` as `completed` or `failed`, which is the terminal signal
- * `mediaJobQueue`'s dispatcher awaits. A `failed` on a job whose cancel was
- * requested is mapped to `canceled` by the queue, so this does not need to
- * distinguish them on the wire.
- */
-export async function runVideoUpscale({
-  jobId, historyId, sourceFilename, runtime, adapterPath, adapterKey, baseModelPath,
-  icMinReferences, icMaxReferences, seed, source, alignment, target, musicVideo,
+async function upscaleVideo({
+  jobId, signal, params: {
+    historyId, sourceFilename, runtime, adapterPath, adapterKey, baseModelPath,
+    icMinReferences, icMaxReferences, seed, source, alignment, target, musicVideo,
+  },
 }) {
-  const entry = { canceled: false, proc: null, abort: new AbortController() };
-  activeUpscales.set(jobId, entry);
   const renderStartedAtMs = Date.now();
   // Every path this run might create, so a failure at ANY step removes all of
   // them. The source clip is never in this list.
   const scratch = [];
   let unpublishedPath = null;
-  let result = null;
-  let failureReason;
   try {
     const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
 
-    videoGenEvents.emit('started', {
-      generationId: jobId,
-      id: jobId,
-      upscaledFrom: historyId,
-      upscaleMethod: 'ltx',
-      upscaleRuntime: runtime,
-      width: target.width,
-      height: target.height,
-      numFrames: target.frameCount,
-      fps: source.fps,
-      seed,
-      etaMs: null,
-    });
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on ${runtime}: ${source.width}×${source.height} → ${target.width}×${target.height}`);
 
     // Apply exactly #6509's plan: pad to the grid, never crop, never trim. A
@@ -302,7 +264,7 @@ export async function runVideoUpscale({
         height: alignment.paddedSource.height,
         padFrames: alignment.padFrames,
         fps: source.fps,
-        signal: entry.abort.signal,
+        signal,
       });
       if (!padded.ok) {
         throw new ServerError(`Failed to align the source clip: ${padded.reason}`, { status: 500, code: 'UPSCALE_ALIGN_FAILED' });
@@ -327,11 +289,11 @@ export async function runVideoUpscale({
       },
       outputPath: renderPath,
     });
-    const rendered = await runUpscaleChild({ jobId, bin, args, runtime, entry });
+    const rendered = await runUpscaleChild({ jobId, bin, args, runtime, signal });
     if (!rendered.ok) {
       throw new ServerError(rendered.reason, { status: 500, code: 'UPSCALE_RENDER_FAILED' });
     }
-    if (entry.canceled) {
+    if (signal.aborted) {
       throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
     }
     if (!existsSync(renderPath)) {
@@ -350,16 +312,16 @@ export async function runVideoUpscale({
       height: source.height * UPSCALE_SCALE,
       frameCount: source.frameCount,
       audioSourcePath: sourcePath,
-      signal: entry.abort.signal,
+      signal,
     });
     if (!finalized.ok) {
       throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
     }
 
     unpublishedPath = null;
-    result = await publishUpscaledVideo({
+    return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-      isCanceled: () => entry.canceled,
+      isCanceled: () => signal.aborted,
       buildFields: measured => ({
         width: measured.width ?? source.width * UPSCALE_SCALE,
         height: measured.height ?? source.height * UPSCALE_SCALE,
@@ -385,15 +347,29 @@ export async function runVideoUpscale({
     });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    const reason = entry.canceled ? 'Canceled while running' : (err.message || 'Upscale failed');
-    if (entry.canceled) console.log(`🛑 Video upscale canceled [${jobId.slice(0, 8)}]`);
-    else console.error(`❌ Video upscale failed [${jobId.slice(0, 8)}]: ${reason}`);
-    failureReason = reason;
+    throw err;
   } finally {
     for (const path of scratch) await removeOwnedUpscaleFile(jobId, path);
-    activeUpscales.delete(jobId);
   }
-  if (failureReason) videoGenEvents.emit('failed', { generationId: jobId, error: failureReason });
-  else videoGenEvents.emit('completed', { generationId: jobId, ...result });
-  return result;
 }
+
+const runner = createDerivedJobRunner({
+  label: 'Video upscale',
+  events: videoGenEvents,
+  started: (id, { historyId, runtime, target, source, seed }) => ({
+    id,
+    upscaledFrom: historyId,
+    upscaleMethod: 'ltx',
+    upscaleRuntime: runtime,
+    width: target?.width,
+    height: target?.height,
+    numFrames: target?.frameCount,
+    fps: source?.fps,
+    seed,
+    etaMs: null,
+  }),
+  run: upscaleVideo,
+});
+
+export const { cancel } = runner;
+export const runVideoUpscale = ({ jobId, ...params }) => runner.start(jobId, params);
