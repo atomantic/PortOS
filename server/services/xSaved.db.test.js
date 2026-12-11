@@ -15,6 +15,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import xRoutes from '../routes/x.js';
+import partialNote from '../lib/fixtures/xSavedPartialNote.json' with { type: 'json' };
 
 vi.mock('./x.js', () => ({}));
 
@@ -197,32 +198,38 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(closed.actions.map((a) => a.status)).toEqual(['pending', 'failed', 'done']);
   });
 
-  it('refreshes a legacy quote while preserving completed review history and a concurrent edit', async () => {
-    const remoteId = '450';
+  it('refreshes and lists a legacy partial preview through the API while preserving review history and a concurrent edit', async () => {
+    const remoteId = partialNote.id_str;
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const base = `/api/x/accounts/${accountId}/saved`;
     await query(
       `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, body, signals, suggestions,
          state, note, decided_by, actions, triage_task_id)
-       VALUES ($1, $2, ARRAY['like', 'bookmark'], 'https://x.com/i/status/450', 'Worth keeping',
+       VALUES ($1, $2, ARRAY['like', 'bookmark'], 'https://x.com/i/status/450', $3,
          '{"readable":true,"quotesPost":true}', '[{"action":"just-liked","reason":"No media or software link was found."}]',
          'done', 'Reviewed', 'agent', '[{"action":"just-liked","status":"done"}]', 'task-legacy')`,
-      [accountId, remoteId],
+      [accountId, remoteId, partialNote.text],
     );
     const [before] = await xSaved.listSavedPosts(accountId, { remoteId });
     const syndication = Promise.withResolvers();
     net.fetchPublicText.mockReturnValueOnce(syndication.promise);
-    const refresh = xSaved.refreshSavedPost(accountId, remoteId);
+    const refresh = request(app).post(`${base}/${remoteId}/refresh`).then((response) => response);
     await vi.waitFor(() => expect(net.fetchPublicText).toHaveBeenCalledTimes(1));
     await xSaved.updateSavedPost(accountId, remoteId, { note: 'Updated during refresh' });
     syndication.resolve(JSON.stringify({
-      id_str: remoteId,
-      text: 'Worth keeping',
+      ...partialNote,
       quoted_tweet: {
         id_str: '451',
         text: 'Example tool',
         entities: { urls: [{ expanded_url: 'https://github.com/example-org/example-tool' }] },
       },
     }));
-    const refreshed = await refresh;
+    const response = await refresh;
+    expect(response.status).toBe(200);
+    const refreshed = response.body;
     expect(refreshed).toMatchObject({
       state: 'done',
       decidedBy: 'agent',
@@ -231,10 +238,13 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       sourceUrl: before.sourceUrl,
       sources: before.sources,
       actions: before.actions,
-      signals: { readable: true, quotesPost: true, quotedPost: { statusId: '451', url: 'https://x.com/i/status/451' } },
+      body: partialNote.text,
+      signals: { readable: true, partialText: true, quotesPost: true, quotedPost: { statusId: '451', url: 'https://x.com/i/status/451' } },
       suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
     });
-    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+    const listed = await request(app).get(`${base}?remoteId=${remoteId}`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.posts).toEqual([refreshed]);
 
     net.fetchPublicText.mockRejectedValueOnce(new Error('network interrupted')).mockResolvedValueOnce('{}');
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -245,7 +255,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.refreshSavedPost(randomUUID(), remoteId)).rejects.toMatchObject({ status: 404 });
     await expect(xSaved.refreshSavedPost(accountId, '999')).rejects.toMatchObject({ status: 404 });
     expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
-    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+    expect((await request(app).get(`${base}?remoteId=${remoteId}`)).body.posts).toEqual([refreshed]);
 
     browser.executeXBrowserRead.mockResolvedValue({ posts: [post(remoteId)] });
     net.fetchPublicText.mockClear();

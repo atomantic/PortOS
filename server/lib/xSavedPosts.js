@@ -238,6 +238,8 @@ export function deriveXSavedSignals(json) {
   const quotedPost = deriveQuotedPost(json);
   return {
     readable: true,
+    // The syndication text is only an excerpt when X identifies a long-form note.
+    partialText: typeof json.note_tweet?.id === 'string' && Boolean(json.note_tweet.id.trim()),
     hasVideo,
     imageCount,
     ...(externalVideo ? { externalVideo } : {}),
@@ -302,7 +304,7 @@ export function suggestXSavedActions(signals) {
       reason: softwareSuggestionReason(signals),
     });
   }
-  if (!suggestions.length) {
+  if (!suggestions.length && !signals.partialText) {
     const reason = signals.quotedPost?.externalVideo?.provider === 'youtube'
       ? 'The YouTube video card belongs to the quoted post.'
       : 'No media or software link was found.';

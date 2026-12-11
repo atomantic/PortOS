@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import partialNote from './fixtures/xSavedPartialNote.json' with { type: 'json' };
 import {
   deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedStudyEntry, suggestXSavedActions,
 } from './xSavedPosts.js';
@@ -144,7 +145,26 @@ describe('saved X post triage signals', () => {
     expect(software('BREAKING: the best new model is here and it is wild')).toBe(false);
   });
 
+  it('keeps a long-form excerpt readable without suggesting just liked', () => {
+    const signals = deriveXSavedSignals(partialNote);
+    expect(signals).toMatchObject({ readable: true, partialText: true });
+    expect(suggestXSavedActions(signals)).toEqual([]);
+
+    const withEvidence = {
+      ...partialNote,
+      video: { variants: [] },
+      photos: [{ url: 'https://example.com/photo.jpg' }],
+      entities: { urls: [{ expanded_url: 'https://github.com/example-org/example-tool' }] },
+    };
+    expect(deriveXSavedSignals(withEvidence)).toMatchObject({
+      partialText: true, hasVideo: true, imageCount: 1,
+      repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+    });
+    expect(actions(withEvidence)).toEqual(['download-video', 'study-video-style', 'add-to-mood-board', 'research-software']);
+  });
+
   it('falls back to just liked, and reports an unreadable post instead of guessing', () => {
+    expect(deriveXSavedSignals({ text: 'what a sunset' }).partialText).toBe(false);
     expect(actions({ text: 'what a sunset', entities: { urls: [] } })).toEqual(['just-liked']);
     expect(deriveXSavedSignals(null)).toEqual({ readable: false });
     expect(suggestXSavedActions({ readable: false })).toEqual([]);
