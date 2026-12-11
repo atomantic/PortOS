@@ -26,6 +26,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/databaseMaintenance',
   'server/lib/db',
   'server/lib/db/schema',
+  'server/lib/digitalTwin',
   'server/lib/decisionClassifiers',
   'server/lib/editorial',
   'server/lib/editorial/checkInfra',

@@ -428,6 +428,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy}*',
       'server/routes/digital-twin/**',
       'server/lib/{digital,persona,character,avatar,privacy,identity,insights,goal}*',
+      'server/lib/digitalTwin/**',
       'server/services/{twin,identity,character,avatar,ask,insights,goal,taste,timeCapsule}*',
       'server/services/{digitalTwin,identity,layeredIntelligence,privacy}/**',
       'client/src/pages/{DigitalTwin,Character,Ask,Insights,Privacy,Goals}*',
