@@ -1,5 +1,4 @@
 import { writeFile } from 'fs/promises';
-import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/fileCore.js', async () => ({
@@ -37,18 +36,14 @@ function fakeGeminiImage({
   });
   chooserEvent.catch(() => {});
 
-  let downloadPath;
-  const cdpListeners = {};
-  const cdp = {
-    on: (event, listener) => { cdpListeners[event] = listener; },
-    send: async (method, options) => {
-      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'gemini-frame' } } };
-      if (options?.downloadPath) downloadPath = options.downloadPath;
-      if (options?.behavior === 'default') log.downloadReset = true;
-      return {};
-    },
-    detach: async () => {},
-  };
+  let downloadResolve;
+  let downloadReject;
+  const downloadEvent = new Promise((resolve, reject) => {
+    downloadResolve = resolve;
+    downloadReject = reject;
+  });
+  downloadEvent.catch(() => {});
+
   let chipActive = false;
   const toolsButtonLabel = islandUi ? 'Open input menu to select tools and upload types' : 'Upload & tools';
   const createImageLabel = islandUi ? 'image_create\nCreate images' : 'Create image';
@@ -84,12 +79,10 @@ function fakeGeminiImage({
       log.clicks.push(name);
       if (name === 'create-image') chipActive = true;
       if (name === 'full-size') {
-        cdpListeners['Browser.downloadWillBegin']({ guid: 'unrelated', frameId: 'another-tab' });
-        await writeFile(join(downloadPath, 'unrelated'), Buffer.from('unrelated'));
-        cdpListeners['Browser.downloadProgress']({ guid: 'unrelated', state: 'completed' });
-        cdpListeners['Browser.downloadWillBegin']({ guid: 'expected', frameId: 'gemini-frame' });
-        await writeFile(join(downloadPath, 'expected'), PNG_HEADER);
-        cdpListeners['Browser.downloadProgress']({ guid: 'expected', state: 'completed' });
+        downloadResolve({
+          saveAs: async (target) => { await writeFile(target, PNG_HEADER); },
+          delete: async () => { log.downloadDeleted = true; },
+        });
       }
       if (name === 'uploader' && !consent) {
         chooserResolve({
@@ -134,7 +127,7 @@ function fakeGeminiImage({
       if (role === 'menuitem' && matches(name, uploadFilesLabel)) return makeControl('uploader');
       return makeControl(String(name));
     },
-    waitForEvent: () => chooserEvent,
+    waitForEvent: (eventName) => (eventName === 'download' ? downloadEvent : chooserEvent),
     keyboard: {
       insertText: async (text) => { log.typed = text; },
       press: async () => {},
@@ -144,20 +137,22 @@ function fakeGeminiImage({
     close: async () => {
       log.closed = true;
       chooserReject(new Error('Target page has been closed'));
+      downloadReject(new Error('Target page has been closed'));
     },
   };
 
+  const downloads = Array.isArray(download) ? [...download] : [download];
   const context = {
     newPage: async () => { log.tabs += 1; return page; },
-    ...(fullSize ? { newCDPSession: async () => cdp } : {}),
     request: {
-      get: async (url, options) => {
-        log.fetches.push({ url, options });
+      get: async (fetchUrl, options) => {
+        log.fetches.push({ url: fetchUrl, options });
+        const next = downloads.length > 1 ? downloads.shift() : downloads[0];
         return {
-          ok: () => download.status === 200,
-          status: () => download.status,
-          headers: () => ({ 'content-type': download.type }),
-          body: async () => download.bytes,
+          ok: () => next.status === 200,
+          status: () => next.status,
+          headers: () => ({ 'content-type': next.type ?? '', ...(next.location ? { location: next.location } : {}) }),
+          body: async () => next.bytes ?? Buffer.alloc(0),
         };
       },
     },
@@ -206,7 +201,7 @@ describe('geminiWebDriver (imageGen)', () => {
     expect(log.closed).toBe(true);
   });
 
-  it('downloads the full-size file from the Gemini tab, not a concurrent download', async () => {
+  it('downloads the full-size file from the Gemini tab via page download event', async () => {
     const { log, connect } = fakeGeminiImage({
       fullSize: true,
       answers: [{ responded: true, mediaUrl: 'https://lh3.googleusercontent.com/preview.png', text: '', finished: true }],
@@ -216,7 +211,58 @@ describe('geminiWebDriver (imageGen)', () => {
     });
     expect(bytes).toEqual(PNG_HEADER);
     expect(log.fetches).toEqual([]);
-    expect(log.downloadReset).toBe(true);
+    expect(log.downloadDeleted).toBe(true);
+  });
+
+  it('follows redirects across allowlisted Google image hosts (lh3.google.com -> lh3.googleusercontent.com)', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      answers: [{ responded: true, mediaUrl: 'https://lh3.google.com/gg/example-image', text: '', finished: true }],
+      download: [
+        { status: 302, type: 'text/html', location: 'https://lh3.googleusercontent.com/rd-gg/example-image' },
+        { status: 200, type: 'image/png', bytes: PNG_HEADER },
+      ],
+    });
+    const { bytes } = await renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    });
+    expect(bytes).toEqual(PNG_HEADER);
+    expect(log.fetches.map((f) => f.url)).toEqual([
+      'https://lh3.google.com/gg/example-image',
+      'https://lh3.googleusercontent.com/rd-gg/example-image',
+    ]);
+    expect(log.fetches.every((f) => f.options.maxRedirects === 0)).toBe(true);
+  });
+
+  it('rejects a redirect from an allowlisted host to an untrusted host', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      answers: [{ responded: true, mediaUrl: 'https://lh3.google.com/gg/example-image', text: '', finished: true }],
+      download: [
+        { status: 302, type: 'text/html', location: 'https://example.test/evil.png' },
+      ],
+    });
+    await expect(renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    })).rejects.toMatchObject({ code: 'GEMINI_WEB_DOWNLOAD_FAILED' });
+    expect(log.fetches).toHaveLength(1);
+    expect(log.closed).toBe(false);
+  });
+
+  it('rejects redirect loops exceeding the redirect hop limit', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      answers: [{ responded: true, mediaUrl: 'https://lh3.google.com/gg/loop', text: '', finished: true }],
+      download: { status: 302, type: 'text/html', location: 'https://lh3.googleusercontent.com/rd-gg/loop' },
+    });
+    await expect(renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_DOWNLOAD_FAILED',
+      message: expect.stringContaining('exceeded redirect limit'),
+    });
+    expect(log.fetches).toHaveLength(4);
+    expect(log.closed).toBe(false);
   });
 
   it('does not fetch an image source outside the Gemini download hosts', async () => {

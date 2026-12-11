@@ -6,7 +6,6 @@
 import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { sleep } from '../../lib/fileCore.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';
@@ -21,11 +20,23 @@ import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver
 export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
 
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000;
+const FULL_SIZE_DOWNLOAD_TIMEOUT_MS = 30_000;
 const HEALTH_TIMEOUT_MS = 3000;
+const MAX_IMAGE_REDIRECTS = 3;
 const MIN_GENERATED_IMAGE_EDGE = 256;
 const CREATE_IMAGE_ITEM = /Create images?/i;
 const ASPECT_RATIO_BUTTON = /Aspect ratio/i;
 const DOWNLOAD_FULL_SIZE_BUTTON = /Download full size/i;
+
+// Keep the image fetcher pinned to Gemini's own Google image hosts on every redirect hop.
+// The React island rollout (2026-12-08) also serves rendered images from lh3.google.com/gg-dl/...
+const isAllowedGeminiImageUrl = (raw) => {
+  const source = URL.parse(raw);
+  if (source?.protocol !== 'https:' || source.username || source.password || source.port) return false;
+  return /(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname)
+    || /^lh\d+\.google\.com$/i.test(source.hostname)
+    || source.hostname === 'gemini.google.com';
+};
 
 
 /** Non-invasive probe of the PortOS Browser supervisor health endpoint. Never opens a tab. */
@@ -116,52 +127,32 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge, responseSel
 });
 
 /**
- * Click Gemini's "Download full size" / "Download full size image" button while routing Chrome's
- * CDP download into a private temp directory so we get the full-resolution original
- * (e.g. 2720×1530) without touching ~/Downloads. Returns null on any miss so
- * the caller falls back to reading the decoded <img> bitmap or URL directly.
+ * Click Gemini's "Download full size" / "Download full size image" button and capture the
+ * page-scoped Playwright download into a private temp directory so we get the full-resolution
+ * original (e.g. 2720×1530) without touching ~/Downloads. Returns null on any miss so the
+ * caller falls back to reading the decoded <img> bitmap or URL directly.
  */
-async function downloadFullSizeViaButton(page, context) {
+async function downloadFullSizeViaButton(page) {
   const dlBtn = page.locator(MODEL_RESPONSE_SELECTOR).last().getByRole('button', { name: DOWNLOAD_FULL_SIZE_BUTTON }).first();
   if (!(await dlBtn.count().catch(() => 0))) return null;
-  if (typeof context?.newCDPSession !== 'function') return null;
+  if (typeof page?.waitForEvent !== 'function') return null;
   const dlDir = await mkdtemp(join(tmpdir(), 'portos-gemini-dl-'));
-  let cdp = null;
+  let download = null;
   try {
-    cdp = await context.newCDPSession(page);
-    const { frameTree } = await cdp.send('Page.getFrameTree');
-    const frameId = frameTree.frame.id;
-    let guid = null;
-    let completed = false;
-    let canceled = false;
-    cdp.on('Browser.downloadWillBegin', (e) => {
-      if (!guid && e.frameId === frameId && /^[a-z0-9-]+$/i.test(e.guid)) guid = e.guid;
-    });
-    cdp.on('Browser.downloadProgress', (e) => {
-      if (!guid || e.guid !== guid) return;
-      if (e.state === 'completed') completed = true;
-      if (e.state === 'canceled') canceled = true;
-    });
-    await cdp.send('Browser.setDownloadBehavior', {
-      behavior: 'allowAndName',
-      downloadPath: dlDir,
-      eventsEnabled: true,
-    });
+    const pending = page.waitForEvent('download', { timeout: FULL_SIZE_DOWNLOAD_TIMEOUT_MS });
+    // Avoid an unhandled rejection if the click fails before the download event settles.
+    pending.catch(() => {});
     await dlBtn.click({ force: true, timeout: STEP_TIMEOUT_MS });
-    const deadline = Date.now() + 30_000;
-    while (!completed && !canceled && Date.now() < deadline) {
-      await sleep(250);
-    }
-    if (!completed) return null;
-    const bytes = await readFile(join(dlDir, guid));
+    download = await pending;
+    if (!download || typeof download.saveAs !== 'function') return null;
+    const outPath = join(dlDir, 'full-size.bin');
+    await download.saveAs(outPath);
+    const bytes = await readFile(outPath);
     return detectImageFormat(bytes) ? bytes : null;
   } catch {
     return null;
   } finally {
-    if (cdp) {
-      await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
-      await cdp.detach().catch(() => {});
-    }
+    await download?.delete?.().catch(() => {});
     await rm(dlDir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -201,9 +192,41 @@ async function readDecodedImageFromDom(page, minEdge = MIN_GENERATED_IMAGE_EDGE)
   return detectImageFormat(bytes) ? bytes : null;
 }
 
+async function fetchAllowedGeminiImage(context, url, chatTail) {
+  let currentUrl = url;
+  for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
+    // Do not let a generated response or redirect turn the browser's HTTP client into an arbitrary fetcher.
+    if (!isAllowedGeminiImageUrl(currentUrl)) {
+      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned an unexpected image source. ${chatTail()}`);
+    }
+    const response = await context.request.get(currentUrl, { timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0 }).catch((err) => {
+      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (${err.message.split('\n')[0]}). ${chatTail()}`);
+    });
+    const status = response.status();
+    const headers = response.headers() || {};
+    const location = headers.location || headers.Location;
+    if (status >= 300 && status < 400 && location) {
+      const next = URL.parse(location, currentUrl)?.href;
+      if (!next) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned an unexpected image source. ${chatTail()}`);
+      currentUrl = next;
+      continue;
+    }
+    const type = headers['content-type'] || '';
+    if (!response.ok()) {
+      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${status}, ${type || 'no type'}). ${chatTail()}`);
+    }
+    const bytes = await response.body();
+    if (!detectImageFormat(bytes)) {
+      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${status}, ${type || 'no type'}). ${chatTail()}`);
+    }
+    return bytes;
+  }
+  throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini image download exceeded redirect limit. ${chatTail()}`);
+}
+
 async function downloadImageBytes(page, context, url) {
   const fullSize = await serializeBrowserOperation(
-    () => downloadFullSizeViaButton(page, context),
+    () => downloadFullSizeViaButton(page),
     { label: LABEL, status: 'Downloading full-size Gemini image', focus: () => page.bringToFront() },
   ).catch(() => null);
   if (fullSize) return fullSize;
@@ -234,27 +257,7 @@ async function downloadImageBytes(page, context, url) {
     if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini blob did not contain valid image bytes. ${chatTail()}`);
     return bytes;
   }
-  // Do not let a generated response turn the browser's HTTP client into an arbitrary fetcher.
-  // The React island rollout (2026-12-08) also serves rendered images from lh3.google.com/gg-dl/...
-  const source = URL.parse(url);
-  if (source?.protocol !== 'https:' || source.username || source.password || source.port ||
-      !(/(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname) ||
-        /^lh\d+\.google\.com$/i.test(source.hostname) ||
-        source.hostname === 'gemini.google.com')) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned an unexpected image source. ${chatTail()}`);
-  }
-  const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0 }).catch((err) => {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (${err.message.split('\n')[0]}). ${chatTail()}`);
-  });
-  const type = response.headers()['content-type'] || '';
-  if (!response.ok()) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). ${chatTail()}`);
-  }
-  const bytes = await response.body();
-  if (!detectImageFormat(bytes)) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). ${chatTail()}`);
-  }
-  return bytes;
+  return fetchAllowedGeminiImage(context, url, chatTail);
 }
 
 export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }) {
