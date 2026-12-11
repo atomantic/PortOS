@@ -92,6 +92,7 @@ import {
   isCodexCommand,
   ensureCodexTuiArgs,
   buildCodexExecutionOptionArgs,
+  buildCodexTaskSpeedDefaults,
   CODEX_COMMAND,
   CODEX_CLI_ID,
   buildCodexOssArgs,
@@ -198,7 +199,7 @@ function codexCliArgs(baseArgs, { model, effort, provider }) {
   return args;
 }
 
-function codexSpawnArgs(provider, { effectiveModel, effort, maxConcurrentThreads }) {
+function codexSpawnArgs(provider, { effectiveModel, effort, maxConcurrentThreads, managedTask }) {
   // Injected UNCONDITIONALLY: this arm builds codex's argv from scratch and
   // never forwards provider.args, so there's no pin to detect here (see the
   // long-form comment history on this in agentCliSpawning.js before #3618).
@@ -206,6 +207,7 @@ function codexSpawnArgs(provider, { effectiveModel, effort, maxConcurrentThreads
     'exec',
     '--dangerously-bypass-approvals-and-sandbox',
     ...buildCodexExecutionOptionArgs(provider, provider?.args || []),
+    ...(managedTask ? buildCodexTaskSpeedDefaults(provider) : []),
     ...codexIgnoreUserConfigArgs(provider),
     ...buildCodexAuthModeArgs(provider),
     ...buildCodexStartupArgs(),
@@ -224,12 +226,12 @@ function codexSpawnArgs(provider, { effectiveModel, effort, maxConcurrentThreads
 // `provider.args`: a saved `--dangerously-bypass-approvals-and-sandbox` in a
 // user's provider config would otherwise turn a screened review into an
 // unrestricted session.
-function codexPublicReviewActionsSpawnArgs(provider, { effectiveModel, effort, maxConcurrentThreads }) {
+function codexPublicReviewActionsSpawnArgs(provider, ctx) {
   // `workspace-write` is intentionally the narrowest Codex sandbox that can
   // apply a supplied patch and run local tests; `--approve-for-me` only
   // suppresses interactive confirmations inside that sandbox. Never replace
   // these with the unrestricted bypass used by the ordinary coding-agent path.
-  return codexPublicReviewArgs(provider, { effectiveModel, effort, maxConcurrentThreads }, [
+  return codexPublicReviewArgs(provider, ctx, [
     '--sandbox', 'workspace-write',
     '--approve-for-me',
   ]);
@@ -245,13 +247,14 @@ function codexReadOnlyReviewSpawnArgs(provider, ctx) {
   return codexPublicReviewArgs(provider, ctx, ['--sandbox', 'read-only', '--skip-git-repo-check']);
 }
 
-function codexPublicReviewArgs(provider, { effectiveModel, effort, maxConcurrentThreads }, postureArgs) {
+function codexPublicReviewArgs(provider, { effectiveModel, effort, maxConcurrentThreads, managedTask }, postureArgs) {
   const args = [
     'exec',
     ...postureArgs,
     '--ephemeral',
     '--ignore-user-config',
     ...buildCodexExecutionOptionArgs(provider, provider?.args || []),
+    ...(managedTask ? buildCodexTaskSpeedDefaults(provider) : []),
     ...(Object.keys(provider?.executionOptions || {}).length ? buildCodexAuthModeArgs(provider) : []),
     ...buildCodexStartupArgs(),
     // The backing is orthogonal to the posture: a local-backed record reviews
