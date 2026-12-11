@@ -836,6 +836,25 @@ describe('ChiefOfStaff tab switches', () => {
     expect(screen.queryByText('40%')).toBeNull();
   });
 
+  it('owns the learning durations: one read, refreshed with the summary on cos:learning:changed, none per tab', async () => {
+    withFakeTimers();
+    await renderWithProbe('config');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
+
+    await goTo('agents');
+    await goTo('tasks');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      getSocketHandler('cos:learning:changed')({});
+      getSocketHandler('cos:learning:changed')({});
+      await vi.advanceTimersByTimeAsync(450);
+    });
+    await settle();
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(2);
+    expect(api.getCosLearningDurations).toHaveBeenLastCalledWith({ silent: true });
+  });
+
   it('keeps the last good learning summary when a completion refresh fails', async () => {
     withFakeTimers();
     api.getCosLearningSummary.mockResolvedValue({ overallSuccessRate: 40, totalCompleted: 5, status: 'ok' });

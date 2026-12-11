@@ -9,7 +9,6 @@ vi.mock('../../../hooks/useToolUseModelIds.js', () => ({
 }));
 const api = vi.hoisted(() => ({
   getCosTasks: vi.fn(),
-  getCosLearningDurations: vi.fn(),
   recheckCosAgentCleanup: vi.fn(),
   updateCosTask: vi.fn(),
   deleteCosTask: vi.fn(),
@@ -19,7 +18,6 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn(
 
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosTasks: api.getCosTasks,
-  getCosLearningDurations: api.getCosLearningDurations,
   recheckCosAgentCleanup: api.recheckCosAgentCleanup,
   updateCosTask: api.updateCosTask,
   deleteCosTask: api.deleteCosTask,
@@ -54,7 +52,6 @@ const renderTab = (props = {}, route = '/cos/tasks') => render(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.getCosLearningDurations.mockResolvedValue(null);
 });
 
 it('shows one timed pause per app and uses the blocked-task actions', async () => {

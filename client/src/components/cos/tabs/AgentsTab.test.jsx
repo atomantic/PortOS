@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { act, StrictMode } from 'react';
+import { act } from 'react';
 import { MemoryRouter, Routes, Route } from '../../../lib/router/index.js';
 
 const socket = vi.hoisted(() => {
@@ -20,7 +20,6 @@ const socket = vi.hoisted(() => {
 vi.mock('../../../services/socket', () => ({ default: socket }));
 
 vi.mock('../../../services/apiAgents.js', () => ({
-  getCosLearningDurations: vi.fn(),
   getCosAgent: vi.fn(),
   getCosCompletedAgents: vi.fn(),
   getCosPendingAgentFeedback: vi.fn(),
@@ -103,7 +102,6 @@ vi.mock('../../ui/InlineConfirmRow', () => ({
 }));
 
 import {
-  getCosLearningDurations,
   getCosCompletedAgents,
   getCosPendingAgentFeedback,
   hydrateCosAgentDescription,
@@ -140,7 +138,6 @@ const renderTab = (agents, onRefresh = vi.fn(), initialEntry = '/cos/agents') =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getCosLearningDurations.mockResolvedValue({});
   getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
   getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: null });
   hydrateCosAgentDescription.mockImplementation(async (agent) => agent);
@@ -184,19 +181,18 @@ it('reuses completed history sorting, search and feedback counts on live output 
   for (const read of reads) expect(read).not.toHaveBeenCalled();
 });
 
-describe('AgentsTab duration loading lifecycle', () => {
-  it('ignores a duration request from the StrictMode effect pass that was cleaned up', async () => {
-    const firstRequest = deferred();
-    const activeRequest = deferred();
-    getCosLearningDurations.mockReturnValueOnce(firstRequest.promise).mockReturnValueOnce(activeRequest.promise);
-    render(<StrictMode><MemoryRouter><AgentsTab agents={[completedAgent('done', 'Completed work')]} onRefresh={vi.fn()}
-      liveOutputs={{}} providers={[]} apps={[]} /></MemoryRouter></StrictMode>);
+describe('AgentsTab durations', () => {
+  it('passes the page-owned duration estimates to cards and follows their updates without a read of its own', async () => {
+    const view = durations => (
+      <MemoryRouter><AgentsTab agents={[completedAgent('done', 'Completed work')]} onRefresh={vi.fn()}
+        liveOutputs={{}} providers={[]} apps={[]} durations={durations} /></MemoryRouter>
+    );
+    const { rerender } = render(view({ first: 1 }));
+    await act(async () => {});
+    expect(screen.getByTestId('durations-done')).toHaveTextContent('{"first":1}');
 
-    expect(getCosLearningDurations).toHaveBeenCalledTimes(2);
-    await act(async () => firstRequest.resolve({ first: 1 }));
-    expect(screen.getByTestId('durations-done')).toHaveTextContent('null');
-
-    await act(async () => activeRequest.resolve({ active: 1 }));
+    rerender(view({ active: 1 }));
+    await act(async () => {});
     expect(screen.getByTestId('durations-done')).toHaveTextContent('{"active":1}');
   });
 });

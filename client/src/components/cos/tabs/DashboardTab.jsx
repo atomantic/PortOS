@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-import { getCosLearningDurations } from '../../../services/apiAgents.js';
 import CosStatsCards from '../CosStatsCards';
 import { CosStatusPlaceholder } from '../CosAgentPanel';
 import StateLabel from '../StateLabel';
@@ -27,18 +25,11 @@ import '../dashboard/cosDashboard.css';
 export default function DashboardTab({ cos }) {
   const {
     status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
-    providers, providersLoaded, apps,
+    providers, providersLoaded, apps, learningDurations: durations,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted, queueIdentity,
   } = cos;
 
-  // Duration estimates drive the agent progress bars and the queue's ETA chips.
-  const [durations, setDurations] = useState(null);
-  useEffect(() => {
-    let active = true;
-    getCosLearningDurations({ silent: true }).then(result => { if (active) setDurations(result); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-
+  // `durations` (page-owned, live on cos:learning:changed) drives the agent progress bars and the queue's ETA chips.
   // An unread status is not a stopped daemon: tiles and Start/Stop wait for a
   // real read, as they do in the avatar panel, with a retry if it failed.
   const statusKnown = typeof status?.running === 'boolean';

@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
-  getCosLearningDurations: vi.fn(),
   getCosTodayActivity: vi.fn(),
   getPersistentMind: vi.fn(),
   approveCosTask: vi.fn(),
@@ -86,7 +85,6 @@ const panel = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`
 describe('Chief of Staff dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getCosLearningDurations.mockResolvedValue({});
     api.getCosTodayActivity.mockResolvedValue({ isRunning: true, isPaused: false, stats: { completed: 0, succeeded: 0, failed: 0, running: 0, successRate: 0 }, time: { combined: '0m' }, accomplishments: [] });
     api.getPersistentMind.mockResolvedValue({ events: [], state: { status: 'idle', enabled: true }, identity: { name: null } });
     api.approveCosTask.mockResolvedValue({ success: true });

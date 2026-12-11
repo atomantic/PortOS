@@ -10,7 +10,7 @@ import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors,
   arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy,
 } from '../../../lib/dnd/index.js';
-import { getCosTasks, getCosLearningDurations, reorderCosTasks } from '../../../services/apiAgents.js';
+import { getCosTasks, reorderCosTasks } from '../../../services/apiAgents.js';
 import TaskItem, { taskRowId } from './TaskItem';
 import SortableTaskItem from './SortableTaskItem';
 import TaskAddForm from '../TaskAddForm';
@@ -62,12 +62,11 @@ function QueueSectionHeader({ section, count, expanded, onToggle }) {
   </div>;
 }
 
-export default function TasksTab({ completedRevision = 0, tasks, tasksError, onRetryTasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps }) {
+export default function TasksTab({ completedRevision = 0, tasks, tasksError, onRetryTasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps, durations }) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const focusTaskDescription = searchParams.get('new') === 'task' ? location.key : null;
   const [userTasksLocal, setUserTasksLocal] = useState([]);
-  const [durations, setDurations] = useState(null);
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
   const [showCompletedSystemTasks, setShowCompletedSystemTasks] = useState(false);
   const fetchUserHistory = useCallback(({ cursor, signal }) => getCosTasks({ view: 'completed', source: 'user', limit: 25, cursor, signal, silent: true }), []);
@@ -101,13 +100,6 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   // Fetched once for the whole list (#4520) — every row renders its instance pin
   // from this, so a long backlog never issues one request per task.
   const { instances: assignableInstances, loading: instancesLoading, error: instancesError, refresh: refreshInstances } = useAssignableInstances();
-
-  // Fetch task duration estimates
-  useEffect(() => {
-    getCosLearningDurations({ silent: true })
-      .then(setDurations)
-      .catch(() => setDurations(null));
-  }, []);
 
   // Memoize task arrays to prevent unnecessary re-renders
   const userTasks = useMemo(() => [...new Map([...userHistory.items, ...(tasks.user?.tasks || [])].map(task => [task.id, task])).values()], [tasks.user?.tasks, userHistory.items]);

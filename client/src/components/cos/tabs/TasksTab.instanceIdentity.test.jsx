@@ -3,10 +3,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const identityApi = vi.hoisted(() => ({ getAssignableInstances: vi.fn() }));
-const api = vi.hoisted(() => ({ getCosLearningDurations: vi.fn(), recheckCosAgentCleanup: vi.fn() }));
+const api = vi.hoisted(() => ({ recheckCosAgentCleanup: vi.fn() }));
 vi.mock('../../../services/apiInstances', () => identityApi);
 vi.mock('../../../services/apiAgents.js', () => ({
-  getCosLearningDurations: api.getCosLearningDurations,
   recheckCosAgentCleanup: api.recheckCosAgentCleanup,
 }));
 vi.mock('../../ui/Toast');
@@ -22,7 +21,6 @@ const renderQueue = () => render(<MemoryRouter><TasksTab tasks={{ user: { tasks:
 
 beforeEach(() => {
   vi.resetAllMocks();
-  api.getCosLearningDurations.mockResolvedValue(null);
 });
 
 describe('retrying instance identity on an unconfirmed cleanup task', () => {
