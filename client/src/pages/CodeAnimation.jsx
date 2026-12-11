@@ -14,6 +14,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import { useStyleSourceLists } from '../components/media/UniverseMoodBoardPicker';
 import { uuidv4 } from '../lib/uuid';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage';
+import AsciiImageLoop from '../components/codeAnimation/AsciiImageLoop';
 import BenchmarkTaskPanel from '../components/codeAnimation/BenchmarkTaskPanel';
 import BriefInputSection from '../components/codeAnimation/BriefInputSection';
 import ReferenceAssetsSection from '../components/codeAnimation/ReferenceAssetsSection';
@@ -41,6 +42,7 @@ function FastCodeAnimation() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
+      <AsciiImageLoop references={draft.referenceImages} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
         <span>Runs on</span>
         <div className="min-w-0 max-w-full sm:max-w-md"><DefaultModelWidget /></div>
@@ -123,7 +125,7 @@ export default function CodeAnimation() {
       header={<PageHeader
         icon={FileCode2}
         title="Code Animation"
-        subtitle="Prompt an LLM to code an animated film, with no assets, in a universe's style, then preview it and record it to video."
+        subtitle="Render a still image as an ASCII loop, or use a model to code, preview and export an animated film."
       />}
       navigation={<RouteTabsHeader
         ariaLabel="Animation mode"

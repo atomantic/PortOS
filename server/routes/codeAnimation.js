@@ -22,6 +22,7 @@
 
 import { Router } from '../lib/http/index.js';
 import codeAnimationFilms from './codeAnimationFilms.js';
+import codeAnimationPresets from './codeAnimationPresets.js';
 import { soundAssetSchema, stageProductionSoundAsset } from '../services/codeAnimation/soundAssets.js';
 import { ensureCodeAnimationSoundtrackTrack, startCodeAnimationSoundtrack } from '../services/codeAnimation/soundtrack.js';
 import { preflightProductionProject } from '../services/codeAnimation/preflight.js';
@@ -72,6 +73,7 @@ import {
 
 const router = Router();
 router.use('/films', codeAnimationFilms);
+router.use('/presets', codeAnimationPresets);
 
 router.get('/options', (_req, res) => {
   res.json(getCodeAnimationOptions());
