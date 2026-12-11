@@ -28,7 +28,7 @@ const STATUS_QUANTA = 8;
 export function validateSynthScore(result, source) {
   const checked = validateStudioScore(result?.score, source);
   if (!checked.ok) return checked;
-  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score };
+  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score, original: checked.original };
 }
 
 // The worklet module: the engine's own source plus a thin processor. A

@@ -3,7 +3,7 @@ export function checkRevision(original, candidate, { locked, target, range }) {
   if (!locked.length && !target && !range) return '';
   if (!candidate || !original) return 'Compile the original before constraining a revision.';
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop']) {
+  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop', 'barTimes', 'meters']) {
     if (!same(original[key], candidate[key])) return `Revision changed protected setting: ${key}.`;
   }
   const names = (score) => score.tracks.map((track) => track.name);
@@ -16,7 +16,7 @@ export function checkRevision(original, candidate, { locked, target, range }) {
       const outside = (item) => ({
         intensity: item.intensity,
         layers: item.layers.map(({ notes, bus }) => ({
-          bus, notes: notes.filter(({ t, d }) => t < range[0] * original.barSeconds || t + d > range[1] * original.barSeconds + 1e-6),
+          bus, notes: notes.filter(({ t, d }) => t < (original.barTimes?.[range[0]] ?? range[0] * original.barSeconds) || t + d > (original.barTimes?.[range[1]] ?? range[1] * original.barSeconds) + 1e-6),
         })),
       });
       if (!same(outside(track), outside(next))) return `Revision changed ${track.name} outside the selected bars or altered a shared effect.`;

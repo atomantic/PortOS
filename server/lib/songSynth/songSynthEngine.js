@@ -811,10 +811,17 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
   };
 
+  const barTime = (bar) => score.barTimes?.[bar] ?? bar * score.barSeconds;
+  const musicalPosition = (time) => {
+    if (!score.barTimes) return time / score.barSeconds;
+    const i = clamp(lowerBound(score.barTimes, time) - 1, 0, score.bars - 1);
+    return i + (time - barTime(i)) / (barTime(i + 1) - barTime(i));
+  };
+
   const renderBlock = (frames, taps, tapOffset) => {
     const startSeconds = position / sampleRate;
     const endSeconds = (position + frames) / sampleRate;
-    const bars = startSeconds / score.barSeconds;
+    const bars = musicalPosition(startSeconds);
     // Pass 1: start the notes that begin in this block.
     for (const track of tracks) {
       track.onset = -1;
@@ -923,7 +930,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   // the exact sample boundary even if the page is backgrounded.
   engine.setLoop = (start, end) => {
     range = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= score.bars
-      ? { start: Math.round(start * score.barSeconds * sampleRate), end: Math.round(end * score.barSeconds * sampleRate) }
+      ? { start: Math.round(barTime(start) * sampleRate), end: Math.round(barTime(end) * sampleRate) }
       : null;
     if (range && (position < range.start || position >= range.end)) locate(range.start);
   };
@@ -940,10 +947,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     else levels.delete(name);
   };
   engine.setScore = (next) => {
-    const barsIn = position / sampleRate / score.barSeconds;
+    const barsIn = musicalPosition(position / sampleRate) % next.bars;
     range = null;
     load(next);
-    locate((barsIn % next.bars) * next.barSeconds * sampleRate);
+    const bar = Math.floor(barsIn);
+    locate((barTime(bar) + (barsIn - bar) * (barTime(bar + 1) - barTime(bar))) * sampleRate);
   };
   engine.trackNames = () => tracks.map((track) => track.name);
 

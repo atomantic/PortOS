@@ -32,6 +32,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
+import SectionEditor from './studio/SectionEditor';
 import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import { composerGuidance } from './studio/composer';
@@ -275,6 +276,10 @@ export default function CodePanel({
   const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
   const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
+  const applyStudio = (next) => {
+    if (next.length > CODE_MAX) toast.error('Studio edits exceed the 20,000 character limit.');
+    else if (next !== code) replaceSong(next);
+  };
   const replaceSong = (next) => {
     if (code.trim()) setHistory((prior) => [code, ...prior].slice(0, 12));
     setCode(next);
@@ -884,10 +889,11 @@ export default function CodePanel({
       {studio && languagePicker}
       {studio && aiBlock}
       {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
-        <StudioRoll score={scorePlayback.engineScore} source={code} disabled={busy || disabled} onChange={(next) => {
-          if (next.length > CODE_MAX) toast.error('Studio edits exceed the 20,000 character limit.');
-          else if (next !== code) replaceSong(next);
-        }} />
+        <>
+          <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
+            loop={loop} source={code} disabled={busy || disabled} onChange={applyStudio} />
+          <StudioRoll score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={busy || disabled} onChange={applyStudio} />
+        </>
       )}
       <div>
         <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>

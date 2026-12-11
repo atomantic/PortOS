@@ -160,6 +160,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
   useEffect(() => {
     onPlaybackRef.current?.({
       score: accepted?.score ?? null,
+      original: accepted?.original,
       engineScore: accepted?.engineScore ?? null,
       source: accepted?.source ?? '',
       peaks,
@@ -253,7 +254,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
         // A newer compile started while this one was loading: keep that one.
         if (requestIdRef.current !== pending.requestId || !mountedRef.current) return;
-        setAccepted({ score: validated.score, engineScore: validated.engineScore, source: pending.code });
+        setAccepted({ score: validated.score, engineScore: validated.engineScore, original: validated.original, source: pending.code });
         if (mod.renderPeaks) {
           const token = ++peaksTokenRef.current;
           mod.renderPeaks(validated)

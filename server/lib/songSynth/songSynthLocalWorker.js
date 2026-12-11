@@ -2,11 +2,12 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { encodeSongSynthWav, renderSongSynth } from './songSynthEngine.js';
 import { validateStudioScore } from './songSynthStudio.js';
-import { compileRestrictedSongSynth, LOCAL_SYNTH_SAMPLE_RATE as sampleRate } from './songSynthRestrictedSource.js';
+import { compileRestrictedSongSynth, LOCAL_SYNTH_MAX_SECONDS, LOCAL_SYNTH_SAMPLE_RATE as sampleRate } from './songSynthRestrictedSource.js';
 
 try {
   const checked = validateStudioScore(compileRestrictedSongSynth(workerData), workerData);
   if (!checked.ok) throw new Error(checked.error);
+  if (checked.score.seconds > LOCAL_SYNTH_MAX_SECONDS) throw new Error('Local arrangement exceeds the sketch duration limit.');
   const { left, right } = renderSongSynth(checked.score, { sampleRate, fadeOut: 0.03 });
   const wav = encodeSongSynthWav(left, right, sampleRate);
   parentPort.postMessage({ wav, durationSeconds: left.length / sampleRate }, [wav]);
