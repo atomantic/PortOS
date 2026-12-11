@@ -58,7 +58,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { basename, join } from 'path';
-import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
+import { documentFilenameSchema, confidenceOverall } from '../../lib/digitalTwinSchemas.js';
 import { readdir, readFile, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { atomicWrite, readJSONFile, PATHS, unreadableStoreError } from '../../lib/fileUtils.js';
@@ -490,10 +490,7 @@ export function mergeConfidence(local, remote) {
     if (rv > lv) { dimensions[k] = rv; changed = true; }
   }
 
-  const dimValues = Object.values(dimensions).filter((v) => typeof v === 'number');
-  const overall = dimValues.length
-    ? Math.round((dimValues.reduce((a, b) => a + b, 0) / dimValues.length) * 100) / 100
-    : 0;
+  const overall = confidenceOverall(dimensions);
 
   const localStamp = local.lastCalculated || '';
   const remoteStamp = remote.lastCalculated || '';

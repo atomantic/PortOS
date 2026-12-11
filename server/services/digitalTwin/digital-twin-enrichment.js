@@ -9,7 +9,15 @@ import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST 
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt } from './digital-twin-context.js';
-import { generateGapRecommendations } from './digital-twin-analysis.js';
+import { applyConfidenceDimensions } from './digital-twin-analysis.js';
+
+// Raise one dimension's stored confidence by CONFIDENCE_BOOST (capped at 1) and
+// re-derive overall/gaps through the shared validated writer.
+function boostConfidenceDimension(meta, dimension) {
+  const stored = meta.confidence?.dimensions?.[dimension];
+  const current = typeof stored === 'number' && Number.isFinite(stored) ? stored : 0;
+  applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
+}
 
 export function getEnrichmentCategories() {
   return Object.entries(ENRICHMENT_CATEGORIES).map(([key, config]) => ({
@@ -223,7 +231,9 @@ async function processScaleAnswerLeased(data) {
     const field = parts[1];   // e.g. 'O' or 'formality'
 
     if (!meta.traits[section]) meta.traits[section] = {};
-    const existing = meta.traits[section][field];
+    // A stored non-number (bad earlier write or peer) must not poison the blend with NaN.
+    const stored = meta.traits[section][field];
+    const existing = typeof stored === 'number' && Number.isFinite(stored) ? stored : null;
 
     // communicationProfile fields are integer 1-10
     if (section === 'communicationProfile') {
@@ -241,20 +251,7 @@ async function processScaleAnswerLeased(data) {
   }
 
   // Boost confidence for the dimension
-  if (!meta.confidence) meta.confidence = { overall: 0, dimensions: {}, gaps: [], lastCalculated: now() };
-  if (!meta.confidence.dimensions) meta.confidence.dimensions = {};
-  const currentConf = meta.confidence.dimensions[scaleDef.dimension] || 0;
-  meta.confidence.dimensions[scaleDef.dimension] = Math.min(1, Math.round((currentConf + CONFIDENCE_BOOST) * 100) / 100);
-
-  // Recalculate overall confidence
-  const dimValues = Object.values(meta.confidence.dimensions);
-  meta.confidence.overall = dimValues.length > 0
-    ? Math.round((dimValues.reduce((a, b) => a + b, 0) / dimValues.length) * 100) / 100
-    : 0;
-
-  // Regenerate gap recommendations
-  meta.confidence.gaps = generateGapRecommendations(meta.confidence.dimensions);
-  meta.confidence.lastCalculated = now();
+  boostConfidenceDimension(meta, scaleDef.dimension);
 
   // Record scale answer
   if (!meta.enrichment.scaleQuestionsAnswered) meta.enrichment.scaleQuestionsAnswered = {};
@@ -285,7 +282,7 @@ async function processScaleAnswerLeased(data) {
     contentAdded: formattedContent,
     traitsUpdated: true,
     dimension: scaleDef.dimension,
-    newConfidence: meta.confidence.dimensions[scaleDef.dimension]
+    newConfidence: meta.confidence?.dimensions?.[scaleDef.dimension]
   };
 }
 
@@ -369,18 +366,7 @@ async function persistEnrichmentAnswer(category, config, formattedContent) {
   };
   const dimension = categoryToDimension[category];
   if (dimension) {
-    if (!meta.confidence) meta.confidence = { overall: 0, dimensions: {}, gaps: [], lastCalculated: now() };
-    if (!meta.confidence.dimensions) meta.confidence.dimensions = {};
-    const currentConf = meta.confidence.dimensions[dimension] || 0;
-    meta.confidence.dimensions[dimension] = Math.min(1, Math.round((currentConf + CONFIDENCE_BOOST) * 100) / 100);
-
-    const dimValues = Object.values(meta.confidence.dimensions);
-    meta.confidence.overall = dimValues.length > 0
-      ? Math.round((dimValues.reduce((a, b) => a + b, 0) / dimValues.length) * 100) / 100
-      : 0;
-
-    meta.confidence.gaps = generateGapRecommendations(meta.confidence.dimensions);
-    meta.confidence.lastCalculated = now();
+    boostConfidenceDimension(meta, dimension);
   }
 
   await saveEnrichmentDocument(target, target.existingContent + '\n' + formattedContent, meta);
@@ -394,7 +380,7 @@ async function persistEnrichmentAnswer(category, config, formattedContent) {
     targetDoc: config.targetDoc,
     contentAdded: formattedContent,
     dimension,
-    newConfidence: dimension ? meta.confidence.dimensions[dimension] : undefined
+    newConfidence: dimension ? meta.confidence?.dimensions?.[dimension] : undefined
   };
 }
 

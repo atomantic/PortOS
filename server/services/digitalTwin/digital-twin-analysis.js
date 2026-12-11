@@ -3,7 +3,16 @@ import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget } from '../../lib/contextBudget.js';
-import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
+import {
+  documentFilenameSchema,
+  bigFiveSchema,
+  communicationProfileSchema,
+  valuedTraitSchema,
+  confidenceSchema,
+  confidenceDimensionEnum,
+  confidenceOverall,
+} from '../../lib/digitalTwinSchemas.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt, readTwinDoc } from './digital-twin-context.js';
@@ -368,38 +377,62 @@ export async function getTraits() {
   return meta.traits || null;
 }
 
+// Field-by-field merge of an object section: keep only candidate fields that
+// pass their schema; an absent or non-object section keeps the stored value.
+function mergeSectionFields(current, candidate, schema) {
+  if (!isPlainObject(candidate)) return current;
+  const merged = { ...(isPlainObject(current) ? current : {}) };
+  for (const [key, fieldSchema] of Object.entries(schema.shape)) {
+    if (candidate[key] === undefined) continue;
+    const result = fieldSchema.safeParse(candidate[key]);
+    if (result.success) merged[key] = result.data;
+  }
+  return merged;
+}
+
+function mergeValuesHierarchy(current, candidate) {
+  if (!Array.isArray(candidate)) return current;
+  const valid = candidate.flatMap((entry) => {
+    const result = valuedTraitSchema.safeParse(entry);
+    return result.success ? [result.data] : [];
+  }).slice(0, 20);
+  // A valid empty list clears; a non-empty list with nothing valid is garbage.
+  return candidate.length > 0 && valid.length === 0 ? current : valid;
+}
+
+/**
+ * Merge a model answer or manual edit into the stored traits. Each section is
+ * validated against the Digital Twin schemas: bigFive and communicationProfile
+ * merge field by field keeping only valid fields, valuesHierarchy is replaced
+ * by its valid entries (an empty list clears), and an absent or invalid section
+ * keeps the stored value. Stamps are the caller's concern.
+ */
+export function mergeTraits(current, candidate) {
+  const base = isPlainObject(current) ? current : {};
+  const source = isPlainObject(candidate) ? candidate : {};
+  const merged = { ...base };
+  const sections = {
+    bigFive: mergeSectionFields(base.bigFive, source.bigFive, bigFiveSchema),
+    valuesHierarchy: mergeValuesHierarchy(base.valuesHierarchy, source.valuesHierarchy),
+    communicationProfile: mergeSectionFields(base.communicationProfile, source.communicationProfile, communicationProfileSchema),
+  };
+  for (const [key, value] of Object.entries(sections)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
 /**
  * Update traits manually (partial update)
  */
 export async function updateTraits(updates) {
   let newTraits;
   await mutateMeta((meta) => {
-    const currentTraits = meta.traits || {};
-
     newTraits = {
-      ...currentTraits,
+      ...mergeTraits(meta.traits, updates),
       lastAnalyzed: new Date().toISOString(),
       analysisVersion: 'manual'
     };
-
-    // Merge Big Five if provided
-    if (updates.bigFive) {
-      newTraits.bigFive = { ...currentTraits.bigFive, ...updates.bigFive };
-    }
-
-    // Replace values hierarchy if provided
-    if (updates.valuesHierarchy) {
-      newTraits.valuesHierarchy = updates.valuesHierarchy;
-    }
-
-    // Merge communication profile if provided
-    if (updates.communicationProfile) {
-      newTraits.communicationProfile = {
-        ...currentTraits.communicationProfile,
-        ...updates.communicationProfile
-      };
-    }
-
     meta.traits = newTraits;
   });
   digitalTwinEvents.emit('traits:updated', newTraits);
@@ -450,16 +483,16 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
     return parsedTraits;
   }
 
-  // Save to meta
-  const traits = {
-    bigFive: parsedTraits.bigFive,
-    valuesHierarchy: parsedTraits.valuesHierarchy,
-    communicationProfile: parsedTraits.communicationProfile,
-    lastAnalyzed: new Date().toISOString(),
-    analysisVersion: '1.0'
-  };
-
-  await mutateMeta((latest) => { latest.traits = traits; });
+  // Save to meta, keeping stored sections the answer omitted or got wrong
+  let traits;
+  await mutateMeta((latest) => {
+    traits = {
+      ...mergeTraits(latest.traits, parsedTraits),
+      lastAnalyzed: new Date().toISOString(),
+      analysisVersion: '1.0'
+    };
+    latest.traits = traits;
+  });
   digitalTwinEvents.emit('traits:analyzed', traits);
 
   // Recalculate confidence with updated traits
@@ -530,15 +563,12 @@ export async function calculateConfidence(providerId, model) {
     const parsed = parseConfidenceResponse(result.text, prompt);
 
     if (!parsed.error) {
-      const confidence = {
-        ...parsed,
-        lastCalculated: new Date().toISOString()
-      };
-
-      await mutateMeta((latest) => { latest.confidence = confidence; });
-      digitalTwinEvents.emit('confidence:calculated', confidence);
-
-      return { confidence };
+      let confidence = null;
+      await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
+      if (confidence) {
+        digitalTwinEvents.emit('confidence:calculated', confidence);
+        return { confidence };
+      }
     }
   }
 
@@ -581,24 +611,49 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
     identity: calculateDimensionConfidence(contentLower, ['name', 'who i am', 'identity', 'role', 'purpose', 'mission'], null, enabledDocs.some(d => d.filename.toLowerCase().includes('soul') || d.category === 'core'))
   };
 
-  // Calculate overall
-  const scores = Object.values(dimensions);
-  const overall = scores.reduce((a, b) => a + b, 0) / scores.length;
-
-  // Generate gaps for low-confidence dimensions
-  const gaps = generateGapRecommendations(dimensions);
-
-  const confidence = {
-    overall: Math.round(overall * 100) / 100,
-    dimensions,
-    gaps,
-    lastCalculated: new Date().toISOString()
-  };
-
-  await mutateMeta((latest) => { latest.confidence = confidence; });
+  let confidence = null;
+  await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, dimensions); });
+  if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };
   digitalTwinEvents.emit('confidence:calculated', confidence);
 
   return { confidence, method: 'local' };
+}
+
+/**
+ * Apply dimension scores to `meta.confidence`: invalid dimensions (unknown
+ * name, non-number, outside 0-1) are dropped and the stored value for them is
+ * kept, values are rounded, then `overall`, gaps and the stamp are derived and
+ * the result is checked against `confidenceSchema`. Returns the new confidence
+ * block, or null (meta untouched) when nothing valid was supplied.
+ */
+export function applyConfidenceDimensions(meta, dimensions) {
+  const accepted = (source) => {
+    const out = {};
+    if (!isPlainObject(source)) return out;
+    for (const [name, value] of Object.entries(source)) {
+      if (!confidenceDimensionEnum.safeParse(name).success) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) continue;
+      out[name] = Math.round(value * 100) / 100;
+    }
+    return out;
+  };
+  const incoming = accepted(dimensions);
+  if (Object.keys(incoming).length === 0) return null;
+
+  const merged = { ...accepted(meta.confidence?.dimensions), ...incoming };
+  const candidate = {
+    overall: confidenceOverall(merged),
+    dimensions: merged,
+    gaps: generateGapRecommendations(merged),
+    lastCalculated: new Date().toISOString()
+  };
+  const check = confidenceSchema.safeParse(candidate);
+  if (!check.success) {
+    console.warn(`⚠️ Digital twin confidence rejected at ${check.error.issues[0]?.path?.join('.')}: ${check.error.issues[0]?.message}`);
+    return null;
+  }
+  meta.confidence = candidate;
+  return candidate;
 }
 
 function calculateDimensionConfidence(content, keywords, existingScore, hasDocument = false) {

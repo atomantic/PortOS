@@ -315,6 +315,14 @@ export const confidenceSchema = z.object({
   lastCalculated: z.string().datetime().optional()
 });
 
+/** Mean of the numeric dimension scores, rounded to 2 decimals (0 when none). */
+export function confidenceOverall(dimensions) {
+  const values = Object.values(dimensions || {}).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  return values.length
+    ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100
+    : 0;
+}
+
 // Full meta.json schema
 export const digitalTwinMetaSchema = z.object({
   version: z.string().default('1.0.0'),
