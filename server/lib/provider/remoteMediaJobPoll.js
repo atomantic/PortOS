@@ -1,13 +1,12 @@
 // Shared polling, cancellation and unsettled billing bookkeeping for paid remote media jobs.
 import { maintenance } from '../maintenanceAdmission.js';
 
-export const createRemoteJobEntry = (meta) => ({
-  ...meta,
-  controller: new AbortController(),
-  aborted: false,
-  remoteTerminal: false,
-  cancelPromise: null,
-});
+export function createRemoteJobEntry(meta, signal) {
+  const entry = { ...meta, remoteTerminal: false, cancelPromise: null };
+  // Derived workers already own the signal. Other providers still own their request controller.
+  if (signal) return { ...entry, signal, get aborted() { return signal.aborted; } };
+  return { ...entry, controller: new AbortController(), aborted: false };
+}
 
 export function waitWithAbort(ms, signal) {
   return new Promise(resolve => {
@@ -45,6 +44,7 @@ export async function pollRemoteJob({
   fetchStatus, interpretStatus, onRunning, onAbandon, onTerminal, onPoll, onStatus,
   timeoutReason = () => `${providerName} did not finish within ${Math.round(timeoutMs / 1000)}s`,
 }) {
+  const signal = entry.signal ?? entry.controller.signal;
   let statusFailures = 0;
   while (Date.now() < deadline && !entry.aborted) {
     onPoll?.();
@@ -57,7 +57,7 @@ export async function pollRemoteJob({
         await onAbandon(entry);
         return { outcome: 'failed', reason: `${providerName} status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
       }
-      await waitWithAbort(pollIntervalMs, entry.controller.signal);
+      await waitWithAbort(pollIntervalMs, signal);
       continue;
     }
 
@@ -72,7 +72,7 @@ export async function pollRemoteJob({
     }
     deadline = onRunning?.(status) ?? deadline;
     onStatus?.(status);
-    await waitWithAbort(pollIntervalMs, entry.controller.signal);
+    await waitWithAbort(pollIntervalMs, signal);
   }
 
   // This also sends cancellation when the receipt arrived after a local abort.

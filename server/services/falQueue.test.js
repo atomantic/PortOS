@@ -10,10 +10,12 @@ describe('awaitFalCompletion', () => {
   it.each([
     { ok: true, json: async () => ({ status: 'IN_PROGRESS' }) },
     { ok: false, status: 503 },
-  ])('cancels without advancing the clock during a poll or retry interval (HTTP success: $ok)', async statusResponse => {
+  ].flatMap(statusResponse => [false, true].map(runnerOwned => ({ statusResponse, runnerOwned }))))
+  ('cancels without advancing the clock (HTTP success: $statusResponse.ok, runner-owned signal: $runnerOwned)', async ({ statusResponse, runnerOwned }) => {
     vi.useFakeTimers();
     const start = Date.now();
-    const entry = createFalRequestEntry('test-key');
+    const runnerController = runnerOwned ? new AbortController() : null;
+    const entry = createFalRequestEntry('test-key', runnerController?.signal);
     entry.cancelUrl = 'https://queue.fal.run/example/requests/abc/cancel';
     const cancel = vi.fn(async () => ({ ok: true }));
     const status = vi.fn(async () => statusResponse);
@@ -26,8 +28,11 @@ describe('awaitFalCompletion', () => {
     expect(status).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
 
-    entry.aborted = true;
-    entry.controller.abort();
+    if (runnerController) runnerController.abort();
+    else {
+      entry.aborted = true;
+      entry.controller.abort();
+    }
     await vi.advanceTimersByTimeAsync(0);
 
     expect(cancel).toHaveBeenCalledExactlyOnceWith(entry.cancelUrl);

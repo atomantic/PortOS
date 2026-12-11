@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { ServerError } from '../../lib/errorHandler.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg/process.js';
 import { assertSafeFilename, GALLERY_IMAGE_EXTENSIONS, resolveGalleryImage } from '../../lib/pathSafety.js';
+import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { describeRealesrganRuntime, realesrganArgs, resolveRealesrganInvocation } from '../videoGen/realesrganRuntime.js';
 import { REALESRGAN_MODELS, REALESRGAN_RUNTIME_ID } from '../videoGen/upscalePlan.js';
@@ -23,7 +24,6 @@ const MAX_NATIVE_PIXELS = 64 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = MAX_NATIVE_PIXELS / MODEL.nativeScale ** 2;
 const NATIVE_TIMEOUT_MS = 4 * 60 * 1000;
 
-const active = new Map();
 const image = (path, limitInputPixels) => sharp(path, { limitInputPixels });
 const sameSize = (a, b) => a.width === b?.width && a.height === b?.height;
 
@@ -82,22 +82,8 @@ export async function planImageUpscale(filename) {
   };
 }
 
-// The queue treats false as finalization already in progress. Cancellation
-// remains available while waiting for file publication to be admitted.
-export function cancel(jobId) {
-  const controller = active.get(jobId);
-  if (!controller) return false;
-  controller.abort();
-  return true;
-}
-
-export async function generateImage({ jobId, sourceFilename, source }) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  active.set(jobId, controller);
+async function upscaleImage({ params: { sourceFilename, source }, signal, emitProgress, beginPublication }) {
   let workDir;
-  let result;
-  let error;
   try {
     const input = await readSource(sourceFilename);
     if (!sameSize(input, source)) {
@@ -108,11 +94,10 @@ export async function generateImage({ jobId, sourceFilename, source }) {
     workDir = await mkdtemp(join(tmpdir(), 'portos-image-upscale-'));
     const normalizedPath = join(workDir, 'input.png');
     const nativePath = join(workDir, 'native.png');
-    imageGenEvents.emit('started', { generationId: jobId });
     const prepared = await image(input.path, MAX_SOURCE_PIXELS).autoOrient().toColourspace('srgb').png().toFile(normalizedPath);
     if (!sameSize(prepared, input)) throw new Error('The source changed while it was being prepared. Reopen Upscale 2× and try again.');
     signal.throwIfAborted();
-    imageGenEvents.emit('progress', { generationId: jobId, progress: 0.1, message: 'Upscaling image with Real-ESRGAN…' });
+    emitProgress({ progress: 0.1, message: 'Upscaling image with Real-ESRGAN…' });
     const ran = await runFfmpegProcess({
       bin: invocation.bin, label: 'Real-ESRGAN', signal, timeoutMs: NATIVE_TIMEOUT_MS,
       args: realesrganArgs({ input: normalizedPath, output: nativePath, ...invocation }),
@@ -125,12 +110,12 @@ export async function generateImage({ jobId, sourceFilename, source }) {
     if (measured?.format !== 'png' || !sameSize(measured, { width: input.width * MODEL.nativeScale, height: input.height * MODEL.nativeScale })) {
       throw new Error('Real-ESRGAN did not produce the expected image. Reinstall Real-ESRGAN and try again.');
     }
-    imageGenEvents.emit('progress', { generationId: jobId, progress: 0.9, message: 'Saving 2× variant…' });
+    emitProgress({ progress: 0.9, message: 'Saving 2× variant…' });
     const { data, info } = await native.resize(input.width * SCALE, input.height * SCALE).png().toBuffer({ resolveWithObject: true });
     const { metadata } = await readImageSidecar(sourceFilename);
     const { groupRoot, baseMeta } = prepareVariantBaseMeta(sourceFilename, metadata);
     const { width, height } = info;
-    result = await persistVariant({
+    const result = await persistVariant({
       sourceFilename,
       outFilename: `${randomUUID()}_upscaled.png`,
       data, width, height, sizeAfter: data.length,
@@ -144,19 +129,18 @@ export async function generateImage({ jobId, sourceFilename, source }) {
         width, height,
         createdAt: new Date().toISOString(),
       },
-      beforeWrite: () => {
-        signal.throwIfAborted();
-        active.delete(jobId);
-      },
+      beforeWrite: beginPublication,
       logLine: `🔍 Saved 2× image variant (${width}×${height})`,
     });
-  } catch (err) {
-    error = signal.aborted ? 'Canceled while running' : err.message || 'Image upscale failed';
+    return { filename: result.filename, path: result.path, width: result.width, height: result.height };
   } finally {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(err => console.error(`❌ Could not remove image upscale scratch: ${err.code}`));
-    active.delete(jobId);
   }
+}
 
-  if (error) imageGenEvents.emit('failed', { generationId: jobId, error });
-  else imageGenEvents.emit('completed', { generationId: jobId, filename: result.filename, path: result.path, width: result.width, height: result.height });
+const runner = createDerivedJobRunner({ label: 'Image upscale', events: imageGenEvents, run: upscaleImage });
+export const { cancel } = runner;
+
+export async function generateImage({ jobId, sourceFilename, source }) {
+  await runner.start(jobId, { sourceFilename, source });
 }
