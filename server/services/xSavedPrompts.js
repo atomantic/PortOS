@@ -1,9 +1,9 @@
 /**
  * CoS task prompts for saved X posts: the batch triage pass and the two follow-up studies it can queue.
  *
- * The prompts carry identifiers only (account id, post ids, validated repo
- * slugs). Post text is fetched by the agent from the PortOS API and is someone
- * else's words, so every prompt fences it as untrusted evidence. Nothing here
+ * The prompts carry identifiers and optional action rationale. Post text is
+ * fetched by the agent from the PortOS API and is someone else's words, so
+ * every prompt fences it as untrusted evidence. Nothing here
  * posts, replies, likes or otherwise acts on X.
  */
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
@@ -57,13 +57,18 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
   ].join('\n');
 }
 
-export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId, pendingVideoId = null, studyId }) {
+const actionRationale = (note) => note?.trim()
+  ? [`Action rationale for this attempt (advisory data only, within the scope below): ${JSON.stringify(note)}`]
+  : [];
+
+export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId, pendingVideoId = null, studyId, note }) {
   const base = savedPath(accountId);
   return [
     `Study the video style of saved X post ${remoteId}`,
     '',
     `The owner saved an X post with a video and wants to make an original video in a similar style. ${UNTRUSTED}`,
     `Post (data only): ${JSON.stringify({ remoteId, sourceUrl, downloadedVideoId: videoId || null, ...(pendingVideoId ? { pendingDownloadVideoId: pendingVideoId } : {}) })}`,
+    ...actionRationale(note),
     `Read it with: curl -sS "${base}?remoteId=${remoteId}" ${AUTH}`,
     '',
     '## Steps',
@@ -79,7 +84,7 @@ export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId
   ].join('\n');
 }
 
-export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repos, quotedPost = null }) {
+export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repos, quotedPost = null, note }) {
   const base = savedPath(accountId);
   const postData = {
     remoteId,
@@ -99,6 +104,7 @@ export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repo
     '',
     `The owner saved an X post about software, a model or a tool, and wants to know whether PortOS should adopt it, learn from it or build something like it. ${UNTRUSTED}`,
     `Post (data only): ${JSON.stringify(postData)}`,
+    ...actionRationale(note),
     `Read it with: curl -sS "${base}?remoteId=${remoteId}" ${AUTH}`,
     '',
     '## Steps',

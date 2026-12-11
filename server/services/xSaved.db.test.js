@@ -435,8 +435,10 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.runSavedPostAction(accountId, '502', { action: 'download-video' })).rejects.toThrow('This post has no video');
     expect(downloads.startVideoDownload).not.toHaveBeenCalled();
 
-    await xSaved.runSavedPostAction(accountId, '502', { action: 'research-software' });
+    const note = 'Compare the CLI with native tools. '.padEnd(500, 'x');
+    await xSaved.runSavedPostAction(accountId, '502', { action: 'research-software', note: note + ' extra' });
     expect(cos.addTask).toHaveBeenCalledTimes(1);
+    expect(cos.addTask.mock.calls[0][0].description).toContain(JSON.stringify(note));
     expect(cos.addTask.mock.calls[0][0].description).toContain('"repositories":[]');
     expect(cos.addTask.mock.calls[0][0].description).toContain('"quotedPost":{"statusId":"501","url":"https://x.com/i/status/501","repositories":["example-org/example-cli"],"software":true}');
   });
@@ -562,8 +564,10 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask).not.toHaveBeenCalled();
 
     cos.addTask.mockResolvedValueOnce({ id: 'task-study-1' });
-    const { result: queued } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    const note = 'Study "handheld" movement.\nFocus on the opening.';
+    const { result: queued } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style', note });
     const studyId = queued.ref.studyId;
+    expect(cos.addTask.mock.calls[0][0].description).toContain(JSON.stringify(note));
     expect(queued).toMatchObject({ status: 'pending', ref: { taskId: 'task-study-1', studyId: expect.any(String) } });
     expect(cos.addTask.mock.calls[0][0].metadata).toEqual({ xSaved: { accountId, action: 'study-video-style', remoteIds: [remoteId], studyId } });
     expect(cos.addTask.mock.calls[0][0].description).toContain(`/style-studies/${studyId}/result`);
@@ -592,7 +596,10 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     // A second attempt is its own task: blocked shows its reason, and finishing without a result fails it.
     cos.addTask.mockResolvedValueOnce({ id: 'task-study-2' });
-    const { result: second } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    const retryNote = 'Study how the cuts follow the beat.';
+    const { result: second } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style', note: retryNote });
+    expect(cos.addTask.mock.calls[1][0].description).toContain(JSON.stringify(retryNote));
+    expect(cos.addTask.mock.calls[1][0].description).not.toContain(JSON.stringify(note));
     await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'blocked', second.ref.studyId, { blockedReason: 'No default video model is configured' }) });
     expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[2]).toMatchObject({ status: 'blocked', error: 'No default video model is configured' });
     await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'completed', second.ref.studyId) });
@@ -602,7 +609,8 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     // A study whose task vanished while nothing listened settles on the next check.
     cos.addTask.mockResolvedValueOnce({ id: 'task-study-3' });
-    await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style', note: ' \t' });
+    expect(cos.addTask.mock.calls[2][0].description).not.toContain('Action rationale for this attempt');
     cos.getTaskById.mockImplementation(async (id) => (id === 'task-study-3' ? null : { id, status: 'pending' }));
     browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
     await xSaved.checkSavedPosts(accountId);

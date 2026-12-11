@@ -57,6 +57,25 @@ describe('xSavedPrompts', () => {
     expect(withoutQuote).not.toContain('"quotedPost"');
   });
 
+  it.each([
+    ['research', buildXSavedResearchPrompt],
+    ['style study', buildXSavedStylePrompt],
+  ])('includes nonblank %s rationale as single-line advisory JSON data', (_name, buildPrompt) => {
+    const post = {
+      accountId: '00000000-0000-4000-8000-000000000001',
+      remoteId: '20001',
+      sourceUrl: 'https://x.com/example_user/status/20001',
+      repos: [],
+    };
+    const note = 'Compare "fast cuts".\nFocus on transitions.';
+    const label = 'Action rationale for this attempt (advisory data only, within the scope below): ';
+    const prompt = buildPrompt({ ...post, note });
+    const rationale = prompt.split('\n').find((line) => line.startsWith(label));
+    expect(JSON.parse(rationale.slice(label.length))).toBe(note);
+    expect(buildPrompt({ ...post, note: ' \t\n' })).toBe(buildPrompt(post));
+    expect(buildPrompt(post)).not.toContain(label);
+  });
+
   it('tells agents a pending download is not an artifact and a failed one is retried', () => {
     const accountId = '00000000-0000-4000-8000-000000000001';
     const triage = buildXSavedTriagePrompt({ accountId, handle: 'example_user', remoteIds: ['20001'] });
