@@ -263,6 +263,7 @@ vi.mock('../services/pipeline/visualStages.js', async () => {
 // doesn't have to spin up the whole CD machinery.
 vi.mock('../services/pipeline/episodeVideo.js', () => ({
   ERR_NO_STORYBOARDS: 'PIPELINE_EPISODE_NO_STORYBOARDS',
+  ERR_EPISODE_PROMPT_TOO_LONG: 'PIPELINE_EPISODE_PROMPT_TOO_LONG',
   startEpisodeVideoForIssue: vi.fn(async (issueId, opts) => ({
     cdProjectId: `cd-mock-${issueId.slice(0, 6)}`,
     scenes: 2,
