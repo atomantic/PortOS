@@ -282,6 +282,18 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       },
     },
   },
+  'messages:bridge:status': {
+    direction: 'server-to-client',
+    summary: 'A chat bridge account changed connection state (pairing, connecting, connected, error, disconnected, unpaired). No session material.',
+    payloadSchema: {
+      type: 'object', required: ['accountId', 'status'], additionalProperties: false,
+      properties: {
+        accountId: { type: 'string' },
+        status: { type: 'string', enum: ['pairing', 'connecting', 'connected', 'error', 'disconnected', 'unpaired'] },
+        error: { type: 'string' },
+      },
+    },
+  },
   'cos:reviewer-verdict:recorded': {
     direction: 'server-to-client',
     summary: 'A CLI reviewer verdict was recorded on its running agent; the Learning tab re-reads its verdict stats. CoS subscribers only.',

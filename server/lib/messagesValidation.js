@@ -25,6 +25,17 @@ export const messageFetchFullBodySchema = z.object({ force: z.boolean().default(
 export const messageActionBodySchema = z.object({ action: z.enum(['archive', 'delete']) });
 export const messageTokenProviderBodySchema = z.object({ provider: z.enum(MESSAGE_TOKEN_PROVIDERS).optional() });
 
+// One step of pairing a bridge account (#22244). Values are login secrets: never logged or echoed.
+export const messageBridgePairBodySchema = z.discriminatedUnion('step', [
+  z.object({
+    step: z.literal('start'),
+    phone: z.string().trim().regex(/^\+?[0-9 ()-]{6,24}$/, 'Enter the phone number in international format, like +15551234567')
+      .transform(value => value.replace(/[ ()-]/g, '')),
+  }).strict(),
+  z.object({ step: z.literal('code'), code: z.string().trim().regex(/^[0-9]{4,8}$/, 'Enter the numeric login code') }).strict(),
+  z.object({ step: z.literal('password'), password: z.string().min(1).max(256) }).strict(),
+]);
+
 export const createAccountSchema = z.object({
   name: z.string().min(1),
   type: z.enum(MESSAGE_ACCOUNT_TYPES),
@@ -59,7 +70,7 @@ export const createDraftSchema = z.object({
   subject: z.string().optional().default(''),
   body: z.string().optional().default(''),
   generatedBy: z.enum(['ai', 'manual']).optional().default('manual'),
-  sendVia: z.enum(['api', 'playwright']).optional()
+  sendVia: z.enum(['api', 'playwright', 'bridge']).optional()
 });
 
 export const updateDraftSchema = z.object({

@@ -379,6 +379,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{messages,message,contacts,telegram}*',
       'server/lib/{message,telegram}*',
       'server/services/{message,contacts,telegram,gmail,discord,whatsapp}*',
+      'server/services/messageBridges/**',
       'client/src/pages/Messages*',
       'client/src/components/messages/!(IMessage*|Signal*)',
     ],

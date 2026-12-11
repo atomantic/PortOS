@@ -17,6 +17,7 @@
  * `tribePurge` sweep hard-deletes expired tombstones with their cascades and expires
  * `tribe_*` `record_audit` snapshots, since those copy third-party contact details.
  */
+import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureSchema, query, withTransaction } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -544,7 +545,7 @@ export async function listTouchpoints(personId, limit = 50) {
 const escapeLike = (value) => String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
 const DIRECT_TOUCHPOINT_SOURCES = new Set(['calendar', 'imessage', 'signal']);
-const MESSAGE_TOUCHPOINT_SOURCES = new Set(['gmail', 'outlook', 'teams']);
+const MESSAGE_TOUCHPOINT_SOURCES = new Set(MESSAGE_ACCOUNT_TYPES);
 
 /**
  * Erase the touchpoints a synced source wrote, plus their `record_audit`

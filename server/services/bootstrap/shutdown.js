@@ -191,6 +191,9 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     runShutdownHook('automaticUpdateReservationRecovery:stop');
     runShutdownHook('softwareAutoMaintenance:stop');
     runShutdownHook('hostedSession:stop');
+    // Close chat bridge connections; nothing durable is in flight there.
+    Promise.resolve().then(() => runShutdownHook('messageBridges:stop'))
+      .catch((err) => logBootstrapFailure('❌ Message bridge shutdown failed', err));
     // Send SIGTERM before closing HTTP and let escalation overlap the drain.
     await Promise.all([
       Promise.resolve().then(() => runShutdownHook('jev:stop'))

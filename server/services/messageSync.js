@@ -14,7 +14,7 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, safeDate, safeJSONParse, UUID_RE, tryReadFile } from '../lib/fileUtils.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
-import { defaultSyncModeForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
+import { defaultSyncModeForAccountType, isBridgeAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -312,6 +312,10 @@ export async function syncAccount(accountId, io, options = {}) {
         // Teams v2 uses service workers + WebSocket — no usable REST API yet
         const { syncPlaywright } = await import('./messagePlaywrightSync.js');
         providerResult = await syncPlaywright(account, cache, io, { mode });
+      } else if (isBridgeAccountType(account.type)) {
+        // PortOS-owned chat bridge (#22244): recent chats over the account's live connection.
+        const { syncBridgeAccount } = await import('./messageBridges/bridgeManager.js');
+        providerResult = await syncBridgeAccount(currentAccount);
       } else {
         throw new Error(`Unsupported account type: ${account.type}`);
       }
@@ -482,6 +486,36 @@ export async function syncAccount(accountId, io, options = {}) {
   } finally {
     syncLocks.delete(accountId);
   }
+}
+
+/**
+ * Store messages a bridge pushed live (#22244) without a full sync: inbox rows join the account cache
+ * (deduplicated by provider identity, trimmed to `maxMessages`), and both inbox and the user's own sent
+ * rows feed the activity timeline. Serialized on the account's cache queue with sync and the other writers.
+ */
+export async function ingestLiveMessages(accountId, { messages = [], sentMessages = [] }, io) {
+  return queueAccountWrite(accountId, async () => {
+    const account = await getAccount(accountId);
+    if (!account || account.enabled === false) return { added: 0 };
+    const cache = await loadCache(accountId);
+    const known = new Set(cache.messages.map(messageIngestionIdentity));
+    const added = messages.filter(message => !known.has(messageIngestionIdentity(message)));
+    if (added.length) {
+      cache.messages.push(...added);
+      const cap = account.syncConfig?.maxMessages;
+      if (cap && cache.messages.length > cap) {
+        cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
+        cache.messages = cache.messages.slice(0, cap);
+      }
+      await saveCache(accountId, cache);
+      emitToOperatorsOn(io, 'messages:changed', {});
+    }
+    if (added.length || sentMessages.length) {
+      await recordMessageActivity(account, [...added, ...sentMessages]).catch((err) =>
+        console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
+    }
+    return { added: added.length };
+  });
 }
 
 function mergeRefreshedMessage(cache, accountId, source, message, detail) {

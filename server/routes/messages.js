@@ -18,6 +18,7 @@ import {
   messageFetchFullBodySchema,
   messageActionBodySchema,
   messageTokenProviderBodySchema,
+  messageBridgePairBodySchema,
 } from '../lib/messagesValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -30,6 +31,7 @@ import * as messageAccounts from '../services/messageAccounts.js';
 import * as messageSync from '../services/messageSync.js';
 import * as messageDrafts from '../services/messageDrafts.js';
 import * as messageSender from '../services/messageSender.js';
+import * as messageBridges from '../services/messageBridges/bridgeManager.js';
 import { getSelectors, updateSelectors, testSelectors, launchProvider } from '../services/messagePlaywrightSync.js';
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
 import { executeAction } from '../services/messageActions.js';
@@ -45,14 +47,14 @@ const FULL_BODY_REFRESH_LIMIT = 1000;
 // === Account Routes ===
 router.get('/accounts', asyncHandler(async (req, res) => {
   const accounts = await messageAccounts.listAccounts();
-  res.json(accounts);
+  res.json(accounts.map(messageBridges.withBridgeStatus));
 }));
 
 router.post('/accounts', asyncHandler(async (req, res) => {
   const data = validateRequest(createAccountSchema, req.body);
   const account = await messageAccounts.createAccount(data);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
-  res.status(201).json(account);
+  res.status(201).json(messageBridges.withBridgeStatus(account));
 }));
 
 router.put('/accounts/:id', asyncHandler(async (req, res) => {
@@ -62,8 +64,49 @@ router.put('/accounts/:id', asyncHandler(async (req, res) => {
   const updates = validateRequest(updateAccountSchema, req.body);
   const account = await messageAccounts.updateAccount(req.params.id, updates);
   if (!account) throw new ServerError('Account not found', { status: 404 });
+  if (updates.enabled !== undefined) await messageBridges.reconcileBridgeAccount(account);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
-  res.json(account);
+  res.json(messageBridges.withBridgeStatus(account));
+}));
+
+// === Bridge pairing (#22244) ===
+// Pairing values (phone, code, 2FA password) go straight to the network login and are never stored or echoed.
+const bridgeAccountId = (req) => {
+  if (!UUID_RE.test(req.params.id)) throw new ServerError('Invalid account ID format', { status: 400 });
+  return req.params.id;
+};
+
+const bridgeAccountResponse = async (id) => {
+  const account = await messageAccounts.getAccount(id);
+  if (!account) throw new ServerError('Account not found', { status: 404 });
+  return messageBridges.withBridgeStatus(account);
+};
+
+router.post('/accounts/:id/bridge/pair', asyncHandler(async (req, res) => {
+  const id = bridgeAccountId(req);
+  const body = validateRequest(messageBridgePairBodySchema, req.body ?? {});
+  const result = await messageBridges.pairBridgeAccount(id, body);
+  if (result.step === 'done') emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json({ ...result, account: await bridgeAccountResponse(id) });
+}));
+
+router.post('/accounts/:id/bridge/cancel', asyncHandler(async (req, res) => {
+  const id = bridgeAccountId(req);
+  await messageBridges.cancelBridgePairing(id);
+  res.json(await bridgeAccountResponse(id));
+}));
+
+router.post('/accounts/:id/bridge/connect', asyncHandler(async (req, res) => {
+  const id = bridgeAccountId(req);
+  await messageBridges.connectBridgeAccount(id);
+  res.json(await bridgeAccountResponse(id));
+}));
+
+router.post('/accounts/:id/bridge/unpair', asyncHandler(async (req, res) => {
+  const id = bridgeAccountId(req);
+  await messageBridges.unpairBridgeAccount(id);
+  emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(await bridgeAccountResponse(id));
 }));
 
 router.delete('/accounts/:id', asyncHandler(async (req, res) => {
@@ -73,6 +116,8 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   // Stop scheduled ingestion, retaining the account for retry if cleanup fails.
   // Missing accounts still need cleanup: older deletions may have left orphans.
   await messageAccounts.updateAccount(req.params.id, { enabled: false });
+  // A bridge login is signed out and its encrypted session deleted before the account record goes.
+  await messageBridges.removeBridgeAccount(req.params.id);
   await messageSync.deleteCache(req.params.id);
   await messageDrafts.deleteDraftsByAccountId(req.params.id);
   // Derived copies (subjects, previews, participants) live in the Timeline and Tribe (#12984).

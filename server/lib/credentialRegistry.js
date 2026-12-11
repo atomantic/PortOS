@@ -144,6 +144,17 @@ export const CREDENTIALS = Object.freeze([
     configurePath: '/settings/telegram',
   }),
   Object.freeze({
+    id: 'telegram-user',
+    privateStore: true,
+    label: 'Telegram account API',
+    unlocks: 'Pairing your own Telegram accounts in Messages. Paste API_ID:API_HASH from my.telegram.org.',
+    tier: 'free',
+    getUrl: 'https://my.telegram.org/apps',
+    envVars: Object.freeze([]),
+    settingsPath: 'secrets.telegramUser.apiKey',
+    configurePath: '/settings/credentials',
+  }),
+  Object.freeze({
     id: 'jira',
     label: 'JIRA',
     unlocks: 'Sprint boards, ticket triage, and JIRA reports.',

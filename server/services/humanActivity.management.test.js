@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(), withTransaction: vi.fn() }));
 import { query } from '../lib/db.js';
 import { deleteEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
@@ -76,7 +77,7 @@ it('uses the Discord channel fallback consistently for listing, viewing and purg
 // viewing or purging a message thread, including imports predating conversationId
 // and account-scoped threads.
 it('uses the message thread fallback consistently for listing, viewing and purging', async () => {
-  for (const source of ['gmail', 'outlook', 'teams']) {
+  for (const source of MESSAGE_ACCOUNT_TYPES) {
     query.mockResolvedValueOnce({ rows: [{ chat_guid: 'thread-a' }, { chat_guid: 'thread-b' }] });
     const conversations = await listConversations({ source, q: 'invoice' });
     expect(conversations.map(({ chatGuid }) => chatGuid)).toEqual(['thread-a', 'thread-b']);
@@ -84,7 +85,7 @@ it('uses the message thread fallback consistently for listing, viewing and purgi
     const raw = "COALESCE(NULLIF(metadata->>'chatGuid', ''), NULLIF(metadata->>'conversationId', ''), NULLIF(metadata->>'threadId', ''), '')";
     const selector = `CASE\n  WHEN ${raw} = '' THEN ''\n  WHEN NULLIF(account_id, '') IS NOT NULL THEN jsonb_build_array(account_id, ${raw})::text\n  ELSE ${raw} END`;
     const grouping = listing.split('GROUP BY ')[1].split('\n     ORDER BY')[0];
-    expect(grouping).toContain(`WHEN source IN ('gmail', 'outlook', 'teams') THEN ${selector}`);
+    expect(grouping).toContain(`WHEN source IN (${MESSAGE_ACCOUNT_TYPES.map(type => `'${type}'`).join(', ')}) THEN ${selector}`);
     expect(listing).toContain(`LOWER(${grouping})`);
     query.mockClear();
     await sourceStats(source);

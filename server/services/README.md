@@ -17,6 +17,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `brain/` | Brain capture, entity storage (`storage/`), journals, graph, search, and peer reconciliation. |
 | `peer/` | Peer administration, execution grants and receipts, realtime sync delivery, hosted media, and usage exchange. |
 | `github/` | GitHub client and accounts, notifications, and notification-driven workflows. |
+| `messageBridges/` | PortOS-owned chat bridges behind Messages accounts: pairing, encrypted sessions, live connections and per-network adapters (Telegram). |
 | `privacy/` | Privacy Center vault, subjects, brokers, erasure and opt-out workflows, and prompt scrubbing. |
 | `memory/` | Memory backends, embedding and retrieval, classification and summarization, and federation and purge workflows. |
 | `usage/` | Usage accounting, reconciliation, backfill, retention, and fleet billing. |

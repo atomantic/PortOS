@@ -132,6 +132,10 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // chat DB (via the keychain-wrapped key) when the user opts in via
   // Settings → Signal (#2154).
   startSignalScheduler().catch(err => logBootstrapFailure('❌ Signal sync scheduler init failed', err));
+  // Reconnect paired chat bridge accounts (#22244). Network logins only; no account means no work.
+  import('../messageBridges/bridgeManager.js')
+    .then(({ startMessageBridges }) => startMessageBridges(io))
+    .catch(err => logBootstrapFailure('❌ Message bridges init failed', err));
   // Initialize Spotify sync scheduler — OFF by default; only polls the
   // recently-played API when the user connects Spotify + opts in via
   // Settings → Spotify (#2152).
