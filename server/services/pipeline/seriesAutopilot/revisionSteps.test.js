@@ -98,6 +98,14 @@ describe('runRevisionCycle (#14430)', () => {
     expect(result).toMatchObject({ pause: true, pauseKind: 'contentOverWindow' });
   });
 
+  it('halts when the restored text of a reverted revision is refused as over-window', async () => {
+    const refusal = Object.assign(new Error('Issue 1 prose is too long'), { code: 'PIPELINE_CONTENT_OVER_WINDOW' });
+    judgeIssue.mockResolvedValueOnce({ status: 'complete', qualityScore: 5 }).mockRejectedValueOnce(refusal);
+    const result = await runRevisionCycle(SERIES, record());
+    expect(result).toMatchObject({ pause: true, pauseKind: 'contentOverWindow', reason: refusal.message });
+    expect(stage.output).toBe(ORIGINAL);
+  });
+
   it('converges with no-weakest when neither the ranking nor the judge names one', async () => {
     getSeriesJudge.mockResolvedValue({ scores: [], weakest: [] });
     const run = record();

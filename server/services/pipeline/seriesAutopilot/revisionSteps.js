@@ -168,7 +168,10 @@ async function applyKeepRevertGate(record, { weakestId, stageId, preState, preSc
     // Re-judge the restored text so the persisted snapshot matches what's on
     // disk (else it lingers pinned to the rejected cut version). Skipped when the
     // budget is spent: the snapshot stays stale and the next cycle re-judges it.
-    if (!await budgetPause()) await rejudgeAndBill(weakestId, stageId, judgeLlm);
+    if (!await budgetPause()) {
+      const restored = await rejudgeAndBill(weakestId, stageId, judgeLlm);
+      if (restored?.pause) return { halt: restored };
+    }
   }
   return { decision, postScore };
 }
