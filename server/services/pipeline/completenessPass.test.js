@@ -313,6 +313,17 @@ describe('arcPlanner — manuscript completeness + derive-from-manuscript', () =
     expect(corpus.endsWith(prose)).toBe(true);
   });
 
+  it('deriveFromManuscript surfaces the provider refusal for an over-window manuscript instead of deriving from a prefix', async () => {
+    const s = await setupSeries();
+    const sea = await seasonsSvc.createSeason(s.id, { title: 'V1', episodeCountTarget: 1 });
+    const prose = 'y'.repeat(250_000);
+    await issuesSvc.createIssue({ seriesId: s.id, seasonId: sea.id, title: 'Big', arcPosition: 1, stages: { prose: { output: prose, status: 'ready' } } });
+    const refusal = 'test-provider (m): prompt needs 90000 tokens but the context window is 32768';
+    stageRunnerSpy = vi.fn(async () => { throw new Error(refusal); });
+    await expect(planner.deriveFromManuscript(s.id)).rejects.toThrow(refusal);
+    expect(stageRunnerSpy.mock.calls[0][1].manuscript ?? stageRunnerSpy.mock.calls[0][1].source ?? '').toEqual(expect.stringContaining(prose));
+  });
+
   it('deriveFromManuscript proposes a single volume + bible + zipped issue synopses', async () => {
     const s = await setupSeries();
     const sea = await seasonsSvc.createSeason(s.id, { title: 'V1', episodeCountTarget: 3 });

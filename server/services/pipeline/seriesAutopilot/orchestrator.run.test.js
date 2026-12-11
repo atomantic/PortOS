@@ -643,6 +643,28 @@ describe('autopilot conductor', () => {
     expect(visualSpies.enqueueComicCover).toHaveBeenCalled();
   });
 
+  it('sends over-window prose whole and pauses with the count-and-refuse message', async () => {
+    const { seriesId, issueId } = await seedComplete();
+    await seriesSvc.updateSeries(seriesId, { universeId: 'uni-1' });
+    const prose = 'Kai wears a coat. '.repeat(15_000);
+    await issuesSvc.updateStage(issueId, 'prose', ready(prose));
+    const noun = { id: 'c1', name: 'Kai', kind: 'character', locked: false };
+    state.canonReady = false;
+    state.canonUndescribed = [noun];
+    state.canonBlockingIssues = [{ issueId, number: 1, title: 'I1', none: [noun] }];
+    const refusal = 'test-provider (m): prompt needs 90000 tokens but the context window is 32768';
+    describeCanonFromProse.mockRejectedValueOnce(new Error(refusal));
+
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+
+    expect(describeCanonFromProse.mock.calls.at(-1)[1].corpus).toBe(prose.trim());
+    const series = await seriesSvc.getSeries(seriesId);
+    expect(series.autopilot?.status).toBe('paused');
+    expect(series.autopilot?.pauseKind).toBe('providerFailed');
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload?.reason ?? series.autopilot?.pauseReason ?? '').toContain(refusal);
+  });
+
   it('files only the specific gap (not also the generic stalled) when canon pauses', async () => {
     state.canonReady = false;
     state.canonUndescribed = [{ id: 'c1', name: 'Kai', kind: 'character' }];
