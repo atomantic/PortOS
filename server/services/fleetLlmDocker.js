@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { commandOutput } from '../lib/commandExists.js';
-import { sleep } from '../lib/fileUtils.js';
+import { join } from 'node:path';
+import { sleep, tryReadFile } from '../lib/fileUtils.js';
 
 // Docker Desktop's local settings API. No TCP management port is exposed.
 function desktopRequest(path, body, pipe = 'dockerBackendApiServer') {
@@ -48,4 +49,12 @@ export async function ensureFleetDockerIntegration(project, { emit = () => {} } 
     await sleep(1000);
   }
   throw new Error('Docker WSL integration is not ready. In Docker Desktop, restart the WSL integration, then retry host setup.');
+}
+
+export async function projectComposeFiles(project) {
+  const files = ['-f', project.composeFile];
+  // The old provisioner put the prepared image tag in this local override.
+  const override = join(project.dir, 'compose.override.yaml');
+  if ((await tryReadFile(override)) !== null) files.push('-f', override);
+  return files;
 }

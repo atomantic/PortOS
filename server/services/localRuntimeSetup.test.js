@@ -64,8 +64,8 @@ vi.mock('./mtplxServerManager.js', () => mtplx);
 // suite asserts what the REGISTRY does — offers the action, refuses the wrong
 // one, delegates — while the manager's own suite covers what it does on disk.
 const vllmManager = vi.hoisted(() => ({
+  VLLM_PROVISION_RETIRED: 'PortOS no longer builds or downloads the legacy HyperQwen stack.',
   readVllmQwenSetupState: vi.fn(async () => 'ready'),
-  provisionVllmQwenProject: vi.fn(async () => ({ success: true })),
   startVllmQwenProject: vi.fn(async () => ({ success: true })),
 }));
 vi.mock('./vllmQwenManager.js', () => vllmManager);
@@ -136,7 +136,6 @@ beforeEach(() => {
   // would drive this module's poll loop for its full timeout.
   probe.probeOpenAiModels.mockReset();
   vllmManager.readVllmQwenSetupState.mockResolvedValue('ready');
-  vllmManager.provisionVllmQwenProject.mockResolvedValue({ success: true });
   vllmManager.startVllmQwenProject.mockResolvedValue({ success: true });
   mtplxCache.listMtplxCachedModels.mockResolvedValue(cachedModels([{ repo_id: 'Example/MTP-Model', validation: { ok: true } }]));
   mtplx.installMtplx.mockResolvedValue({ success: true });
@@ -730,12 +729,8 @@ describe('vllm — the registry offers it, the manager does it', () => {
     expect(describeRuntimeSetup('vllm', { installed: true, running: false, weights: 'empty' })).toEqual({
       runtime: 'vllm',
       label: 'vLLM (Qwen3.8-27B)',
-      action: 'provision-start',
-      actionLabel: 'Clone, build & prepare vLLM (Qwen3.8-27B) (~30 GB), then start',
-      // The client renders the download icon and the payload tooltip off THIS
-      // flag, so it never re-derives the answer from the action's spelling.
-      provisions: true,
-      blockedReason: null,
+      action: null, actionLabel: null, provisions: false,
+      blockedReason: expect.stringMatching(/legacy HyperQwen/),
     });
     expect(SETUP_ACTIONS).toContain('provision-start');
     restore();
@@ -756,19 +751,13 @@ describe('vllm — the registry offers it, the manager does it', () => {
     darwin();
   });
 
-  it('provisions then starts, through the manager, for the provision-start action', async () => {
+  it('refuses the old provision action without starting a container', async () => {
     const restore = pinPlatform('linux');
     pathLookup.findCommandOnPath.mockReturnValue('/usr/bin/docker');
-    probe.probeOpenAiModels
-      .mockResolvedValueOnce(unreachable)
-      .mockResolvedValueOnce(unreachable)
-      .mockResolvedValue(reachable(['qwen3.8-27b']));
+    probe.probeOpenAiModels.mockResolvedValue(unreachable);
 
-    const result = await run('provision-start');
-
-    expect(result.success).toBe(true);
-    expect(vllmManager.provisionVllmQwenProject).toHaveBeenCalledTimes(1);
-    expect(vllmManager.startVllmQwenProject).toHaveBeenCalledTimes(1);
+    expect(await run('provision-start')).toMatchObject({ success: false, error: expect.stringMatching(/legacy HyperQwen/) });
+    expect(vllmManager.startVllmQwenProject).not.toHaveBeenCalled();
     restore();
   });
 
@@ -784,7 +773,6 @@ describe('vllm — the registry offers it, the manager does it', () => {
     await run(null);
 
     // The whole point: ~30 GB is never spent on a button that did not say so.
-    expect(vllmManager.provisionVllmQwenProject).not.toHaveBeenCalled();
     expect(vllmManager.startVllmQwenProject).toHaveBeenCalledTimes(1);
     restore();
   });
@@ -799,7 +787,6 @@ describe('vllm — the registry offers it, the manager does it', () => {
     const result = await run(null);
 
     expect(result).toMatchObject({ success: false, error: expect.stringMatching(/no Qwen weights are cached/) });
-    expect(vllmManager.provisionVllmQwenProject).not.toHaveBeenCalled();
     restore();
   });
 
@@ -811,7 +798,6 @@ describe('vllm — the registry offers it, the manager does it', () => {
     const result = await run('pull-start');
 
     expect(result).toMatchObject({ success: false, error: expect.stringMatching(/cannot download model weights/) });
-    expect(vllmManager.provisionVllmQwenProject).not.toHaveBeenCalled();
     restore();
   });
 
@@ -822,8 +808,7 @@ describe('vllm — the registry offers it, the manager does it', () => {
 
     const result = await run('provision-start');
 
-    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/does not install this stack/) });
-    expect(vllmManager.provisionVllmQwenProject).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/legacy HyperQwen/) });
     expect(localLlm.installBackend).not.toHaveBeenCalled();
     restore();
   });

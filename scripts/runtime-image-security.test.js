@@ -250,7 +250,7 @@ describe('planMatrix and plan CLI', () => {
   });
 
   it('omits supercollider on pull requests that do not touch SuperCollider or scanner inputs', () => {
-    for (const changedFiles of [['docker-compose.yml'], ['docker/vllm-qwen/Dockerfile'], ['docker/eidoverse-video/Dockerfile']]) {
+    for (const changedFiles of [['docker-compose.yml'], ['docker/eidoverse-video/Dockerfile']]) {
       const planned = planMatrix({ eventName: 'pull_request', changedFiles });
       expect(planned.map((r) => `${r.target}:${r.arch}`)).toEqual(['pgvector:amd64', 'pgvector:arm64', 'eidoverse-rapier:any']);
     }

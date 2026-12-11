@@ -26,13 +26,8 @@
  * can move the provider onto the served id, or press "Serve as …" to relaunch
  * the daemon on the weights it already has under the id they picked.
  *
- * That includes the case where the daemon is installed but nothing usable is on
- * disk: the server can't start, so `setup.action` is one of the PROVISIONING
- * actions and the button fetches what is missing before starting it — MTPLX's
- * default checkpoint (`pull-start`), or the whole vLLM compose project
- * (`provision-start`: clone, build, prepare). Offering a bare "Start" there was
- * a catch-22 — the start could only ever fail, and its error message was the
- * only place the missing payload was named.
+ * Some runtimes can fetch missing weights before starting, such as MTPLX with
+ * `pull-start`. vLLM requires an already-prepared Compose project and checkpoint.
  */
 
 import { Link } from '../../lib/router/index.js';
