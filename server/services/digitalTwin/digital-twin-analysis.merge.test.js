@@ -124,6 +124,20 @@ describe('mergeTraits and updateTraits', () => {
   });
 });
 
+describe('rejected input leaves stored traits untouched', () => {
+  it('does not invent an empty section or restamp a manual edit that was wholly rejected', async () => {
+    await seedMeta({ traits: { lastAnalyzed: '2026-01-01T00:00:00.000Z', analysisVersion: '1.0' } });
+    const emit = vi.fn();
+    const { digitalTwinEvents } = await import('./digital-twin-meta.js');
+    digitalTwinEvents.on('traits:updated', emit);
+    const traits = await updateTraits({ bigFive: { O: 'x' }, communicationProfile: { formality: 99 } });
+    digitalTwinEvents.off('traits:updated', emit);
+    expect(traits).toEqual({ lastAnalyzed: '2026-01-01T00:00:00.000Z', analysisVersion: '1.0' });
+    expect((await loadMeta()).traits).toEqual(traits);
+    expect(emit).not.toHaveBeenCalled();
+  });
+});
+
 describe('confidence writes', () => {
   it('keeps the stored value for an out-of-range dimension and applies the rest', async () => {
     await seedMeta();

@@ -10,6 +10,7 @@ import { createDocument, updateDocument } from './digital-twin-documents.js';
 import {
   getAllTwinContent,
   updateTraits,
+  mergeTraits,
   calculateConfidence,
   getGapRecommendations,
   parseTraitsResponse
@@ -541,13 +542,14 @@ export async function analyzeAssessment(content, providerId, model) {
   if (parsed.valuesHierarchy) traitUpdates.valuesHierarchy = parsed.valuesHierarchy;
   if (parsed.communicationProfile) traitUpdates.communicationProfile = parsed.communicationProfile;
 
-  // Report what was stored: updateTraits drops invalid fields.
+  // Report only what passed validation (updateTraits drops the rest).
   let traitsUpdated = {};
   if (Object.keys(traitUpdates).length > 0) {
-    const stored = await updateTraits(traitUpdates);
+    await updateTraits(traitUpdates);
+    const accepted = mergeTraits({}, traitUpdates);
     traitsUpdated = Object.fromEntries(Object.keys(traitUpdates)
-      .filter((key) => stored?.[key] !== undefined)
-      .map((key) => [key, stored[key]]));
+      .filter((key) => accepted[key] !== undefined)
+      .map((key) => [key, accepted[key]]));
   }
 
   // 5. Create/update documents from suggestions
