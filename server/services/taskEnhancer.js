@@ -41,7 +41,7 @@ Output only the enhanced prompt text, without a preamble.`;
  * @returns {Promise<{enhancedDescription: string, originalDescription: string, model: string, provider: string}>}
  */
 export async function enhanceTaskPrompt(description, context = '') {
-  console.log(`✨ Enhancing task prompt: "${description.substring(0, 50)}..."`);
+  console.log(`✨ Enhancing task prompt (${description.length} chars)`);
 
   // Get prompt stage configuration for cos-task-enhance
   const stage = getStage(STAGE_NAME);
@@ -58,15 +58,17 @@ export async function enhanceTaskPrompt(description, context = '') {
   let provider;
   let model;
 
-  if (stage?.provider) {
+  if (stage?.provider && stage.enabled !== false) {
     // Use stage-configured provider
     provider = await getProviderById(stage.provider).catch(() => null);
+    if (provider?.enabled === false) provider = null;
     if (provider) model = resolveModel(provider, stage.model);
   }
 
   // Fallback to active provider if stage provider not available
   if (!provider) {
     provider = await getActiveProvider();
+    if (provider?.enabled === false) provider = null;
     if (provider) model = resolveModel(provider, stage?.model);
   }
 
