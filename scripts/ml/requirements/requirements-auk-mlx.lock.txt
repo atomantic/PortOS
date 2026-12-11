@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded depfree regeneration: uv 0.13.7; cutoff 2026-11-25T00:00:00Z; replaced qwen-omni-utils and PyAV with owned audio-only shim; retained versions and hashes unchanged.
 # AuK-Flash MLX runtime — fully-resolved, hash-pinned lock for the
 # Apple Silicon (arm64 macOS) auk-mlx virtualenv. Do not edit by hand.
@@ -141,9 +142,9 @@ click==8.5.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360 \
     --hash=sha256:ba0d2089de75ea0310e2dde03160e6ca10009947fb95a182f9b54021bb272e34
     # via huggingface-hub
-filelock==4.2.7 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:31f6f7e3a8b6f0bd89114d30c5d5218ea1cfb63e5c4aa695b7559314a209bc7f \
-    --hash=sha256:d08972bbca2b8767ee552aff877b091dd111ffb1d22de7de885766ea7d719d5e
+filelock==4.3.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
     # via huggingface-hub, torch
 fsspec==2026.9.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:0f08147951c8cb31d844c3547d631053b127863b60be04cf06e121333ee0e2fe \
