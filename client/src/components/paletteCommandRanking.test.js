@@ -28,6 +28,11 @@ describe('palette command ranking', () => {
     expect(score('layout', 'Dashboard', { keywords: ['layout'] })).toBe(300);
   });
 
+  it('finds Messages config from its chat bridge keywords', () => {
+    const config = NAV_COMMANDS_WITH_SEARCH.find((command) => command.id === 'nav.messages.config');
+    expect(rankCommands([precompute(config)], 'slack', ['slack'], 8)).toMatchObject([{ command: { id: 'nav.messages.config' }, score: 300 }]);
+  });
+
   it('scores a keystroke across 340 commands in under 2 ms', () => {
     const sampleSize = 340;
     const navigation = NAV_COMMANDS_WITH_SEARCH.slice(0, sampleSize);
