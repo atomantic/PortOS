@@ -327,7 +327,7 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
 // for reuse across many scenes — see episodeVideo) or pass `canon` and let
 // us build the map here. `series?.places` is no longer read — that field
 // was retired with the series-side canon teardown.
-// `sceneAdditions` are the style, title, setting and Featuring blocks the composer added,
+// `sceneAdditions` are the title, setting and Featuring blocks the composer added,
 // for the render's sent-prompt chips.
 export function composeVisualPromptParts({ series, description, slugline = '', extraStyle = '', placeByKey = null, matchedCharacters = [], world = null, canon = null, characterAppearances = [] }) {
   const map = placeByKey || buildPlaceByKey(canon?.places);
@@ -340,7 +340,8 @@ export function composeVisualPromptParts({ series, description, slugline = '', e
   );
   return {
     prompt: applyWorldStyle(scenePrompt, world, series),
-    sceneAdditions: additions,
+    // The style block is the series style + the caller's own text, already listed by the universe/series chips.
+    sceneAdditions: additions.filter((item) => item.id !== 'scene-style'),
   };
 }
 
