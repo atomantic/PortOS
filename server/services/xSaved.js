@@ -805,31 +805,31 @@ export async function listMindSavedPosts({ limit = 20 } = {}) {
 
 
 /** Queue one approved draft per saved post through the shared Mind policy. */
-export async function queueSavedPostRender(accountId, remoteId, { kind, backend, prompt }) {
+export async function queueSavedPostRender(accountId, remoteId, { kind, backend, prompt, review = false }) {
   return withLock(postLocks, `${accountId}:${remoteId}`, async () => {
     const account = await requireAccountRow(accountId);
     const watch = normalizeXSavedWatch(account.saved_watch);
     if (watch.triage !== 'mind' || !watch.allowMindRenders) {
       throw new ServerError('Mind draft renders are off for this X account. Record a note instead.', { status: 403, code: 'X_SAVED_RENDER_DISABLED' });
     }
-    if (backend && backend !== 'local' && !watch.allowMindHostedRenders) {
+    if (!review && backend && !['local', 'grok'].includes(backend) && !watch.allowMindHostedRenders) {
       throw new ServerError('Hosted Mind drafts are off for this X account.', { status: 403, code: 'X_SAVED_HOSTED_RENDER_DISABLED' });
     }
     const row = await requirePostRow(accountId, remoteId);
-    const existing = (row.actions || []).find(entry => entry.ref?.mediaJobId);
-    if (existing) return { status: 'already-queued', ...existing.ref, link: '/media/history' };
+    const existing = (row.actions || []).find(entry => entry.ref?.mediaJobId || entry.ref?.proposalId);
+    if (existing) return { status: existing.ref.proposalId ? 'already-proposed' : 'already-queued', ...existing.ref, link: existing.ref.proposalId ? '/review' : '/media/history' };
     if (row.state !== 'new') {
       throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
     }
     const { queueMindMediaDraft } = await import('./persistent/mindMediaDrafts.js');
-    const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId });
-    const ref = { mediaJobId: receipt.mediaJobId, kind };
-    const entry = { action: `render-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
+    const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review });
+    const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind };
+    const entry = { action: `${receipt.proposalId ? 'propose' : 'render'}-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
     await query(
       'UPDATE x_saved_posts SET actions = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2',
       [accountId, remoteId, toPgJson([...(row.actions || []), entry].slice(-MAX_ACTIONS_PER_POST))],
     );
     notify(accountId);
-    return { status: 'queued', ...ref, link: '/media/history' };
+    return { status: receipt.status, ...ref, link: receipt.link };
   });
 }

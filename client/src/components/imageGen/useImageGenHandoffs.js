@@ -6,6 +6,7 @@
  * form field state and image-input lifecycles.
  */
 
+import { useMindRenderProposal } from '../media/useMindRenderProposal';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import { appendTriggerWords } from '../../lib/loraTriggers';
@@ -53,6 +54,11 @@ export function useImageGenHandoffs({
     setQuantize,
     setSelectedLoras,
   } = setters;
+
+  useMindRenderProposal({
+    id: searchParams.get('mindRenderProposal'), kind: 'image',
+    setSearchParams, setPrompt, setNegativePrompt, setStylePreset, setSelectedUniverse,
+  });
 
   const models = modelCatalog.items;
   const modelsLoaded = modelCatalog.state !== 'loading';

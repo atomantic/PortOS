@@ -22,6 +22,18 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
+// Operator-only: the URL carries an opaque ID, never the private prompt.
+router.get('/render-proposal/:id', asyncHandler(async (req, res) => {
+  const { assertHostControl } = await import('../services/authGate.js');
+  assertHostControl(req);
+  if (req.portosAuthContext?.sessionLabel != null) {
+    throw new ServerError('Render proposals require an operator session.', { status: 403, code: 'USER_APPROVAL_REQUIRED' });
+  }
+  const { getMindRenderProposal } = await import('../services/persistent/mindRenderProposals.js');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await getMindRenderProposal(req.params.id));
+}));
+
 // GET /api/notifications/count - Get unread count
 router.get('/count', asyncHandler(async (req, res) => {
   const count = await notifications.getUnreadCount();

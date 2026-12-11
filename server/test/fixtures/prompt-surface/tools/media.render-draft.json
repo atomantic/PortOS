@@ -1,6 +1,6 @@
 {
   "name": "media.render-draft",
-  "description": "Queue one original text-only image or short video draft unrelated to an X post. Requires standalone drafts and the selected provider to be enabled by the owner. Omit backend for Local. No provider fallback, uploads or publication. Results go to Research. Do not retry an accepted job. For a saved X post always use x-saved.render instead.",
+  "description": "Queue one original text-only image or short video draft unrelated to an X post. Requires standalone drafts to be enabled. Grok always saves a proposal in Review Hub without rendering. For credits or quota, set review true to propose any provider without spending. Otherwise the provider must be approved for unattended rendering. Omit backend for Local. No provider fallback, uploads or publication. Results go to Research. Do not retry an accepted job. For a saved X post always use x-saved.render instead.",
   "schema": {
     "type": "object",
     "properties": {
@@ -30,6 +30,9 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 3000
+      },
+      "review": {
+        "type": "boolean"
       }
     },
     "required": [

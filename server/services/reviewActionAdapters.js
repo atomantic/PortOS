@@ -217,6 +217,7 @@ export function adaptNotification(notification) {
     timestamp: notification.timestamp || notification.createdAt,
     severity: severityFor(notification.priority ?? notification.severity),
     drillTo,
+    ...(policy.drillLabel ? { drillLabel: policy.drillLabel } : {}),
     operations,
     meta: {
       notificationId: notification.id,

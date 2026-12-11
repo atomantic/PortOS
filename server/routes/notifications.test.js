@@ -13,6 +13,8 @@ afterAll(cleanupTempDataRoots);
 
 const notifications = await import('../services/notifications.js');
 const { PATHS } = await import('../lib/fileUtils.js');
+const { proposeMindRender } = await import('../services/persistent/mindRenderProposals.js');
+const { adaptNotification } = await import('../services/reviewActionAdapters.js');
 const { default: notificationsRoutes } = await import('./notifications.js');
 
 const { MEMORY_APPROVAL, TASK_APPROVAL, BRIEFING_READY } = notifications.NOTIFICATION_TYPES;
@@ -28,6 +30,13 @@ const seed = async (list) => {
 
 const app = express();
 app.use(express.json());
+app.use((req, _res, next) => {
+  const session = req.headers['x-test-host-session'];
+  if (session === 'valid' || session === 'agent') req.portosAuthContext = {
+    enabled: true, authenticated: true, method: 'session', ...(session === 'agent' && { sessionLabel: 'agent' }),
+  };
+  next();
+});
 app.use('/api/notifications', notificationsRoutes);
 app.use(errorMiddleware);
 
@@ -43,6 +52,56 @@ describe('notifications routes', () => {
       note('n4', MEMORY_APPROVAL, '2025-01-04T00:00:00.000Z'),
       note('n5', BRIEFING_READY, '2025-01-05T00:00:00.000Z'),
     ]);
+  });
+
+  it('puts one pending, editable proposal in Review Hub with an opaque link', async () => {
+    const input = { kind: 'video', backend: 'grok', prompt: 'A quiet moonlit library' };
+    const first = await proposeMindRender(input);
+    expect(await proposeMindRender(input)).toEqual(first);
+    expect(first).toMatchObject({ status: 'proposed', link: '/review' });
+    const [note] = await notifications.getNotifications({ type: notifications.NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL });
+    expect(note.link).toBe(`/media/video?mindRenderProposal=${first.proposalId}`);
+    expect(note.description).not.toContain(input.prompt);
+    expect(note.metadata).not.toHaveProperty('prompt');
+    expect(adaptNotification(note)).toMatchObject({ drillLabel: 'Review render prompt', actionKind: 'media.render-proposal' });
+    const { getMindRenderProposal } = await import('../services/persistent/mindRenderProposals.js');
+    await expect(getMindRenderProposal(first.proposalId)).resolves.toEqual(input);
+    await expect(getMindRenderProposal('unrelated')).rejects.toMatchObject({ code: 'MIND_RENDER_PROPOSAL_NOT_FOUND' });
+  });
+
+  it('never leaks proposal text through notification updates or read responses', async () => {
+    const input = { kind: 'image', backend: 'grok', prompt: 'A private dusk sketch' };
+    const proposal = await proposeMindRender(input);
+    const [note] = await notifications.getNotifications({ type: notifications.NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL });
+    const changes = vi.fn();
+    notifications.notificationEvents.on('updated', changes);
+    try {
+      const response = await request(app).post(`/api/notifications/${note.id}/read`).send({});
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(response.body)).not.toContain(input.prompt);
+      await notifications.updateNotificationDetails(note.id, { description: 'Review the image', link: note.link });
+      await notifications.completeNotificationActions(({ id }) => id === note.id);
+      expect(changes).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(changes.mock.calls)).not.toContain(input.prompt);
+      await expect(proposeMindRender(input)).resolves.toEqual({ ...proposal, status: 'already-reviewed' });
+      const removed = await notifications.removeNotification(note.id);
+      expect(JSON.stringify(removed)).not.toContain(input.prompt);
+    } finally {
+      notifications.notificationEvents.off('updated', changes);
+    }
+  });
+
+  it('does not expose a proposal prompt to a request without host authority', async () => {
+    const proposed = await proposeMindRender({ kind: 'image', backend: 'grok', prompt: 'A private prompt' });
+    const result = await get(`/render-proposal/${proposed.proposalId}`);
+    expect(result.status).toBe(403);
+    expect(JSON.stringify(result.body)).not.toContain('A private prompt');
+    const url = `/render-proposal/${proposed.proposalId}`;
+    expect((await get(url).set('x-test-host-session', 'agent')).status).toBe(403);
+    const allowed = await get(url).set('x-test-host-session', 'valid');
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['cache-control']).toBe('no-store');
+    expect(allowed.body).toEqual({ kind: 'image', backend: 'grok', prompt: 'A private prompt' });
   });
 
   describe('GET /api/notifications', () => {

@@ -9888,6 +9888,9 @@
       "minLength": 1,
       "maxLength": 3000
      },
+     "review": {
+      "type": "boolean"
+     },
      "accountId": {
       "type": "string",
       "format": "uuid",
@@ -9966,6 +9969,9 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 3000
+     },
+     "review": {
+      "type": "boolean"
      }
     },
     "required": [

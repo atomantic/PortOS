@@ -6,6 +6,7 @@
  * re-clobbers edits the user made since.
  */
 
+import { useMindRenderProposal } from '../media/useMindRenderProposal';
 import { useEffect } from 'react';
 import toast from '../ui/Toast';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -43,6 +44,11 @@ export function useVideoGenUrlPrefill({
   } = fields.sampler;
   const { setMode, setSourceImageFile, setSourceImageUpload, setUnavailableSourceImageName } = fields.frames;
   const { setAudioFile, audioHandoffRef } = fields.conditioning;
+
+  useMindRenderProposal({
+    id: searchParams.get('mindRenderProposal'), kind: 'video',
+    setSearchParams, setPrompt, setNegativePrompt, setStylePreset, setSelectedUniverse,
+  });
 
   // Music renders live in the shared library rather than in the browser's
   // local file picker. Turn a render's deep-link filename into the same File

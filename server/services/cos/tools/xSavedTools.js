@@ -37,7 +37,7 @@ export const xSavedTools = [
     `Do a direct action for a saved X post: ${['download-video', 'add-to-mood-board', 'just-liked'].map(id => `${id} (${X_SAVED_ACTION_LABELS[id]})`).join(', ')}. Never queues a coding or research agent. For an issue, use issues.list and issues.file if granted; for rendering use x-saved.render. Use cos.create-task only when a real coding or delegated work task is necessary. Never posts to X.`,
     actInput, { requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', confirmation: 'capability-grant' }),
   tool('x-saved.render',
-    'Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts and the instance must allow the chosen provider. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.',
+    'Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts. Grok always saves a review proposal without rendering. Set review true to propose any provider for owner review rather than spending credits or quota. Other unattended renders require provider approval. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt or a Review Hub proposal; do not retry either.',
     renderInput, { requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', idempotent: true, confirmation: 'capability-grant' }),
   tool('x-saved.close',
     'Mark a saved X post as handled, with a short note on why it was saved and what was done.',
