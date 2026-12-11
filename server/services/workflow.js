@@ -142,7 +142,7 @@ function buildItemStageMap() {
  *   `stage-flow` edges connect entries in the `stages` list (bare stage ids
  *   like `plan` → `build`); they have no corresponding entries in `nodes`.
  */
-export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } = {}) {
+export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), collisionGapMinutes } = {}) {
   const safeHorizonHours = Math.min(24 * 14, Math.max(1, Number(horizonHours) || 24));
   const start = Number.isNaN(new Date(from).getTime()) ? new Date() : new Date(from);
   const [scheduleStatus, jobs, timezone, automations] = await Promise.all([
@@ -163,6 +163,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } 
     nodes.push({
       id: `task:${taskType}`,
       kind: 'task',
+      spawnsAgents: true,
       stage: stageId,
       label: taskType,
       enabled: !!info.enabled,
@@ -236,6 +237,10 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } 
     nodes.push({
       id: `job:${job.id}`,
       kind: 'job',
+      // Script/shell jobs normally run outside the agent pool. GitHub
+      // notifications can queue an agent handoff when autopilot is enabled.
+      spawnsAgents: !['script', 'shell'].includes(job.type)
+        || (job.type === 'script' && job.scriptHandler === 'github-notifications'),
       stage: stageId,
       label: job.name || job.id,
       enabled: !!job.enabled,
@@ -290,7 +295,8 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } 
   const timeline = projectWorkflowTimeline(nodes, {
     start,
     end: new Date(start.getTime() + safeHorizonHours * HOUR),
-    timezone
+    timezone,
+    collisionGapMinutes
   });
 
   return {
@@ -310,7 +316,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } 
  * Flexible rotation/on-demand tasks intentionally have neither because the
  * scheduler does not promise them a wall-clock position.
  */
-export function projectWorkflowTimeline(nodes, { start, end, timezone = 'UTC' }) {
+export function projectWorkflowTimeline(nodes, { start, end, timezone = 'UTC', collisionGapMinutes = 15 }) {
   const startMs = new Date(start).getTime();
   const endMs = new Date(end).getTime();
   const occurrences = [];
@@ -327,8 +333,8 @@ export function projectWorkflowTimeline(nodes, { start, end, timezone = 'UTC' })
   }
 
   occurrences.sort((a, b) => new Date(a.at) - new Date(b.at) || a.nodeId.localeCompare(b.nodeId));
-  const agentlessNodeIds = new Set(nodes.filter(item => item.kind === 'automation' && !item.spawnsAgents).map(item => item.id));
-  const collisionOccurrenceIds = findCollisionOccurrenceIds(occurrences, agentlessNodeIds);
+  const agentlessNodeIds = new Set(nodes.filter(item => item.spawnsAgents === false || (item.kind === 'automation' && item.spawnsAgents !== true)).map(item => item.id));
+  const collisionOccurrenceIds = findCollisionOccurrenceIds(occurrences, agentlessNodeIds, collisionGapMinutes);
 
   return {
     startAt: new Date(startMs).toISOString(),
@@ -738,14 +744,15 @@ const nodeDueNow = node => dueNowExtra({ reason: node?.runReason, missedSlot: no
 
 // A collision is two launches competing for agent slots; an automation that runs no agent
 // (a backup, a sync) shares the machine but not the slots, so it never rings.
-function findCollisionOccurrenceIds(occurrences, agentlessNodeIds = new Set()) {
+function findCollisionOccurrenceIds(occurrences, agentlessNodeIds, gapMinutes) {
   const ids = new Set();
+  if (gapMinutes <= 0) return ids;
   const launches = occurrences.filter(item => item.kind === 'launch' && !agentlessNodeIds.has(item.nodeId));
-  const threshold = 15 * 60_000;
+  const threshold = gapMinutes * 60_000;
   for (let i = 0; i < launches.length; i++) {
     for (let j = i + 1; j < launches.length; j++) {
       const delta = new Date(launches[j].at) - new Date(launches[i].at);
-      if (delta > threshold) break;
+      if (delta >= threshold) break;
       if (launches[i].nodeId !== launches[j].nodeId) {
         ids.add(launches[i].id);
         ids.add(launches[j].id);

@@ -10,7 +10,7 @@ vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 const optimizerStoreFixture = join(tempRoot, 'cos', 'automation-optimizer.json');
 
 // In-memory managed apps: one PortOS app and two others, with per-app overrides.
-const fixture = vi.hoisted(() => ({ apps: [], overrides: {} }));
+const fixture = vi.hoisted(() => ({ apps: [], overrides: {}, graphOptions: null }));
 
 vi.mock('../services/apps.js', () => ({
   getActiveApps: async () => fixture.apps,
@@ -40,18 +40,23 @@ vi.mock('../services/taskScheduleStore.js', () => ({
 }));
 
 vi.mock('../services/workflow.js', () => ({
-  getWorkflowGraph: async () => ({
-    nodes: [
-      { id: 'task:pr-reviewer', kind: 'task', label: 'pr-reviewer', enabled: true },
-      { id: 'automation:backup-daily', kind: 'automation', label: 'Backup', enabled: true, spawnsAgents: false },
-    ],
-    timeline: {
-      occurrences: [
-        { id: 'a', nodeId: 'task:pr-reviewer', at: '2026-12-05T09:00:00.000Z', apps: ['app-busy'], collision: true },
-        { id: 'b', nodeId: 'automation:backup-daily', at: '2026-12-05T09:05:00.000Z', collision: false },
+  getWorkflowGraph: async (options) => {
+    fixture.graphOptions = options;
+    return {
+      nodes: [
+        { id: 'task:pr-reviewer', kind: 'task', label: 'pr-reviewer', enabled: true, spawnsAgents: true },
+        { id: 'job:projection', kind: 'job', label: 'World projection', enabled: true, spawnsAgents: false },
+        { id: 'automation:backup-daily', kind: 'automation', label: 'Backup', enabled: true, spawnsAgents: false },
       ],
-    },
-  }),
+      timeline: {
+        occurrences: [
+          { id: 'a', nodeId: 'task:pr-reviewer', at: '2026-12-05T09:00:00.000Z', apps: ['app-busy'], collision: true },
+          { id: 'b', nodeId: 'automation:backup-daily', at: '2026-12-05T09:05:00.000Z', collision: false },
+          { id: 'c', nodeId: 'job:projection', at: '2026-12-05T09:15:00.000Z', collision: false },
+        ],
+      },
+    };
+  },
 }));
 
 vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
@@ -82,7 +87,7 @@ describe('automation optimizer routes', () => {
     };
     app = makeApp();
     // Reset settings between tests (the store file persists in the temp root).
-    await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: false, excludedAppIds: [], runWindow: null, weekdaysOnly: false, applyMode: 'auto' });
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: false, excludedAppIds: [], runWindow: null, weekdaysOnly: false, avoidOverlap: true, minGapMinutes: 15, applyMode: 'auto' });
   });
   afterAll(cleanup);
 
@@ -129,7 +134,20 @@ describe('automation optimizer routes', () => {
     expect(busy.automations).toEqual([expect.objectContaining({ taskType: 'pr-reviewer', appEnabled: true, effectiveInterval: '0 9 * * *', runCount: 4 })]);
     expect(inventory.apps.find(entry => entry.id === 'app-quiet')).toEqual({ id: 'app-quiet', name: 'Quiet App', included: false, reason: 'excluded' });
     expect(inventory.timeline.find(track => track.id === 'automation:backup-daily').spawnsAgents).toBe(false);
+    expect(inventory.timeline.find(track => track.id === 'job:projection').spawnsAgents).toBe(false);
+    expect(inventory.timeline.find(track => track.id === 'task:pr-reviewer').spawnsAgents).toBe(true);
     expect(inventory.collisionCount).toBe(1);
+  });
+
+  it('uses the saved spacing preferences for inventory and accepted no-change plans', async () => {
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ minGapMinutes: 5 });
+    await request(app).get('/api/cos/automation-optimizer/inventory');
+    expect(fixture.graphOptions).toEqual({ horizonHours: 168, collisionGapMinutes: 5 });
+
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ avoidOverlap: false });
+    const response = await request(app).post('/api/cos/automation-optimizer/plan').send(plan([]));
+    expect(response.body.run.status).toBe('no-change');
+    expect(fixture.graphOptions).toEqual({ horizonHours: 168, collisionGapMinutes: 0 });
   });
 
   it('applies valid changes, refuses out-of-scope or out-of-window ones, and logs before/after', async () => {

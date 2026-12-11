@@ -107,3 +107,26 @@ describe('Wiki Maintenance shipped default', () => {
     expect(data.jobs.find(j => j.id === shipped.id).promptTemplate).toBe(promptTemplate)
   })
 })
+
+describe('Automation Schedule Optimizer shipped default', () => {
+  const shipped = DEFAULT_JOBS.find(j => j.id === 'job-automation-optimizer')
+  const retired = shipped.promptTemplate
+    .replace(' Verify the configured path is a Git worktree first; if not, leave that app unchanged, note it as skipped, and continue. Do not substitute zero activity for missing evidence.', '')
+    .replace('including agent-spawning System tasks and other apps', 'including System tasks and other apps')
+    .replace(' Ignore tracks with `spawnsAgents: false`. Treat a minimum gap of zero as no spacing preference.', '')
+    .replace(' An accepted plan with no changes and no refusals is a completed run, not a blocked task, even if some apps were skipped or existing overlaps remain. Report those as notes. Only report a blocker if you could not perform the review or submit a plan.', '')
+  const mergedOptimizer = (promptTemplate) => mergeWithDefaults({
+    version: 1, jobs: [{ ...shipped, promptTemplate, _shippedDefaults: undefined, enabled: true, scheduledTime: '06:30' }],
+  }).data.jobs.find(j => j.id === shipped.id)
+
+  it('upgrades the unchanged retired prompt on pre-snapshot installs without changing the schedule', () => {
+    const job = mergedOptimizer(retired)
+    expect(job).toMatchObject({ enabled: true, scheduledTime: '06:30', promptTemplate: shipped.promptTemplate })
+    expect(job._shippedDefaults.promptTemplate).toBe(shipped.promptTemplate)
+  })
+
+  it('preserves a customized version of the retired prompt', () => {
+    const custom = `${retired}\nPrefer mid-morning review for my apps.`
+    expect(mergedOptimizer(custom).promptTemplate).toBe(custom)
+  })
+})
