@@ -11,7 +11,7 @@ router.get('/activity', asyncHandler(async (_req, res) => {
   res.json(await getSystemActivity({ includeOllama: true, includeUpdateOwnership: true }));
 }));
 
-// nvidia-smi samples. No event source — the live-activity inspector polls this
+// Hardware and GPU telemetry. No event source — the live-activity inspector polls this
 // only while it is visible. Do not call it from the global shell.
 router.get('/gpu-telemetry', asyncHandler(async (_req, res) => {
   res.json(await getGpuTelemetry());
