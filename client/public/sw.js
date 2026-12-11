@@ -113,7 +113,7 @@ const ASSET_CACHE_MAX_ENTRIES = 1500;
 
 // Same-origin static assets that are safe to serve stale-while-revalidate:
 // fonts, icons, the PWA manifest, sky textures, the logo. Matched by path.
-const STATIC_PATH_RE = /^\/(fonts|sky)\//;
+const STATIC_PATH_RE = /^\/(fonts|sky|app-icons)\//;
 const STATIC_FILE_RE = /^\/(manifest\.json|favicon\.(?:ico|svg)|apple-touch-icon\.png|icon-\d+\.png|portos-logo\.png)$/;
 
 // Matches the `/assets/...` references (entry chunk + modulepreload deps + CSS)

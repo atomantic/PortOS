@@ -327,3 +327,33 @@ describe('GeneralTab unsaved changes', () => {
     expect(within(locationCard()).getByRole('alert')).toHaveTextContent('location offline');
   });
 });
+
+describe('App icon', () => {
+  it('loads the instance choice and updates both icons and the manifest only after save', async () => {
+    getSettings.mockResolvedValueOnce({ ...SETTINGS, instanceAppIcon: 'jade' });
+    const head = ['icon', 'apple-touch-icon', 'manifest'].map(rel => {
+      const link = document.createElement('link');
+      link.rel = rel;
+      link.setAttribute('href', '/initial');
+      document.head.append(link);
+      return link;
+    });
+    try {
+      await renderTab();
+      expect(screen.getByRole('radio', { name: 'Jade Circuit' })).toBeChecked();
+      const save = screen.getByRole('button', { name: 'Save icon' });
+      expect(save).toBeDisabled();
+      fireEvent.click(screen.getByRole('radio', { name: 'Violet Orbit' }));
+      expect(head.map(link => link.getAttribute('href'))).toEqual(['/initial', '/initial', '/initial']);
+      updateSettings.mockResolvedValueOnce({ instanceAppIcon: 'violet' });
+      fireEvent.click(save);
+      await waitFor(() => expect(head.map(link => link.getAttribute('href'))).toEqual([
+        '/app-icons/violet/favicon.png', '/app-icons/violet/apple-touch-icon.png', '/instance-icon/manifest.json?icon=violet',
+      ]));
+      expect(updateSettings).toHaveBeenCalledWith({ instanceAppIcon: 'violet' }, { silent: true });
+      expect(save).toBeDisabled();
+    } finally {
+      head.forEach(link => link.remove());
+    }
+  });
+});

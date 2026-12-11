@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="ground"><stop stop-color="#144e48"/><stop offset="1" stop-color="#041820"/></radialGradient>
+    <radialGradient id="core" cx=".4" cy=".34" r=".69"><stop stop-color="#edfff5"/><stop offset=".43" stop-color="#93ffd1"/><stop offset="1" stop-color="#19bca6"/></radialGradient>
+    <linearGradient id="ring" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#d3ffb1"/><stop offset=".66" stop-color="#53efd0"/><stop offset="1" stop-color="#17a99e"/></linearGradient>
+    <path id="traces" d="M176 80v39l20 20m60-65v63m80-57v39l-20 20"/>
+  </defs>
+  <path fill="url(#ground)" d="M0 0h512v512H0z"/>
+  <g stroke="#4cc9ae" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".9" fill="none">
+    <use href="#traces"/><use href="#traces" transform="rotate(90 256 256)"/><use href="#traces" transform="rotate(180 256 256)"/><use href="#traces" transform="rotate(270 256 256)"/>
+  </g>
+  <rect x="134" y="134" width="244" height="244" rx="57" fill="#0d353b" stroke="url(#ring)" stroke-width="14"/>
+  <rect x="156" y="156" width="200" height="200" rx="39" fill="none" stroke="#38a39b" stroke-width="4"/>
+  <path d="M160 222h26l24 25m142 43h-26l-24-25m-80 87v-26l25-24m43-142v26l-25 24" fill="none" stroke="#59daba" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="58" fill="#09282e" stroke="#7fe9ba" stroke-width="8"/>
+  <circle cx="256" cy="256" r="39" fill="url(#core)"/>
+  <circle cx="244" cy="244" r="8" fill="#f0ffdc"/>
+</svg>

@@ -24,6 +24,7 @@ import {
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { instanceAppIconBootAssets } from '../server/lib/http/instanceAppIcons.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -66,7 +67,7 @@ export function validateStagedBuild(stageDir) {
     .flatMap((tag) => [...tag[0].matchAll(/\b(?:src|href)=["']([^"']+)["']/gi)])
     .map((match) => match[1]);
   for (const reference of references) {
-    const assetPath = localReferencePath(reference, stageDir);
+    const assetPath = localReferencePath(instanceAppIconBootAssets.get(reference) ?? reference, stageDir);
     if (assetPath && (!existsSync(assetPath) || !statSync(assetPath).isFile())) {
       throw new Error(`Client index references a missing staged asset: ${reference}`);
     }
@@ -215,7 +216,7 @@ export function publishStagedBuild(stageDir, distDir, { beforeIndexPublish, prun
   // explicit: every local reference is readable before the new index appears.
   const { references } = validateStagedBuild(stageDir);
   for (const reference of references) {
-    const stagedAsset = localReferencePath(reference, stageDir);
+    const stagedAsset = localReferencePath(instanceAppIconBootAssets.get(reference) ?? reference, stageDir);
     if (!stagedAsset) continue;
     const relativeAsset = relative(stageDir, stagedAsset);
     const publishedAsset = join(distDir, relativeAsset);

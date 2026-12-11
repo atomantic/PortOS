@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="ground"><stop stop-color="#3f2467"/><stop offset="1" stop-color="#110d29"/></radialGradient>
+    <radialGradient id="core" cx=".37" cy=".33" r=".68"><stop stop-color="#fff5ff"/><stop offset=".4" stop-color="#ffb1fa"/><stop offset="1" stop-color="#a541ef"/></radialGradient>
+    <linearGradient id="ring" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fae1ff"/><stop offset=".58" stop-color="#c394ff"/><stop offset="1" stop-color="#8e52ec"/></linearGradient>
+  </defs>
+  <path fill="url(#ground)" d="M0 0h512v512H0z"/>
+  <circle cx="256" cy="256" r="171" fill="none" stroke="#8f63cd" opacity=".45" stroke-width="4"/>
+  <circle cx="256" cy="256" r="126" fill="#251841" stroke="#956ade" stroke-width="9" stroke-dasharray="134 22 134 22" transform="rotate(-22 256 256)"/>
+  <ellipse cx="256" cy="256" rx="174" ry="81" transform="rotate(-38 256 256)" fill="none" stroke="url(#ring)" stroke-width="14"/>
+  <circle cx="256" cy="256" r="57" fill="#271946" stroke="#e1b6ff" stroke-width="8"/>
+  <circle cx="256" cy="256" r="38" fill="url(#core)"/>
+  <circle cx="244" cy="245" r="8" fill="#fff1ff"/>
+  <circle cx="385" cy="153" r="23" fill="#f1d9ff" stroke="#573589" stroke-width="5"/>
+  <circle cx="127" cy="361" r="14" fill="#d9adff" stroke="#573589" stroke-width="5"/>
+</svg>

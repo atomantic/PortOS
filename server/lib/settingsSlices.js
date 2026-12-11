@@ -6,6 +6,7 @@
  */
 
 import { z } from './schema/index.js';
+import { instanceAppIconIds } from './http/instanceAppIcons.js';
 import { POLLUTING_KEYS } from './objects.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
@@ -103,6 +104,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   // Plain settings that had no validator while the PUT stored unknown keys unchecked.
   ['timezone', timezoneSettingSchema],
   ['theme', themeSettingSchema],
+  ['instanceAppIcon', z.enum(instanceAppIconIds)],
   ['mortalloom', mortalloomSettingsSchema],
   ['messages', messagesSettingsSchema],
   // The Voice page's root is validated field by field with the schema of its dedicated writer (PUT /api/voice/config).

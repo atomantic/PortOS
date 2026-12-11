@@ -269,6 +269,7 @@ export default defineConfig(({ command, mode }) => {
       allowedHosts: ['.ts.net', 'localhost'],
       fs: { allow: CLIENT_FS_ALLOW },
       proxy: {
+        '^/instance-icon(?:/|$)': { target: API_TARGET, changeOrigin: true, secure: false },
         // Anchor the API namespace so client routes such as `/api-reference`
         // stay on Vite. A plain `/api` context uses `startsWith` and would
         // steal every client page whose first segment begins with those
