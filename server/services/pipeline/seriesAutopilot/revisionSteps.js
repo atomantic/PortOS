@@ -16,6 +16,7 @@ import { eligibleIssues, getComparativeRank } from '../editorial/comparativeRank
 import { buildRevisionBrief } from '../editorial/revisionBrief.js';
 import { evaluateRevisionStop, decideKeepRevert } from '../editorial/revisionStop.js';
 import { broadcast, budgetPause, providerOverrideOpts, roleLlm } from './session.js';
+import { contentOverWindowPause } from './contentOverWindowPause.js';
 
 // Mean of the judged issues' composite qualityScore (null when nothing judged).
 export function meanQualityScore(seriesJudge) {
@@ -31,7 +32,8 @@ export function meanQualityScore(seriesJudge) {
 // LLM), so a fresh issue is skipped WITHOUT even a cache-reuse call and, crucially,
 // the budget is gated BEFORE a fresh judge spends — never after. Each real judge
 // bills one cos action. Returns a pause result when the budget is exhausted with
-// judging still to do, a cancel result, or null on completion.
+// judging still to do or an issue is over the judge model's window (refused, never
+// scored from a clipped prefix), a cancel result, or null on completion.
 async function judgeAllEligible(sId, record, issues) {
   const eligible = eligibleIssues(issues);
   const { providerOverride, modelOverride, effortOverride } = roleLlm(record, 'judge');
@@ -45,14 +47,17 @@ async function judgeAllEligible(sId, record, issues) {
     // A fresh judge WILL spend an LLM call — gate the budget first, then bill.
     const gate = await budgetPause();
     if (gate) return gate;
+    let overWindow = null;
     const snap = await judgeIssue(issue.id, {
       providerDefault: providerOverride,
       modelDefault: modelOverride,
       effortDefault: effortOverride,
     }).catch((err) => {
-      console.log(`⚠️ revision: judge failed for issue ${issue.id.slice(0, 12)}: ${err.message}`);
+      overWindow = contentOverWindowPause(err);
+      console.log(`⚠️ revision: judge ${overWindow ? 'refused' : 'failed for'} issue ${issue.id.slice(0, 12)}: ${err.message}`);
       return null;
     });
+    if (overWindow) return overWindow;
     if (snap && !snap.cached && snap.status === 'complete') {
       await recordDomainUsage('cos', { actions: 1 });
     }
@@ -115,7 +120,10 @@ async function pickWeakestIssueId(sId, seriesJudge) {
 }
 
 // Force a fresh judge of one stage; bills one cos action only when it completes.
+// An over-window refusal returns `{ pause }` so the caller halts instead of keeping a
+// revision it could not score.
 async function rejudgeAndBill(issueId, stageId, judgeLlm) {
+  let overWindow = null;
   const snap = await judgeIssue(issueId, {
     stageId,
     force: true,
@@ -123,9 +131,11 @@ async function rejudgeAndBill(issueId, stageId, judgeLlm) {
     modelDefault: judgeLlm.modelOverride,
     effortDefault: judgeLlm.effortOverride,
   }).catch((err) => {
-    console.log(`⚠️ revision: re-judge failed for issue ${issueId.slice(0, 12)}: ${err.message}`);
+    overWindow = contentOverWindowPause(err);
+    console.log(`⚠️ revision: re-judge ${overWindow ? 'refused' : 'failed'} for issue ${issueId.slice(0, 12)}: ${err.message}`);
     return null;
   });
+  if (overWindow) return overWindow;
   if (snap?.status === 'complete') await recordDomainUsage('cos', { actions: 1 });
   return snap;
 }
@@ -142,6 +152,7 @@ async function applyKeepRevertGate(record, { weakestId, stageId, preState, preSc
   if (before) return { halt: before };
   const judgeLlm = roleLlm(record, 'judge');
   const reJudge = await rejudgeAndBill(weakestId, stageId, judgeLlm);
+  if (reJudge?.pause) return { halt: reJudge };
   const postScore = reJudge?.status === 'complete' ? reJudge.qualityScore : preScore;
   const decision = decideKeepRevert(preScore, postScore);
   if (decision === 'revert') {

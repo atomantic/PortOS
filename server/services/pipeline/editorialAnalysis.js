@@ -22,7 +22,7 @@ import { assertValidIssueId } from '../../lib/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject, getIssueSnapshotWithStale } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext } from '../stageRunner.js';
-import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
+import { manuscriptContentBudgetChars, assertContentFitsWindow, estimateTokens } from '../../lib/contextBudget.js';
 import { getIssue, listIssues } from './issues.js';
 import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
@@ -169,11 +169,10 @@ export async function analyzeIssue(issueId, { providerId, model, force = false }
   const characterNames = (canon.characters || []).map((c) => c?.name).filter(Boolean).slice(0, 40);
   const arc = series?.arc || null;
 
-  // Scale the content cap to the target model's context window, reserving a
-  // manuscript floor so a small/local provider window trims the issue to fit
-  // rather than overflowing on a fixed 48K floor (#1488); a big-context model gets
-  // the whole issue.
-  const { contextWindow } = await resolveStageContext(STAGE, { providerOverride: providerId, modelOverride: model });
+  // Scale the content cap to the target model's context window (#1488). Over-window
+  // content is refused below, never clipped: an analysis of a prefix would be stored
+  // as the whole issue's.
+  const { contextWindow, provider: analysisProvider, model: analysisModel } = await resolveStageContext(STAGE, { providerOverride: providerId, modelOverride: model });
   const overheadTokens = 1_500 + estimateTokens(
     [characterNames.join(', '), arc?.protagonistArc || '', (arc?.themes || []).join(', ')].join(' '),
   );
@@ -181,6 +180,12 @@ export async function analyzeIssue(issueId, { providerId, model, force = false }
     contextWindow,
     overheadTokens,
     outputReserveTokens: ANALYSIS_OUTPUT_RESERVE_TOKENS,
+  });
+
+  assertContentFitsWindow(picked.text, {
+    contentMax,
+    model: `${analysisProvider?.id}/${analysisModel || '(default)'}`,
+    label: `Issue ${issue.number ?? ''} ${picked.sourceStage}`.replace(/\s+/g, ' '),
   });
 
   const ctx = {
@@ -196,9 +201,7 @@ export async function analyzeIssue(issueId, { providerId, model, force = false }
     knownCharacters: characterNames.join(', '),
     format: picked.sourceStage === 'comicScript' ? 'comic script'
       : picked.sourceStage === 'teleplay' ? 'teleplay' : 'prose',
-    content: picked.text.length > contentMax
-      ? `${picked.text.slice(0, contentMax)}\n\n[content truncated for analysis — ${picked.text.length} chars total]`
-      : picked.text,
+    content: picked.text,
   };
 
   const result = await runStagedLLM(STAGE, ctx, {

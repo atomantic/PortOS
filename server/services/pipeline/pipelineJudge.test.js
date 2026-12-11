@@ -269,6 +269,41 @@ describe('judgeIssue — end to end', () => {
   });
 });
 
+describe('judgeIssue — over-window content', () => {
+  const SMALL_WINDOW = 20_000;
+  const budgetFrom = (message) => Number(/over the (\d+)-character budget/.exec(message)[1]);
+
+  it('refuses content over the judge budget: coded error, no provider call, nothing stored', async () => {
+    stageRunner.resolveStageContext.mockResolvedValue({ contextWindow: SMALL_WINDOW });
+    const text = `${'word '.repeat(59_999)}word`;
+    issuesSvc.getIssue.mockResolvedValue(proseIssue(text));
+
+    const err = await judgeIssue('iss-abc').catch((e) => e);
+    expect(err.code).toBe('PIPELINE_CONTENT_OVER_WINDOW');
+    expect(err.status).toBe(422);
+    expect(err.message).toContain(`${text.length} characters`);
+    expect(err.message).toMatch(/over the \d+-character budget for judge-x\/jm-heavy/);
+    expect(stageRunner.runStagedLLM).not.toHaveBeenCalled();
+    expect(fileUtils.atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('sends content exactly at the budget whole, with no truncation marker', async () => {
+    stageRunner.resolveStageContext.mockResolvedValue({ contextWindow: SMALL_WINDOW });
+    issuesSvc.getIssue.mockResolvedValue(proseIssue('x'.repeat(SMALL_WINDOW * 8)));
+    const probe = await judgeIssue('iss-abc').catch((e) => e);
+    const budget = budgetFrom(probe.message);
+
+    const text = 'a'.repeat(budget);
+    issuesSvc.getIssue.mockResolvedValue(proseIssue(text));
+    stageRunner.runStagedLLM.mockResolvedValue({ content: validJudge(7), providerId: 'judge-x', model: 'jm-heavy', runId: 'run-fit' });
+    await judgeIssue('iss-abc');
+
+    const sent = stageRunner.runStagedLLM.mock.calls[0][1].content;
+    expect(sent).toBe(text);
+    expect(sent).not.toMatch(/truncated/);
+  });
+});
+
 describe('getSeriesJudge — weakest-first ranking', () => {
   it('sorts judged issues ascending by qualityScore and reports coverage', async () => {
     const issues = [

@@ -50,12 +50,15 @@ export const AUTOPILOT_DISCARDED_MAX = 20;
 // mid-run), `providerFailed` (an LLM repair call failed outright — a provider
 // timeout, a dead CLI, a rate limit — after the prompt runner's own fallback
 // cascade was exhausted), `manual` (the user asked for a graceful pause after
-// the active step/transaction). This list must carry EVERY kind the autopilot emits:
+// the active step/transaction), `contentOverWindow` (an issue is longer than the
+// judge/verify model's context window, so it was refused rather than scored from
+// a clipped prefix). This list must carry EVERY kind the autopilot emits:
 // sanitizeAutopilot drops an unlisted one to null, which silently strips the
 // badge the UI would otherwise show.
 export const AUTOPILOT_PAUSE_KINDS = Object.freeze([
   'maxRounds', 'divergence', 'regression', 'childFailed', 'checkFindings',
   'inapplicable', 'planningOscillation', 'budget', 'providerFailed', 'manual',
+  'contentOverWindow',
 ]);
 
 // Coerce a marker counter to a non-negative integer, defaulting to 0 (so an

@@ -15,7 +15,7 @@
  */
 
 import { runStagedLLM, resolveStageContext } from '../stageRunner.js';
-import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
+import { manuscriptContentBudgetChars, assertContentFitsWindow, estimateTokens } from '../../lib/contextBudget.js';
 import { getIssue } from './issues.js';
 import { getSeries } from './series.js';
 import { shapeVerifyIssues } from './arcPlanner.js';
@@ -211,25 +211,26 @@ export async function verifyComicScript(issueId, {
 
   const series = await getSeries(issue.seriesId).catch(() => null);
 
-  // Scale the content cap to the target model's context window, reserving a
-  // manuscript floor so a small/local provider window trims the script to fit
-  // rather than overflowing on a fixed 48K floor (#1488); a big-context model gets
-  // the whole script.
-  const { contextWindow } = await resolveStageContext(STAGE, { providerDefault: providerIdDefault, modelDefault: modelIdDefault });
+  // Scale the content cap to the target model's context window (#1488). An
+  // over-window script is refused, never clipped: a verdict on a prefix would read
+  // as a verdict on the whole script.
+  const { contextWindow, provider, model } = await resolveStageContext(STAGE, { providerDefault: providerIdDefault, modelDefault: modelIdDefault });
   const overheadTokens = 1_200 + estimateTokens([series?.name, series?.logline, issue.title].filter(Boolean).join(' '));
   const contentMax = manuscriptContentBudgetChars({
     contextWindow,
     overheadTokens,
     outputReserveTokens: OUTPUT_RESERVE_TOKENS,
   });
-  const content = script.length > contentMax
-    ? `${script.slice(0, contentMax)}\n\n[script truncated for verification — ${script.length} chars total]`
-    : script;
+  assertContentFitsWindow(script, {
+    contentMax,
+    model: `${provider?.id}/${model || '(default)'}`,
+    label: `Issue ${issue.number ?? ''} comic script`.replace(/\s+/g, ' '),
+  });
 
   const ctx = {
     series: { name: series?.name || 'Untitled series', logline: series?.logline || '' },
     issue: { number: issue.number ?? '', title: issue.title || '' },
-    script: content,
+    script,
   };
 
   const { content: parsed, runId, providerId: pid, model: m } = await runStagedLLM(STAGE, ctx, {

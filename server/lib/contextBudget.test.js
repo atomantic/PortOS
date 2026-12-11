@@ -3,6 +3,7 @@ import {
   estimateTokens,
   usableInputTokens,
   manuscriptContentBudgetChars,
+  assertContentFitsWindow,
   planManuscriptPass,
   capContextOverhead,
   trimContextToBudget,
@@ -238,6 +239,19 @@ describe('contextBudget', () => {
   // Manuscript budget floor (#1459): a large re-sent context block must not
   // starve the manuscript chunk to empty on a small/fallback context window.
   // ---------------------------------------------------------------------------
+
+  describe('assertContentFitsWindow', () => {
+    it('passes text at the budget through unchanged', () => {
+      expect(assertContentFitsWindow('abcd', { contentMax: 4 })).toBe('abcd');
+    });
+
+    it('throws a coded 422 naming the count, the budget and the model when over', () => {
+      const err = (() => { try { return assertContentFitsWindow('abcde', { contentMax: 4, model: 'p/m', label: 'Issue 2 prose' }); } catch (e) { return e; } })();
+      expect(err.code).toBe('PIPELINE_CONTENT_OVER_WINDOW');
+      expect(err.status).toBe(422);
+      expect(err.message).toBe("Issue 2 prose is 5 characters, over the 4-character budget for p/m's context window; choose a model with a larger context window or shorten the text");
+    });
+  });
 
   describe('manuscriptContentBudgetChars', () => {
     it('scales up to the usable input budget on a large window', () => {
