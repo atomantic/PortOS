@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples } from './digitalTwin/inputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from './digitalTwin/inputLimits.js';
 import {
   runTestsInputSchema,
   runMultiTestsInputSchema,
@@ -13,6 +13,7 @@ import {
   testHistoryEntrySchema,
   valuesTestHistoryEntrySchema,
   importDataInputSchema,
+  spokenWrittenStyleInputSchema,
   writingAnalysisInputSchema,
   analyzeAssessmentInputSchema
 } from './digitalTwinValidation.js';
@@ -257,6 +258,16 @@ describe('LLM analysis input max-length bounds (#21399)', () => {
     const over = analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1) });
     expect(over.success).toBe(false);
     expect(over.error.issues[0].message).toContain(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
+  });
+
+  it('measures the text the spoken-style service actually sends (trimmed transcript, no blank samples)', () => {
+    const base = { ...picker, spokenTranscript: 'a'.repeat(MAX_ANALYSIS_INPUT_CHARS) + '\n' };
+    expect(spokenWrittenStyleInputSchema.safeParse(base).success).toBe(true);
+    expect(spokenWrittenStyleInputSchema.safeParse({ ...base, spokenTranscript: 'a'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1) }).success).toBe(false);
+    const blank = ' '.repeat(12_000);
+    const withBlanks = ['a'.repeat(15_000), 'a'.repeat(1_000), blank, blank];
+    expect(joinWrittenSamples(withBlanks).length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+    expect(spokenWrittenStyleInputSchema.safeParse({ ...base, writtenSamples: withBlanks }).success).toBe(true);
   });
 
   it('counts combined samples as the service joins them, separators included', () => {
