@@ -12,6 +12,7 @@
  * on ~/Library/Messages or Full Disk Access.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { join } from 'path';
 import { homedir } from 'os';
 import { rmSync, readFileSync, writeFileSync, existsSync } from 'fs';
@@ -44,13 +45,10 @@ const dataRoot = vi.hoisted(() => {
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
   const { join: joinPath } = await import('path');
-  return {
-    ...actual,
-    // imessageSync persists its cursor via dataPath(STATE_FILE) — redirect it
-    // at the export level (proxying PATHS alone wouldn't reach the internal
-    // binding dataPath closes over).
-    dataPath: (...segments) => joinPath(dataRoot, ...segments),
-  };
+  return makePathsProxy(actual, {
+    dataRoot,
+    overrides: { dataPath: (...segments) => joinPath(dataRoot, ...segments) },
+  });
 });
 
 vi.mock('./humanActivity.js', async () => {

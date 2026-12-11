@@ -7,12 +7,18 @@
  * Fixtures use placeholder data and a per-run nonce; assertions are scoped to
  * this run's own ids.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import * as humanActivity from './humanActivity.js';
 import * as tribe from './tribe.js';
 import { purgeConversation, encodeChatKey } from './imessageManage.js';
+
+vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('account-erasure-db-'),
+}));
+afterAll(cleanupTempDataRoots);
 
 let dbReady = false;
 let skipReason = '';

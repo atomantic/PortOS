@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const { recordEventsMock, autoLogTouchpointsMock, snapshotDirAttempts } = vi.hoisted(() => ({
   recordEventsMock: vi.fn(),
@@ -27,10 +28,10 @@ const dataRoot = vi.hoisted(() => {
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
   const { join: joinPath } = await import('node:path');
-  return {
-    ...actual,
-    dataPath: (...segments) => joinPath(dataRoot, ...segments),
-  };
+  return makePathsProxy(actual, {
+    dataRoot,
+    overrides: { dataPath: (...segments) => joinPath(dataRoot, ...segments) },
+  });
 });
 
 vi.mock('./humanActivity.js', async () => {

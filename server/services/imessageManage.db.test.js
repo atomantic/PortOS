@@ -8,15 +8,20 @@
  * Placeholder data with a per-run nonce; the blocklist file is redirected to a
  * temp data root so the install's real blocklist is never touched.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { rmSync } from 'node:fs';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
-import { createTempDataRoot } from '../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const root = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../lib/fileUtils.js', async (original) => ({ ...await original(), dataPath: (...parts) => join(root.dir, ...parts) }));
+vi.mock('../lib/fileUtils.js', async original => {
+  const dataRoot = () => lazyTempDataRoot('imessage-manage-db-');
+  return makePathsProxy(await original(), {
+    dataRoot,
+    overrides: { dataPath: (...parts) => join(dataRoot(), ...parts) },
+  });
+});
+afterAll(cleanupTempDataRoots);
 
 import * as humanActivity from './humanActivity.js';
 import * as tribe from './tribe.js';
@@ -46,7 +51,6 @@ const UNRELATED = `unrelated;${nonce}`;
 const DAY = '2026-07-04';
 const personIds = [];
 
-beforeAll(() => { root.dir = createTempDataRoot('imessage-manage-db-'); });
 afterAll(async () => {
   if (dbReady) {
     await query(`DELETE FROM human_activity_events WHERE source = 'imessage' AND metadata->>'chatGuid' = ANY($1::text[])`, [[SOLO, GROUP, UNRELATED]]).catch(() => {});
@@ -56,7 +60,6 @@ afterAll(async () => {
     }
     await close();
   }
-  rmSync(root.dir, { recursive: true, force: true });
 });
 
 const count = async (sql, params) => Number((await query(sql, params)).rows[0].n);
