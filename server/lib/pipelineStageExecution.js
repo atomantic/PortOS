@@ -37,3 +37,25 @@ export function applyStageExecution(metadata, stage, { taskDefaults = {}, clearI
   }
   return metadata;
 }
+
+/** Apply a provider/model layer and discard a lower layer's model when a provider is pinned. */
+export function applyProviderModelPin(metadata, pin) {
+  if (!pin?.providerId) {
+    if (pin?.model) metadata.model = pin.model;
+    return;
+  }
+  metadata.provider = pin.providerId;
+  metadata.providerId = pin.providerId;
+  // A lower layer's model may belong to a different provider. Without an
+  // explicit model for this pin, model selection uses this provider's defaults.
+  if (pin.model) metadata.model = pin.model;
+  else delete metadata.model;
+}
+
+/** Apply the explicit request above all stage, schedule and app pins. */
+export function applyRequestProviderPin(metadata, { provider, model, effort, executionOptions }) {
+  applyProviderModelPin(metadata, { providerId: provider, model });
+  if (provider) delete metadata.executionOptions;
+  if (executionOptions !== undefined) metadata.executionOptions = executionOptions;
+  if (effort) metadata.effort = effort;
+}

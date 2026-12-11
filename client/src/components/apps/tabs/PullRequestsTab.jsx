@@ -574,7 +574,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
         </p>
         {offersKind('review') && (
           <p>
-            Untrusted:Review points the <span className="font-mono">pr-reviewer</span> scheduled task at this one request instead of letting it sweep every open contributor PR. It appears only on requests it can review — opened by someone else against the default branch — and uses the providers saved on its review stages, so the Code review setting below does not apply to it. The security scan must pass before either review stage runs.
+            Untrusted:Review points the <span className="font-mono">pr-reviewer</span> scheduled task at this one request instead of letting it sweep every open contributor PR. It appears only on requests it can review — opened by someone else against the default branch — and uses the providers saved on its review stages by default. The Code review setting below does not apply to it. The security scan must pass before either review stage runs.
           </p>
         )}
         {offersKind('doReview') && (
@@ -642,7 +642,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
               onChange={event => setApplyRunWithToPrReview(event.target.checked)} className="mr-2" />
             <label htmlFor="apply-run-with-to-pr-review">Also run Untrusted:Review on the Run with provider</label>
             <p className="mt-1">
-              Off by default: Untrusted:Review is a <span className="font-mono">pr-reviewer</span> run, and that task keeps the providers saved on its own stages. Tick this to point its scan and review stages at the provider chosen above instead. Resolve &amp; merge and Do:Review always use it.
+              Untrusted:Review uses the providers saved on its own stages by default. Tick this to run its eligibility gate and code review on the provider chosen above. The security scan always uses the Abuse Guard model. Resolve &amp; merge and Do:Review always use it.
             </p>
           </div>
         )}

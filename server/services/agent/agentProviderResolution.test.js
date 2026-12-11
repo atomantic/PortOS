@@ -486,10 +486,13 @@ describe('resolveAgentProviderAndModel — public-review stages', () => {
       .toMatchObject({ ok: true, selectedModel: 'available-model' });
   });
 
-  it('blocks an unsupported stage pin without selecting another provider', async () => {
+  it.each(['eligibility', 'actions'])('blocks an unsupported PR %s pin without selecting another provider', async (role) => {
     getAllProviders.mockResolvedValue({ providers: [OPENCODE, CLAUDE], activeProvider: null });
-    const r = await resolveAgentProviderAndModel(gateTask({ provider: 'opencode' }));
+    const r = await resolveAgentProviderAndModel(gateTask({
+      analysisType: 'pr-reviewer', provider: 'opencode', pipeline: { stages: [{ role }], currentStage: 0 },
+    }));
     expect(r).toMatchObject({ ok: false, permanent: true, infrastructureCode: 'public-review-provider-pin-unavailable' });
+    expect(getFallbackProvider).not.toHaveBeenCalled();
   });
 
   // `selectModelForTask`'s real precedence: `task.metadata.model` wins outright
