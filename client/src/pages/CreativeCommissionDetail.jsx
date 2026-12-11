@@ -110,13 +110,30 @@ function CommissionDetail({ id }) {
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
+  const displayedNotes = form.dailySynth?.notes;
+  const latestNotes = commission?.dailySynth?.styleNotes.join('\n');
+  useEffect(() => {
+    if (latestNotes === undefined || savedSnapshot === null || saving || syncedIdRef.current !== commission?.id) return;
+    const saved = JSON.parse(savedSnapshot);
+    const previous = saved.dailySynth?.styleNotes.join('\n');
+    if (displayedNotes !== previous || latestNotes === previous) return;
+    setForm((prev) => ({ ...prev, dailySynth: { notes: latestNotes } }));
+    setSavedSnapshot(JSON.stringify({ ...saved, dailySynth: { styleNotes: commission.dailySynth.styleNotes } }));
+  }, [commission, displayedNotes, latestNotes, savedSnapshot, saving]);
+
   const handleSave = async () => {
     const err = validateForm(form);
     if (err) { toast.error(err); return; }
     setSaving(true);
     const submitted = snapshotForm(form);
     try {
-      const updated = await updateCommission(id, toPayload(form), { silent: true });
+      const payload = toPayload(form);
+      if (payload.dailySynth && savedSnapshot) {
+        const expectedNotes = JSON.parse(savedSnapshot).dailySynth?.styleNotes ?? [];
+        if (displayedNotes === expectedNotes.join('\n')) delete payload.dailySynth;
+        else payload.dailySynth.expectedNotes = expectedNotes;
+      }
+      const updated = await updateCommission(id, payload, { silent: true });
       setSavedSnapshot(submitted);
       setCommission((prev) => ({ ...updated, feedback: prev?.feedback ?? updated.feedback }));
       toast.success('Commission updated');
@@ -163,7 +180,7 @@ function CommissionDetail({ id }) {
       // concurrent optimistic local change (e.g. a Pause toggle) isn't clobbered.
       if (result?.commission?.id) {
         const fresh = result.commission;
-        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback } : fresh));
+        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback, ...(fresh.dailySynth ? { dailySynth: fresh.dailySynth } : {}) } : fresh));
       }
       toastRunOutcome(result, 'Run started — its render appears below once generation finishes');
     } catch (e) {

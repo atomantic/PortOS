@@ -31,24 +31,29 @@ function failureSummary(result) {
   return `Run failed: ${result?.error || 'unknown error'}`;
 }
 
-function HistoryWarningToast({ t, projectId, outcome }) {
+function HistoryWarningToast({ t, projectId, trackId, outcome }) {
+  const link = trackId ? `/music/tracks/${encodeURIComponent(trackId)}`
+    : projectId ? `/creative-director/${encodeURIComponent(projectId)}` : null;
+  const description = outcome === 'started'
+    ? 'Generation started, but this run could not be written to the commission’s history, so it will not show up in the render history.'
+    : outcome === 'completed'
+      ? 'The Synth sketch was saved to Music, but this run was not recorded in the commission’s history.'
+      : `This run was ${outcome}, but the outcome could not be written to the commission’s history.`;
   return (
     <div className="flex items-start gap-2">
       <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" aria-hidden="true" />
       <div className="text-sm">
         <p className="font-medium text-gray-100">{WARNING_LABEL}</p>
         <p className="text-gray-400">
-          {outcome === 'started'
-            ? 'Generation started, but this run could not be written to the commission’s history, so it will not show up in the render history.'
-            : `This run was ${outcome}, but the outcome could not be written to the commission’s history.`}
+          {description}
         </p>
-        {projectId ? (
+        {link ? (
           <Link
-            to={`/creative-director/${projectId}`}
+            to={link}
             onClick={() => toast.dismiss(t.id)}
             className="inline-flex items-center gap-1 mt-1 text-port-accent hover:underline"
           >
-            Open the project <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            {trackId ? 'Open the Synth sketch' : 'Open the project'} <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </Link>
         ) : null}
       </div>
@@ -72,16 +77,18 @@ function HistoryWarningToast({ t, projectId, outcome }) {
 export function toastRunOutcome(result, startedMessage) {
   const warning = result?.historyWarning;
   if (!warning) {
-    if (result?.status === 'started') toast.success(startedMessage);
+    if (result?.status === 'completed') toast.success('Synth sketch saved to Music');
+    else if (result?.status === 'started') toast.success(startedMessage);
     else toast.error(failureSummary(result));
     return;
   }
   // The reason a skip/fail happened is not what the ledger lost — keep it.
-  if (result?.status !== 'started') toast.error(failureSummary(result));
+  if (result?.status !== 'started' && result?.status !== 'completed') toast.error(failureSummary(result));
   toast((t) => (
     <HistoryWarningToast
       t={t}
       projectId={warning.projectId || result?.projectId || null}
+      trackId={result?.trackId || null}
       outcome={warning.outcome || result?.status || 'started'}
     />
   ), { duration: WARNING_DURATION_MS, icon: null, label: WARNING_LABEL });

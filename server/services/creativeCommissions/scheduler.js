@@ -278,7 +278,7 @@ async function fireCommission(commission, trigger) {
     // (the planner is itself an LLM call) — honors "off ⇒ no generation" and the
     // no-cold-LLM policy. Both reads FAIL CLOSED: if governance state can't be
     // verified we skip rather than launch a paid planner on a permissive default.
-    const [{ loadState }, { getCreativeAutonomyMode }, { getDomainBudgetStatus }] = await Promise.all([
+    const [{ loadState }, { getCreativeAutonomyMode }, { getDomainBudgetStatus, recordDomainUsage }] = await Promise.all([
       import('../cos/cosState.js'),
       import('../../lib/domainAutonomy.js'),
       import('../domainUsage.js'),
@@ -290,6 +290,19 @@ async function fireCommission(commission, trigger) {
     const budget = await getDomainBudgetStatus('cos').catch(() => null);
     if (!budget) return skip('budget-unavailable');
     if (!budget.withinBudget) return skip('budget');
+
+    if (commission.dailySynth) {
+      const { runDailySynthSketch } = await import('./dailySynthSketch.js');
+      const sketch = await runDailySynthSketch({
+        commission, trigger, profile: state.config.persistentMindProfile,
+        reload: () => getCommission(commissionId),
+        persist: (entry) => persistRun(commissionId, entry),
+        charge: () => recordDomainUsage('cos', { actions: 1 }),
+      });
+      if (sketch.status === 'completed') return outcome({ status: sketch.status, trackId: sketch.trackId }, sketch.persisted);
+      if (sketch.status === 'skipped') return skip(sketch.reason);
+      return outcome(sketch, await persistRun(commissionId, { ...sketch, trigger }));
+    }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,
     // image, music, music-video, series) has one; an unknown ability (a

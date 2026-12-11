@@ -24,6 +24,7 @@ import { trimTo } from '../lib/textUtils.js';
 import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
+import { isLocalInstanceEndpoint } from '../lib/localEndpoint.js';
 import { readFile } from 'fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
@@ -210,17 +211,26 @@ function extractCode(text) {
  * Ask the chosen provider to write the piece as code. `current` (the code in
  * the editor) turns the call into a revision of it.
  */
-export async function writeMusicCode({ language = 'strudel', providerId, model, effort, ...brief } = {}) {
+export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, ...brief } = {}) {
   assertWritableLanguage(language);
+  if (localOnly && (!providerId || !model)) {
+    throw new ServerError('A pinned local model is required.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
+  }
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'No AI provider available to write the music code', code: 'NO_PROVIDER' });
 
+  if (localOnly && (provider.type !== 'api' || !isLocalInstanceEndpoint(provider.endpoint)
+    || provider.apiKey || provider.apiKeyEnvVar || provider.gatewayBacked || provider.orcarouterBacked
+    || Object.keys(provider.envVars || {}).length || selectedModel !== model)) {
+    throw new ServerError('Choose a keyless local API model for the Synth sketch.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
+  }
   const run = await runPromptThroughProvider({
     provider,
     model: selectedModel ?? undefined,
     effort,
     prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
     source: 'music-code',
+    ...(localOnly ? { allowFallback: false, toolFree: true, timeout: 180000, absoluteTimeoutMs: 180000 } : {}),
   });
 
   const code = extractCode(run.text);

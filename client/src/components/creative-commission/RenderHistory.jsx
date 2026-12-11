@@ -43,6 +43,7 @@ const PROJECT_STATE = {
 };
 
 function renderState(run, project, projectsLoading) {
+  if (run.synthTrackId) return PROJECT_STATE.complete;
   if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-gray-400'] : null);
   if (!run.projectId) return null;
   return projectsLoading ? ['Loading…', 'text-gray-500'] : ['Render removed', 'text-gray-500'];
@@ -147,7 +148,14 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate })
           already fits, matching previewMaxWidthClass's documented approach
           in lib/creativeDirectorPreview.js. */}
       <div className="max-w-[220px] mx-auto">
-        {project ? (
+        {r.synthTrackId ? (
+          <Link
+            to={`/music/tracks/${encodeURIComponent(r.synthTrackId)}`}
+            className="my-4 inline-flex rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:bg-port-bg"
+          >
+            Open Synth draft
+          </Link>
+        ) : project ? (
           <ProjectPreview project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
         ) : (
           // `project` is null in this branch, so the placeholder falls back to

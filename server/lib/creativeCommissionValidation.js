@@ -266,7 +266,12 @@ export const creativeCommissionAssignmentSchema = z.object({
   model: z.string().trim().max(120).nullable().optional(),
 });
 
+const synthStyleNotesSchema = z.array(z.string().trim().min(1).max(500)).max(20);
+const dailySynthSchema = z.object({ styleNotes: synthStyleNotesSchema });
+const dailySynthPatchSchema = dailySynthSchema.extend({ expectedNotes: synthStyleNotesSchema.optional() });
+
 export const creativeCommissionCreateSchema = z.object({
+  dailySynth: dailySynthSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX),
   enabled: z.boolean().default(true),
   targetAbility: z.enum(CREATIVE_COMMISSION_ABILITIES).default('video'),
@@ -322,6 +327,7 @@ export const commissionFeedbackSchema = z.object({
 // ZodEffects (the schedule uses superRefine) isn't available, so we rebuild the
 // object rather than call `.partial()` on the whole create schema.
 export const creativeCommissionUpdateSchema = z.object({
+  dailySynth: dailySynthPatchSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX).optional(),
   enabled: z.boolean().optional(),
   targetAbility: z.enum(CREATIVE_COMMISSION_ABILITIES).optional(),

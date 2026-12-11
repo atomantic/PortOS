@@ -273,6 +273,7 @@ export function toForm(c) {
     name: c.name || '',
     enabled: c.enabled !== false,
     targetAbility: c.targetAbility || 'video',
+    dailySynth: c.dailySynth ? { notes: c.dailySynth.styleNotes.join('\n') } : null,
     brief: {
       intent: c.brief?.intent || '',
       genre: c.brief?.genre || '',
@@ -336,6 +337,15 @@ export function toForm(c) {
 // A blank form is just the editable projection of an empty record.
 export const blankForm = () => toForm({});
 
+export const dailySynthSketchForm = () => toForm({
+  name: 'Daily Synth Sketch',
+  enabled: false,
+  targetAbility: 'music',
+  brief: { intent: 'Make an original instrumental Synth sketch from one listening note.' },
+  dailySynth: { styleNotes: [] },
+  schedule: { kind: 'DAILY', atLocalTime: '09:00' },
+});
+
 // Build the API payload from form state, dropping fields the schedule kind doesn't use.
 export function toPayload(form) {
   const s = { kind: form.schedule.kind };
@@ -353,6 +363,7 @@ export function toPayload(form) {
     name: form.name.trim(),
     enabled: !!form.enabled,
     targetAbility: form.targetAbility,
+    ...(form.dailySynth ? { dailySynth: { styleNotes: synthStyleNotes(form) } } : {}),
     brief: {
       intent: form.brief.intent.trim(),
       genre: form.brief.genre.trim() || null,
@@ -398,7 +409,14 @@ export function patchFormState(prev, path, value) {
 // A cleared feedbackWindow is '', which Number() coerces to 0 — and 0 is the
 // valid "disable conditioning" value, so a blank field would silently turn
 // feedback off. Reject it instead of guessing intent.
+const synthStyleNotes = (form) => form.dailySynth.notes.split('\n').map((line) => line.trim()).filter(Boolean);
+
 export function validateForm(form) {
+  if (form.dailySynth) {
+    const notes = synthStyleNotes(form);
+    if (notes.length > 20 || notes.some((note) => note.length > 500)) return 'Use up to 20 notes of 500 characters each';
+    if (form.schedule.kind !== 'DAILY') return 'Daily Synth Sketch needs a daily schedule';
+  }
   if (!form.name.trim()) return 'Name is required';
   if (!form.brief.intent.trim()) return 'Brief intent is required';
   const fw = Number(form.feedbackWindow);

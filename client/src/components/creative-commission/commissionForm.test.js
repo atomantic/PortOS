@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  toForm, toPayload, blankForm, patchFormState, validateForm,
+  toForm, toPayload, blankForm, dailySynthSketchForm, patchFormState, validateForm,
   describeSchedule, describeAssignment,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, GENERATION_DEFAULTS_BY_ABILITY,
   generationToForm, mergeGenerationForAbility, generationToPayload,
@@ -9,6 +9,17 @@ import {
 } from './commissionForm.js';
 
 describe('commissionForm helpers', () => {
+  it('starts the Daily Synth preset paused and round-trips independent listening notes', () => {
+    const form = dailySynthSketchForm();
+    expect(form).toMatchObject({ enabled: false, targetAbility: 'music', schedule: { kind: 'DAILY' } });
+    form.dailySynth.notes = ' Tape wobble \n\n Dry synth drums';
+    expect(validateForm(form)).toBeNull();
+    const payload = toPayload(form);
+    expect(payload.dailySynth.styleNotes).toEqual(['Tape wobble', 'Dry synth drums']);
+    expect(toForm(payload).dailySynth.notes).toBe('Tape wobble\nDry synth drums');
+    expect(toPayload(blankForm())).not.toHaveProperty('dailySynth');
+  });
+
   describe('toForm', () => {
     it('fills gaps so every input stays controlled from an empty record', () => {
       const f = toForm({});

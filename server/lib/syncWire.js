@@ -508,7 +508,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // wins. Whole-record LWW over what remains (id/name/targetAbility/brief/
       // generation/feedbackWindow), hashed in full by contentHashForRecord.
       const { deleted: _d, deletedAt: _da, schedule: _s, runs: _r, assignment: _a,
-        feedback: _f, enabled: _e, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
+        feedback: _f, enabled: _e, dailySynth: _ds, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
       const briefClock = typeof record.briefUpdatedAt === 'string' ? record.briefUpdatedAt
         : (typeof record.updatedAt === 'string' ? record.updatedAt : undefined);
       return { ...rest, ...(briefClock ? { updatedAt: briefClock } : {}), ...sanitizeSoftDeleteFields(record) };
