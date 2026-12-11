@@ -61,6 +61,16 @@ const SOFTWARE_TEXT = /\b(open[- ]source|repo(?:sitory)?|github|npm i(?:nstall)?
 // out; every gap is bounded so prose is never scanned unboundedly.
 const MODEL_KIND = String.raw`(?:ai|image|video|audio|speech|voice|music|language|vision|multimodal|diffusion|foundation|reasoning|coding|embedding|world|3d|open[- ]weights?|text-to-(?:image|video|speech|audio)|image-to-video)`;
 const MODEL_RELEASE_TEXT = new RegExp(String.raw`\b(?:releasing|rolling out|introducing|shipping|open[- ]sourcing)\b[^.!?\n]{0,60}?\b${MODEL_KIND}(?:[- ](?:generation|editing))?\s+models?\b`, 'i');
+// Require firsthand generation tied to a versioned model. A model name or
+// production credit alone is weak evidence for software research.
+const VERSIONED_GENERATIVE_MODEL = String.raw`(?:midjourney|kling|seedance|sora|veo)[ \t-]{0,3}v?\d{1,2}(?:\.\d{1,2}){0,2}\b`;
+const MODEL_USE_TEXT = new RegExp(
+  String.raw`\b(?:i|we)(?:['’]ve)?[ \t]+(?:just[ \t]+)?(?:`
+  + String.raw`(?:generated|rendered|animated|(?:tried|been)[ \t]+(?:generating|rendering|animating))\b`
+  + String.raw`[^.!?\r\n]{0,60}?[ \t]+(?:with|using|in|via)[ \t]+${VERSIONED_GENERATIVE_MODEL}`
+  + String.raw`|used[ \t]+${VERSIONED_GENERATIVE_MODEL}[ \t]+to[ \t]+(?:generate|render|animate)\b)`,
+  'i',
+);
 const NOT_REPO_OWNERS = new Set(['features', 'topics', 'orgs', 'marketplace', 'sponsors', 'about', 'pricing', 'login', 'settings', 'explore', 'trending', 'collections', 'search']);
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
@@ -126,7 +136,8 @@ const postRepos = (links) => [...new Map(links.map((link) => repoFromUrl(link.ur
 const isSoftwarePost = (text, links, repos) => repos.length > 0
   || links.some((link) => isSoftwareHost(link.host))
   || SOFTWARE_TEXT.test(text)
-  || MODEL_RELEASE_TEXT.test(text);
+  || MODEL_RELEASE_TEXT.test(text)
+  || MODEL_USE_TEXT.test(text);
 
 const mediaSignals = (post) => {
   const photos = Array.isArray(post?.photos) ? post.photos.length : 0;
