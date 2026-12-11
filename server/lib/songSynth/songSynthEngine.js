@@ -702,7 +702,7 @@ const lowerBound = (times, value) => {
  * - `setScore(score)`: swaps the song and keeps the place in the bar.
  * - `trackPeaks`: per-track peak since the caller last zeroed it, after the fader.
  */
-export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1 } = {}) {
+export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1, levels: initialLevels = null } = {}) {
   let score;
   let loopFrames;
   let range = null;
@@ -711,7 +711,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let position = 0;
   let loopCount = 0;
   let intensity = clamp(initialIntensity, 0, 1);
-  const levels = new Map();
+  // Set offline gains before the first attack, without the live fader ramp.
+  const levels = new Map(Object.entries(initialLevels ?? {}).filter(([, level]) => Number.isFinite(level))
+    .map(([name, level]) => [name, clamp(level, 0, 2)]));
   const mixL = new Float32Array(BLOCK);
   const mixR = new Float32Array(BLOCK);
   const trackL = new Float32Array(BLOCK);
@@ -948,8 +950,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
 export function renderSongSynth(score, {
   sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
 } = {}) {
-  const engine = createSongSynthEngine(score, sampleRate, { intensity });
-  if (levels) for (const [name, level] of Object.entries(levels)) engine.setTrackLevel(name, level);
+  const engine = createSongSynthEngine(score, sampleRate, { intensity, levels });
   const frames = Math.max(1, Math.round(seconds * sampleRate));
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);

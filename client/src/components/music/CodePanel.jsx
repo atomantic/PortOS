@@ -31,6 +31,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
+import { mixSource } from './studio/studioMix';
+import StemAndAnalysis from './studio/StemAndAnalysis';
 import { composerGuidance } from './studio/composer';
 import CodeSongLibrary from './studio/CodeSongLibrary';
 import toast from '../ui/Toast';
@@ -574,6 +576,11 @@ export default function CodePanel({
       else if (playback.error) toast.error('Fix the compile error before saving. The broken edit is not recorded.');
       return;
     }
+    const source = mixSource(playback.source, playback.controls.mix(), playback.score.tracks);
+    if (source.length > CODE_MAX) {
+      toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
+      return;
+    }
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
     if (!targetTrackId || !mountedRef.current) return;
     // An untouched length field shows the song's length rounded up; the take itself is the
@@ -599,7 +606,7 @@ export default function CodePanel({
     const score = playback.score;
     await uploadTake(targetTrackId, wav, seconds, {
       codeLanguage: language,
-      codeSource: playback.source,
+      codeSource: source,
       runtimeVersion: LANGUAGES[language].version,
       ...(Number.isInteger(score.seed) ? { seed: score.seed } : {}),
       ...(Number.isFinite(score.bpm) ? { tempoBpm: Math.round(score.bpm) } : {}),
@@ -996,6 +1003,9 @@ export default function CodePanel({
             canEditWindows={canEditWindows}
           />
           <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
+          {studio && scorePlayback?.engineScore && (
+            <StemAndAnalysis score={scorePlayback.engineScore} controls={scorePlayback.controls} disabled={busy || disabled || scorePlayback.source !== code} />
+          )}
           <div className="flex flex-wrap items-end gap-2">
             {studio && <div className="w-28">{lengthField}</div>}
             {!studio && [lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
