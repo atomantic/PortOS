@@ -213,10 +213,16 @@ describe('pipeline stage provider precedence', () => {
     getAppTaskTypeOverridesMock.mockResolvedValue({ ux: { providerId: 'opencode-tui', model: 'app-model' } });
     const task = await generate();
     expect(task.metadata).toMatchObject({ provider: 'claude-cli', providerId: 'claude-cli', model: 'local-model', effort: 'low' });
+    expect(task.metadata.pipeline).not.toHaveProperty('requestPin');
     const { task: overridden } = await prepareManagedAppImprovementTask('ux', APP, STATE, {
       skipPreconditions: true, providerOverride: { provider: 'opencode-tui', model: 'explicit-model', effort: 'high' },
     });
     expect(overridden.metadata).toMatchObject({ provider: 'opencode-tui', model: 'explicit-model', effort: 'high' });
+    expect(overridden.metadata.pipeline.requestPin).toEqual({ provider: 'opencode-tui', model: 'explicit-model', effort: 'high' });
+    const { task: providerOnly } = await prepareManagedAppImprovementTask('ux', APP, STATE, {
+      skipPreconditions: true, providerOverride: { provider: 'opencode-tui', model: undefined, effort: undefined, executionOptions: { serviceTier: 'fast' } },
+    });
+    expect(providerOnly.metadata.pipeline.requestPin).toStrictEqual({ provider: 'opencode-tui' });
   });
 });
 

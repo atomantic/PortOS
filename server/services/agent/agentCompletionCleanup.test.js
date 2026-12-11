@@ -56,6 +56,7 @@ import { emitLog } from '../cos/cosEvents.js';
 import { cleanupAgentWorktree, releaseRetryHold, spawnMergeRecoveryTask } from './agentWorktreeCleanup.js';
 import { resolveReviewLoopOptions } from '../codeReview.js';
 import { promptOpensOwnPr } from '../promptSections/completion.js';
+import { createPrReviewerDefaultStages } from '../taskScheduleRegistry.js';
 
 import * as gitStatus from '../git/status.js';
 import * as gitSync from '../git/sync.js';
@@ -314,6 +315,39 @@ describe('handlePipelineProgression — execution profile hand-off', () => {
     expect(next).not.toHaveProperty('providerId');
     expect(next).not.toHaveProperty('model');
     expect(next).not.toHaveProperty('effort');
+  });
+
+  it.each([
+    [{ provider: 'grok-cli', model: 'grok-4', effort: 'high' }, 'grok-4'],
+    [{ provider: 'grok-cli' }, undefined],
+  ])('uses the request pin on the public code-review stage (%j)', async (requestPin, expectedModel) => {
+    const stages = createPrReviewerDefaultStages();
+    Object.assign(stages[2], { providerId: 'claude-code', model: 'claude-model', effort: 'low', executionOptions: { serviceTier: 'fast' } });
+    const task = {
+      id: 't',
+      metadata: {
+        analysisType: 'pr-reviewer',
+        executionProfile: stages[1].executionProfile,
+        provider: requestPin.provider,
+        providerId: requestPin.provider,
+        model: requestPin.model,
+        effort: requestPin.effort,
+        pipeline: runningPipeline({ stages, currentStage: 1, requestPin }),
+      },
+    };
+
+    await handlePipelineProgression(task, 'agent-1', true);
+
+    const next = addTask.mock.calls[0][0].metadata;
+    expect(next).toMatchObject({
+      executionProfile: stages[2].executionProfile,
+      provider: requestPin.provider,
+      providerId: requestPin.provider,
+      effort: requestPin.effort ?? stages[2].effort,
+      pipeline: { currentStage: 2, requestPin },
+    });
+    expect(next.model).toBe(expectedModel);
+    expect(next).not.toHaveProperty('executionOptions');
   });
 
   it('applies a public-review stage\'s own pins', async () => {

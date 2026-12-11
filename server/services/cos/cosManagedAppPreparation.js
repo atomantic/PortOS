@@ -4,6 +4,7 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
 import { sanitizeTaskMetadata, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
+import { applyProviderModelPin, applyRequestProviderPin } from '../../lib/pipelineStageExecution.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { emitLog } from './cosEvents.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
@@ -210,42 +211,13 @@ async function resolveAppProviderPin({ app, taskType, appOverride, interval }) {
 }
 
 /**
- * Layer the provider/model/effort pins onto `metadata`, least specific first:
- * the global schedule interval, then the app's own per-app pin, then a
- * buildTaskInput hook's fully-resolved choice, then an explicit per-request
- * override (the Pull Requests tab's "Run with" picker on one on-demand run). A
- * model is only ever pinned when explicitly configured — otherwise it stays
- * unset so selectModelForTask resolves the active provider's tier/default
- * model at spawn time (see the note in generateSelfImprovementTaskForType).
- */
-function applyOneProviderPin(metadata, pin) {
-  // A model pinned with no provider REFINES the layer below (the user picked a
-  // model for the provider that layer resolved), so it applies on its own.
-  if (!pin?.providerId) {
-    if (pin?.model) metadata.model = pin.model;
-    return;
-  }
-  metadata.provider = pin.providerId;
-  metadata.providerId = pin.providerId;
-  // A model is PROVIDER-SCOPED: one chosen for the layer below is not something
-  // the provider that just replaced it can necessarily run, and
-  // agentProviderResolution honors an explicit `metadata.model` as a CLI
-  // pass-through rather than dropping it — so a leaked model ships to the wrong
-  // CLI (`claude --model gemini-…`) and fails on every retry until the task
-  // blocks. Take this layer's model, or none and let selectModelForTask resolve
-  // the new provider's own default.
-  if (pin.model) metadata.model = pin.model;
-  else delete metadata.model;
-}
-
-/**
  * Apply one pin tier. `allowEffort` tiers take their own `effort`; the
  * `clear*OnProvider` flags drop the lower tiers' effort/executionOptions when
  * this tier re-pins the provider (they are provider-scoped), before this tier's
  * own values apply.
  */
 function applyPinLayer(metadata, { pin, effort, executionOptions, allowEffort = false, clearEffortOnProvider = false, clearExecutionOptionsOnProvider = false }) {
-  applyOneProviderPin(metadata, pin);
+  applyProviderModelPin(metadata, pin);
   if (pin?.providerId) {
     if (clearEffortOnProvider) delete metadata.effort;
     if (clearExecutionOptionsOnProvider) delete metadata.executionOptions;
@@ -272,9 +244,20 @@ function applyProviderModelPins(metadata, interval, appPin, hookOverride, reques
     { pin: appPin, executionOptions: appPin?.executionOptions },
     { pin: hookOverride, executionOptions: hookOverride?.executionOptions },
     stage && { pin: stage, effort: stage.effort, executionOptions: stage.executionOptions, allowEffort: true, clearEffortOnProvider: true, clearExecutionOptionsOnProvider: true },
-    { pin: { providerId: requestOverride?.provider || null, model: requestOverride?.model || null }, effort: requestOverride?.effort, executionOptions: requestOverride?.executionOptions, allowEffort: true, clearExecutionOptionsOnProvider: true },
   ];
   for (const layer of layers) if (layer) applyPinLayer(metadata, layer);
+  if (requestOverride) {
+    applyRequestProviderPin(metadata, requestOverride);
+    if (metadata.pipeline) {
+      const { provider, model, effort } = requestOverride;
+      // Keep the request separate from stage-local execution settings at hand-off.
+      metadata.pipeline.requestPin = {
+        ...(provider !== undefined && { provider }),
+        ...(model !== undefined && { model }),
+        ...(effort !== undefined && { effort }),
+      };
+    }
+  }
 }
 
 // The one "nothing to build" result of prepareManagedAppImprovementTask — every

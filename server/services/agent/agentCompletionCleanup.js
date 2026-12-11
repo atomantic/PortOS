@@ -40,7 +40,7 @@ import { SPAWN_HISTORY_METADATA_KEYS } from '../cos/cosSpawnBudget.js';
 import { CLAIM_METADATA_KEYS } from '../cos/cosTaskClaim.js';
 import { checkStagePrecondition } from '../cos/cosImprovementTasks.js';
 import { normalizeReviewers } from '../../lib/reviewerConfig.js';
-import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
+import { applyRequestProviderPin, applyStageExecution } from '../../lib/pipelineStageExecution.js';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import { DONE_SENTINEL_NAME, doneSentinelName, doneSentinelPath as resolveDoneSentinelPath } from '../../lib/agent/agentSentinel.js';
 import { auditFindingsCheckpointPath } from '../../lib/auditFindings.js';
@@ -186,8 +186,8 @@ export async function handlePipelineProgression(task, agentId, success) {
   // the task-level pin (interval config) or the prior stage's. Clearing an unset
   // stage's effort here would wipe a task-level effort from stage 1+.
   //
-  // Public-review stages resolve provider and model from their own posture
-  // and pins. Drop the previous stage's settings so they cannot become pins.
+  // Public-review stages resolve under their own posture. Drop the previous
+  // stage's settings before applying the next stage and explicit request pins.
   if (publicReviewPostureForProfile(nextStage.executionProfile)) {
     for (const key of ['provider', 'providerId', 'model', 'effort', 'executionOptions']) delete nextTask.metadata[key];
   }
@@ -208,6 +208,8 @@ export async function handlePipelineProgression(task, agentId, success) {
     taskDefaults: pipeline.taskDefaults,
     clearInheritedExecutionOptions: true,
   });
+
+  if (pipeline.requestPin) applyRequestProviderPin(nextTask.metadata, pipeline.requestPin);
 
   const persisted = await addTask(nextTask, 'internal', { raw: true });
   if (persisted?.duplicate) {

@@ -241,6 +241,7 @@ describe('PullRequestsTab', () => {
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'claude-opus-5' } });
     fireEvent.change(screen.getByLabelText('Code review'), { target: { value: 'self' } });
 
+    expect(screen.getByText(/The security scan always uses the Abuse Guard model/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Also run Untrusted:Review on the Run with provider'));
     fireEvent.click(screen.getByRole('button', { name: /Untrusted:Review/ }));
 
