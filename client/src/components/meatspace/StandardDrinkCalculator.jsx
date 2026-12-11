@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Calculator } from '../icons';
 import { FormField } from '../ui/FormField';
+import { ML_PER_OZ, computeStandardDrinks, pureAlcoholOz } from '../../../../server/lib/alcoholUnits.js';
 
 export default function StandardDrinkCalculator() {
   const [oz, setOz] = useState('');
   const [abv, setAbv] = useState('');
 
-  const pureAlcohol = oz && abv ? (parseFloat(oz) * parseFloat(abv) / 100) : 0;
-  const standardDrinks = pureAlcohol > 0 ? Math.round((pureAlcohol / 0.6) * 100) / 100 : 0;
+  const pureAlcohol = oz && abv ? pureAlcoholOz(parseFloat(oz), parseFloat(abv)) : 0;
+  const standardDrinks = pureAlcohol > 0 ? computeStandardDrinks(parseFloat(oz), parseFloat(abv)) : 0;
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4">
@@ -52,7 +53,7 @@ export default function StandardDrinkCalculator() {
       </div>
       {pureAlcohol > 0 && (
         <p className="text-xs text-gray-500 mt-2">
-          {Math.round(pureAlcohol * 100) / 100} oz pure alcohol ({Math.round(pureAlcohol * 29.5735 * 100) / 100} mL)
+          {Math.round(pureAlcohol * 100) / 100} oz pure alcohol ({Math.round(pureAlcohol * ML_PER_OZ * 100) / 100} mL)
         </p>
       )}
     </div>
