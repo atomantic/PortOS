@@ -36,7 +36,10 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
 
   useEffect(() => {
     let live = true;
-    clipModel(take.assetId).then((modelId) => { if (live) setSource({ assetId: take.assetId, model: falExtendModel(modelId) }); });
+    clipModel(take.assetId).then((modelId) => {
+      const model = falExtendModel(modelId);
+      if (live && model) setSource({ assetId: take.assetId, model });
+    });
     return () => { live = false; };
   }, [take.assetId]);
 
