@@ -65,6 +65,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `skills/` | Skill scanning, curation, draft runs, and usage records. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
 | `software/` | Unattended software maintenance scheduling and host software automation. |
+| `spotify/` | Spotify Web API reads and the local, read-only Liked Songs shelf. |
 | `sprites/` | Sprite assets, animation tracks, and animation workflows. |
 | `storyBuilder/` | Story Builder session CRUD, cross-machine sync and hash reconciliation, and LLM step generation. |
 | `storyBuilderStore/` | Story Builder record storage and persistence. |

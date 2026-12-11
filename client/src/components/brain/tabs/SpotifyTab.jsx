@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import SpotifyLikedSongs from './SpotifyLikedSongs.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnreadableSyncStateNotice from '../../ui/UnreadableSyncStateNotice';
@@ -374,6 +375,8 @@ export function SpotifyTab() {
           </dl>
         </div>
       )}
+
+      <SpotifyLikedSongs auth={auth} onReconnect={handleConnect} connecting={connecting} />
 
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-2">

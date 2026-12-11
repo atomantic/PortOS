@@ -319,6 +319,7 @@ describe('handleCallback', () => {
       'user-read-recently-played',
       'playlist-read-private',
       'playlist-read-collaborative',
+      'user-library-read',
     ]);
   });
 
