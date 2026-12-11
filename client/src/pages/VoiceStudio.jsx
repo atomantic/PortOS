@@ -204,7 +204,7 @@ export default function VoiceStudio() {
       </div>
       {status.state === 'running' ?
         <button type="button" className={buttonClass} onClick={cancelSetup} disabled={settingUp || cancelingSetup}>{cancelingSetup ? 'Canceling setup…' : 'Cancel setup'}</button> :
-        status.supported && <button type="button" className={buttonClass} onClick={setup} disabled={settingUp || cancelingSetup || status.busy}>{status.ready ? 'Repair setup' : 'Set up AuK locally'}</button>}
+        status.supported && !status.ready && <button type="button" className={buttonClass} onClick={setup} disabled={settingUp || cancelingSetup || status.busy}>Set up AuK locally</button>}
       {status.loaded && <button className="text-sm text-port-accent" onClick={unload} disabled={unloading || status.busy}>Unload model</button>}
     </section>}
     <section aria-label="Character assignment target" className="rounded border border-port-border p-3 space-y-2">

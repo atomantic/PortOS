@@ -65,6 +65,12 @@ describe('Voice Studio', () => {
     expect(api.designStudioVoice).toHaveBeenCalledWith(expect.objectContaining({ pitchSemitones: -3, instructions: 'Warm alto' }), { silent: true });
     expect(api.assignStudioVoice).not.toHaveBeenCalled();
   });
+  it('shows a ready runtime without offering setup or repair', async () => {
+    open('/voices');
+    expect(await screen.findByText(/Ready on this Mac/)).toBeInTheDocument();
+    const engine = within(screen.getByRole('region', { name: 'Voice engine' }));
+    expect(engine.queryByRole('button', { name: /setup|set up/i })).not.toBeInTheDocument();
+  });
   it('never installs or generates on page load and disables generation until setup succeeds', async () => {
     api.getVoiceStudioStatus.mockResolvedValue({ supported: true, ready: false, state: 'idle' });
     open('/voices/new');
