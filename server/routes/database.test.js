@@ -32,6 +32,7 @@ vi.mock('../lib/bashResolver.js', async (importOriginal) => ({
 vi.mock('../lib/pgTools.js', async (importOriginal) => ({
   ...await importOriginal(),
   resolvePgDumpBinary: vi.fn(async () => ({ binary: 'pg_dump', satisfies: true })),
+  resolvePsqlBinary: vi.fn(async () => 'psql'),
 }));
 
 vi.mock('../lib/fileUtils.js', async () => {
