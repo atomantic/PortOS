@@ -55,13 +55,14 @@ describe.skipIf(!python)('AuK resident request protocol', () => {
     expect(result.stdout).not.toContain('private-fixture-token');
   });
 
-  it('uses the cookbook instruct-TTS wording for text-only design and keeps reference prompts for follow-ups', () => {
+  it('uses the cookbook instruct-TTS wording for text-only design and keeps reference and pitch-edit prompts', () => {
     const captureHarness = String.raw`
 import importlib.util, json, os, sys, tempfile, types
 spec = importlib.util.spec_from_file_location("auk_worker", sys.argv[1])
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 calls = []
+pitchCalls = []
 soundfile = types.ModuleType("soundfile")
 soundfile.write = lambda *args: None
 sys.modules["soundfile"] = soundfile
@@ -74,6 +75,8 @@ class Engine:
         pass
     def generate(self, instruction, *args, **kwargs):
         calls.append(instruction)
+        if instruction.startswith(("Raise", "Lower")):
+            pitchCalls.append([instruction, kwargs.get("audio_path")])
         return [1], 24000
 infer.AukMLX = Engine
 infer.GenerateOptions = lambda **kwargs: kwargs
@@ -86,7 +89,7 @@ with tempfile.TemporaryDirectory() as root:
         worker.main()
     finally:
         os.chdir(original_cwd)
-print(json.dumps({"calls": calls}, ensure_ascii=False))
+print(json.dumps({"calls": calls, "pitchCalls": pitchCalls}, ensure_ascii=False))
 `;
     const direction = 'A warm, curious storyteller with a slow, gently rising tone';
     const alternateDirection = '一位温柔、好奇的讲述者，语速缓慢，语调上扬';
@@ -100,19 +103,29 @@ print(json.dumps({"calls": calls}, ensure_ascii=False))
       request({ referenceAudio: '/example/reference.wav' }),
       request({ referenceAudio: '/example/reference.wav', instructions: undefined }),
       request({ referenceAudio: null, segments: [{ text: dialogue, seconds: 1 }, { text: followUp, seconds: 1 }] }),
+      request({ referenceAudio: '/example/reference.wav', pitchSemitones: 2 }),
+      request({ referenceAudio: '/example/reference.wav', pitchSemitones: -3 }),
     ].map(value => JSON.stringify(value)).join('\n') + '\n';
     const result = spawnSync(python, ['-c', captureHarness, script], { encoding: 'utf8', input });
     expect(result.status, result.stderr || result.error?.message).toBe(0);
     expect(result.stderr).toBe('');
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
-    expect(lines.slice(0, 5).map(line => line.ok)).toEqual([true, true, true, true, true]);
-    expect(lines[5].calls).toEqual([
+    expect(lines.slice(0, 7).map(line => line.ok)).toEqual([true, true, true, true, true, true, true]);
+    expect(lines[7].calls).toEqual([
       designPrompt(direction, dialogue),
       designPrompt(alternateDirection, dialogue),
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       designPrompt(direction, dialogue),
       `Say the following with the same voice: ${JSON.stringify(followUp)}`,
+      `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
+      'Raise the pitch by 2 semitones.',
+      `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
+      'Lower the pitch by 3 semitones.',
+    ]);
+    expect(lines[7].pitchCalls).toEqual([
+      ['Raise the pitch by 2 semitones.', 'fixture-output.wav.source.wav'],
+      ['Lower the pitch by 3 semitones.', 'fixture-output.wav.source.wav'],
     ]);
   });
 
