@@ -16,12 +16,13 @@ import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { UV_VERSION } from './uvRelease.js';
 import { LOCK_PROFILES } from './pythonLockProfiles.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from './processEnv.js';
 
 const execFileAsync = promisify(execFile);
 
-export const PRIVATE_UV_VERSION = '0.13.7';
+export const PRIVATE_UV_VERSION = UV_VERSION;
 // First release with the CA and wheel-extraction fixes. Lock headers document
 // the same floor for regeneration.
 export const MIN_PATCHED_UV = Object.freeze([0, 13, 4]);

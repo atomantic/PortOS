@@ -9,6 +9,7 @@ import { atomicWrite, sha256File, sha256Text } from '../lib/fileCore.js';
 import { assessDownloadPreflight, assertDownloadFits, etagPathFor, partialPathFor, streamResumableDownload } from '../lib/downloadPreflight.js';
 import { MKSERVE_MODEL } from '../lib/mkserveRuntime.js';
 import { PATHS } from '../lib/paths.js';
+import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../lib/uvRelease.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { artifactDownloadEnv } from '../lib/processEnv.js';
@@ -19,8 +20,7 @@ export { MKSERVE_MODEL };
 const MODEL_REVISION = 'c9d028302cd0f035fdf8e7e91f089a4ce94d2195';
 const ARCHIVE_SHA256 = 'c72e99348f3ba301df71ae6bce755be959f1a3e8db8fafc8c4275d6db4f9f5f3';
 // Patched uv is bootstrapped without requiring Python, Homebrew, or Xcode.
-const UV_VERSION = '0.13.7';
-const UV_SHA256 = '81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731';
+const [UV_TRIPLE, UV_SHA256] = UV_RELEASE_ARCHIVES['darwin-arm64'];
 const WHEEL_LOCK_SHA256 = '4e64d87ae1f855b8b792cb99d7f5197f72d3f4c8051190113b926212d035aa62';
 export const MKSERVE_BUNDLE = sha256Text([MKSERVE_VERSION, ARCHIVE_SHA256, MODEL_REVISION, UV_SHA256, WHEEL_LOCK_SHA256]
   .join(':')).slice(0, 40);
@@ -247,11 +247,11 @@ async function installCheckpoint(weights, emit, signal) {
 export async function installPinnedAppleUv(work, emit, signal) {
   const archive = join(work, 'uv.tar.gz');
   await downloadArchive({
-    url: 'https://github.com/astral-sh/uv/releases/download/' + UV_VERSION + '/uv-aarch64-apple-darwin.tar.gz',
+    url: 'https://github.com/astral-sh/uv/releases/download/' + UV_VERSION + '/uv-' + UV_TRIPLE + '.tar.gz',
     final: archive, expectedHash: UV_SHA256, emit, label: 'pinned Python installer', signal,
   });
   await command('/usr/bin/tar', [
-    '-xzf', archive, '-C', work, '--strip-components', '1', 'uv-aarch64-apple-darwin/uv',
+    '-xzf', archive, '-C', work, '--strip-components', '1', 'uv-' + UV_TRIPLE + '/uv',
   ], 'Could not unpack the verified Python installer.', { signal });
   return join(work, 'uv');
 }

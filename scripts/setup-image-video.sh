@@ -47,7 +47,12 @@ VIDEO_SELF_REQ=""
 trap 'rm -f -- "$PIN_VENV_TMP" "$MFLUX_SELF_REQ" "$VIDEO_SELF_REQ"' EXIT
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PORTOS_DATA="${PORTOS_DATA:-${REPO_ROOT}/data}"
-PORTOS_UV_DIR="${HOME}/.portos/tools/uv-0.13.7"
+# The uv pin has one owner: the `uv==` line of the bootstrap requirements (server/lib/uvRelease.js mirrors it; a test holds them equal).
+PORTOS_UV_VERSION="$(sed -n 's/^uv==\([0-9][0-9.]*\).*/\1/p' "${SCRIPT_DIR}/ml/requirements/requirements-uv-bootstrap.txt" | head -n1)"
+[[ -n "$PORTOS_UV_VERSION" ]] || { echo "❌ Could not read the uv pin from requirements-uv-bootstrap.txt." >&2; exit 1; }
+PORTOS_UV_DIR="${HOME}/.portos/tools/uv-${PORTOS_UV_VERSION}"
+# Exact match: "uv <version>" alone or followed by whitespace (0.13.70 must not satisfy 0.13.7).
+PORTOS_UV_BANNER_RE="^uv ${PORTOS_UV_VERSION//./\\.}(\$|[[:space:]])"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -338,7 +343,7 @@ portos_uv() {
   local tool_dir="$PORTOS_UV_DIR" bin banner candidate bootstrap_python=""
   if is_windows; then bin="$tool_dir/Scripts/uv.exe"; else bin="$tool_dir/bin/uv"; fi
   banner="$("$bin" --version 2>/dev/null || true)"
-  if [[ ! "$banner" =~ ^uv\ 0\.13\.7($|[[:space:]]) ]]; then
+  if [[ ! "$banner" =~ $PORTOS_UV_BANNER_RE ]]; then
     # A runtime may need recovery precisely because PYTHON_BIN is an old or
     # minimal system Python. Select a complete interpreter for this tool only;
     # runtime interpreter selection stays with its lane below.
@@ -352,12 +357,12 @@ portos_uv() {
       echo "❌ PortOS-private uv needs Python 3.8+ with venv and ensurepip. Install Python with venv support or set PYTHON_BIN to a complete Python installation, then retry Repair." >&2
       return 1
     fi
-    echo "📦 Bootstrapping PortOS-private uv 0.13.7..." >&2
+    echo "📦 Bootstrapping PortOS-private uv ${PORTOS_UV_VERSION}..." >&2
     "$bootstrap_python" -m venv --clear "$tool_dir" >&2 || return
     "$(venv_python "$tool_dir")" -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-uv-bootstrap.lock.txt" >&2 || return
     banner="$("$bin" --version 2>/dev/null || true)"
-    if [[ ! "$banner" =~ ^uv\ 0\.13\.7($|[[:space:]]) ]]; then
-      echo "❌ PortOS-private uv did not report the locked version 0.13.7. Retry Repair." >&2
+    if [[ ! "$banner" =~ $PORTOS_UV_BANNER_RE ]]; then
+      echo "❌ PortOS-private uv did not report the locked version ${PORTOS_UV_VERSION}. Retry Repair." >&2
       exit 1
     fi
   fi

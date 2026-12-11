@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { JEV_PYTHON_PACKAGES } from './jev.js';
 import { MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from './modelAbuseGuard.js';
-import { PRIVATE_UV_VERSION } from './privateUv.js';
+import { PRIVATE_UV_VERSION, privateUvDir } from './privateUv.js';
+import { UV_RELEASE_ARCHIVES, UV_VERSION } from './uvRelease.js';
 import { LOCK_PROFILES, lockEntryText, lockProfileUnsupportedReason, planLockedRepair } from './pythonLockProfiles.js';
 
 const directPins = (lockFile) => readFileSync(lockFile.replace('.lock.txt', '.txt'), 'utf8')
@@ -129,6 +130,24 @@ describe('locked runtime profiles', () => {
     const lock = readFileSync(lockFile, 'utf8');
     expect(lock).toContain(`uv==${PRIVATE_UV_VERSION}`);
     expect(lock.match(/--hash=sha256:/g).length).toBeGreaterThan(5);
+  });
+
+  it('keeps every uv pin consumer on the one pinned version', () => {
+    const root = new URL('../../', import.meta.url);
+    const read = (path) => readFileSync(new URL(path, root), 'utf8');
+    expect(UV_VERSION).toBe(PRIVATE_UV_VERSION);
+    expect(read('scripts/ml/requirements/requirements-uv-bootstrap.txt')).toContain(`uv==${UV_VERSION}`);
+    // setup-image-video.sh derives its tool directory from the same requirements line, so it names ~/.portos/tools/uv-<version>.
+    expect(read('scripts/setup-image-video.sh')).toContain("requirements-uv-bootstrap.txt");
+    expect(read('scripts/setup-image-video.sh')).toContain('uv-${PORTOS_UV_VERSION}');
+    expect(privateUvDir().endsWith(`uv-${UV_VERSION}`)).toBe(true);
+    for (const [target, [triple, digest]] of Object.entries(UV_RELEASE_ARCHIVES)) {
+      expect(triple, target).toMatch(/^[a-z0-9_]+-[a-z]+-[a-z0-9-]+$/);
+      expect(digest, target).toMatch(/^[0-9a-f]{64}$/);
+    }
+    for (const path of ['scripts/setup-reactor.js', 'server/services/mkserveRuntimeInstall.js', 'server/lib/privateUv.js']) {
+      expect(read(path), path).not.toMatch(/['"]\d+\.\d+\.\d+['"]/);
+    }
   });
 
   it('extracts exactly one distribution, with its hashes, for a targeted force-reinstall', () => {
