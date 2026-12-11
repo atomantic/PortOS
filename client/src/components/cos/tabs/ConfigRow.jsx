@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import ToggleSwitch from '../../ToggleSwitch';
 
 export default function ConfigRow({
   label,
@@ -45,21 +46,20 @@ export default function ConfigRow({
       </div>
 
       {isCheckbox ? (
-        <label htmlFor={controlId} className="flex cursor-pointer items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <span className={`text-xs font-medium ${inputValue ? 'text-port-success' : 'text-port-text-muted'}`}>
             {inputValue ? 'Enabled' : 'Disabled'}
           </span>
-          <span className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-port-accent has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-port-card ${inputValue ? 'bg-port-accent' : 'port-toggle-track-off'}`}>
-            <input
-              id={controlId}
-              type="checkbox"
-              checked={Boolean(inputValue)}
-              onChange={(event) => onChange(event.target.checked)}
-              className="peer sr-only"
-            />
-            <span className={`m-1 h-4 w-4 rounded-full bg-white transition-transform ${inputValue ? 'translate-x-5' : ''}`} />
-          </span>
-        </label>
+          <ToggleSwitch
+            id={controlId}
+            role="checkbox"
+            size="sm"
+            enabled={Boolean(inputValue)}
+            onChange={() => onChange(!inputValue)}
+            ariaLabel={label}
+            className="port-toggle-disabled focus-visible:ring-2 focus-visible:ring-port-accent focus-visible:ring-offset-2 focus-visible:ring-offset-port-card"
+          />
+        </div>
       ) : type === 'select' ? (
         <select
           id={controlId}

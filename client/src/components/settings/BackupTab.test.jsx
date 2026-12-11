@@ -8,6 +8,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   getBackupStatus: vi.fn(),
   triggerBackup: vi.fn(),
   getBackupSnapshots: vi.fn(),
+  downloadBackupSnapshot: vi.fn(),
   recheckFolderAccessHealth: vi.fn().mockResolvedValue(undefined),
   restoreDatabase: vi.fn(),
   recoverDatabaseRestore: vi.fn(),
@@ -30,6 +31,7 @@ import {
   getBackupStatus,
   triggerBackup,
   getBackupSnapshots,
+  downloadBackupSnapshot,
   recheckFolderAccessHealth,
   restoreDatabase,
   recoverDatabaseRestore,
@@ -63,6 +65,24 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true, initialH
 };
 
 describe('BackupTab', () => {
+  it('downloads a failed snapshot for salvage and allows only one snapshot download at a time', async () => {
+    const snapshot = { id: 'snap-failed', source: 'local', selectionKey: 'local/snap-failed', failed: true };
+    getBackupSnapshots.mockResolvedValue([snapshot, { id: 'snap-other', selectionKey: 'local/snap-other' }]);
+    let finishDownload;
+    downloadBackupSnapshot.mockReturnValue(new Promise((resolve) => { finishDownload = resolve; }));
+    await renderTab();
+
+    const download = screen.getByRole('button', { name: 'Download snapshot snap-failed' });
+    expect(download).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: /Restore DB/i })[0]).toBeDisabled();
+    fireEvent.click(download);
+
+    expect(downloadBackupSnapshot).toHaveBeenCalledWith('snap-failed', 'local');
+    expect(screen.getByRole('button', { name: 'Download snapshot snap-other' })).toBeDisabled();
+    await act(async () => { finishDownload({ filename: 'snapshot.tar.gz' }); });
+    expect(toast.success).toHaveBeenCalledWith('Snapshot downloaded');
+  });
+
   it('starts a snapshot rehearsal, displays progress, requests cancellation and renders its saved scope', async () => {
     const snapshot = { id: 'snap-example', source: '@legacy', selectionKey: '@legacy/snap-example', sourceLabel: 'Legacy' };
     const report = {
@@ -413,7 +433,7 @@ describe('BackupTab', () => {
       getBackupSnapshots.mockResolvedValue([{ id: 'snap-failed', failed: true }]);
       await renderTab();
 
-      expect(await screen.findByText('Backup failed — download only')).toBeInTheDocument();
+      expect(await screen.findByText('Backup failed — download available for salvage')).toBeInTheDocument();
       const restore = screen.getByRole('button', { name: /Restore DB/i });
       expect(restore).toBeDisabled();
       fireEvent.click(restore);

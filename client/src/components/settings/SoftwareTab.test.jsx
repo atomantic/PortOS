@@ -301,9 +301,7 @@ describe('Settings › Software', () => {
   });
 
   it('stops the safe batch when cancelled and does not start the next update', async () => {
-    updateYtDlp.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
-      signal?.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })));
-    }));
+    updateYtDlp.mockResolvedValue({ started: true, jobId: 'yt-job' });
     getSoftwareInventory.mockResolvedValue({
       ...inventory,
       groups: [...inventory.groups, 'Local AI'],
@@ -316,7 +314,11 @@ describe('Settings › Software', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update all safe' }));
     expect(await screen.findByText(/Updating 1 of 2: yt-dlp/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByText(/Updating 1 of 2/)).not.toBeInTheDocument());
+    expect(screen.getByText('Stopping after yt-dlp finishes…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(upgradeLocalLlmBackend).not.toHaveBeenCalled();
+    await act(async () => fire('ytdlp:update', { kind: 'ytdlp-update', jobId: 'yt-job', event: 'complete', message: 'done' }));
+    await waitFor(() => expect(screen.queryByText(/Stopping after yt-dlp finishes/)).not.toBeInTheDocument());
     expect(upgradeLocalLlmBackend).not.toHaveBeenCalled();
   });
 
