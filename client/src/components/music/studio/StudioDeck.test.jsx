@@ -69,6 +69,25 @@ describe('<StudioDeck>', () => {
     return { ...view, controls };
   };
 
+  it('loops a reverse ruler drag and solos without destroying the fader', () => {
+    const controls = controlsFor({ setLoop: vi.fn(), setSilent: vi.fn() });
+    renderPreview({ controls });
+    const ruler = screen.getByLabelText('Song ruler');
+    ruler.getBoundingClientRect = rect;
+    fireEvent.pointerDown(ruler, { clientX: 140 });
+    fireEvent.pointerUp(ruler, { clientX: 60 });
+    fireEvent.click(ruler, { clientX: 60 });
+    expect(controls.setLoop).toHaveBeenLastCalledWith([1, 3]);
+    expect(controls.seek).toHaveBeenLastCalledWith(2);
+    fireEvent.click(screen.getByLabelText('Solo kick'));
+    expect(controls.setSilent).toHaveBeenLastCalledWith(['lead']);
+    fireEvent.click(screen.getByLabelText('Mute kick'));
+    expect(controls.setSilent).toHaveBeenLastCalledWith(['kick', 'lead']);
+    expect(controls.setTrackLevel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Hide spectrum'));
+    expect(screen.queryByLabelText('Live spectrum')).toBeNull();
+  });
+
   it('moves the clock while playing and freezes it on pause', async () => {
     let position = 0;
     let loops = 0;

@@ -43,9 +43,11 @@ class PortosSongSynthProcessor extends AudioWorkletProcessor {
       if (msg.type === 'load') {
         if (this.engine) this.engine.setScore(msg.score);
         else this.engine = createSongSynthEngine(msg.score, sampleRate, { intensity: msg.intensity });
+        this.engine.setLoop(...(msg.range || []));
         if (typeof msg.position === 'number') this.engine.seek(msg.position);
         for (const [name, level] of msg.levels || []) this.engine.setTrackLevel(name, level);
       } else if (!this.engine) return;
+      else if (msg.type === 'range') this.engine.setLoop(...(msg.range || []));
       else if (msg.type === 'seek') this.engine.seek(msg.seconds);
       else if (msg.type === 'intensity') this.engine.setIntensity(msg.value);
       else if (msg.type === 'level') this.engine.setTrackLevel(msg.name, msg.level);
@@ -143,6 +145,9 @@ export function createSynthSession({
   let reported = { position: 0, at: 0 };
   let trackPeaks = null;
   const levels = new Map();
+  let range = null;
+  let silent = new Set();
+  const monitorLevels = () => [...levels, ...Array.from(silent, (name) => [name, 0])];
 
   const ensureNode = async () => {
     if (!AudioContextCtor || !WorkletNodeCtor) throw new Error('This browser cannot run the PortOS Synth engine (no AudioWorklet).');
@@ -190,7 +195,7 @@ export function createSynthSession({
     loaded = validated;
     const startAt = Number.isFinite(from) ? Math.max(0, from) : 0;
     const { ctx, active } = await ensureNode();
-    active.port.postMessage({ type: 'load', score: validated.engineScore, position: startAt, intensity, levels: [...levels] });
+    active.port.postMessage({ type: 'load', score: validated.engineScore, position: startAt, intensity, range, levels: monitorLevels() });
     reported = { position: startAt, at: ctx.currentTime };
     heldAt = startAt;
     if (ctx.state === 'suspended') await ctx.resume();
@@ -201,7 +206,7 @@ export function createSynthSession({
   const update = async (validated) => {
     if (!node || !playing) return null;
     loaded = validated;
-    send({ type: 'load', score: validated.engineScore, intensity, levels: [...levels] });
+    send({ type: 'load', score: validated.engineScore, intensity, range, levels: monitorLevels() });
     return {};
   };
 
@@ -209,7 +214,7 @@ export function createSynthSession({
   // take uses it, and a paused engine swaps to it in place.
   const load = (validated) => {
     loaded = validated;
-    if (node) send({ type: 'load', score: validated.engineScore, intensity, levels: [...levels] });
+    if (node) send({ type: 'load', score: validated.engineScore, intensity, range, levels: monitorLevels() });
   };
 
   const pause = async () => {
@@ -274,11 +279,23 @@ export function createSynthSession({
       send({ type: 'intensity', value: intensity });
     },
     intensity: () => intensity,
+    setLoop: (next) => {
+      range = next;
+      send({ type: 'range', range });
+    },
+    // Mute/solo are monitor controls. Offline takes use the actual faders.
+    setSilent: (names) => {
+      const previous = silent;
+      silent = new Set(names);
+      for (const name of new Set([...previous, ...silent])) {
+        send({ type: 'level', name, level: silent.has(name) ? 0 : levels.get(name) });
+      }
+    },
     setTrackLevel: (name, level) => {
       if (typeof name !== 'string' || !name) return;
       if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, level);
       else levels.delete(name);
-      send({ type: 'level', name, level: levels.get(name) });
+      if (!silent.has(name)) send({ type: 'level', name, level: levels.get(name) });
     },
     analyser: () => analyserNode,
     trackPeaks: () => trackPeaks,

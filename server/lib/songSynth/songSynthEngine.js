@@ -646,6 +646,7 @@ const lowerBound = (times, value) => {
 export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1 } = {}) {
   let score;
   let loopFrames;
+  let range = null;
   let tracks;
   let reverb;
   let position = 0;
@@ -825,7 +826,10 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       mixR[i] = clamp(outR, -0.999, 0.999);
     }
     position += frames;
-    if (position >= loopFrames) {
+    if (range && position >= range.end) {
+      locate(range.start);
+      loopCount += 1;
+    } else if (position >= loopFrames) {
       position = 0;
       loopCount += 1;
       for (const track of tracks) for (const layer of track.layers) layer.next = 0;
@@ -835,14 +839,25 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   engine.process = (left, right, frames, taps = null) => {
     let done = 0;
     while (done < frames) {
-      const count = Math.min(BLOCK, frames - done, loopFrames - position);
+      const count = Math.min(BLOCK, frames - done, (range?.end ?? loopFrames) - position);
       renderBlock(count, taps, done);
       left.set(mixL.subarray(0, count), done);
       right.set(mixR.subarray(0, count), done);
       done += count;
     }
   };
-  engine.seek = (seconds) => locate(clamp(Number(seconds) || 0, 0, score.seconds) * sampleRate);
+  // Audition ranges use whole bars, with an exclusive end. Split audio blocks at
+  // the exact sample boundary even if the page is backgrounded.
+  engine.setLoop = (start, end) => {
+    range = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= score.bars
+      ? { start: Math.round(start * score.barSeconds * sampleRate), end: Math.round(end * score.barSeconds * sampleRate) }
+      : null;
+    if (range && (position < range.start || position >= range.end)) locate(range.start);
+  };
+  engine.seek = (seconds) => {
+    const frame = Math.round(clamp(Number(seconds) || 0, 0, score.seconds) * sampleRate);
+    locate(range && (frame < range.start || frame >= range.end) ? range.start : frame);
+  };
   engine.position = () => position / sampleRate;
   engine.loops = () => loopCount;
   engine.setIntensity = (value) => { intensity = clamp(Number(value) || 0, 0, 1); };
@@ -853,6 +868,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   };
   engine.setScore = (next) => {
     const barsIn = position / sampleRate / score.barSeconds;
+    range = null;
     load(next);
     locate((barsIn % next.bars) * next.barSeconds * sampleRate);
   };
