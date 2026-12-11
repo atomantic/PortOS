@@ -54,6 +54,7 @@
  * manifest as `music` assets.
  */
 
+import { MUSIC_CODE_MAX } from '../../lib/musicCodeLimits.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { sanitizeChiptuneScore } from '../../lib/chiptuneScore.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
@@ -91,7 +92,6 @@ function legacyRenderId(audioFilename) {
   return `r-${slug}`.slice(0, RENDER_ID_MAX);
 }
 
-const CODE_SOURCE_MAX = 20000; // mirrors MUSIC_CODE_MAX (services/musicCode.js)
 const CODE_LANGUAGE_RE = /^[a-z0-9]{1,20}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const posInt = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
@@ -105,7 +105,7 @@ const posInt = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null
 function sanitizeCodeProvenance(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (!isStr(raw.language) || !CODE_LANGUAGE_RE.test(raw.language)) return null;
-  if (!isStr(raw.source) || !raw.source.trim() || raw.source.length > CODE_SOURCE_MAX) return null;
+  if (!isStr(raw.source) || !raw.source.trim() || raw.source.length > MUSIC_CODE_MAX) return null;
   const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   return {
     language: raw.language,
