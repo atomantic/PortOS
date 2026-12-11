@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { LayoutGrid, Save, Sparkles } from '../icons';
 import { EXPLORE_KINDS, EXPLORE_KIND_IDS, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX, exploreTreeIndex } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { getExploreTree, previewExploreRound } from '../../services/apiExplorer';
+import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
@@ -11,11 +12,16 @@ import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import useExploreRound from './useExploreRound';
 import ExplorerSaveForm from './ExplorerSaveForm';
+import ExplorerTreeMap from './ExplorerTreeMap';
 import {
   ExplorerMasonry, ExplorerPendingTiles, ExplorerTile, exploreAspect, exploreBarClass, exploreBarFieldClass, exploreButtonClass, exploreFieldClass, exploreIconClass, explorePath, exploreSendClass, imageSrc,
 } from './ExplorerParts';
 
 const LOADING = Object.freeze({ state: 'loading', nodes: [], error: null, truncated: false });
+const TREE_LARGE_KEY = 'portos.explorer.treeLarge';
+// The tree last shown, so stepping to another image in it paints at once while the fresh read is in flight.
+let lastTree = LOADING;
+const startingTree = (filename) => (lastTree.nodes.some((n) => n.filename === filename) ? lastTree : LOADING);
 
 function Thumb({ node, current, label }) {
   return (
@@ -26,11 +32,13 @@ function Thumb({ node, current, label }) {
   );
 }
 
-// One picked image: the path that led to it, its sibling options (another
-// path), the options that branch from it, and the next round.
+// One picked image: the path that led to it, the whole tree as a map, the
+// options that branch from it, and the next round.
 export default function ExplorerFocus({ filename, kind, options }) {
   const id = useId();
-  const [tree, setTree] = useState(LOADING);
+  const [tree, setTree] = useState(() => startingTree(filename));
+  const [treeLarge, setTreeLarge] = useState(() => safeReadJsonStorage(TREE_LARGE_KEY, false) === true);
+  const toggleTreeLarge = () => setTreeLarge((large) => { safeWriteJsonStorage(TREE_LARGE_KEY, !large); return !large; });
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -40,17 +48,17 @@ export default function ExplorerFocus({ filename, kind, options }) {
 
   useEffect(() => {
     let live = true;
-    setTree(LOADING);
+    setTree(startingTree(filename));
     getExploreTree(filename, { silent: true })
       .then((result) => { if (live) setTree({ state: 'ready', nodes: result.nodes, error: null, truncated: result.truncated }); })
       .catch((error) => { if (live) setTree({ ...LOADING, state: 'error', error }); });
     return () => { live = false; };
   }, [filename, attempt]);
 
+  useEffect(() => { if (tree.state === 'ready') lastTree = tree; }, [tree]);
   const { path, children, byName } = useMemo(() => exploreTreeIndex(tree.nodes, filename), [tree.nodes, filename]);
   const node = byName.get(filename) || null;
   const deeper = children.get(filename) || [];
-  const siblings = node?.parent ? children.get(node.parent) || [] : [];
   const focusKind = node?.kind || pickedKind;
   const render = { imageMode: options.imageMode, imageModelId: options.imageModelId, referenceImageFiles: [] };
   const steer = note.trim();
@@ -82,6 +90,11 @@ export default function ExplorerFocus({ filename, kind, options }) {
   }
 
   const caption = node.variation || node.idea || '';
+  const treeMap = tree.nodes.length > 1 && <ExplorerTreeMap nodes={tree.nodes} focus={filename} path={path} large={treeLarge} onToggleSize={toggleTreeLarge} />;
+  const picked = (
+    <MediaImage src={imageSrc(filename)} alt={caption || 'Picked option'} title={caption || undefined}
+      className={`mx-auto max-w-full rounded-2xl object-contain ${treeLarge && treeMap ? 'max-h-[40vh]' : 'max-h-[46vh] md:max-h-[64vh]'}`} />
+  );
   const moreLabel = steer ? `${EXPLORE_ROUND_DEFAULT} more, steered` : `${EXPLORE_ROUND_DEFAULT} more like this`;
   return (
     <div className="space-y-3">
@@ -90,10 +103,12 @@ export default function ExplorerFocus({ filename, kind, options }) {
         {path.map((step, index) => <Thumb key={step.filename} node={step} current={step.filename === filename} label={index === 0 ? 'Starting point' : `Step ${index}`} />)}
       </nav>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] md:items-start">
-        <MediaImage src={imageSrc(filename)} alt={caption || 'Picked option'} title={caption || undefined}
-          className="mx-auto max-h-[46vh] max-w-full rounded-2xl object-contain md:max-h-[64vh]" />
+      {/* Enlarged, the tree takes the wide column and the picked image moves beside the controls. */}
+      <div className={`grid grid-cols-1 gap-3 md:items-start ${treeLarge && treeMap ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]'}`}>
+        {treeLarge && treeMap}
+        {!(treeLarge && treeMap) && picked}
         <div className="min-w-0 space-y-2">
+          {treeLarge && treeMap && picked}
           <form onSubmit={more} className="space-y-2">
             {!node.kind && (
               <select id={`${id}-kind`} aria-label="This image is" value={pickedKind} disabled={busy} onChange={(e) => setPickedKind(e.target.value)} className={exploreFieldClass}>
@@ -116,11 +131,7 @@ export default function ExplorerFocus({ filename, kind, options }) {
             {round.error && <p role="alert" className="text-sm text-port-error">{round.error}</p>}
           </form>
           {saving && <ExplorerSaveForm node={node} kind={focusKind} onCancel={() => setSaving(false)} />}
-          {siblings.length > 1 && (
-            <section aria-label="Other options from the same round" className="flex gap-1.5 overflow-x-auto">
-              {siblings.map((sibling) => <Thumb key={sibling.filename} node={sibling} current={sibling.filename === filename} label={sibling.variation || 'Sibling option'} />)}
-            </section>
-          )}
+          {!treeLarge && treeMap}
         </div>
       </div>
 

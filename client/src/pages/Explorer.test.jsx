@@ -110,8 +110,9 @@ describe('Explorer picked image', () => {
     const path = within(await screen.findByRole('navigation', { name: 'Path to this option' }));
     expect(path.getByRole('link', { name: 'Starting point' }).getAttribute('href')).toBe('/explorer/root.png');
     expect(path.getByRole('link', { name: 'Step 1' }).getAttribute('aria-current')).toBe('true');
-    const others = within(screen.getByRole('region', { name: 'Other options from the same round' }));
-    expect(others.getByRole('link', { name: 'Overgrown.' }).getAttribute('href')).toBe('/explorer/b.png');
+    const map = within(screen.getByRole('region', { name: 'Exploration tree' }));
+    expect(map.getByRole('link', { name: 'Overgrown.' }).getAttribute('href')).toBe('/explorer/b.png');
+    expect(map.getByRole('link', { name: 'Neon still lit.' }).getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('link', { name: 'Explore: Seen from above.' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Steer the next options (optional)'), { target: { value: 'At night.' } });
@@ -121,6 +122,22 @@ describe('Explorer picked image', () => {
     expect(screen.getByRole('alert').textContent).toContain('Runtime is down');
     act(() => jobs.set('job-2', { status: 'completed', filename: 'job-2.png' }));
     expect(await screen.findByRole('link', { name: 'Explore: Two.' })).toBeTruthy();
+  });
+
+  it('walks the tree with the arrow keys, but not while typing, and remembers the enlarged map', async () => {
+    mount('/explorer/a.png');
+    const steer = await screen.findByLabelText('Steer the next options (optional)');
+    fireEvent.keyDown(steer, { key: 'ArrowRight' });
+    expect(location.pathname).toBe('/explorer/a.png');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(location.pathname).toBe('/explorer/b.png'));
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    await waitFor(() => expect(location.pathname).toBe('/explorer/root.png'));
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => expect(location.pathname).toBe('/explorer/a.png'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enlarge the tree' }));
+    expect(screen.getByRole('button', { name: 'Shrink the tree' }).getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('portos.explorer.treeLarge')).toBe('true');
   });
 
   it('saves the picked option as a catalog record with the image as its portrait', async () => {
