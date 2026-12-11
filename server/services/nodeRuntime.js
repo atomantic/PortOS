@@ -23,9 +23,9 @@
  * command to run, never run from here.
  */
 
-import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
-import { emitToOperatorsOn } from './socketIo.js';
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
+import { emitToOperatorsOn } from './socketIo.js';
 import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { homedir, userInfo } from 'os';
@@ -385,13 +385,16 @@ export async function getNodeRuntimeStatus() {
     startup: cli === null ? null : await getStartupStatus({ nodeBinary: cliNode }),
     canUpdate: blockedReason === null,
     blockedReason,
-    job: currentJob?.snapshot() ?? null,
+    ...getNodeRuntimeJobs(),
   };
 }
 
 // One runtime job at a time; the self-update lock takes over once it launches.
-let currentJob = null;
-export const getNodeRuntimeJob = () => currentJob?.snapshot() ?? null;
+const jobs = createSoftwareJobRunner({
+  recordMaintenance: recordSoftwareMaintenance,
+  busyError: () => new ServerError('A Node or pm2 update is already running.', { status: 409, code: 'NODE_RUNTIME_BUSY' }),
+});
+export const getNodeRuntimeJobs = jobs.status;
 
 /** Refuse unless nothing is running that a restart would kill. */
 /**
@@ -498,41 +501,36 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
   });
 }
 
-function launchJob(kind, io, work, { restart = true, record = null } = {}) {
-  if (currentJob) {
-    throw new ServerError('A Node or pm2 update is already running.', { status: 409, code: 'NODE_RUNTIME_BUSY' });
-  }
-  const log = createSoftwareJobLog(kind);
-  currentJob = log;
-  const emit = (step, status, message) => emitToOperatorsOn(
-    io, 'portos:update:step', log.append({ kind, step, status, message, timestamp: Date.now() }),
-  );
-  // Runs past the response: nvm downloads take minutes, and the restart this
-  // ends in outlives the request anyway. Progress and failure go out on the
-  // same `portos:update:*` channel the Update tab already renders.
-  let failure = null;
-  Promise.resolve()
-    .then(() => work(emit))
-    .catch((error) => {
-      failure = error;
-      console.error(`❌ ${kind} failed: ${error.message}`);
-      emitToOperatorsOn(io, 'portos:update:error', { message: error.message, step: kind });
-    })
-    .finally(() => recordSoftwareMaintenance({
-      area: 'software',
-      component: record?.component || kind,
-      kind,
-      before: record?.before || null,
-      after: failure ? null : record?.after || null,
-      error: failure?.message || null,
-    }).finally(() => {
-      currentJob = null;
+function launchJob(kind, io, work, { restart = true, record }) {
+  const job = jobs.start({
+    kind,
+    current: record.component,
+    work: async (progress) => {
+      await work((step, status, message) => progress({ event: 'progress', step, status, message }));
+      return { success: true };
+    },
+    completeMessage: () => restart ? `${record.component} updated. Restart handed off to PortOS.` : `${record.component} updated`,
+    failureMessage: `${record.component} update failed`,
+    record: (_result, terminal) => ({ ...record, after: terminal.event === 'complete' ? record.after : null }),
+    mapFrame: (frame) => ({
+      ...frame,
+      step: frame.step ?? kind,
+      status: frame.status ?? (frame.event === 'complete' ? 'done' : 'error'),
+      timestamp: Date.now(),
+    }),
+    emit: (frame) => emitToOperatorsOn(io, 'portos:update:step', frame),
+    onSettled: ({ event, message }) => {
+      if (event === 'error') {
+        console.error(`❌ ${kind} failed: ${message}`);
+        emitToOperatorsOn(io, 'portos:update:error', { message, step: kind });
+      }
       runtimeUpdateEvents.emit('changed');
-      // After the job slot clears, so a status read on this event sees it finished.
+      // A status read on this event sees the job's buffered terminal frame.
       emitToOperatorsOn(io, 'portos:node-runtime:changed', { reason: 'job-finished', kind });
-    }));
+    },
+  });
   // `restart: false` tells the Update tab not to wait for a restart.
-  return { started: true, restart };
+  return { ...job, restart };
 }
 
 /**

@@ -6,7 +6,6 @@ import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 
 let audioStage;
-const generateMusic = vi.fn();
 const synthesizeToFile = vi.fn();
 const noopFn = () => vi.fn();
 
@@ -55,7 +54,6 @@ vi.mock('../../services/pipeline/musicGen.js', () => ({
     },
   },
   isEngineHealthy: async () => true,
-  generateMusic: (...args) => generateMusic(...args),
 }));
 vi.mock('../../services/pipeline/audioCues.js', () => ({ deriveAudioCues: noopFn(), preserveRenderedCues: noopFn() }));
 vi.mock('./shared.js', () => ({ mapServiceError: error => error }));
@@ -71,9 +69,6 @@ app.use(errorMiddleware);
 beforeEach(() => {
   audioStage = { cues: [{ prompt: 'a calm bed' }], lines: [{ id: 'line-1', text: 'Hello there.' }] };
   synthesizeToFile.mockReset();
-  generateMusic.mockReset().mockResolvedValue({
-    filename: 'music-gen-1.wav', durationSec: 10, modelId: 'example-model', model: 'Example model', engine: 'example-engine',
-  });
 });
 
 describe('PATCH audio line', () => {
@@ -184,20 +179,18 @@ describe('POST audio line render', () => {
   });
 });
 
-describe('POST audio cue render', () => {
-  it('persists the rendered track on an existing cue', async () => {
-    const res = await request(app).post('/issues/issue-1/stages/audio/cues/0/render').send({});
-    expect(res.status).toBe(200);
-    expect(res.body.cue.trackFilename).toBe('music-gen-1.wav');
+describe('PATCH audio cue prompt', () => {
+  it('preserves an audio render that completed after the client loaded the stage', async () => {
+    audioStage.cues[0].trackFilename = 'generated.wav';
+    audioStage.cues[0].durationSec = 10;
+    const response = await request(app).patch('/issues/issue-1/stages/audio/cues/0/prompt').send({ prompt: 'Another bed' });
+    expect(response.status).toBe(200);
+    expect(response.body.stage.cues).toEqual([{ prompt: 'Another bed', trackFilename: 'generated.wav', durationSec: 10 }]);
   });
 
-  it('returns 409 when the cue vanished while rendering', async () => {
-    generateMusic.mockImplementation(async () => {
-      audioStage = { ...audioStage, cues: [] };
-      return { filename: 'music-gen-1.wav', durationSec: 10, modelId: 'example-model', engine: 'example-engine' };
-    });
-    const res = await request(app).post('/issues/issue-1/stages/audio/cues/0/render').send({});
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('PIPELINE_AUDIO_CUE_STALE_TARGET');
+  it('returns 404 when the cue no longer exists', async () => {
+    const response = await request(app).patch('/issues/issue-1/stages/audio/cues/5/prompt').send({ prompt: 'Another bed' });
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('PIPELINE_AUDIO_CUE_NOT_FOUND');
   });
 });

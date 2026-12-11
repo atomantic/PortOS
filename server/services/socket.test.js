@@ -830,6 +830,33 @@ describe('socket.js — initSocket', () => {
     expect(socket.emitted).toContainEqual(['cos:tasks:changed', payload]);
   });
 
+  it('forwards only job invalidation metadata to CoS subscribers', () => {
+    const socket = makeSocket('job-events');
+    const other = makeSocket('no-job-events');
+    createdSockets.push(socket, other);
+    io.connect(socket);
+    io.connect(other);
+    socket.handlers['cos:subscribe']();
+
+    const [created, updated, deleted, toggled, ran] = ['created', 'updated', 'deleted', 'toggled', 'ran']
+      .map(reason => queueListeners.cos.find(([event]) => event === `jobs:${reason}`)[1]);
+    created({ id: 'job-1', name: 'Private job name' });
+    updated({ id: 'job-1', updates: { promptTemplate: 'Private prompt' } });
+    deleted({ id: 'job-2' });
+    writeOriginScope({ get: () => 'source-tab' }, null, () => {
+      toggled({ id: 'job-1', enabled: true });
+      ran({ id: 'job-1' }); // Later agent dispatch is independent of the trigger request.
+    });
+    expect(socket.emitted.filter(([event]) => event === 'cos:jobs:changed')).toEqual([
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'created' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'updated' }],
+      ['cos:jobs:changed', { jobId: 'job-2', reason: 'deleted' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'toggled', origin: 'source-tab' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'ran' }],
+    ]);
+    expect(other.emitted.some(([event]) => event === 'cos:jobs:changed')).toBe(false);
+  });
+
   it('forwards job incident changes to CoS subscribers with only the jobId', () => {
     const socket = makeSocket('incident-events');
     createdSockets.push(socket);

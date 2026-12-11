@@ -44,7 +44,9 @@ export const getMessageDrafts = (params = {}, options = {}) => {
 export const createMessageDraft = (data) => request('/messages/drafts', { method: 'POST', body: JSON.stringify(data) });
 export const generateMessageDraft = (data) => request('/messages/drafts/generate', { method: 'POST', body: JSON.stringify(data) });
 export const updateMessageDraft = (id, data) => request(`/messages/drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) });
-export const approveMessageDraft = (id) => request(`/messages/drafts/${id}/approve`, { method: 'POST' });
+export const approveMessageDraft = (id, destination) => request(`/messages/drafts/${id}/approve`, {
+  method: 'POST', ...(destination && { body: JSON.stringify(destination) })
+});
 export const reconcileMessageDraft = (id, data, options = {}) => request(`/messages/drafts/${id}/reconcile`, {
   method: 'POST', body: JSON.stringify(data), ...options
 });

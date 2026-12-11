@@ -108,8 +108,11 @@ async function discoveryRows(mode, terms) {
     return getApiRouteCatalog().routes.map(({ method, path, sources }) => `${method} ${path} — ${sources.join(', ')}`);
   }
 
-  const { NAV_COMMANDS } = await import('../server/lib/navManifest.js');
-  return NAV_COMMANDS.map(({ id, path, section, label }) => `${id} — ${path} — ${section} — ${label}`);
+  const { NAV_COMMANDS_WITH_SEARCH } = await import('../server/lib/navSearchMetadata.js');
+  return NAV_COMMANDS_WITH_SEARCH.map(({ id, path, section, label, aliases = [], keywords = [] }) => ({
+    row: `${id} — ${path} — ${section} — ${label}`,
+    search: `${id} ${path} ${section} ${label} ${aliases.join(' ')} ${keywords.join(' ')}`,
+  }));
 }
 
 const DISCOVERY_MODES = new Set(['--routes', '--nav', '--area']);
@@ -123,11 +126,11 @@ async function runDiscovery([mode, ...terms]) {
 
   const rows = await discoveryRows(mode, terms);
   const needles = mode === '--area' ? [] : terms.map((term) => term.toLowerCase());
-  const matches = rows.filter((row) => {
-    const haystack = row.toLowerCase();
+  const matches = rows.filter((entry) => {
+    const haystack = (typeof entry === 'string' ? entry : `${entry.row} ${entry.search}`).toLowerCase();
     return needles.every((needle) => haystack.includes(needle));
   });
-  for (const row of matches) console.log(row);
+  for (const entry of matches) console.log(typeof entry === 'string' ? entry : entry.row);
   return matches.length ? 0 : 1;
 }
 

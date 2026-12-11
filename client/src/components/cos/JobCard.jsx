@@ -6,6 +6,8 @@ import { acknowledgeCosJobIncident, updateCosJob } from '../../services/apiAgent
 import { timeAgo, timeUntil } from '../../lib/formatters';
 import { describeCron, describeRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS } from '../../lib/cronHelpers';
 import { triggerButtonClass } from './tabs/schedule/scheduleConstants';
+import { ownWrite } from '../../services/socketWriteOrigin.js';
+import useLiveNextRun from '../../hooks/useLiveNextRun.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
@@ -90,6 +92,7 @@ function JobCardHeader({ job, recordLabel, apps, appConstraint, onToggle, onUpda
   const isScript = job.type === 'script';
   const appName = job.appId ? (apps.find(a => a.id === job.appId)?.name || job.appId) : null;
 
+  useLiveNextRun(job.enabled ? job.nextRunAt : null);
   const isDue = job.enabled && !isOnDemandSchedule(job)
     && (hasNextRunAt(job) ? Date.now() >= new Date(job.nextRunAt).getTime() : !job.lastRun);
 
@@ -287,7 +290,7 @@ export default function JobCard({
                 ...(fixedType ? { type: fixedType } : {})
               }}
               lockedFields={[...(appConstraint ? ['appId'] : []), ...(fixedType ? ['type'] : [])]}
-              onSubmit={payload => updateCosJob(job.id, payload, { silent: true })}
+              onSubmit={payload => updateCosJob(job.id, payload, ownWrite())}
               showTaskMetadata={showTaskMetadata}
               dataInputCatalog={dataInputCatalog}
               onCancel={() => setEditing(false)}

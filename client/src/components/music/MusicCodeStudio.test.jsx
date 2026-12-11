@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import MusicCodeStudio, { STUDIO_STORAGE_KEY, codeSongTitle } from './MusicCodeStudio';
-import { createTrack } from '../../services/apiTracks.js';
+import { createTrack, getTrack } from '../../services/apiTracks.js';
 
 const panel = vi.hoisted(() => ({ props: null }));
 
@@ -24,7 +24,7 @@ vi.mock('../../hooks/useDefaultModel', () => ({
   default: () => ({}),
   defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),
 }));
-vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn() }));
+vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn(), getTrack: vi.fn() }));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -63,6 +63,26 @@ describe('<MusicCodeStudio>', () => {
     act(() => panel.props.onLanguageChange('tonejs'));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/code/tonejs'));
     expect(screen.getByTestId('language')).toHaveTextContent('tonejs');
+  });
+
+  it('loads the exact take and passes its recorded language and code to the editor', async () => {
+    const song = { title: 'Daily Synth Sketch', language: 'synth', code: 'saved sketch source', trackId: 'track-1' };
+    getTrack.mockResolvedValue({ title: song.title, renders: [
+      { id: 'take-other', codeProvenance: { language: 'tonejs', source: 'other source' } },
+      { id: 'take-1', codeProvenance: { language: song.language, source: song.code } },
+    ] });
+    renderAt('/music/code/synth?trackId=track-1&renderId=take-1');
+    await waitFor(() => expect(panel.props.remixSong).toEqual(song));
+    expect(getTrack).toHaveBeenCalledWith('track-1', { silent: true });
+  });
+
+  it('leaves the editor alone and shows a notice when an older take has no stored code', async () => {
+    getTrack.mockResolvedValue({ renders: [{ id: 'legacy-take' }] });
+    renderAt('/music/code/tonejs?trackId=track-1&renderId=legacy-take');
+    expect(await screen.findByText('This take has no stored code.')).toBeInTheDocument();
+    expect(panel.props.initialLanguage).toBeNull();
+    expect(panel.props.remixSong).toBeNull();
+    expect(panel.props.trackId).toBeNull();
   });
 
   it('creates the track only when a take is saved, titled from the brief', async () => {

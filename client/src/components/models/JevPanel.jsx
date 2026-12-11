@@ -215,7 +215,7 @@ export default function JevPanel() {
         </div>
       )}
       <div hidden={activeView !== 'integrations'} id="jev-task-integrations" role="tabpanel" aria-labelledby="tab-integrations">
-        <JevIntegrations registry={decisionStats?.registry} status={statusError ? null : status} />
+        <JevIntegrations registry={decisionStats?.registry} decisions={decisionStats?.decisions} status={statusError ? null : status} />
       </div>
       <div hidden={activeView !== 'setup'} id="jev-task-setup" role="tabpanel" aria-labelledby="tab-setup">
         <div className="space-y-3">

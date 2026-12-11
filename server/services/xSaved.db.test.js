@@ -72,6 +72,152 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     net.fetchPublicText.mockResolvedValue(JSON.stringify(videoPost));
     cos.addTask.mockResolvedValue({ id: 'task-x-saved-1' });
     cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'pending' });
+    cosState.loadState.mockResolvedValue({ config: {} });
+  });
+
+  it('retries an indeterminate syndication read and does not wake the Mind while unread', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example retry', $2)", [other, `${handle}r`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind', ignoreReplyLikes: false, ignoreOwnReplyLikes: false });
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: true } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('701')] });
+      net.fetchPublicText.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '701' }));
+
+      await xSaved.checkSavedPosts(other);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toEqual({});
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toMatchObject({ readable: true, hasVideo: true });
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '701']);
+      expect(rows[0].syndication_attempts).toBe(0);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('stores an HTTP 404 as definitely unavailable on the first read', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example unavailable', $2)", [other, `${handle}u`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind' });
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: true } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('702')] });
+      net.fetchPublicText.mockImplementationOnce(async (_url, options) => {
+        options.acceptResponse({ status: 404 });
+        return null;
+      });
+
+      await xSaved.checkSavedPosts(other);
+      const [saved] = await xSaved.listSavedPosts(other, { remoteId: '702' });
+      expect(saved.signals).toEqual({ readable: false, reason: 'unavailable' });
+      expect(await xSaved.listSavedPosts(other)).toEqual([expect.objectContaining({ remoteId: '702', signals: { readable: false, reason: 'unavailable' } })]);
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '702']);
+      expect(rows[0].syndication_attempts).toBe(0);
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('re-inspects legacy unreadable rows without a retry reason', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example legacy', $2)", [other, `${handle}l`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'manual' });
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, signals)
+         VALUES ($1, '704', ARRAY['like']::text[], '{"readable":false}'::jsonb)`,
+        [other],
+      );
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '704' }));
+
+      await xSaved.checkSavedPosts(other);
+
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '704' }))[0].signals).toMatchObject({ readable: true, hasVideo: true });
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('stops retrying after five indeterminate reads', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example attempts', $2)", [other, `${handle}a`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'manual' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('703')] });
+      net.fetchPublicText.mockResolvedValue(null);
+      for (let attempt = 0; attempt < 6; attempt++) await xSaved.checkSavedPosts(other);
+
+      const [saved] = await xSaved.listSavedPosts(other, { remoteId: '703' });
+      expect(saved.signals).toEqual({ readable: false, reason: 'unreachable' });
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(5);
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '703']);
+      expect(rows[0].syndication_attempts).toBe(5);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('paginates only the selected tab and counts every visible saved post', async () => {
+    const account = randomUUID();
+    const base = `/api/x/accounts/${account}/saved`;
+    const app = express();
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example paging', $2)", [account, `page${handle}`.slice(0, 15)]);
+    try {
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+         SELECT $1, (id + 1000)::text, ARRAY['bookmark'], 'baseline',
+           TIMESTAMPTZ '2026-01-02T00:00:00Z' + CASE WHEN id > 25 THEN INTERVAL '900 microseconds' ELSE INTERVAL '100 microseconds' END
+         FROM generate_series(1, 250) id`,
+        [account],
+      );
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+         SELECT $1, id::text, ARRAY['bookmark'], CASE WHEN id <= 25 THEN 'new' ELSE 'triaging' END, TIMESTAMPTZ '2026-01-01T00:00:00Z'
+         FROM generate_series(1, 30) id`,
+        [account],
+      );
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state)
+         VALUES ($1, '31', ARRAY['like'], 'new'), ($1, '32', ARRAY['bookmark'], 'done')`,
+        [account],
+      );
+
+      const counts = { pending: 30, baseline: 250, done: 1, all: 281 };
+      const pending = await request(app).get(`${base}?state=pending`);
+      expect(pending.status).toBe(200);
+      expect(pending.body).toMatchObject({ counts, nextBefore: null });
+      expect(pending.body.posts.map(({ remoteId }) => Number(remoteId)).sort((a, b) => a - b))
+        .toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+
+      const baseline = await request(app).get(`${base}?state=baseline`);
+      expect(baseline.status).toBe(200);
+      expect(baseline.body).toMatchObject({ counts, nextBefore: '2026-01-02T00:00:00.000900Z/1051' });
+      expect(baseline.body.posts).toHaveLength(200);
+
+      const older = await request(app).get(`${base}?state=baseline&before=${encodeURIComponent(baseline.body.nextBefore)}`);
+      expect(older.status).toBe(200);
+      expect(older.body).toMatchObject({ counts, nextBefore: null });
+      const baselineIds = [...baseline.body.posts, ...older.body.posts].map(({ remoteId }) => remoteId);
+      expect(baselineIds).toEqual(Array.from({ length: 250 }, (_, index) => String(1250 - index)));
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [account]);
+    }
   });
 
   it('records a baseline first, then queues one triage task for newly saved posts', async () => {
@@ -99,6 +245,34 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const [a, b] = await Promise.all([xSaved.checkSavedPosts(accountId), xSaved.checkSavedPosts(accountId, { trigger: 'schedule' })]);
     expect(b).toBe(a);
     expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the first known save in each feed to distinguish fresh saves from deeper history', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example depth', 'example_depth')", [other]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'manual' });
+      let likes = ['122', '124'];
+      const bookmarks = ['126'];
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
+        posts: (kind === 'like' ? likes : bookmarks).map(post),
+      }));
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, baseline: 3 });
+
+      likes = ['126', '121', '122', '123', '124', '125'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 2 });
+      const idsInState = async (state) => (await xSaved.listSavedPosts(other, { state })).map(row => row.remoteId).sort();
+      expect(await idsInState('new')).toEqual(['121', '126']);
+      expect(await idsInState('baseline')).toEqual(['122', '123', '124', '125']);
+      const [shared] = await xSaved.listSavedPosts(other, { remoteId: '126' });
+      expect(shared.sources.sort()).toEqual(['bookmark', 'like']);
+
+      likes = ['127', '128'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 0 });
+      expect(await idsInState('new')).toEqual(['121', '126', '127', '128']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('retains independent frontiers, refreshes the bounded scan, and preserves existing saves', async () => {
@@ -160,11 +334,11 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       const many = Array.from({ length: 39 }, (_, i) => post(String(1000 + i)));
       browser.executeXBrowserRead.mockResolvedValue({ posts: many });
       cos.addTask.mockResolvedValueOnce({ id: 'task-batch-1' }).mockResolvedValueOnce({ id: 'task-batch-2' });
-      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 39, triage: { queued: 30, taskId: 'task-batch-1' } });
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 25, triage: { queued: 25, taskId: 'task-batch-1' } });
       expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
 
-      // Same list again: nothing new, but the 9 still pending are queued.
-      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 9, taskId: 'task-batch-2' } });
+      // The remaining 14 are inspected on a quiet check before triage.
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 14, taskId: 'task-batch-2' } });
       expect(await xSaved.listSavedPosts(other, { state: 'new' })).toEqual([]);
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [other]);
@@ -377,22 +551,96 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     cos.addTask.mockResolvedValueOnce({ id: 'manual-followup' });
     const manual = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' });
-    expect(manual.result).toMatchObject({ status: 'done', ref: { taskId: 'manual-followup' } });
+    expect(manual.result).toMatchObject({ status: 'pending', ref: { taskId: 'manual-followup' } });
     expect(cos.addTask).toHaveBeenCalledTimes(2);
   });
 
-  it('accepts automatic software research with concrete evidence and reuses its receipt for style', async () => {
+  it('queues automatic software research with a task link, then settles it on a matching CoS change', async () => {
     const remoteId = '505';
     net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A demo of a new open-source tool' }));
     await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
     const research = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' }, { actor: 'agent' });
-    expect(research.result).toMatchObject({ status: 'done', ref: { taskId: 'task-x-saved-1' } });
+    expect(research.result).toMatchObject({ status: 'pending', ref: { taskId: 'task-x-saved-1' } });
     const style = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
     expect(style.result).toMatchObject({
       status: 'skipped', reason: 'investigation-already-queued',
       existingAction: 'research-software', ref: { taskId: 'task-x-saved-1' },
     });
     expect(cos.addTask).toHaveBeenCalledTimes(1);
+    const { metadata } = cos.addTask.mock.calls[0][0];
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: { id: 'different-task', status: 'completed', metadata } });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([research.result]);
+
+    const changed = vi.fn();
+    const unsubscribe = xSaved.onXSavedChanged(changed);
+    try {
+      await xSaved.settleXSavedTaskChange({ action: 'updated', task: { id: research.result.ref.taskId, status: 'completed', metadata } });
+      expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([
+        { ...research.result, status: 'done', settledAt: expect.any(String) },
+      ]);
+      expect(changed).toHaveBeenCalledExactlyOnceWith(accountId);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it.each([
+    ['failed', { failureReason: 'The research agent could not finish' }, 'The research agent could not finish', '506'],
+    ['blocked', { blockedReason: 'The provider is unavailable' }, 'The provider is unavailable', '507'],
+    ['blocked', { blockedCategory: 'user-terminated' }, 'The research task was canceled. Run Research software again to retry.', '508'],
+  ])('records a research task with status %s as failed and accepts another attempt', async (status, reason, error, remoteId) => {
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A demo of a new open-source tool' }));
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const input = { action: 'research-software' };
+    const actor = { actor: 'agent' };
+    const { result: first } = await xSaved.runSavedPostAction(accountId, remoteId, input, actor);
+    const queued = cos.addTask.mock.calls[0][0];
+    const task = { id: first.ref.taskId, status, metadata: { ...queued.metadata, ...reason } };
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task });
+    const failed = { ...first, status: 'failed', error, settledAt: expect.any(String) };
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([failed]);
+
+    // Emulate CoS's blocked-task deduplication on the first description line.
+    cos.addTask.mockImplementationOnce(async ({ description }) => (
+      description.split('\n')[0] === queued.description.split('\n')[0]
+        ? { ...task, duplicate: true }
+        : { id: 'task-research-retry' }
+    ));
+    const { post: retried, result: second } = await xSaved.runSavedPostAction(accountId, remoteId, input, actor);
+    expect(second).toMatchObject({ status: 'pending', ref: { taskId: 'task-research-retry' } });
+    expect(retried.actions).toEqual([failed, second]);
+  });
+
+  it('reconciles a missing research task while preserving a legacy done receipt', async () => {
+    const remoteId = '509';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const input = { action: 'research-software' };
+    const { result: pending } = await xSaved.runSavedPostAction(accountId, remoteId, input);
+    const legacy = { ...pending, status: 'done', actor: 'agent', ref: { taskId: 'task-research-legacy', duplicate: false } };
+    await query('UPDATE x_saved_posts SET actions = $3 WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId, JSON.stringify([legacy, pending])]);
+    const { metadata } = cos.addTask.mock.calls[0][0];
+    await xSaved.settleXSavedTaskChange({
+      action: 'updated',
+      task: { id: legacy.ref.taskId, status: 'blocked', metadata },
+    });
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+    cos.getTaskById.mockImplementation(async (id) => {
+      if (id === pending.ref.taskId) throw new Error('Lookup unavailable');
+      return { id, status: 'pending' };
+    });
+    await xSaved.checkSavedPosts(accountId);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([legacy, pending]);
+
+    cos.getTaskById.mockImplementation(async (id) => (id === pending.ref.taskId ? null : { id, status: 'pending' }));
+    await xSaved.checkSavedPosts(accountId);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([
+      legacy, { ...pending, status: 'failed', error: 'The research task no longer exists.', settledAt: expect.any(String) },
+    ]);
+    cos.addTask.mockClear();
+    const { result: skipped } = await xSaved.runSavedPostAction(accountId, remoteId, input, { actor: 'agent' });
+    expect(skipped).toMatchObject({ status: 'skipped', reason: 'investigation-already-queued', ref: { taskId: legacy.ref.taskId } });
+    expect(cos.addTask).not.toHaveBeenCalled();
   });
 
   it('adds a post by URL and puts a baseline post back in the queue', async () => {

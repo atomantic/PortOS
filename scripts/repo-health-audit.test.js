@@ -28,11 +28,12 @@ describe('repository health audit', () => {
     write('server/lib/voiceLarge.js', 'line\n'.repeat(801));
     write('server/lib/voiceExact.js', 'line\n'.repeat(800));
     for (const name of ['Jobs', 'Player', 'Queue']) write(`server/lib/voice${name}.js`);
-    write('server/lib/voiceJobs.test.js');
+    write('server/lib/voiceJobs.test.js', 'line\n'.repeat(803));
     write('server/lib/nested/voiceOther.js');
     write('client/src/components/Voice/Voice.jsx');
     expect((await audit(root, 'oversized')).oversized.server).toEqual({
-      count: 1, largest: [{ path: 'server/lib/voiceLarge.js', lines: 801 }],
+      source: { count: 1, largest: [{ path: 'server/lib/voiceLarge.js', lines: 801 }] },
+      tests: { count: 1, largest: [{ path: 'server/lib/voiceJobs.test.js', lines: 803 }] },
     });
     const { sprawl } = await audit(root, 'sprawl');
     expect(sprawl).toContainEqual({ path: 'server/lib', files: 7, clusters: [{ prefix: 'voice', count: 5 }] });
@@ -50,7 +51,8 @@ describe('repository health audit', () => {
     const { boot, hygiene } = await audit(root);
     expect(boot).toEqual({ status: 'complete', files: 3, unresolvedFrom: [],
       largest: [{ path: 'server/services/start.js', files: 2 }] });
-    expect(hygiene).toEqual({ status: 'complete', testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'], unreadable: [] });
+    expect(hygiene).toEqual({ status: 'complete', testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'],
+      unreadable: [], staleDeclarations: [] });
     write('server/index.js', "import './gone.js';");
     expect((await audit(root, 'boot')).boot).toMatchObject({
       status: 'partial', files: 1, unresolvedFrom: ['server/index.js'],
@@ -62,27 +64,72 @@ describe('repository health audit', () => {
     write('client/src/components/Unreferenced.jsx');
     expect((await audit(root, 'hygiene')).hygiene).toEqual({
       status: 'partial', testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
-      unreadable: ['client/src/components/Incomplete.jsx'],
+      unreadable: ['client/src/components/Incomplete.jsx'], staleDeclarations: [],
     });
   });
 
-  it('sums unique HTML entry and preload bytes and ranks chunks', async () => {
+  it('follows literal worker, require and test process loads', async () => {
+    write('server/index.js', `
+      import { createRequire } from 'node:module';
+      const load = createRequire(import.meta.url);
+      new Worker(new URL('./lib/worker.js', import.meta.url));
+      require('./lib/legacy.cjs');
+      load('./lib/bound.cjs');
+      createRequire(import.meta.url)('./lib/inline.cjs');
+      // require('./lib/unreferenced.cjs');
+      unrelated.require('./lib/unreferenced.cjs');
+      require('./lib/unreferenced.cjs' + suffix);
+    `);
+    for (const name of ['worker.js', 'legacy.cjs', 'bound.cjs', 'inline.cjs', 'unreferenced.cjs', 'runner.test.fixture.mjs']) {
+      write(`server/lib/${name}`);
+    }
+    write('server/lib/process.test.js', `
+      spawn(process.execPath, [fileURLToPath(new URL('./runner.test.fixture.mjs', import.meta.url))]);
+    `);
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete', testOnly: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
+    });
+  });
+
+  it('sums unique entry bytes and walks a plain build, including Vite preloads and CSS assets', async () => {
     expect((await audit(root, 'bundle')).bundle).toEqual({ status: 'missing' });
-    write('client/dist/assets/main.js', '123');
+    const main = `import './vendor.js'; import('./lazy.js'); const deps = ['assets/lazy.css'];`;
+    write('client/dist/assets/main.js', main);
     write('client/dist/assets/vendor.js', '12345');
     write('client/dist/assets/style.css', '12');
     write('client/dist/assets/lazy.js', '123456');
+    write('client/dist/assets/lazy.css', 'a { background: url(./image.webp); }');
+    write('client/dist/assets/image.webp', 'image');
+    write('client/dist/assets/old.js', '0'.repeat(1000));
     expect((await audit(root, 'bundle')).bundle).toMatchObject({ status: 'partial', initialBytes: null });
     write('client/dist/index.html', [
       '<script src="/assets/main.js" type="module"></script>',
       '<link href="./assets/vendor.js" rel="modulepreload">',
       '<link rel="stylesheet" href="/assets/style.css">',
       '<link rel="preload" href="/assets/main.js?cached">',
-      '<script src="https://example.com/assets/lazy.js"></script>',
+      '<script src="https://example.com/assets/old.js"></script>',
     ].join('\n'));
     const { bundle } = await audit(root, 'bundle');
-    expect(bundle).toMatchObject({ status: 'available', initialBytes: 10 });
-    expect(bundle.largest.map(({ bytes }) => bytes)).toEqual([6, 5, 3, 2]);
+    expect(bundle).toMatchObject({ status: 'available', initialBytes: main.length + 7, retained: { count: 1, bytes: 1000 } });
+    expect(bundle.largest.map(({ path }) => path)).toEqual([
+      'assets/main.js', 'assets/lazy.css', 'assets/lazy.js', 'assets/vendor.js', 'assets/style.css',
+    ].map((path) => `client/dist/${path}`));
+  });
+
+  it('ranks only the newest published build and reports retained bytes including non-chunk assets', async () => {
+    write('client/dist/index.html', '<script src="/assets/main-22222222.js"></script>');
+    write('client/dist/assets/main-11111111.js', 'older');
+    write('client/dist/assets/main-22222222.js', 'new');
+    write('client/dist/assets/main-33333333.js', 'x');
+    write('client/dist/assets/lazy-22222222.js', 'lazy');
+    write('client/dist/assets/old/image.png', 'old image');
+    write('client/dist/.published-builds.json', JSON.stringify([
+      { assets: ['assets/main-22222222.js', 'assets/main-33333333.js', 'assets/lazy-22222222.js'] },
+      { assets: ['assets/main-11111111.js', 'assets/old/image.png'] },
+    ]));
+    const { bundle } = await audit(root, 'bundle');
+    expect(bundle).toMatchObject({ status: 'available', initialBytes: 3, retained: { count: 2, bytes: 14 } });
+    expect(bundle.largest.map(({ path }) => path)).toEqual(['client/dist/assets/lazy-22222222.js', 'client/dist/assets/main-22222222.js']);
   });
 
   it('reports unindexed features, undocumented subdirectories and catalog parity', async () => {
@@ -130,6 +177,31 @@ describe('repository health CLI', () => {
     const report = JSON.parse(run('--json'));
     expect(Object.keys(report)).toEqual(['oversized', 'sprawl', 'boot', 'hygiene', 'bundle', 'docs']);
     expect(report.docs.missingReadmes).toEqual(['server/services/README.md']);
+  });
+
+  it('recognizes declared text loads and fails when their loader stops naming the file', () => {
+    const asset = 'server/services/fableLoom/static-player/player.js';
+    const loader = 'server/services/fableLoom/staticPlayerFiles.js';
+    write(asset, 'export {};');
+    write(loader, "export const files = ['player.js'];");
+    write('server/index.js', "import './services/fableLoom/staticPlayerFiles.js';");
+    const args = ['--section', 'hygiene', '--json'];
+    expect(JSON.parse(run(...args, '--fail-on', 'unreferenced')).hygiene).toMatchObject({
+      status: 'complete', unreferenced: [], staleDeclarations: [],
+    });
+    write(loader, "export const files = ['player.jsx'];");
+    const stale = spawn(...args);
+    expect(stale.status).toBe(1);
+    expect(JSON.parse(stale.stdout).hygiene).toMatchObject({
+      status: 'partial', unreferenced: [asset], staleDeclarations: [`${asset} (${loader}:7)`],
+    });
+  });
+
+  it('fails on an orphan only when the hygiene failure option is active', () => {
+    write('server/lib/orphan.js');
+    const args = ['--section', 'hygiene'];
+    expect(run(...args)).toContain('**unreferenced**: 1');
+    expect(spawn(...args, '--fail-on', 'unreferenced').status).toBe(1);
   });
 
   it('selects a named section and rejects invalid sections', () => {

@@ -46,7 +46,11 @@ export const MEMORY_GATE_DESCRIPTION_MAX_CHARS = 4_000;
 /** The `skipped` reason on a classification and an extraction the gate avoided. */
 export const MEMORY_GATE_SKIPPED = 'classifier-gate';
 
-/** Nothing is asked and nothing is counted. */
+let loggedUnassigned = false;
+const recordSkip = async (reason, detail) => {
+  const { recordJevSkip } = await import('../jevRouter.js');
+  await recordJevSkip(DECISION_ID, reason, detail);
+};
 const CLOSED = Object.freeze({ mode: 'disabled', premise: '' });
 
 /** The last `max` UTF-16 units of `text`, never starting on the second half of a surrogate pair. */
@@ -95,7 +99,11 @@ export function createMemoryExtractionGate({ agentId, description = null, output
     const mode = await resolveOwnTextMode(DECISION_ID);
     if (mode === 'disabled') return CLOSED;
     const premise = memoryGatePremise({ description, summary: await readSummary().catch(() => null), output });
-    return premise ? { mode, premise } : CLOSED;
+    if (premise) return { mode, premise };
+    if (typeof description === 'string' && description.trim().length > MEMORY_GATE_DESCRIPTION_MAX_CHARS) {
+      await recordSkip('input-over-limit');
+    }
+    return CLOSED;
   })().catch(() => CLOSED));
 
   async function skips() {
@@ -107,6 +115,23 @@ export function createMemoryExtractionGate({ agentId, description = null, output
     await measureOwnTextDecision({ decisionId: DECISION_ID, premise, acting });
     console.log(`🧠 Memory extraction skipped for agent ${agentId}: the decision classifier (${acting.engine}) found only a routine report`);
     return true;
+  }
+
+  async function noChatAnswer(reason) {
+    // A prefer pass can already have asked the engine. Never score again
+    // without a label, and never double count a closed gate.
+    if (acting) {
+      const { decisionObservation } = await import('../../lib/decisionAgreement.js');
+      const { recordJevObservations } = await import('../jevRouter.js');
+      await recordJevObservations(decisionObservation(DECISION_ID, acting));
+      return;
+    }
+    if (opening && (await opening).mode === 'disabled') return;
+    if (reason === 'classifier-unassigned' && !loggedUnassigned) {
+      loggedUnassigned = true;
+      console.log('🧠 Memory gate has no chat answer to compare because no memory classifier is assigned');
+    }
+    await recordSkip(reason === 'output-over-limit' ? 'input-over-limit' : 'no-chat-answer', reason);
   }
 
   async function measure(produced) {
@@ -126,6 +151,7 @@ export function createMemoryExtractionGate({ agentId, description = null, output
      * directly before that call. A fault answers false: extract.
      */
     skips: () => skips().catch(() => false),
+    noChatAnswer: reason => noChatAnswer(reason).catch(() => {}),
 
     /**
      * Compare the verdict with the extraction that ran. `produced` is whether

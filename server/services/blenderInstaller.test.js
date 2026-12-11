@@ -123,7 +123,7 @@ describe('startBlenderInstall', () => {
     resolve();
     await done();
     expect(getBlenderJob()).toBeNull();
-    expect(getLastBlenderJob().lines.at(-1)).toMatchObject({ jobId: job.id, step: 'complete' });
+    expect(getLastBlenderJob().lines.at(-1)).toMatchObject({ jobId: job.id, event: 'complete', step: 'complete' });
   });
 
   it('restores the previous Blender and re-checks it when the new one fails the execution check', async () => {

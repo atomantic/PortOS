@@ -1,5 +1,7 @@
 import { useCallback, useId, useState } from 'react';
-import { ImagePlus, Sparkles, X } from '../icons';
+import { ImagePlus, Images, Sparkles, X } from '../icons';
+import { useNavigate } from '../../lib/router/index.js';
+import { exploreHref } from './ExploreLink';
 import { EXPLORE_KINDS, EXPLORE_MAX_REFERENCES, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { listExploreBoard, previewExploreRound } from '../../services/apiExplorer';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -8,7 +10,6 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
 import MediaImage from '../MediaImage';
-import EmptyState from '../EmptyState';
 import ListLoadError from '../ui/ListLoadError';
 import useExploreRound from './useExploreRound';
 import {
@@ -27,7 +28,9 @@ export default function ExplorerStart({ kind, options }) {
   const id = useId();
   const [prompt, setPrompt] = useState('');
   const [references, setReferences] = useState([]);
-  const [picking, setPicking] = useState(false);
+  // Which gallery pick is open: 'reference' guides a new idea, 'target' explores the picked image itself.
+  const [picking, setPicking] = useState(null);
+  const navigate = useNavigate();
   const board = useListResource(fetchBoard);
   const round = useExploreRound('board');
   const render = { referenceImageFiles: references, imageMode: options.imageMode, imageModelId: options.imageModelId };
@@ -54,7 +57,7 @@ export default function ExplorerStart({ kind, options }) {
       <form onSubmit={explore} className="mx-auto max-w-2xl space-y-2">
         <div className={exploreBarClass}>
           {references.length < EXPLORE_MAX_REFERENCES && (
-            <button type="button" aria-label="Add reference image" title="Add reference image" onClick={() => setPicking(true)} disabled={busy} className={exploreIconClass}>
+            <button type="button" aria-label="Add reference image" title="Add reference image" onClick={() => setPicking('reference')} disabled={busy} className={exploreIconClass}>
               <ImagePlus size={18} aria-hidden="true" />
             </button>
           )}
@@ -83,15 +86,22 @@ export default function ExplorerStart({ kind, options }) {
         {round.notice && <p role="status" className="text-sm text-port-warning">{round.notice}</p>}
         {round.error && <p role="alert" className="text-sm text-port-error">{round.error}</p>}
       </form>
-      <GalleryImagePicker open={picking} allowUpload onClose={() => setPicking(false)}
-        onSelect={(item) => { if (item?.filename) setReferences((prev) => (prev.includes(item.filename) ? prev : [...prev, item.filename].slice(0, EXPLORE_MAX_REFERENCES))); }} />
+      <GalleryImagePicker open={!!picking} allowUpload onClose={() => setPicking(null)}
+        onSelect={(item) => {
+          if (!item?.filename) return;
+          if (picking === 'target') navigate(exploreHref(item.filename, kind));
+          else setReferences((prev) => (prev.includes(item.filename) ? prev : [...prev, item.filename].slice(0, EXPLORE_MAX_REFERENCES)));
+        }} />
 
       {board.state === 'error' && <ListLoadError what="explorations" error={board.error} onRetry={board.retry} />}
-      {board.state === 'ready' && !board.items.length && !round.pending.length && (
-        <EmptyState icon={Sparkles} title="Nothing explored yet" />
-      )}
-      {(board.items.length > 0 || round.pending.length > 0) && (
+      {board.state !== 'error' && (
         <ExplorerMasonry label="Explorations">
+          <li>
+            <button type="button" onClick={() => setPicking('target')} title="Explore an existing image"
+              className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-port-border text-xs text-gray-400 hover:border-port-accent hover:text-port-accent">
+              <Images size={22} aria-hidden="true" /> From history
+            </button>
+          </li>
           <ExplorerPendingTiles pending={round.pending} onLanded={landed} onFailed={round.fail} />
           {board.items.map((node) => <ExplorerTile key={node.filename} node={node} badge={node.children} />)}
         </ExplorerMasonry>

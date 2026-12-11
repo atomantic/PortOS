@@ -419,27 +419,75 @@ export async function syncBridgeAccount(account) {
   return { messages: inbox, sentMessages: sent, status: 'success' };
 }
 
-/**
- * Everything a bridge send can refuse before the draft's approval is consumed: the chat it goes to (the
- * reply target's chat, or the draft's thread) and whether that chat resolves on the live connection.
- */
-export async function prepareBridgeDelivery(account, draft, replyTarget) {
+export function bridgeChatApp(type) {
+  return type === 'imessage' ? 'Messages' : ADAPTERS[type]?.label;
+}
+
+/** Resolve the actual target from this account's cache without connecting or sending. */
+export async function resolveBridgeDraftTarget(account, draft) {
+  if (!isBridgeAccountType(account.type)) return null;
+  const { getMessage, getThread } = await import('../messageSync.js');
+  const replyTarget = draft.replyToMessageId ? await getMessage(account.id, draft.replyToMessageId) : null;
+  if (draft.replyToMessageId && !replyTarget) return null;
+
+  let chatId = replyTarget?.chatId;
+  if (account.type === 'imessage') {
+    const { imessageReplyChatId } = await import('./imessage.js');
+    chatId = imessageReplyChatId(replyTarget);
+  } else if (account.type === 'slack') {
+    if (!replyTarget?.providerMessageId) return null;
+  } else if (chatId == null && typeof draft.threadId === 'string' && draft.threadId.startsWith(`${account.type}:`)) {
+    chatId = draft.threadId.slice(account.type.length + 1);
+  }
+  if (typeof chatId !== 'string' || !chatId) return null;
+
+  const cachedChat = replyTarget?.chatId === chatId
+    ? replyTarget
+    : (await getThread(account.id, draft.threadId)).findLast(row => row.chatId === chatId);
+  if (!cachedChat) return null;
+  return {
+    destination: {
+      accountLabel: account.name,
+      transport: account.type === 'imessage' ? 'iMessage' : ADAPTERS[account.type].label,
+      chatId,
+      chatName: (typeof cachedChat.subject === 'string' && cachedChat.subject.trim()) || chatId,
+      chatType: cachedChat.chatType ?? null,
+    },
+    replyTarget,
+  };
+}
+
+/** Validate live delivery for the same cached target shown to the approver. */
+export async function prepareBridgeDelivery(account, draft, { destination: { chatId }, replyTarget }) {
   if (account.type === 'imessage') {
     const { prepareImessageDelivery } = await import('./imessage.js');
-    return prepareImessageDelivery(draft, replyTarget);
+    return prepareImessageDelivery(draft, chatId, replyTarget.providerMessageId);
   }
-  if (account.type === 'slack' && (!replyTarget?.chatId || !replyTarget.providerMessageId)) {
-    return { refusal: { success: false, status: 400, code: 'SLACK_REPLY_REQUIRED', error: 'Reply to a cached Slack message so PortOS can identify the conversation and thread.' } };
-  }
-  const chatId = replyTarget?.chatId ?? (typeof draft.threadId === 'string' && draft.threadId.startsWith(`${account.type}:`) ? draft.threadId.slice(account.type.length + 1) : null);
-  if (!chatId) return { refusal: { success: false, status: 400, code: 'BRIDGE_CHAT_REQUIRED', error: 'Reply to a message so PortOS knows which chat to send to.' } };
   if (!String(draft.body ?? '').trim()) return { refusal: { success: false, status: 400, code: 'DRAFT_BODY_EMPTY', error: 'The draft is empty.' } };
   const bridge = await connectedBridge(account);
   if (!bridge) return { refusal: { success: false, status: 503, code: 'BRIDGE_NOT_CONNECTED', error: publicStatus(account.id)?.error ?? 'The bridge is not connected. Check the account under Messages > Config.' } };
+  const textLimitRefusal = ({ body }) => {
+    if (!bridge.maxTextLength) return null;
+    const count = Array.from(String(body ?? '')).length;
+    if (count <= bridge.maxTextLength) return null;
+    return {
+      success: false, status: 400, code: 'BRIDGE_TEXT_TOO_LONG',
+      error: `${bridgeChatApp(account.type)} allows up to ${bridge.maxTextLength.toLocaleString('en-US')} characters. This draft has ${count.toLocaleString('en-US')}.`,
+    };
+  };
+  const refusal = textLimitRefusal(draft);
+  if (refusal) return { refusal };
   if (!(await bridge.resolveChat(chatId, account))) return { refusal: { success: false, status: 404, code: 'BRIDGE_CHAT_NOT_FOUND', error: 'That chat is not in this account any more.' } };
   const slack = account.type === 'slack';
   const replyRoot = slack ? replyTarget?.inReplyToProviderId : null;
-  return { delivery: { chatId, replyToId: replyRoot ?? replyTarget?.providerMessageId ?? null, ...(slack || account.type === 'signal' ? { bridge } : {}) } };
+  return {
+    delivery: { chatId, replyToId: replyRoot ?? replyTarget?.providerMessageId ?? null, ...(slack || account.type === 'signal' ? { bridge } : {}) },
+    // The draft can be edited and re-approved while the chat resolves.
+    validateClaim: claimed => {
+      const invalid = textLimitRefusal(claimed);
+      if (invalid) throw new ServerError(invalid.error, { status: invalid.status, code: invalid.code });
+    },
+  };
 }
 
 /** Send an approved draft over the account's bridge. Throws only after dispatch began (delivery unknown). */
@@ -454,6 +502,7 @@ export async function sendBridgeDraft(account, draft, delivery) {
     return { success: false, status: 503, code: 'BRIDGE_NOT_CONNECTED', error: 'The bridge disconnected before sending. Nothing was sent.' };
   }
   const result = await bridge.sendText({ chatId: delivery.chatId, text: String(draft.body), replyToId: delivery.replyToId });
+  if (result.success === false) return result;
   return { success: true, externalId: result.externalId };
 }
 

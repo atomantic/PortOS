@@ -1,6 +1,6 @@
 /** Reports repository health signals from local source, documentation and build output. */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
 import { CATALOG_DIRS, moduleSummaryTestPath } from './lib/moduleCatalog.js';
+import { auditBundle } from './lib/repoHealthBundle.js';
 import { TEST_MEMO_NEVER } from './lib/testMemo/constants.js';
 
 const WORKSPACES = ['server', 'client', 'scripts', 'autofixer', 'browser'];
@@ -18,6 +19,28 @@ const COMPONENTS = 'client/src/components';
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage']);
 const TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests|fixtures)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
 const LIMIT = 10;
+const TEST_SUPPORT_PATH = /(?:^|\/)__fixtures__\/|\.test\.fixture\.|\.testFixtures\.|\.memory-check\./;
+const isTestSource = (path) => TEST_PATH.test(path) || TEST_SUPPORT_PATH.test(path);
+
+// Files consumed by an export, HTML entry, shell wrapper or explicit build input.
+const DECLARED_LOADS = [
+  ['server/services/fableLoom/static-player/', {
+    'contract-example.js': 'server/services/fableLoom/staticPlayerFiles.js:4',
+    'player.js': 'server/services/fableLoom/staticPlayerFiles.js:7',
+    'runtime.js': 'server/services/fableLoom/staticPlayerFiles.js:8',
+  }],
+  ['server/services/musicVideo/documentTemplates/', {
+    'cel/main.js': 'server/services/musicVideo/documentTemplates/cel/index.html:15',
+    'layered/engine.js': 'server/services/musicVideo/documentTemplates/layered/index.html:30',
+    'lyricOverlay/engine.js': 'server/services/musicVideo/documentTemplates/lyricOverlay/index.html:18',
+    'spatial/engine.js': 'server/services/musicVideo/documentTemplates/spatial/index.html:11',
+    'shared/toonWorld.js': 'server/services/musicVideo/compositionDocument.js:148',
+  }],
+  ['', {
+    'server/lib/agentGuard/validatePm2.js': 'server/lib/agentGuard/bin/pm2:15',
+    'client/src/components/catalog/GreyboxCapture.jsx': 'server/services/greyboxCapturePage.js:25',
+  }],
+];
 
 function directory(path) {
   try {
@@ -55,7 +78,9 @@ function ranked(rows, field) {
 function oversized(rows) {
   return Object.fromEntries(WORKSPACES.map((workspace) => {
     const group = rows.filter(({ path }) => path.startsWith(`${workspace}/`));
-    return [workspace, { count: group.length, largest: ranked(group, 'lines').slice(0, LIMIT) }];
+    const summarize = (files) => ({ count: files.length, largest: ranked(files, 'lines').slice(0, LIMIT) });
+    return [workspace, { source: summarize(group.filter(({ path }) => !isTestSource(path))),
+      tests: summarize(group.filter(({ path }) => isTestSource(path))) }];
   }));
 }
 
@@ -112,10 +137,12 @@ function scanSources({ root, sources, paths, countLines, findImports }) {
         if (lines > 800) longFiles.push({ path, lines });
       }
       if (findImports) {
-        const isTest = TEST_PATH.test(path);
+        const isTest = isTestSource(path);
         const targets = isTest ? tests : production;
-        const { statics, deferred, mocked, computed } = moduleSpecifiers(source, path);
-        const specifiers = isTest ? [...statics, ...deferred, ...mocked] : [...statics, ...deferred];
+        const { statics, deferred, mocked, computed, assetUrls, requires } = moduleSpecifiers(source, path,
+          { includeAssetUrls: true, includeRequires: true });
+        const specifiers = [...statics, ...deferred, ...assetUrls, ...requires];
+        if (isTest) specifiers.push(...mocked);
         for (const spec of specifiers) {
           for (const dep of resolveModuleCandidates(path, spec, known)) if (dep !== path) targets.add(dep);
         }
@@ -150,8 +177,26 @@ async function scanInParallel(root, sources, countLines, findImports) {
   })));
 }
 
-function hygiene(sources, scans) {
+function declaredReferences(root, sources, production, declarations) {
+  const known = new Set(sources);
+  const staleDeclarations = [];
+  for (const [directory, entries] of declarations) {
+    for (const [relativePath, reason] of Object.entries(entries)) {
+      const path = `${directory}${relativePath}`;
+      if (!known.has(path)) continue;
+      const loader = reason.split(':')[0];
+      const filename = posix.basename(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const mention = new RegExp(`(?:^|[^\\w.-])${filename}(?![\\w.-])`);
+      if (mention.test(readOptional(root, loader) ?? '')) production.add(path);
+      else staleDeclarations.push(`${path} (${reason})`);
+    }
+  }
+  return staleDeclarations;
+}
+
+function hygiene(root, sources, scans, declarations) {
   const production = new Set(scans.flatMap((scan) => [...scan.production]));
+  const staleDeclarations = declaredReferences(root, sources, production, declarations);
   const tests = new Set(scans.flatMap((scan) => [...scan.tests]));
   const unreadable = new Set(scans.flatMap((scan) => scan.unreadable));
   const roots = [...SPRAWL_ROOTS, COMPONENTS];
@@ -163,32 +208,8 @@ function hygiene(sources, scans) {
       (tests.has(path) ? testOnly : unreferenced).push(path);
     }
   }
-  return { status: unreadable.size ? 'partial' : 'complete', testOnly, unreferenced, unreadable: [...unreadable].sort() };
-}
-
-function bundle(root) {
-  const assets = 'client/dist/assets';
-  const chunks = directory(resolve(root, assets))
-    .filter((entry) => entry.isFile() && /\.(?:js|css)$/.test(entry.name))
-    .map(({ name }) => ({ path: `${assets}/${name}`, bytes: statSync(resolve(root, assets, name)).size }));
-  if (!chunks.length) return { status: 'missing' };
-  const html = readOptional(root, 'client/dist/index.html');
-  const initial = new Set();
-  for (const [, tag, attrs] of html?.matchAll(/<(script|link)\b([^>]+)>/gi) ?? []) {
-    const attributes = new Map([...attrs.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)]
-      .map(([, key, double, single, bare]) => [key.toLowerCase(), double ?? single ?? bare]));
-    if (tag.toLowerCase() === 'link' && !/^(?:modulepreload|preload|stylesheet)$/i.test(attributes.get('rel') ?? '')) continue;
-    const url = attributes.get(tag.toLowerCase() === 'script' ? 'src' : 'href') ?? '';
-    if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(url)) continue;
-    const asset = /(?:^|\/)assets\/([^/?#]+)(?:[?#]|$)/.exec(url);
-    if (asset) initial.add(`${assets}/${asset[1]}`);
-  }
-  const known = new Set(chunks.map(({ path }) => path));
-  const missingInitialAssets = [...initial].filter((path) => /\.(?:js|css)$/.test(path) && !known.has(path)).sort();
-  return { status: html === undefined || missingInitialAssets.length ? 'partial' : 'available',
-    initialBytes: html === undefined || missingInitialAssets.length ? null
-      : chunks.reduce((total, chunk) => total + (initial.has(chunk.path) ? chunk.bytes : 0), 0),
-    missingInitialAssets, largest: ranked(chunks, 'bytes').slice(0, LIMIT) };
+  return { status: unreadable.size || staleDeclarations.length ? 'partial' : 'complete', testOnly, unreferenced,
+    unreadable: [...unreadable].sort(), staleDeclarations };
 }
 
 function readOptional(root, path) {
@@ -245,8 +266,12 @@ function markdown(report) {
     }
     switch (section) {
       case 'oversized':
-        for (const [workspace, { count, largest }] of Object.entries(value)) {
-          lines.push(`- **${workspace}**: ${count} files over 800 LOC`, ...largest.map(({ path, lines }) => `  - \`${path}\` (${lines})`));
+        for (const [workspace, groups] of Object.entries(value)) {
+          lines.push(`- **${workspace}**`);
+          for (const [kind, { count, largest }] of Object.entries(groups)) {
+            lines.push(`  - ${kind}: ${count} over 800 LOC`,
+              ...largest.map(({ path, lines }) => `    - \`${path}\` (${lines})`));
+          }
         }
         break;
       case 'sprawl':
@@ -261,12 +286,14 @@ function markdown(report) {
       case 'hygiene':
         lines.push('Targets: server routes, services and lib, plus client pages, services, hooks, lib and components.', '');
         lines.push(`- Import scan: ${value.status}`);
-        for (const label of ['testOnly', 'unreferenced', 'unreadable']) lines.push(...pathSummary(label, value[label]));
+        for (const label of ['testOnly', 'unreferenced', 'unreadable', 'staleDeclarations']) lines.push(...pathSummary(label, value[label]));
         break;
       case 'bundle':
         lines.push(`- Build assets: ${value.status}`, `- Initial/preload JS and CSS: ${value.initialBytes ?? 'unavailable'} bytes`,
+          ...(value.retained ? [`- Retained older assets: ${value.retained.count} files, ${value.retained.bytes} bytes`] : []),
           ...(value.largest ?? []).map(({ path, bytes }) => `- \`${path}\`: ${bytes} bytes`),
-          ...(value.missingInitialAssets?.length ? pathSummary('Missing initial assets', value.missingInitialAssets) : []));
+          ...(value.missingInitialAssets?.length ? pathSummary('Missing initial assets', value.missingInitialAssets) : []),
+          ...(value.missingBuildAssets?.length ? pathSummary('Missing build assets', value.missingBuildAssets) : []));
         break;
       case 'docs':
         lines.push(...pathSummary('Unindexed feature docs', value.unindexedFeatures),
@@ -280,7 +307,7 @@ function markdown(report) {
   return lines.join('\n');
 }
 
-export async function audit(root, section) {
+export async function audit(root, section, { declarations = DECLARED_LOADS } = {}) {
   const names = ['oversized', 'sprawl', 'boot', 'hygiene', 'bundle', 'docs'];
   if (section !== undefined && !names.includes(section)) {
     throw new Error(`Unknown section "${section}". Choose ${names.join(', ')}.`);
@@ -293,8 +320,8 @@ export async function audit(root, section) {
     oversized: async () => oversized((await scans).flatMap((scan) => scan.longFiles)),
     sprawl: () => sprawl(flat),
     boot: () => boot(createModuleGraph(sources, (path) => readFileSync(resolve(root, path), 'utf8'))),
-    hygiene: async () => hygiene(sources, await scans),
-    bundle: () => bundle(root),
+    hygiene: async () => hygiene(root, sources, await scans, declarations),
+    bundle: () => auditBundle(root, LIMIT),
     docs: () => docs(root, flat),
   };
   const entries = await Promise.all(names.filter(include).map(async (name) => {
@@ -311,10 +338,22 @@ if (!isMainThread && parentPort && workerData?.paths) {
   parentPort.postMessage(scanSources(workerData));
 } else if (isDirectlyInvoked(import.meta.url)) {
   try {
-    const { values } = parseArgs({ options: { json: { type: 'boolean' }, section: { type: 'string' } } });
+    const { values } = parseArgs({ options: {
+      json: { type: 'boolean' }, section: { type: 'string' }, 'fail-on': { type: 'string' },
+    } });
+    if (values['fail-on'] !== undefined && values['fail-on'] !== 'unreferenced') {
+      throw new Error('Choose --fail-on unreferenced.');
+    }
+    if (values['fail-on'] && values.section && values.section !== 'hygiene') {
+      throw new Error('--fail-on unreferenced requires the hygiene section.');
+    }
     const report = await audit(fileURLToPath(new URL('..', import.meta.url)), values.section);
     console.log(values.json ? JSON.stringify(report, null, 2) : markdown(report));
-    if (Object.values(report).some((section) => section.status === 'error')) process.exitCode = 1;
+    if (Object.values(report).some((section) => section.status === 'error')
+      || report.hygiene?.staleDeclarations?.length
+      || (values['fail-on'] && (report.hygiene.status !== 'complete' || report.hygiene.unreferenced.length))) {
+      process.exitCode = 1;
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

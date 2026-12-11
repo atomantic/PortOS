@@ -6,6 +6,8 @@ import {
   updateAccountSchema,
   createDraftSchema,
   updateDraftSchema,
+  bridgeDraftAddressingSchema,
+  approveDraftSchema,
   reconcileDraftSchema,
   generateDraftSchema,
   evaluateMessagesSchema,
@@ -26,7 +28,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import { UUID_RE } from '../lib/fileUtils.js';
-import { MESSAGE_ACCOUNT_TRANSPORT, sendViaForAccountType } from '../lib/messageTransport.js';
+import { isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, sendViaForAccountType } from '../lib/messageTransport.js';
 import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 import { normalizeEmail } from '../lib/messageRecipientEmail.js';
 import * as messageAccounts from '../services/messageAccounts.js';
@@ -172,7 +174,7 @@ router.get('/inbox', messageInboxRead);
 router.post('/evaluate', asyncHandler(async (req, res) => {
   const { accountId, messageIds } = validateRequest(evaluateMessagesSchema, req.body ?? {});
   if (accountId) requireNonGoogleWorkspaceSource((await messageAccounts.getAccount(accountId))?.type);
-  const { messages, googleAccountsExcluded } = await messageSync.getMessages({
+  const { messages, googleAccountsExcluded, chatAccountTypesExcluded } = await messageSync.getMessages({
     forModel: true,
     accountId,
     messageIds,
@@ -184,6 +186,7 @@ router.post('/evaluate', asyncHandler(async (req, res) => {
   const foundIds = new Set(messages.map(message => message.id));
   const missingMessageIds = messageIds ? [...new Set(messageIds)].filter(id => !foundIds.has(id)) : [];
   const exclusions = googleAccountsExcluded ? { googleAccountsExcluded: true } : {};
+  if (chatAccountTypesExcluded?.length) exclusions.chatAccountTypesExcluded = chatAccountTypesExcluded;
   if (!messages.length) return res.json({ evaluations: {}, missingMessageIds, ...exclusions });
 
   const result = await evaluateMessages(messages);
@@ -196,19 +199,49 @@ router.post('/evaluate', asyncHandler(async (req, res) => {
 
 // === Draft Routes ===
 
+const isBridgeDraft = (draft, account) => isBridgeAccountType(account?.type) || draft.sendVia === 'bridge';
+
+async function presentDraft(draft, account) {
+  if (!isBridgeDraft(draft, account)) return draft;
+  const target = account && await messageBridges.resolveBridgeDraftTarget(account, draft);
+  const destination = target?.destination ?? { unresolved: true };
+  return {
+    ...draft,
+    destination,
+    ...(draft.status === 'approved' && (destination.unresolved || draft.approvedChatId !== destination.chatId)
+      && { needsDestinationApproval: true })
+  };
+}
+
+async function presentUpdatedDraft(draft) {
+  const account = draft.accountId ? await messageAccounts.getAccount(draft.accountId) : null;
+  return presentDraft(draft, account);
+}
+
+function validateBridgeAddressing(data) {
+  if (!bridgeDraftAddressingSchema.safeParse(data).success) {
+    throw new ServerError('Bridge drafts use the chat destination. Omit To, Cc and Subject.', {
+      status: 400, code: 'BRIDGE_DRAFT_ADDRESSING_FORBIDDEN'
+    });
+  }
+}
+
 router.get('/drafts', asyncHandler(async (req, res) => {
   const { accountId, status } = validateRequest(draftListQuerySchema, req.query);
   if (accountId && !UUID_RE.test(accountId)) {
     throw new ServerError('Invalid accountId format', { status: 400 });
   }
   const drafts = await messageDrafts.listDrafts({ accountId, status });
-  res.json(drafts);
+  if (drafts.length === 0) return res.json(drafts);
+  const accounts = new Map((await messageAccounts.listAccounts()).map(account => [account.id, account]));
+  res.json(await Promise.all(drafts.map(draft => presentDraft(draft, accounts.get(draft.accountId)))));
 }));
 
 router.post('/drafts', asyncHandler(async (req, res) => {
   const data = validateRequest(createDraftSchema, req.body);
   const account = await messageAccounts.getAccount(data.accountId);
   if (!account) throw new ServerError('Account not found', { status: 404 });
+  if (isBridgeAccountType(account.type)) validateBridgeAddressing(req.body);
   const derivedSendVia = sendViaForAccountType(account.type) ?? 'playwright';
   if (data.sendVia && data.sendVia !== derivedSendVia) {
     throw new ServerError(`sendVia "${data.sendVia}" conflicts with account type "${account.type}" (expected "${derivedSendVia}")`, { status: 400 });
@@ -216,7 +249,7 @@ router.post('/drafts', asyncHandler(async (req, res) => {
   data.sendVia = derivedSendVia;
   const draft = await messageDrafts.createDraft(data);
   emitToOperatorsOn(req.app.get('io'), 'messages:draft:created', { draftId: draft.id });
-  res.status(201).json(draft);
+  res.status(201).json(await presentDraft(draft, account));
 }));
 
 const replySubject = (subject) => {
@@ -267,7 +300,7 @@ router.post('/drafts/generate', asyncHandler(async (req, res) => {
     sendVia: sendViaForAccountType(account.type) ?? 'playwright'
   });
   emitToOperatorsOn(req.app.get('io'), 'messages:draft:created', { draftId: draft.id });
-  res.status(201).json(draft);
+  res.status(201).json(await presentDraft(draft, account));
 }));
 
 router.put('/drafts/:id', asyncHandler(async (req, res) => {
@@ -275,20 +308,45 @@ router.put('/drafts/:id', asyncHandler(async (req, res) => {
     throw new ServerError('Invalid draft ID format', { status: 400 });
   }
   const updates = validateRequest(updateDraftSchema, req.body);
-  const draft = await messageDrafts.updateDraft(req.params.id, updates);
+  const draft = await messageDrafts.updateDraft(req.params.id, updates, async current => {
+    const account = current.accountId ? await messageAccounts.getAccount(current.accountId) : null;
+    if (!isBridgeDraft(current, account)) return;
+    validateBridgeAddressing(updates);
+    if (updates.status === 'approved') {
+      throw new ServerError('Open the draft and approve its destination chat.', {
+        status: 409, code: 'BRIDGE_DESTINATION_NOT_APPROVED'
+      });
+    }
+  });
   if (!draft) throw new ServerError('Draft not found', { status: 404 });
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
-  res.json(draft);
+  res.json(await presentUpdatedDraft(draft));
 }));
 
 router.post('/drafts/:id/approve', asyncHandler(async (req, res) => {
   if (!UUID_RE.test(req.params.id)) {
     throw new ServerError('Invalid draft ID format', { status: 400 });
   }
-  const draft = await messageDrafts.approveDraft(req.params.id);
+  const { chatId } = validateRequest(approveDraftSchema, req.body ?? {});
+  const draft = await messageDrafts.approveDraft(req.params.id, async current => {
+    const account = current.accountId ? await messageAccounts.getAccount(current.accountId) : null;
+    if (!isBridgeDraft(current, account)) return null;
+    const target = account && await messageBridges.resolveBridgeDraftTarget(account, current);
+    if (!target) {
+      throw new ServerError('The destination chat is unavailable. Sync the account and review the draft again.', {
+        status: 409, code: 'BRIDGE_DESTINATION_UNRESOLVED'
+      });
+    }
+    if (chatId !== target.destination.chatId) {
+      throw new ServerError('Review and approve the current destination chat.', {
+        status: 409, code: 'BRIDGE_DESTINATION_NOT_APPROVED'
+      });
+    }
+    return target.destination.chatId;
+  });
   if (!draft) throw new ServerError('Draft not found', { status: 404 });
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
-  res.json(draft);
+  res.json(await presentUpdatedDraft(draft));
 }));
 
 router.post('/drafts/:id/reconcile', asyncHandler(async (req, res) => {
@@ -298,7 +356,7 @@ router.post('/drafts/:id/reconcile', asyncHandler(async (req, res) => {
   const data = validateRequest(reconcileDraftSchema, req.body);
   const draft = await messageDrafts.reconcileDraftSend(req.params.id, data);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
-  res.json(draft);
+  res.json(await presentUpdatedDraft(draft));
 }));
 
 router.post('/drafts/:id/send', asyncHandler(async (req, res) => {

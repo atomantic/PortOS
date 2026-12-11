@@ -215,17 +215,20 @@ const batchRows = (items) => (Array.isArray(items)
   : []);
 
 /** The resolved policy for a batch, plus whether jev may answer for it. */
-async function jevBatchContext(source) {
-  const { isJevFeatureEnabled, resolveJevMode } = await import('./jevRouter.js');
+async function jevBatchContext(source, ids) {
+  const { isJevFeatureEnabled, resolveJevMode, recordJevSkip } = await import('./jevRouter.js');
   // The feature toggle first, deliberately: an install that turned it off answers
   // from one cached lookup instead of a settings read and a policy resolution this
   // function would then throw away. The toggle is not readiness: `resolveJevMode`
   // below also needs a ready engine.
-  if (!await isJevFeatureEnabled()) return { mode: 'disabled', config: null };
+  if (!await isJevFeatureEnabled()) {
+    await recordJevSkip(ids, 'feature-off');
+    return { mode: 'disabled', config: null };
+  }
   const state = await readSettingsStrict();
   const config = state.corrupt ? null : resolveUntrustedContentPolicy(state.settings.untrustedContent, source);
   if (!config) return { mode: 'disabled', config: null };
-  return { mode: await resolveJevMode(config), config };
+  return { mode: await resolveJevMode(config, ids), config };
 }
 
 /**
@@ -293,13 +296,17 @@ const undecided = (rows, measure = async () => null) => ({
 export async function jevBatchGate({ content, source, items, accept } = {}) {
   const rows = batchRows(items);
   if (!rows.length) return undecided(rows);
-  const { mode, config } = await jevBatchContext(source);
+  const ids = rows.flatMap(item => item.decisionIds);
+  const { mode, config } = await jevBatchContext(source, ids);
   if (mode === 'disabled') return undecided(rows);
   const outcomes = new Map();
   const measure = (actualByKey) => measureBatch({ rows, config, outcomes, actualByKey });
   // `shadow` scores nothing up front: the chat model answers exactly as it did
   // before jev existed, and `measure` runs the scorer afterwards to compare.
-  if (mode === 'shadow') return undecided(rows, measure);
+  if (mode === 'shadow') return {
+    ...undecided(rows, measure),
+    noChatAnswer: async code => (await import('./jevRouter.js')).recordJevSkip(ids, chatSkipReason(code)),
+  };
   // A screening failure needs no special handling: the analysis call the caller
   // makes next screens the same content and reports the same code, so bailing
   // out to the chat path keeps error reporting in exactly one place.
@@ -314,11 +321,18 @@ export async function jevBatchGate({ content, source, items, accept } = {}) {
   const unsettled = rows.filter((item) => !decided.has(item.key));
   return {
     decided,
+    // The acting pass already ran. Preserve its observations if chat failed
+    // without starting another inference or treating the failure as a label.
+    noChatAnswer: async () => (await import('./jevRouter.js')).recordJevObservations(
+      rows.flatMap(item => jevObservations({}, outcomes.get(item.key)))),
     pending: mode === 'only' ? [] : unsettled,
     skipped: mode === 'only' ? unsettled : [],
     measure,
   };
 }
+
+const chatSkipReason = code => ['untrusted-content-too-large', 'untrusted-content-context-too-small'].includes(code)
+  ? 'input-over-limit' : 'no-chat-answer';
 
 /**
  * Screen, reason without tools, then validate. The result is a proposal only:
@@ -327,16 +341,22 @@ export async function jevBatchGate({ content, source, items, accept } = {}) {
 export async function runUntrustedContentAnalysis({ provider, model, content, prompt, source, responseSchema, policy, jev } = {}) {
   if (typeof prompt !== 'string' || !prompt.trim() || (!responseSchema?.safeParse && typeof responseSchema !== 'function')) return failure('untrusted-content-contract-required', 'A trusted task and response contract are required.');
   const screened = await screenUntrustedContent({ content, source, policy, provider, model });
-  if (!screened.ok) return screened;
+  const plan = Array.isArray(jev?.decisions) && jev.decisions.length ? jev : null;
+  const ids = plan?.decisions.map(({ id }) => id);
+  if (!screened.ok) {
+    if (plan && chatSkipReason(screened.code) === 'input-over-limit') {
+      await (await import('./jevRouter.js')).recordJevSkip(ids, 'input-over-limit');
+    }
+    return screened;
+  }
   const config = screened.policy;
   // All required admission checks passed, so this is the one
   // point where the local scorer may answer instead. A caller that supplies no
   // plan — or an install with the feature off or no ready engine — takes exactly
   // the path it took before jev existed, down to the provider selection below.
-  const plan = Array.isArray(jev?.decisions) && jev.decisions.length ? jev : null;
   const jevRouter = plan ? await import('./jevRouter.js') : null;
   // `screened.policy` is already resolved, so this costs no second settings read.
-  const jevMode = jevRouter ? await jevRouter.resolveJevMode(config) : 'disabled';
+  const jevMode = jevRouter ? await jevRouter.resolveJevMode(config, ids) : 'disabled';
   let jevOutcome = null;
   if (jevMode === 'prefer' || jevMode === 'only') {
     jevOutcome = await runJevPlan(plan, config);
@@ -360,7 +380,11 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
     }
   }
   const analysis = await analyzeScreenedContent({ provider, model, content, prompt, source, responseSchema, screened });
-  if (!analysis.ok) return analysis;
+  if (!analysis.ok) {
+    if (jevMode === 'shadow') await jevRouter.recordJevSkip(ids, chatSkipReason(analysis.code));
+    if (jevOutcome) await jevRouter.recordJevObservations(jevObservations(plan, jevOutcome));
+    return analysis;
+  }
   const value = analysis.value;
   // Measurement, never behavior. In `shadow` mode this is the only time jev
   // runs at all; in `prefer` mode it is the plan that already abstained, now
@@ -591,7 +615,7 @@ export async function classifyManagedReply({ source, text, options } = {}) {
   }
   const policy = screened.policy;
   const jevRouter = await import('./jevRouter.js');
-  const mode = await jevRouter.resolveJevMode(policy);
+  const mode = await jevRouter.resolveJevMode(policy, MANAGED_REPLY_TEMPLATE_DECISION);
   const runJev = ({ measureOnly = false } = {}) => jevRouter.runJevTemplateDecision({
     templateId: MANAGED_REPLY_TEMPLATE_DECISION, options, premise: text, policyMinMargin: policy.jevMinMargin, measureOnly,
   }).catch(() => ({ ok: false, kind: 'unavailable', code: 'jev-unavailable' }));

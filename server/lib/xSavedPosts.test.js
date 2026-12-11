@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import partialNote from './fixtures/xSavedPartialNote.json' with { type: 'json' };
 import {
-  deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedStudyEntry, suggestXSavedActions,
+  deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedTaskEntry, suggestXSavedActions,
 } from './xSavedPosts.js';
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
@@ -448,7 +448,7 @@ describe('saved X style study settlement', () => {
   const now = '2026-01-01T01:00:00.000Z';
   const pending = { action: 'study-video-style', status: 'pending', ref: { taskId: 'task-1', studyId: 'study-1' } };
   const reported = { ...pending, study: { prompt: 'Grainy handheld night footage, fast cuts on the beat', videoHistoryId: 'render-1' } };
-  const settle = (entry, task, renderExists = false) => settleXSavedStudyEntry(entry, task, { renderExists, now });
+  const settle = (entry, task, renderExists = false) => settleXSavedTaskEntry(entry, task, { renderExists, now });
 
   it('stays pending while the task runs, and finishes only with a reported, existing render', () => {
     expect(settle(pending, { status: 'in_progress' })).toBe(pending);

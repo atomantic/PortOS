@@ -107,6 +107,12 @@ describe('repository discovery from the CLI', () => {
     expect(all.stdout).toContain(hit.stdout);
   });
 
+  it('finds navigation commands by shared aliases and keywords while printing the usual row', () => {
+    const hit = run('--nav', 'slack');
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config');
+  });
+
   it('prints the same ownership patterns for an area ID and a file it owns', () => {
     const byId = run('--area', 'post');
     const byFile = run('--area', '.\\client\\src\\pages\\Post.jsx');

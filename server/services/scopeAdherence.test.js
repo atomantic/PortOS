@@ -8,6 +8,7 @@ vi.mock('./jevRouter.js', () => ({
   isJevFeatureEnabled: vi.fn(),
   runJevDecision: vi.fn(),
   recordJevObservations: vi.fn(),
+  recordJevSkip: vi.fn(),
 }));
 vi.mock('./untrustedContent.js', () => ({ screenForScopeAdvisory: vi.fn() }));
 vi.mock('./decisionEngines.js', () => ({ getDecisionClassifierAvailability: vi.fn() }));

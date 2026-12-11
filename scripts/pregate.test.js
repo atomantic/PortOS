@@ -111,11 +111,11 @@ describe('owned stage group settlement', () => {
 describe('resolvePlanStages', () => {
   it('runs only the scopes the plan selected', () => {
     const stages = resolvePlanStages(planWith());
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'server tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
   });
 
   it('hands each runner the plan\'s own selector lists', () => {
-    const [, stage] = resolvePlanStages(planWith({
+    const [, , stage] = resolvePlanStages(planWith({
       server: { mode: 'related', files: ['server/lib/a.test.js'], sources: ['server/lib/a.js'] },
     }));
     expect(stage.script).toBe('run-ci-tests.js');
@@ -134,12 +134,12 @@ describe('resolvePlanStages', () => {
       lint: { mode: 'files', files: ['client/src/App.jsx'] },
       client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
     }), { baseSha: 'resolved-base' });
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'client/server lint', 'server tests', 'client tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'client/server lint', 'server tests', 'client tests']);
     expect(stages[0]).toEqual({
       name: 'hidden-content scan', suite: 'scan', script: 'scan-diff-hidden-content.js',
       args: ['--base', 'resolved-base', '--worktree'], env: {},
     });
-    expect(stages[1].env).toEqual({ CI_LINT_MODE: 'files', CI_LINT_FILES: '["client/src/App.jsx"]' });
+    expect(stages[2].env).toEqual({ CI_LINT_MODE: 'files', CI_LINT_FILES: '["client/src/App.jsx"]' });
     for (const stage of stages.filter((item) => item.script === 'run-ci-tests.js')) {
       expect(stage.env.CI_BASE_SHA).toBe('resolved-base');
     }
@@ -150,7 +150,7 @@ describe('resolvePlanStages', () => {
       planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }),
       { skipLint: true },
     );
-    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'server tests']);
+    expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'server tests']);
   });
 
   it('runs each focused structural guard once while retaining direct regressions in both workspaces', () => {
@@ -164,7 +164,7 @@ describe('resolvePlanStages', () => {
     };
     const stages = resolvePlanStages(plan, { guardPlan });
     expect(stages.map(stage => stage.name)).toEqual([
-      'hidden-content scan', 'server structural guards', 'client structural guards', 'server tests'
+      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards', 'server tests'
     ]);
     for (const scope of ['server', 'client']) {
       const files = stages.filter(stage => stage.suite === scope).flatMap(stage => JSON.parse(stage.env.CI_TEST_FILES));
@@ -187,7 +187,7 @@ describe('resolvePlanStages', () => {
       ? Array.from({ length: FULL_SUITE_SHARDS[scope] }, (_, index) => `${scope} tests (shard ${index + 1}/${FULL_SUITE_SHARDS[scope]})`)
       : [`${scope} tests`];
     expect(stages.map(stage => stage.name)).toEqual([
-      'hidden-content scan', 'server structural guards', 'client structural guards',
+      'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
       'client/server lint', 'workflow lint (actionlint)', ...unit('server'), ...unit('client'), 'client build',
       'boot smoke', 'browser suites', 'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
@@ -248,6 +248,7 @@ describe('pregate hidden-content invocation', () => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       copyFileSync(join(REPO_ROOT, path), join(root, path));
     }
+    write('scripts/repo-health-audit.js', 'export {};\n');
     // The real npm script and its Windows shim, so the harness exercises what `npm run pregate` runs.
     write('package.json', JSON.stringify({ type: 'module', scripts: { pregate: JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts.pregate } }) + '\n');
     copyFileSync(join(REPO_ROOT, 'exec.cmd'), join(root, 'exec.cmd'));
@@ -358,6 +359,20 @@ describe('pregate hidden-content invocation', () => {
     write('server/lib/helper.js', 'export const helper = 1;\n');
     if (browser) write(BROWSER_SUITES[0], 'export const changed = true;\n');
   }
+
+  it('runs the unreferenced-module gate before optional validation stages', () => {
+    write('scripts/repo-health-audit.js', `
+      if (JSON.stringify(process.argv.slice(2)) !== '["--section","hygiene","--fail-on","unreferenced"]') {
+        process.exit(2);
+      }
+      console.log('fixture found an unreferenced module');
+      process.exit(1);
+    `);
+    const result = run();
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('fixture found an unreferenced module');
+    expect(result.stderr).toContain('repository hygiene failed');
+  });
 
   it('enforces import growth against the selected base even when the old release ref is selected', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(root, 'scripts/lib/importGrowth.js'));
@@ -571,7 +586,7 @@ describe('pregate hidden-content invocation', () => {
     for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint, server tests, client tests.');
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene, client/server lint, server tests, client tests.');
       expect(result.stdout).not.toContain('🐢');
       const serverGuard = 'server/lib/moduleSummaries.test.js';
       const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -1177,7 +1192,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     const before = snapshot();
     const result = run('--skip-lint');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene.');
     expect(snapshot()).toEqual(before);
   });
 
@@ -1219,7 +1234,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     expect(result.status, result.stderr).toBe(0);
     const head = git('rev-parse', 'HEAD').slice(0, 9);
     expect(result.stdout).toContain(`Planning against ${base} (${base.slice(0, 9)}).`);
-    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene.');
     expect(result.stdout).not.toContain('Receipt:');
     expect(existsSync(join(root, '.cache/pregate'))).toBe(false);
 
@@ -1640,12 +1655,13 @@ describe('resource suite stages', () => {
   it('orders every selected stage the way CI depends on them, DB suite last', () => {
     const stages = resolvePlanStages(fullPlan, { baseSha: 'base', databaseEnv });
     expect(stages.map((stage) => stage.name)).toEqual([
-      'hidden-content scan', 'client/server lint', 'workflow lint (actionlint)', 'server tests', 'client tests',
+      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'server tests', 'client tests',
       'client build', 'boot smoke', 'browser suites',
       'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
     expect(stages.map(describeStageCommand)).toEqual([
       'node scripts/scan-diff-hidden-content.js --base base --worktree',
+      'node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced',
       'node scripts/run-ci-lint.js',
       'node scripts/run-actionlint.js',
       'node scripts/run-ci-tests.js server',
@@ -1686,12 +1702,12 @@ describe('resource suite stages', () => {
     expect(names({ browser: true })).not.toContain('browser');
     expect(names({ build: true })).not.toContain('build');
     expect(names({ smoke: true })).not.toContain('smoke');
-    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'lint', 'actionlint', 'server', 'client']);
-    expect(names({})).toEqual(['scan', 'lint', 'actionlint', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
+    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client']);
+    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
   it('plans no resource stage the planner did not select', () => {
-    expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'server']);
+    expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
   });
 });
 
@@ -1758,7 +1774,7 @@ describe('uncoveredSuites', () => {
     const uncovered = uncoveredSuites(selected, { prerequisites, options: { skipBrowser: true, skipBuild: true, skipSmoke: true } });
     const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
     const stages = resolvePlanStages(selected, { skip });
-    expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'server']);
+    expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
     expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', 'windows']);
     expect(uncovered.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
   });

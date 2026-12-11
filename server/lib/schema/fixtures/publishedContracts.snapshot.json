@@ -2999,6 +2999,323 @@
   }
  },
  "sockets": {
+  "software:blender": {
+   "direction": "server-to-client",
+   "summary": "Managed Blender installation output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence",
+     "step",
+     "status",
+     "version"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "software:homebrew": {
+   "direction": "server-to-client",
+   "summary": "Homebrew upgrade and repair output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence",
+     "step",
+     "status",
+     "name"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "ytdlp:update": {
+   "direction": "server-to-client",
+   "summary": "yt-dlp installation and update output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "portos:update:step": {
+   "direction": "server-to-client",
+   "summary": "PortOS self-update, Node.js and pm2 progress. Node.js and pm2 jobs include job identity and a terminal outcome.",
+   "payloadSchema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "required": [
+       "event",
+       "kind",
+       "message",
+       "jobId",
+       "startedAt",
+       "sequence",
+       "step",
+       "status",
+       "timestamp"
+      ],
+      "properties": {
+       "event": {
+        "type": "string",
+        "enum": [
+         "start",
+         "progress",
+         "complete",
+         "error"
+        ]
+       },
+       "kind": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "jobId": {
+        "type": "string"
+       },
+       "startedAt": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "sequence": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "code": {
+        "type": "string"
+       },
+       "step": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "timestamp": {
+        "type": "integer"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "step",
+       "status",
+       "message",
+       "timestamp"
+      ],
+      "properties": {
+       "step": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "timestamp": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    ]
+   }
+  },
+  "localLlm:progress": {
+   "direction": "server-to-client",
+   "summary": "Local LLM operation output. Background Ollama upgrades include job identity and a terminal outcome.",
+   "payloadSchema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "required": [
+       "event",
+       "kind",
+       "message",
+       "jobId",
+       "startedAt",
+       "sequence"
+      ],
+      "properties": {
+       "event": {
+        "type": "string",
+        "enum": [
+         "start",
+         "progress",
+         "complete",
+         "error"
+        ]
+       },
+       "kind": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "jobId": {
+        "type": "string"
+       },
+       "startedAt": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "sequence": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "code": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "properties": {
+       "event": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       }
+      },
+      "not": {
+       "required": [
+        "jobId"
+       ]
+      }
+     }
+    ]
+   }
+  },
   "continuity:report": {
    "direction": "server-to-client",
    "summary": "Continuity findings for a completed clip.",
@@ -4769,6 +5086,35 @@
     "additionalProperties": false
    }
   },
+  "cos:jobs:changed": {
+   "direction": "server-to-client",
+   "summary": "Invalidate the autonomous jobs list after a job changes or its execution is recorded.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "jobId",
+     "reason"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "jobId": {
+      "type": "string"
+     },
+     "reason": {
+      "enum": [
+       "created",
+       "updated",
+       "deleted",
+       "toggled",
+       "ran"
+      ]
+     },
+     "origin": {
+      "type": "string"
+     }
+    }
+   }
+  },
   "cos:jobs:incidents-changed": {
    "direction": "server-to-client",
    "summary": "A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.",
@@ -5740,6 +6086,22 @@
   "commission:changed": {
    "direction": "server-to-client",
    "summary": "A creative commission changed after persistence.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "pipeline-audio:attached": {
+   "direction": "server-to-client",
+   "summary": "A queued music render was attached to a Pipeline issue after persistence.",
    "payloadSchema": {
     "type": "object",
     "required": [

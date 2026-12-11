@@ -133,7 +133,7 @@ describe('Settings › Software', () => {
   });
 
   it('reports a background pm2 job only when it finishes, and its failure instead of success', async () => {
-    updatePm2Runtime.mockResolvedValue({ started: true, restart: false });
+    updatePm2Runtime.mockResolvedValue({ started: true, jobId: 'pm2-job', restart: false });
     renderTab();
     const sync = await screen.findByRole('button', { name: /Sync terminal pm2/ });
     fireEvent.click(sync);
@@ -142,14 +142,13 @@ describe('Settings › Software', () => {
     expect(toast.success).not.toHaveBeenCalled();
     await act(async () => fire('portos:node-runtime:changed', { reason: 'pm2-cli' }));
     expect(toast.success).not.toHaveBeenCalled();
-    await act(async () => fire('portos:node-runtime:changed', { reason: 'job-finished', kind: 'pm2-update' }));
+    await act(async () => fire('portos:update:step', { event: 'complete', jobId: 'pm2-job', kind: 'pm2-update' }));
     expect(toast.success).toHaveBeenCalledWith('pm2 updated');
     await waitFor(() => expect(sync).not.toBeDisabled());
 
     fireEvent.click(sync);
     await waitFor(() => expect(sync).toBeDisabled());
-    await act(async () => fire('portos:update:error', { message: 'npm failed', step: 'pm2-update' }));
-    await act(async () => fire('portos:node-runtime:changed', { reason: 'job-finished', kind: 'pm2-update' }));
+    await act(async () => fire('portos:update:step', { event: 'error', jobId: 'pm2-job', kind: 'pm2-update', message: 'npm failed' }));
     expect(toast.error).toHaveBeenCalledWith('pm2 update failed: npm failed');
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
@@ -163,7 +162,7 @@ describe('Settings › Software', () => {
         action: { kind: 'pm2-boot-privacy', label: 'Repair boot service' } },
     ] });
     repairPm2BootPrivacy.mockResolvedValue({ fixed: true });
-    updatePm2Runtime.mockResolvedValue({ started: true, restart: true });
+    updatePm2Runtime.mockResolvedValue({ started: true, jobId: 'pm2-restart', restart: true });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Repair boot service' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('PM2 boot privacy updated'));
@@ -182,30 +181,40 @@ describe('Settings › Software', () => {
     const sync = await screen.findByRole('button', { name: /Sync terminal pm2/ });
     fireEvent.click(sync);
     await waitFor(() => expect(updatePm2Runtime).toHaveBeenCalled());
-    await act(async () => fire('portos:update:error', { message: 'npm failed', step: 'pm2-update' }));
-    await act(async () => fire('portos:node-runtime:changed', { reason: 'job-finished', kind: 'pm2-update' }));
+    await act(async () => fire('portos:update:step', { event: 'error', jobId: 'pm2-job', kind: 'pm2-update', message: 'npm failed' }));
     expect(toast.error).not.toHaveBeenCalled();
-    await act(async () => respond({ started: true, restart: false }));
+    await act(async () => respond({ started: true, jobId: 'pm2-job', restart: false }));
     expect(toast.error).toHaveBeenCalledWith('pm2 update failed: npm failed');
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(sync).not.toBeDisabled());
   });
 
   it('ignores unrelated update errors and clears a job whose events were lost once the inventory shows it idle', async () => {
-    updatePm2Runtime.mockResolvedValue({ started: true, restart: false });
+    updatePm2Runtime.mockResolvedValue({ started: true, jobId: 'pm2-job', restart: false });
     const busy = { ...inventory, components: inventory.components.map((row) => (row.id === 'pm2' ? { ...row, busy: 'pm2 update running' } : row)) };
     renderTab();
     const sync = await screen.findByRole('button', { name: /Sync terminal pm2/ });
     getSoftwareInventory.mockResolvedValue(busy);
     fireEvent.click(sync);
     await waitFor(() => expect(screen.getByText('pm2 update running')).toBeInTheDocument());
-    await act(async () => fire('portos:update:error', { message: 'git pull failed', step: 'git-pull' }));
+    await act(async () => fire('portos:update:step', { event: 'error', kind: 'self-update', message: 'git pull failed', step: 'git-pull' }));
     expect(toast.error).not.toHaveBeenCalled();
     getSoftwareInventory.mockResolvedValue(inventory);
     await act(async () => fire('review:queue:changed'));
     await waitFor(() => expect(screen.getByRole('button', { name: /Sync terminal pm2/ })).not.toBeDisabled());
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['node', 'pm2'])('shows a previous %s failure on reload', async (id) => {
+    getSoftwareInventory.mockResolvedValue({
+      groups: ['Runtime'],
+      components: [{ id, name: id, group: 'Runtime', state: 'attention', recentJobLines: [{
+        kind: `${id}-update`, jobId: 'earlier-job', event: 'error', sequence: 1, message: 'Runtime install failed',
+      }] }],
+    });
+    renderTab();
+    expect(await screen.findByText('Runtime install failed')).toHaveClass('text-port-error');
   });
 
   it('forwards the owner acknowledgement on an Ollama retry', async () => {
@@ -242,9 +251,9 @@ describe('Settings › Software', () => {
     expect(toast.error).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
     await waitFor(() => expect(installManagedBlender).toHaveBeenLastCalledWith({ silent: true, acknowledgeBusy: true }));
-    await act(async () => fire('software:blender', { jobId: 'blender-job', step: 'download', status: 'running', message: 'Downloading Blender… 40%' }));
+    await act(async () => fire('software:blender', { jobId: 'blender-job', kind: 'blender-install', event: 'progress', step: 'download', status: 'running', message: 'Downloading Blender… 40%' }));
     expect(screen.getByText('Downloading Blender… 40%')).toBeInTheDocument();
-    await act(async () => fire('software:blender', { jobId: 'blender-job', step: 'complete', status: 'done', message: 'done' }));
+    await act(async () => fire('software:blender', { jobId: 'blender-job', kind: 'blender-install', event: 'complete', step: 'complete', status: 'done', message: 'done' }));
     getSoftwareInventory.mockResolvedValue({ ...inventory, components: inventory.components.map((row) => row.id === 'blender' ? { ...row, state: 'current', action: null } : row) });
     await act(async () => fire('software:changed', { reason: 'blender' }));
     expect(toast.success).toHaveBeenCalledWith('done');
@@ -292,9 +301,7 @@ describe('Settings › Software', () => {
   });
 
   it('stops the safe batch when cancelled and does not start the next update', async () => {
-    updateYtDlp.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
-      signal?.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })));
-    }));
+    updateYtDlp.mockResolvedValue({ started: true, jobId: 'yt-job' });
     getSoftwareInventory.mockResolvedValue({
       ...inventory,
       groups: [...inventory.groups, 'Local AI'],
@@ -307,7 +314,11 @@ describe('Settings › Software', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update all safe' }));
     expect(await screen.findByText(/Updating 1 of 2: yt-dlp/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByText(/Updating 1 of 2/)).not.toBeInTheDocument());
+    expect(screen.getByText('Stopping after yt-dlp finishes…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(upgradeLocalLlmBackend).not.toHaveBeenCalled();
+    await act(async () => fire('ytdlp:update', { kind: 'ytdlp-update', jobId: 'yt-job', event: 'complete', message: 'done' }));
+    await waitFor(() => expect(screen.queryByText(/Stopping after yt-dlp finishes/)).not.toBeInTheDocument());
     expect(upgradeLocalLlmBackend).not.toHaveBeenCalled();
   });
 

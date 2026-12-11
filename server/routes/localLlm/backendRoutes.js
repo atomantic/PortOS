@@ -246,7 +246,8 @@ router.post('/upgrade-backend', asyncHandler(async (req, res) => {
       },
       completeMessage: ({ note }) => `Ollama upgraded${note ? ` — ${note}` : ''}`,
       failureMessage: 'Ollama upgrade failed',
-      emit: (frame) => emit(frame.event, frame.message, { ...frame, kind: 'ollama-upgrade' }),
+      record: (result) => ({ component: 'Ollama', before: result?.before, after: result?.after }),
+      emit: (frame) => emit(frame.event, frame.message, frame),
       onSettled: ({ event }) => {
         notify()
         if (event === 'complete') runtimeUpdateEvents.emit('changed')

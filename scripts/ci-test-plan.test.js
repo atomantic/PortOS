@@ -10,10 +10,12 @@ import { buildCiTestPlan, isGeneratedSnapshotPush } from './ci-test-plan.js';
 import { serverShardSlice } from './lib/testMemoRunner.js';
 import {
   getAlwaysRunTests,
+  FIXTURE_OWNERS,
   DOCKER_CONTAINMENT_LIVE_ENTRIES,
   LINUX_CONTAINMENT_TESTS,
   MACOS_NATIVE_TESTS,
   splitByRunner,
+  runnerForTest,
   SUPERCOLLIDER_LIVE_ENTRIES,
   TOOLING_OWNER_RE,
   TOOLING_TESTS,
@@ -37,7 +39,11 @@ const PLANNER_STDIO = ['ignore', 'pipe', 'pipe'];
 // source/test/suite, and buildCiTestPlan consults only the entries for the
 // files it is handed, so the union is a superset that never widens a plan.
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
+const MIND_PROMPT_SOURCE = 'server/services/cos/cosToolRegistry.js';
+const PROMPT_SURFACE_DIR = 'server/test/fixtures/prompt-surface';
+const MIND_PROMPT_SNAPSHOT = `${PROMPT_SURFACE_DIR}/prompts/mind.all-families.txt`;
 const REAL_TREE_SOURCES = [
+  MIND_PROMPT_SOURCE,
   'server/lib/postScoring.js', 'server/lib/editorial/checkInfra/taxonomy.js',
   'server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
   'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
@@ -52,6 +58,42 @@ const REAL_TREE_SOURCES = [
 ];
 let realTreeInputs;
 const realTree = () => (realTreeInputs ??= collectPlanInputs({ baseSha: 'HEAD', changedFiles: REAL_TREE_SOURCES, cwd: REPO_ROOT }));
+
+it('requires every fixture owner rule to match a tracked file', () => {
+  const { trackedFiles } = realTree();
+  for (const { re } of FIXTURE_OWNERS) {
+    expect(trackedFiles.some((path) => re.test(path)), String(re)).toBe(true);
+  }
+});
+
+it('scopes prompt-surface fixture changes to the repo guard without selecting Windows', () => {
+  const owner = 'server/test/guards/repo.guard.test.js';
+  expect(runnerForTest(owner)).toBe('server');
+  for (const fixture of [
+    MIND_PROMPT_SNAPSHOT,
+    `${PROMPT_SURFACE_DIR}/surfaces.json`,
+    `${PROMPT_SURFACE_DIR}/tools/brain.search.json`,
+  ]) {
+    expect(buildCiTestPlan([fixture], realTree())).toMatchObject({
+      full: false,
+      windows: false,
+      windowsFiles: [],
+      server: { files: expect.arrayContaining([owner]) },
+    });
+  }
+});
+
+it('preserves the normal source plan when its prompt snapshot also changes', () => {
+  const sourcePlan = buildCiTestPlan([MIND_PROMPT_SOURCE], realTree());
+  expect(sourcePlan).toMatchObject({ full: false, server: { sources: [MIND_PROMPT_SOURCE] } });
+  const combined = buildCiTestPlan([MIND_PROMPT_SOURCE, MIND_PROMPT_SNAPSHOT], realTree());
+  expect(combined).toMatchObject({
+    full: false,
+    windowsFiles: sourcePlan.windowsFiles,
+    server: sourcePlan.server,
+    client: sourcePlan.client,
+  });
+});
 
 it('includes the CTC contract in the related plan for changes to its Python test helper', () => {
   const source = 'server/lib/testHelper.js';

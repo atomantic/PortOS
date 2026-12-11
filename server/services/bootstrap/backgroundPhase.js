@@ -86,7 +86,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
     .then((result) => {
       if (result.running) console.log('🌐 Eidoverse runtime and resident presence restored');
     })
-    .catch(err => logEidoverseStartupDeferred(err, { withStack: true }));
+    .catch(logEidoverseStartupDeferred);
 
   // Docker containment (#12844): sweep containers/volumes a crash or restart
   // left behind — only when the user turned the feature on, so a fresh install

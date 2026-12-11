@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { formatDateTime } from '../../lib/formatters.js';
 import JevIntegrations from './JevIntegrations';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
 
@@ -10,8 +11,9 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   getJevPolicy: vi.fn(),
   updateJevPolicy: vi.fn(),
 }));
+const feature = vi.hoisted(() => ({ id: 'decision-classifiers', enabled: false }));
 vi.mock('../../hooks/useInstanceFeatures', () => ({
-  useInstanceFeatures: () => ({ features: [{ id: 'decision-classifiers', enabled: false }], error: null }),
+  useInstanceFeatures: () => ({ features: [feature], error: null }),
 }));
 vi.mock('../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -28,10 +30,38 @@ const policy = { scopeAdherenceEnabled: true, sources: {
 } };
 beforeEach(() => {
   vi.clearAllMocks();
+  feature.enabled = false;
   getJevPolicy.mockResolvedValue(policy);
 });
 
 describe('Jev integration management', () => {
+  it('shows the most common skip only for stale or never asked enabled integrations', async () => {
+    feature.enabled = true;
+    const ago = hours => new Date(Date.now() - hours * 3600000).toISOString();
+    const registry = {
+      'memory-worth-extracting': { label: 'Memory gate', options: [] },
+      recent: { label: 'Recently asked', source: 'email', options: [] },
+      stale: { label: 'Stale', source: 'github-issue', options: [] },
+      disabled: { label: 'Inactive', source: 'stacker-news', options: [] },
+      legacy: { label: 'Previous observations', options: [] },
+    };
+    const decisions = [
+      { decisionId: 'memory-worth-extracting', notAsked: { 'no-chat-answer': 2 }, lastChatSkip: 'classifier-unassigned' },
+      { decisionId: 'recent', lastAskedAt: ago(47), notAsked: { 'feature-off': 3 } },
+      { decisionId: 'stale', lastAskedAt: ago(48), notAsked: { 'feature-off': 3, 'engine-unavailable': 6 } },
+      { decisionId: 'disabled', notAsked: { 'input-over-limit': 9 } },
+      { decisionId: 'legacy', observed: 1 },
+    ];
+    getJevPolicy.mockResolvedValue({ ...policy, sources: { ...policy.sources, 'stacker-news': { jevMode: 'disabled' } } });
+    render(<JevIntegrations registry={registry} decisions={decisions} />);
+    expect(await screen.findByText(/No memory classifier was assigned/)).toHaveTextContent('no chat answer (2)');
+    expect(screen.getByText(/no engine was available/)).toHaveTextContent('(6)');
+    expect(screen.getAllByText(/Most common skip/)).toHaveLength(2);
+    expect(screen.getByText('Last asked: time unknown')).toBeInTheDocument();
+    expect(screen.getAllByText('Last asked: never')).toHaveLength(2);
+    expect(screen.getByText(`Last asked: ${formatDateTime(decisions[1].lastAskedAt)}`)).toBeInTheDocument();
+  });
+
   it('distinguishes enablement from residency, displays definitions, and saves explicit disabling', async () => {
     let finishSave;
     updateJevPolicy.mockImplementation(() => new Promise(resolve => { finishSave = resolve; }));

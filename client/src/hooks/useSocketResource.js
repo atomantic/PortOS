@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { coalesce } from '../lib/coalesce';
 import { useSocketSubscription } from './useSocketSubscription';
 import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
@@ -16,12 +17,14 @@ import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketRe
  * Set immediate=false when the caller already owns its entry read.
  * Keep events stable (module-level). fetchFn returns data without setting state.
  * resourceKey cancels old reads; updateData applies mutation responses and
- * prevents an older in-flight read from overwriting them. enabled=false releases
+ * prevents an older in-flight read from overwriting them. A partial update can use
+ * { reconcilePending: true } to replace a superseded read. enabled=false releases
  * subscriptions and cancels reads for closed or otherwise inactive consumers.
+ * Optional coalesceMs batches socket events arriving across multiple turns.
  * Optional requestTimeoutMs bounds a read; navigation/unmount aborts its signal
  * even without a timeout.
  */
-export function useSocketResource(fetchFn, { namespace, events, resourceKey = null, matchesEvent = () => true, compare, enabled = true, requestTimeoutMs, immediate = true }) {
+export function useSocketResource(fetchFn, { namespace, events, resourceKey = null, matchesEvent = () => true, compare, enabled = true, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
   const [state, setState] = useState({ key: resourceKey, data: null, loading: true, error: null });
   const fetchRef = useRef(fetchFn);
   const matchesRef = useRef(matchesEvent);
@@ -103,28 +106,45 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
     controller.current = {
       read,
       key: resourceKey,
-      update: updater => {
+      update: (updater, { reconcilePending = false } = {}) => {
         revision += 1;
         setState(previous => ({ key: resourceKey, data: typeof updater === 'function' ? updater(previous.data) : updater, loading: false, error: null }));
+        // When a partial mutation response invalidates an active read, preserve the
+        // remote work that read may have been reconciling.
+        if (reconcilePending && pending) read();
       },
     };
     setState({ key: resourceKey, data: null, loading: true, error: null });
+    let burst = [];
+    const flushBurst = coalesce(() => {
+      const changes = burst;
+      burst = [];
+      if (visible()) changes.forEach(change => read(change));
+    }, coalesceMs);
     const unsubscribe = events.map(event => subscribeSocketEvent(event, payload => {
-      if (visible() && matchesRef.current(payload, event)) read({ event, payload });
+      if (!visible() || !matchesRef.current(payload, event)) return;
+      const change = { event, payload };
+      if (!coalesceMs) {
+        read(change);
+        return;
+      }
+      burst.push(change);
+      flushBurst();
     }));
     const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace });
     if (immediate && visible()) read();
     return () => {
       disposed = true;
       activeRequest?.abort();
+      flushBurst.cancel();
       controller.current = null;
       unsubscribe.forEach(stop => stop());
       stopReconcile();
     };
-  }, [namespace, events, resourceKey, enabled, requestTimeoutMs, immediate]);
+  }, [namespace, events, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate]);
 
-  const updateData = useCallback(updater => {
-    if (controller.current?.key === resourceKey) controller.current.update(updater);
+  const updateData = useCallback((updater, options) => {
+    if (controller.current?.key === resourceKey) controller.current.update(updater, options);
   }, [resourceKey]);
 
   const current = state.key === resourceKey ? state : { data: null, loading: true, error: null };

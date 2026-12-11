@@ -28,6 +28,9 @@ describe('execution options at dispatch', () => {
     expect(prepared.attribution.requested).toEqual({});
     expect(probeCodexModelsViaAppServer).not.toHaveBeenCalled();
     expect(buildCliArgs(prepared.provider).join(' ')).not.toContain('service_tier');
+    const interactive = buildTuiInvocation({ ...prepared.provider, type: 'tui' }, model);
+    expect(interactive.args).not.toContain('features.fast_mode=false');
+    expect(interactive.args).not.toContain('features.ultrafast_mode=false');
   });
 
   it.each([

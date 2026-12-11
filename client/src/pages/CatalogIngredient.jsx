@@ -15,6 +15,7 @@ import toast from '../components/ui/Toast';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills from '../components/ui/TabPills';
+import { ExploreKindContext } from '../components/explorer/ExploreLink';
 import { CatalogImagePreviewProvider } from '../components/catalog/CatalogImagePreviewProvider';
 import CatalogLockButton from '../components/catalog/CatalogLockButton';
 import CatalogRedesign, { CatalogRedesignButton } from '../components/catalog/CatalogRedesign';
@@ -146,6 +147,7 @@ function IngredientEditor() {
   const busyReason = saving || lookSaving || unlocking ? 'Wait for the current save to finish.' : null;
 
   return (
+    <ExploreKindContext.Provider value={record.type}>
     <CatalogImagePreviewProvider
       key={record.id}
       ingredientId={record.id}
@@ -247,5 +249,6 @@ function IngredientEditor() {
       </div>
     </fieldset>
     </CatalogImagePreviewProvider>
+    </ExploreKindContext.Provider>
   );
 }

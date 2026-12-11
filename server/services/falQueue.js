@@ -155,7 +155,7 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
   }
 }
 
-export const createFalRequestEntry = (apiKey) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false });
+export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false }, signal);
 
 export async function cancelFalRequest(entry) {
   if (!entry?.cancelUrl || !entry.apiKey) return;

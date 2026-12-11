@@ -91,8 +91,8 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
     const onProgress = (frame = {}) => {
       if (!frame.message) return;
       setLiveLines((lines) => mergeSoftwareJobLines(lines, [frame], LOG_KEEP));
-      if (frame.step === 'complete') toast.success(frame.message);
-      else if (frame.step === 'error') toast.error(frame.message);
+      if (frame.event === 'complete') toast.success(frame.message);
+      else if (frame.event === 'error') toast.error(frame.message);
     };
     const stopPROGRESSEVENT = subscribeSocketEvent(PROGRESS_EVENT, onProgress);
     return () => stopPROGRESSEVENT();

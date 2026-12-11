@@ -28,41 +28,52 @@ export function createSoftwareJobLog(kind, current = null) {
 export const withoutSoftwareJobLines = (job) => job ? { ...job, lines: [] } : job;
 
 /** Reserve one slot before starting work and retain its latest terminal outcome for reconnecting clients. */
-export function createSoftwareJobRunner({ reserve } = {}) {
+export function createSoftwareJobRunner({ reserve, busyError, recordMaintenance } = {}) {
   let active = null;
   let recent = null;
 
   return {
     status: () => ({ job: active?.snapshot() ?? null, lastJob: recent?.snapshot() ?? null }),
-    start({ kind, current, work, completeMessage, failureMessage, emit, onSettled, lease = reserve?.(kind) }) {
+    start({ kind, current, work, completeMessage, failureMessage, emit, mapFrame, record, onSettled, lease = reserve?.(kind) }) {
       if (active) {
         lease?.release();
         const { id, startedAt } = active.snapshot();
-        throw new ServerError(`${current} already has a job running.`, {
+        throw busyError?.() ?? new ServerError(`${current} already has a job running.`, {
           status: 409, code: 'SOFTWARE_JOB_BUSY', context: { job: { id, label: current, startedAt } },
         });
       }
       const log = createSoftwareJobLog(kind, current);
       active = log;
-      const progress = (frame) => emit(log.append(frame));
+      const append = (frame) => log.append({ kind, ...(mapFrame ? mapFrame(frame) : frame) });
+      const progress = (frame) => emit(append(frame));
 
       const run = async () => {
         let terminal;
+        let result;
         try {
-          const result = await work(progress, lease);
+          result = await work(progress, lease);
           terminal = result.success
             ? { event: 'complete', message: completeMessage(result) }
-            : { event: 'error', message: result.error || failureMessage };
+            : { event: 'error', message: result.error || failureMessage, ...(result.code && { code: result.code }) };
         } catch (error) {
-          terminal = { event: 'error', message: error.message || failureMessage, ...(error.code && { code: error.code }) };
+          terminal = { event: 'error', message: error?.message || failureMessage, ...(error?.code && { code: error.code }) };
         }
+        if (record) {
+          try {
+            const entry = typeof record === 'function' ? record(result, terminal) : record;
+            await recordMaintenance({ kind, error: terminal.event === 'error' ? terminal.message : null, ...entry });
+          } catch (error) {
+            console.error(`❌ ${kind} job history failed: ${error.message}`);
+          }
+        }
+        const finalFrame = append(terminal);
         recent = log;
         active = null;
         lease?.release();
         try {
-          progress(terminal);
+          emit(finalFrame);
         } finally {
-          onSettled?.(terminal);
+          await onSettled?.(finalFrame, result);
         }
       };
       setImmediate(() => {
