@@ -52,6 +52,7 @@ import {
 import { SYNTH_VERSION } from './synthFrame';
 import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
+import { currentCodeLanguage as currentLanguage } from './studio/savedCodeSong.js';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
   DEFAULT_LAYER_GAIN, LAYER_GAIN_MAX, LAYER_GAIN_MIN, LAYER_GAIN_STEP,
@@ -165,12 +166,6 @@ const LIBRARY_DEMOS = Object.entries(LANGUAGES).flatMap(([language, { demo, more
 // when it was written in that language. `replaced` is the stored code a
 // requested language set aside, so a demo load can still offer it back.
 // `fallbackLanguage` is what a host with nothing stored opens on.
-// Languages PortOS no longer ships, and the one that opens their code now. Walzer
-// song modules use the same song API as PortOS Synth, so a stored draft, a saved
-// take or an old link opens there instead of being stranded.
-const RETIRED_LANGUAGES = { walzer: 'synth' };
-const currentLanguage = (id) => RETIRED_LANGUAGES[id] || id;
-
 const readStoredCode = (draftId, requestedLanguageId, fallbackLanguage, storageKey = CODE_KEY) => {
   const stored = safeReadJsonStorage(storageKey);
   const requestedLanguage = currentLanguage(requestedLanguageId);
@@ -190,6 +185,7 @@ export default function CodePanel({
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
   storageKey = CODE_KEY, layout = 'panel', briefField = null, onSongLoaded = null,
+  remixSong = null, onRemixLoaded = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
   // library replaces the demo buttons and the explanatory copy is dropped.
@@ -380,7 +376,7 @@ export default function CodePanel({
 
   // Switching languages invalidates the code in the box (it's the wrong
   // dialect for the new frame), so clear it and remount the player fresh.
-  const switchLanguage = (next) => {
+  const switchLanguage = (next, notify = true) => {
     if (next === languageRef.current || busy) return;
     cancelPendingUpdate();
     lastSentCodeRef.current = null;
@@ -394,7 +390,7 @@ export default function CodePanel({
     setFrameReady(false);
     setFrameState('stopped');
     rememberCode('', next);
-    onLanguageChange?.(next);
+    if (notify) onLanguageChange?.(next);
   };
 
   // A host that keeps the language in the URL (`/music/code/:language`) moves
@@ -406,14 +402,14 @@ export default function CodePanel({
   // Put the shipped demo song in the editor. Code it replaces (in any
   // language) comes back, language and all, from the toast's Undo, so loading
   // the demo never silently loses work.
-  const loadDemoSong = (target, previous = { code, language }, demo = LANGUAGES[target]?.demo, onUndo = null) => {
+  const loadDemoSong = (target, previous = { code, language }, demo = LANGUAGES[target]?.demo, onUndo = null, notify = true) => {
     if (!demo) return;
-    if (language !== target) switchLanguage(target);
+    if (language !== target) switchLanguage(target, notify);
     undoSnapshotRef.current = null;
     setCode(demo.song);
     rememberCode(demo.song, target);
     refreshScore();
-    const kept = previous?.code?.trim() && previous.code !== demo.song ? previous : null;
+    const kept = previous?.code?.trim() && (previous.code !== demo.song || previous.language !== target) ? previous : null;
     showBoardUndoToast(demo.toast || `Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       setCode(kept.code);
@@ -426,7 +422,7 @@ export default function CodePanel({
 
   // A song picked in the library, a demo or a saved take, loads the same way. The
   // parent learns which saved track it came from, so the next take joins that track.
-  const loadLibrarySong = (song, toast = '') => {
+  const loadLibrarySong = (song, toast = '', notify = true) => {
     const target = currentLanguage(song.language);
     if (!LANGUAGES[target]) return;
     createdTrackRef.current = null;
@@ -439,9 +435,16 @@ export default function CodePanel({
       setLoadedTitle(which?.title || '');
       onSongLoaded?.(which);
     };
-    loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, () => remember(earlier));
+    loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, () => remember(earlier), notify);
     remember(loaded);
+    return target;
   };
+
+  useEffect(() => {
+    if (!remixSong || busy) return;
+    const target = loadLibrarySong(remixSong, '', false);
+    if (target) onRemixLoaded?.(target);
+  }, [remixSong, busy]);
   // A new track is the starter template, untitled and on no saved track, so its first take makes one.
   const startNewTrack = () => loadLibrarySong({ title: '', language: 'synth', code: SONG_SYNTH_TEMPLATE }, 'Started a new track. Press Play to hear it.');
 
