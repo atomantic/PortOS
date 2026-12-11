@@ -1,9 +1,8 @@
 import { openExternalUrl } from '../lib/openExternalUrl.js';
 import { useState, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { ExternalLink, Gamepad2, Play, Square, RotateCcw, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
+import { ExternalLink, Gamepad2, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
 import toast from '../components/ui/Toast';
-import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import AppIcon from '../components/AppIcon';
 import PageHeader from '../components/PageHeader';
@@ -11,15 +10,13 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import StatusBadge from '../components/StatusBadge';
 import AppOperationBanner from '../components/apps/AppOperationBanner';
 import AppRemovalConfirm from '../components/apps/AppRemovalConfirm';
+import AppLifecycleControls, { AppStopConfirm } from '../components/apps/AppLifecycleControls';
+import { useAppLifecycleActions } from '../components/apps/useAppLifecycleActions';
 import { useAppOperation } from '../hooks/useAppOperation';
 import useUrlParams from '../hooks/useUrlParams';
 import {
   getApps,
   getAppQualitySummaries,
-  startApp,
-  stopApp,
-  restartApp,
-  handleSelfRestart,
   launchNativeApp,
   archiveApp,
   unarchiveApp,
@@ -28,7 +25,7 @@ import { PORTOS_APP_ID } from '../services/apiCore.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getLaunchUrls } from '../services/appUrls';
 import { formatCount } from '../lib/formatters';
-import { NON_PM2_TYPES, PORTOS_STOP_WARNING, getAppTypeLabel } from '../components/apps/constants';
+import { getAppTypeLabel, isNonPm2App } from '../components/apps/constants';
 
 const APP_EVENTS = ['apps:changed'];
 
@@ -46,10 +43,9 @@ const fetchQualitySummaries = async ({ signal }) => {
 
 export default function Apps() {
   const [retrying, setRetrying] = useState(false);
-  const [confirmingStop, setConfirmingStop] = useState(false);
-  const stopTriggerRef = useRef(null);
   const [confirmingDelete, setConfirmingDelete] = useState(null);
-  const [actionLoading, setActionLoading] = useState({});
+  // The list refetches on the apps:changed socket event, so no onChanged here.
+  const lifecycle = useAppLifecycleActions();
   const [nativeLaunchLoading, setNativeLaunchLoading] = useState({});
   const [archiving, setArchiving] = useState({});
   // The archived filter lives in the URL (`/apps?view=archived`) so the archived
@@ -78,28 +74,6 @@ export default function Apps() {
   const handleRemoved = (appId) => {
     setConfirmingDelete(null);
     setApps(prev => prev.filter(candidate => candidate.id !== appId));
-  };
-
-  const handleStart = async (app) => {
-    setActionLoading(prev => ({ ...prev, [app.id]: 'start' }));
-    await startApp(app.id).catch(() => null);
-    setActionLoading(prev => ({ ...prev, [app.id]: null }));
-  };
-
-  const handleStop = async (app) => {
-    setActionLoading(prev => ({ ...prev, [app.id]: 'stop' }));
-    await stopApp(app.id).catch(() => null);
-    setActionLoading(prev => ({ ...prev, [app.id]: null }));
-  };
-
-  const handleRestart = async (app) => {
-    setActionLoading(prev => ({ ...prev, [app.id]: 'restart' }));
-    const result = await restartApp(app.id).catch(() => null);
-    if (result?.selfRestart) {
-      handleSelfRestart();
-      return;
-    }
-    setActionLoading(prev => ({ ...prev, [app.id]: null }));
   };
 
   const handleNativeLaunch = async (app) => {
@@ -273,8 +247,7 @@ export default function Apps() {
         ) : (
           <div className="space-y-4">
             {displayedApps.map(app => {
-              const isNonPm2 = !app.lifecycle && NON_PM2_TYPES.has(app.type);
-              const isPortOS = app.id === PORTOS_APP_ID;
+              const isNonPm2 = isNonPm2App(app);
               const launchUrls = getLaunchUrls(app);
               const primaryLaunchUrl = launchUrls.https || launchUrls.http;
               return (
@@ -346,60 +319,7 @@ export default function Apps() {
                     {/* Controls */}
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Start/Stop/Restart Button Group - only for PM2 apps */}
-                      {!isNonPm2 && (
-                      <div className="inline-flex rounded-lg overflow-hidden border border-port-border">
-                        {app.overallStatus === 'online' ? (
-                          <>
-                            <button
-                              ref={isPortOS ? stopTriggerRef : undefined}
-                              onClick={isPortOS ? () => setConfirmingStop(true) : () => handleStop(app)}
-                              disabled={actionLoading[app.id]}
-                              className="px-3 py-1.5 min-h-[44px] bg-port-error/20 text-port-error enabled:hover:bg-port-error/30 transition-colors disabled:opacity-50 flex items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-error"
-                              aria-label={`Stop ${app.name}`}
-                              aria-busy={actionLoading[app.id] === 'stop'}
-                            >
-                              <Square size={14} aria-hidden="true" />
-                              <span className="text-xs">{actionLoading[app.id] === 'stop' ? 'Stopping...' : 'Stop'}</span>
-                            </button>
-                            <button
-                              onClick={() => handleRestart(app)}
-                              disabled={actionLoading[app.id]}
-                              className="px-3 py-1.5 min-h-[44px] bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors disabled:opacity-50 border-l border-port-border flex items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-warning"
-                              aria-label={`Restart ${app.name}`}
-                              aria-busy={actionLoading[app.id] === 'restart'}
-                            >
-                              <RotateCcw size={14} aria-hidden="true" className={actionLoading[app.id] === 'restart' ? 'animate-spin' : ''} />
-                              <span className="text-xs">{actionLoading[app.id] === 'restart' ? 'Restarting...' : 'Restart'}</span>
-                            </button>
-                          </>
-                        ) : app.degraded ? (
-                          // PM2 read failed — status is genuinely unknown, so don't
-                          // offer a misleading Start. Surface "Status unavailable"
-                          // and let the user re-check rather than act on bad info.
-                          <button
-                            onClick={() => fetchApps()}
-                            disabled={actionLoading[app.id]}
-                            className="px-3 py-1.5 min-h-[44px] bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors disabled:opacity-50 flex items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-warning"
-                            aria-label={`${app.name} status unavailable — refresh`}
-                            title="PM2 status could not be read — refresh to retry"
-                          >
-                            <RefreshCw size={14} aria-hidden="true" />
-                            <span className="text-xs">Status unavailable</span>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleStart(app)}
-                            disabled={actionLoading[app.id]}
-                            className="px-3 py-1.5 min-h-[44px] bg-port-success/20 text-port-success enabled:hover:bg-port-success/30 transition-colors disabled:opacity-50 flex items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-success"
-                            aria-label={`Start ${app.name}`}
-                            aria-busy={actionLoading[app.id] === 'start'}
-                          >
-                            <Play size={14} aria-hidden="true" />
-                            <span className="text-xs">{actionLoading[app.id] === 'start' ? 'Starting...' : 'Start'}</span>
-                          </button>
-                        )}
-                      </div>
-                      )}
+                      <AppLifecycleControls app={app} lifecycle={lifecycle} density="row" onRefresh={fetchApps} />
 
                       {/* Launch buttons grouped together */}
                       {((!app.lifecycle && app.nativeLaunch) || (app.overallStatus === 'online' && (primaryLaunchUrl || launchUrls.dev))) && (
@@ -479,22 +399,7 @@ export default function Apps() {
                     </div>
                   </div>
 
-                  {isPortOS && !isNonPm2 && app.overallStatus === 'online' && confirmingStop && (
-                    <InlineConfirmRow
-                      className="mt-3"
-                      autoFocus
-                      tone="warning"
-                      question={PORTOS_STOP_WARNING}
-                      confirmText="Stop PortOS"
-                      confirmDisabled={Boolean(actionLoading[app.id])}
-                      returnFocusRef={stopTriggerRef}
-                      onConfirm={() => {
-                        setConfirmingStop(false);
-                        handleStop(app);
-                      }}
-                      onCancel={() => setConfirmingStop(false)}
-                    />
-                  )}
+                  <AppStopConfirm app={app} lifecycle={lifecycle} className="mt-3" />
 
                   {confirmingDelete === app.id && (
                     <AppRemovalConfirm

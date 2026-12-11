@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../../lib/router/index.js';
 
@@ -259,7 +259,7 @@ describe('AppDetailView Stop action', () => {
     getApp.mockResolvedValue({ ...APP, id: PORTOS_APP_ID, name: 'PortOS', overallStatus: 'online' });
     renderDetail(`/apps/${PORTOS_APP_ID}/overview`);
 
-    const trigger = await screen.findByRole('button', { name: 'Stop' });
+    const trigger = await screen.findByRole('button', { name: 'Stop PortOS' });
     await user.click(trigger);
     expect(stopApp).not.toHaveBeenCalled();
     expect(screen.getByRole('group', { name: 'Stop PortOS? This shuts down the web UI and requires terminal access to start again.' })).toHaveFocus();
@@ -269,7 +269,7 @@ describe('AppDetailView Stop action', () => {
     expect(trigger).toHaveFocus();
 
     await user.click(trigger);
-    await user.click(screen.getByRole('button', { name: 'Stop PortOS' }));
+    await user.click(within(screen.getByRole('group', { name: /^Stop PortOS\?/ })).getByRole('button', { name: 'Stop PortOS' }));
     expect(stopApp).toHaveBeenCalledExactlyOnceWith(PORTOS_APP_ID);
   });
 
@@ -278,7 +278,7 @@ describe('AppDetailView Stop action', () => {
     getApp.mockResolvedValue({ ...APP, overallStatus: 'online' });
     renderDetail();
 
-    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    await user.click(await screen.findByRole('button', { name: `Stop ${APP.name}` }));
     expect(stopApp).toHaveBeenCalledExactlyOnceWith(APP.id);
     expect(screen.queryByRole('group', { name: /^Stop PortOS\?/ })).toBeNull();
   });
@@ -293,7 +293,7 @@ describe('AppDetailView Start action', () => {
     getApp.mockResolvedValue({ ...APP, overallStatus: 'error' });
     renderDetail();
 
-    expect(await screen.findByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: `Start ${APP.name}` })).toBeTruthy();
     expect(screen.queryByText('Status unavailable')).toBeNull();
   });
 
@@ -302,7 +302,7 @@ describe('AppDetailView Start action', () => {
     renderDetail();
 
     expect(await screen.findByText('Status unavailable')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Start ${APP.name}` })).toBeNull();
   });
 });
 

@@ -8,6 +8,9 @@ export const PORTOS_STOP_WARNING = 'Stop PortOS? This shuts down the web UI and 
 
 export const NON_PM2_TYPES = new Set(['ios-native', 'macos-native', 'xcode', 'swift']);
 
+/** An app with no PM2 lifecycle: the server answers Start/Stop/Restart with 400 NOT_PM2_APP. */
+export const isNonPm2App = (app) => !app.lifecycle && NON_PM2_TYPES.has(app.type);
+
 // The app-config text input / select styling. Shared so a restyle of these forms
 // is one edit rather than one per config surface. Must stay a COMPLETE literal
 // class string — Tailwind only sees classes it can read in source.
