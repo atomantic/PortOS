@@ -7,6 +7,8 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
+import { resolveInstanceAppIcon } from '../../../../server/lib/http/instanceAppIcons.js';
+import { InstanceAppIconCard, refreshAppIconLinks } from './InstanceAppIconCard.jsx';
 
 // Coordinate inputs are free text so a partially-typed "-" or "37." isn't
 // clobbered mid-edit; parse + range-check only on save. Both blank = clear.
@@ -21,6 +23,7 @@ const parseCoord = (v) => {
 
 const readForm = (settings) => ({
   timezone: settings?.timezone || '',
+  instanceAppIcon: resolveInstanceAppIcon(settings?.instanceAppIcon),
   lat: settings?.location?.lat != null ? String(settings.location.lat) : '',
   lon: settings?.location?.lon != null ? String(settings.location.lon) : '',
 });
@@ -53,14 +56,14 @@ function validateTimezone(timezone, allTimezones) {
 }
 
 export function GeneralTab() {
-  // Timezone and location save independently (`fields` moves one section's values to the saved
+  // Each section saves independently (`fields` moves one section's values to the saved
   // snapshot), so an unsaved edit in the other section stays dirty. A failed read keeps the form
   // unsaveable rather than showing an empty baseline.
   const { values, saved, set, state, loadError, retry, save, isSaving, saveErrorFor, clearSaveError, discard, guard: routeGuard } = useSettingsSlice({
     read: readForm,
     guardUnsaved: true,
   });
-  const { timezone, lat, lon } = values;
+  const { timezone, lat, lon, instanceAppIcon } = values;
   // Editing a rejected input retires that section's error.
   const setTimezone = (value) => { set('timezone', value); clearSaveError('timezone'); };
   const setLat = (value) => { set('lat', value); clearSaveError('location'); };
@@ -73,7 +76,18 @@ export function GeneralTab() {
   const locationDirty = lat !== saved.lat || lon !== saved.lon;
   const savingTimezone = isSaving('timezone');
   const savingLocation = isSaving('location');
-  const hasDiscardableChanges = (timezoneDirty && !savingTimezone) || (locationDirty && !savingLocation);
+  const iconDirty = instanceAppIcon !== saved.instanceAppIcon;
+  const savingIcon = isSaving('instanceAppIcon');
+  const hasDiscardableChanges = (timezoneDirty && !savingTimezone) || (locationDirty && !savingLocation) || (iconDirty && !savingIcon);
+
+  const handleSaveIcon = () => save({
+    scope: 'instanceAppIcon',
+    fields: ['instanceAppIcon'],
+    patch: ({ instanceAppIcon }) => ({ instanceAppIcon }),
+    onSaved: (result) => refreshAppIconLinks(result?.instanceAppIcon),
+    successMessage: 'App icon saved',
+    failureLabel: 'Could not save app icon',
+  });
 
   const handleSaveLocation = () => save({
     scope: 'location',
@@ -106,7 +120,7 @@ export function GeneralTab() {
 
   const discardAndExit = () => {
     // A section whose save is still in flight keeps its submitted values: the save settles them.
-    discard([...(savingTimezone ? [] : ['timezone']), ...(savingLocation ? [] : ['lat', 'lon'])]);
+    discard([...(savingTimezone ? [] : ['timezone']), ...(savingLocation ? [] : ['lat', 'lon']), ...(savingIcon ? [] : ['instanceAppIcon'])]);
     routeGuard.proceed();
   };
 
@@ -264,6 +278,15 @@ export function GeneralTab() {
         )}
       </div>
       </div>
+
+      <InstanceAppIconCard
+        value={instanceAppIcon}
+        onChange={(value) => { set('instanceAppIcon', value); clearSaveError('instanceAppIcon'); }}
+        onSave={handleSaveIcon}
+        dirty={iconDirty}
+        saving={savingIcon}
+        error={saveErrorFor('instanceAppIcon')}
+      />
 
       <div data-testid="general-theme-card" className="bg-port-card border border-port-border rounded-xl p-4 sm:p-5">
         <h3 className="flex items-center gap-2 text-base font-semibold text-white mb-2">

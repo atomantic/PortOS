@@ -2037,3 +2037,15 @@ describe('Settings routes — declarative slice validation', () => {
     }));
   });
 });
+
+it('persists a bundled instance icon but refuses custom URLs, keeping the saved icon', async () => {
+  store = {};
+  const app = buildApp();
+  const save = await request(app).put('/api/settings').send({ instanceAppIcon: 'violet' });
+  expect(save.status).toBe(200);
+  expect(save.body.instanceAppIcon).toBe('violet');
+
+  const reject = await request(app).put('/api/settings').send({ instanceAppIcon: 'https://example.com/pixel.png' });
+  expect(reject.status).toBe(400);
+  expect((await request(app).get('/api/settings')).body.instanceAppIcon).toBe('violet');
+});

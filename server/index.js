@@ -1,4 +1,5 @@
 import maintenanceRoutes from './routes/maintenance.js';
+import { createInstanceAppIconRoutes } from './services/instances/instanceAppIcons.js';
 import './services/databaseBootFence.js';
 import express from './lib/http/index.js';
 import { Server } from './lib/realtime/server.js';
@@ -543,6 +544,7 @@ app.use('/api/moa-presets', moaPresetRoutes);
 // Both lists live in lib/assetRoutePrefixes.js, which `server/test/guards/repo/dev-proxy-drift.test.js`
 // reads as data. This call also terminates unmatched API requests, so API
 // routers must be registered before it. The drift guard holds that ordering.
+app.use('/instance-icon', createInstanceAppIconRoutes());
 mountAssetRoutes(app);
 
 // Serve built client UI (production mode — no Vite dev server needed)
