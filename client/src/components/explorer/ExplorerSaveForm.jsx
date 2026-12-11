@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { Loader2, Save } from '../icons';
-import { EXPLORE_KINDS, EXPLORE_KIND_IDS } from '../../../../server/lib/conceptExplorer.js';
+import { EXPLORE_KINDS, EXPLORE_KIND_IDS } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { createCatalogIngredient, setCatalogIngredientPortrait } from '../../services/apiCatalog';
 import { listUniverseNames } from '../../services/apiUniverseBuilder';
 import useListResource from '../../hooks/useListResource';

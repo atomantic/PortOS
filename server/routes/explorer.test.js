@@ -34,7 +34,7 @@ vi.mock('../services/imageGen/sidecarStore.js', () => ({
 vi.mock('../lib/db.js', () => ({ query: state.query }));
 
 const { default: router } = await import('./explorer.js');
-const { recordExploreLineage } = await import('../services/conceptExplorer.js');
+const { recordExploreLineage } = await import('../services/conceptExplorer/conceptExplorer.js');
 const app = express(); app.use(express.json()); app.use('/explorer', router); app.use(errorMiddleware);
 const post = (path, body) => request(app).post(`/explorer/${path}`).send(body);
 const params = () => state.enqueue.mock.calls.map(([job]) => job.params);

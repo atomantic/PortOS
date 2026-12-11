@@ -35,6 +35,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `bootstrap/` | Storage, service and scheduler startup phases and graceful shutdown. |
 | `catalogUserTypes/` | Custom catalog types and their persistence. |
 | `codeAnimation/` | Code animation projects, assets, render acceptance, and events. |
+| `conceptExplorer/` | Concept Explorer rounds, written variations, and the lineage tree kept on gallery images. |
 | `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
 | `creative/` | Creative tool registry and run ledger. |
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import pg from 'pg';
-import { mediaDdl } from '../lib/db/schema/media.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { mediaDdl } from '../../lib/db/schema/media.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { getExploreTree, listExploreBoard } from './conceptExplorer.js';
 
 const state = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('../lib/db.js', () => ({ query: (...args) => state.query(...args) }));
+vi.mock('../../lib/db.js', () => ({ query: (...args) => state.query(...args) }));
 
 let client;
 let available = false;

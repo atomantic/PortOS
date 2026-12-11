@@ -6,8 +6,8 @@
  * user navigated away.
  */
 
-import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { EXPLORE_TAG, exploreLineage } from '../lib/conceptExplorer.js';
+import { createMediaJobImageHook } from '../mediaJobImageHook.js';
+import { EXPLORE_TAG, exploreLineage } from '../../lib/conceptExplorer/conceptExplorer.js';
 
 const hook = createMediaJobImageHook({
   label: 'concept explorer option',

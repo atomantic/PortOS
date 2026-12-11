@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { GitBranch, LayoutGrid, Save, Sparkles } from '../icons';
-import { EXPLORE_KINDS, EXPLORE_KIND_IDS, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX, exploreTreeIndex } from '../../../../server/lib/conceptExplorer.js';
+import { EXPLORE_KINDS, EXPLORE_KIND_IDS, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX, exploreTreeIndex } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { getExploreTree, previewExploreRound } from '../../services/apiExplorer';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import ModelInputPreview from '../media/ModelInputPreview';

@@ -11,10 +11,10 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import {
   exploreBoardQuerySchema, exploreRoundSchema, exploreTreeParamsSchema, exploreVariationsSchema,
-} from '../lib/conceptExplorerValidation.js';
+} from '../lib/conceptExplorer/conceptExplorerValidation.js';
 
 // The service reaches the DB, the prompt runner and the media queue; it loads on first request.
-const explorer = () => import('../services/conceptExplorer.js');
+const explorer = () => import('../services/conceptExplorer/conceptExplorer.js');
 
 const router = Router();
 

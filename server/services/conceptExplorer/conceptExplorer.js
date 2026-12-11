@@ -14,13 +14,13 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { ServerError } from '../lib/errorHandler.js';
-import { promptAddition } from '../lib/modelInput.js';
-import { extractJson } from '../lib/jsonExtract.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { promptAddition } from '../../lib/modelInput.js';
+import { extractJson } from '../../lib/jsonExtract.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import {
   EXPLORE_KINDS, EXPLORE_LINE_MAX, EXPLORE_TAG, EXPLORE_TREE_MAX_DEPTH, EXPLORE_TREE_MAX_NODES, exploreLineage,
-} from '../lib/conceptExplorer.js';
+} from '../../lib/conceptExplorer/conceptExplorer.js';
 
 const VARIATION_SOURCE = 'media-prompt-explore';
 
@@ -38,7 +38,7 @@ const BRANCH_REFERENCES = 'Every attached image after the first is a reference f
 
 async function parentLineage(parent) {
   if (!parent) return null;
-  const { readImageSidecar } = await import('./imageGen/sidecarStore.js');
+  const { readImageSidecar } = await import('../imageGen/sidecarStore.js');
   return exploreLineage((await readImageSidecar(parent)).metadata);
 }
 
@@ -55,10 +55,10 @@ export async function writeExploreVariations(input) {
   const own = input.parent ? (input.note ? `Note:\n${input.note}` : null) : `Idea:\n${input.prompt}`;
   // Stamped here, not only by the transport, so the shown prompt is the one sent.
   const sentPrompt = withCreativeLatitude([own, ...additions.map((a) => `${a.label}:\n${a.text}`)].filter(Boolean).join('\n\n'));
-  const { resolveProviderAndModel, assertProvider } = await import('./promptRunner.js');
+  const { resolveProviderAndModel, assertProvider } = await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId: input.providerId, model: input.model });
   assertProvider(provider, { message: 'Choose an available AI provider', status: 400, code: 'NO_PROVIDER' });
-  const { runCreativeRefinement } = await import('./creativeRefinement.js');
+  const { runCreativeRefinement } = await import('../creativeRefinement.js');
   const result = await runCreativeRefinement({ provider, model: selectedModel, effort: input.effort, prompt: sentPrompt, source: VARIATION_SOURCE, allowFallback: false });
   const lines = extractJson(result.text || '', { shapePredicate: (v) => Array.isArray(v?.lines) }).value?.lines;
   if (!lines || lines.length !== input.count || lines.some((l) => typeof l !== 'string' || !l.trim() || l.length > EXPLORE_LINE_MAX)) {
@@ -89,7 +89,7 @@ function optionBody(input, line, { backend, dimensions, idea }) {
 /** Queue one round of options (or preview the first option's exact prompt). */
 export async function startExploreRound(input, { preview = false } = {}) {
   const [refinement, { getSettings }, { IMAGE_GEN_MODE }] = await Promise.all([
-    import('./catalog/catalogMediaRefinement.js'), import('./settings.js'), import('../lib/generationModes.js'),
+    import('../catalog/catalogMediaRefinement.js'), import('../settings.js'), import('../../lib/generationModes.js'),
   ]);
   const settings = await getSettings();
   const mode = input.imageMode || null;
@@ -108,11 +108,11 @@ export async function startExploreRound(input, { preview = false } = {}) {
   const idea = branch ? lineage?.idea || null : input.prompt;
   const context = { backend: refinement.catalogImageBackend(target), dimensions, idea };
   if (preview) {
-    const { previewImagePrompt } = await import('./imageGen/promptPreview.js');
+    const { previewImagePrompt } = await import('../imageGen/promptPreview.js');
     return { lines: input.lines, ...(await previewImagePrompt(optionBody(input, input.lines[0], context))) };
   }
-  const { assertMediaQueueRoom } = await import('./mediaJobQueue/index.js');
-  const { partialBatchAdmissionError } = await import('./mediaJobQueue/admission.js');
+  const { assertMediaQueueRoom } = await import('../mediaJobQueue/index.js');
+  const { partialBatchAdmissionError } = await import('../mediaJobQueue/admission.js');
   // A round that cannot fit is refused whole, before any option is queued.
   assertMediaQueueRoom(input.lines.length);
   // The picked image becomes a starting point, so the board lists its tree.
@@ -140,7 +140,7 @@ export async function startExploreRound(input, { preview = false } = {}) {
 }
 
 async function markExploreStart(filename, kind) {
-  const { editImageSidecar } = await import('./imageGen/sidecarStore.js');
+  const { editImageSidecar } = await import('../imageGen/sidecarStore.js');
   await editImageSidecar(filename, (metadata) => {
     if (exploreLineage(metadata)) return null;
     metadata.explore = { kind, parent: null };
@@ -152,7 +152,7 @@ async function markExploreStart(filename, kind) {
 export async function recordExploreLineage(filename, tag) {
   const lineage = exploreLineage({ explore: tag });
   if (!lineage) return null;
-  const { editImageSidecar } = await import('./imageGen/sidecarStore.js');
+  const { editImageSidecar } = await import('../imageGen/sidecarStore.js');
   return editImageSidecar(filename, (metadata) => {
     if (metadata.explore) return null;
     metadata.explore = Object.fromEntries(Object.entries(lineage).filter(([key, value]) => key === 'parent' || value !== null));
@@ -184,7 +184,7 @@ const toNode = (row) => {
  * ancestor ends the walk, so its children become the roots of their own trees.
  */
 export async function getExploreTree(filename) {
-  const { query } = await import('../lib/db.js');
+  const { query } = await import('../../lib/db.js');
   const up = await query(`
     WITH RECURSIVE up AS (
       SELECT ref, data->'explore'->>'parent' AS parent, 0 AS depth, ARRAY[ref] AS seen
@@ -219,7 +219,7 @@ async function readExploreSubtree(query, root) {
 
 /** The board: every starting point, newest first, with how many options branch from it. */
 export async function listExploreBoard({ limit, offset }) {
-  const { query } = await import('../lib/db.js');
+  const { query } = await import('../../lib/db.js');
   const result = await query(`
     WITH starts AS (
       SELECT ${NODE_COLUMNS} FROM media_assets

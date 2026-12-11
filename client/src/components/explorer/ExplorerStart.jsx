@@ -1,6 +1,6 @@
 import { useCallback, useId, useState } from 'react';
 import { ImagePlus, Sparkles, X } from '../icons';
-import { EXPLORE_KINDS, EXPLORE_MAX_REFERENCES, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX } from '../../../../server/lib/conceptExplorer.js';
+import { EXPLORE_KINDS, EXPLORE_MAX_REFERENCES, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { listExploreBoard, previewExploreRound } from '../../services/apiExplorer';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import useListResource from '../../hooks/useListResource';

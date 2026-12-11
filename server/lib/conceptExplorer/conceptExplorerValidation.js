@@ -2,10 +2,10 @@
  * Request schemas for the Concept Explorer routes: variation writing, option rounds and tree/board reads.
  */
 
-import { z } from './schema/index.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
-import { RECORD_RENDER_MODEL_MAX } from './renderTargets.js';
-import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';
+import { z } from '../schema/index.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { RECORD_RENDER_MODEL_MAX } from '../renderTargets.js';
+import { QUEUEABLE_IMAGE_MODES } from '../generationModes.js';
 import {
   EXPLORE_KIND_IDS, EXPLORE_LINE_MAX, EXPLORE_MAX_REFERENCES, EXPLORE_ROUND_DEFAULT, EXPLORE_ROUND_MAX, EXPLORE_TEXT_MAX,
 } from './conceptExplorer.js';

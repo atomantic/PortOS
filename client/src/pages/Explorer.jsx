@@ -14,7 +14,7 @@ import { Drama, Mountain, Package, Telescope } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import TabPills from '../components/ui/TabPills';
-import { DEFAULT_EXPLORE_KIND, EXPLORE_KINDS, EXPLORE_KIND_IDS } from '../../../server/lib/conceptExplorer.js';
+import { DEFAULT_EXPLORE_KIND, EXPLORE_KINDS, EXPLORE_KIND_IDS } from '../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../lib/safeStorage';
 import ExplorerStart from '../components/explorer/ExplorerStart';
 import ExplorerFocus from '../components/explorer/ExplorerFocus';

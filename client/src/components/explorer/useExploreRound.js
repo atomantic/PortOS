@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EXPLORE_ROUND_DEFAULT } from '../../../../server/lib/conceptExplorer.js';
+import { EXPLORE_ROUND_DEFAULT } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { startExploreRound, writeExploreVariations } from '../../services/apiExplorer';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useMounted from '../../hooks/useMounted';
