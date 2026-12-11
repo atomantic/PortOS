@@ -38,6 +38,23 @@ describe('song synth engine', () => {
     expect(engine.position()).toBe(0);
   });
 
+  it('renders deterministic modeled strings, wavetable spectra and modulation routes', () => {
+    const render = (chain) => renderSongSynth(scoreOf(`export default song({ bpm: 120, bars: 1 }, { lead: note("c4")${chain} });`),
+      { seconds: 0.5, sampleRate: RATE }).left;
+    const string = render('.sound("string").damping(0.1)');
+    expect(peak(string)).toBeGreaterThan(0.01);
+    expect(string).toEqual(render('.sound("string").damping(0.1)'));
+    expect(peak(string, Math.floor(RATE / 4))).toBeGreaterThan(peak(render('.sound("string").damping(1)'), Math.floor(RATE / 4)));
+    const base = '.sound("wavetable").morph(0)';
+    const sine = render(base);
+    expect(sine).toEqual(render('.sound("sine")'));
+    for (const route of ['.morph(1)', '.mod("env","morph",1)', '.mod("lfo","pitch",2).mod("lfo","filter",3).modrate(4)']) {
+      const samples = render(base + route);
+      expect(samples.every(Number.isFinite)).toBe(true);
+      expect(samples.some((value, i) => Math.abs(value - sine[i]) > 0.01)).toBe(true);
+    }
+  });
+
   it('renders bounded, finite, repeatable audio for every sound and effect', () => {
     const all = scoreOf(`
       const drums = sound("kick snare clap hat openhat rim tom crash ride cowbell shaker ~");

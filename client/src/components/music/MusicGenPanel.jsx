@@ -28,6 +28,7 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { Loader2, Wand2, X } from '../icons';
 import toast from '../ui/Toast';
+import ListLoadError from '../ui/ListLoadError';
 import { analyzeMusicLyrics } from '../../lib/musicDuration.js';
 import { generateMusic, previewMusicPrompt } from '../../services/apiMusic.js';
 import { useFederatedMediaTarget } from '../../hooks/useFederatedMediaTarget.js';
@@ -77,7 +78,7 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
   // The Designer keys this panel by draft session, including during its first save.
   const trackScope = resolveTrackId ? null : track?.id;
   useEffect(() => { setInstrumentalOnly(false); }, [trackScope]);
-  const { engines, loading, engineId, setEngineId, modelId, setModelId, engine, selectedModelId, loadEngines, handleRemoveModel } = useMusicEngineSelection({ remix, setDurationSec, setDurationMode, setInstrumentalOnly });
+  const { engines, loading, loadError, engineId, setEngineId, modelId, setModelId, engine, selectedModelId, loadEngines, handleRemoveModel } = useMusicEngineSelection({ remix, setDurationSec, setDurationMode, setInstrumentalOnly });
   const selectedRemotePeer = remoteTarget.peer;
   const isRemote = remoteTarget.isRemote;
   const generationEngine = isRemote ? selectedRemoteModel : engine;
@@ -165,14 +166,18 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
     }
   };
 
-  if (loading) return <div className="text-xs text-gray-500">Loading generators…</div>;
-  if (engines.length === 0) return <div className="text-xs text-gray-500">No music generators available.</div>;
+  if (loading && engines.length === 0) return <div className="text-xs text-gray-500">Loading generators…</div>;
+  if (engines.length === 0) {
+    if (loadError) return <ListLoadError what="music generators" error={loadError} onRetry={loadEngines} retrying={loading} />;
+    return <div className="text-xs text-gray-500">No music generators available.</div>;
+  }
 
   const selectedUserModel = engine?.models?.find((m) => m.id === modelId && m.userAdded);
   const showRuntimeInstallHint = !isRemote && !!engine && (!engine.ready || !selectedModelReady) && (!!prompt?.trim() || userSelectedEngine);
 
   return (
     <div className="space-y-2 border border-port-border rounded-lg p-3 bg-port-bg/40">
+      {loadError && <ListLoadError what="music generators" error={loadError} onRetry={loadEngines} retrying={loading} />}
       <div className="flex items-center gap-2 text-sm text-gray-300">
         <Wand2 size={14} className="text-port-accent" /> {engine?.hosted && !isRemote ? `Generate audio with ${engine.name}` : 'Generate audio on-device'}
       </div>

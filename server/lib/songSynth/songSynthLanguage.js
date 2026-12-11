@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.2.0';
+export const SONG_SYNTH_VERSION = '1.3.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   bars: 256,
@@ -273,7 +273,7 @@ const baseSignal = (shape) => makeSignal({ shape, period: 1, low: 0, high: 1, ex
 const VOWELS = ['a', 'e', 'i', 'o', 'u'];
 const FILTER_TYPES = ['svf', 'ladder'];
 
-export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle']);
+export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle', 'wavetable', 'string']);
 export const SONG_SYNTH_DRUMS = Object.freeze(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
 const SOUND_ALIASES = {
   bd: 'kick', sd: 'snare', cp: 'clap', hh: 'hat', oh: 'openhat', cr: 'crash', rd: 'ride', cb: 'cowbell', sh: 'shaker',
@@ -325,6 +325,11 @@ const enumControl = (values) => ({ values });
 
 /** Per-note settings, read when each note starts. */
 export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
+  morph: numberControl(0, 1), morphdepth: numberControl(0, 1), morphrate: numberControl(0, 30),
+  damping: numberControl(0, 1),
+  modrate: numberControl(0, 30), lfofilter: numberControl(-6, 6), lfopitch: numberControl(-12, 12),
+  lfomorph: numberControl(-1, 1), lfoamp: numberControl(-1, 1), envpitch: numberControl(-12, 12),
+  envmorph: numberControl(-1, 1), envfilter: numberControl(-6, 6),
   gain: numberControl(0, 4),
   velocity: numberControl(0, 2),
   pan: numberControl(0, 1),
@@ -459,6 +464,33 @@ function makePart(leaves) {
     add: (amount) => {
       const setting = toSetting('add', numberControl(-48, 48), amount);
       return each((leaf) => ({ adds: [...leaf.adds, setting] }));
+    },
+    mod: (source, destination, amount) => {
+      const key = `${source}${destination}`;
+      if (!['lfo', 'env'].includes(source) || !['filter', 'pitch', 'morph', 'amp'].includes(destination)
+        || !Object.hasOwn(SONG_SYNTH_VOICE_CONTROLS, key)) fail('Unsupported modulation route.');
+      return part[key](amount);
+    },
+    groove: (name, amount = 1) => {
+      if (!isNumber(amount) || !['shuffle', 'late', 'mpc'].includes(name)) fail('Choose shuffle, late or mpc and a numeric groove amount.');
+      const depth = clampNumber(amount, 0, 1);
+      if (name === 'late') return part.nudge(0.022 * depth);
+      return part.swing((name === 'shuffle' ? 1 / 3 : 0.16) * depth, name === 'shuffle' ? 4 : 8);
+    },
+    scale: (root, mode = 'major') => {
+      const intervals = {
+        major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10],
+        dorian: [0, 2, 3, 5, 7, 9, 10], pentatonic: [0, 2, 4, 7, 9],
+      };
+      if (!Object.hasOwn(intervals, mode)) fail('Choose major, minor, dorian or pentatonic.');
+      const tonic = noteNumber(root);
+      if (!Number.isInteger(tonic)) fail('Use a whole note number for the root.');
+      return each(() => ({ scale: { tonic, intervals: intervals[mode] } }));
+    },
+    voicelead: (anchor = 'c4') => {
+      const voicing = noteNumber(anchor);
+      if (!(voicing >= 0 && voicing <= 135)) fail('Choose an anchor within MIDI 0–135.');
+      return each(() => ({ voicing, rootOctave: null, leadVoices: true }));
     },
     transpose: (amount) => part.add(amount),
     /** Scales each note's length: 1 fills its step, 0.5 is staccato, 2 overlaps the next. */
@@ -641,8 +673,30 @@ function expandLeaf(leaf, song, layerSeed) {
   }
 
   // What sounds at a time: the note(s) the notation holds there.
+  let previous = null;
   const pitchesOf = (event) => {
-    if (leaf.mode === 'chord') return chordNotes(event.value, leaf);
+    if (leaf.mode === 'chord') {
+      const pitches = chordNotes(event.value, leaf);
+      if (!leaf.leadVoices) return pitches;
+      // Try each inversion in nearby octaves. Retain explicit slash basses.
+      let best = pitches;
+      if (previous && !String(event.value).includes('/')) {
+        let cost = Infinity;
+        for (let k = 0; k < pitches.length; k += 1) {
+          const inversion = [...pitches.slice(k), ...pitches.slice(0, k).map((n) => n + 12)];
+          for (const shift of [-12, 0, 12]) {
+            const candidate = inversion.map((n) => n + shift);
+            const motion = candidate.reduce((sum, n, i) => sum + Math.abs(n - previous[Math.min(i, previous.length - 1)]), 0);
+            if (motion < cost && candidate[0] >= 0 && candidate.at(-1) <= 135) {
+              cost = motion;
+              best = candidate;
+            }
+          }
+        }
+      }
+      previous = best;
+      return best;
+    }
     if (leaf.mode === 'note') return [noteNumber(event.value)];
     return [null];
   };
@@ -722,6 +776,13 @@ function expandLeaf(leaf, song, layerSeed) {
           if (amount !== null) midi += Number(amount) || 0;
         }
         midi += semitones;
+        if (leaf.scale) {
+          const { tonic, intervals } = leaf.scale;
+          const base = tonic + 12 * Math.floor((midi - tonic) / 12);
+          midi = [...intervals, 12].reduce((best, offset) => (
+            Math.abs(base + offset - midi) < Math.abs(best - midi) ? base + offset : best
+          ), base);
+        }
         if (!isNumber(midi) || midi < 0 || midi > 135) fail(`A note (${midi}) is outside the playable range.`);
       } else if (semitones) values.tune = clampNumber((values.tune ?? 0) + semitones, -36, 36);
       for (const accent of leaf.accents) {

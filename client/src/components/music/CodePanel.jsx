@@ -30,6 +30,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
+import { ComposerOptions, Audition } from './studio/ComposerOptions';
+import { mixSource } from './studio/studioMix';
+import StemAndAnalysis from './studio/StemAndAnalysis';
+import { composerGuidance } from './studio/composer';
 import CodeSongLibrary from './studio/CodeSongLibrary';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
@@ -63,6 +67,7 @@ import {
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
 // Mirrors MUSIC_CODE_MAX in server/lib/musicCodeLimits.js.
 const CODE_MAX = 20000;
+const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
 // Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
 // music upload cap.
 const TAKE_SEC = { MIN: 4, MAX: 120, DEFAULT: 30 };
@@ -209,6 +214,20 @@ export default function CodePanel({
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
   const [draftGains, setDraftGains] = useState({});
+  const [direction, setDirection] = useState(NO_DIRECTION);
+  const [loop, setLoop] = useState(null);
+  const [variation, setVariation] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [songKey, setSongKey] = useState(0);
+  const resetSong = () => {
+    setDirection(NO_DIRECTION);
+    setHistory([]);
+    setVariation(null);
+    setLoop(null);
+    setSongKey((key) => key + 1);
+  };
+  const synthStudio = studio && language === 'synth';
+  const shown = variation?.active ? variation.code : code;
   const [guidance, setGuidance] = useState('');
   // Raw field text, clamped only when used (same as the waveform panel).
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
@@ -250,7 +269,18 @@ export default function CodePanel({
   saveContextRef.current = { trackId: trackId || createdTrackRef.current, description, title, onRendered };
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
-  const busy = !!writing || !!savePhase;
+  const busy = !!writing || !!savePhase || !!variation;
+  const scope = { ...direction, range: direction.scopeLoop ? loop : null };
+  const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
+  const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
+  const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
+  const replaceSong = (next) => {
+    if (code.trim()) setHistory((prior) => [code, ...prior].slice(0, 12));
+    setCode(next);
+    setVariation(null);
+    rememberCode(next);
+    refreshScore();
+  };
 
   const post = (msg) => frameRef.current?.contentWindow?.postMessage(msg, '*');
   const cancelPendingUpdate = () => {
@@ -384,6 +414,7 @@ export default function CodePanel({
     undoSnapshotRef.current = null;
     draftGainsRef.current = {};
     setDraftGains({});
+    resetSong();
     setLanguage(next);
     setCode('');
     setFrameError('');
@@ -407,12 +438,14 @@ export default function CodePanel({
     if (!demo) return;
     if (language !== target) switchLanguage(target, notify);
     undoSnapshotRef.current = null;
+    resetSong();
     setCode(demo.song);
     rememberCode(demo.song, target);
     refreshScore();
     const kept = previous?.code?.trim() && (previous.code !== demo.song || previous.language !== target) ? previous : null;
     showBoardUndoToast(demo.toast || `Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
+      resetSong();
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
       refreshScore();
@@ -465,7 +498,7 @@ export default function CodePanel({
       lyrics: lyrics.trim() || undefined,
       ...(scene.trim() ? { scene } : {}),
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
-      guidance: guidance.trim() || undefined,
+      guidance: instructions || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
       ...(mode === 'revise' && LANGUAGES[language].scoreEngine && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
       language,
@@ -476,6 +509,11 @@ export default function CodePanel({
     if (!mountedRef.current) return;
     setWriting(null);
     if (!res?.code) return;
+    if (synthStudio && code.trim()) {
+      setVariation({ ...scope, code: res.code, original: scorePlayback?.engineScore, active: true });
+      refreshScore();
+      return;
+    }
     undoSnapshotRef.current = null;
     draftGainsRef.current = {};
     setDraftGains({});
@@ -538,6 +576,11 @@ export default function CodePanel({
       else if (playback.error) toast.error('Fix the compile error before saving. The broken edit is not recorded.');
       return;
     }
+    const source = mixSource(playback.source, playback.controls.mix(), playback.score.tracks);
+    if (source.length > CODE_MAX) {
+      toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
+      return;
+    }
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
     if (!targetTrackId || !mountedRef.current) return;
     // An untouched length field shows the song's length rounded up; the take itself is the
@@ -563,7 +606,7 @@ export default function CodePanel({
     const score = playback.score;
     await uploadTake(targetTrackId, wav, seconds, {
       codeLanguage: language,
-      codeSource: playback.source,
+      codeSource: source,
       runtimeVersion: LANGUAGES[language].version,
       ...(Number.isInteger(score.seed) ? { seed: score.seed } : {}),
       ...(Number.isFinite(score.bpm) ? { tempoBpm: Math.round(score.bpm) } : {}),
@@ -665,9 +708,15 @@ export default function CodePanel({
     [takeLength],
   );
   const canSaveTo = !!trackId || !!resolveTrackId;
-  const sentPreview = useModelInputPreview(previewMusicCode, {
-    description: description.trim(), lyrics: lyrics.trim(), scene, guidance, language,
+  const freshBody = {
+    description: description.trim(), lyrics: lyrics.trim(), scene, guidance: instructions, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
+  };
+  const separateInputs = synthStudio && !!code.trim();
+  const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: separateInputs && !!brief && !constrained && !filmTooLong });
+  const sentPreview = useModelInputPreview(previewMusicCode, {
+    ...freshBody,
+    ...(separateInputs ? { current: code } : {}),
     ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
@@ -747,12 +796,12 @@ export default function CodePanel({
   );
   const writeButtons = (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
+            <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong || constrained || instructions.length > 4000} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
               {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
               <span>{writing === 'fresh' ? 'Writing…' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
             </button>
             {hasCode && (
-              <button type="button" onClick={() => write('revise')} disabled={disabled || busy || !brief || filmTooLong} className={PRIMARY_BTN}>
+              <button type="button" onClick={() => write('revise')} disabled={disabled || busy || !brief || filmTooLong || !canRevise || instructions.length > 4000} className={PRIMARY_BTN}>
                 {writing === 'revise' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
                 <span>{writing === 'revise' ? 'Revising…' : 'Revise code'}</span>
               </button>
@@ -764,11 +813,34 @@ export default function CodePanel({
   const aiBlock = studio ? (
     <div className="space-y-2">
       {briefField}
+      {synthStudio && (
+        <>
+          <ComposerOptions options={direction} onChange={setDirection} names={laneNames ?? []} loop={loop} disabled={busy || disabled} />
+          {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
+          {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
+          {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
+            select={(active) => { setVariation({ ...variation, active }); refreshScore(); }}
+            accept={() => replaceSong(variation.code)} discard={() => { setVariation(null); refreshScore(); }} />}
+          {!!history.length && !variation && (
+            <button type="button" disabled={busy || disabled} className={GHOST_BTN}
+              onClick={() => { replaceSong(history[0]); setHistory(history.slice(1)); }}>
+              Undo revision ({history.length})
+            </button>
+          )}
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {writeButtons}
         <div className="min-w-0">{providerPicker}</div>
       </div>
-      {sentInput}
+      {separateInputs ? (
+        <>
+          <details><summary className="cursor-pointer text-xs">Revision input</summary>{sentInput}</details>
+          {!constrained && <details><summary className="cursor-pointer text-xs">New song input</summary>
+            <ModelInputPreview preview={freshPreview} prompt={description.trim()} />
+          </details>}
+        </>
+      ) : sentInput}
     </div>
   ) : (
     <>
@@ -815,11 +887,11 @@ export default function CodePanel({
         <StudioEditor
           editorRef={editorRef}
           id="music-code-editor"
-          value={code}
+          value={shown}
           onChange={handleEditorChange}
           onKeyDown={handleEditorKeyDown}
           onBlur={() => { rememberCode(code); refreshScore(); }}
-          disabled={disabled || !!writing}
+          disabled={disabled || busy}
           maxLength={CODE_MAX}
           placeholder={lang.placeholder}
           tall={studio}
@@ -877,10 +949,11 @@ export default function CodePanel({
 
       {isScoreEngine && (
         <ScoreStage
-          key={language}
+          key={`${language}-${songKey}`}
           engine={lang.stageEngine}
           refreshKey={scoreRefresh}
-          code={code}
+          revision={variation?.active ? variation : null}
+          code={shown}
           disabled={disabled}
           onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
           onPlayback={setScorePlayback}
@@ -905,6 +978,8 @@ export default function CodePanel({
       ) : isScoreEngine ? (
         <>
           <StudioDeck
+            key={songKey}
+            onLoop={setLoop}
             score={scorePlayback?.score ?? null}
             peaks={scorePlayback?.peaks ?? null}
             error={scorePlayback?.error ?? ''}
@@ -928,6 +1003,9 @@ export default function CodePanel({
             canEditWindows={canEditWindows}
           />
           <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
+          {studio && scorePlayback?.engineScore && (
+            <StemAndAnalysis score={scorePlayback.engineScore} controls={scorePlayback.controls} disabled={busy || disabled || scorePlayback.source !== code} />
+          )}
           <div className="flex flex-wrap items-end gap-2">
             {studio && <div className="w-28">{lengthField}</div>}
             {!studio && [lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
@@ -945,7 +1023,7 @@ export default function CodePanel({
             <button
               type="button"
               onClick={saveScoreTake}
-              disabled={disabled || busy || filmTooLong || !canSaveTo || !scorePlayback?.score || !!scorePlayback?.error}
+              disabled={disabled || busy || filmTooLong || !canSaveTo || !scorePlayback?.score || scorePlayback?.source !== code || !!scorePlayback?.error}
               className={PRIMARY_BTN}
             >
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

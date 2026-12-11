@@ -35,6 +35,7 @@ import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../integrations/
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 const MAX_POSTS_PER_ACCOUNT = 1_000;
+const SAVED_POST_PAGE_SIZE = 200;
 const MAX_ENRICH_PER_CHECK = 25;
 const MAX_SYNDICATION_ATTEMPTS = 5;
 const MAX_ACTIONS_PER_POST = 20;
@@ -145,19 +146,65 @@ const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
   OR p.signals->>'readable' IS DISTINCT FROM 'true'
 ))`;
 
-export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
-  await requireAccountRow(accountId);
+const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
+  OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
+const PENDING_SAVED_STATES = ['new', 'triaging'];
+
+async function readSavedPostRows(accountId, { state, remoteId, before, limit }) {
   const params = [accountId];
   const filters = ['p.account_id = $1'];
-  if (state) { params.push(state); filters.push(`p.state = $${params.length}`); }
-  if (remoteId) { params.push(remoteId); filters.push(`p.remote_id = $${params.length}`); }
-  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY} OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`);
-  params.push(limit);
+  if (state) {
+    filters.push(`p.state = ANY($${params.push(state === 'pending' ? PENDING_SAVED_STATES : [state])}::text[])`);
+  }
+  if (remoteId) filters.push(`p.remote_id = $${params.push(remoteId)}`);
+  else filters.push(SAVED_POST_VISIBLE);
+  if (before) {
+    params.push(before.at, before.id);
+    filters.push(`(p.first_seen_at, p.remote_id) < ($${params.length - 1}::timestamptz, $${params.length})`);
+  }
+  // Build the cursor in SQL so JavaScript's millisecond precision cannot skip rows.
   const { rows } = await query(
-    `SELECT p.* ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')} ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.length}`,
+    `SELECT p.*, to_char(p.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+       ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')}
+       ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.push(limit)}`,
     params,
   );
+  return rows;
+}
+
+export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, ...filters } = {}) {
+  await requireAccountRow(accountId);
+  const rows = await readSavedPostRows(accountId, { ...filters, limit });
   return (await reconcileListedRows(rows)).map(postView);
+}
+
+async function countSavedPostTabs(accountId) {
+  const { rows } = await query(
+    `SELECT p.state, COUNT(*)::int AS count ${ACCOUNT_SAVED_POSTS}
+      WHERE p.account_id = $1 AND ${SAVED_POST_VISIBLE} GROUP BY p.state`,
+    [accountId],
+  );
+  const states = Object.fromEntries(rows.map(({ state, count }) => [state, count]));
+  return {
+    pending: PENDING_SAVED_STATES.reduce((sum, state) => sum + (states[state] ?? 0), 0),
+    baseline: states.baseline ?? 0,
+    done: states.done ?? 0,
+    all: rows.reduce((sum, { count }) => sum + count, 0),
+  };
+}
+
+export async function listSavedPostPage(accountId, filters) {
+  const [rows, counts] = await Promise.all([
+    readSavedPostRows(accountId, { ...filters, limit: SAVED_POST_PAGE_SIZE + 1 }),
+    countSavedPostTabs(accountId),
+  ]);
+  const page = rows.slice(0, SAVED_POST_PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    posts: (await reconcileListedRows(page)).map(postView),
+    counts,
+    nextBefore: rows.length > SAVED_POST_PAGE_SIZE ? `${last.cursor_at}/${last.remote_id}` : null,
+  };
 }
 
 /** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
@@ -252,14 +299,15 @@ async function upsertSaved(accountId, post, source, state) {
     `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
      VALUES ($1, $2, ARRAY[$3::text], $4, $5, $6, $7, $8)
      ON CONFLICT (account_id, remote_id) DO UPDATE SET
-       sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources ELSE array_append(x_saved_posts.sources, $3::text) END,
+       sources = array_append(x_saved_posts.sources, $3::text),
+       state = CASE WHEN $3 <> 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new' THEN 'new' ELSE x_saved_posts.state END,
        updated_at = NOW()
      WHERE NOT ($3::text = ANY(x_saved_posts.sources))
-     RETURNING (xmax = 0) AS inserted`,
+     RETURNING (xmax = 0) AS inserted, state`,
     [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
       (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
   );
-  return rows[0]?.inserted === true;
+  return rows[0];
 }
 
 async function prune(accountId) {
@@ -312,21 +360,37 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     // Each source baselines on its own first successful read, so a source that
     // failed earlier or was enabled later never floods triage with old saves.
     const baseline = !baselines[source];
+    const postIds = result.posts.map(post => post.remoteId);
+    const { rows: knownRows } = !baseline && postIds.length ? await query(
+      'SELECT remote_id, sources, state FROM x_saved_posts WHERE account_id = $1 AND remote_id = ANY($2::text[])',
+      [accountId, postIds],
+    ) : { rows: [] };
+    const known = new Map(knownRows.map(row => [row.remote_id, row]));
     if (source === 'bookmark' && !baseline && filtersReplyLikes && result.posts.length) {
       const { rows } = await query(
         `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
            AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
-        [accountId, result.posts.map(post => post.remoteId)],
+        [accountId, postIds],
       );
       promoted.push(...rows.map(post => post.remote_id));
     }
+    // The feed is ordered by save time. Only an overlap in this source marks
+    // the point after which deeper reads can uncover older saves.
+    let recordingBaseline = baseline;
     for (const post of result.posts) {
-      if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
+      const previous = known.get(post.remoteId);
+      if (previous?.sources.includes(source)) {
+        recordingBaseline = true;
+        continue;
+      }
+      const saved = await upsertSaved(accountId, post, source, recordingBaseline ? 'baseline' : 'new');
+      if (recordingBaseline && saved?.inserted) recorded.push(post.remoteId);
+      if (!recordingBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
     }
     if (baseline) baselines[source] = new Date().toISOString();
     // Commit only after the browser identity check and this source's successful writes.
     // An empty or partial top view does not suppress the next full scan.
-    const ids = normalizeXSavedFrontier(result.posts.map(({ remoteId }) => remoteId));
+    const ids = normalizeXSavedFrontier(postIds);
     checkpoints[source] = {
       ids,
       shortReads: ids.length === X_SAVED_FRONTIER_SIZE
@@ -374,8 +438,8 @@ export async function addSavedPost(accountId, url) {
   const { statusId } = parseXPostUrl(url);
   const handle = new URL(url).pathname.split('/').filter(Boolean)[0];
   const post = { remoteId: statusId, authorHandle: /^[A-Za-z0-9_]{1,15}$/.test(handle || '') && handle !== 'i' ? handle.toLowerCase() : '' };
-  const inserted = await upsertSaved(accountId, post, 'manual', 'new');
-  if (!inserted) {
+  const saved = await upsertSaved(accountId, post, 'manual', 'new');
+  if (!saved?.inserted) {
     await query(
       `UPDATE x_saved_posts SET state = 'new', triage_task_id = NULL, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 AND state = 'baseline'`,
       [accountId, statusId],

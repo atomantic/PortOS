@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { getInstances } from '../../services/apiInstances.js';
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import MusicGenPanel from './MusicGenPanel';
+import useMusicEngineSelection from './useMusicEngineSelection.js';
 import { getMediaJob, cancelMediaJob } from '../../services/apiMediaJobs.js';
 import {
   previewMusicPrompt,
@@ -119,6 +120,34 @@ describe('MusicGenPanel', () => {
     expect(previewMusicPrompt).toHaveBeenCalledWith(expect.objectContaining({ prompt, instrumentalOnly: true }), { silent: true });
     fireEvent.click(screen.getByRole('button', { name: /^generate$/i }));
     await waitFor(() => expect(generateMusic).toHaveBeenCalledWith(expect.objectContaining({ prompt, instrumentalOnly: true }), { silent: true }));
+  });
+
+  it('shows a retryable error when the initial engine list fails', async () => {
+    listMusicEngines.mockRejectedValueOnce(new Error('engine service unavailable'));
+    listMusicEngines.mockResolvedValueOnce({ defaultEngine: 'musicgen', engines: [engine({ ready: true })] });
+    render(<MusicGenPanel track={{ id: 'track-1' }} prompt="folk" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load music generators — engine service unavailable');
+    expect(screen.queryByText('No music generators available.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: 'MusicGen (MLX)' })).toBeInTheDocument();
+  });
+
+  it('keeps the current engine list visible when a refresh fails', async () => {
+    listMusicEngines.mockResolvedValueOnce({ defaultEngine: 'musicgen', engines: [engine({ ready: true })] });
+    listMusicEngines.mockRejectedValueOnce(new Error('engine service unavailable'));
+    const noop = () => {};
+    const { result } = renderHook(() => useMusicEngineSelection({ remix: null, setDurationSec: noop, setDurationMode: noop, setInstrumentalOnly: noop }));
+    await waitFor(() => expect(result.current.engines).toHaveLength(1));
+    await act(async () => { await result.current.loadEngines(); });
+    expect(result.current.engines).toHaveLength(1);
+    expect(result.current.loadError).toHaveProperty('message', 'engine service unavailable');
+  });
+
+  it('shows the empty state for a successful empty engine list', async () => {
+    listMusicEngines.mockResolvedValue({ defaultEngine: null, engines: [] });
+    render(<MusicGenPanel track={{ id: 'track-1' }} prompt="folk" />);
+    expect(await screen.findByText('No music generators available.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows lyric additions from the server and submits the authored sheet without trimming it', async () => {

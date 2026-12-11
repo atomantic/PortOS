@@ -1,0 +1,45 @@
+/** Compare validated scores so a changed shared constant cannot silently alter a locked lane. */
+export function checkRevision(original, candidate, { locked, target, range }) {
+  if (!locked.length && !target && !range) return '';
+  if (!candidate || !original) return 'Compile the original before constraining a revision.';
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop']) {
+    if (!same(original[key], candidate[key])) return `Revision changed protected setting: ${key}.`;
+  }
+  const names = (score) => score.tracks.map((track) => track.name);
+  if ((target || range) && !same(names(original), names(candidate))) return 'A scoped revision must preserve the lane list.';
+  for (const track of original.tracks) {
+    const next = candidate.tracks.find((item) => item.name === track.name);
+    if (locked.includes(track.name) || (target && track.name !== target)) {
+      if (!same(track, next)) return `Revision changed locked lane: ${track.name}.`;
+    } else if (range) {
+      const outside = (item) => ({
+        intensity: item.intensity,
+        layers: item.layers.map(({ notes, bus }) => ({
+          bus, notes: notes.filter(({ t, d }) => t < range[0] * original.barSeconds || t + d > range[1] * original.barSeconds + 1e-6),
+        })),
+      });
+      if (!same(outside(track), outside(next))) return `Revision changed ${track.name} outside the selected bars or altered a shared effect.`;
+    }
+  }
+  return '';
+}
+
+export const PASSES = {
+  Foundation: 'Establish the harmonic progression, drum groove and bass. Leave room for the hook.',
+  Motif: 'Identify the main motif, repeat it, then answer it with inversion, transposition or rhythmic displacement. Keep its identity audible.',
+  Arrangement: 'Develop the motif across contrasting sections. Use call and response, transitions, breaks and a deliberate ending.',
+  Mix: 'Refine patches, dynamics, register, panning and effects. Preserve pitches and rhythms.',
+};
+export const DIMENSIONS = ['Rhythm complexity', 'Harmonic tension', 'Density', 'Brightness', 'Creative freedom'];
+
+export function composerGuidance({ pass, values, target, locked, range }) {
+  return [
+    PASSES[pass],
+    ...DIMENSIONS.filter((key) => Number.isFinite(values[key])).map((key) => `${key}: ${values[key]}/100`),
+    target && `Change only the lane named ${JSON.stringify(target)}.`,
+    locked.length > 0 && `Keep these lanes exactly unchanged, including any shared dependencies: ${JSON.stringify(locked)}.`,
+    range && `Only change notes fully within .during("${range[0]}-${range[1]}"). Keep all lane effects and layers intact.`,
+    (target || range || locked.length > 0) && 'Preserve song settings, lane names and order.',
+  ].filter(Boolean).join('\n');
+}
