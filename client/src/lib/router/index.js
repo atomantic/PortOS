@@ -12,6 +12,7 @@ export { Link, NavLink } from './links.jsx';
 export {
   isRouteErrorResponse,
   useBlocker,
+  useInRouterContext,
   useLocation,
   useMatch,
   useNavigate,
