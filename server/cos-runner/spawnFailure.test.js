@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn } from 'child_process';
 import { createServer } from 'net';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -93,6 +93,9 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
   });
 
   it('reports agent:error, drops the agent and keeps the runner alive', async () => {
+    // The dispatching server owns creation of the agent directory.
+    const disposableAgentDir = join(dataRoot, 'data/cos/agents/agent-spawn-failure');
+    mkdirSync(disposableAgentDir, { recursive: true });
     const errored = new Promise((resolve, reject) => {
       socket.once('agent:error', resolve);
       runner.once('exit', () => reject(new Error('the runner process died on a failed spawn')));
@@ -119,7 +122,6 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
     expect(await errored).toMatchObject({ agentId: 'agent-spawn-failure' });
     expect(await completed).toMatchObject({ agentId: 'agent-spawn-failure', taskId: 'task-spawn-failure' });
     expect(exited, 'the runner process must not die on a failed spawn').toBe(false);
-    const disposableAgentDir = join(dataRoot, 'data/cos/agents/agent-spawn-failure');
     expect(readdirSync(disposableAgentDir).sort()).toEqual(['metadata.json', 'output.txt']);
     expect(JSON.parse(readFileSync(join(disposableAgentDir, 'metadata.json'), 'utf8')))
       .toMatchObject({

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -41,13 +41,14 @@ describe('cos-runner persistRunnerCompletion', () => {
 
   it('writes output.txt and fresh metadata.json when prior metadata does not exist', async () => {
     const output = 'completed output 🚀';
+    const agentDir = join(agentsDir, 'agent-fresh');
+    await mkdir(agentDir);
     await persistRunnerCompletion(agentsDir, 'agent-fresh', output, {
       taskId: 'task-1',
       exitCode: 0,
       success: true,
     });
 
-    const agentDir = join(agentsDir, 'agent-fresh');
     expect(await readFile(join(agentDir, 'output.txt'), 'utf-8')).toBe(output);
     expect(JSON.parse(await readFile(join(agentDir, 'metadata.json'), 'utf-8'))).toEqual({
       agentId: 'agent-fresh',
@@ -59,11 +60,61 @@ describe('cos-runner persistRunnerCompletion', () => {
   });
 
   it('writes only output.txt when metadata is null (paused agent)', async () => {
+    const agentDir = join(agentsDir, 'agent-paused');
+    await mkdir(agentDir);
     await persistRunnerCompletion(agentsDir, 'agent-paused', 'paused transcript\n', null);
 
-    const agentDir = join(agentsDir, 'agent-paused');
     expect(await readFile(join(agentDir, 'output.txt'), 'utf-8')).toBe('paused transcript\n');
     expect(existsSync(join(agentDir, 'metadata.json'))).toBe(false);
+  });
+
+  it('leaves a directory archived before persistence in its date bucket', async () => {
+    const agentId = 'agent-archived';
+    const agentDir = join(agentsDir, agentId);
+    const bucket = join(agentsDir, '2026-01-01');
+    const archivedDir = join(bucket, agentId);
+    const archivedMetadata = JSON.stringify({ status: 'completed', source: 'server' });
+    await mkdir(agentDir);
+    await mkdir(bucket);
+    await writeFile(join(agentDir, 'metadata.json'), archivedMetadata);
+    await rename(agentDir, archivedDir);
+
+    await expect(persistRunnerCompletion(agentsDir, agentId, 'late output', { exitCode: 137 }))
+      .resolves.toEqual({ archived: true });
+    expect(existsSync(agentDir)).toBe(false);
+    expect(await readFile(join(archivedDir, 'metadata.json'), 'utf8')).toBe(archivedMetadata);
+  });
+
+  it.each([
+    { outcome: 'the metadata write loses its parent', denied: false },
+    { outcome: 'a metadata read fails with EACCES', denied: true },
+  ])('leaves the directory archived when $outcome during completion', async ({ denied }) => {
+    const agentId = 'agent-race';
+    const agentDir = join(agentsDir, agentId);
+    const bucket = join(agentsDir, '2026-01-01');
+    const archivedDir = join(bucket, agentId);
+    const metadataPath = join(agentDir, 'metadata.json');
+    const archivedMetadata = JSON.stringify({ status: 'completed', source: 'server' });
+    await mkdir(agentDir);
+    await mkdir(bucket);
+    await writeFile(join(agentDir, 'output.txt'), 'prior output');
+    await writeFile(metadataPath, archivedMetadata);
+
+    readFileOverride.fn = async (actualReadFile, filePath, encoding, ...rest) => {
+      const result = await actualReadFile(filePath, encoding, ...rest);
+      if (filePath === metadataPath && encoding === 'utf-8') {
+        await rename(agentDir, archivedDir);
+        if (denied) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      }
+      return result;
+    };
+
+    const completion = persistRunnerCompletion(agentsDir, agentId, 'late output', { exitCode: 137 });
+    if (denied) await expect(completion).rejects.toMatchObject({ code: 'EACCES' });
+    else await expect(completion).resolves.toEqual({ archived: true });
+    expect(existsSync(agentDir)).toBe(false);
+    expect(await readFile(join(archivedDir, 'output.txt'), 'utf8')).toBe('late output');
+    expect(await readFile(join(archivedDir, 'metadata.json'), 'utf8')).toBe(archivedMetadata);
   });
 
   it('merges existing metadata.json fields with completion metadata', async () => {

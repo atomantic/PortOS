@@ -300,7 +300,8 @@ export async function ensureDirs(dirs) {
  *
  * @param {string} filePath - Destination file path
  * @param {string|object} data - String or JSON-serializable value
- * @param {{ mode?: number, dirMode?: number, bestEffortMode?: boolean, onStage?: (stage: 'write'|'replace'|'dirSync') => void }} [options] -
+ * @param {{ createParent?: boolean, mode?: number, dirMode?: number, bestEffortMode?: boolean, onStage?: (stage: 'write'|'replace'|'dirSync') => void }} [options] -
+ *   Set `createParent: false` for writes to directories owned by another lifecycle.
  *   Use `dirMode` to restrict the containing directory before writing.
  *   `bestEffortMode` tolerates unsupported chmod on external backup volumes.
  *   `onStage` is called as each durable stage begins, for slow-write diagnostics.
@@ -310,7 +311,7 @@ export async function ensureDirs(dirs) {
  * await atomicWrite(FILE, { version: 1, items: [] });
  * await atomicWrite(LOG_FILE, 'raw string content');
  */
-export async function atomicWrite(filePath, data, { onStage, mode, dirMode, bestEffortMode } = {}) {
+export async function atomicWrite(filePath, data, { onStage, mode, dirMode, bestEffortMode, createParent = true } = {}) {
   // #6176 — the filesystem analogue of db.js's row-write backstop. Refuses
   // before any bytes are produced, so a leaking suite cannot even leave a temp
   // file behind in the real tree.
@@ -319,7 +320,7 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
   // `{"type":"Buffer","data":[...]}` which corrupts binary writes (PNG, etc.).
   const payload = typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data, null, 2);
   onStage?.('write');
-  await ensureDir(dirname(filePath), { mode: dirMode, bestEffortMode });
+  if (createParent) await ensureDir(dirname(filePath), { mode: dirMode, bestEffortMode });
   // Preserve the destination's existing permission bits. A plain
   // writeFile(existing) truncated the inode in place and kept its mode, but
   // atomicWrite creates a fresh temp inode and renames it over the target —
