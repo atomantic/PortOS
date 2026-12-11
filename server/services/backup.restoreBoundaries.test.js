@@ -10,7 +10,7 @@ import { reloadSettings, withLiveSettingsRestore } from './settings.js';
 import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { restoreSnapshot } from './backup.js';
 import { withLiveCosRestore } from './cos/cosState.js';
-import baseline from './backup/excludes.baseline.json';
+import { RESTORE_PRESERVED_RSYNC_EXCLUDES } from './backup/excludes.js';
 import { withLiveMediaModelsRestore } from '../lib/mediaModels.js';
 import { withLiveTaskScheduleRestore, updateSchedule } from './taskScheduleStore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -148,8 +148,7 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       '--exclude=Thumbs.db',
       '--exclude=desktop.ini',
       '--exclude=._*',
-      ...baseline.restoreRsyncPaths,
-      ...baseline.restoreRsyncPatterns,
+      ...RESTORE_PRESERVED_RSYNC_EXCLUDES,
       '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
       '--exclude=/[mM][aA][nN][aA][gG][eE][dD]-[vV][iI][sS][iI][tT][oO][rR]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]',
       '--exclude=/[mM][aA][nN][aA][gG][eE][dD]-[uU][nN][tT][rR][uU][sS][tT][eE][dD]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]',

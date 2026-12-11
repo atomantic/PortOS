@@ -40,6 +40,7 @@ import {
   cancelBackupRehearsal,
 } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
+import socket from '../../services/socket';
 import { BackupTab } from './BackupTab';
 
 beforeEach(() => {
@@ -65,6 +66,20 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true, initialH
 };
 
 describe('BackupTab', () => {
+  it('refreshes the open snapshot history on backup:changed and keeps the list if the read fails', async () => {
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
+    await renderTab();
+    expect(screen.getByRole('button', { name: 'Download snapshot snap-old' })).toBeEnabled();
+
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-new', selectionKey: 'local/snap-new' }, { id: 'snap-old', selectionKey: 'local/snap-old' }]);
+    await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+    await screen.findByRole('button', { name: 'Download snapshot snap-new' });
+
+    getBackupSnapshots.mockRejectedValue(new Error('blip'));
+    await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+    expect(screen.getByRole('button', { name: 'Download snapshot snap-new' })).toBeEnabled();
+  });
+
   it('downloads a failed snapshot for salvage and allows only one snapshot download at a time', async () => {
     const snapshot = { id: 'snap-failed', source: 'local', selectionKey: 'local/snap-failed', failed: true };
     getBackupSnapshots.mockResolvedValue([snapshot, { id: 'snap-other', selectionKey: 'local/snap-other' }]);
