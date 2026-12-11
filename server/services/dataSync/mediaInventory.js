@@ -124,6 +124,7 @@ export async function getImageLibraryInventory() {
 }
 
 export async function applyMediaInventory(category, remoteData, source, options) {
+  let changed = false;
   const peer = (await getPeers()).find((p) => p.instanceId === source.peerId && p.enabled !== false);
   if (peer && remoteData?.version === 1 && Array.isArray(remoteData.filenames) && Array.isArray(remoteData.checked)) {
     const kind = options.inventoryKind === 'image' ? 'image' : 'video';
@@ -139,7 +140,7 @@ export async function applyMediaInventory(category, remoteData, source, options)
       // File times only: a whole-library listing must not drive host-mode reconciliation.
       if (kind === 'image' && category === 'mediaCollections' && isPlainObject(remoteData.mtimes)) {
         const { recordPeerHoldings, hasMediaOriginCandidates, reconcileMediaOrigins } = await import('../mediaOriginReconcile.js');
-        const changed = await recordPeerHoldings(peer.instanceId, kind, 'imageLibrary', {
+        changed = await recordPeerHoldings(peer.instanceId, kind, 'imageLibrary', {
           mtimes: remoteData.mtimes, checked, complete: remoteData.complete === true, extensions: remoteData.extensions,
         });
         if (changed || await hasMediaOriginCandidates(kind)) await reconcileMediaOrigins(kind);
@@ -153,10 +154,10 @@ export async function applyMediaInventory(category, remoteData, source, options)
         const { recordPeerHoldings, hasMediaOriginCandidates, reconcileMediaOrigins } = await import('../mediaOriginReconcile.js');
         const mtimes = Object.fromEntries(filenames.filter((name) => Object.hasOwn(remoteData.mtimes, name))
           .map((name) => [name, remoteData.mtimes[name]]));
-        const changed = await recordPeerHoldings(peer.instanceId, kind, category, { mtimes, checked });
+        changed = await recordPeerHoldings(peer.instanceId, kind, category, { mtimes, checked });
         if (changed || await hasMediaOriginCandidates(kind)) await reconcileMediaOrigins(kind);
       }
     }
   }
-  return { applied: false, count: 0 };
+  return { applied: false, count: 0, ...(category === 'mediaCollections' && options.inventoryKind === 'image' && { changed }) };
 }
