@@ -10,6 +10,8 @@ const ERRORS = {
   invalid_code: 'Slack authorization expired. Start pairing again.',
   bad_redirect_uri: 'Slack refused the redirect URL. Check OAuth & Permissions in your Slack app.',
   missing_scope: 'The Slack app is missing a required scope. Check its permissions.',
+  channel_not_found: 'Slack could not find that conversation.',
+  msg_too_long: 'The message is too long for Slack.',
   not_in_channel: 'The Slack user is no longer in that conversation.',
 };
 
@@ -34,9 +36,21 @@ export async function slackApi(method, { token, credentials, fields = {}, form =
   } catch {
     throw new Error('Could not reach Slack.');
   }
-  if (response.status === 429) throw new Error('Slack is rate limiting this account. Try again later.');
-  if (!response.ok) throw new Error('Slack returned an HTTP error.');
+  const posting = method === 'chat.postMessage';
+  if (response.status === 429) {
+    const error = 'Slack is rate limiting this account. Try again later.';
+    if (posting) return { success: false, status: 429, code: 'SLACK_RATE_LIMITED', error };
+    throw new Error(error);
+  }
+  if (!response.ok && (!posting || response.status === 408 || response.status >= 500)) throw new Error('Slack returned an HTTP error.');
   const result = await response.json().catch(() => null);
-  if (result?.ok !== true) throw new Error(Object.hasOwn(ERRORS, result?.error) ? ERRORS[result.error] : 'Slack did not complete the request.');
+  if (result?.ok !== true || !response.ok) {
+    const error = Object.hasOwn(ERRORS, result?.error) ? ERRORS[result.error] : 'Slack did not complete the request.';
+    // Slack documents that these application errors may follow a partially successful operation.
+    if (posting && result?.ok === false && !['fatal_error', 'internal_error', 'request_timeout'].includes(result.error)) {
+      return { success: false, status: 422, code: 'SLACK_SEND_REFUSED', error };
+    }
+    throw new Error(error);
+  }
   return result;
 }
