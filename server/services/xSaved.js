@@ -36,6 +36,7 @@ import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePro
 
 const MAX_POSTS_PER_ACCOUNT = 1_000;
 const MAX_ENRICH_PER_CHECK = 25;
+const MAX_SYNDICATION_ATTEMPTS = 5;
 const MAX_ACTIONS_PER_POST = 20;
 const MAX_TRIAGE_BATCH = 30;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -136,12 +137,12 @@ const IGNORE_ANY_REPLY = `CASE
 END`;
 const OWN_REPLY = `(lower(p.signals#>>'{replyParent,authorHandle}') = lower(a.username)) IS TRUE`;
 const HAS_REPLY_PARENT = `(p.signals#>>'{replyParent,statusId}' ~ '^[0-9]+$') IS TRUE`;
-// Hold likes awaiting inspection, but never infer a reply from an unreadable post
-// or from a quote. Explicit bookmarks and manually saved links always pass.
+// A like is not triage-ready until it is readable and the reply filters pass.
+// Explicit bookmarks and manually saved links always pass.
 const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
   ((${IGNORE_ANY_REPLY}) AND ${HAS_REPLY_PARENT})
   OR ((${IGNORE_OWN_REPLIES}) AND ${OWN_REPLY})
-  OR (((${IGNORE_ANY_REPLY}) OR (${IGNORE_OWN_REPLIES})) AND p.signals = '{}'::jsonb)
+  OR p.signals->>'readable' IS DISTINCT FROM 'true'
 ))`;
 
 export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
@@ -150,7 +151,7 @@ export async function listSavedPosts(accountId, { state, remoteId, limit = 200 }
   const filters = ['p.account_id = $1'];
   if (state) { params.push(state); filters.push(`p.state = $${params.length}`); }
   if (remoteId) { params.push(remoteId); filters.push(`p.remote_id = $${params.length}`); }
-  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY})`);
+  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY} OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`);
   params.push(limit);
   const { rows } = await query(
     `SELECT p.* ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')} ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.length}`,
@@ -174,20 +175,40 @@ async function requirePostRow(accountId, remoteId) {
 }
 
 async function readSyndication(remoteId) {
-  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), { timeoutMs: FETCH_TIMEOUT_MS, headers: JSON_HEADERS }).catch(() => null);
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  let status = null;
+  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), {
+    timeoutMs: FETCH_TIMEOUT_MS,
+    headers: JSON_HEADERS,
+    acceptResponse: (response) => { status = response.status; return true; },
+  }).catch(() => null);
+  if (status === 403 || status === 404) return { ok: false, definite: true };
+  if (raw === null) return { ok: false, definite: false };
+  if (!raw.trim()) return { ok: false, definite: true };
+  try {
+    const json = JSON.parse(raw);
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return { ok: false, definite: false };
+    const tombstone = json && typeof json === 'object'
+      && (json.tombstone || /tombstone/i.test(json.__typename || '') || Array.isArray(json.errors));
+    return tombstone ? { ok: false, definite: true } : { ok: true, json };
+  } catch {
+    return { ok: false, definite: false };
+  }
 }
 
 /** Fetch the post's public details and store its signals and suggested checklist. */
 async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
-  const json = await readSyndication(remoteId);
-  if (refresh && (json?.id_str !== remoteId || typeof json.text !== 'string')) {
+  const read = await readSyndication(remoteId);
+  const json = read.ok ? read.json : null;
+  if (refresh && (!read.ok || json?.id_str !== remoteId || typeof json.text !== 'string')) {
     throw new ServerError('Could not refresh the saved post preview. Check whether the post is still public on X and try again.', {
       status: 502, code: 'X_SAVED_REFRESH_FAILED',
     });
   }
-  const signals = deriveXSavedSignals(json);
+  const signals = read.ok
+    ? deriveXSavedSignals(json)
+    : read.definite
+      ? { readable: false, reason: 'unavailable' }
+      : { readable: false };
   const suggestions = suggestXSavedActions(signals);
   const handle = typeof json?.user?.screen_name === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(json.user.screen_name)
     ? json.user.screen_name.toLowerCase() : null;
@@ -196,7 +217,13 @@ async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
     ? new Date(json.created_at).toISOString() : null;
   // Keep a successful preview if a concurrent check or manual add cannot read the post.
   const { rows } = await query(
-    `UPDATE x_saved_posts SET signals = $3, suggestions = $4,
+    `UPDATE x_saved_posts SET signals = CASE
+         WHEN $8::boolean OR $9::boolean THEN $3::jsonb
+         WHEN syndication_attempts + 1 >= $10::integer THEN '{"readable":false,"reason":"unreachable"}'::jsonb
+         ELSE '{}'::jsonb
+       END,
+       suggestions = CASE WHEN $8::boolean OR $9::boolean OR syndication_attempts + 1 >= $10::integer THEN $4::jsonb ELSE '[]'::jsonb END,
+       syndication_attempts = CASE WHEN $8::boolean OR $9::boolean THEN 0 ELSE syndication_attempts + 1 END,
        author_handle = COALESCE(NULLIF(author_handle, ''), $5, ''),
        body = CASE WHEN body = '' THEN COALESCE($6, '') ELSE body END,
        remote_created_at = COALESCE(remote_created_at, $7),
@@ -204,7 +231,7 @@ async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
      WHERE account_id = $1 AND remote_id = $2
        AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true')
      RETURNING *`,
-    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable],
+    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable, read.definite, MAX_SYNDICATION_ATTEMPTS],
   );
   return rows[0];
 }
@@ -313,7 +340,8 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   );
   // Inspect posts not yet inspected (a large batch spreads over later checks).
   const { rows: uninspected } = await query(
-    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
+    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new'
+       AND (signals = '{}'::jsonb OR (signals->>'readable' = 'false' AND signals->>'reason' IS NULL))
      ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
     [accountId, MAX_ENRICH_PER_CHECK],
   );
