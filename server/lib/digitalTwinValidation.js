@@ -7,6 +7,7 @@ import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
   MAX_ANALYSIS_INPUT_CHARS,
+  MAX_WRITING_SAMPLE_CHARS,
   joinWritingSamples,
   joinWrittenSamples,
   overAnalysisLimitMessage,
@@ -173,7 +174,7 @@ const joinedWithinLimit = (join, label) => (samples, ctx) => {
 };
 
 export const writingAnalysisInputSchema = z.object({
-  samples: z.array(z.string().min(10).max(20000)).min(1).max(10)
+  samples: z.array(z.string().min(10).max(MAX_WRITING_SAMPLE_CHARS)).min(1).max(10)
     .superRefine(joinedWithinLimit(joinWritingSamples, 'Writing samples (with separators)')),
   providerId: z.string().min(1),
   model: z.string().min(1)
@@ -190,7 +191,7 @@ export const spokenWrittenStyleInputSchema = z.object({
       ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage('Spoken transcript', chars) });
     }
   }),
-  writtenSamples: z.array(z.string().min(10).max(20000)).max(10)
+  writtenSamples: z.array(z.string().min(10).max(MAX_WRITING_SAMPLE_CHARS)).max(10)
     .superRefine(joinedWithinLimit(
       // The service drops blank samples before joining; count only what it sends.
       (samples) => joinWrittenSamples(samples.filter((sample) => sample.trim().length > 0)),
