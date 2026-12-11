@@ -27,6 +27,7 @@ vi.mock('./eidoverseWorld.js', () => ({
   ensureEidoverseWorldPresence: mock.presence,
   reconcilePendingEidoverseWorld: mock.design,
 }));
+import { logEidoverseStartupDeferred } from '../../lib/eidoverse/eidoverseStartupLog.js';
 import { reconcileEidoverseRuntime } from './eidoverseRuntime.js';
 
 beforeEach(() => {
@@ -36,6 +37,7 @@ beforeEach(() => {
   mock.setup = { installed: true, appId: 'example-world', runtimeStatus: 'not_started' };
   mock.assertInstalled.mockReset().mockImplementation(async () => mock.setup);
   mock.start.mockReset().mockResolvedValue({ success: true });
+  mock.presence.mockReset().mockResolvedValue({ connected: true });
   mock.ready.mockReset().mockResolvedValue({ running: true });
 });
 
@@ -55,6 +57,25 @@ describe('installed Eidoverse startup workflow', () => {
     expect(mock.presence).toHaveBeenCalledOnce();
     expect(mock.design).toHaveBeenCalledOnce();
     expect(mock.presence.mock.invocationCallOrder[0]).toBeLessThan(mock.design.mock.invocationCallOrder[0]);
+  });
+
+  it('logs a grant refusal again after presence connects', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const refusal = Object.assign(new Error('Grant required'), { code: 'EIDOVERSE_WORLD_GRANT_REQUIRED' });
+    try {
+      mock.setup.runtimeStatus = 'online';
+      mock.presence.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+      await reconcileEidoverseRuntime().catch(logEidoverseStartupDeferred);
+      await reconcileEidoverseRuntime().catch(logEidoverseStartupDeferred);
+      expect(log).toHaveBeenCalledOnce();
+
+      await reconcileEidoverseRuntime();
+      mock.presence.mockRejectedValueOnce(refusal);
+      await reconcileEidoverseRuntime().catch(logEidoverseStartupDeferred);
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('only secures an existing process while the optional feature is disabled', async () => {
