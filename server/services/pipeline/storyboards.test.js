@@ -159,8 +159,8 @@ describe('enqueueStoryboardShotStartFrame', () => {
     getUniverse.mockResolvedValueOnce({ id: 'u1', influences: { embrace: ['ink wash'], avoid: ['photo'] } });
     await enqueueStoryboardShotStartFrame('iss-test', 0, 0);
     const { params } = enqueueJobMock.mock.calls[0][0];
-    expect(params.promptAdditions.map((item) => item.label)).toEqual(['Universe style', 'Series style notes', 'Universe avoid (negative prompt)']);
-    for (const item of params.promptAdditions.slice(0, 2)) expect(params.prompt).toContain(item.text);
+    expect(params.promptAdditions.map((item) => item.label)).toEqual(['Work title', 'Universe style', 'Series style notes', 'Universe avoid (negative prompt)']);
+    for (const item of params.promptAdditions.slice(0, 3)) expect(params.prompt).toContain(item.text);
     expect(params.negativePrompt).toContain('photo');
   });
 
