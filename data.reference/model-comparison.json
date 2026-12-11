@@ -63581,6 +63581,310 @@
       },
       "quota": null,
       "notes": "Open weights (Apache 2.0), 26B total / 5.4B active looped MoE, released 2026-11-20. Score and prices are for the hosted full-precision model; a local NVFP4 quantization may score lower and local inference has $0 API charges but those prices are an API reference only."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.3-astra-low-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "low",
+      "configuration": "OpenAI API standard pricing, fixed low reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 43,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for low effort."
+        }
+      },
+      "costPerTask": {
+        "value": 0.39,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at low effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+        }
+      },
+      "inputPerMillion": {
+        "value": 8,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.3-astra-medium-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "configuration": "OpenAI API standard pricing, fixed medium reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 57,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for medium effort."
+        }
+      },
+      "costPerTask": {
+        "value": 1.01,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at medium effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+        }
+      },
+      "inputPerMillion": {
+        "value": 8,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.3-astra-high-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "high",
+      "configuration": "OpenAI API standard pricing, fixed high reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 61,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for high effort."
+        }
+      },
+      "costPerTask": {
+        "value": 1.95,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at high effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+        }
+      },
+      "inputPerMillion": {
+        "value": 8,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.3-astra-xhigh-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "configuration": "OpenAI API standard pricing, fixed xhigh reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 62,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for xhigh effort."
+        }
+      },
+      "costPerTask": {
+        "value": 2.74,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at xhigh effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+        }
+      },
+      "inputPerMillion": {
+        "value": 8,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.3-astra-max-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "max",
+      "configuration": "OpenAI API standard pricing, fixed max reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 64,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for max effort."
+        }
+      },
+      "costPerTask": {
+        "value": 6.13,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at max effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+        }
+      },
+      "inputPerMillion": {
+        "value": 8,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 40,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+    },
+    {
+      "id": "openai-gpt-6.3-astra-unspecified-pricing-2026-12-11-long-context",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "unspecified",
+      "configuration": "OpenAI API long-context pricing above 272,000 input tokens",
+      "billing": "api",
+      "benchmark": "Official API pricing (2026-12-11)",
+      "quality": null,
+      "costPerTask": null,
+      "inputPerMillion": {
+        "value": 16,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million uncached input tokens for requests with above 272,000 input tokens."
+        }
+      },
+      "outputPerMillion": {
+        "value": 60,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI standard API USD per million output tokens for requests with above 272,000 input tokens."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 60,
+        "source": {
+          "url": "https://developers.openai.com/api/docs/guides/reasoning",
+          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "methodology": "OpenAI bills reasoning tokens as output. The output rate for above 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Long-context rates cover the entire request across fixed efforts. Cached input costs $0.80 per million tokens."
     }
   ]
 }
