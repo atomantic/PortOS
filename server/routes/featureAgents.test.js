@@ -111,6 +111,22 @@ describe('Feature agent mutations', () => {
     expect(featureAgents.updateFeatureAgent).toHaveBeenCalledWith(agent.id, patch);
   });
 
+  it('saves an explicit five-field calendar schedule', async () => {
+    const schedule = { mode: 'cron', cronExpression: '15 9 * * 1-5' };
+    featureAgents.updateFeatureAgent.mockResolvedValue({ ...agent, schedule });
+    const res = await request(app).put(agentUrl).send({ schedule });
+    expect(res.status).toBe(200);
+    expect(featureAgents.updateFeatureAgent).toHaveBeenCalledWith(agent.id, { schedule });
+  });
+
+  it.each([{ mode: 'cron' }, { mode: 'cron', cronExpression: '0 25 * * *' }])('rejects unusable calendar schedule %j', async (schedule) => {
+    const input = { name: agent.name, description: 'Example description', appId: 'app-1', schedule };
+    expect((await request(app).post(base).send(input)).status).toBe(400);
+    expect((await request(app).put(agentUrl).send({ schedule })).status).toBe(400);
+    expect(featureAgents.createFeatureAgent).not.toHaveBeenCalled();
+    expect(featureAgents.updateFeatureAgent).not.toHaveBeenCalled();
+  });
+
   it('rejects an invalid update before writing', async () => {
     const res = await request(app).put(agentUrl).send({ schedule: { intervalMs: 10 } });
     expect(res.status).toBe(400);

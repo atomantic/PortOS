@@ -21,6 +21,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { getAppById } from './apps.js';
 import { isRepo } from './git/status.js';
+import { parseCronToNextRun } from './eventScheduler.js';
+import { getUserTimezone } from './userTimezone.js';
 const DATA_DIR = PATHS.cos;
 const FA_FILE = join(DATA_DIR, 'feature-agents.json');
 const FA_DIR = join(DATA_DIR, 'feature-agents');
@@ -44,6 +46,9 @@ async function writeData(data) {
   await ensureDir(DATA_DIR);
   data.lastUpdated = new Date().toISOString();
   await atomicWrite(FA_FILE, data);
+  for (const id of nextCronByAgent.keys()) {
+    if (!data.agents.some(agent => agent.id === id && agent.schedule?.mode === 'cron')) nextCronByAgent.delete(id);
+  }
   armFeatureAgentWake(data.agents);
 }
 
@@ -75,6 +80,7 @@ export async function createFeatureAgent({ startOnCreate, ...input }) {
     const agent = {
       id,
       ...input,
+      ...(input.schedule?.mode === 'cron' ? { schedule: { ...input.schedule, timezone: await getUserTimezone() } } : {}),
       status: 'draft',
       lastRunAt: null,
       runCount: 0,
@@ -120,6 +126,14 @@ export async function updateFeatureAgent(id, updates) {
     }
 
     merged.updatedAt = new Date().toISOString();
+    if (merged.schedule?.mode === 'cron') {
+      const enteringCron = existing.schedule?.mode !== 'cron';
+      if (enteringCron) merged.schedule.timezone = await getUserTimezone();
+      if (enteringCron || merged.schedule.cronExpression !== existing.schedule?.cronExpression
+        || (existing.autonomyLevel === 'standby' && merged.autonomyLevel !== 'standby')) {
+        merged.cronStartAt = merged.updatedAt;
+      }
+    }
     data.agents[idx] = merged;
     await writeData(data);
     console.log(`🤖 Feature agent updated: ${merged.name} (${id})`);
@@ -199,6 +213,7 @@ export async function activateFeatureAgent(id, { wake = true } = {}) {
 
     agent.status = 'active';
     agent.updatedAt = new Date().toISOString();
+    if (agent.schedule?.mode === 'cron') agent.cronStartAt = agent.updatedAt;
     data.agents[idx] = agent;
     await writeData(data);
 
@@ -247,8 +262,10 @@ export async function resumeFeatureAgent(id) {
 
     if (data.agents[idx].status !== 'paused') return data.agents[idx];
 
-    data.agents[idx].status = 'active';
-    data.agents[idx].updatedAt = new Date().toISOString();
+    const agent = data.agents[idx];
+    agent.status = 'active';
+    agent.updatedAt = new Date().toISOString();
+    if (agent.schedule?.mode === 'cron') agent.cronStartAt = agent.updatedAt;
     await writeData(data);
 
     console.log(`🤖 Feature agent resumed: ${data.agents[idx].name} (${id})`);
@@ -314,6 +331,11 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
       return { reason: 'Feature agent already has a run in progress', agent, taskId: agent.currentAgentId };
     }
 
+    // A config edit between discovery and queuing can move a cron slot.
+    if (!force && agent.schedule?.mode === 'cron') {
+      const due = nextFeatureAgentRunAt(agent);
+      if (due === null || due > Date.now()) return { reason: 'Feature Agent is not due', agent };
+    }
     const runShape = await featureAgentRunShape(agent.appId).catch(err => {
       if (!['FEATURE_AGENT_REPOSITORY_REQUIRED', 'FEATURE_AGENT_WORKTREE_REQUIRED'].includes(err.code)) throw err;
       return { reason: err.message };
@@ -400,9 +422,26 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
   }));
 }
 
+// A sparse cron search can be expensive. Cache the result for this agent's
+// exact rule and anchor so the CoS admission loop doesn't keep recomputing it.
+const nextCronByAgent = new Map();
+
 function nextFeatureAgentRunAt(agent) {
   if (agent.status !== 'active' || agent.autonomyLevel === 'standby' || agent.currentAgentId) return null;
   const mode = agent.schedule?.mode || 'continuous';
+  if (mode === 'cron') {
+    const start = Date.parse(agent.cronStartAt);
+    if (!Number.isFinite(start)) return null;
+    // A cron agent waits for its first slot, coalesces missed slots into one
+    // eligible run, and skips times that pass while that agent is already busy.
+    const anchor = Math.max(start, Date.parse(agent.lastRunAt) || 0);
+    const { cronExpression, timezone } = agent.schedule;
+    const cached = nextCronByAgent.get(agent.id);
+    if (cached?.anchor === anchor && cached.cronExpression === cronExpression && cached.timezone === timezone) return cached.next;
+    const next = parseCronToNextRun(cronExpression, new Date(anchor), timezone)?.getTime() ?? null;
+    nextCronByAgent.set(agent.id, { anchor, cronExpression, timezone, next });
+    return next;
+  }
   const delay = mode === 'continuous' ? (agent.schedule?.pauseBetweenRunsMs || 60000)
     : mode === 'interval' ? (agent.schedule?.intervalMs || 3600000) : null;
   if (delay === null) return null;

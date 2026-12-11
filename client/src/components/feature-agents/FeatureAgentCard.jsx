@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Play, Pause, Square, Zap, Trash2 } from '../icons';
-import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, SCHEDULE_LABELS, timeAgo } from './constants';
+import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule, timeAgo } from './constants';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
 export default function FeatureAgentCard({ agent, onStart, onPause, onResume, onStop, onTrigger, onDelete }) {
@@ -30,7 +30,7 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mb-3">
         <span>Runs: {agent.runCount || 0}</span>
         <span>Last: {timeAgo(agent.lastRunAt)}</span>
-        <span>{SCHEDULE_LABELS[agent.schedule?.mode] || 'Continuous'}</span>
+        <span>{describeFeatureAgentSchedule(agent.schedule)}</span>
       </div>
 
       {agent.goals?.length > 0 && (
