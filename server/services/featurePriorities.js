@@ -100,7 +100,7 @@ const facade = createPgFileFacade({
 // ---------------------------------------------------------------------------
 
 /**
- * Count one focused visit to the feature area that owns `path`. A path no area owns (the dashboard, an unknown route) is a no-op.
+ * Count one focused visit to the feature area that owns `path`. An unknown path is a no-op.
  * @returns {Promise<{ recorded: boolean }>}
  */
 export async function recordVisit(path, { now = Date.now() } = {}) {

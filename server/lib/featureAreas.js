@@ -5,7 +5,7 @@
 //
 // Resolution rules:
 //   - `areaForNavPath` tries the longest `navPathPrefixes` match, then the nav command's `feature`, then its
-//     section via `navSections`; a path no area owns (the dashboard) is `null`.
+//     section via `navSections`; a path no area owns is `null`.
 //   - `areasForFile` returns every area whose `codeGlobs` match a repo-relative path. A file in no area is shared
 //     code. Globs of two areas must not claim the same tracked file (guarded in featureAreaCatalog.test.js): an audit
 //     drops a dormant area by subtracting its globs, which would take a shared file away from the other area too.
@@ -17,8 +17,8 @@
 // load, and a password-free install cannot tell an agent's request from a human's. Usage is page dwell on a nav route.
 //
 // test/guards/repo/featureAreaCatalog.test.js is the contract: every nav path resolves, every instance feature has an area (or is listed in
-// INSTANCE_FEATURES_WITHOUT_AREA), and every glob still matches a tracked file, so a rename fails a test instead of
-// silently emptying an area.
+// INSTANCE_FEATURES_WITHOUT_AREA), every glob still matches a tracked file, and feature-layer directories
+// are either owned or explicitly shared.
 import { posix } from 'node:path';
 import { getNavCommandForPath } from './navManifest.js';
 
@@ -32,10 +32,19 @@ const area = ({ navSections = [], navPathPrefixes = [], codeGlobs, ...rest }) =>
 // `cos-task-templates` is a form toggle inside Chief of Staff with no code of its own to rank.
 export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates']);
 
-// Nav paths no area owns, so the area guard stays total without a lazy catch-all.
-export const NAV_PATHS_WITHOUT_AREA = Object.freeze([
-  '/', // Dashboard: composes widgets from every area, so it belongs to none.
-]);
+// Feature-layer directories intentionally used across areas. Add a reason when introducing a shared directory.
+export const SHARED_CODE_DIRS = Object.freeze({
+  'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
+  'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
+  'client/src/components/icons': 'Provides icons to the entire client.',
+  'client/src/components/install': 'Provides runtime installation dialogs across creation and provider pages.',
+  'client/src/components/integrations': 'Shares integration management UI between DataDog and Jira.',
+  'client/src/components/micrographics': 'Provides miniature chart primitives to multiple surfaces.',
+  'client/src/components/ui': 'Provides reusable UI primitives across the client.',
+  'server/services/promptRunner': 'Runs prompts for consumers across feature areas.',
+  'server/services/socket': 'Bridges realtime events from multiple feature areas.',
+  'server/services/tuiPromptRunner': 'Runs terminal-provider prompts for multiple feature areas.',
+});
 
 export const FEATURE_AREAS = Object.freeze([
   // Optional areas: one per instance feature that owns code.
@@ -48,6 +57,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/meatspace/meatspacePost*',
       'server/services/{postActivityStreak,postRunDb,postRunStore,postTrainingLogStore}*',
       'client/src/pages/Post.jsx',
+      'client/src/components/DailyPostWidget*',
       'client/src/components/meatspace/post/**',
       'client/src/components/meatspace/tabs/PostTab.jsx',
       'client/src/lib/post!(gres*)',
@@ -203,6 +213,8 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/{routes,services}/x.*',
       'server/services/xBrowser*',
+      'server/{lib,services}/xSaved*',
+      'client/src/components/x/**',
       'server/integrations/x/**',
       'server/lib/xPostMedia*',
       'server/lib/db/schema/x.js',
@@ -222,6 +234,41 @@ export const FEATURE_AREAS = Object.freeze([
 
   // Core areas: always installed, so a core area never learns below P2.
   area({
+    id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],
+    codeGlobs: [
+      'server/routes/dashboardLayouts*',
+      'server/services/{activeProcessing,dashboardEvents,dashboardLayouts}*',
+      'client/src/pages/Dashboard*',
+      'client/src/components/dashboard/!(builtins)',
+      'client/src/components/dashboard/builtins/!(MeatSpaceStreakWidget*)',
+      'client/src/components/{CosDashboard,GoalProgress,ProactiveAlerts,QuickTask,UpcomingTasks,WhileAway}Widget*',
+    ],
+  }),
+  area({
+    id: 'sync', label: 'Federation and sync', navPathPrefixes: ['/sync', '/peers', '/instances'],
+    codeGlobs: [
+      'server/routes/{conflictJournal,dataSync,federatedMedia,instances,peer}*',
+      'server/services/{conflictJournal,dataSync,federatedMedia,instances,peer,recordMerge,sync,tailcat}*',
+      'server/services/{dataSync,federatedMedia,instances,peer}/**',
+      'server/lib/{federatedMedia,federation,peer,sync}*',
+      'client/src/pages/{Instances,SyncView}*',
+      'client/src/components/{federatedMedia,instances,sync}/**',
+      'client/src/components/{MediaImage,useSharingNotifications}*',
+    ],
+  }),
+  area({
+    id: 'system', label: 'System resources',
+    navPathPrefixes: ['/system-resources', '/system/resources', '/system-health', '/import'],
+    codeGlobs: [
+      'server/routes/{gpuQuietHours,maintenance,systemActivity,systemCapabilities,systemHealth,systemResources}*',
+      'server/services/{gpuReservation,gpuQuietHours,healthAlert,healthCritical,maintenance,systemActivity,systemHealth,systemResources}*',
+      'server/lib/systemResources*',
+      'client/src/pages/SystemHealth*',
+      'client/src/components/system-resources/**',
+      'client/src/components/{MaintenanceBanner,NetworkExposureWidget,NetworkSetupGuide,SystemHealthWidget}*',
+    ],
+  }),
+  area({
     id: 'music-video', label: 'Music video',
     navPathPrefixes: ['/music-video'],
     codeGlobs: [
@@ -231,6 +278,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/musicVideo/**',
       'server/services/{musicVideo,film,previz}*',
       'server/services/{musicVideo,film}/**',
+      'server/services/audioMidiTranscription*',
       'client/src/pages/MusicVideo*',
       'client/src/components/musicVideo/!(EidoverseVideoPanel*)',
       'client/src/components/musicVideo/*/**',
@@ -249,6 +297,13 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',
       'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaAssetIndex,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
       'server/services/blenderInstaller*',
+      'server/routes/blenderModels*',
+      'server/{lib,routes}/continuity*',
+      'server/lib/continuity/**',
+      'server/services/continuityAudit/**',
+      'server/services/{civitaiSuggestions,collectionVideoFiles,externalMediaCollection,galleryImageDeletion,hostedRenderRemoteDelete,photorealTextures,renderActivity,sceneExtractor}*',
+      'client/src/components/continuity/**',
+      'client/src/pages/{BlenderModelDetail,GifGen,useTimelinePlayback,useTimelineProjectData,useTimelineRenderJob}*',
       'client/src/pages/{Media,Image,Video,HtmlPages,CodeAnimation,Sprites,Threejs,Loras,PromptFromMedia,RunwayCreative}*',
       'client/src/services/apiRunwayCreative.js',
       'client/src/components/{imageGen,videoGen,media,htmlPages,codeAnimation,sprites,threejsModels,graph3d,loras,blenderModels,video}/**',
@@ -270,6 +325,8 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{pipeline,writersRoom,storyBuilder,storyBuilderStore,universeBuilder,storyboards,moodBoard,fableLoom,games,importer,authors,sharing}/**',
       'client/src/pages/{Pipeline,Rounds,RoundEditor,RoundsGuide,WritersRoom,StoryBuilder,Storyboard,Universe,Deck,Mood,FableLoom,Game,Importer,Authors,Sharing,StartStory}*',
       'client/src/components/{pipeline,writers-room,storyBuilder,universe,universeBuilder,storyboards,decks,moodBoard,fableloom,games,sharing}/**',
+      'client/src/components/importer/**',
+      'server/services/{duplicateDetection,roundReferenceAudioImport}*',
     ],
   }),
   area({
@@ -299,6 +356,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/{catalog,castIntegrity}/**',
       'client/src/components/CatalogCastPanel.jsx',
       'client/src/lib/{catalog,cast,greybox}*',
+      'server/services/greybox*',
       'server/routes/explorer*',
       'server/{lib,services}/conceptExplorer/**',
       'client/src/pages/Explorer*',
@@ -335,8 +393,9 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{brain,memory,spotify}/**',
       'client/src/pages/{Brain,Wiki,Timeline,RapidReader}*',
       'client/src/components/{brain,notes,threads,timeline,wiki}/**',
-      'client/src/components/{RapidReader,QuickBrainCapture,QuickIdeaCapture}*',
+      'client/src/components/{OfflineNotesNotice,RapidReader,QuickBrainCapture,QuickIdeaCapture,useYoutubeIngest}*',
       'client/src/lib/{brain,rapid}*',
+      'server/services/{chatgptImport,chatgptZipImport,search,searchLocal,takeoutLocationImport}*',
     ],
   }),
   area({
@@ -376,6 +435,8 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/digital-twin/tabs/!(Autobiography*)',
       'client/src/components/insights/!(GenomeHealthTab*)',
       'client/src/components/{persona,character,privacy,goals}/**',
+      'server/services/layeredIntelligence*',
+      'server/{lib,routes,services}/socialAccounts*',
     ],
   }),
   area({
@@ -397,6 +458,13 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{cos,task,audit,autonomous,agent,reviewer,slashdo,claim,issue,release}*',
       'server/lib/{cos,agent,agentGuard}/**',
       'server/services/cos/**',
+      'server/{lib,services}/persistent/**',
+      'server/routes/mindToolRecipeRoutes*',
+      'server/services/{featureAgents,mindToolRecipe,issueWatcher,issueReconcile,codeReview,autoFix,automationOptimizer,blockedClaim,blockedIssue,blockedPr,heldCheckout,deliveryRecovery,opencodeTask,onDemand,orchestrationProfiles,prConflictReview,subAgentSpawner}*',
+      'server/services/issueWatcher/**',
+      'server/routes/{autoFixMetrics,sourceWatches,userActions}*',
+      'server/services/{sourceWatch,userAction,adHocDecision,decisionLog}*',
+      'client/src/components/{ActionQueuePreview,DailyActionsWidget,DecisionLogWidget,ReviewHubCard}*',
       'server/services/{taskLearning,taskPromptDefaults,autonomousJobs,agent,agentTuiSpawning,branchReconcile,worktree,scheduledHandlers,skills}/**',
       'server/services/{prDo,prProbe,prRemediation,prReviewer,prView,prWatcher}*',
       'server/services/{task,autonomous,branch,claim,review,worktree,merge,release,swarm,investigation,workItems,humanAction,deepAudit,auditFindings,perpetualWork}*',
@@ -413,21 +481,24 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'apps-devtools', label: 'Apps and developer tools',
     navSections: ['Dev Tools', 'Apps'], navPathPrefixes: ['/apps', '/templates'],
     codeGlobs: [
-      'server/routes/{scaffold,git,github,history,loops,instances,dataManager,dataMaintenance,dataSync,referenceRepos,workspaceContexts,managed,apiDocs}*',
+      'server/routes/{scaffold,git,github,history,loops,dataManager,dataMaintenance,referenceRepos,workspaceContexts,managed,apiDocs}*',
       'server/routes/apps/**',
-      'server/services/{git,github,instances,appRuntime}/**',
+      'server/services/{git,github,appRuntime}/**',
       'server/services/app!(leHealth*)',
-      'server/services/{git,forge,repo,pm2,loops,instances,dataManager,managed,xcode,workspaceContext}*',
+      'server/services/{git,forge,repo,pm2,loops,dataManager,managed,xcode,workspaceContext,wslProjectPlacement}*',
       'server/lib/app!(leHealth*)',
       'server/lib/{git,forge,repo,scaffold}*',
       'server/lib/github/**',
+      'server/{routes,services}/{runner,remoteDesktop,screenshots,uploads}*',
+      'server/services/{dataMaintenance,dataIntrospection,history,referenceRepos}*',
+      'client/src/pages/{DevToolsDashboard,OperatorLedger,Templates,Uploads}*',
       'server/lib/{prDisposition,prHandbackPolicy,prReview}*',
-      'client/src/pages/{Apps,AppDetail,CreateApp,GitHub,History,Loops,Instances,DataManager,Runner,Processes,Workspace,ApiExplorer,Ambient,Security}*',
+      'client/src/pages/{Apps,AppDetail,CreateApp,GitHub,History,Loops,DataManager,Runner,Processes,Workspace,ApiExplorer,Ambient,Security}*',
       'client/src/components/apps/!(JiraConfigPanel*|tabs)',
       'client/src/components/apps/tabs/!(Datadog*|Gsd*|Jira*)',
       'client/src/components/apps/tabs/*/**',
       'client/src/components/apps/maintenance/**',
-      'client/src/components/{github,instances,dataManager}/**',
+      'client/src/components/{github,dataManager}/**',
     ],
   }),
   area({
@@ -447,6 +518,8 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/{providers,localLlm,quotaBurn,usage}/**',
       'client/src/{lib,hooks}/{local,quota,usage,provider}*',
       'client/src/lib/providers/**',
+      'server/services/{agy,audioModels,codingTrial,compositeProviders,decision!(Log*),embedding,geminiWebSession,hf,huggingFace,nativeUsage,observedContextWindows,portosModelBenchmarks,mkserve,omlx,specDecode,splash,visionCli,visionTest}*',
+      'client/src/components/{DefaultModel,FeatureProviderPicker,ModelSelect,ProviderModelSelector}*',
     ],
   }),
   area({
@@ -463,6 +536,8 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/pages/Voice!(CallHost*)',
       'client/src/components/voice/**',
       'client/src/services/voice*',
+      'client/src/components/settings/voice/!(VoiceFaceTimeSection*)',
+      'client/src/components/VoiceExemplarEditor*',
     ],
   }),
   area({
@@ -470,6 +545,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/browser'],
     codeGlobs: [
       'server/routes/browser*',
+      'client/src/components/browser/**',
       'server/services/browser*',
       'client/src/pages/Browser*',
     ],
@@ -501,7 +577,14 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/backup/**',
       'server/services/bootstrap/**',
       'server/services/software/**',
-      'client/src/pages/{Settings,Login,Capability,SystemHealth}*',
+      'server/routes/{prompts,skills}*',
+      'server/services/{promptService,stageRunner}*',
+      'server/services/promptSections/**',
+      'client/src/pages/PromptManager*',
+      'client/src/components/{prompts,onboarding,setup}/**',
+      'server/services/{gettingStarted,setupRecipeObservations,automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
+      'client/src/components/{BackupWidget,SetupBanner,backupSnapshotStatus,UpdateBanners,useUpdateChecker}*',
+      'client/src/pages/{Settings,Login,Capability}*',
       'client/src/components/settings/!(DockerContainment*|Rigging*|MortalLoom*|voice)',
       'client/src/components/settings/{assessments,library}/**',
     ],
@@ -520,12 +603,13 @@ export const getFeatureArea = (id) => AREA_BY_ID.get(id) ?? null;
 export const isOptionalFeatureArea = (entry) => Boolean(entry?.instanceFeatureId);
 
 const barePath = (pathname) => {
-  const bare = String(pathname ?? '').split(/[?#]/)[0].replace(/\/+$/, '');
-  return bare || '/';
+  const bare = String(pathname ?? '').split(/[?#]/)[0];
+  return bare.replace(/\/+$/, '') || (bare ? '/' : '');
 };
 
 export function areaForNavPath(pathname) {
   const path = barePath(pathname);
+  if (!path) return null;
   const prefixed = PREFIX_OWNERS.find(({ prefix }) => path === prefix || path.startsWith(`${prefix}/`));
   if (prefixed) return prefixed.entry;
   const command = getNavCommandForPath(path);
