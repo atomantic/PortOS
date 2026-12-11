@@ -247,7 +247,9 @@ describe('Assist sorting on the classifier rung', () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
-    await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    const stored = JSON.parse(await readFile(shadowFile, 'utf8'));
+    expect(stored.decisions).toEqual({});
+    expect(stored.activity[SORT].notAsked).toEqual({ 'feature-off': 1, 'integration-off': 1 });
   });
 
   it('shows text the abuse guard blocked to neither the classifier nor the chat model', async () => {

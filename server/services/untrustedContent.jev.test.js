@@ -97,7 +97,7 @@ beforeEach(async () => {
   mocks.feature.mockResolvedValue(true);
   engines('ready', 'ready');
   mocks.laya.mockResolvedValue({ ok: false, code: 'laya-not-ready' });
-  mocks.fetch.mockImplementation(async () => completion('{"disposition":"defer","concerns":[]}'));
+  mocks.fetch.mockReset().mockImplementation(async () => completion('{"disposition":"defer","concerns":[]}'));
   await rm(shadowFile, { force: true });
   resetJevShadowCache();
 });
@@ -137,6 +137,47 @@ describe('jev rung of the untrusted-content ladder', () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
+  });
+
+  it('measures a qualifying PR only after a compatible security assessment and a valid disposition', async () => {
+    const { screenForgeMaintenance } = await import('./forgeMaintenanceEvidence.js');
+    const item = { number: 7, state: 'open', user: { login: 'operator' }, title: 'Sample', body: 'Example' };
+    const runGh = async args => JSON.stringify(args.at(-1) === 'user' ? item.user
+      : args.includes('--paginate') ? [[]] : item);
+    const run = () => screenForgeMaintenance({
+      records: [{ number: 7 }], kind: 'pr', host: 'forge.example.com', repoFullName: 'operator/project', runGh,
+    });
+    mocks.providers.mockResolvedValue({ providers: [{ ...local, numCtx: 4096 }] });
+    expect(await run()).toMatchObject({ ok: false, code: 'untrusted-content-context-too-small' });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect((await readJevDecisionStats()).decisions[0].notAsked).toEqual({ 'input-over-limit': 1 });
+    mocks.providers.mockResolvedValue({ providers: [{ ...local, numCtx: 16384 }] });
+    const reply = content => new Response(JSON.stringify({ message: { content }, done: true, done_reason: 'stop' }));
+    mocks.fetch.mockResolvedValueOnce(reply('{"verdict":"uncertain","reason":"Example"}'));
+    expect(await run()).toMatchObject({ ok: false, code: 'security-model-uncertain' });
+    expect(mocks.decide).not.toHaveBeenCalled();
+    mocks.fetch.mockResolvedValueOnce(reply('{"verdict":"compatible","reason":"Example"}'))
+      .mockResolvedValueOnce(reply('{"disposition":"defer","concerns":[]}'));
+    mocks.decide.mockResolvedValue(chose('forge-maintenance-disposition', 'inspect-trusted-change', 0.95));
+    expect(await run()).toMatchObject({ ok: false, code: 'maintenance-discussion-deferred' });
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: 'forge-maintenance-disposition', lastAskedAt: expect.any(String), observed: 1, agreed: 0 },
+    ]);
+  });
+
+  it('records failed shadow chat without scoring single or batch premises', async () => {
+    withPolicy({ jevMode: 'off' });
+    mocks.fetch.mockResolvedValueOnce(completion('bad response'));
+    expect((await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).ok).toBe(false);
+    const gate = await jevBatchGate({ content: args.content, source: args.source,
+      items: [{ key: 'a', premise: 'x', decisionIds: ['issue-comment-reply'] }],
+    });
+    await gate.noChatAnswer('untrusted-content-context-too-small');
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: 'forge-maintenance-disposition', lastAskedAt: null, notAsked: { 'no-chat-answer': 1 } },
+      { decisionId: 'issue-comment-reply', lastAskedAt: null, notAsked: { 'input-over-limit': 1 } },
+    ]);
   });
 
   it('never consults the scorer for content phase 1 blocked', async () => {
@@ -216,7 +257,9 @@ describe('jev rung of the untrusted-content ladder', () => {
     expect(await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).toMatchObject({ ok: true, providerId: 'local' });
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
-    await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: 'forge-maintenance-disposition', observed: 0, lastAskedAt: null, notAsked: { 'feature-off': 1 } },
+    ]);
 
     // Feature on, mode off: the chat model still answers, and the scorer's
     // discarded verdict is folded into counters afterwards.
@@ -522,7 +565,7 @@ describe('the second engine on the classifier rung', () => {
     expect(result.via).toBeUndefined();
     expect((await readShadow()).decisions[forge]).toEqual({ jev: expect.objectContaining({ observed: 1, unavailable: 1, compared: 0 }) });
     // That failure dropped the remembered state: the next analysis reads the status again, finds
-    // the engine broken, and asks nothing and counts nothing.
+    // the engine broken, and records only a skip.
     expect(mocks.jevStatus).toHaveBeenCalledTimes(1);
     mocks.jevStatus.mockResolvedValue(JEV_STATUS['needs-repair']);
     mocks.decide.mockClear();
@@ -539,18 +582,19 @@ describe('the feature is on and no engine is ready', () => {
   beforeEach(() => { stats.mockClear(); jevEvents.on('stats', stats); });
   afterEach(() => jevEvents.off('stats', stats));
 
-  const nothingHappened = async () => {
+  const onlySkipsRecorded = async () => {
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
-    expect(stats).not.toHaveBeenCalled();
-    await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(stats).toHaveBeenCalled();
+    expect((await readShadow()).decisions).toEqual({});
+    expect((await readJevDecisionStats()).decisions[0].notAsked).toEqual({ 'engine-unavailable': expect.any(Number) });
   };
 
   it.each([
     ['no engine is installed', 'not-installed', 'not-installed'],
     ['the installed engine needs repair', 'needs-repair', 'not-installed'],
     ['both engines need repair', 'needs-repair', 'needs-repair'],
-  ])('answers from the chat model and records nothing when %s, in every mode that may call a provider', async (_label, jev, laya) => {
+  ])('answers from the chat model and records only skips when %s, in every mode that may call a provider', async (_label, jev, laya) => {
     for (const jevMode of ['off', 'prefer']) {
       withPolicy({ jevMode });
       engines(jev, laya);
@@ -565,7 +609,7 @@ describe('the feature is on and no engine is ready', () => {
       expect(gate.pending).toEqual([item]);
       expect(gate.skipped).toEqual([]);
       expect(await gate.measure({ a: { 'issue-comment-reply': 'none' } })).toBeNull();
-      await nothingHappened();
+      await onlySkipsRecorded();
     }
     // The readiness came from the status reads, at most once per engine per state.
     expect(mocks.jevStatus).toHaveBeenCalledWith({ reuseProbe: true });
@@ -590,7 +634,7 @@ describe('the feature is on and no engine is ready', () => {
     withPolicy({ jevMode: 'prefer' });
     engines('not-installed', 'not-installed');
     expect((await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).via).toBeUndefined();
-    await nothingHappened();
+    await onlySkipsRecorded();
     // The install's own status event is what the seam listens for.
     mocks.jevStatus.mockResolvedValue(JEV_STATUS.ready);
     jevEvents.emit('status', {});

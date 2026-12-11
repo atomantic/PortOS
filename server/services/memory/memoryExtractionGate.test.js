@@ -52,6 +52,7 @@ vi.mock('./memoryExtractionGate.js', async (importOriginal) => {
       const gate = actual.createMemoryExtractionGate(run);
       return {
         skips: gate.skips,
+        noChatAnswer: gate.noChatAnswer,
         measure: (produced) => {
           const measured = gate.measure(produced);
           mocks.measurements.push(measured);
@@ -68,7 +69,7 @@ import { JEV_DECISIONS, jevHypotheses } from '../../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const { extractAndStoreMemories } = await import('./memoryExtractor.js');
 const { MEMORY_GATE_DESCRIPTION_MAX_CHARS, MEMORY_GATE_PREMISE_MAX_CHARS, memoryGatePremise } = await import('./memoryExtractionGate.js');
-const { resetJevShadowCache } = await import('../jevRouter.js');
+const { resetJevShadowCache, readJevDecisionStats } = await import('../jevRouter.js');
 const { resetDecisionEngineStates } = await import('../decisionEngines.js');
 
 const GATE = 'memory-worth-extracting';
@@ -182,6 +183,10 @@ describe('shadow', () => {
     await expect(extract({ summary: readSummary })).resolves.toMatchObject({ created: 1, pendingApproval: 0 });
 
     expect(mocks.chat).toHaveBeenCalledTimes(1);
+    resetJevShadowCache();
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: GATE, lastAskedAt: expect.any(String), observed: 1, notAsked: {} },
+    ]);
     expect(readSummary).toHaveBeenCalledTimes(1);
     expect(mocks.decide).toHaveBeenCalledExactlyOnceWith({
       // A measuring run asks Jev for its leader under any margin and holds the 0.3 floor itself.
@@ -246,7 +251,6 @@ describe('shadow', () => {
   it.each([
     { name: 'the chat call failed', arrange: () => mocks.chat.mockRejectedValue(new Error('synthetic provider failure')) },
     { name: 'the chat reply did not parse', arrange: () => mocks.chat.mockResolvedValue({ text: 'not json' }) },
-    { name: 'no extraction model is assigned', arrange: () => installIs({ classifier: { providerId: null, model: null } }) },
     { name: 'the extraction model is disabled', arrange: () => installIs({ classifier: { providerId: 'none', model: null } }) },
   ])('asks no engine when $name: there is no chat answer to compare with', async ({ arrange }) => {
     arrange();
@@ -256,6 +260,28 @@ describe('shadow', () => {
     await expect(extract()).resolves.toMatchObject({ created: 1 });
     expect(enginesAsked()).toBe(0);
     expect(await counters()).toBeNull();
+  });
+
+  it('records every missing chat answer but reports the unassigned classifier only once', async () => {
+    installIs({ classifier: { providerId: null, model: null } });
+    for (let i = 0; i < 2; i++) await expect(extract()).resolves.toMatchObject({ created: 1 });
+    expect(enginesAsked()).toBe(0);
+    expect(mocks.chat).not.toHaveBeenCalled();
+    expect(gateLines()).toEqual([expect.stringContaining('no memory classifier is assigned')]);
+    resetJevShadowCache();
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: GATE, lastAskedAt: null, observed: 0, engines: {}, lastChatSkip: 'classifier-unassigned', notAsked: { 'no-chat-answer': 2 } },
+    ]);
+  });
+
+  it('keeps an acting abstention without inventing a comparison when chat fails', async () => {
+    installIs({ mode: 'prefer' });
+    mocks.chat.mockRejectedValue(new Error('synthetic provider failure'));
+    await extract();
+    expect(enginesAsked()).toBe(1);
+    expect((await readJevDecisionStats()).decisions).toMatchObject([
+      { decisionId: GATE, abstained: 1, compared: 0, notAsked: {} },
+    ]);
   });
 
   it('reads a stored mode it does not know as shadow, never as permission to skip', async () => {
@@ -375,6 +401,7 @@ describe('the premise', () => {
     expect(mocks.chat).toHaveBeenCalledTimes(1);
     expect(enginesAsked()).toBe(0);
     expect(await counters()).toBeNull();
+    expect((await readJevDecisionStats()).decisions[0].notAsked).toEqual({ 'input-over-limit': 1 });
   });
 
   it('asks about the longest description it accepts without cutting it', async () => {

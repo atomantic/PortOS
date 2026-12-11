@@ -183,7 +183,8 @@ const { classifierRung, classifierSettings } = vi.hoisted(() => ({
   classifierRung: {
     isJevFeatureEnabled: vi.fn(async () => false),
     // The router's rule with the feature on: stored `off` is shadow, `prefer` stays.
-    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'prefer' ? 'prefer' : 'shadow')),
+    recordJevSkip: vi.fn(),
+    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'off' ? 'shadow' : policy.jevMode)),
     runJevDecision: vi.fn(),
     recordJevObservations: vi.fn(async () => null),
   },

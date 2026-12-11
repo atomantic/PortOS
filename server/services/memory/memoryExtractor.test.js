@@ -58,7 +58,7 @@ const fallbackOutput = [
 const embedding = [0.1, 0.2, 0.3];
 const approvalNeeded = vi.fn();
 const extracted = vi.fn();
-const gate = { skips: vi.fn(), measure: vi.fn() };
+const gate = { skips: vi.fn(), measure: vi.fn(), noChatAnswer: vi.fn() };
 
 function preference(content, confidence) {
   return { type: 'preference', category: 'workflow', content, confidence, tags: ['workflow'] };

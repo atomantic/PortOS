@@ -133,20 +133,27 @@ export async function scoreAdherence({
   // the sidecar lifecycle and the pinned 9 GB model contract. An install that
   // has no engine must not pay for either in its static import closure
   // (`server/lib/importScoping.test.js`).
-  const { isJevFeatureEnabled, recordJevObservations, runJevDecision } = await import('./jevRouter.js');
-  if (!await isJevFeatureEnabled()) return failure('scope-adherence-disabled');
+  const { isJevFeatureEnabled, recordJevObservations, recordJevSkip, runJevDecision } = await import('./jevRouter.js');
+  if (!await isJevFeatureEnabled()) {
+    await recordJevSkip(SCOPE_ADHERENCE_DECISION_ID, 'feature-off');
+    return failure('scope-adherence-disabled');
+  }
   const { readSettingsStrict } = await import('./settings.js');
   const settingsState = await readSettingsStrict();
   if (settingsState.corrupt || settingsState.settings.untrustedContent?.scopeAdherenceEnabled === false) {
+    if (!settingsState.corrupt) await recordJevSkip(SCOPE_ADHERENCE_DECISION_ID, 'integration-off');
     return failure('scope-adherence-disabled');
   }
   // The feature being on is not an engine being ready. Refused here, naming the missing
-  // condition, before the corpus read, the screening and any counter row.
+  // condition, before the corpus read, the screening and any engine observation.
   const [{ getDecisionClassifierAvailability }, { getJevDecision }] = await Promise.all([
     import('./decisionEngines.js'), import('../lib/jevDecisions.js'),
   ]);
   const availability = (await getDecisionClassifierAvailability()).profiles[getJevDecision(SCOPE_ADHERENCE_DECISION_ID).profile];
-  if (!availability.available) return failure(availability.code);
+  if (!availability.available) {
+    await recordJevSkip(SCOPE_ADHERENCE_DECISION_ID, 'engine-unavailable');
+    return failure(availability.code);
+  }
 
   // Normalized ONCE, here. The route's schema has already trimmed what it
   // validates, but this is also the entry point for a direct service caller.
