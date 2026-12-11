@@ -6,9 +6,7 @@ import toast from '../ui/Toast';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { cancelMakeEmptyPanels, getStoryboardMakeEmpty, startStoryboardMakeEmpty } from '../../services/apiStoryboards.js';
-import { formatCount } from '../../lib/formatters';
-
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
+import { formatCount, plural } from '../../lib/formatters';
 
 function planQuestion({ panelCount, allCount, steps }, redraw) {
   const parts = steps.map((step) => (step.type === 'image'

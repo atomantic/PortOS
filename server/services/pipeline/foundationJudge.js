@@ -90,6 +90,7 @@ export {
   rankFoundationCharacters,
   seriesFoundationCharacters,
 } from './foundationJudgeContext.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const STAGE = 'pipeline-judge-foundation';
 
@@ -101,8 +102,6 @@ const WRITER_STAGE = 'pipeline-arc-overview';
 const MAX_STRUCTURE_CORRECTION_PASSES = 3;
 
 const JUDGE_OUTPUT_RESERVE_TOKENS = 2_000;
-
-const nowIso = () => new Date().toISOString();
 
 const ARC_BLOCKER_SEVERITIES = Object.freeze(['high', 'medium', 'low']);
 

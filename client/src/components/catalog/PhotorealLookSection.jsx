@@ -7,10 +7,10 @@ import PhotorealTexturesSection from './PhotorealTexturesSection';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { draftCatalogPhotorealLook, previewCatalogPhotorealLookPrompt, saveCatalogPhotorealLook } from '../../services/apiCatalog';
 import { formatPercent } from '../../lib/formatters';
+import { pluralize } from '../../lib/textUtils.js';
 
 const actionButton = 'min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 const EMPTY_LLM = { providerId: '', model: '', effort: '' };
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function LookSummary({ look, scene }) {
   const zoneLabel = (id) => scene.zones.find((z) => z.id === id)?.label || id;
@@ -19,7 +19,7 @@ function LookSummary({ look, scene }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-gray-400">
-        {plural(look.materials.length, 'material')} · {plural(look.lights.length, 'light')} · haze {formatPercent(haze * 100, { decimals: 0 })}
+        {pluralize(look.materials.length, 'material')} · {pluralize(look.lights.length, 'light')} · haze {formatPercent(haze * 100, { decimals: 0 })}
         {exposure ? ` · exposure ${exposure > 0 ? '+' : ''}${exposure}` : ''}{sun ? ' · sun on' : ''}
       </p>
       {look.materials.length > 0 && (

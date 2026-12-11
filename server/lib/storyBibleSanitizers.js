@@ -19,6 +19,7 @@ import { sanitizeCharacterEvolution } from './characterEvolution.js';
 import { cleanStringArray, sanitizeListWith } from './storyBibleFields.js';
 import { sanitizeIdentityPack } from './storyBibleIdentityPack.js';
 import { ensureRevealIssue } from './storyBibleReveal.js';
+import { nowIso } from './nowIso.js';
 
 // Portable production posture only. Performer identity, contracts, source
 // recordings, provider ids, and local artifact paths must never enter a
@@ -166,7 +167,7 @@ export function stripCanonControlFields(entry) {
   return rest;
 }
 
-export const nowIso = () => new Date().toISOString();
+export { nowIso };
 
 // Any non-empty string `raw` round-trips verbatim — the `idPrefix` arg is
 // ONLY used to mint a fresh id when `raw` is absent/blank. Callers that

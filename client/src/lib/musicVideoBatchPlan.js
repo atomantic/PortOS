@@ -12,14 +12,13 @@ import { GEMINI_OMNI_WEB_MODEL } from '../../../server/lib/geminiWebVideo.js';
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { meteredModelLabel, meteredSceneTake } from './musicVideoShotTiming.js';
 import { formatUsd } from './formatters.js';
+import { pluralize } from './textUtils.js';
 
 /**
  * Pure helpers for the Music Video "generate the missing frames / clips"
  * batches (#10153): what a batch would submit, what it would cost, and the
  * running summary line. Nothing here touches the network.
  */
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A scene's display name for a status line — the card's own heading. */
 export const batchSceneName = (scene) => scene.sectionLabel || scene.label || `Scene ${(scene.order ?? 0) + 1}`;
@@ -49,9 +48,9 @@ export function videosButtonLabel({ renderableCount, footageCount, waiting }) {
 export function videoBatchPreview({ scenes, backend, videoSettings, songDurationSec = null }) {
   const count = scenes.length;
   if (backend === 'gemini') {
-    return { count, backend, text: `Generate ${plural(count, 'clip')} on ${GEMINI_OMNI_WEB_MODEL.label}: sends prompts and images to Google and uses the video quota of the account signed in to the PortOS Browser` };
+    return { count, backend, text: `Generate ${pluralize(count, 'clip')} on ${GEMINI_OMNI_WEB_MODEL.label}: sends prompts and images to Google and uses the video quota of the account signed in to the PortOS Browser` };
   }
-  if (backend !== 'fal' && backend !== 'runway') return { count, backend, text: `Generate ${plural(count, 'clip')} on ${backend === 'grok' ? 'Grok' : 'the local renderer'}` };
+  if (backend !== 'fal' && backend !== 'runway') return { count, backend, text: `Generate ${pluralize(count, 'clip')} on ${backend === 'grok' ? 'Grok' : 'the local renderer'}` };
   const takes = scenes.map((scene) => meteredSceneTake(backend, {
     scene, songDurationSec, videoSettings: renderTierVideoSettings(backend, { scene, videoSettings, tier: 'draft' }),
   }));
@@ -64,7 +63,7 @@ export function videoBatchPreview({ scenes, backend, videoSettings, songDuration
   const unpriced = takes.length - priced.length;
   return {
     count, backend, costUsd, unpriced,
-    text: `Generate ${plural(count, drafts ? 'draft clip' : 'clip')} on ${backend === 'runway' ? 'Runway' : 'fal'} / ${model}${resolutions.length === 1 ? ` ${resolutions[0]}` : ''}`
+    text: `Generate ${pluralize(count, drafts ? 'draft clip' : 'clip')} on ${backend === 'runway' ? 'Runway' : 'fal'} / ${model}${resolutions.length === 1 ? ` ${resolutions[0]}` : ''}`
       + ` · est. ${formatUsd(costUsd)}${unpriced > 0 ? ` (${unpriced} unpriced)` : ''}`,
   };
 }

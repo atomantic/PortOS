@@ -1,7 +1,5 @@
-import { formatCount, formatTimecode } from '../../lib/formatters';
+import { formatTimecode, plural } from '../../lib/formatters';
 import { STORYBOARD_VIDEO_LIMITS } from '../../../../server/lib/storyboardVideo.js';
-
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * The shots a storyboard gives a new Video draft, exactly as they are written:

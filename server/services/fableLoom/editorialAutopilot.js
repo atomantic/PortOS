@@ -23,6 +23,7 @@ import {
 } from './editorialSelfImprove.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 export const FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS = Object.freeze({
   DEFAULT_ROUNDS: 3,
@@ -35,7 +36,6 @@ export const FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS = Object.freeze({
 const runs = new Map();
 const latestRunByLoom = new Map();
 
-const nowIso = () => new Date().toISOString();
 const errorMessage = (error) => error?.message || String(error);
 const isTerminal = (run) => ['completed', 'paused', 'failed', 'canceled'].includes(run?.status);
 const boundedRounds = (value) => (Number.isInteger(value)

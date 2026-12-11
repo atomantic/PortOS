@@ -6,9 +6,7 @@ import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import { draftCatalogGreybox, saveCatalogGreybox } from '../../../services/apiCatalog.js';
 import { applyPrevizGreybox, previzSetGreyboxDraftInstruction } from '../../../../../server/lib/musicVideo/musicVideoPreviz.js';
-import { formatCount } from '../../../lib/formatters.js';
-
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
+import { formatCount, plural } from '../../../lib/formatters.js';
 
 /**
  * Drafts greyboxes for all missing sets from the shots that play on each set:

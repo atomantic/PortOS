@@ -34,6 +34,7 @@ import { listIssues } from '../issues.js';
 import { pickJudgeContent } from '../pipelineJudge.js';
 import { computeSourceContentHash } from '../readerPanelDigest.js';
 import { isSourceHashStale } from '../sourceHashStale.js';
+import { nowIso } from '../../../lib/nowIso.js';
 
 const STAGE = 'pipeline-judge-compare';
 
@@ -43,8 +44,6 @@ export const START_RATING = 1000;
 export const ELO_K = 32;
 export const SWISS_ROUNDS = 4;
 export const TOURNAMENT_STOP = 'stop';
-
-const nowIso = () => new Date().toISOString();
 
 const rankDir = () => join(PATHS.data, 'pipeline-comparative-rank');
 const snapshotPath = (seriesId) => join(rankDir(), `${seriesId}.json`);

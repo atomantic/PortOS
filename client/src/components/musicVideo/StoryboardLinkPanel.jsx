@@ -8,11 +8,10 @@ import {
   listStoryboards,
   makeStoryboardFromMusicVideo,
 } from '../../services/apiStoryboards.js';
-import { formatCount, formatTimecode } from '../../lib/formatters';
+import { formatCount, formatTimecode, plural } from '../../lib/formatters';
 import { selectedTake, takeSrc } from '../storyboards/storyboardArt';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 const STRIP_PANELS = 8;
 
 /**

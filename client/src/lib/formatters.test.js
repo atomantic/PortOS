@@ -5,8 +5,20 @@ import {
   formatLoudness, formatWeight, formatPercent, formatUsd, formatBytes, formatCount,
   formatDateNumeric, formatTimeOfDaySeconds, formatClockTime, formatHourOfDay, formatWeekdayDate,
   formatMonthDay, formatMonthYear, formatWeekdayShort, formatWeekdayTime, formatDateFull, formatDateShort, formatDateTime,
-  localDateKey, shiftISODate,
+  localDateKey, shiftISODate, plural,
 } from './formatters.js';
+
+describe('plural', () => {
+  it('groups the count and keeps the singular for exactly one', () => {
+    expect(plural(1, 'shot')).toBe('1 shot');
+    expect(plural(0, 'shot')).toBe('0 shots');
+    expect(plural(1200, 'shot')).toBe('1,200 shots');
+  });
+
+  it('renders the formatCount fallback for a missing count', () => {
+    expect(plural(undefined, 'frame')).toBe('— frames');
+  });
+});
 
 describe('calendar date keys', () => {
   it('formats a Date using its local calendar fields', () => {

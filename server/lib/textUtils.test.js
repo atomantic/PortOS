@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { clampToCharLimit, countWords, escapeRegExp, isNonBlankStr, isStr, trimTo, trimToClause } from './textUtils.js';
+import { clampToCharLimit, countWords, escapeRegExp, isNonBlankStr, isStr, pluralize, trimTo, trimToClause } from './textUtils.js';
+
+describe('pluralize', () => {
+  it('uses the singular only for exactly one, with an optional irregular plural', () => {
+    expect(pluralize(1, 'item')).toBe('1 item');
+    expect(pluralize(0, 'item')).toBe('0 items');
+    expect(pluralize(2, 'item')).toBe('2 items');
+    expect(pluralize(2, 'child', 'children')).toBe('2 children');
+  });
+
+  it('formats only the displayed count, never the singular test', () => {
+    const grouped = (n) => n.toLocaleString('en-US');
+    expect(pluralize(1200, 'shot', undefined, grouped)).toBe('1,200 shots');
+    expect(pluralize(1, 'shot', undefined, grouped)).toBe('1 shot');
+  });
+});
 
 describe('countWords', () => {
   it('counts whitespace-separated tokens', () => {

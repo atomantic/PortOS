@@ -23,6 +23,7 @@ import { randomUUID } from 'crypto';
 import { sanitizeCoverLike } from './renderSlot.js';
 import { ARC_LIMITS, SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS, TICKING_CLOCK_KINDS } from './storyArcLimits.js';
 import { isStr, trimTo, trimToClause } from './textUtils.js';
+import { nowIso } from './nowIso.js';
 export { ARC_LIMITS, TICKING_CLOCK_KINDS } from './storyArcLimits.js';
 
 export const ARC_STATUSES = Object.freeze(['draft', 'verified']);
@@ -247,8 +248,6 @@ const SEASON_ID_PREFIX = 'sea-';
 // callers (route patch handlers, season service) accept either an id we
 // generated or an opaque id from an imported series file.
 const SEASON_ID_RE = /^sea-[a-zA-Z0-9-]+$/;
-
-const nowIso = () => new Date().toISOString();
 
 function ensureSeasonId(raw) {
   if (isStr(raw) && SEASON_ID_RE.test(raw)) return raw;

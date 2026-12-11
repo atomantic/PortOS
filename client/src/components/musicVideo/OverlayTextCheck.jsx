@@ -1,10 +1,9 @@
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
-import { formatCount, formatTimecode } from '../../lib/formatters.js';
+import { formatCount, formatTimecode, plural } from '../../lib/formatters.js';
 
 const KIND_LABELS = { overlap: 'Collision', 'off-frame': 'Cut off', contrast: 'Hard to read', small: 'Too small' };
 // The first few findings stay in view; the rest fold so the approval stays above the fold on a phone.
 const SHOWN = 3;
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 
 function summaryOf(report) {
   switch (report.status) {

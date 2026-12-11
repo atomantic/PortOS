@@ -35,6 +35,7 @@ import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { pickAnalyzableContent } from './editorialAnalysis.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const REWRITE_STAGE = 'pipeline-pov-rewrite';
 const ANALYSIS_STAGE = 'pipeline-pov-analysis';
@@ -60,8 +61,6 @@ const REWRITE_MAX_CHARS = 200_000;
 // passage while a small one trims to fit rather than overflowing a 48K floor.
 const REWRITE_OUTPUT_RESERVE_TOKENS = 6_000;
 const ANALYSIS_OUTPUT_RESERVE_TOKENS = 3_000;
-
-const nowIso = () => new Date().toISOString();
 
 const rewritesDir = () => join(PATHS.data, 'pipeline-pov-rewrites');
 const docPath = (issueId) => join(rewritesDir(), `${issueId}.json`);

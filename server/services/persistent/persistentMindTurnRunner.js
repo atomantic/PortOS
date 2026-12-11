@@ -41,8 +41,8 @@ import {
 import { markProviderUsageLimit } from '../provider/providerStatus.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { trackInFlightCall } from './persistentMindRecoveryProbes.js';
+import { nowIso } from '../../lib/nowIso.js';
 
-const nowIso = () => new Date().toISOString();
 const errorMessage = (error) => String(error?.message || error || 'Persistent mind turn failed')
   .slice(0, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS);
 

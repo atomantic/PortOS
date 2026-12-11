@@ -28,6 +28,7 @@ import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getReview } from './manuscriptReview.js';
 import { DEFAULT_SEVERITY_WEIGHTS } from '../../lib/editorial/severityConfig.js';
 import { READINESS_GATES, DEFAULT_READINESS_GATE } from '../../lib/editorial/severityConfig.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 export { READINESS_GATES, DEFAULT_READINESS_GATE };
 
@@ -50,8 +51,6 @@ export const SEVERITY_WEIGHTS = DEFAULT_SEVERITY_WEIGHTS;
 // Cap on the persisted revision-trend ledger. Each run appends one snapshot; the
 // oldest roll off so the file can't grow unbounded over a long series' life.
 const MAX_TREND_SNAPSHOTS = 100;
-
-const nowIso = () => new Date().toISOString();
 
 const healthDir = () => join(PATHS.data, 'pipeline-editorial-health');
 const ledgerPath = (seriesId) => join(healthDir(), `${seriesId}.json`);

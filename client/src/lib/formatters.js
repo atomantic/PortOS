@@ -1,5 +1,7 @@
 /** Shared formatting utilities for the client. */
 
+import { pluralize } from './textUtils.js';
+
 /**
  * Format a timestamp as a relative time string
  * @param {string|Date} timestamp - ISO timestamp or Date object
@@ -349,6 +351,14 @@ export function formatCount(n, { fallback = '—', maximumFractionDigits = 0 } =
   // `+ 0` folds the -0 that a negative fraction rounds to, which Intl renders as "-0".
   return value === null ? fallback : GROUPED_INTEGER.format(value + 0);
 }
+
+/**
+ * Count phrase with a grouped count: `plural(1200, 'shot')` → "1,200 shots", `plural(1, 'shot')` → "1 shot". A missing count renders `formatCount`'s fallback.
+ * @param {number} n
+ * @param {string} word - Singular noun; the plural adds "s"
+ * @returns {string}
+ */
+export const plural = (n, word) => pluralize(n, word, undefined, formatCount);
 
 /**
  * Round to `decimals` places and drop trailing zeros (170.35000000000002 → 170.4); null for non-finite input.

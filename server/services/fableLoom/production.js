@@ -59,6 +59,7 @@ import { getUniverse } from '../universeBuilder.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { listLoras, readTriggerWordsByFilename } from '../loras.js';
 import { getLoom, findEpisode } from './records.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const BATCH_RUN_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const MAX_CONCURRENT_RUNS = 20;
@@ -74,7 +75,6 @@ const EFFECTIVE_PARAMETER_KEYS = Object.freeze([
   'aspectRatio', 'disableAudio', 'tiling', 'seconds',
 ]);
 
-const nowIso = () => new Date().toISOString();
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const errorMessage = (error) => error?.message || String(error);
 const isTerminalRun = (run) => ['completed', 'canceled', 'failed'].includes(run?.status);

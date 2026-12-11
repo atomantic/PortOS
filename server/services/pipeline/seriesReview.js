@@ -62,6 +62,7 @@ import { checkSeriesCanonReadiness, canonDescriptionInputs } from './canonReadin
 import { pickCanon } from './seriesCanon.js';
 import { getReview, seedReviewFromFindings } from './manuscriptReview.js';
 import { generateManuscriptFix, acceptManuscriptFix } from './manuscriptFix.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 // The stage whose provider/model pins the free-text-feedback routing call, so a
 // user observation about the manuscript is judged on the SAME provider the arc
@@ -69,8 +70,6 @@ import { generateManuscriptFix, acceptManuscriptFix } from './manuscriptFix.js';
 // WRITER_STAGE indirection.
 const FEEDBACK_STAGE = 'pipeline-arc-overview';
 const FEEDBACK_MAX = 4000;
-
-const nowIso = () => new Date().toISOString();
 
 const reviewDir = () => join(PATHS.data, 'pipeline-series-review');
 const snapshotPath = (seriesId) => join(reviewDir(), `${seriesId}.json`);

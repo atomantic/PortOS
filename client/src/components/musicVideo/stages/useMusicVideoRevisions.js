@@ -25,8 +25,7 @@ import {
   cancelMusicVideoRevision,
   releaseMusicVideoRevisionSection,
 } from '../../../services/apiMusicVideo.js';
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+import { pluralize } from '../../../lib/textUtils.js';
 
 /**
  * Selective section revision (#8987): reject a reviewed draft excerpt's
@@ -134,8 +133,8 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
     const submitted = await generateSections(res.project, res.needsGeneration || [], revisionId);
     const waiting = (res.generating || []).length;
     const parts = [
-      submitted ? `generating ${plural(submitted, 'section')}` : '',
-      waiting ? `${plural(waiting, 'section')} still in progress` : '',
+      submitted ? `generating ${pluralize(submitted, 'section')}` : '',
+      waiting ? `${pluralize(waiting, 'section')} still in progress` : '',
     ].filter(Boolean);
     toast.info(`${parts.join('; ') || 'Waiting on the revised sections'} — resume again once their takes land`);
   };
@@ -164,7 +163,7 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
   const startRevision = (excerptId, sceneIds) => run(() => startMusicVideoRevision(projectId, excerptId, sceneIds ? { sceneIds } : {}, { silent: true }))
     .then((res) => (res ? settle(res, (r) => {
       replaceProject(r.project);
-      if (r.skippedSceneIds?.length) toast.info(`Skipped ${plural(r.skippedSceneIds.length, 'title card')} — edit card text instead`);
+      if (r.skippedSceneIds?.length) toast.info(`Skipped ${pluralize(r.skippedSceneIds.length, 'title card')} — edit card text instead`);
     }, 'The revision opened') : null));
 
   // The one-click path from a review: open the revision, then resume it at
@@ -179,7 +178,7 @@ export default function useMusicVideoRevisions({ project, replaceProject, sceneM
     .then((res) => (res ? settle(res, (r) => {
       replaceProject(r.project);
       const stopped = r.canceledJobIds?.length || 0;
-      toast.info(stopped ? `Revision cancelled — stopped ${plural(stopped, 'generation job')}` : 'Revision cancelled');
+      toast.info(stopped ? `Revision cancelled — stopped ${pluralize(stopped, 'generation job')}` : 'Revision cancelled');
     }, 'The revision was cancelled') : null));
 
   const repair = (basis) => run(() => startMusicVideoDependencyRepair(projectId, basis, { silent: true }))

@@ -17,14 +17,13 @@ import { pickAnalyzableContent } from './editorialAnalysis.js';
 import { getSceneSegmentation } from './reverseOutline.js';
 import { listIssues } from './issues.js';
 import { getSeries } from './series.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const OPENING_WORDS = 150;
 const CLOSING_WORDS = 150;
 const SUMMARY_SENTENCES = 3;
 const DIALOGUE_LINES = 3;
 const SUMMARY_MAX = 600;
-
-const nowIso = () => new Date().toISOString();
 
 // Collapse whitespace so word/sentence slicing isn't skewed by markdown blank
 // lines. Strips markdown heading/emphasis markers that would leak into excerpts.
