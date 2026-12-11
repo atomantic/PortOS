@@ -287,7 +287,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'catalog', label: 'Catalog',
-    navPathPrefixes: ['/catalog', '/casting'],
+    navPathPrefixes: ['/catalog', '/casting', '/explorer'],
     codeGlobs: [
       'server/routes/catalog*',
       'server/routes/catalog/**',
@@ -299,6 +299,11 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/{catalog,castIntegrity}/**',
       'client/src/components/CatalogCastPanel.jsx',
       'client/src/lib/{catalog,cast,greybox}*',
+      'server/routes/explorer*',
+      'server/{lib,services}/conceptExplorer/**',
+      'client/src/pages/Explorer*',
+      'client/src/components/explorer/**',
+      'client/src/services/apiExplorer.js',
     ],
   }),
   area({

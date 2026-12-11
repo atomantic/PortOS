@@ -29,6 +29,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
 | `codeAnimation/` | Code Animation benchmark task ids, creative-provider cost classes, and the policy a run must enforce. Orchestration lives in `server/services/codeAnimation/`. |
+| `conceptExplorer/` | Concept Explorer vocabulary, lineage tags, tree indexing, and request schemas. Orchestration lives in `server/services/conceptExplorer/`. |
 | `continuity/` | Shot continuity bindings shared by the editor and audit services. |
 | `cos/` | Chief of Staff validation, issue context, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
 | `decisionClassifiers/` | Leaf path constants shared between navigation and the decision-classifier engine registry without pulling engine metadata into the client shell. |

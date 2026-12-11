@@ -104,6 +104,7 @@ const mediaTerminalHooks = [
   [tag('moodBoardRender'), () => import('./moodBoardItemRenderHook.js'), m => m.initMoodBoardItemRenderHook()],
   [tag('storyboardPanelRender'), () => import('./storyboardPanelImageHook.js'), m => m.initStoryboardPanelImageHook()],
   [tag('deckCard'), () => import('./deckRenderHook.js'), m => m.initDeckRenderHook()],
+  [tag('conceptExplore'), () => import('./conceptExplorer/conceptExplorerImageHook.js'), m => m.initConceptExplorerImageHook()],
   [tag('creativeDirector'), () => import('./creativeDirectorSceneImageHook.js'), m => m.initCreativeDirectorSceneImageHook()],
   [job => job.params?.creativeDirector || job.params?.creativeDirectorMusicBed, () => import('./creativeDirector/renderFailureHook.js'), m => m.initCreativeDirectorRenderFailureHook()],
   [job => parseComicPagesOwner(job.owner), () => import('./pipeline/comicPagesFilenameHook.js'), m => m.initComicPagesFilenameHook()],

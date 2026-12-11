@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { useInRouterContext, useNavigate } from '../../lib/router/index.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
-  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck,
+  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck, Telescope,
 } from '../icons';
 import VideoTrimControl from './VideoTrimControl';
 import QuickImageEdit from './QuickImageEdit';
@@ -145,6 +146,19 @@ function QuickEditAction({ item, onClose, quickEditParams, onQuickEditQueued, qu
   );
 }
 
+// The lightbox also mounts on surfaces with no router, where this action has nowhere to go.
+function ExploreAction({ filename, onClose }) {
+  const navigate = useNavigate();
+  return (
+    <FooterAction
+      onClick={() => { onClose?.(); navigate(`/explorer/${encodeURIComponent(filename)}`); }}
+      title="Open this image in the Explorer to generate varied options from it and keep diving deeper"
+    >
+      <Telescope className="w-3.5 h-3.5" /> Explore
+    </FooterAction>
+  );
+}
+
 export default function LightboxFooter({
   item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
@@ -158,6 +172,7 @@ export default function LightboxFooter({
   };
   const isImage = !isVideo;
   const hasPrompt = Boolean(item.prompt) && item.prompt !== '(no prompt)';
+  const inRouter = useInRouterContext();
   return (
     <footer className="shrink-0 flex flex-wrap gap-1.5 p-3 border-t border-port-border">
       {isImage && item.filename && (
@@ -205,6 +220,7 @@ export default function LightboxFooter({
           <Box className="w-3.5 h-3.5" /> Send to 3D
         </FooterAction>
       )}
+      {isImage && item.filename && inRouter && <ExploreAction filename={item.filename} onClose={onClose} />}
       {onFilmLook && (
         <FooterAction
           onClick={onFilmLook}

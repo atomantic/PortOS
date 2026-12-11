@@ -1682,6 +1682,8 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_visible_image_facets ON media_assets
 
 CREATE INDEX IF NOT EXISTS idx_media_assets_kind_ref ON media_assets (kind, ref);
 
+CREATE INDEX IF NOT EXISTS idx_media_assets_explore_parent ON media_assets ((data->'explore'->>'parent'), created_at DESC) WHERE kind = 'image' AND data ? 'explore';
+
 CREATE TABLE IF NOT EXISTS code_animation_jobs (
       id TEXT PRIMARY KEY,
       status VARCHAR(16) NOT NULL,
