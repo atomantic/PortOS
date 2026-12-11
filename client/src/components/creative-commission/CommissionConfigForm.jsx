@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { getProviders } from '../../services/apiProviders.js';
@@ -102,7 +103,11 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
           />
           <p className="text-xs text-gray-500">
             Edit or replace these notes with your own musical descriptions, not Spotify data. One note is removed only after a track is saved.
-            The current Persistent Mind local API model composes the score; PortOS Synth renders it on this instance.
+            PortOS Synth renders the score on this instance.
+          </p>
+          <p className="text-xs text-gray-500">
+            This commission uses the home model in Persistent Mind, not an install-wide default.
+            {' '}<Link to="/cos/mind?panel=settings" className="font-medium text-port-accent underline">Open Mind Settings</Link> to choose a local API model.
           </p>
         </section>
       )}

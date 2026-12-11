@@ -28,9 +28,10 @@ vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn(async () 
 // The style-source picker links to universe / mood-board pages.
 const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
-function Harness({ assignment, musicTaste } = {}) {
+function Harness({ assignment, musicTaste, dailySynth } = {}) {
   const [form, setForm] = useState(toForm({
     assignment,
+    dailySynth,
     targetAbility: 'music',
     brief: { intent: 'original ambient track', musicTaste: { source: 'digital-twin', ...musicTaste } },
     generation: { lengthSeconds: 45 },
@@ -209,4 +210,10 @@ it('keeps a newly selected model when that selection clears unsupported effort',
   const modelSelect = screen.getAllByRole('combobox').find(select => [...select.options].some(option => option.value === 'plain'));
   fireEvent.change(modelSelect, { target: { value: 'plain' } });
   expect(JSON.parse(screen.getByTestId('assignment').textContent)).toEqual({ providerId: 'agent', model: 'plain', effort: '' });
+});
+
+it('links a Daily Synth Sketch directly to its actual model configuration', () => {
+  render(<Harness dailySynth={{ styleNotes: ['Detuned synths'] }} />);
+  expect(screen.getByRole('link', { name: 'Open Mind Settings' })).toHaveAttribute('href', '/cos/mind?panel=settings');
+  expect(screen.queryByText('AI provider & model')).not.toBeInTheDocument();
 });

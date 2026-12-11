@@ -271,8 +271,8 @@ function CommissionDetail({ id }) {
               </div>
               <div className="flex items-center gap-3 mt-1 text-xs text-gray-500 flex-wrap">
                 <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(commission.schedule)}</span>
-                <span className="flex items-center gap-1" title="AI provider that writes the treatment & plan">
-                  <Cpu className="w-3 h-3" /> {describeAssignment(commission.assignment)}
+                <span className="flex items-center gap-1" title={commission.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
+                  <Cpu className="w-3 h-3" /> {commission.dailySynth ? 'Persistent Mind model' : describeAssignment(commission.assignment)}
                 </span>
                 {Array.isArray(commission.runs) && commission.runs.length > 0 && (
                   <span>Last run {timeAgo(commission.runs[commission.runs.length - 1].ranAt)}</span>
