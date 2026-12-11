@@ -1997,7 +1997,7 @@ describe('Image Gen Routes', () => {
         expect(response.status).toBe(200);
         expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
           params: expect.objectContaining({ cleanC2PA, denoise: false }),
-        }));
+        }), ...(mode === 'grok' ? [{ grokOperatorRender: true }] : []));
       });
 
       it('local mode: body flags flow through into enqueued params', async () => {
@@ -2111,7 +2111,7 @@ describe('Image Gen Routes', () => {
           aspectRatio: '16:9',
           prompt: 'a tavern at dusk',
         }),
-      }));
+      }), { grokOperatorRender: true });
       // Synchronous generateImage MUST NOT be called in grok mode either —
       // the queue takes ownership.
       expect(imageGen.generateImage).not.toHaveBeenCalled();

@@ -452,6 +452,7 @@ export const VIDEO_BACKEND_DISCLOSURES = Object.freeze([
       'Your prompt and any source image are sent to xAI to render the clip.',
       "xAI's terms, retention behavior, and enforcement apply independently of PortOS.",
       'Renders count against your Grok plan.',
+      'Operator-started renders use the Grok coding runner, which can run commands and edit local files. Only submit prompts and files you trust.',
     ]),
     links: Object.freeze([
       Object.freeze({ label: 'xAI legal terms', url: 'https://x.ai/legal' }),

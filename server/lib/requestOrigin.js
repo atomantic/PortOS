@@ -4,6 +4,8 @@
 // `remoteRequestHandler`, `markRemoteServer` (covers the Socket.IO handshake and upgrade a handler
 // never sees) and `isRemoteRequest` preserve remote transport identity across a localhost hop without
 // trusting client headers; the host-control gates refuse a marked request as non-local.
+import { isLocalConnection, isOriginlessCrossSiteBrowserRequest } from '../../lib/portosAuthCore.js';
+
 const remoteRequests = new WeakSet();
 
 export function remoteRequestHandler(handler) {
@@ -26,3 +28,26 @@ export function markRemoteServer(server) {
 }
 
 export const isRemoteRequest = (req) => remoteRequests.has(req);
+
+// Host execution needs operator authority: a peer's credential — the scoped
+// peer token or the legacy Basic password — never qualifies. Password-free
+// installs require a local connection (see isLocalConnection). Neither req.ip
+// nor the machine-local warning acknowledgement can grant authority.
+export const hasHostControl = (auth, localConnection) =>
+  (auth?.enabled === true && auth.authenticated === true && auth.method === 'session')
+  || (auth?.enabled === false && localConnection === true);
+
+// A request the Tailcat ingress accepted arrives from a loopback socket, so
+// the address alone would read as local; the listener's remote mark wins.
+const requestIsLocalConnection = (req) => !isRemoteRequest(req)
+  && isLocalConnection(req.socket?.remoteAddress, req.headers);
+
+// Server-derived HTTP authority; never read caller-provided body fields.
+// A cross-site no-Origin browser request (an <img> load or navigation another
+// page started) is never the operator, even over a loopback socket or a Lax cookie.
+export const requestHasHostControl = (req) => !isOriginlessCrossSiteBrowserRequest(req)
+  && hasHostControl(req.portosAuthContext, requestIsLocalConnection(req));
+
+// Labeled sessions belong to delegated principals, including local CoS agents.
+export const requestHasOperatorHostControl = (req) => req.portosAuthContext?.sessionLabel == null
+  && requestHasHostControl(req);

@@ -137,6 +137,18 @@ describe('grok provider — deriveAspectRatio', () => {
 });
 
 describe('grok provider — generateImage', () => {
+  it('uses coding tools only on the operator image runner', async () => {
+    await grok.generateImage({ prompt: 'a fox', grokOperatorRender: true });
+    const { args } = spawnCalls[0];
+    expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
+    const tools = args[args.indexOf('--tools') + 1].split(',');
+    expect(tools).toContain('run_terminal_command');
+    expect(tools).not.toContain('use_tool');
+    expect(tools).not.toContain('task');
+    await closeChild();
+  });
+
   it('spawns scoped grok with the prompt staged inside the sandbox', async () => {
     const job = await grok.generateImage({ prompt: 'a small fox' });
     expect(job.mode).toBe('grok');

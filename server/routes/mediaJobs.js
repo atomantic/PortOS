@@ -5,6 +5,7 @@
  * cancel something without going through provider-specific endpoints.
  */
 
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { Router } from '../lib/http/index.js';
 import { planDirectTextVideoCanvas } from '../lib/mediaModels/videoCanvas.js';
 import { isRetryNegativePromptAddition, retryPromptParts } from '../services/mediaJobQueue/retryPrompt.js';
@@ -358,7 +359,10 @@ router.post('/:id/retry', asyncHandler(async (req, res) => {
     const { previewRetryModelInput } = await import('../services/mediaJobRetryPreview.js');
     await previewRetryModelInput(retry.kind, retry.params);
   }
-  const result = await enqueueJob(retry);
+  const result = mode === IMAGE_GEN_MODE.GROK && job.params.grokOperatorRender === true && !retry.params.mindResearch
+    && requestHasOperatorHostControl(req) && !isRemoteMediaJob(retry)
+    ? await enqueueJob(retry, { grokOperatorRender: true })
+    : await enqueueJob(retry);
   // Prior chain attempts keep their only execution evidence under the existing
   // archive retention policy. The new job carries one snapshot, not a ledger.
   if (!keepArchived && !removeArchivedJob(job.id)) {

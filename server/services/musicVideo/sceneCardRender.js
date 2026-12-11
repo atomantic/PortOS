@@ -17,7 +17,7 @@ function sceneOrThrow(project, sceneId) {
   return scene;
 }
 
-export async function renderSceneFrames(project, { sceneId, ...input } = {}) {
+export async function renderSceneFrames(project, { sceneId, ...input } = {}, options = {}) {
   const scene = sceneOrThrow(project, sceneId);
   const built = await buildSceneFrameGenerateBody(project, scene, input);
   const { castInputs, ...body } = built;
@@ -25,7 +25,7 @@ export async function renderSceneFrames(project, { sceneId, ...input } = {}) {
   const { executeImageGenerate } = await import('../imageGen/submitJob.js');
   const { validateRequest } = await import('../../lib/validateRequest.js');
   const data = validateRequest(generateSchema, body);
-  const rendered = await executeImageGenerate(data);
+  const rendered = await executeImageGenerate(data, {}, options);
   return { sceneId, ok: true, ...rendered.body, castInputs: rendered.params?.musicVideo?.castInputs || castInputs };
 }
 
@@ -98,13 +98,13 @@ async function buildSceneClipSubmission(project, scene, input = {}) {
   return clipBodyOrThrow(fillSceneClipReferenceFiles(body, { project, scene, castMedia }));
 }
 
-export async function renderSceneClips(project, { sceneId, ...input } = {}) {
+export async function renderSceneClips(project, { sceneId, ...input } = {}, options = {}) {
   const scene = sceneOrThrow(project, sceneId);
   const body = await buildSceneClipSubmission(project, scene, input);
   const { generateBodySchema } = await import('../../lib/videoGenValidation.js');
   const { submitVideoGenJob } = await import('../videoGen/submitJob.js');
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
-  const queued = await submitVideoGenJob(parsed.data, {});
+  const queued = await submitVideoGenJob(parsed.data, {}, options);
   return { sceneId, ok: true, ...queued };
 }

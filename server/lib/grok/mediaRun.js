@@ -1,4 +1,4 @@
-/** Dedicated Grok Build invocation for Media Gen. It is not a CoS coding run. */
+/** Prepare isolated working directories for restricted or operator-authorized Grok renders. */
 import { lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
@@ -9,6 +9,7 @@ import { GROK_BUILTIN_TOOLS } from '../grok.js';
 import { withSpawnCwdEnv } from '../spawnCwd.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
+const OPERATOR_TOOLS = ['run_terminal_command', 'read_file', 'write', 'search_replace'];
 const IMAGE_OUTPUT = /^(?:[1-9][0-9]*|output|base|first-frame)\.(?:png|jpe?g|webp)$/i;
 const VIDEO_OUTPUT = /^(?:[1-9][0-9]*|output)\.mp4$/i;
 const DIR_KEYS = ['hooks', 'plugins', 'mcpServers', 'lspServers'];
@@ -48,7 +49,7 @@ function mediaEnv(grokHome) {
 }
 
 /** Prepare and inspect exactly the home, workspace and enforced profile used at launch. */
-export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt }) {
+export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, operator = false }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(tool => !MEDIA_TOOLS.has(tool))) {
     throw scopeError('an unsupported tool was requested');
   }
@@ -57,7 +58,7 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt }) {
     .catch(() => { throw scopeError('Grok is not set up in this account'); });
   const env = mediaEnv(grokHome);
   const resolvedBin = !isAbsolute(bin) && (bin.includes('/') || bin.includes(sep)) ? resolve(bin) : bin;
-  // A named, per-job profile makes Grok refuse if the OS can't enforce it.
+  // A named, per-job profile makes restricted Grok refuse if the OS can't enforce it.
   // Grok's built-in profiles instead warn and continue on some hosts.
   const sessionId = randomUUID();
   const profile = `portos-media-${sessionId}`;
@@ -69,29 +70,31 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt }) {
   const promptPath = join(configDir, 'media-prompt.txt');
   // macOS minimal permits the workspace file but can deny opening /dev/stdin.
   await writeFile(promptPath, prompt, { mode: 0o600, flag: 'wx' });
-  const scoped = ['--sandbox', profile];
+  // Only the operator render route can select the coding toolset. On current
+  // Grok the named sandbox also blocks native asset saves; using the coding
+  // runner is explicit, not a retry/fallback from an automated render.
+  const coding = operator === true;
+  const scoped = ['--sandbox', coding ? 'disabled' : profile];
   const launch = prepareCliSpawn(resolvedBin, [...scoped, 'inspect', '--json']);
   const result = await bufferedSpawn(launch.command, launch.args, {
     cwd, env: withSpawnCwdEnv(env, cwd), timeoutMs: 15_000, shell: false,
   });
   if (!result.success || /sandbox could not be applied|profile is not in effect/i.test(result.stderr)) {
-    throw scopeError('the CLI could not enforce the media sandbox');
+    throw scopeError(coding ? 'the CLI could not inspect the operator workspace' : 'the CLI could not enforce the media sandbox');
   }
   assertGrokMediaInspection(result.stdout, cwd);
-  const allowed = [...new Set(tools)];
+  const allowed = [...new Set([...tools, ...(coding ? OPERATOR_TOOLS : [])])];
   const scopedArgs = [
     ...scoped, '--session-id', sessionId, '--output-format', 'plain',
-    '--permission-mode', 'dontAsk', '--tools', allowed.join(','),
-    '--disallowed-tools', GROK_BUILTIN_TOOLS.filter(tool => !MEDIA_TOOLS.has(tool)).join(','),
+    '--permission-mode', coding ? 'bypassPermissions' : 'dontAsk', '--tools', allowed.join(','),
+    '--disallowed-tools', GROK_BUILTIN_TOOLS.filter(tool => !allowed.includes(tool)).join(','),
     // Grok classifies GenerateImage/GenerateVideo's native artifact save as
-    // Edit. Keep dontAsk and consent only to that permission class: --tools
-    // exposes only the selected media tools; generic editors/writers stay
-    // absent and the enforced sandbox still bounds filesystem access.
+    // Edit. Restricted renders still use dontAsk and expose no coding tools.
     '--allow', 'Edit',
-    '--deny', 'Bash', '--deny', 'Read', '--deny', 'Grep',
+    ...(coding ? [] : ['--deny', 'Bash', '--deny', 'Read', '--deny', 'Grep']),
     '--deny', 'WebFetch', '--deny', 'WebSearch', '--deny', 'MCPTool',
     '--no-subagents', '--disable-web-search', '--no-memory', '--no-plan',
-    '--max-turns', String(allowed.length + 2), '--prompt-file', promptPath,
+    '--max-turns', String(coding ? 10 : allowed.length + 2), '--prompt-file', promptPath,
   ];
   return {
     env, args: scopedArgs, cwd,

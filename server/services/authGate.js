@@ -7,7 +7,6 @@ import {
   browserRequestRefusal,
   HOST_CONTROL_FORBIDDEN_MESSAGE,
   isLocalConnection,
-  isOriginlessCrossSiteBrowserRequest,
   extractBasicPassword,
 } from '../../lib/portosAuthCore.js';
 import { getSettings, settingsEvents } from './settings.js';
@@ -19,7 +18,7 @@ import {
 } from '../lib/apiAccessPolicy.js';
 import { sendErrorResponse, ServerError } from '../lib/errorHandler.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
-import { isRemoteRequest } from '../lib/requestOrigin.js';
+import { hasHostControl, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
 import { isHostControlRoute, isPublicActionRoute } from '../lib/hostControlRoutes.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { isPairedPeer } from '../lib/peerPairing.js';
@@ -279,26 +278,7 @@ export const authGate = async (req, res, next) => {
   }));
 };
 
-// Host execution needs operator authority: a peer's credential — the scoped
-// peer token or the legacy Basic password — never qualifies. Password-free
-// installs require a local connection (see isLocalConnection). Neither req.ip
-// nor the machine-local warning acknowledgement can grant authority.
-const hasHostControl = (auth, localConnection) =>
-  (auth?.enabled === true && auth.authenticated === true && auth.method === 'session')
-  || (auth?.enabled === false && localConnection === true);
-
-export { HOST_CONTROL_FORBIDDEN_MESSAGE };
-
-// A request the Tailcat ingress accepted arrives from a loopback socket, so
-// the address alone would read as local; the listener's remote mark wins.
-const requestIsLocalConnection = (req) => !isRemoteRequest(req)
-  && isLocalConnection(req.socket?.remoteAddress, req.headers);
-
-// Server-derived HTTP authority; never read caller-provided body fields.
-// A cross-site no-Origin browser request (an <img> load or navigation another
-// page started) is never the operator, even over a loopback socket or a Lax cookie.
-export const requestHasHostControl = (req) => !isOriginlessCrossSiteBrowserRequest(req)
-  && hasHostControl(req.portosAuthContext, requestIsLocalConnection(req));
+export { HOST_CONTROL_FORBIDDEN_MESSAGE, requestHasHostControl };
 
 // Re-check at tool dispatch, after any STT/LLM wait. A handshake/session that
 // was valid when a turn started is not a durable grant to execute later.

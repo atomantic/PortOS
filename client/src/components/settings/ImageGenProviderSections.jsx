@@ -441,7 +441,7 @@ function GrokSection({ form, parallelBounds, toggleProvider }) {
         <code className="text-gray-400"> image_gen </code> tool (and
         <code className="text-gray-400"> image_edit </code> for image-to-image) — invoked headlessly.
         Uses your logged-in Grok session, no XAI_API_KEY required. Not every Grok plan includes
-        image generation; if yours doesn't, leave this off.
+        image generation; if yours doesn't, leave this off. Manual renders use Grok's coding runner, which can run commands and edit local files. Only submit prompts and files you trust.
       </p>
       <label className="flex items-center gap-3 cursor-pointer">
         <input type="checkbox" checked={grokEnabled} onChange={toggleProvider('grokEnabled', IMAGE_GEN_MODE.GROK)} className="rounded" />

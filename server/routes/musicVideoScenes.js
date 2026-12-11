@@ -4,6 +4,7 @@
  * against the remaining routes is unchanged.
  */
 
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import {
   musicVideoApproveFinalSchema,
   musicVideoColorMatchTakePatchSchema,
@@ -231,13 +232,13 @@ router.post('/:id/scenes/:sceneId/merge-previous', asyncHandler(async (req, res)
 router.post('/:id/scenes/:sceneId/frame', asyncHandler(async (req, res) => {
   const project = await requireProject(req.params.id);
   const options = validateRequest(musicVideoSceneFrameRenderSchema, req.body ?? {});
-  res.json(await renderSceneFrames(project, { sceneId: req.params.sceneId, ...options }));
+  res.json(await renderSceneFrames(project, { sceneId: req.params.sceneId, ...options }, { grokOperatorRender: requestHasOperatorHostControl(req) }));
 }));
 
 router.post('/:id/scenes/:sceneId/clip', asyncHandler(async (req, res) => {
   const project = await requireProject(req.params.id);
   const options = validateRequest(musicVideoSceneClipRenderSchema, req.body ?? {});
-  res.json(await renderSceneClips(project, { sceneId: req.params.sceneId, ...options }));
+  res.json(await renderSceneClips(project, { sceneId: req.params.sceneId, ...options }, { grokOperatorRender: requestHasOperatorHostControl(req) }));
 }));
 
 // Move a shot's start; the shot before it ends at the same time, so the cut between them moves.
