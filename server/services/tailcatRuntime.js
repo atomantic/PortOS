@@ -10,7 +10,7 @@ import { MIN_TAILCAT_VERSION, PINNED_TAILCAT_VERSION, parseTailcatVersion, isTai
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
 import { atomicWrite } from '../lib/fileUtils.js';
 import { isTestRunner } from '../lib/runtimeEnv.js';
-import { findCommandOnPath, safeChildProcessEnv } from '../lib/processEnv.js';
+import { findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv } from '../lib/processEnv.js';
 import { ServerError } from '../lib/errorHandler.js';
 
 const GO_INSTALL_PKG = `github.com/tailscale/tailcat/cmd/tailcat@v${PINNED_TAILCAT_VERSION}`;
@@ -120,8 +120,7 @@ export function listTailcatInstallers({
     const brewEnv = {
       // Auto-update pulls the whole formula index before installing a ~10MB
       // bottle; the operator asked to add a peer, not to refresh Homebrew.
-      HOMEBREW_NO_AUTO_UPDATE: '1',
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
+      ...softwareInstallerEnv(),
       HOMEBREW_NO_INSTALL_CLEANUP: '1',
     };
     installers.push({
@@ -220,9 +219,9 @@ function summarizeInstallError(error) {
   return text.length > 240 ? `${text.slice(0, 240)}…` : text;
 }
 
-async function runInstallCommand(bin, args, extraEnv = {}) {
+async function runInstallCommand(bin, args, env = safeChildProcessEnv()) {
   const result = await bufferedSpawn(bin, args, {
-    env: safeChildProcessEnv(extraEnv),
+    env,
     timeoutMs: INSTALL_TIMEOUT_MS,
   });
   if (result.success) return;

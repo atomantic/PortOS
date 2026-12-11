@@ -55,7 +55,67 @@ const loomRunSnapshot = (production) => Object.freeze({
   },
 });
 
+const softwareJobProperties = {
+  event: { type: 'string', enum: ['start', 'progress', 'complete', 'error'] },
+  kind: { type: 'string' },
+  message: { type: 'string' },
+  jobId: { type: 'string' },
+  startedAt: { type: 'string', format: 'date-time' },
+  sequence: { type: 'integer', minimum: 1 },
+  code: { type: 'string' },
+};
+const softwareJobRequired = ['event', 'kind', 'message', 'jobId', 'startedAt', 'sequence'];
+const softwareStepProperties = {
+  step: { type: 'string' },
+  status: { type: 'string' },
+};
+const softwareProgress = (summary, properties = {}, required = []) => ({
+  direction: 'server-to-client',
+  summary,
+  payloadSchema: {
+    type: 'object',
+    required: [...softwareJobRequired, ...required],
+    properties: { ...softwareJobProperties, ...properties },
+  },
+});
+const runtimeUpdateProperties = {
+  ...softwareStepProperties,
+  message: { type: 'string' },
+  timestamp: { type: 'integer' },
+};
+const runtimeJobProgress = softwareProgress('Node.js and pm2 job output.', runtimeUpdateProperties, ['step', 'status', 'timestamp']);
+
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  'software:blender': softwareProgress('Managed Blender installation output.', {
+    ...softwareStepProperties, version: { type: 'string' },
+  }, ['step', 'status', 'version']),
+  'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {
+    ...softwareStepProperties, name: { type: ['string', 'null'] },
+  }, ['step', 'status', 'name']),
+  'ytdlp:update': softwareProgress('yt-dlp installation and update output.'),
+  'portos:update:step': {
+    direction: 'server-to-client',
+    summary: 'PortOS self-update, Node.js and pm2 progress. Node.js and pm2 jobs include job identity and a terminal outcome.',
+    payloadSchema: {
+      anyOf: [runtimeJobProgress.payloadSchema, {
+        type: 'object',
+        required: ['step', 'status', 'message', 'timestamp'],
+        properties: runtimeUpdateProperties,
+        additionalProperties: false,
+      }],
+    },
+  },
+  'localLlm:progress': {
+    direction: 'server-to-client',
+    summary: 'Local LLM operation output. Background Ollama upgrades include job identity and a terminal outcome.',
+    payloadSchema: {
+      anyOf: [softwareProgress('Ollama upgrade output.').payloadSchema, {
+        type: 'object',
+        properties: { event: { type: 'string' }, message: { type: 'string' } },
+        not: { required: ['jobId'] },
+      }],
+    },
+  },
   'continuity:report': {
     direction: 'server-to-client',
     summary: 'Continuity findings for a completed clip.',

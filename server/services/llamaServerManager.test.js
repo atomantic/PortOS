@@ -26,6 +26,8 @@ import * as settingsModule from './settings.js';
 import * as bufferedSpawnModule from '../lib/bufferedSpawn.js';
 import * as streamingSpawnModule from '../lib/streamingSpawn.js';
 import { PORTS } from '../lib/ports.js';
+import { startHomebrewJob } from './homebrewUpgrades.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 import { EventEmitter } from 'events';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -723,13 +725,15 @@ describe('llamaServerManager', () => {
 
       const install = installLlamaServer();
       const failure = expect(install).rejects.toMatchObject({ status: 502, message: expect.stringContaining('timed out') });
-      await expect(installLlamaServer()).rejects.toMatchObject({ status: 409, code: 'LLAMA_INSTALL_IN_PROGRESS' });
+      await expect(installLlamaServer()).rejects.toMatchObject({ status: 409, code: 'SOFTWARE_JOB_BUSY' });
       expect(probe).toHaveBeenCalledTimes(1);
       expect(spawn).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
-      await failure;
       expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+      await expect(installLlamaServer()).rejects.toMatchObject({ code: 'SOFTWARE_JOB_BUSY' });
+      endProcess(child, 1);
+      await failure;
 
       const retry = installLlamaServer();
       await Promise.resolve();
@@ -756,7 +760,7 @@ describe('llamaServerManager', () => {
       endProcess(installChild, 0);
       await Promise.resolve();
       expect(spawn).toHaveBeenCalledTimes(2);
-      await expect(installLlamaServer()).rejects.toMatchObject({ status: 409, code: 'LLAMA_INSTALL_IN_PROGRESS' });
+      await expect(installLlamaServer()).rejects.toMatchObject({ status: 409, code: 'SOFTWARE_JOB_BUSY' });
 
       await vi.advanceTimersByTimeAsync(60_000);
       await failure;
@@ -781,8 +785,9 @@ describe('llamaServerManager', () => {
     const installChild = fakeSpawnProcess();
     const linkChild = fakeSpawnProcess();
     const spawnCalls = [];
-    vi.spyOn(childProcess, 'spawn').mockImplementation((cmd, args) => {
-      spawnCalls.push({ cmd, args });
+    vi.stubEnv('PORTOS_API_TOKEN', 'example-secret');
+    vi.spyOn(childProcess, 'spawn').mockImplementation((cmd, args, options) => {
+      spawnCalls.push({ cmd, args, env: options.env });
       const child = args[0] === 'install' ? installChild : linkChild;
       // The binary shows up on PATH because `brew link` ran — key the mock off
       // that spawn, not a wall-clock timer. A timer races the install child's
@@ -793,12 +798,19 @@ describe('llamaServerManager', () => {
       return child;
     });
 
-    const result = await installLlamaServer();
-    expect(result.success).toBe(true);
-    expect(spawnCalls).toEqual([
-      { cmd: 'brew', args: ['install', 'llama.cpp'] },
-      { cmd: 'brew', args: ['link', '--overwrite', 'llama.cpp'] },
-    ]);
+    try {
+      const result = await installLlamaServer();
+      expect(result.success).toBe(true);
+      const expectedEnv = processEnv.softwareInstallerEnv();
+      expect(spawnCalls).toEqual([
+        { cmd: 'brew', args: ['install', 'llama.cpp'], env: processEnv.safeChildProcessOptions({ env: expectedEnv }).env },
+        { cmd: 'brew', args: ['link', '--overwrite', 'llama.cpp'], env: expectedEnv },
+      ]);
+      expect(expectedEnv).not.toHaveProperty('PORTOS_API_TOKEN');
+      expect(expectedEnv.HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK).toBe('1');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('surfaces brew link output when the link step fails', async () => {
@@ -861,23 +873,66 @@ describe('llamaServerManager', () => {
       vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(homebrewBinaryPath);
       stubBrewInfo();
       const progress = vi.fn();
-      const stream = vi.spyOn(streamingSpawnModule, 'runStreamingCommand').mockImplementation(async (_cmd, _args, onLine) => {
-        onLine('Updated llama.cpp');
-        return { success: true };
+      vi.stubEnv('PORTOS_API_TOKEN', 'example-secret');
+      const stream = vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+        const child = fakeSpawnProcess();
+        queueMicrotask(() => {
+          child.stdout.emit('data', 'Updated llama.cpp\n');
+          endProcess(child, 0);
+        });
+        return child;
       });
 
-      const result = await upgradeLlamaServer({ onProgress: progress });
-
-      expect(result).toMatchObject({ success: true });
-      expect(stream).toHaveBeenCalledWith(
-        'brew',
-        ['upgrade', 'llama.cpp'],
-        expect.any(Function),
-        { timeoutMs: 30 * 60 * 1000 },
-      );
+      try {
+        const result = await upgradeLlamaServer({ onProgress: progress });
+        expect(result).toMatchObject({ success: true });
+        expect(stream).toHaveBeenCalledExactlyOnceWith('brew', ['upgrade', 'llama.cpp'], expect.objectContaining({
+          env: processEnv.safeChildProcessOptions({ env: processEnv.softwareInstallerEnv() }).env,
+          detached: process.platform !== 'win32',
+        }));
+        const childEnv = stream.mock.calls[0][2].env;
+        expect(childEnv).not.toHaveProperty('PORTOS_API_TOKEN');
+        expect(childEnv.HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK).toBe('1');
+      } finally {
+        vi.unstubAllEnvs();
+      }
       expect(progress).toHaveBeenCalledWith({ event: 'progress', message: 'Updating llama.cpp via Homebrew…' });
       expect(progress).toHaveBeenCalledWith({ event: 'progress', message: 'Updated llama.cpp' });
       expect(execPm2Calls.some((args) => args[0] === 'start' || args[0] === 'delete')).toBe(false);
+    });
+
+    it('shares the Homebrew mutation lane in both directions', async () => {
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(homebrewBinaryPath);
+      const probe = stubBrewInfo();
+      const homebrew = acquireSoftwareJob('homebrew', { label: 'A Homebrew job', usesHomebrew: true });
+      try {
+        await expect(upgradeLlamaServer()).rejects.toMatchObject({
+          status: 409, code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'homebrew' } },
+        });
+        expect(probe).not.toHaveBeenCalled();
+      } finally {
+        homebrew.release();
+      }
+
+      const entered = Promise.withResolvers();
+      const pending = Promise.withResolvers();
+      vi.spyOn(streamingSpawnModule, 'runStreamingCommand').mockImplementation(() => {
+        entered.resolve();
+        return pending.promise;
+      });
+      const upgrade = upgradeLlamaServer();
+      try {
+        await Promise.race([entered.promise, upgrade]);
+        await expect(startHomebrewJob({
+          kind: 'upgrade',
+          deps: { platform: 'darwin', brew: '/example/bin/brew', assertIdle: vi.fn() },
+        })).rejects.toMatchObject({
+          status: 409, code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'llama.cpp' } },
+        });
+      } finally {
+        pending.resolve({ success: true });
+        await upgrade;
+      }
     });
 
     it('restarts a managed server with its recovered launch configuration', async () => {
@@ -1130,7 +1185,7 @@ describe('llamaServerManager', () => {
         'winget',
         ['upgrade', '--id', 'ggml.llamacpp', '--exact', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'],
         expect.any(Function),
-        { timeoutMs: 30 * 60 * 1000 },
+        expect.objectContaining({ timeoutMs: 30 * 60 * 1000 }),
       );
     });
 

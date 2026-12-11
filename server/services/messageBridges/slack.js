@@ -5,6 +5,7 @@ import { SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN } from '../../lib/mes
 import { SLACK_USER_SCOPES, slackApi } from './slackApi.js';
 import { subscribeSlackSocket } from './slackSocket.js';
 
+const MAX_TEXT_LENGTH = 40_000;
 const TS = /^\d{1,12}\.\d{1,6}$/;
 const USER_ID = /^[UW][A-Z0-9]{2,31}$/;
 const TEAM_ID = /^T[A-Z0-9]{2,31}$/;
@@ -165,12 +166,16 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
         && (!isChannel(channel) || account.syncConfig?.slackChannelIds?.includes(id) === true);
     },
 
+    maxTextLength: MAX_TEXT_LENGTH,
+
     async sendText({ chatId, text, replyToId }) {
-      const { ts } = await call('chat.postMessage', {
+      const result = await call('chat.postMessage', {
         channel: chatId, text,
         ...(TS.test(replyToId) ? { thread_ts: replyToId } : {}),
         unfurl_links: false, unfurl_media: false,
       });
+      if (result.success === false) return result;
+      const { ts } = result;
       if (!TS.test(ts)) throw new Error('Slack did not confirm the sent message.');
       return { externalId: messageId(chatId, ts) };
     },

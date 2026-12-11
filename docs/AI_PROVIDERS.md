@@ -111,7 +111,10 @@ narrowing. Edit connection-owned fields on the service. Peer installs resolve
 the same saved reference against their own services and credentials.
 
 Execution speed is a separate selection where the runtime supports it.
-**Inherit/default** follows the existing route, **Standard** overrides an
-inherited fast tier, and **Fast** can use more subscription credits. An
+**Inherit/default** uses the preset’s saved speed if present. For Codex CoS
+tasks and schedules without a speed selection, PortOS disables Fast and Ultra
+Fast for that launch instead of inheriting the last interactive session’s
+setting. Explicit TUI provider arguments still apply. **Standard** explicitly
+requests standard service, and **Fast** can use more subscription credits. An
 unsupported saved option is shown with a reason and can be cleared. Check
 the run's effective tier evidence before treating a request as confirmed.

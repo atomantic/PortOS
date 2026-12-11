@@ -7,11 +7,12 @@
  * Incoming messages become inbox rows; the user's own messages are returned separately as `sent` rows that
  * only feed the activity timeline, matching how Gmail treats sent mail.
  */
-import { MemoryStorage } from '@mtcute/core';
+import { MemoryStorage, tl } from '@mtcute/core';
 import { TelegramClient } from '@mtcute/core/client.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { createNodeCryptoProvider, createNodePlatform, createTcpTransport } from './telegramRuntime.js';
 
+const MAX_TEXT_LENGTH = 4_096;
 const DIALOG_LIMIT = 50;
 const MESSAGES_PER_DIALOG = 20;
 
@@ -119,6 +120,22 @@ export function telegramConnectionError(error) {
     : 'Could not reach Telegram. PortOS will retry.';
 }
 
+const SEND_REFUSALS = {
+  MESSAGE_TOO_LONG: 'The message is too long for Telegram.',
+  PEER_ID_INVALID: 'Telegram could not find that conversation.',
+  CHAT_WRITE_FORBIDDEN: 'Telegram does not allow sending to that conversation.',
+};
+
+function telegramSendRefusal(error) {
+  // A transport timeout, server error or duplicate random ID cannot rule out delivery.
+  if (!tl.RpcError.is(error) || ![400, 401, 403, 406, 420].includes(error.code) || error.text === 'RANDOM_ID_DUPLICATE') return null;
+  const reason = Object.hasOwn(SEND_REFUSALS, error.text) ? SEND_REFUSALS[error.text] : 'Telegram refused the message.';
+  if (error.code === 420 && Number.isSafeInteger(error.seconds)) {
+    return { success: false, status: 429, code: 'TELEGRAM_RATE_LIMITED', error: `Telegram asked PortOS to wait ${error.seconds} seconds before trying again.` };
+  }
+  return { success: false, status: 422, code: 'TELEGRAM_SEND_REFUSED', error: reason };
+}
+
 const identityOf = (user) => ({
   name: peerName(user),
   ...(user?.username ? { handle: `@${user.username}` } : {}),
@@ -217,11 +234,19 @@ export function createTelegramBridge({ label, apiId, apiHash, onMessage, createC
       return false;
     },
 
+    maxTextLength: MAX_TEXT_LENGTH,
+
     async sendText({ chatId, text, replyToId }) {
       const chat = Number(chatId);
       const replyTo = replyToId != null && Number.isSafeInteger(Number(replyToId)) ? Number(replyToId) : undefined;
-      const message = await client.sendText(chat, text, replyTo ? { replyTo } : undefined);
-      return { externalId: telegramExternalId(String(chat), message.id) };
+      try {
+        const message = await client.sendText(chat, text, replyTo ? { replyTo } : undefined);
+        return { externalId: telegramExternalId(String(chat), message.id) };
+      } catch (error) {
+        const refusal = telegramSendRefusal(error);
+        if (refusal) return refusal;
+        throw error;
+      }
     },
 
     async logOut() {

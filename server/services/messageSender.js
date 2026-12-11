@@ -44,6 +44,7 @@ export async function sendDraft(draftId, io) {
 
   let delivery = null;
   let validateClaim;
+  let chatApp;
   if (draft.sendVia === 'playwright') {
     const prepared = await prepareBrowserDelivery(account, draft);
     if (prepared.refusal) return prepared.refusal;
@@ -56,7 +57,7 @@ export async function sendDraft(draftId, io) {
       };
     }
   } else if (draft.sendVia === 'bridge') {
-    const { resolveBridgeDraftTarget, prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
+    const { bridgeChatApp, resolveBridgeDraftTarget, prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
     const target = await resolveBridgeDraftTarget(account, draft);
     if (!target) {
       return { success: false, status: 409, code: 'BRIDGE_DESTINATION_UNRESOLVED', error: 'The destination chat is unavailable. Sync the account and review the draft again.' };
@@ -72,8 +73,10 @@ export async function sendDraft(draftId, io) {
     const prepared = await prepareBridgeDelivery(account, draft, target);
     if (prepared.refusal) return prepared.refusal;
     delivery = prepared.delivery;
+    chatApp = bridgeChatApp(account.type);
     validateClaim = claimed => {
       assertDestinationApproved(claimed);
+      prepared.validateClaim?.(claimed);
       // iMessage delivery preparation validates the exact body passed to Messages.app.
       if (account.type === 'imessage' && claimed.body !== draft.body) {
         throw new ServerError('The approved iMessage reply changed. Send the current draft again.', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
@@ -115,7 +118,7 @@ export async function sendDraft(draftId, io) {
         success: false,
         deliveryUnknown: true,
         status: 502,
-        error: 'The send failed after it started, so PortOS cannot tell whether the message left. Check the Sent folder, then record the outcome. PortOS will not resend it.'
+        error: `The send failed after it started, so PortOS cannot tell whether the message left. ${chatApp ? `Open the chat in ${chatApp}` : 'Check the Sent folder'}, then record the outcome. PortOS will not resend it.`
       };
     });
 

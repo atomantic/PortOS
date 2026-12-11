@@ -15,6 +15,7 @@ import { tmpdir } from 'os';
 import { probeVideoStreamInfo, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { getSettings } from '../settings.js';
 import {
@@ -44,7 +45,6 @@ const FAL_UPSCALE_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
 const FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const FAL_SEEDVR2_NOISE_SCALE = 0.1;
 
-const activeUpscales = new Map();
 
 const upscaledPrompt = (prompt, targetResolution) => (
   prompt ? `${prompt} (${targetResolution} SeedVR2)` : `(upscaled ${targetResolution} SeedVR2)`
@@ -89,36 +89,24 @@ export async function enqueueFalSeedvr2Upscale(historyId, {
   });
 }
 
-/** Cancel an in-flight fal.ai SeedVR2 upscale job locally and remotely. */
-export function cancel(jobId) {
-  const entry = activeUpscales.get(jobId);
-  if (!entry) return false;
-  entry.aborted = true;
-  entry.controller.abort();
-  void cancelFalRequest(entry);
-  return true;
-}
-
 /** Queue worker invoked by `mediaJobQueue` for `kind: 'video-upscale', mode: 'fal'`. */
-export async function runVideoUpscale(request) {
+async function upscaleVideo({ jobId, params, signal, emitProgress }) {
   const {
-    jobId,
     historyId,
     sourceFilename,
     targetResolution = DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION,
     musicVideo = null,
-  } = request;
+  } = params;
 
-  const entry = createFalRequestEntry(null);
-  activeUpscales.set(jobId, entry);
+  const entry = createFalRequestEntry(null, signal);
+  const cancelRemote = () => { void cancelFalRequest(entry); };
+  signal.addEventListener('abort', cancelRemote, { once: true });
   const renderStartedAtMs = Date.now();
   let jobTmpDir = null;
   let unpublishedPath = null;
-  let result = null;
-  let failureReason = null;
 
   const assertNotAborted = () => {
-    if (entry.aborted) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
+    if (signal.aborted) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
   };
 
   try {
@@ -144,9 +132,9 @@ export async function runVideoUpscale(request) {
     try {
       const ext = extname(sourcePath).toLowerCase() === '.mov' ? '.mov' : '.mp4';
       const strippedPath = join(stripDir, `upload${ext}`);
-      await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal: entry.controller.signal });
+      await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal });
       assertNotAborted();
-      const sourceBytes = await readFile(strippedPath, { signal: entry.controller.signal });
+      const sourceBytes = await readFile(strippedPath, { signal });
       assertNotAborted();
       const mime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
       dataUri = `data:${mime};base64,${sourceBytes.toString('base64')}`;
@@ -155,14 +143,14 @@ export async function runVideoUpscale(request) {
     }
 
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, message: 'Uploading clip to fal.ai…' });
+    emitProgress({ progress: 0.05, message: 'Uploading clip to fal.ai…' });
     videoGenEvents.emit('activity', { generationId: jobId });
 
     const videoUrl = await hostFalDataUri({
       apiKey,
       dataUri,
       fileName: `upscale-${historyId.slice(0, 8)}`,
-      signal: entry.controller.signal,
+      signal,
     });
     assertNotAborted();
 
@@ -175,7 +163,7 @@ export async function runVideoUpscale(request) {
         target_resolution: targetResolution,
         noise_scale: FAL_SEEDVR2_NOISE_SCALE,
       },
-      signal: entry.controller.signal,
+      signal,
     });
     entry.cancelUrl = receipt.cancel_url;
     assertNotAborted();
@@ -189,7 +177,7 @@ export async function runVideoUpscale(request) {
       onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
       onStatus: (status) => {
         const label = status === 'IN_QUEUE' ? 'Queued on fal.ai SeedVR2…' : 'Upscaling on fal.ai SeedVR2…';
-        videoGenEvents.emit('progress', { generationId: jobId, progress: status === 'IN_QUEUE' ? 0.15 : 0.5, message: label });
+        emitProgress({ progress: status === 'IN_QUEUE' ? 0.15 : 0.5, message: label });
       },
     });
     if (completion.outcome === 'canceled') {
@@ -199,11 +187,11 @@ export async function runVideoUpscale(request) {
       throw new ServerError(completion.reason || 'fal.ai SeedVR2 upscale failed', { status: 502, code: 'FAL_UPSCALE_FAILED' });
     }
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.85, message: 'Downloading upscaled clip…' });
+    emitProgress({ progress: 0.85, message: 'Downloading upscaled clip…' });
     const deadline = Date.now() + FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS;
     const payload = await readCompletedFalResult(receipt.response_url, {
       apiKey,
-      signal: entry.controller.signal,
+      signal,
       deadline,
       label: 'SeedVR2 result retrieval',
     });
@@ -213,7 +201,7 @@ export async function runVideoUpscale(request) {
     }
 
     const rawBytes = await readCompletedFalResult(outUrl, {
-      signal: entry.controller.signal,
+      signal,
       deadline,
       binary: true,
       binaryTimeoutMs: FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS,
@@ -240,16 +228,16 @@ export async function runVideoUpscale(request) {
       height: outHeight,
       frameCount: outFrames,
       audioSourcePath: sourcePath,
-      signal: entry.controller.signal,
+      signal,
     });
     if (!finalized.ok) {
       throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
     }
 
     unpublishedPath = null;
-    result = await publishUpscaledVideo({
+    const result = await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-      isCanceled: () => entry.aborted,
+      isCanceled: () => signal.aborted,
       buildFields: measured => {
         const width = measured.width ?? outWidth;
         const height = measured.height ?? outHeight;
@@ -271,21 +259,28 @@ export async function runVideoUpscale(request) {
       formatSuccessLog: row => `✅ Upscaled [${newId.slice(0, 8)}] on fal-seedvr2: ${newFilename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
     });
     if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
+    return result;
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
     if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
       await cancelFalRequest(entry);
     }
-    const reason = entry.aborted ? 'Canceled while running' : (err?.message || 'Upscale failed');
-    if (entry.aborted) console.log(`🛑 Video upscale canceled [${jobId.slice(0, 8)}]`);
-    else console.error(`❌ Video upscale failed [${jobId.slice(0, 8)}]: ${reason}`);
-    failureReason = reason;
+    throw err;
   } finally {
+    signal.removeEventListener('abort', cancelRemote);
     if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
-    activeUpscales.delete(jobId);
   }
-
-  if (failureReason) videoGenEvents.emit('failed', { generationId: jobId, error: failureReason });
-  else videoGenEvents.emit('completed', { generationId: jobId, ...result });
-  return result;
 }
+
+const runner = createDerivedJobRunner({
+  label: 'Video upscale',
+  events: videoGenEvents,
+  started: (id, { historyId, targetResolution = DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION }) => ({
+    id, upscaledFrom: historyId, upscaleMethod: 'fal-seedvr2',
+    upscaleRuntime: FAL_SEEDVR2_RUNTIME_ID, resolution: targetResolution, etaMs: null,
+  }),
+  run: upscaleVideo,
+});
+
+export const { cancel } = runner;
+export const runVideoUpscale = ({ jobId, ...params }) => runner.start(jobId, params);

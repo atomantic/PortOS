@@ -35,7 +35,7 @@ vi.mock('../lib/portosEnv.js', async (importOriginal) => {
   };
 });
 
-const { __testing, startNodeUpdate } = await import('./nodeRuntime.js');
+const { __testing, getNodeRuntimeJobs, startNodeUpdate } = await import('./nodeRuntime.js');
 const { resolvePinnedNodeInterpreter } = await import('../lib/nodeInterpreterPin.js');
 
 const running = process.version;
@@ -98,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
   it('installs with nvm, pins PortOS to the new binary and launches the restart', async () => {
     const { result, emit } = await runNodeUpdate();
 
-    expect(result).toEqual({ started: true, restart: true });
+    expect(result).toEqual({ started: true, restart: true, jobId: expect.any(String) });
     expect(emit).not.toHaveBeenCalledWith('portos:update:error', expect.anything());
 
     const install = mocks.runStreamingCommand.mock.calls.find(([, args]) => args.includes('install'));
@@ -144,16 +144,20 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { result, emit } = await runNodeUpdate({ acknowledgeBusy: true });
 
-    expect(result).toEqual({ started: true, restart: true });
+    expect(result).toEqual({ started: true, restart: true, jobId: expect.any(String) });
     expect(emit).not.toHaveBeenCalledWith('portos:update:error', expect.anything());
     expect(readPin()).toContain(`PORTOS_NODE_INTERPRETER=${nodeBinary}`);
   });
 
   it('restores the previous pin when the restart is refused after the install', async () => {
     mocks.startPortosSelfUpdate.mockRejectedValue(Object.assign(new Error('Update already in progress'), { code: 'UPDATE_IN_PROGRESS' }));
-    const { emit } = await runNodeUpdate();
+    const { emit, result } = await runNodeUpdate();
 
     expect(readPin()).not.toContain(nodeBinary);
+    const { lastJob } = getNodeRuntimeJobs();
+    const terminal = { event: 'error', jobId: result.jobId, message: 'Update already in progress' };
+    expect(lastJob.lines.at(-1)).toMatchObject(terminal);
+    expect(emit).toHaveBeenCalledWith('portos:update:step', expect.objectContaining(terminal));
     expect(emit).toHaveBeenCalledWith('portos:update:error', expect.objectContaining({ message: 'Update already in progress' }));
   });
 

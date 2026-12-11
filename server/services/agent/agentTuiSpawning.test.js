@@ -203,8 +203,24 @@ describe('agent TUI spawning', () => {
     }, 'codex-configured-default', { shell: '/bin/zsh' });
 
     expect(config.command).toBe('codex');
-    expect(config.args).toEqual(['--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false']);
-    expect(config.commandLine).toBe('codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
+    expect(config.args).toEqual(['-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false', '--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false']);
+    expect(config.commandLine).toBe('codex -c features.fast_mode=false -c features.ultrafast_mode=false --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
+  });
+
+  it('keeps a CoS Codex TUI preset’s explicitly selected Fast mode', () => {
+    const { args } = buildTuiSpawnConfig({ type: 'tui', command: 'codex', executionOptions: { serviceTier: 'fast' } }, 'example-model');
+    expect(args).toContain('service_tier="fast"');
+    expect(args).toContain('features.fast_mode=true');
+    expect(args).not.toContain('features.fast_mode=false');
+  });
+
+  it('preserves an explicit raw TUI speed pin but does not touch an OSS launch', () => {
+    const pinned = buildTuiSpawnConfig({ type: 'tui', command: 'codex', args: ['-c', 'service_tier="fast"'] }, 'example-model');
+    expect(pinned.args).toContain('service_tier="fast"');
+    expect(pinned.args).not.toContain('features.fast_mode=false');
+    const local = buildTuiSpawnConfig({ type: 'tui', command: 'codex', ollamaBacked: true }, 'example-model');
+    expect(local.args).toContain('--oss');
+    expect(local.args).not.toContain('features.fast_mode=false');
   });
 
   it('injects --dangerously-bypass-approvals-and-sandbox for codex TUI when not already set', () => {
@@ -214,7 +230,7 @@ describe('agent TUI spawning', () => {
       type: 'tui',
       args: ['--cd', '/tmp/work']
     }, null);
-    expect(config.args).toEqual(['--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false', '--cd', '/tmp/work']);
+    expect(config.args).toEqual(['-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false', '--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false', '--cd', '/tmp/work']);
   });
 
   it('skips the bypass flag but still disables the update check when the provider config pins an approval policy', () => {
@@ -224,7 +240,8 @@ describe('agent TUI spawning', () => {
       type: 'tui',
       args: ['--ask-for-approval', 'on-failure']
     }, null);
-    expect(config.args).toEqual(['-c', 'check_for_update_on_startup=false', '--ask-for-approval', 'on-failure']);
+    expect(config.args).toEqual(expect.arrayContaining(['check_for_update_on_startup=false', '--ask-for-approval', 'on-failure']));
+    expect(config.args).not.toContain('--dangerously-bypass-approvals-and-sandbox');
   });
 
   it('does not inject the bypass flag for non-codex TUI commands', () => {
@@ -326,8 +343,8 @@ describe('agent TUI spawning', () => {
       null,
       { shell: '/bin/zsh' },
     );
-    expect(config.args).toEqual(['--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false']);
-    expect(config.commandLine).toBe('codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
+    expect(config.args).toEqual(['-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false', '--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false']);
+    expect(config.commandLine).toBe('codex -c features.fast_mode=false -c features.ultrafast_mode=false --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
   });
 
   it('adds --effort for a claude TUI and a -c model_reasoning_effort pair for a codex TUI', () => {

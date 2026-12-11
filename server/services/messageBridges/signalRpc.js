@@ -4,6 +4,8 @@ import { createConnection } from 'node:net';
 const CONNECTION_TIMEOUT_MS = 1_000;
 const MAX_FRAME_LENGTH = 4 * 1024 * 1024;
 
+export const SIGNAL_RPC_CLOSED_BEFORE_WRITE = 'SIGNAL_RPC_CLOSED_BEFORE_WRITE';
+
 export function openSignalRpc(path, { onReceive, onClose } = {}) {
   return new Promise((resolve, reject) => {
     const socket = createConnection({ path });
@@ -51,7 +53,9 @@ export function openSignalRpc(path, { onReceive, onClose } = {}) {
       resolve({
         close: () => socket.destroy(),
         call(method, params = {}, timeout = 10_000) {
-          if (socket.destroyed) return Promise.reject(disconnectedError());
+          if (socket.destroyed || !socket.writable) {
+            return Promise.reject(Object.assign(disconnectedError(), { code: SIGNAL_RPC_CLOSED_BEFORE_WRITE }));
+          }
           const id = ++nextId;
           return new Promise((resolveRequest, rejectRequest) => {
             const settle = (handler) => (value) => {

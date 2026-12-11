@@ -96,6 +96,11 @@ const jobLines = (job, lastJob) => ({
   recentJobLines: job ? [] : lastJob?.lines ?? [],
 });
 
+const nodeJobLines = ({ job, lastJob }, kind) => jobLines(
+  job?.kind === kind ? job : null,
+  lastJob?.kind === kind ? lastJob : null,
+);
+
 const nodeBusyLabel = (job) => (job ? `${job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null);
 const ytDlpBusyLabel = (job) => (job ? (job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null);
 const ollamaBusyLabel = (job) => (job ? 'Updating Ollama' : null);
@@ -114,6 +119,7 @@ function nodeRows(runtime) {
         : releases.latestInLine && compareHarnessVersions(node.version.replace(/^v/, ''), releases.latestInLine.version.replace(/^v/, '')) === -1 ? 'update'
           : 'current';
   const nodeRow = entry({
+    ...nodeJobLines(runtime, 'node-update'),
     id: 'node', name: 'Node.js', group: 'Runtime', home: HOMES.update, installed: true,
     version: node.version, latest: releases?.latestInLine?.version || null, state: nodeState,
     summary: !releases ? runtime.releasesError
@@ -138,7 +144,7 @@ function nodeRows(runtime) {
   const restarts = pm2.daemonStale || applyPrivacy;
   const pm2NeedsAttention = pm2.cliBehind || restarts;
   const pm2Row = entry({
-    ...jobLines(runtime.job?.kind === 'pm2-update' ? runtime.job : null),
+    ...nodeJobLines(runtime, 'pm2-update'),
     id: 'pm2', name: 'pm2', group: 'Runtime', home: HOMES.update, installed: Boolean(pm2.daemon || pm2.cli),
     version: pm2.daemon?.pm2Version || pm2.cli || null, latest: pm2.shipped || null,
     state: pm2NeedsAttention ? 'attention' : !pm2.shipped || !pm2.daemon?.pm2Version || !privacy ? 'unknown' : 'current',
@@ -603,18 +609,14 @@ const JOB_OVERLAY_SOURCES = [
   {
     ids: ['node', 'pm2', 'pm2-boot-privacy'],
     read: async () => {
-      const { getNodeRuntimeJob } = await import('./nodeRuntime.js');
-      return typeof getNodeRuntimeJob === 'function' ? { job: getNodeRuntimeJob() } : null;
+      const { getNodeRuntimeJobs } = await import('./nodeRuntime.js');
+      return typeof getNodeRuntimeJobs === 'function' ? getNodeRuntimeJobs() : null;
     },
-    apply: (row, { job }) => {
-      const busy = nodeBusyLabel(job);
-      if (row.id === 'pm2') {
-        return { ...row, ...jobLines(job?.kind === 'pm2-update' ? job : null), busy, action: busy ? null : row.action };
-      }
-      if (row.id === 'pm2-boot-privacy') {
-        return { ...row, action: busy ? null : row.action };
-      }
-      return { ...row, busy, action: busy ? null : row.action };
+    apply: (row, state) => {
+      const busy = nodeBusyLabel(state.job);
+      if (row.id === 'pm2-boot-privacy') return { ...row, action: busy ? null : row.action };
+      const kind = row.id === 'pm2' ? 'pm2-update' : 'node-update';
+      return { ...row, ...nodeJobLines(state, kind), busy, action: busy ? null : row.action };
     },
   },
   {
