@@ -51,7 +51,7 @@ import {
   cloudPromptRequired, maxInputImages, resolveCloudProviderConfig, resolveRenderTargetConfig,
 } from './cloudProviderConfig.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
-import { CLOUD_IMAGE_GEN_MODES, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
@@ -432,7 +432,7 @@ async function assertPreStageGates(data, { settings, mode, cloudModel, localMode
   const cloudConfig = resolveCloudProviderConfig(settings, mode);
   if (!peerRouted && cloudConfig && !cloudConfig.enabled && inputImageCount) throw cloudConfig.disabledError;
 
-  if (!preview && (peerRouted || QUEUEABLE_IMAGE_MODES.includes(mode))) {
+  if (!preview) {
     const { assertMediaQueueRoom } = await import('../mediaJobQueue/index.js');
     await assertMediaQueueRoom(1);
   }

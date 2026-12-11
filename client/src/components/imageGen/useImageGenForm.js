@@ -578,7 +578,6 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       needsHfTokenGate,
       statusReady,
       statusUnknown,
-      isAsyncMode: isLocalMode || isCloudMode || remoteTargetActive,
     },
     actions: {
       handleModelChange,

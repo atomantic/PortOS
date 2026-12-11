@@ -7,9 +7,6 @@
  * collection, server-side and independent of any mounted client, so a long
  * render finishing after the user navigated away still lands.
  *
- * Only the async local/Codex lanes ride the media-job queue this hook listens
- * to; the synchronous external SD-API lane attaches via the `scene-image` route.
- *
  * On success it emits `writersRoomEvents` 'scene-image', which socket.js bridges
  * to the client. The shared scaffold (tag-decode, per-analysis serialization,
  * newest-render-wins, idempotent init/reset) is `createMediaJobImageHook`

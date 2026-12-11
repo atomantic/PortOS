@@ -13,11 +13,6 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
  * navigated away, refreshed, or moved their cursor still lands on the scene
  * (otherwise the image reaches the gallery but the scene link is lost).
  *
- * Only the async local/Codex lanes ride the media-job queue this hook listens
- * to. The synchronous external SD-API lane returns its filename inline and the
- * client PATCHes `referenceImageId` directly — the same split the writers-room
- * (#1363) and catalog (#1359) hooks document.
- *
  * `updateScene` routes through the project store dispatcher, so the attach also
  * emits a `musicVideoProject` record-updated event — the new `referenceImageId`
  * propagates to subscribed sync peers exactly like a hand edit. On success the

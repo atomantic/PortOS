@@ -38,7 +38,7 @@ import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
 import { assertReactorNegativePromptSupported } from '../services/videoGen/negativePrompt.js';
 import { hostedVideoRetryValidator } from '../services/videoGen/hostedSubmission.js';
 import { refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../lib/sharedSchemas.js';
-import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../lib/generationModes.js';
+import { mediaJobExecutionLane, IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../lib/imageGenCapabilities.js';
 import { assertLocalImageModelInputs } from '../lib/localImageModelInputs.js';
 import { resolveContinuityRequest } from '../lib/videoContinuity.js';
@@ -271,7 +271,7 @@ async function buildRetryJob(job, body) {
   for (const key of ['seed', 'steps', 'guidanceScale', 'imageStrength', 'i2vReferenceMode', 'speedProfileId', 'streamingMode', 'a2vLoraStageStrengths']) {
     if (rawOverrides[key] === null) delete params[key];
   }
-  if (job.kind === 'image' && !CLOUD_IMAGE_GEN_MODES.includes(params.mode) && !isRemoteMediaJob(job)) {
+  if (job.kind === 'image' && mediaJobExecutionLane({ kind: job.kind, mode: params.mode, remote: isRemoteMediaJob(job) }) === 'gpu') {
     const { getImageModels } = await import('../lib/mediaModels.js');
     const localInputs = params.reviewedReferenceRequest ? { ...params, ...params.reviewedReferenceRequest } : params;
     const modelId = localInputs.modelId === undefined ? LOCAL_IMAGEGEN_DEFAULT_MODEL : localInputs.modelId;

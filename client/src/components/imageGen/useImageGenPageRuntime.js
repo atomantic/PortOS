@@ -16,12 +16,11 @@ import {
 } from '../../lib/imageGenBackends';
 import { clampImageEdge } from '../../lib/imageGenResolutions';
 import { randomSeed } from '../../lib/genUtils';
-import { uuidv4 } from '../../lib/uuid.js';
 import { useImageGenForm } from './useImageGenForm';
 import { useImageGenGallery } from './useImageGenGallery';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useFederatedMediaTarget } from '../../hooks/useFederatedMediaTarget';
-import { useImageGenProgress } from './useImageGenProgress';
+import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useMediaCompletionRefresh } from '../../hooks/useMediaCompletionRefresh';
 import { useMediaJobSse, isMediaRunEnded } from '../../hooks/useMediaJobSse';
 import { useModelDownloadStatus } from '../../hooks/useModelDownloadStatus';
@@ -153,14 +152,14 @@ export function useImageGenPageRuntime() {
   const [canCancel, setCanCancel] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMeta, setErrorMeta] = useState(null);
-  const [localProgress, setLocalProgress] = useState(null);
+  const [streamProgress, setStreamProgress] = useState(null);
   const [stage, setStage] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [regenInfo, setRegenInfo] = useState(null);
   const submittedRef = useRef(false);
   const updateStreamProgress = useCallback(({ progress, step, totalSteps, currentImage, phase }) => {
-    setLocalProgress(prev => ({
+    setStreamProgress(prev => ({
       progress: progress ?? prev?.progress ?? 0,
       step: step ?? prev?.step,
       totalSteps: totalSteps ?? prev?.totalSteps,
@@ -173,11 +172,21 @@ export function useImageGenPageRuntime() {
   const { start: startRun, cancel: cancelRun } = useMediaJobSse('image', {
     cancelJob: (jobId) => cancelImageGen({ jobId }),
   });
-  const { progress: externalProgress, begin: beginGenerate, end: endGenerate, resume: resumeGenerate } = useImageGenProgress();
+  const [jobId, setJobId] = useState(null);
+  const jobProgress = useMediaJobProgress(jobId);
   useMediaCompletionRefresh({ onImageCompleted: gallery.refreshRecent });
   const modelDownload = useModelDownloadStatus({ kind: 'image' });
   const { present: hfTokenPresent, refresh: refreshHfTokenStatus } = useHfTokenStatus({ enabled: form.derived.needsHfTokenGate });
-  const progress = externalProgress || localProgress;
+  // The stream replays its last frame on attach, including frames emitted
+  // before the POST returned. Fill missing snapshot fields from live progress.
+  const progress = jobId ? {
+    ...jobProgress,
+    progress: Math.max(jobProgress.progress, streamProgress?.progress ?? 0),
+    currentImage: streamProgress?.currentImage ?? jobProgress.currentImage,
+    step: streamProgress?.step ?? jobProgress.step,
+    totalSteps: streamProgress?.totalSteps ?? jobProgress.totalSteps,
+    phase: streamProgress?.phase,
+  } : null;
   const progressPct = progress?.progress != null ? Math.round(progress.progress * 100) : null;
   const { fields, derived, images, actions } = form;
   const { effectiveMode, isCloudMode, remoteTargetActive } = backend;
@@ -219,19 +228,19 @@ export function useImageGenPageRuntime() {
     const finishResume = () => {
       setCanCancel(false);
       setGenerating(false);
-      setLocalProgress(null);
-      endGenerate();
+      setStreamProgress(null);
+      setJobId(null);
     };
     startRun(
       () => getActiveImageJob().then(({ activeJob }) => activeJob),
       {
         onAcknowledged: (activeJob) => {
           actions.restoreActiveJob(activeJob);
-          // External progress snapshots have IDs but no queue cancellation target.
-          setCanCancel(activeJob.mode !== IMAGE_GEN_MODE.EXTERNAL);
+          setCanCancel(true);
+          setJobId(activeJob.generationId);
           setGenerating(true);
           setStatusMsg('Resuming…');
-          resumeGenerate(activeJob);
+          updateStreamProgress(activeJob);
         },
         onStatus: (message) => setStatusMsg(message.message),
         onProgress: updateStreamProgress,
@@ -243,7 +252,7 @@ export function useImageGenPageRuntime() {
       },
       { ifIdle: true, jobIdOf: (activeJob) => submittedRef.current ? null : activeJob?.generationId },
     ).catch(() => {});
-  }, [actions.restoreActiveJob, startRun, resumeGenerate, endGenerate, updateStreamProgress]);
+  }, [actions.restoreActiveJob, startRun, updateStreamProgress]);
 
   const regenAvailable = !!regenInfo?.available;
   const refreshRegenAvailability = useCallback(() => {
@@ -302,6 +311,17 @@ export function useImageGenPageRuntime() {
       guidance: fields.guidance ? Number(fields.guidance) : undefined,
       seed: fields.seed && Number(fields.seed) >= 0 ? Number(fields.seed) : undefined,
       ...backend.remoteTarget.submissionFields,
+    } : effectiveMode === IMAGE_GEN_MODE.EXTERNAL ? {
+      prompt: composed.prompt,
+      negativePrompt: composed.negativePrompt || undefined,
+      width,
+      height,
+      steps: fields.steps ? Number(fields.steps) : 25,
+      cfgScale: fields.cfgScale,
+      seed: fields.seed && Number(fields.seed) >= 0 ? Number(fields.seed) : undefined,
+      mode: effectiveMode,
+      cleanC2PA: fields.cleanC2PA,
+      denoise: fields.denoise,
     } : isCloudMode ? {
       prompt: composed.prompt,
       negativePrompt: composed.negativePrompt || undefined,
@@ -348,15 +368,6 @@ export function useImageGenPageRuntime() {
 
   // The same request as Generate, with uploads named by count (#11317).
   const previewBody = (() => {
-    if (!derived.isAsyncMode) {
-      const composed = derived.composedPrompt;
-      return {
-        prompt: composed.prompt, negativePrompt: composed.negativePrompt || undefined,
-        width: clampImageEdge(fields.width), height: clampImageEdge(fields.height), mode: IMAGE_GEN_MODE.EXTERNAL,
-        ...promptAdditionsField(derived.activeStylePresets),
-        ...continuity,
-      };
-    }
     const { payload, initFields, referenceFields } = buildGenerationPayload();
     const { initImage, ...initRest } = initFields;
     const { referenceStrengths, ...referenceUploads } = referenceFields;
@@ -412,14 +423,15 @@ export function useImageGenPageRuntime() {
     return { payload, data };
   };
 
-  const startLocalGeneration = () => {
+  const startGeneration = () => {
     setCanCancel(true);
-    setLocalProgress({ progress: 0 });
+    setStreamProgress({ progress: 0 });
     let submitted;
     return startRun(async () => {
       submitted = await submitGenerationPayload();
       return submitted.data;
     }, (data) => ({
+      onAcknowledged: (ack) => setJobId(ack.jobId),
       onStage: (message) => setStage({ name: message.stage, detail: message.detail }),
       onStatus: (message) => setStatusMsg(message.message),
       onProgress: (message) => {
@@ -429,7 +441,10 @@ export function useImageGenPageRuntime() {
       onPreview: updateStreamProgress,
       onComplete: (message) => {
         const { payload } = submitted;
-        const localOnlyMeta = isCloudMode ? {} : {
+        const renderMeta = isCloudMode ? {} : payload.mode === IMAGE_GEN_MODE.EXTERNAL ? {
+          steps: payload.steps,
+          cfgScale: payload.cfgScale,
+        } : {
           steps: payload.steps ?? derived.currentModel?.steps,
           guidance: payload.guidance ?? derived.currentModel?.guidance,
         };
@@ -440,7 +455,7 @@ export function useImageGenPageRuntime() {
           negativePrompt: payload.negativePrompt,
           width: payload.width,
           height: payload.height,
-          ...localOnlyMeta,
+          ...renderMeta,
         });
         return message.result;
       },
@@ -476,7 +491,7 @@ export function useImageGenPageRuntime() {
         return;
       }
     }
-    const batch = derived.isAsyncMode ? Math.max(1, fields.batchCount) : 1;
+    const batch = Math.max(1, fields.batchCount);
     if (generating) return queueAdditional(batch);
     const width = clampImageEdge(fields.width);
     const height = clampImageEdge(fields.height);
@@ -491,40 +506,9 @@ export function useImageGenPageRuntime() {
     submittedRef.current = true;
 
     try {
-      if (derived.isAsyncMode) {
-        const extras = batch > 1 ? queueAdditional(batch - 1) : Promise.resolve();
-        await startLocalGeneration();
-        await extras;
-      } else {
-        const composed = derived.composedPrompt;
-        const correlationId = uuidv4();
-        beginGenerate(correlationId);
-        const payload = {
-          correlationId,
-          prompt: composed.prompt,
-          negativePrompt: composed.negativePrompt || undefined,
-          width,
-          height,
-          steps: fields.steps ? Number(fields.steps) : 25,
-          cfgScale: fields.cfgScale,
-          mode: IMAGE_GEN_MODE.EXTERNAL,
-          cleanC2PA: fields.cleanC2PA,
-          denoise: fields.denoise,
-          verifyImage: fields.verifyImage,
-        };
-        if (fields.seed && Number(fields.seed) >= 0) payload.seed = Number(fields.seed);
-        Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(derived.activeStylePresets));
-        const data = await generateImage(payload, { silent: true });
-        setResult({
-          ...data,
-          prompt: payload.prompt,
-          negativePrompt: payload.negativePrompt,
-          width,
-          height,
-          steps: payload.steps,
-          cfgScale: payload.cfgScale,
-        });
-      }
+      const primary = startGeneration();
+      const extras = batch > 1 ? queueAdditional(batch - 1) : Promise.resolve();
+      await Promise.all([primary, extras]);
       toast.success('Image generated');
       gallery.refreshRecent();
     } catch (generationError) {
@@ -537,9 +521,9 @@ export function useImageGenPageRuntime() {
       toast.error(firstLine);
     } finally {
       setGenerating(false);
-      setLocalProgress(null);
+      setStreamProgress(null);
       setStage(null);
-      endGenerate();
+      setJobId(null);
     }
   };
 
@@ -554,8 +538,8 @@ export function useImageGenPageRuntime() {
     }
     setCanCancel(false);
     setGenerating(false);
-    setLocalProgress(null);
-    endGenerate();
+    setStreamProgress(null);
+    setJobId(null);
     setStatusMsg('Cancelled');
   };
 

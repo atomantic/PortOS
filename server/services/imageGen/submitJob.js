@@ -1,35 +1,24 @@
-/**
- * Submit a validated image-generation request to its federated, cloud, local,
- * or synchronous external lane. HTTP parsing and validation stay in the route;
- * this service owns every subsequent orchestration and queueing decision.
- */
+/** Submit validated image requests to the media queue after staging inputs and resolving their backend. */
 
+import { randomUUID } from 'node:crypto';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { REFERENCE_IMAGE_FIELDS } from '../../lib/imageGenValidation.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';
-import * as imageGen from './index.js';
+import { configuredSdUrl, sdTarget } from './external.js';
 import { prepareFableLoomImageParams } from './fableLoomParams.js';
-import { finishVisualProfileImage } from './finishVisualProfile.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
 import { prepareGenerateParams, quickEditCompositionDigest, resolveLocalImageModel } from './prepareParams.js';
 import { previewQuickImageEdit } from './promptPreview.js';
 import { assertReviewedReference } from './reviewedReference.js';
-import { enqueueJob } from '../mediaJobQueue/index.js';
+import { enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { recordUserAction } from '../userActions.js';
-import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 import { buildUniverseRunTag } from '../universeRunTag.js';
 import { prepareRemoteMediaJob } from '../federatedMedia/remoteSubmission.js';
 import { collectRemoteInputAssets } from '../federatedMedia/inputAssets.js';
-import { attachNodeImage } from '../fableLoom/records.js';
-import { attachGeneratedMedia } from '../catalog/catalogDB.js';
-import { catalogEvents } from '../catalog/catalogEvents.js';
 
-// Shape returned for any image-gen job that goes through the mediaJobQueue
-// (local + codex). Kept in one place so the enqueue branches stay in sync —
-// the client's polling/SSE hooks key off these fields.
 export const queuedImageResponse = ({ jobId, position, status, mode, model, mediaProviderPeerId = null }) => ({
   jobId,
   generationId: jobId,
@@ -46,7 +35,7 @@ export const queuedImageResponse = ({ jobId, position, status, mode, model, medi
 });
 
 // Event-only pointer: job id in `target`, never the generation prompt (#5596).
-export async function enqueueLoggedImage(job, { source = null, grokOperatorRender = false } = {}) {
+export async function enqueueLoggedImage(job, { source = null, grokOperatorRender = false, jobId } = {}) {
   // Selective section revision (#9011): checked as the LAST step before the
   // actual queue write — every branch that reaches this helper has already
   // done its own staging/provider resolution, so this is as close to the
@@ -57,7 +46,10 @@ export async function enqueueLoggedImage(job, { source = null, grokOperatorRende
     const { assertRevisionOpen } = await import('../musicVideo/revisionService.js');
     await assertRevisionOpen(job.params.musicVideo.projectId, job.params.musicVideo.revisionId, { sceneId: job.params.musicVideo.sceneId, kind: 'image' });
   }
-  const queued = grokOperatorRender ? await enqueueJob(job, { grokOperatorRender: true }) : await enqueueJob(job);
+  // enqueueJob checks catalog bindings for every mode, and again at dispatch
+  // in case the scene changed while waiting in the queue.
+  const options = { ...(grokOperatorRender && { grokOperatorRender }), ...(jobId && { jobId }) };
+  const queued = jobId || grokOperatorRender ? await enqueueJob(job, options) : await enqueueJob(job);
   try {
     const happenedAt = new Date().toISOString();
     await recordUserAction({
@@ -81,7 +73,7 @@ export async function enqueueLoggedImage(job, { source = null, grokOperatorRende
 // `data` is already validated. Uploaded temp paths are returned for callers that own cleanup;
 // the HTTP route cleans every upload after dispatch settles. A caller with no uploads
 // gets an empty list.
-export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false, mindMediaOrigin = null, grokOperatorRender = false } = {}) {
+export async function executeImageGenerate(data, files = {}, { source = null, jobId, mindResearch = false, mindMediaOrigin = null, grokOperatorRender = false } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
@@ -93,18 +85,17 @@ export async function executeImageGenerate({ correlationId, ...data }, files = {
     params.mindResearch = true;
     if (mindMediaOrigin) params.mindMediaOrigin = mindMediaOrigin;
   }
-  let dispatched;
+  let body;
   try {
-    dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId, grokOperatorRender: grokOperatorRender === true && !mindResearch });
+    body = await dispatchPreparedImage({ data, params, mode, settings, source, jobId, grokOperatorRender: grokOperatorRender === true && !mindResearch });
   } catch (error) {
     await Promise.allSettled([...stagedRefPaths, ...uploadedTempPaths].map(path => unlinkGuarded(path)));
     throw error;
   }
-  const body = 'result' in dispatched ? await completeSynchronousImage(params, dispatched.result) : dispatched.body;
   return { body, uploadedTempPaths, params };
 }
 
-async function dispatchPreparedImage({ data, params, mode, settings, source, correlationId, grokOperatorRender }) {
+async function dispatchPreparedImage({ data, params, mode, settings, source, jobId, grokOperatorRender }) {
   await prepareFableLoomImageParams({ params, mode, settings });
 
   if (data.quickEdit && (!data.reviewedReferenceDigest || data.reviewedPromptDigest !== await quickEditCompositionDigest({ params, mode, settings }))) {
@@ -159,12 +150,6 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, cor
   }
   delete params.catalogIngredientId;
   delete params.catalogMediaKind;
-
-  // Local + codex both go through mediaJobQueue (separate lanes — codex
-  // doesn't share MLX). External SD-API stays synchronous: it's a remote
-  // call with no local single-flight constraint to absorb. `settings` and
-  // `mode` were already resolved above (so the FLUX.2 + local-backend gate
-  // could fire before staging any uploads).
 
   // Federated render (#4348): submit to the selected peer instead of running
   // locally. Checked BEFORE the cloud/local dispatch below — those branches
@@ -225,13 +210,13 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, cor
     const queued = await enqueueLoggedImage({
       kind: 'image',
       params: { ...jobParams, remoteMedia },
-    }, { source });
-    return { body: queuedImageResponse({
+    }, { source, jobId });
+    return queuedImageResponse({
       ...queued,
       mode: null,
       model: request.modelId,
       mediaProviderPeerId: peer.id,
-    }) };
+    });
   }
 
   // `cloudModel` and its provenance flag are dispatcher-level knobs, not
@@ -253,8 +238,8 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, cor
     // dispatches to the matching imageGen provider module when it sees it.
     // `cloud.modelId` is the *effective* model so the response metadata reports
     // what actually renders (gpt-6-luna by default) instead of "codex"/null.
-    const queued = await enqueueLoggedImage({ kind: 'image', params: { ...cloud.jobParams, ...params } }, { source, grokOperatorRender: mode === IMAGE_GEN_MODE.GROK && grokOperatorRender });
-    return { body: queuedImageResponse({ ...queued, mode, model: cloud.modelId }) };
+    const queued = await enqueueLoggedImage({ kind: 'image', params: { ...cloud.jobParams, ...params } }, { source, jobId, grokOperatorRender: mode === IMAGE_GEN_MODE.GROK && grokOperatorRender });
+    return queuedImageResponse({ ...queued, mode, model: cloud.modelId });
   }
   if (mode === IMAGE_GEN_MODE.LOCAL) {
     const { pythonPath: py, selectedModel } = resolveLocalImageModel(settings, params);
@@ -265,71 +250,53 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, cor
         pythonPath: py,
         ...(selectedModel?.id ? { modelId: selectedModel.id } : {}),
       },
-    }, { source });
+    }, { source, jobId });
     // selectedModel reflects the actual fallback chain resolveLocalImageModel
     // applied (caller modelId → 'dev' → allModels[0]) rather than just the
     // requested id.
-    return { body: queuedImageResponse({
+    return queuedImageResponse({
       ...queued,
       mode: IMAGE_GEN_MODE.LOCAL,
       model: selectedModel?.id || params.modelId || 'dev',
-    }) };
+    });
   }
-  // Selective section revision (#9011): the external/agy lane renders
-  // synchronously and never touches enqueueLoggedImage's guard above, so it
-  // gets its own check right before the (paid) render call. A no-op when the
-  // tag carries no revisionId.
-  if (params.musicVideo?.revisionId) {
-    const { assertRevisionOpen } = await import('../musicVideo/revisionService.js');
-    await assertRevisionOpen(params.musicVideo.projectId, params.musicVideo.revisionId, { sceneId: params.musicVideo.sceneId, kind: 'image' });
-  }
-  if (params.musicVideo?.sceneId) {
-    const { assertCatalogRenderParams } = await import('../musicVideo/clipCastReferences.js');
-    await assertCatalogRenderParams(params);
-  }
-  const renderParams = mode === IMAGE_GEN_MODE.EXTERNAL && correlationId ? { ...params, correlationId } : params;
-  return { result: await imageGen.generateImage(renderParams) };
+  if (mode !== IMAGE_GEN_MODE.EXTERNAL) throw new ServerError('Unknown image backend', { status: 400 });
+  const target = sdTarget(configuredSdUrl(settings));
+  const queued = await enqueueLoggedImage({ kind: 'image', params: { ...params, mode, sdTarget: target } }, { source, jobId });
+  return queuedImageResponse({ ...queued, mode, model: null });
 }
 
-// A successful render may reference its staged inputs in metadata. Keep them
-// if a later gallery or record attachment fails.
-async function completeSynchronousImage(params, result) {
-  if (params.visualProfile && result?.filename) result = await finishVisualProfileImage({ result, profile: params.visualProfile, signal: new AbortController().signal });
-  if (params.musicVideoProjectId && result?.filename) {
-    const { fileIntoMusicVideoCollection } = await import('../musicVideoCollectionHook.js');
-    await fileIntoMusicVideoCollection(params.musicVideoProjectId, [{ kind: 'image', ref: result.filename }]);
+// An avatar or voice render may finish before the enqueue ledger write returns.
+// Register against a server-chosen id first, and observe only queue outcomes
+// (provider completion can precede verification, finishing or cancellation).
+export async function submitObservedImage(data, { timeoutMs, ...options } = {}) {
+  const jobId = randomUUID();
+  const { promise: completion, resolve } = Promise.withResolvers();
+  let timeout;
+  const events = ['completed', 'failed', 'canceled'];
+  // The voice render deadline covers provider execution, excluding time
+  // spent waiting for a GPU or another job on the same backend.
+  const startDeadline = job => {
+    if (job.id !== jobId || timeout) return;
+    timeout = setTimeout(() => settle({ id: jobId, status: 'failed', error: 'image generation timed out' }), timeoutMs);
+  };
+  const detach = () => {
+    clearTimeout(timeout);
+    mediaJobEvents.off('started', startDeadline);
+    for (const event of events) mediaJobEvents.off(event, settle);
+  };
+  const settle = (job) => {
+    if (job.id !== jobId) return;
+    detach();
+    resolve(job);
+  };
+  for (const event of events) mediaJobEvents.on(event, settle);
+  if (timeoutMs) mediaJobEvents.on('started', startDeadline);
+  try {
+    const { body } = await executeImageGenerate(data, {}, { ...options, jobId });
+    return { body, completion };
+  } catch (error) {
+    detach();
+    throw error;
   }
-  if (params.mindResearch && result?.filename) {
-    const { fileMindResearchRender } = await import('../requestedCollectionHook.js');
-    await fileMindResearchRender({ kind: 'image', ref: result.filename })
-      .catch((err) => console.error(`❌ Mind research completion failed: ${err?.message || err}`));
-  } else if (params.collectionName && result?.filename) {
-    const { fileIntoRequestedCollection } = await import('../requestedCollectionHook.js');
-    await fileIntoRequestedCollection(params.collectionName, { kind: 'image', ref: result.filename })
-      .catch((err) => console.error(`❌ requested-collection filing failed for "${params.collectionName}": ${err?.message || err}`));
-  }
-  if (params.fableLoom && result?.filename) {
-    await attachNodeImage(
-      params.fableLoom.loomId,
-      params.fableLoom.episodeId,
-      params.fableLoom.nodeId,
-      {
-        filename: result.filename,
-        jobId: result.generationId,
-        visualConditioning: params.visualConditioning,
-      },
-    );
-  }
-  if (params.catalogAttach && result?.filename) {
-    await attachGeneratedMedia(params.catalogAttach.ingredientId, result.filename, {
-      kind: params.catalogAttach.kind || 'reference',
-    }).catch(() => {});
-    catalogEvents.emit('primitive-changed', { ingredientId: params.catalogAttach.ingredientId });
-  }
-  if (params.verifyImage === true && result?.filename) {
-    await loadMediaRuntimeModule('imageVerifier')
-      .then(({ verifyImageAsync }) => verifyImageAsync(result.filename, { prompt: params.prompt, isImport: false }))
-      .catch((err) => console.error(`❌ Could not start verification for ${result.filename}: ${err.message}`));
-  }
-  return result;
 }

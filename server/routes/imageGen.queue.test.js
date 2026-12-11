@@ -1,0 +1,111 @@
+import { tempDataDir, mediaJobQueue, imageGenEvents, stubs, waitFor, catalogDispatch } from '../services/mediaJobQueue/index.test.fixture.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { request } from '../lib/testHelper.js';
+import { hostControlApp } from '../test/helpers/hostControlTestHarness.js';
+import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), setAvatar: vi.fn() }));
+vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => tempDataDir }));
+vi.mock('../lib/fetchWithTimeout.js', async original => ({ ...await original(), fetchWithTimeout: mocks.fetch }));
+vi.mock('../services/imageGen/index.js', async original => ({
+  ...await original(), local: await import('../services/imageGen/localGallery.js'),
+}));
+vi.mock('../services/character.js', () => ({ setAvatar: mocks.setAvatar }));
+vi.mock('../services/userActions.js', () => ({ recordUserAction: vi.fn() }));
+vi.mock('../services/instanceIdentity.js', async original => ({ ...await original(), getInstanceId: async () => 'example-origin' }));
+
+const base = '/api/image-gen';
+const status = id => mediaJobQueue.getJob(id)?.status;
+const response = data => ({ ok: true, json: async () => data });
+
+describe('Image Gen queue lifecycle', () => {
+  let api;
+  beforeEach(async () => {
+    mocks.fetch.mockReset();
+    mocks.setAvatar.mockReset();
+    const settings = await import('../services/settings.js');
+    vi.spyOn(settings, 'getSettings').mockResolvedValue({ imageGen: {
+      mode: 'local', local: { modelId: 'flux2-example' }, external: { sdapiUrl: 'https://example.test' },
+    } });
+    const { default: router } = await import('./imageGen.js');
+    api = request(await hostControlApp('127.0.0.1', [[base, router]]));
+  });
+
+  it('waits for a busy GPU before generating and saving the avatar', async () => {
+    const first = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'first' } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    const result = await api.post(`${base}/avatar`).send({ persistToCharacter: true });
+    expect(result.status, JSON.stringify(result.body)).toBe(202);
+    const { jobId } = result.body;
+    expect(status(jobId)).toBe('queued');
+    expect(stubs.generateImage).toHaveBeenCalledOnce();
+    imageGenEvents.emit('completed', { generationId: first.jobId, filename: 'first.png' });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 2);
+    expect(stubs.generateImage.mock.calls[1][0]).toMatchObject({ jobId, width: 512, height: 512 });
+    expect(mocks.setAvatar).not.toHaveBeenCalled();
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'avatar.png', path: '/data/images/avatar.png' });
+    await waitFor(() => status(jobId) === 'completed' && mocks.setAvatar.mock.calls.length === 1);
+    expect(mocks.setAvatar).toHaveBeenCalledWith('/data/images/avatar.png');
+  });
+
+  it('refuses external enqueue when the catalog changes after preparation', async () => {
+    const project = { mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }], castAndSets: { source: 'catalog',
+      catalogCheckin: { approved: true, problems: [], basis: 'original' } } };
+    const { getProject } = await import('../services/musicVideo/projects.js');
+    getProject.mockResolvedValueOnce(project).mockResolvedValueOnce(project);
+    catalogDispatch.hydrate.mockResolvedValueOnce(project).mockResolvedValueOnce({ ...project,
+      castAndSets: { source: 'catalog', catalogCheckin: { approved: false, problems: [], basis: 'changed' } } });
+    const result = await api.post(`${base}/generate`).send({ mode: 'external', prompt: 'A synthetic scene',
+      musicVideo: { projectId: 'mv-example', sceneId: 's1' } });
+    expect(result.status, JSON.stringify(result.body)).toBe(409);
+    expect(result.body.code).toBe('CAST_SETS_CATALOG_REFERENCE_CHANGED');
+    expect(mediaJobQueue.listJobs({ kind: 'image' })).toEqual([]);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it('serializes external requests off the GPU, isolates previews and aborts only the running request', async () => {
+    const requests = [];
+    const previews = [];
+    const onFrame = frame => previews.push([frame.generationId, frame.currentImage]);
+    imageGenEvents.on('progress', onFrame);
+    mocks.fetch.mockImplementation(async (url, options) => {
+      if (url.endsWith('/options')) return response({ sd_model_checkpoint: 'example' });
+      if (url.endsWith('/internal/progress')) {
+        const id = JSON.parse(options.body).id_task;
+        const preview = Buffer.from(id).toString('base64');
+        return response({ active: true, id_task: id, progress: 0.5, live_preview: `data:image/png;base64,${preview}` });
+      }
+      const { promise, resolve, reject } = Promise.withResolvers();
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      requests.push({ id: JSON.parse(options.body).force_task_id, signal: options.signal, resolve });
+      return promise;
+    });
+    const submit = async prompt => {
+      const result = await api.post(`${base}/generate`).send({ prompt, mode: 'external' });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      return result.body.jobId;
+    };
+    try {
+      const first = await submit('first');
+      const second = await submit('second');
+      const third = await submit('third');
+      await waitFor(() => mediaJobQueue.getJob(first)?.progress === 0.5);
+      expect(requests.map(r => r.id)).toEqual([first]);
+      expect(mediaJobQueue.getQueueCapacity().lanes.cloud).toMatchObject({ running: 1, queued: 2 });
+      expect((await api.post(`${base}/cancel`).send({ jobId: third })).status).toBe(200);
+      expect(status(third)).toBe('canceled');
+      expect(requests[0].signal.aborted).toBe(false);
+      expect((await api.post(`${base}/cancel`).send({ jobId: first })).status).toBe(200);
+      await waitFor(() => status(first) === 'canceled' && mediaJobQueue.getJob(second)?.progress === 0.5);
+      expect(requests[0].signal.aborted).toBe(true);
+      expect(requests.map(r => r.id)).toEqual([first, second]);
+      expect(previews).toEqual([first, second].map(id => [id, Buffer.from(id).toString('base64')]));
+      requests[1].resolve(response({ images: ['aGVsbG8='] }));
+      await waitFor(() => status(second) === 'completed');
+      expect(mediaJobQueue.getJob(second).result.path).toBe(`/data/images/${second}.png`);
+    } finally {
+      imageGenEvents.off('progress', onFrame);
+      for (const job of requests) job.resolve(response({ images: [] }));
+    }
+  });
+});

@@ -22,45 +22,32 @@ const startExternal = async () => {
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: prompt } });
   const generate = screen.getByRole('button', { name: /^Generate$/ });
   await waitFor(() => expect(generate).toBeEnabled());
-  fireEvent.click(generate);
+  await act(async () => { fireEvent.click(generate); });
 };
 
 describe('Image Gen live progress ownership', () => {
   beforeEach(resetImageGenMockState);
 
-  it('shows correlated external progress without offering to cancel an unrelated queued job', async () => {
+  it('follows the external queue id and cancels only that job', async () => {
     cancelImageGen.mockClear();
     state.listMediaJobs.mockResolvedValue([{ id: otherId, status: 'queued' }]);
-    let respond;
-    state.generateImage.mockReturnValueOnce(new Promise(resolve => { respond = resolve; }));
+    state.generateImage.mockResolvedValueOnce({ jobId: renderId });
     await startExternal();
-    const [{ correlationId }] = state.generateImage.mock.calls[0];
-    expect(correlationId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
-    expect(screen.queryByRole('button', { name: 'Cancel current' })).not.toBeInTheDocument();
-
+    await waitFor(() => expect(lastEventSource()?.url).toBe(`/api/image-gen/${renderId}/events`));
+    expect(screen.getByLabelText('Batch size')).toBeInTheDocument();
+    expect(state.generateImage.mock.calls[0][0]).toMatchObject({ mode: 'external', prompt });
     await emit('started', { generationId: otherId, totalSteps: 10 });
     await emit('progress', { generationId: otherId, progress: 0.3, currentImage: 'b3RoZXI=' });
-    await emit('failed', { generationId: otherId, error: 'Other render error' });
     expect(preview()).not.toBeInTheDocument();
-    expect(progress()).not.toBeInTheDocument();
-
-    await emit('started', { generationId: renderId, correlationId, totalSteps: 20 });
-    expect(progress()).not.toBeInTheDocument();
-    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
     await emit('progress', { generationId: renderId, progress: 0.25, step: 5, currentImage: frame });
-    await emit('started', { generationId: otherId, totalSteps: 10 });
     await emit('progress', { generationId: otherId, progress: 0.9, currentImage: 'b3RoZXI=' });
-    await emit('completed', { generationId: otherId, path: '/data/images/other.png' });
     expect(preview()).toHaveAttribute('src', `data:image/png;base64,${frame}`);
     expect(progress()).toHaveAttribute('aria-valuenow', '25');
-    expect(screen.queryByRole('button', { name: 'Cancel current' })).not.toBeInTheDocument();
-
-    await emit('completed', { generationId: renderId, path });
-    await emit('progress', { generationId: renderId, progress: 0.95, currentImage: frame });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Queue' })); });
+    expect(state.generateImage).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel current' })); });
+    expect(cancelImageGen).toHaveBeenCalledExactlyOnceWith({ jobId: renderId });
     expect(preview()).not.toBeInTheDocument();
-    await act(async () => { respond({ generationId: renderId, path, filename: 'requested.png' }); });
-    expect(screen.getByRole('img', { name: prompt })).toHaveAttribute('src', path);
-    expect(cancelImageGen).not.toHaveBeenCalled();
   });
 
   it('does not adopt a stale resume snapshot during a new external POST', async () => {
@@ -72,15 +59,7 @@ describe('Image Gen live progress ownership', () => {
     await act(async () => { resolveActive({ activeJob: { generationId: otherId, progress: 0.9, currentImage: frame } }); });
     expect(lastEventSource()).toBeUndefined();
     expect(preview()).not.toBeInTheDocument();
-    const [{ correlationId }] = state.generateImage.mock.calls[0];
-    await emit('started', { generationId: renderId, correlationId, totalSteps: 20 });
-    expect(progress()).not.toBeInTheDocument();
-    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
     await emit('progress', { generationId: renderId, progress: 0.25, currentImage: frame });
-    expect(preview()).toBeInTheDocument();
-    expect(progress()).toHaveAttribute('aria-valuenow', '25');
-    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
-    await emit('failed', { generationId: renderId, error: 'External render failed' });
     expect(preview()).not.toBeInTheDocument();
     await act(async () => { reject(new Error('External render failed')); });
     expect(screen.getByRole('status')).toHaveTextContent('External render failed');

@@ -59,10 +59,11 @@ vi.mock('../services/workspaceContext.js', () => ({
   snapshotOnRepoSwitch: vi.fn(async () => ({ appId: 'previous-app' })),
   restoreContext: vi.fn(async () => ({ saved: true, restorable: { shellSessions: [] } })),
 }));
-vi.mock('../services/imageGen/index.js', async () => ({
-  ...await vi.importActual('../lib/generationModes.js'),
-  generateImage: vi.fn(async () => ({ mode: 'external', path: '/data/images/example.png', filename: 'example.png' })),
-}));
+const submitObservedImage = vi.hoisted(() => vi.fn(async () => ({
+  body: { mode: 'external' },
+  completion: Promise.resolve({ status: 'completed', result: { path: '/data/images/example.png', filename: 'example.png' } }),
+})));
+vi.mock('../services/imageGen/submitJob.js', () => ({ submitObservedImage }));
 vi.mock('../services/voice/stt.js', () => ({
   transcribe: vi.fn(async () => ({ text: 'restart the example service', latencyMs: 1 })),
 }));
@@ -100,7 +101,6 @@ import { streamChat } from '../services/voice/llm.js';
 import { restartApp } from '../services/pm2.js';
 import { addTask } from '../services/cos/cosTaskStore.js';
 import { captureThought } from '../services/brain/brain.js';
-import { generateImage } from '../services/imageGen/index.js';
 import { snapshotOnRepoSwitch } from '../services/workspaceContext.js';
 import { getProviderById } from '../services/provider/providers.js';
 import { runPromptThroughProvider } from '../services/promptRunner.js';
@@ -123,7 +123,7 @@ const hostTools = [
   // HTTP twins are gated whole-operation: POST /api/brain/capture (#11036),
   // POST /api/image-gen/generate (#9667), and POST /api/workspace-contexts/:appId/*.
   ['brain_capture', { text: 'https://github.com/example/example-repo' }, captureThought],
-  ['image_generate', { prompt: 'An example lighthouse at dusk' }, generateImage],
+  ['image_generate', { prompt: 'An example lighthouse at dusk' }, submitObservedImage],
   ['workspace_switch', { workspace: 'Example App' }, snapshotOnRepoSwitch],
 ];
 const expectNoHostEffects = () => {

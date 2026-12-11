@@ -39,8 +39,6 @@ export const generateSchema = z.object({
     try { return JSON.parse(value); } catch { return value; }
   }, continuityShotSchema.optional()),
   promptAdditions: promptAdditionsSchema,
-  // Observation key echoed by the synchronous external adapter on start.
-  correlationId: z.string().uuid().optional(),
   quickEdit: z.boolean().optional(),
   verifyImage: z.boolean().optional(),
   reviewedPromptDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -143,13 +141,7 @@ export const generateSchema = z.object({
   // Writers-Room storyboard scene render (#1363). When present, the mediaJobQueue
   // completion hook (`writersRoomSceneImageHook`) files the finished render onto
   // the analysis snapshot's `sceneImages[sceneId]` AND mirrors it into the work's
-  // auto-collection — durably, even if the editor unmounted mid-render (the
-  // "navigated away → image never attached" failure mode the synchronous attach
-  // suffered). Only the async local/Codex lanes ride the queue this hook listens
-  // to; the synchronous external SD-API lane still attaches via the scene-image
-  // route. The scene prompt is read from the job's own `prompt` param, so the tag
-  // carries only the destination identity. JSON-only (the multipart ImageGen page
-  // never sends it).
+  // auto-collection. The job carries the prompt separately. JSON-only.
   writersRoom: z.object({
     workId: z.string().min(1).max(200),
     analysisId: z.string().min(1).max(200),
@@ -158,9 +150,6 @@ export const generateSchema = z.object({
   // FableLoom scene render. When present, the mediaJobQueue completion hook
   // (`fableLoomSceneImageHook`) files the finished render onto that loom
   // episode's scene node — durably, even if the editor unmounted mid-render.
-  // Only the async local/Codex lanes ride the queue; the synchronous external
-  // SD-API lane is attached directly by this route after generation. Rides
-  // into job.params untouched via `...params`. JSON-only.
   fableLoom: z.object({
     loomId: z.string().min(1).max(200),
     episodeId: z.string().min(1).max(200),
@@ -170,10 +159,7 @@ export const generateSchema = z.object({
   // Music Video scene reference-frame render (#1760 Phase 1b). When present, the
   // mediaJobQueue completion hook (`musicVideoSceneImageHook`) appends the
   // finished render to the project scene's takes (#8965) — durably, even if the
-  // director board unmounted mid-render. Only the async local/Codex lanes ride
-  // the queue this hook listens to; the synchronous external SD-API lane returns
-  // the filename inline and the client adds it through the scene takes route. Rides
-  // into job.params untouched via `...params` (like `writersRoom`). JSON-only.
+  // director board unmounted mid-render. JSON-only.
   musicVideo: z.object({
     projectId: z.string().min(1).max(200),
     sceneId: z.string().min(1).max(200),
@@ -210,21 +196,17 @@ export const generateSchema = z.object({
     }).optional(),
   }).optional(),
   // File the render into this music video's media collection even when no shot
-  // keeps it (sheets, tests, alternates): musicVideoCollectionHook for the
-  // queued lanes, inline below for the synchronous one. Collection only; the
-  // render itself is unchanged.
+  // keeps it (sheets, tests, alternates) via musicVideoCollectionHook.
   musicVideoProjectId: z.string().min(1).max(200).optional(),
   // File the finished render into the collection with this name, creating it
-  // when absent (requestedCollectionHook; inline for the synchronous image lane).
+  // when absent (requestedCollectionHook).
   collectionName: z.string().trim().min(1).max(80).optional(),
   // Durable catalog attach (#1359). When present, the mediaJobQueue completion
   // hook (catalogImageAttachHook) files the finished render onto this catalog
   // ingredient even if the page that started the render has since unmounted —
   // so a long queued local/Codex render is no longer lost to navigation.
   // `catalogMediaKind` forces portrait/reference; omitted = auto (first image →
-  // portrait, later → reference, mirroring the client's optimistic path). Only
-  // the async (local/codex) lanes need this — the synchronous external SD-API
-  // path returns the filename to the client, which attaches it directly.
+  // portrait, later → reference, mirroring the client’s optimistic path).
   catalogIngredientId: z.string().min(1).max(200).optional(),
   catalogMediaKind: z.enum(['portrait', 'reference']).optional(),
   // Federated media provider (#4348). When set, the render is submitted to

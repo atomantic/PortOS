@@ -24,7 +24,7 @@ vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getIn
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
-import { generateImage, getActiveJob } from './external.js';
+import { generateImage, cancel, sdTarget } from './external.js';
 
 const response = (json) => ({ ok: true, json: vi.fn().mockResolvedValue(json) });
 
@@ -38,21 +38,23 @@ beforeEach(() => {
 });
 
 describe('external image generation lifecycle', () => {
-  it.each([undefined, '22222222-2222-4222-8222-222222222222'])('echoes the observation UUID only in the start event (%s)', async correlationId => {
+  it('uses the supplied queue id throughout the request, progress and publication', async () => {
     fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img')
       ? { images: ['aGVsbG8='] }
       : { sd_model_checkpoint: 'example-model' }));
-
-    const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image', correlationId });
-    expect(result.generationId).not.toBe(correlationId);
-    expect(result).not.toHaveProperty('correlationId');
-    expect(imageGenEvents.emit).toHaveBeenCalledWith('started', {
-      generationId: result.generationId,
-      totalSteps: 25,
-      ...(correlationId && { correlationId }),
-    });
+    const jobId = '22222222-2222-4222-8222-222222222222';
+    const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image', jobId });
+    expect(result).toMatchObject({ generationId: jobId, filename: `${jobId}.png` });
+    expect(imageGenEvents.emit).toHaveBeenCalledWith('started', { generationId: jobId, totalSteps: 25 });
     const [, init] = fetchWithTimeout.mock.calls.find(([url]) => url.endsWith('/txt2img'));
-    expect(JSON.parse(init.body)).not.toHaveProperty('correlationId');
+    expect(JSON.parse(init.body).force_task_id).toBe(jobId);
+    expect(cancel(jobId)).toBe(false);
+  });
+
+  it('refuses to send a pending prompt to a changed endpoint', async () => {
+    await expect(generateImage({ sdapiUrl: 'https://new.example.test', sdTarget: sdTarget('https://example.test'), prompt: 'a test image' }))
+      .rejects.toThrow('endpoint changed');
+    expect(fetchWithTimeout).not.toHaveBeenCalled();
   });
 
   it('keeps the prompt and private endpoint out of logs without changing the render request', async () => {
@@ -75,7 +77,7 @@ describe('external image generation lifecycle', () => {
     }
   });
 
-  it('clears activeJob and emits a failure when a terminal response cannot be read', async () => {
+  it('emits a failure when a terminal response cannot be read', async () => {
     fetchWithTimeout
       .mockResolvedValueOnce(response({ sd_model_checkpoint: 'example-model' }))
       .mockResolvedValueOnce({ ok: true, json: vi.fn().mockRejectedValue(new Error('malformed response')) });
@@ -83,7 +85,6 @@ describe('external image generation lifecycle', () => {
     await expect(generateImage({ sdapiUrl: 'http://example.com', prompt: 'a test image' }))
       .rejects.toThrow('malformed response');
 
-    expect(getActiveJob()).toBeNull();
     expect(imageGenEvents.emit).toHaveBeenCalledWith('failed', expect.objectContaining({ error: 'malformed response' }));
   });
 
@@ -144,18 +145,15 @@ describe('external image generation lifecycle', () => {
       expect(firstId).toEqual(expect.any(String));
       expect(secondId).toEqual(expect.any(String));
       expect(firstId).not.toBe(secondId);
-      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: null, currentImage: null });
 
       observation = { activeTask: firstId, progress: 0.25, live_preview: firstFrame };
       await vi.advanceTimersByTimeAsync(500);
       expect(progressEvents()).toEqual([['progress', expect.objectContaining({
         generationId: firstId, progress: 0.25, currentImage: 'Zmlyc3Q=',
       })]]);
-      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: null, currentImage: null });
 
       first.resolve(response({ images: ['aGVsbG8='] }));
       await firstResult;
-      expect(getActiveJob()?.generationId).toBe(secondId);
 
       observation = { activeTask: secondId, id_task: firstId, progress: 0.4, live_preview: firstFrame };
       await vi.advanceTimersByTimeAsync(500);
@@ -165,9 +163,8 @@ describe('external image generation lifecycle', () => {
       await vi.advanceTimersByTimeAsync(500);
       expect(progressEvents()).toHaveLength(2);
       expect(progressEvents()[1]).toEqual(['progress', expect.objectContaining({
-        generationId: secondId, progress: 0.5, eta: 3, currentImage: 'c2Vjb25k',
+        generationId: secondId, progress: 0.5, etaMs: 3000, currentImage: 'c2Vjb25k',
       })]);
-      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: 0.5, currentImage: 'c2Vjb25k' });
 
       delayProgress = true;
       await vi.advanceTimersByTimeAsync(500);
@@ -182,7 +179,6 @@ describe('external image generation lifecycle', () => {
       lateProgress.resolve(response({ active: false }));
       await outcomes;
     }
-    expect(getActiveJob()).toBeNull();
   });
 
   it.each([
@@ -207,12 +203,10 @@ describe('external image generation lifecycle', () => {
       expect(urls).toContain('http://example.test/internal/progress');
       expect(urls).not.toContain('http://example.test/sdapi/v1/progress');
       expect(imageGenEvents.emit).not.toHaveBeenCalledWith('progress', expect.anything());
-      expect(getActiveJob()).toMatchObject({ progress: null, currentImage: null });
     } finally {
       render.resolve(succeeds ? response({ images: ['aGVsbG8='] }) : { ok: false, status: 503, text: async () => '' });
       await settled;
     }
-    expect(getActiveJob()).toBeNull();
   });
 
   it('clears the polling interval when an unexpected progress handler error occurs', async () => {
