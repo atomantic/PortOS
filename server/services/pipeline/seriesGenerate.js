@@ -161,7 +161,7 @@ function buildContext(universe, existingSeries) {
   return {
     universe: {
       name: (universe.name || '').slice(0, 200),
-      premise: (universe.premise || '').slice(0, 4000),
+      premise: universe.premise || '',
       logline: (universe.logline || '').slice(0, 500),
       styleNotes: (universe.styleNotes || '').slice(0, 4000),
       embrace: joinInfluenceList(universe.influences?.embrace) || '(none)',
@@ -285,7 +285,7 @@ function renderCandidatesForJudge(candidates) {
     if (c.cost) lines.push(`- Cost: ${c.cost}`);
     if (c.tension) lines.push(`- Tension: ${c.tension}`);
     if (c.theme) lines.push(`- Theme: ${c.theme}`);
-    if (c.premise) lines.push(`- Premise: ${c.premise.slice(0, 800)}`);
+    if (c.premise) lines.push(`- Premise: ${c.premise}`);
     return lines.join('\n');
   }).join('\n\n');
 }
@@ -355,7 +355,7 @@ export async function judgePickConcept(candidates, opts = {}) {
     candidates: renderCandidatesForJudge(list),
     universe: {
       name: (universe?.name || '').slice(0, 200),
-      premise: (universe?.premise || '').slice(0, 4000),
+      premise: universe?.premise || '',
       embrace: joinInfluenceList(universe?.influences?.embrace) || '(none)',
       avoid: joinInfluenceList(universe?.influences?.avoid) || '(none)',
     },

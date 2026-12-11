@@ -53,13 +53,13 @@ function buildContext(series, universe) {
     series: {
       name: (series.name || '').slice(0, NAME_MAX),
       logline: (series.logline || '').slice(0, 500),
-      premise: (series.premise || '').slice(0, 4000),
-      styleContext: styleContext.slice(0, 4000),
+      premise: series.premise || '',
+      styleContext: styleContext,
     },
     hasUniverse: !!universe,
     universe: {
       name: (universe?.name || '').slice(0, 200),
-      premise: (universe?.premise || '').slice(0, 2000),
+      premise: universe?.premise || '',
       embrace: joinInfluenceList(universe?.influences?.embrace) || '(none)',
       avoid: joinInfluenceList(universe?.influences?.avoid) || '(none)',
     },

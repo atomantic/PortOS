@@ -303,6 +303,16 @@ describe('arcPlanner — manuscript completeness + derive-from-manuscript', () =
     expect(corpus).toBe(sections.map((section) => `# Issue ${section.number} — ${section.title} (${section.stageId})\n\n${section.content}`).join('\n\n---\n\n'));
   });
 
+  it('collectIssueSourceText returns a corpus over 200,000 characters whole', async () => {
+    const s = await setupSeries();
+    const sea = await seasonsSvc.createSeason(s.id, { title: 'V1', episodeCountTarget: 1 });
+    const prose = 'x'.repeat(210_000);
+    await issuesSvc.createIssue({ seriesId: s.id, seasonId: sea.id, title: 'Big', arcPosition: 1, stages: { prose: { output: prose, status: 'ready' } } });
+    const corpus = await planner.collectIssueSourceText(s.id, { stageOrder: planner.MANUSCRIPT_STAGES });
+    expect(corpus.length).toBeGreaterThan(210_000);
+    expect(corpus.endsWith(prose)).toBe(true);
+  });
+
   it('deriveFromManuscript proposes a single volume + bible + zipped issue synopses', async () => {
     const s = await setupSeries();
     const sea = await seasonsSvc.createSeason(s.id, { title: 'V1', episodeCountTarget: 3 });

@@ -26,7 +26,7 @@ function buildContext(series, universe) {
     },
     hasUniverse: !!universe,
     universe: {
-      premise: (universe?.premise || '').slice(0, 2000),
+      premise: universe?.premise || '',
       embrace: joinInfluenceList(universe?.influences?.embrace) || '(none)',
       avoid: joinInfluenceList(universe?.influences?.avoid) || '(none)',
     },
