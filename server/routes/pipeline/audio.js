@@ -5,6 +5,7 @@
  */
 
 import { unlink } from 'fs/promises';
+import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { Router } from '../../lib/http/index.js';
 import {
   ttsPreviewSchema,
@@ -16,6 +17,7 @@ import {
   lineRenderSchema,
   musicAttachSchema,
   createPipelineMusicSchemas,
+  cuePromptSchema,
 } from '../../lib/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
@@ -44,7 +46,6 @@ import {
   MUSIC_UPLOAD_MAX_BYTES,
 } from '../../services/pipeline/musicLibrary.js';
 import {
-  generateMusic,
   ENGINES,
   DEFAULT_ENGINE_ID,
 } from '../../services/pipeline/musicGen.js';
@@ -53,11 +54,14 @@ import { deriveAudioCues, preserveRenderedCues } from '../../services/pipeline/a
 import { uploadSingle } from '../../lib/multipart.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mapServiceError } from './shared.js';
+import { assertMediaQueueRoom, enqueueJob, listJobs, partialBatchAdmissionError } from '../../services/mediaJobQueue/index.js';
+import { audioStatusAfterMusicChange, audioMusicJobOwner } from '../../lib/pipelineIssueConfig.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
-const { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema } = createPipelineMusicSchemas(ENGINES);
+const { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema, cueBatchRenderSchema } = createPipelineMusicSchemas(ENGINES);
 
 const router = Router();
+const serializeAudioAdmission = createKeyCachedQueue();
 
 // Merged voice list across every supported TTS engine (Kokoro + Piper today;
 // future ElevenLabs/etc. when added). Each voice is namespaced with
@@ -348,12 +352,6 @@ const musicUpload = uploadSingle('track', {
   },
 });
 
-// The audio stage status reflects whether the *VO line list* is ready, since
-// music alone doesn't make an episode renderable. So music-only mutations
-// leave status at 'empty' when no lines exist and bump to 'edited' otherwise.
-const audioStatusAfterMusicChange = (stage) =>
-  (stage.lines?.length ? 'edited' : 'empty');
-
 // Attaching/generating/uploading a single track means "use this one track as
 // the episode bed" — flip audioMode to 'uploaded-track' so the stitcher
 // actually muxes it. Without this a new issue stays at the default 'per-clip'
@@ -424,37 +422,38 @@ router.get('/audio/music/generators', asyncHandler(async (_req, res) => {
   });
 }));
 
-// Generate a background-music track with the selected backend and attach it to
-// the issue as a `source: 'gen'` track. The generated WAV lands in the shared
-// music library, so it's reusable across issues exactly like an upload.
+function enqueuePipelineAudio(issueId, renders) {
+  return serializeAudioAdmission(issueId, async () => {
+    const owner = audioMusicJobOwner(issueId);
+    const liveSlots = new Set(listJobs({ kind: 'audio', owner })
+      .filter(({ status }) => status === 'queued' || status === 'running')
+      .map(({ params }) => params.pipelineAudio?.cue?.index ?? null));
+    if (renders.some(({ target }) => liveSlots.has(target?.index ?? null))) {
+      throw new ServerError('A render is already queued for this audio target', {
+        status: 409, code: 'PIPELINE_AUDIO_RENDER_PENDING',
+      });
+    }
+    assertMediaQueueRoom(renders.length);
+    const jobs = [];
+    for (const { params, target } of renders) {
+      const { jobId } = await enqueueJob({
+        kind: 'audio', owner, params: { ...params, pipelineAudio: { issueId, cue: target ?? null } },
+      }).catch((error) => {
+        throw partialBatchAdmissionError(error, { admitted: jobs.length, total: renders.length, noun: 'cues' });
+      });
+      jobs.push({ cueIdx: target?.index, jobId });
+    }
+    return jobs;
+  });
+}
+
 router.post('/issues/:id/stages/audio/music/generate', asyncHandler((req, res) => maintenance.run('pipeline-audio', req.params.id, async () => {
+  validateRequest(emptyQuerySchema, req.query);
   const body = validateRequest(musicGenerateSchema, req.body ?? {});
-  // Guard the (expensive) generation behind a 404 check first — generating a
-  // multi-second clip only to discover the issue is gone wastes GPU time and
-  // would orphan the WAV in the library.
   const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });
   issuesSvc.assertStageUnlocked(issue, 'audio');
-  const gen = await generateMusic({
-    prompt: body.prompt,
-    engine: body.engine ?? DEFAULT_ENGINE_ID,
-    durationSec: body.durationSec,
-    modelId: body.modelId,
-  }).catch((err) => { throw mapServiceError(err); });
-  // The sidecar wrote the WAV in place and may still have been writing while a
-  // cut ran. The row that first names it waits for any open cut, so a dump can
-  // never name a track its file copy did not reach (#9982). The shared publication
-  // boundary retains maintenance settlement through that wait and the row save.
-  const { issue: updatedIssue, stage } = await withBackupAssetPublication(() => issuesSvc.updateStageWithLatest(
-    req.params.id,
-    'audio',
-    (current) => ({
-      status: audioStatusAfterMusicChange(current),
-      audioMode: audioModeAfterTrackSet(),
-      music: { source: MUSIC_SOURCE.GEN, trackFilename: gen.filename, label: gen.model },
-      errorMessage: '',
-    }),
-  )).catch((err) => { throw mapServiceError(err); });
-  res.json({ issue: updatedIssue, stage, music: stage.music, durationSec: gen.durationSec, modelId: gen.modelId, engine: gen.engine });
+  const [{ jobId }] = await enqueuePipelineAudio(issue.id, [{ params: { ...body, engine: body.engine ?? DEFAULT_ENGINE_ID } }]);
+  res.status(202).json({ jobId });
 })));
 
 router.post('/issues/:id/stages/audio/music/upload', musicUpload, asyncHandler(async (req, res) => {
@@ -561,15 +560,17 @@ router.post('/issues/:id/stages/audio/cues/generate', asyncHandler(async (req, r
     modelOverride: model,
     series: { name: series.name, styleNotes: series.styleNotes },
   }).catch((err) => { throw mapServiceError(err); });
-  // Carry forward already-rendered cue audio (matched by label) so a re-derive
-  // doesn't drop WAVs the user already generated.
-  const cues = preserveRenderedCues(result.cues, existing);
-  // Deriving cues implies the user wants the episode-level generated soundtrack —
-  // flip audioMode to 'generated' so the muxer picks up the cues at stitch time.
+  // A queued render can finish during derivation. Carry forward its audio
+  // by label from the stage inside the writer.
   const { issue: updatedIssue, stage } = await issuesSvc.updateStageWithLatest(
     req.params.id,
     'audio',
-    () => ({ audioMode: 'generated', cues, lastRunId: result.runId, errorMessage: '' }),
+    (current) => ({
+      audioMode: 'generated',
+      cues: preserveRenderedCues(result.cues, current.cues ?? []),
+      lastRunId: result.runId,
+      errorMessage: '',
+    }),
   ).catch((err) => { throw mapServiceError(err); });
   res.json({
     issue: updatedIssue, stage,
@@ -581,82 +582,82 @@ router.post('/issues/:id/stages/audio/cues/generate', asyncHandler(async (req, r
   });
 }));
 
-// Render one cue's audio via the generator-agnostic generateMusic contract,
-// stamping trackFilename + durationSec back into that cue. Mirrors the per-line
-// render route. The duration is the cue's placed timeline span (endSec-startSec)
-// when placed, else the requested durationSec, else the engine default —
-// per-engine clampDuration in generateMusic guards the final value.
-router.post('/issues/:id/stages/audio/cues/:cueIdx/render', asyncHandler((req, res) => maintenance.run('pipeline-audio', req.params.id, async () => {
-  const cueIdx = Number(req.params.cueIdx);
+function parseCueIndex(value) {
+  const cueIdx = Number(value);
   if (!Number.isInteger(cueIdx) || cueIdx < 0) {
     throw new ServerError('cueIdx must be a non-negative integer', {
       status: 400, code: 'PIPELINE_AUDIO_BAD_INDEX',
     });
   }
-  const body = validateRequest(cueRenderSchema, req.body ?? {});
-  // Guard the expensive generation behind a 404 + range check first so we don't
-  // burn GPU time only to discover the issue/cue is gone (orphaning the WAV).
-  const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });
-  issuesSvc.assertStageUnlocked(issue, 'audio');
-  const cues = Array.isArray(issue.stages?.audio?.cues) ? issue.stages.audio.cues : [];
+  return cueIdx;
+}
+
+function getCue(stage, cueIdx) {
+  const cues = stage?.cues ?? [];
   const cue = cues[cueIdx];
   if (!cue) {
     throw new ServerError(`cueIdx ${cueIdx} out of range (have ${cues.length})`, {
       status: 404, code: 'PIPELINE_AUDIO_CUE_NOT_FOUND',
     });
   }
+  return cue;
+}
+
+function prepareCueRender(issue, cueIdx, body) {
+  const stage = issue.stages?.audio;
+  const cue = getCue(stage, cueIdx);
   if (!cue.prompt) {
     throw new ServerError('Cue has no prompt to render — derive cues first', {
       status: 400, code: 'PIPELINE_AUDIO_CUE_NO_PROMPT',
     });
   }
-  // Duration priority: an explicit body override → the placed timeline span
-  // (endSec-startSec when both are placed) → the engine default (generateMusic
-  // resolves undefined to the engine's defaultDurationSec). Engine resolution
-  // priority: body → the cue's own engine hint → the global default.
-  const span = (typeof cue.startSec === 'number' && typeof cue.endSec === 'number' && cue.endSec > cue.startSec)
+  const span = typeof cue.startSec === 'number' && typeof cue.endSec === 'number' && cue.endSec > cue.startSec
     ? cue.endSec - cue.startSec
     : undefined;
-  const engine = body.engine ?? cue.engine ?? DEFAULT_ENGINE_ID;
-  const gen = await generateMusic({
-    prompt: cue.prompt,
-    engine,
-    durationSec: body.durationSec ?? span,
-    modelId: body.modelId,
-  }).catch((err) => { throw mapServiceError(err); });
-  // Merge against the freshest persisted cue inside the write queue so a
-  // concurrent re-derive can't clobber the render (the cue list is re-read here).
-  // The row that first names the WAV waits for any open backup cut (#9982).
-  // The shared publication boundary also owns its maintenance settlement.
-  const { issue: updatedIssue, stage } = await withBackupAssetPublication(() => issuesSvc.updateStageWithLatest(
-    req.params.id,
-    'audio',
-    (current) => {
-      const curCues = Array.isArray(current?.cues) ? current.cues : [];
-      const target = curCues[cueIdx];
-      if (!target) {
-        throw new ServerError(`cueIdx ${cueIdx} no longer exists — cues changed while rendering`, {
-          status: 409, code: 'PIPELINE_AUDIO_CUE_STALE_TARGET',
-        });
-      }
-      const nextCues = [...curCues];
-      nextCues[cueIdx] = {
-        ...target,
-        engine: gen.engine,
-        trackFilename: gen.filename,
-        durationSec: gen.durationSec,
-      };
-      return { cues: nextCues, errorMessage: '' };
+  return {
+    params: {
+      prompt: cue.prompt,
+      engine: body.engine ?? cue.engine ?? DEFAULT_ENGINE_ID,
+      durationSec: body.durationSec ?? span,
+      modelId: body.modelId,
     },
-  )).catch((err) => { throw mapServiceError(err); });
-  res.json({
-    issue: updatedIssue, stage, cueIdx,
-    cue: stage.cues[cueIdx],
-    trackFilename: gen.filename,
-    durationSec: gen.durationSec,
-    engine: gen.engine,
-    modelId: gen.modelId,
-  });
+    target: { index: cueIdx, id: cue.id, label: cue.label, runId: stage.lastRunId, prompt: cue.prompt },
+  };
+}
+
+// Change one prompt inside the issue writer so an audio completion between
+// the browser read and this request keeps its newly attached filename.
+router.patch('/issues/:id/stages/audio/cues/:cueIdx/prompt', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const cueIdx = parseCueIndex(req.params.cueIdx);
+  const { prompt } = validateRequest(cuePromptSchema, req.body ?? {});
+  const result = await issuesSvc.updateStageWithLatest(req.params.id, 'audio', (stage) => {
+    const cue = getCue(stage, cueIdx);
+    const cues = [...stage.cues];
+    cues[cueIdx] = { ...cue, prompt };
+    return { cues };
+  }).catch((err) => { throw mapServiceError(err); });
+  res.json(result);
+}));
+
+router.post('/issues/:id/stages/audio/cues/:cueIdx/render', asyncHandler((req, res) => maintenance.run('pipeline-audio', req.params.id, async () => {
+  validateRequest(emptyQuerySchema, req.query);
+  const cueIdx = parseCueIndex(req.params.cueIdx);
+  const body = validateRequest(cueRenderSchema, req.body ?? {});
+  const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });
+  issuesSvc.assertStageUnlocked(issue, 'audio');
+  const [{ jobId }] = await enqueuePipelineAudio(issue.id, [prepareCueRender(issue, cueIdx, body)]);
+  res.status(202).json({ jobId });
+})));
+
+router.post('/issues/:id/stages/audio/cues/render', asyncHandler((req, res) => maintenance.run('pipeline-audio', req.params.id, async () => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cues } = validateRequest(cueBatchRenderSchema, req.body ?? {});
+  const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });
+  issuesSvc.assertStageUnlocked(issue, 'audio');
+  const renders = cues.map(({ cueIdx, ...body }) => prepareCueRender(issue, cueIdx, body));
+  const jobs = await enqueuePipelineAudio(issue.id, renders);
+  res.status(202).json({ jobs });
 })));
 
 // Deleting from the library leaves stale `music.trackFilename` pointers on

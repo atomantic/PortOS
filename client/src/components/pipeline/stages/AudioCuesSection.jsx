@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Music, Sparkles, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
-import { generatePipelineAudioCues, renderPipelineAudioCue, updatePipelineIssue } from '../../../services/apiPipeline.js';
+import { generatePipelineAudioCues, patchPipelineAudioCuePrompt, renderPipelineAudioCue, renderPipelineAudioCueBatch } from '../../../services/apiPipeline.js';
 import toast from '../../ui/Toast';
+import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
 
-export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, audioModeSaving, generatorStatus, onStageUpdate }) {
+export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, audioModeSaving, generatorStatus, jobsByCue, registerJobs, refreshJobs, onStageUpdate }) {
   const { generators, generatorsError, genEngines, loadGenerators } = generatorStatus;
   const cues = useMemo(() => (Array.isArray(stageCues) ? stageCues : []), [stageCues]);
   // Generated-cue state: deriving the list, rendering each / all cues, and
@@ -17,15 +18,8 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
   // Inline confirm row (user-preferred over a two-click arm) for the
   // destructive re-derive that replaces an existing cues[].
   const [confirmRederive, setConfirmRederive] = useState(false);
-  // Cue-prompt saves are serialized onto a single tail (not a per-index Map):
-  // the whole cues[] array is one shared record, so two edits to different cues
-  // both PATCH the same array and a Map keyed by index would still let the
-  // second clobber the first. The tail awaits the prior save, then rebuilds the
-  // patch from the FRESHEST cues (`latestCuesRef`, updated every render from the
-  // lifted issue) so each edit merges against the latest persisted list.
-  // Mirrors the server-side `queueSeriesIssuesWrite` "collapse to one tail per shared
-  // file" rule. `savingCueIdxs` is reactive state (not a ref) so the per-row
-  // Render gate updates live and recovers if a save fails.
+  // Drain pending prompt saves before submitting renders so every queued job
+  // snapshots the latest committed cue text.
   const cueSaveTailRef = useRef(Promise.resolve());
   const latestCuesRef = useRef(cues);
   // Sync the ref from props only when the lifted cues[] actually changes
@@ -53,10 +47,12 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
   const engineForCue = (cue) => cue?.engine
     ? genEngines.find((engine) => engine.id === cue.engine)
     : cueEngine;
-  const hasRenderableCue = cues.some((cue, i) => {
+  const renderableCueIndices = cues.flatMap((cue, i) => {
     const prompt = cuePromptDrafts[i] ?? cue.prompt ?? '';
-    return prompt.trim() && !generatorUnavailableReason(engineForCue(cue));
+    const busy = isAudioRenderActive(jobsByCue.get(i)?.status) || renderingCues.has(i);
+    return !busy && prompt.trim() && !generatorUnavailableReason(engineForCue(cue)) ? [i] : [];
   });
+  const hasRenderableCue = renderableCueIndices.length > 0;
 
   const runGenerateCues = async (replacing) => {
     setConfirmRederive(false);
@@ -83,121 +79,77 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
     void runGenerateCues(false);
   };
 
-  // Refresh latestCuesRef from a server response's stage.cues. Both the prompt
-  // save AND the render must call this so a chained write never PATCHes a stale
-  // full array — e.g. a render stamps trackFilename/durationSec, and a later
-  // prompt save would erase them if it rebuilt the patch from a pre-render ref.
-  const adoptCues = (stage) => {
-    if (Array.isArray(stage?.cues)) latestCuesRef.current = stage.cues;
-  };
-
-  // Per-cue prompt edit, serialized onto the shared tail. Resolves to a
-  // discriminated result so callers (Render) can tell success/no-op from a
-  // failed save: `{ ok: true }` (saved or no-op) | `{ ok: false }` (PATCH
-  // failed — the caller must keep the draft and not render stale text).
-  // The patch is built INSIDE the tail from `latestCuesRef` so a save chained
-  // behind another sees the prior write's lifted result, not a stale snapshot.
   const saveCuePrompt = (cueIdx, prompt) => {
     setSavingCueIdxs((prev) => new Set(prev).add(cueIdx));
     const run = cueSaveTailRef.current.then(async () => {
-      const base = latestCuesRef.current;
-      if (!base[cueIdx] || base[cueIdx].prompt === prompt) return { ok: true, noop: true }; // gone/no-op
-      const nextCues = base.map((c, i) => (i === cueIdx ? { ...c, prompt } : c));
-      const updated = await updatePipelineIssue(
-        issueId,
-        { stages: { audio: { cues: nextCues } } },
-        { silent: true },
-      ).catch((err) => { toast.error(err.message || 'Failed to save cue prompt'); return null; });
-      if (!updated) return { ok: false };
-      // Keep the ref fresh within the tail before the next write reads it —
-      // React's lifted-state re-render is async.
-      adoptCues(updated.stages?.audio);
-      onStageUpdate?.('audio', updated.stages?.audio, updated);
-      return { ok: true, noop: false };
+      const cue = latestCuesRef.current[cueIdx];
+      if (!cue || cue.prompt === prompt) return true;
+      const updated = await patchPipelineAudioCuePrompt(issueId, cueIdx, prompt, { silent: true }).catch((err) => {
+        toast.error(err.message || 'Failed to save cue prompt');
+        return null;
+      });
+      if (!updated) return false;
+      latestCuesRef.current = updated.stage.cues;
+      onStageUpdate?.('audio', updated.stage, updated.issue);
+      return true;
     }).finally(() => {
       setSavingCueIdxs((prev) => { const next = new Set(prev); next.delete(cueIdx); return next; });
     });
-    // The tail itself never rejects (errors are caught above) so a failed save
-    // can't wedge the queue.
     cueSaveTailRef.current = run.then(() => undefined, () => undefined);
     return run;
   };
 
-  const handleCuePromptBlur = async (cueIdx) => {
-    const draft = cuePromptDrafts[cueIdx];
-    if (draft === undefined) return;
-    const dropDraft = () => setCuePromptDrafts((prev) => { const next = { ...prev }; delete next[cueIdx]; return next; });
-    if (draft === (cues[cueIdx]?.prompt || '')) { dropDraft(); return; }
-    const res = await saveCuePrompt(cueIdx, draft);
-    // Only drop the draft once the save lands — a failed PATCH keeps the user's
-    // text in the box so it isn't silently lost.
-    if (res.ok) dropDraft();
+  const clearSavedDraft = (cueIdx, draft) => {
+    setCuePromptDrafts((prev) => {
+      if (prev[cueIdx] !== draft) return prev;
+      const next = { ...prev };
+      delete next[cueIdx];
+      return next;
+    });
   };
 
-  // Render one cue. `promptOverride` (from Render-all) lets a not-yet-blurred
-  // draft be rendered. Awaits the cue's prompt save so the server reads the
-  // freshest persisted prompt, and resolves the engine the SAME way the backend
-  // does — body override → the cue's own engine hint → the UI default — so a
-  // cue stamped with a non-default engine (e.g. audioldm2) re-renders on it.
-  const renderOneCue = async (cueIdx, promptOverride) => {
-    const draft = promptOverride !== undefined ? promptOverride : cuePromptDrafts[cueIdx];
-    if (draft !== undefined && draft !== (latestCuesRef.current[cueIdx]?.prompt || '')) {
-      const res = await saveCuePrompt(cueIdx, draft);
-      // Abort if the prompt save failed — rendering would synth stale text and
-      // the draft must survive so the user can retry. The error toast already
-      // fired inside saveCuePrompt.
-      if (!res.ok) return false;
-      setCuePromptDrafts((prev) => { const next = { ...prev }; delete next[cueIdx]; return next; });
-    } else {
-      // No new draft — still drain any in-flight save for this cue.
-      await cueSaveTailRef.current;
+  const handleCuePromptBlur = async (cueIdx) => {
+    const draft = cuePromptDrafts[cueIdx];
+    if (draft !== undefined && await saveCuePrompt(cueIdx, draft)) clearSavedDraft(cueIdx, draft);
+  };
+
+  const prepareCue = async (cueIdx) => {
+    const draft = cuePromptDrafts[cueIdx];
+    if (draft !== undefined) {
+      if (!await saveCuePrompt(cueIdx, draft)) return null;
+      clearSavedDraft(cueIdx, draft);
     }
-    const engine = engineForCue(latestCuesRef.current[cueIdx]);
-    if (generatorUnavailableReason(engine)) return false;
-    setRenderingCues((prev) => new Set(prev).add(cueIdx));
-    const result = await renderPipelineAudioCue(
-      issueId,
-      cueIdx,
-      { engine: engine.id },
-      { silent: true },
-    ).catch((err) => {
-      toast.error(err.message || `Cue ${cueIdx + 1} render failed`);
-      return null;
-    });
-    setRenderingCues((prev) => { const next = new Set(prev); next.delete(cueIdx); return next; });
-    if (!result) return false;
-    // Adopt the render's stamped cues (trackFilename/durationSec) so a later
-    // prompt save doesn't PATCH them away from a pre-render snapshot.
-    if (result.issue) {
-      adoptCues(result.stage);
-      onStageUpdate?.('audio', result.stage, result.issue);
-    }
-    return true;
+    await cueSaveTailRef.current;
+    const cue = latestCuesRef.current[cueIdx];
+    const engine = engineForCue(cue);
+    if (!cue?.prompt?.trim() || generatorUnavailableReason(engine)) return null;
+    return { cueIdx, engine: engine.id };
   };
 
   const handleRenderCue = async (cueIdx) => {
-    const ok = await renderOneCue(cueIdx);
-    if (ok) toast.success(`Rendered cue ${cueIdx + 1}`);
+    setRenderingCues((prev) => new Set(prev).add(cueIdx));
+    try {
+      const cue = await prepareCue(cueIdx);
+      if (!cue) return;
+      const { jobId } = await renderPipelineAudioCue(issueId, cueIdx, { engine: cue.engine }, { silent: true });
+      registerJobs([{ cueIdx, jobId }]);
+    } catch (err) {
+      toast.error(err.message || `Cue ${cueIdx + 1} could not be queued`);
+    } finally {
+      setRenderingCues((prev) => { const next = new Set(prev); next.delete(cueIdx); return next; });
+    }
   };
 
-  // Render every cue that has a prompt (a typed-but-unsaved draft counts —
-  // renderOneCue flushes it), sequentially (each is a GPU-heavy job;
-  // serializing avoids thrashing the single sidecar).
   const handleRenderAllCues = async () => {
     setRenderingAllCues(true);
     try {
-      let rendered = 0;
-      for (let i = 0; i < cues.length; i += 1) {
-        const effectivePrompt = cuePromptDrafts[i] !== undefined ? cuePromptDrafts[i] : (cues[i]?.prompt || '');
-        if (!effectivePrompt.trim()) continue;
-        if (generatorUnavailableReason(engineForCue(cues[i]))) continue;
-        const ok = await renderOneCue(i, cuePromptDrafts[i]);
-        if (ok) rendered += 1;
-      }
-      if (rendered > 0) toast.success(`Rendered ${rendered} cue${rendered === 1 ? '' : 's'}`);
+      const ready = (await Promise.all(renderableCueIndices.map(prepareCue))).filter(Boolean);
+      if (ready.length === 0) return;
+      const { jobs } = await renderPipelineAudioCueBatch(issueId, ready, { silent: true });
+      registerJobs(jobs);
     } catch (err) {
-      console.error(`❌ Render all cues follow-up failed: ${err?.message || 'Unknown error'}`);
-      toast.error('Could not finish updating audio cues — reload to see the result');
+      toast.error(err.message || 'Could not queue all cues');
+      void refreshJobs();
     } finally {
       setRenderingAllCues(false);
     }
@@ -292,7 +244,8 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
       ) : (
         <ul className="space-y-2">
           {cues.map((cue, i) => {
-            const isRendering = renderingCues.has(i);
+            const job = jobsByCue.get(i);
+            const isRendering = renderingCues.has(i) || isAudioRenderActive(job?.status);
             const promptValue = cuePromptDrafts[i] !== undefined ? cuePromptDrafts[i] : (cue.prompt || '');
             const cuePromptSaving = savingCueIdxs.has(i);
             const placed = Number.isFinite(cue.startSec) && Number.isFinite(cue.endSec);
@@ -360,6 +313,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                       {isRendering ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                       {cue.trackFilename ? 'Re-render' : 'Render'}
                     </button>
+                    <AudioRenderProgress key={job?.id} job={job} />
                   </div>
                 </div>
               </li>

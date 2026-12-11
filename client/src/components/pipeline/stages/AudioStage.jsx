@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ListMusic, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
-import { listPipelineMusicGenerators, updatePipelineIssue } from '../../../services/apiPipeline.js';
+import { getPipelineIssue, listPipelineMusicGenerators, updatePipelineIssue } from '../../../services/apiPipeline.js';
+import { listMediaJobs } from '../../../services/apiMediaJobs.js';
+import { useSocketResource } from '../../../hooks/useSocketResource.js';
+import { audioMusicJobOwner } from '../../../../../server/lib/pipelineIssueConfig.js';
+import ListLoadError from '../../ui/ListLoadError';
 import AudioCuesSection from './AudioCuesSection';
 import AudioDialogueLines from './AudioDialogueLines';
 import AudioMusicSection from './AudioMusicSection';
@@ -16,6 +20,10 @@ const AUDIO_MODES = [
   { id: 'generated', label: 'Generated cues', hint: 'Arc-driven music cues laid across the episode timeline.' },
   { id: 'uploaded-track', label: 'Single track', hint: 'Loop one attached/uploaded music track under the whole episode.' },
 ];
+
+const QUEUE_EVENTS = ['media-jobs:changed'];
+const ATTACH_EVENTS = ['pipeline-audio:attached'];
+const cueIndex = (job) => job.params?.pipelineAudioCueIdx ?? null;
 
 export default function AudioStage({ issue, onStageUpdate }) {
   return <AudioStageContent key={issue.id} issue={issue} onStageUpdate={onStageUpdate} />;
@@ -91,6 +99,35 @@ function AudioStageContent({ issue, onStageUpdate }) {
 
   const generatorStatus = { generators, generatorsError, genEngines, loadGenerators };
 
+  const jobs = useSocketResource(
+    ({ signal }) => listMediaJobs({ kind: 'audio', owner: audioMusicJobOwner(issue.id) }, { silent: true, signal }),
+    { events: QUEUE_EVENTS, resourceKey: issue.id },
+  );
+  const attached = useSocketResource(
+    ({ signal }) => getPipelineIssue(issue.id, { silent: true, signal }),
+    { events: ATTACH_EVENTS, resourceKey: issue.id, matchesEvent: ({ id }) => id === issue.id },
+  );
+  const lastApplied = useRef(null);
+  useEffect(() => {
+    if (attached.data && attached.data !== lastApplied.current && attached.data.updatedAt >= issue.updatedAt) {
+      lastApplied.current = attached.data;
+      onStageUpdate?.('audio', attached.data.stages.audio, attached.data);
+    }
+  }, [attached.data, issue.updatedAt, onStageUpdate]);
+
+  const registerJobs = (submitted) => {
+    jobs.updateData((previous) => [
+      ...submitted.map(({ jobId, cueIdx }) => ({ id: jobId, status: 'queued', params: { pipelineAudioCueIdx: cueIdx } })),
+      ...(previous ?? []),
+    ]);
+    void jobs.refetch();
+  };
+  const jobsByCue = new Map();
+  for (const job of jobs.data ?? []) {
+    const index = cueIndex(job);
+    if (!jobsByCue.has(index)) jobsByCue.set(index, job);
+  }
+
   return (
     <div className="@container/audio-stage space-y-4">
       <AudioDialogueLines issue={issue} stage={stage} onStageUpdate={onStageUpdate}>
@@ -125,10 +162,26 @@ function AudioStageContent({ issue, onStageUpdate }) {
           audioMode={audioMode}
           audioModeSaving={audioModeSaving}
           generatorStatus={generatorStatus}
+          jobsByCue={jobsByCue}
+          registerJobs={registerJobs}
+          refreshJobs={jobs.refetch}
           onStageUpdate={onStageUpdate}
         />
       </AudioDialogueLines>
-      <AudioMusicSection issueId={issue.id} music={stage.music} generatorStatus={generatorStatus} onStageUpdate={onStageUpdate} />
+      {(jobs.error || attached.error) ? (
+        <ListLoadError what="audio render updates" error={jobs.error || attached.error} onRetry={() => {
+          void jobs.refetch();
+          void attached.refetch();
+        }} />
+      ) : null}
+      <AudioMusicSection
+        issueId={issue.id}
+        music={stage.music}
+        generatorStatus={generatorStatus}
+        job={jobsByCue.get(null)}
+        registerJobs={registerJobs}
+        onStageUpdate={onStageUpdate}
+      />
     </div>
   );
 }

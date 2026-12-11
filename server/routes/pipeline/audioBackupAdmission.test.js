@@ -2,6 +2,7 @@
  * The WAV exists before the row does, so the row commit is the publication: a
  * backup cut must never dump a row naming audio its file copy had not reached
  * (#9982). Each row write is held at its commit seam. */
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
@@ -14,7 +15,12 @@ const rowWrite = async (label, result) => {
   rowWrites.push(label);
   return result;
 };
-const generateMusic = vi.fn();
+const mediaJobEvents = new EventEmitter();
+const enqueueJob = vi.fn(async () => ({ jobId: 'job-1' }));
+vi.mock('../../services/mediaJobQueue/index.js', () => ({
+  get mediaJobEvents() { return mediaJobEvents; }, enqueueJob: (...args) => enqueueJob(...args),
+  assertMediaQueueRoom: vi.fn(), listJobs: () => [], partialBatchAdmissionError: error => error,
+}));
 const synthesizeToFile = vi.fn();
 const noopFn = () => vi.fn();
 
@@ -22,6 +28,9 @@ vi.mock('../../services/pipeline/series.js', () => ({ getSeries: async () => ({ 
 vi.mock('../../services/pipeline/seriesCanon.js', () => ({ getSeriesCanon: async () => ({}) }));
 const audioStage = { cues: [{ prompt: 'a calm bed' }], lines: [{ id: 'line-1', text: 'Hello there.' }] };
 
+vi.mock('../../services/pipeline/issueStages.js', async () => ({
+  updateStageWithLatest: (await import('../../services/pipeline/issues.js')).updateStageWithLatest,
+}));
 vi.mock('../../services/pipeline/issues.js', () => ({
   getIssue: async () => ({
     id: 'issue-1',
@@ -68,13 +77,14 @@ vi.mock('../../services/pipeline/musicGen.js', () => ({
     },
   },
   isEngineHealthy: async () => true,
-  generateMusic: (...args) => generateMusic(...args),
 }));
 vi.mock('../../services/pipeline/audioCues.js', () => ({ deriveAudioCues: noopFn(), preserveRenderedCues: noopFn() }));
 vi.mock('./shared.js', () => ({ mapServiceError: error => error }));
 
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 const { default: router } = await import('./audio.js');
+const hook = await import('../../services/pipeline/audioMusicHook.js');
+hook.initPipelineAudioMusicHook();
 
 const app = express();
 app.use(express.json());
@@ -96,35 +106,45 @@ const holdRowWrite = () => {
 };
 const post = (url, body = {}) => request(app).post(url).send(body).then(response => response);
 
+async function publishQueued(url, body) {
+  const { status, body: queued } = await post(url, body);
+  expect(status).toBe(202);
+  mediaJobEvents.emit('completed', {
+    ...enqueueJob.mock.lastCall[0],
+    id: queued.jobId,
+    result: { filename: 'music-gen-1.wav', durationSec: 10, model: 'Example model', engine: 'example-engine' },
+  });
+  await hook.__testing.settled();
+  return { status };
+}
+
 const ROUTES = [
-  { name: 'music generation', url: '/issues/issue-1/stages/audio/music/generate', body: { prompt: 'a calm bed' }, bytes: generateMusic },
-  { name: 'cue render', url: '/issues/issue-1/stages/audio/cues/0/render', body: {}, bytes: generateMusic },
+  { name: 'music generation', url: '/issues/issue-1/stages/audio/music/generate', body: { prompt: 'a calm bed' }, bytes: enqueueJob, publish: publishQueued, status: 202 },
+  { name: 'cue render', url: '/issues/issue-1/stages/audio/cues/0/render', body: {}, bytes: enqueueJob, publish: publishQueued, status: 202 },
   { name: 'voice-over line render', url: '/issues/issue-1/stages/audio/lines/0/render', body: {}, bytes: synthesizeToFile },
 ];
 
 beforeEach(() => {
   beforeRowWrite = async () => {};
   rowWrites = [];
-  generateMusic.mockReset().mockResolvedValue({
-    filename: 'music-gen-1.wav', durationSec: 10, modelId: 'example-model', model: 'Example model', engine: 'example-engine',
-  });
+  enqueueJob.mockClear();
   synthesizeToFile.mockReset().mockResolvedValue({
     filename: 'vo-1.wav', latencyMs: 10, durationMs: 1000, engine: 'kokoro', voiceId: 'kokoro:example',
     provenance: { profileId: 'profile-1', profileRevision: 1, engine: 'kokoro' },
   });
 });
 
-describe.each(ROUTES)('$name', ({ url, body, bytes }) => {
+describe.each(ROUTES)('$name', ({ url, body, bytes, publish = post, status = 200 }) => {
   it('drains a row commit already in flight before the cut proceeds', async () => {
     const hold = holdRowWrite();
-    const response = post(url, body);
+    const response = publish(url, body);
     await hold.reached;
     let cutReady = false;
     const cut = acquireBackupSnapshotCut().then(release => { cutReady = true; return release; });
     await settleSeveral();
     expect(cutReady).toBe(false);
     hold.commit();
-    expect((await response).status).toBe(200);
+    expect((await response).status).toBe(status);
     const release = await cut;
     expect(rowWrites.length).toBeGreaterThan(0);
     release();
@@ -132,12 +152,12 @@ describe.each(ROUTES)('$name', ({ url, body, bytes }) => {
 
   it('keeps producing the audio during a cut but commits no row until it ends', async () => {
     const release = await acquireBackupSnapshotCut();
-    const response = post(url, body);
+    const response = publish(url, body);
     await vi.waitFor(() => expect(bytes).toHaveBeenCalledTimes(1));
     await settleSeveral();
     expect(rowWrites).toEqual([]);
     release();
-    expect((await response).status).toBe(200);
+    expect((await response).status).toBe(status);
     expect(rowWrites.length).toBeGreaterThan(0);
   });
 });
