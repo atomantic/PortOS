@@ -1317,11 +1317,14 @@ describe('CI test impact planner', () => {
     expect(winHelper.windows).toBe(true);
   });
 
-  it.each(['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/deferred-update.mjs', 'scripts/update-headless-recovery.test.js'])('runs the real PowerShell failure-settlement contract for %s', source => {
-    const contract = 'scripts/update-headless-recovery.test.js';
-    const plan = buildCiTestPlan([source], { trackedFiles: [...TRACKED, source, contract] });
+  it.each([
+    'update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/deferred-update.mjs',
+    'scripts/lib/updateHeadlessFixtures.js', 'scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js',
+  ])('runs both headless updater contracts on Windows for %s', source => {
+    const contracts = ['scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js'];
+    const plan = buildCiTestPlan([source], { trackedFiles: [...TRACKED, source, ...contracts] });
     expect(plan.windows).toBe(true);
-    expect(plan.windowsFiles).toContain(contract);
+    expect(plan.windowsFiles).toEqual(expect.arrayContaining(contracts));
   });
 
   it('runs the native release pre-flight contract on Windows', () => {
