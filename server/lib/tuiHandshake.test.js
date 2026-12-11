@@ -1997,6 +1997,7 @@ describe('createTruncationNudgeGate', () => {
 // keeps the "trust choices unrecognized" failure between the two groups, and
 // the per-session record that stops a second answer.
 describe('answerStartupDialogs', () => {
+  afterEach(() => vi.useRealTimers());
   const PASTE_OFF = '\x1b[?2004l';
   const PASTE_ON = '\x1b[?2004h';
 
@@ -2038,7 +2039,9 @@ describe('answerStartupDialogs', () => {
   it('answers one before-composer dialog per call, in table order, and acks the tracker each time', () => {
     // All three up at once: order is what stops a later arm from answering a
     // modal that is not the one currently owning the terminal's input.
+    vi.useFakeTimers();
     const tracker = composerLive(EXTERNAL_IMPORTS_OFFER, HOOK_REVIEW_OFFER, TRUST_GATE);
+    vi.advanceTimersByTime(1000); // the external-imports answer waits for its dialog to settle
     const answers = createStartupDialogAnswers();
 
     const first = answerOnce(tracker, answers);
@@ -2059,6 +2062,51 @@ describe('answerStartupDialogs', () => {
     // Every dialog cleared, so the composer is finally reachable.
     expect(answerOnce(tracker, answers).result).toBeNull();
     expect(tracker.ready).toBe(true);
+  });
+
+  describe('Claude 2.1.345 external-imports layout (decline listed first, esc to disable)', () => {
+    // Redacted from a real capture: Down+Enter moved the highlight onto "Yes, allow",
+    // the probe repaint reset it, and the dialog stayed up until the readiness deadline.
+    const DECLINE_FIRST_OFFER = 'Allow external CLAUDE' + '.md file imports?\n'
+      + "This project's CLAUDE" + '.md or .claude/rules imports files outside the current\n'
+      + 'working directory. Never allow this for third-party repositories.\n'
+      + 'External imports:\n  /workspace-parent/AGENTS.md\n'
+      + '❯ No, disable external imports\n  Yes, allow external imports\n'
+      + 'enter to confirm · esc to disable\n';
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('declines with Escape, never an arrow toward "Yes, allow", once the dialog has settled', () => {
+      const tracker = composerLive(DECLINE_FIRST_OFFER);
+      const answers = createStartupDialogAnswers();
+      expect(tracker.needsExternalImportsChoice).toBe(true);
+      expect(tracker.ready).toBe(false);
+
+      // Too new: a key sent inside the probe repaint window is undone.
+      expect(answerOnce(tracker, answers).result).toBeNull();
+      vi.advanceTimersByTime(900);
+      tracker.observe('\x1b[2C\x1b[4A', ''); // raw-only repaint restarts the quiet clock
+      vi.advanceTimersByTime(200);
+      expect(answerOnce(tracker, answers).result).toBeNull();
+
+      vi.advanceTimersByTime(400);
+      const answered = answerOnce(tracker, answers);
+      expect(answered.result).toEqual({ id: 'external-imports', message: 'Declined claude external instruction imports' });
+      expect(answered.written).toEqual(['\x1b']);
+      expect(tracker.needsExternalImportsChoice).toBe(false);
+    });
+
+    it('submits the highlighted decline option when no esc hint paints', () => {
+      const tracker = composerLive(DECLINE_FIRST_OFFER.replace('enter to confirm · esc to disable\n', ''));
+      vi.advanceTimersByTime(1000);
+      expect(answerOnce(tracker, createStartupDialogAnswers()).written).toEqual(['\r']);
+    });
+
+    it('detects the dialog from its heading alone', () => {
+      const tracker = composerLive("This project's CLAUDE" + '.md or .claude/rules imports files outside the current\nworking directory.\n');
+      expect(tracker.needsExternalImportsChoice).toBe(true);
+    });
   });
 
   it('leaves the folder-trust gate alone until its choices have painted', () => {
