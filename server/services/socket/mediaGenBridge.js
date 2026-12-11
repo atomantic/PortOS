@@ -5,40 +5,39 @@
 import { audioGenEvents } from '../audioGen/events.js';
 import { gpuReservationEvents } from '../gpuReservation.js';
 import { imageGenEvents } from '../imageGenEvents.js';
-import { mediaJobEvents } from '../mediaJobQueue/index.js';
+import { getJob, getMediaJobEmitter, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { mediaPromptHistoryEvents } from '../mediaPromptHistory.js';
-import { emitToOperators, getIo } from '../socketIo.js';
+import { emitToOperators } from '../socketIo.js';
 import { spriteEvents } from '../sprites/events.js';
 import { videoGenEvents } from '../videoGen/events.js';
 
-const GEN_LIFECYCLE_EVENTS = ['started', 'progress', 'completed', 'failed'];
+const GEN_LIFECYCLE_EVENTS = ['started', 'progress', 'completed', 'failed', 'canceled'];
 const SPRITE_TAG_KEYS = ['spriteRef', 'spriteWalk', 'spriteAnimation'];
 
-// Map a media-job kind to its gen-event namespace prefix. image/video/audio
-// jobs drive per-job spinners/toasts and have `*-gen:*` consumers; the shared
-// media queue also runs `training` (LoRA) jobs, which have their own UI and NO
-// `*-gen:*` listener — so they must NOT be forwarded onto the image channel
-// (returning null skips them) rather than falling through to `image-gen:*`.
+const GEN_CHANNELS = [
+  [imageGenEvents, 'image-gen'],
+  [videoGenEvents, 'video-gen'],
+  [audioGenEvents, 'audio-gen'],
+];
+
 export function genEvtPrefix(job) {
-  if (
-    job.kind === 'video'
-    || ((job.kind === 'video-upscale' || job.kind === 'video-erase') && job.params?.musicVideo?.sceneId)
-  ) {
-    return 'video-gen';
-  }
-  if (job.kind === 'image') return 'image-gen';
-  if (job.kind === 'audio') return 'audio-gen';
-  return null;
+  const emitter = getMediaJobEmitter(job.kind);
+  return GEN_CHANNELS.find(([bus]) => bus === emitter)?.[1] ?? null;
 }
 
 export function setupMediaGenBridge(subscribers) {
-  for (const [emitter, prefix] of [
-    [imageGenEvents, 'image-gen'],
-    [videoGenEvents, 'video-gen'],
-    [audioGenEvents, 'audio-gen'],
-  ]) {
+  for (const [emitter, prefix] of GEN_CHANNELS) {
     for (const event of GEN_LIFECYCLE_EVENTS) {
-      emitter.on(event, (data) => emitToOperators(`${prefix}:${event}`, data));
+      emitter.on(event, (data) => {
+        const job = data?.generationId && getJob(data.generationId);
+        if (job) {
+          if (job.status !== 'running' || job.terminating || (event !== 'started' && event !== 'progress')) return;
+          // The queue already announced running. Keep runner timing/step metadata on progress.
+          emitToOperators(`${prefix}:progress`, data);
+          return;
+        }
+        emitToOperators(`${prefix}:${event}`, data);
+      });
     }
   }
 
@@ -75,20 +74,15 @@ export function setupMediaGenBridge(subscribers) {
     emitToOperators('media-prompt-history:changed', {});
   });
 
-  // Bridge media-job cancellation and pre-start failure onto `*-gen:canceled`
-  // / `*-gen:failed` keyed by `generationId` (#1791, #1799) so queued or
-  // early-failing jobs clear per-scene spinners uniformly across consumers.
-  mediaJobEvents.on('canceled', (job) => {
-    if (!getIo() || !job?.id) return;
-    const prefix = genEvtPrefix(job);
-    if (!prefix) return;
-    emitToOperators(`${prefix}:canceled`, { generationId: job.id });
-  });
-
-  mediaJobEvents.on('failed', (job) => {
-    if (!getIo() || !job?.id) return;
-    const prefix = genEvtPrefix(job);
-    if (!prefix) return;
-    emitToOperators(`${prefix}:failed`, { generationId: job.id, error: job.error });
-  });
+  // The queue announces the committed outcome after local finishing and verification.
+  for (const event of ['started', 'completed', 'failed', 'canceled']) {
+    mediaJobEvents.on(event, (job) => {
+      const prefix = genEvtPrefix(job);
+      if (!prefix || !job.id) return;
+      const payload = event === 'completed' ? job.result : event === 'failed' ? { error: job.error } : {};
+      const frame = { ...payload, generationId: job.id };
+      if ((event === 'failed' || event === 'canceled') && job.result?.results) frame.results = job.result.results;
+      emitToOperators(`${prefix}:${event}`, frame);
+    });
+  }
 }

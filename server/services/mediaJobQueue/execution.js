@@ -171,6 +171,10 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
   },
 });
 
+export function getMediaJobEmitter(kind) {
+  return MEDIA_JOB_RUNTIME[kind]?.events;
+}
+
 // Returns a Promise that resolves to the gen module for the given job's
 // provider (video/local, imageGen/local, or imageGen/codex). Single source
 // of provider-dispatch truth — used by the watchdog, runJob, and cancelJob

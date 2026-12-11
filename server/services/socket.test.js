@@ -950,6 +950,15 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted).toContainEqual([`${channel}:progress`, frame]);
   });
 
+  it.each([
+    ['collage', imageGenEvents, 'image-gen', { filename: 'collage.png' }],
+    ['download', videoGenEvents, 'video-gen', { generationId: 'download-example', filename: 'download.mp4' }],
+    ['upload', videoGenEvents, 'video-gen', { generationId: 'upload-example', filename: 'upload.mp4' }],
+  ])('preserves non-queue %s completion', (_source, bus, prefix, data) => {
+    bus.emit('completed', data);
+    expect(io.emitted.filter(([event]) => event === `${prefix}:completed`)).toEqual([[`${prefix}:completed`, data]]);
+  });
+
   it('bridges a canceled image job to image-gen:canceled keyed by generationId', () => {
     mediaJobEvents.emit('canceled', { id: 'job-xyz', kind: 'image' });
     expect(io.emitted).toContainEqual(['image-gen:canceled', { generationId: 'job-xyz' }]);

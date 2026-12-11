@@ -85,7 +85,26 @@ const runtimeUpdateProperties = {
 };
 const runtimeJobProgress = softwareProgress('Node.js and pm2 job output.', runtimeUpdateProperties, ['step', 'status', 'timestamp']);
 
+const genLifecycleContract = (summary, properties = {}, required = ['generationId']) => ({
+  direction: 'server-to-client',
+  summary,
+  payloadSchema: { type: 'object', required, properties: { generationId: { type: 'string' }, ...properties } },
+});
+const batchOutputs = { results: { type: 'array', items: { type: 'object' } } };
+const genLifecycleContracts = Object.fromEntries(['image-gen', 'video-gen', 'audio-gen'].flatMap(prefix => [
+  [`${prefix}:started`, genLifecycleContract('The media job started.')],
+  [`${prefix}:progress`, genLifecycleContract('Runner progress or timing metadata.', {
+    totalSteps: { type: 'number' }, etaMs: { type: ['number', 'null'] },
+  })],
+  [`${prefix}:completed`, genLifecycleContract('Final media result. Queue jobs include the SSE complete result fields.', {
+    filename: { type: 'string' }, finishedVariant: { type: 'object' }, verification: { type: 'object' },
+  }, prefix === 'image-gen' ? [] : ['generationId'])],
+  [`${prefix}:failed`, genLifecycleContract('The media job failed.', { error: { type: 'string' }, ...batchOutputs }, ['generationId', 'error'])],
+  [`${prefix}:canceled`, genLifecycleContract('The media job was canceled.', batchOutputs)],
+]));
+
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  ...genLifecycleContracts,
   'software:blender': softwareProgress('Managed Blender installation output.', {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),
