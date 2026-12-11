@@ -17,11 +17,6 @@ import { checkSeriesCanonReadiness } from '../canonReadiness.js';
 import { broadcast, fileGap, providerOverrideOpts } from './session.js';
 import { slotEnqueued, pageEnqueued, visualReady } from './stepResolver.js';
 
-// Mirror the manual describe-canon route's corpus ceiling. A generated prose
-// stage may be larger, but the repair prompt should not silently become the
-// pipeline's biggest request just because Autopilot invoked the same service.
-const CANON_REPAIR_CORPUS_MAX = 200_000;
-
 // Turn a render-enqueue result into the { slotKey, slot } pair the render
 // routes persist (proof → proofImage, final → finalImage).
 const slotFromRenderResult = (result) => {
@@ -186,7 +181,7 @@ export async function runCanonVerify(sId, record) {
     for (const blocking of (series?.universeId ? report.blockingIssues : [])) {
       if (record.cancelRequested) return { canceled: true };
       const issue = await getIssue(blocking.issueId);
-      const corpus = (issue.stages?.prose?.output || '').trim().slice(0, CANON_REPAIR_CORPUS_MAX);
+      const corpus = (issue.stages?.prose?.output || '').trim();
       const targets = (blocking.none || [])
         .filter((noun) => noun.locked !== true)
         .map((noun) => ({ id: noun.id, kind: noun.kind }));

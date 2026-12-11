@@ -171,11 +171,6 @@ export async function resolveWorldContext(series, preloaded) {
 export const compareIssuesByPosition = (a, b) =>
   (a.arcPosition ?? 9999) - (b.arcPosition ?? 9999) || (a.number || 0) - (b.number || 0);
 
-// Cap on the concatenated manuscript fed to back-derivation passes. Mirrors the
-// importer's source ceiling intent — large enough for a full graphic novel,
-// bounded so a runaway corpus can't blow the prompt budget.
-export const BACKFILL_SOURCE_MAX = 200_000;
-
 // Local copy of textStages' stageContentOf. Inlined (not imported) because
 // textStages.js imports from THIS module (compareIssuesByPosition,
 // NO_LINKED_UNIVERSE_PLACEHOLDER) — importing back would create a cycle whose
@@ -253,7 +248,7 @@ export const sectionsCorpus = (sections) =>
 export async function collectIssueSourceText(seriesId, { stageOrder = SOURCE_STAGE_ORDER } = {}) {
   if (!seriesId) return '';
   const sections = await collectManuscriptSections(seriesId, { stageOrder });
-  return sectionsCorpus(sections).slice(0, BACKFILL_SOURCE_MAX);
+  return sectionsCorpus(sections);
 }
 
 // Lightweight version list for a stage — `{ runId, createdAt }` per retained

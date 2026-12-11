@@ -138,6 +138,14 @@ describe('generateSeriesConcepts (interactive / user pick)', () => {
     expect(out.providerId).toBe('p1');
   });
 
+  it('sends a 12,000-character universe premise to the prompt whole', async () => {
+    const premise = 'p'.repeat(12_000);
+    getUniverse.mockResolvedValue({ ...(await getUniverse('uni-1')), premise });
+    mockGen([candidate({ name: 'A' })]);
+    await generateSeriesConcepts('uni-1');
+    expect(runPromptRefineRaw.mock.calls[0][0].variables.universe.premise).toBe(premise);
+  });
+
   it('passes count + rendered banlist into the prompt variables', async () => {
     mockGen([candidate()]);
     await generateSeriesConcepts('uni-1', { count: 3 });

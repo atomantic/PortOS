@@ -120,6 +120,17 @@ describe('discoverSeriesVoice', () => {
     });
   });
 
+  it('sends 12,000-character premises and style context to the prompt whole', async () => {
+    const premise = 'p'.repeat(12_000);
+    getSeries.mockResolvedValue({ ...baseSeries, premise });
+    getUniverse.mockResolvedValue({ id: 'uni-1', name: 'Saltworks', premise, influences: {} });
+    mockLLM([{ register: 'spare', passage: 'ok' }]);
+    await discoverSeriesVoice('ser-1');
+    const { variables } = runPromptRefineRaw.mock.calls[0][0];
+    expect(variables.series.premise).toBe(premise);
+    expect(variables.universe.premise).toBe(premise);
+  });
+
   it('passes the series + universe context and the register menu into the prompt', async () => {
     mockLLM([{ register: 'spare', passage: 'ok' }]);
     await discoverSeriesVoice('ser-1');
