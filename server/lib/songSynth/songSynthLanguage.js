@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.5.0';
+export const SONG_SYNTH_VERSION = '1.6.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   bars: 256,
@@ -366,6 +366,7 @@ export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   buslpf: numberControl(20, 20000),
   bushpf: numberControl(10, 16000),
   volume: numberControl(0, 2),
+  evolve: numberControl(0, 1),
   busq: numberControl(0, 20),
   chorus: numberControl(0, 1),
   wow: numberControl(0, 1),
@@ -471,6 +472,11 @@ function makePart(leaves) {
       if (!['lfo', 'env'].includes(source) || !['filter', 'pitch', 'morph', 'amp'].includes(destination)
         || !Object.hasOwn(SONG_SYNTH_VOICE_CONTROLS, key)) fail('Unsupported modulation route.');
       return part[key](amount);
+    },
+    atSeconds: (times) => {
+      if (!Array.isArray(times) || times.length > 1024 || !times.length
+        || !Array.from(times).every((t) => isNumber(t) && t >= 0 && t < SONG_SYNTH_LIMITS.seconds)) fail('Use 1–1024 nonnegative cue times in seconds.');
+      return each(() => ({ cueTimes: [...times] }));
     },
     groove: (name, amount = 1) => {
       if (!isNumber(amount) || !['shuffle', 'late', 'mpc'].includes(name)) fail('Choose shuffle, late or mpc and a numeric groove amount.');
@@ -729,6 +735,11 @@ function expandLeaf(leaf, song, layerSeed) {
     });
   }
 
+  if (leaf.cueTimes) {
+    const first = steps[0];
+    if (!first || leaf.cueTimes.some((time) => time >= song.barSeconds * bars)) fail('Each cue needs a sound and must start before the song ends.');
+    steps = leaf.cueTimes.map((time) => ({ ...first, start: time / song.barSeconds }));
+  }
   const notes = [];
   let serial = 0;
   for (const step of steps) {

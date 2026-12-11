@@ -4,7 +4,7 @@
  * into absolute-time note events.
  *
  * Chiptune score contract (#2911): `chiptuneScoreSchema` (Zod) + `sanitizeChiptuneScore`,
- * `buildScoreEvents` — the pattern/order → absolute-time flatten mirrored by
+ * `buildScoreEvents` — the pattern/order → absolute-time flatten shared with
  * `client/src/lib/chiptunePlayback.js`.
  *
  * One score = NES-style channels (two pulse waves, a triangle bass, a noise
@@ -17,8 +17,7 @@
  *   - server/lib/chiptuneRender.js  — offline PCM/WAV render (deterministic)
  *   - server/services/chiptune.js   — LLM generation (responseSchema) + publish
  *   - server/services/tracks/logic.js — track sanitizer (sanitizeChiptuneScore)
- *   - client/src/lib/chiptunePlayback.js — WebAudio preview (MIRRORS
- *     buildScoreEvents' timing semantics; keep the two in lockstep)
+ *   - client/src/lib/chiptunePlayback.js — WebAudio preview
  */
 
 import { CHIPTUNE_NOISE_PRESETS } from './chiptuneNoisePresets.js';
@@ -228,11 +227,10 @@ export const scoreHasIntensityLayers = (score) =>
   Boolean(score && Array.isArray(score.channels) && score.channels.some((c) => Number(c?.enterAt) > 0));
 
 /**
- * Flatten a validated score into absolute-time events, one per sounding note:
+ * Flatten a score into absolute-time events, one per sounding note:
  *   { channelId, wave, duty, gain, enterAt, freq|null, noise|null, startSec, durSec, vel }
  *
- * Timing semantics (MIRRORED by client/src/lib/chiptunePlayback.js — keep in
- * lockstep): the order walk lays patterns back to back; a note sounds at
+ * The order walk lays patterns back to back; a note sounds at
  * (patternBase + step) · stepSec for len · stepSec seconds. Notes that start
  * past their pattern's end are dropped; notes that overhang it are clamped so
  * nothing bleeds past the loop boundary (loop-safe by construction). A tonal
@@ -244,11 +242,12 @@ export function buildScoreEvents(score) {
   const events = [];
   let baseStep = 0;
   for (const name of score.order) {
-    const pattern = score.patterns[name];
+    const pattern = score.patterns?.[name];
+    if (!pattern) continue;
     const steps = patternSteps(score, pattern);
     for (const [channelId, notes] of Object.entries(pattern.notes || {})) {
       const channel = channelsById.get(channelId);
-      if (!channel) continue;
+      if (!channel || !Array.isArray(notes)) continue;
       for (const note of notes) {
         if (note.step >= steps) continue;
         const lenSteps = Math.min(note.len, steps - note.step);

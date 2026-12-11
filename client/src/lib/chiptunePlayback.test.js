@@ -2,9 +2,7 @@
 
 // Schedule + audio-session tests for the chiptune preview (#2911). Most of this
 // file exercises the Web-Audio-free exports (buildChiptuneSchedule /
-// parseChiptunePitch); the timing semantics there MUST agree with
-// server/lib/chiptuneScore.test.js — the two flatteners are mirrors of the same
-// contract. The last block drives the real player over the shared Web Audio
+// parseChiptunePitch). The last block drives the real player over the shared Web Audio
 // fake, purely to pin the iOS audio-session claim (#4131).
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -47,7 +45,7 @@ describe('parseChiptunePitch', () => {
 });
 
 describe('buildChiptuneSchedule', () => {
-  it('mirrors the server flatten: step-exact timing, back-to-back order', () => {
+  it('schedules ordered patterns: step-exact timing, back-to-back order', () => {
     const { events, stepSec, totalSec } = buildChiptuneSchedule(score());
     expect(stepSec).toBeCloseTo(0.125);
     expect(totalSec).toBeCloseTo(4); // 2 × 16 steps × 0.125s
@@ -79,6 +77,15 @@ describe('buildChiptuneSchedule', () => {
     expect(buildChiptuneSchedule(null).events).toEqual([]);
     expect(buildChiptuneSchedule({}).events).toEqual([]);
     expect(buildChiptuneSchedule({ channels: [], order: [] }).totalSec).toBe(0);
+  });
+
+  it('skips missing patterns and malformed note lists in a partial score', () => {
+    const s = score();
+    s.order.splice(1, 0, 'missing');
+    s.patterns.A.notes.noise = {};
+    const { events, totalSec } = buildChiptuneSchedule(s);
+    expect(events.map((event) => event.startSec)).toEqual([0, 2]);
+    expect(totalSec).toBe(4);
   });
 
   it('carries channelId and enterAt on events and channel list', () => {

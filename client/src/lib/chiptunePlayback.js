@@ -1,41 +1,25 @@
 // Chiptune score preview (#2911) — turns a track's LLM-generated chiptune score into a seamlessly
 // LOOPING WebAudio preview.
 //
-// Looping WebAudio preview for LLM-generated chiptune scores (#2911) — `buildChiptuneSchedule(score)`
-// (pure pattern/order → absolute-time flatten, MIRRORS `server/lib/chiptuneScore.js` timing
-// semantics), `parseChiptunePitch("C5")` → MIDI, and `createChiptunePlayer(getScore, { onLoop })` — a
-// seamless-loop player over `createLookaheadTransport` (pulse-duty via PeriodicWave, triangle bass,
-// noise-buffer/sine-sweep drums), exposing `position()` (monotonic across loop passes) + `loopSec()`
-// for playhead UIs. No React — `ChiptunePanel` drives it.
-//
-// Companion to the offline renderer (server/lib/chiptuneRender.js): same score contract, same timing
-// semantics (MIRRORS server/lib/chiptuneScore.js buildScoreEvents — keep the two in lockstep),
-// synthesized live with OscillatorNodes + a noise buffer instead of offline PCM.
-//
+// Live WebAudio preview of the same events used by the offline renderer.
 // No third-party audio library — built on the shared lookahead transport
 // (lookaheadTransport.js, #2493) like the other synth players. The schedule
 // build is a pure function (unit-tested without Web Audio); the player loops
 // by re-basing its cursor each time it exhausts the event list, so the loop
 // boundary is sample-scheduler-exact rather than "restart on a timer".
 
-import { CHIPTUNE_NOISE_PRESETS } from '../../../server/lib/chiptuneNoisePresets.js';
+import {
+  buildScoreEvents, CHIPTUNE_INTENSITY_FADE, CHIPTUNE_NOISE_PRESETS, scoreHasIntensityLayers,
+} from '../../../server/lib/chiptuneScore.js';
 import { getAudioContext as ctx, getNoiseBuffer } from './audioContext.js';
 import { createLookaheadTransport, SYNTH_TIMING } from './lookaheadTransport.js';
-import { midiToFreq, makeSafeCall } from './scorePlayback.js';
+import { makeSafeCall } from './scorePlayback.js';
 import { pitchToMidi } from '../../../server/lib/pitchMath.js';
 
 const { SCHEDULE_AHEAD } = SYNTH_TIMING;
 const safeCall = makeSafeCall('chiptune playback');
 
-// --- Pure schedule build (mirrors server buildScoreEvents) ------------------
-
-export { CHIPTUNE_NOISE_PRESETS };
-
-export const CHIPTUNE_INTENSITY_FADE = 0.15;
-
-/** True when at least one channel fades in above intensity 0. */
-export const scoreHasIntensityLayers = (score) =>
-  Boolean(score && Array.isArray(score.channels) && score.channels.some((c) => Number(c?.enterAt) > 0));
+export { CHIPTUNE_INTENSITY_FADE, CHIPTUNE_NOISE_PRESETS, scoreHasIntensityLayers };
 
 /**
  * Channel bus gain multiplier (0–1) for a channel's `enterAt` threshold at a
@@ -69,43 +53,9 @@ export function buildChiptuneSchedule(score) {
   ) {
     return { events: [], channels: [], stepSec: 0, totalSec: 0 };
   }
-  const stepSec = 60 / (score.bpm * score.stepsPerBeat);
+  const { events, stepSec, totalSec } = buildScoreEvents(score);
   const channels = score.channels.map((c) => ({ id: c.id, enterAt: c.enterAt ?? 0 }));
-  const channelsById = new Map(score.channels.map((c) => [c.id, c]));
-  const events = [];
-  let baseStep = 0;
-  for (const name of score.order) {
-    const pattern = score.patterns?.[name];
-    if (!pattern) continue;
-    const steps = pattern.bars * score.beatsPerBar * score.stepsPerBeat;
-    for (const [channelId, notes] of Object.entries(pattern.notes || {})) {
-      const channel = channelsById.get(channelId);
-      if (!channel || !Array.isArray(notes)) continue;
-      for (const note of notes) {
-        if (note.step >= steps) continue;
-        const lenSteps = Math.min(note.len, steps - note.step);
-        const isNoise = channel.wave === 'noise';
-        const noise = isNoise ? (CHIPTUNE_NOISE_PRESETS.includes(note.pitch) ? note.pitch : null) : null;
-        const freq = isNoise ? null : midiToFreq(parseChiptunePitch(note.pitch));
-        if (isNoise ? !noise : !freq) continue;
-        events.push({
-          channelId,
-          wave: channel.wave,
-          duty: channel.duty ?? 0.5,
-          gain: channel.gain ?? 0.5,
-          enterAt: channel.enterAt ?? 0,
-          freq,
-          noise,
-          startSec: (baseStep + note.step) * stepSec,
-          durSec: lenSteps * stepSec,
-          vel: note.vel ?? 0.8,
-        });
-      }
-    }
-    baseStep += steps;
-  }
-  events.sort((a, b) => a.startSec - b.startSec);
-  return { events, channels, stepSec, totalSec: baseStep * stepSec };
+  return { events, channels, stepSec, totalSec };
 }
 
 // --- WebAudio voices --------------------------------------------------------

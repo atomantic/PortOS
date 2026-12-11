@@ -1,9 +1,8 @@
 /**
  * The feature-area catalog (server/lib/featureAreas.js) must stay total and live as the tree changes.
  *
- * Every nav page resolves to one area (or is listed as owned by none), every instance feature has an area,
- * and every code glob still matches a tracked file, so renaming a directory fails here instead of silently
- * emptying an area and demoting its files to shared code.
+ * Every nav page resolves to an area, every instance feature has an area or an explicit exception,
+ * and tracked feature-directory sources must have an owner or a shared-code declaration.
  */
 import { describe, it, expect } from 'vitest';
 import { posix } from 'node:path';
@@ -13,7 +12,7 @@ import { INSTANCE_FEATURE_IDS } from '../../../lib/instanceFeatureRegistry.js';
 import {
   FEATURE_AREAS,
   INSTANCE_FEATURES_WITHOUT_AREA,
-  NAV_PATHS_WITHOUT_AREA,
+  SHARED_CODE_DIRS,
   areaForNavPath,
   expandCodeGlob,
   matchesCodeGlob,
@@ -21,6 +20,15 @@ import {
 } from '../../../lib/featureAreas.js';
 
 const files = trackedFiles(REPO_ROOT);
+const sourceFiles = files.filter((file) => /\.(js|jsx|mjs)$/.test(file)
+  && !/\.(test|spec|fixture|testFixtures)\.|\/(__tests__|__mocks__|fixtures|__fixtures__)\//.test(file));
+const featureRoots = ['server/services/', 'client/src/components/'];
+// Compare whole name segments across PascalCase, camelCase and kebab-case.
+const nameWords = (name) => name.split('.')[0]
+  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+  .replace(/[-_]+/g, ' ')
+  .toLowerCase();
 // Independent of the catalog's ownership index: retain every tracked path under each literal prefix.
 const filesByPrefix = new Map();
 const filesUnder = (prefix) => {
@@ -68,15 +76,14 @@ describe('feature area catalog', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9-]*$/);
     const prefixes = FEATURE_AREAS.flatMap((entry) => entry.navPathPrefixes);
     expect(new Set(prefixes).size).toBe(prefixes.length);
-    for (const prefix of prefixes) expect(prefix).toMatch(/^\/[^?#]*[^/]$/);
+    for (const prefix of prefixes) expect(prefix).toMatch(/^\/(?:[^/?#](?:[^?#]*[^/?#])?)?$/);
   });
 
-  it('resolves every nav command path to an area, or lists it as owned by none', () => {
+  it('resolves every nav command path to an area', () => {
     const unresolved = NAV_COMMANDS
       .map((command) => command.path)
-      .filter((path) => !areaForNavPath(path) && !NAV_PATHS_WITHOUT_AREA.includes(path));
+      .filter((path) => !areaForNavPath(path));
     expect(unresolved).toEqual([]);
-    for (const path of NAV_PATHS_WITHOUT_AREA) expect(areaForNavPath(path)).toBeNull();
   });
 
   it('puts a feature-gated page in its own feature area unless a prefix or a twin command at the same path claims it', () => {
@@ -159,6 +166,45 @@ describe('feature area catalog', () => {
       }
     }
     expect([...orphaned].slice(0, 20)).toEqual([]);
+  });
+
+  it('owns source in every feature-layer directory or declares the directory shared', () => {
+    const directories = new Map();
+    const looseFiles = [];
+    for (const file of sourceFiles) {
+      const root = featureRoots.find((prefix) => file.startsWith(prefix));
+      if (!root) continue;
+      const [name, child] = file.slice(root.length).split('/');
+      if (!child) {
+        looseFiles.push(file);
+        continue;
+      }
+      const directory = root + name;
+      if (!directories.has(directory)) directories.set(directory, []);
+      directories.get(directory).push(file);
+    }
+
+    const names = new Set(sourceFiles
+      .filter((file) => file.startsWith('client/src/pages/') && owners().get(file).length)
+      .map((file) => nameWords(posix.basename(file))));
+    const missing = [];
+    for (const [directory, sources] of directories) {
+      if (Object.hasOwn(SHARED_CODE_DIRS, directory)) continue;
+      if (sources.some((file) => owners().get(file).length)) names.add(nameWords(posix.basename(directory)));
+      missing.push(...sources.filter((file) => !owners().get(file).length));
+    }
+    for (const file of looseFiles) {
+      if (owners().get(file).length) continue;
+      const name = nameWords(posix.basename(file));
+      if ([...names].some((prefix) => name === prefix || name.startsWith(`${prefix} `))) missing.push(file);
+    }
+
+    expect(missing, 'Add a feature-area code glob or declare a shared directory in server/lib/featureAreas.js').toEqual([]);
+    for (const [directory, reason] of Object.entries(SHARED_CODE_DIRS)) {
+      expect(reason.trim(), directory).not.toBe('');
+      expect(directories.has(directory), directory).toBe(true);
+      expect(directories.get(directory).some((file) => !owners().get(file).length), directory).toBe(true);
+    }
   });
 
   // An audit drops a dormant area by subtracting its globs from the inventory (auditQuality.js) and from the

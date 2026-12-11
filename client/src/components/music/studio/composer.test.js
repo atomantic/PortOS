@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { checkRevision, composerGuidance } from './composer';
+import { checkRevision, composerGuidance, isolateLane } from './composer';
 
 const original = {
   barSeconds: 2, bpm: 120, bars: 4, tracks: ['lead', 'bass'].map((name) => ({
@@ -25,4 +25,12 @@ it('exposes direction, zero values and the zero-based range in the preview input
   expect(text).toContain('Density: 0/100');
   expect(text).toContain('during("2-5")');
   expect(text).toContain('"bass"');
+});
+
+it('keeps an independent declaration only, with its neighbors and original song settings intact', () => {
+  const source = 'const lead = note("a4");\n// Bass\nconst bass = note("a1");\nexport default song({bpm:120,bars:2}, {lead,bass});';
+  const changed = source.replace('a4', 'g4').replace('a1', 'g1').replace('120', '130');
+  expect(isolateLane(source, changed, 'lead')).toBe(source.replace('a4', 'g4'));
+  expect(isolateLane(source, changed, 'unknown')).toBeNull();
+  expect(isolateLane(source, changed.replace('g4");', 'g4"); previous();'), 'lead')).toBeNull();
 });

@@ -898,12 +898,14 @@ describe('resumeRun', () => {
 describe('animated story challenges', () => {
   it('offers The Last Resort, keeps Relay Nine labeled, and fits the variation seed in the brief cap', () => {
     expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
-      ...[30, 60, 90, 150].map((d) => `story-baseline-v5-${d}s`),
-      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v4-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-baseline-v6-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v5-${d}s`),
       HTML_STORY_DIRECTOR,
     ]);
-    expect(HTML_STORY_BASELINE).toBe('story-baseline-v5-30s');
-    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v4-30s');
+    expect(HTML_STORY_BASELINE).toBe('story-baseline-v6-30s');
+    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v5-30s');
+    expect(htmlStoryRunLabel('story-baseline-v5-60s')).toBe('The Last Resort (60 s)');
+    expect(htmlStoryRunLabel('story-last-resort-variations-v4-60s')).toBe('The Last Resort variations (60 s)');
     expect(htmlStoryRunLabel('story-baseline-v4-60s')).toBe('The Last Resort v4 (60 s)');
     expect(htmlStoryChallenge('story-baseline-v4-60s').brief).toContain('tilt-shift miniature');
     expect(htmlStoryRunLabel('story-last-resort-variations-v3-90s')).toBe('The Last Resort v4 variations (90 s)');
@@ -942,13 +944,14 @@ describe('animated story challenges', () => {
     expect(requests.render).toContain('1,440,000 sample frames');
     expect(requests.render).toContain('[0, 30]');
     expect(requests.render).toContain('flowers release and fall');
-    const long = htmlStoryRequests('story-baseline-v5-150s').render;
+    const long = htmlStoryRequests('story-baseline-v6-150s').render;
     expect(long).toContain('7,200,000 sample frames');
     expect(long).toContain('before 100.0 s');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('7,200,000 sample frames');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('[0, 150]');
     expect(requests.render).toContain('__MUSIC_CHOICE__');
-    expect(requests.render).toContain('walzer');
+    expect(requests.render).not.toMatch(/walzer/i);
+    expect(htmlStoryRequests(HTML_STORY_LAST_RESORT_VARIATIONS, 'A seed.').plan).not.toMatch(/walzer/i);
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V2).render).toContain('2,400,000 sample frames');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V2).render).toContain('[0, 50]');
     expect(htmlStoryMusicChoice("window.__MUSIC_CHOICE__ = ['web-audio', 'portos-music'];")).toEqual([

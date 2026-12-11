@@ -56,6 +56,7 @@ SOUNDS
 - Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. There are no samples: use only these names.
 
 TIME METHODS
+- .atSeconds([0, 1.25, 3]) triggers the first step at those exact seconds (up to 1024, inside the song). .evolve(0.7) adds slow seeded filter and level movement that continues across repeats.
 - .fast(2) / .slow(4): rounds per bar / bars per round. .during("0-4 8-12"): the bars the part plays in (from 0, end excluded). .struct("x ~ x x"): take the rhythm from the string. .swing(0.15, 8), .late(bars), .early(bars), .legato(0.5) (note length), .add("<0 3 5>") (semitones), .prob(0.8), .humanize(0.2). .nudge(seconds) moves each note (a signal such as rand.seed(3).range(0, 0.012) loosens the timing); .accent(amount) and .postgain(amount) multiply each note's level; .speed(2) plays an octave up; .gate(0.5) is .legato(0.5).
 
 PER-NOTE SOUND METHODS (a number, or a notation string read at each note such as .gain("1 0.5"), or a signal)

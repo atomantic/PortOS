@@ -1,3 +1,5 @@
+import ScoreLink from '../music/studio/ScoreLink';
+import { animationCues } from '../music/studio/scoreStarters';
 import * as filmApi from '../../services/apiCodeAnimationFilm.js';
 import { parseJsonText } from '../../lib/parseJsonText';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -163,6 +165,7 @@ function PackageProjects() {
         <h2 className="text-base font-semibold">Source and history</h2>
         <ProductionPreflight key={JSON.stringify([project.id, project.localSettings, dirty])} project={project} disabled={busy || dirty} />
         <div className="flex flex-wrap gap-2">
+          {!dirty && !busy && <ScoreLink input={animationCues(project.manifest)} />}
           <button className={buttonClass} disabled={busy || dirty} onClick={() => download()}>Export brief</button>
           {project.acceptedRevisionId && <button className={buttonClass} disabled={busy} onClick={() => download(project.acceptedRevisionId)}>Export accepted package</button>}
           {project.candidateRevisionId && <>
