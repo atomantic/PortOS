@@ -213,6 +213,7 @@ describe('getAppStatusSummary', () => {
       online: 1,
       stopped: 1,
       notStarted: 1,
+      error: 0,
       unknown: 0,
       degraded: false,
       unmanaged: 1,

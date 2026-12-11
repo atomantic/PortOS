@@ -260,12 +260,14 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
                   <span className="text-port-success">All running</span>
                 ) : apps.stopped > 0 ? (
                   <span>{apps.stopped} stopped</span>
+                ) : apps.error > 0 ? (
+                  <span className="text-port-error">{apps.error} errored</span>
                 ) : apps.notStarted > 0 ? (
                   <span>{apps.notStarted} not running</span>
                 ) : null}
                 {apps.unmanaged > 0 && (
                   <span className="text-gray-500">
-                    {(apps.online === apps.total || apps.stopped > 0 || apps.notStarted > 0) ? ' · ' : ''}
+                    {(apps.online === apps.total || apps.stopped > 0 || apps.error > 0 || apps.notStarted > 0) ? ' · ' : ''}
                     +{apps.unmanaged} native
                   </span>
                 )}

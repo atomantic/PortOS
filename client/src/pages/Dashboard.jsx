@@ -212,9 +212,11 @@ export default function Dashboard() {
     online: activeApps.filter((a) => a.overallStatus === 'online').length,
     stopped: activeApps.filter((a) => a.overallStatus === 'stopped').length,
     notStarted: activeApps.filter((a) => a.overallStatus === 'not_started' || a.overallStatus === 'not_found').length,
+    // Crashed PM2 process (`errored`): needs a Restart, not "offline".
+    error: activeApps.filter((a) => a.overallStatus === 'error').length,
     // PM2 read failed for these — status unavailable, NOT confidently stopped.
-    // Counted so the buckets sum to `total` instead of silently dropping them.
-    unknown: activeApps.filter((a) => a.degraded || a.overallStatus === 'unknown').length,
+    // Non-PM2 (`n/a`) apps fall in no bucket, so the buckets do not always sum to `total`.
+    unknown: activeApps.filter((a) => a.degraded).length,
   }), [activeApps]);
 
   // Refresh the first-paint copy whenever the server-confirmed view changes.

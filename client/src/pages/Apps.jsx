@@ -372,7 +372,7 @@ export default function Apps() {
                               <span className="text-xs">{actionLoading[app.id] === 'restart' ? 'Restarting...' : 'Restart'}</span>
                             </button>
                           </>
-                        ) : (app.degraded || app.overallStatus === 'unknown') ? (
+                        ) : app.degraded ? (
                           // PM2 read failed — status is genuinely unknown, so don't
                           // offer a misleading Start. Surface "Status unavailable"
                           // and let the user re-check rather than act on bad info.

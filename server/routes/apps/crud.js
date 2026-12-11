@@ -22,7 +22,6 @@ import { join } from 'path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
-import * as pm2Service from '../../services/pm2.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { refreshQuerySchema } from '../../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
@@ -34,7 +33,8 @@ import { checkScripts } from '../../services/xcodeScripts.js';
 import { applyEcosystemPortEdits } from '../../services/appPortConfig.js';
 import { isRepo } from '../../services/git/status.js';
 import { enrichAppsWithPm2Status } from '../../services/appListEnrichment.js';
-import { loadApp, pathExists, deriveAppPorts, computeOverallStatus } from './shared.js';
+import { loadApp, pathExists, deriveAppPorts } from './shared.js';
+import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from '../../services/appRuntime/appPm2Status.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { appRemovalQuerySchema, appSchema, appUpdateSchema } from '../../lib/appValidation.js';
 import { getAppRemovalPreview } from '../../services/appRemovalPreview.js';
@@ -149,29 +149,13 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
     overallStatus = await readAppLifecycleStatus(app);
     degraded = overallStatus === 'unknown';
   } else if (usesAppPm2(app)) {
-    // getAppStatusStrict returns `null` when the PM2 read failed (vs a real
-    // status object). A failed read is genuinely unknown, not "not running" —
-    // mark `degraded` so the detail UI can offer refresh-to-retry rather than a
-    // misleading Start. Mirrors the list endpoint's `degraded`.
-    // Read each process's PM2 status in parallel — a detail view of a
-    // multi-process app would otherwise serialize one IPC round-trip per process.
-    const reads = await Promise.all(
-      (app.pm2ProcessNames || []).map(async (processName) => ({
-        processName,
-        status: await pm2Service.getAppStatusStrict(processName, app.pm2Home),
-      })),
-    );
-    for (const { processName, status } of reads) {
-      if (status === null) {
-        degraded = true;
-        statuses[processName] = { name: processName, status: 'unknown', pm2_env: null };
-      } else {
-        statuses[processName] = status;
-      }
-    }
-
-    // Compute overall status (same logic as list endpoint). A degraded read
-    // short-circuits to `unknown` rather than collapsing to `not_started`.
+    // A failed PM2 read is genuinely unknown, not "not running" — mark
+    // `degraded` so the detail UI offers refresh-to-retry rather than a
+    // misleading Start. Same derivation as the list endpoint.
+    const { procMaps, failedHomes } = await readPm2HomeMaps([app]);
+    const home = app.pm2Home || null;
+    degraded = failedHomes.has(home);
+    statuses = deriveProcessStatuses(app, procMaps.get(home), degraded);
     overallStatus = computeOverallStatus(Object.values(statuses), degraded);
   }
 

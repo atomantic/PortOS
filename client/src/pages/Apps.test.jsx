@@ -49,7 +49,7 @@ vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 
-import { getApps, getAppRemovalPreview, deleteApp, archiveApp, getAppQualitySummaries, stopApp, unarchiveApp } from '../services/apiApps.js';
+import { getApps, getAppRemovalPreview, deleteApp, archiveApp, getAppQualitySummaries, startApp, stopApp, unarchiveApp } from '../services/apiApps.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 import Apps from './Apps';
@@ -79,6 +79,24 @@ describe('Apps row action hierarchy', () => {
     expect(screen.getByRole('button', { name: 'Stop Example App' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Remove from PortOS$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Archive$/ })).toBeNull();
+  });
+
+  it('offers Start for a crashed app and Status unavailable only when the PM2 read failed', async () => {
+    const user = userEvent.setup();
+    getApps.mockResolvedValue([{ ...APPS[0], overallStatus: 'error' }]);
+    await renderApps();
+
+    expect(screen.queryByRole('button', { name: /status unavailable/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Start Example App' }));
+    expect(startApp).toHaveBeenCalledExactlyOnceWith(APPS[0].id);
+  });
+
+  it('keeps Status unavailable, with no Start, for a degraded app', async () => {
+    getApps.mockResolvedValue([{ ...APPS[0], overallStatus: 'unknown', degraded: true }]);
+    await renderApps();
+
+    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start Example App' })).toBeNull();
   });
 
   it('requires confirmation to stop PortOS and keeps ordinary app stops immediate', async () => {

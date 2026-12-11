@@ -331,14 +331,17 @@ export function appsRow(summary = {}) {
   // "not running." Surfaced separately so a transient PM2 blip reads as
   // "status unavailable" rather than inflating the not-started/stopped count.
   const unknown = Number(summary?.unknown) || 0;
+  // error = a PM2 process crashed (`errored`): needs a Restart, so it warns too.
+  const error = Number(summary?.error) || 0;
   return row('apps', 'Apps & Processes', '/apps', {
-    status: stopped > 0 || notStarted > 0 || unknown > 0 ? WARN : OK,
+    status: stopped > 0 || notStarted > 0 || error > 0 || unknown > 0 ? WARN : OK,
     configured: true,
     summary: `${total} ${plural(total, 'app')} · ${online} online`
       + (stopped > 0 ? ` · ${stopped} stopped` : '')
       + (notStarted > 0 ? ` · ${notStarted} not started` : '')
+      + (error > 0 ? ` · ${error} errored` : '')
       + (unknown > 0 ? ` · ${unknown} status unavailable` : ''),
-    detail: { total, online, stopped, notStarted, unknown, degraded: unknown > 0, unmanaged },
+    detail: { total, online, stopped, notStarted, error, unknown, degraded: unknown > 0, unmanaged },
   });
 }
 

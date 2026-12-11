@@ -268,6 +268,9 @@ describe('appsRow', () => {
   it('ok when all online, warns when some stopped', () => {
     expect(appsRow({ total: 3, online: 3, stopped: 0 }).status).toBe(OK);
     expect(appsRow({ total: 3, online: 2, stopped: 1 }).status).toBe(WARN);
+    const crashed = appsRow({ total: 3, online: 2, error: 1 });
+    expect(crashed.status).toBe(WARN);
+    expect(crashed.summary).toContain('1 errored');
   });
 
   it('warns when apps are registered but never started', () => {
