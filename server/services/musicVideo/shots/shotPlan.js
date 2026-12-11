@@ -30,6 +30,7 @@ import { deliveryNotesWithin } from '../../../lib/lyricMarkers.js';
 import { singerWithin } from '../../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { snapSectionsToGrid } from '../audioAnalysis.js';
 import { GROK_VIDEO_DURATIONS } from '../../../lib/grokVideoClip.js';
+import { round3 } from '../../../lib/roundNumber.js';
 
 const EPS = 1e-6;
 const SECTION_LABEL_MAX = 120;
@@ -46,7 +47,6 @@ export const DEFAULT_MAX_SHOT_SEC = 3;
 const DEFAULT_MIN_SHOT_SEC = 2;
 const DEFAULT_HOOK_SEC = 3;
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const sortedGrid = (list) => (Array.isArray(list) ? list : [])
   .filter((t) => typeof t === 'number' && Number.isFinite(t) && t >= 0)
   .sort((a, b) => a - b);

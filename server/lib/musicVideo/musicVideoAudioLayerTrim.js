@@ -8,7 +8,8 @@
  * file stays, so a trimmed edge can be dragged back out to the file's edge.
  */
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
+import { round3 } from '../roundNumber.js';
+
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // The shortest span a trim may leave, so a layer cannot be trimmed to nothing.

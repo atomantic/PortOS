@@ -38,11 +38,11 @@ import {
   musicVideoDocumentRevisionNoteSchema,
   musicVideoReactiveSectionSchema,
 } from '../../lib/musicVideo/musicVideoValidation.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 export const COMPOSITION_VERSION = 1;
 
 const MAX_SEC = 36000;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const toTime = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_SEC ? round3(value) : null);
 const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 

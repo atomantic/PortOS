@@ -12,9 +12,9 @@ import { shotEffectLabel } from './musicVideoShotEffects.js';
 import {
   MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_STYLES, applyCameraCutDefaults, sceneTransitions,
 } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
+import { round3 } from '../../../server/lib/roundNumber.js';
 
 const FPS = 24;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 /** The longest an in-shot effect may run: the server's own bound on `lengthSec`. */
 export const EFFECT_MAX_LENGTH_SEC = 4;
 const FRAME_SEC = 1 / FPS;

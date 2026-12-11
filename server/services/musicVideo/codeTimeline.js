@@ -12,8 +12,7 @@
 
 import { CODE_FPS } from './codeFrame.js';
 import { musicVideoSongFeaturesSchema } from '../../lib/musicVideo/musicVideoValidation.js';
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
+import { round3 } from '../../lib/roundNumber.js';
 
 function finite(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;

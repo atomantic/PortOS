@@ -59,6 +59,7 @@ import { excerptRangeFits } from '../../lib/musicVideo/musicVideoExcerptRange.js
 import { admittedRenderMap } from '../renderActivity.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { projectFrameHold } from './frameHold.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const projectExcerptRenders = admittedRenderMap('music-video-excerpt', { noun: 'music video draft render', link: (key) => `/music-video/${encodeURIComponent(key)}` });
 const runner = createProjectJobRunner({
@@ -86,7 +87,6 @@ const settledExcerpt = (frame, { projectId, excerptId, status, persisted }) => t
   beforeFrame: () => { if (persisted) musicVideoEvents.emit('excerpt-render', { projectId, excerptId, status }); },
 });
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const sheetFilenameFor = (filename) => `${filename.replace(/\.mp4$/, '')}-sheet.png`;
 // A filename read back off a (possibly peer-synced) record is only ever
 // resolved inside its own media directory.

@@ -27,6 +27,7 @@
  */
 
 import { cueWordOnsets, hookKey, hookLines } from './hookTypography.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const EPS = 1e-6;
 const MIN_PIECE_SEC = 0.4;
@@ -36,7 +37,6 @@ const IGNORED_GRID_PERIOD_SEC = 0.5;
 // Energy rank (0 = quietest section, 1 = loudest) → shot length in beats.
 const TIERS = Object.freeze([[0.75, 2], [0.4, 3], [0.15, 4], [0, 8]]);
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 
 /** Seconds per beat: the analysis BPM, else the median beat gap; null without either. */

@@ -18,11 +18,10 @@
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { parseLyricSheet } from '../../lib/lyricMarkers.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const MAX_CUE_TEXT = 500;
 const MAX_SEC = 36000;
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /**
  * Comparison key for one sung word: lower case, letters and digits only.

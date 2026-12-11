@@ -20,8 +20,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
 import { detectVideoSceneCuts } from '../lib/videoSceneCuts.js';
 import { proposeSequenceTakeOffsets } from '../lib/musicVideo/musicVideoSequenceTake.js';
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
+import { round3 } from '../lib/roundNumber.js';
 
 const validWindows = (windows) => Array.isArray(windows) && windows.length >= 2 && windows.every((w) => typeof w?.sceneId === 'string'
   && Number.isFinite(w.startSec) && Number.isFinite(w.endSec) && w.endSec > w.startSec);

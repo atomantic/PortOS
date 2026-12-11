@@ -17,6 +17,7 @@
 
 import { isEndFrameImageEffect } from './musicVideoImageEffects.js';
 import { isContinuingScene, resolveSourceTake, scenePlayableClipId } from './musicVideoSourceTake.js';
+import { round3 } from '../roundNumber.js';
 
 // `endImage` is an optional style-break frame a clip ends on (#11173).
 export const TAKE_SLOT = Object.freeze({ image: 'referenceImageId', video: 'videoHistoryId', endImage: 'endImageId' });
@@ -206,7 +207,6 @@ export const clipLoops = (scene, edit = null) => clipCanLoop(scene, edit) && sce
  * their original precision. sourceSec includes footage after the edit out-point.
  */
 export function clipPlaybackWindow(scene, edit, duration) {
-  const round3 = (n) => Math.round(n * 1000) / 1000;
   const sourceInSec = edit ? Math.min(edit.inSec, duration) : 0;
   const sourceOutSec = edit ? Math.min(edit.outSec, duration) : duration;
   const rate = clipSpeedRate(scene);

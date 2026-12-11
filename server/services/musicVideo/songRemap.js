@@ -12,9 +12,9 @@
 import { randomUUID } from 'crypto';
 import { lyricTokens } from './timedText.js';
 import { DEFAULT_MAX_SHOT_SEC } from './shots/shotPlan.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const EPS = 1e-6;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const isTime = (v) => typeof v === 'number' && Number.isFinite(v);
 // A changed line still shares at least this much of its words with the line it replaces.
 const CHANGED_LINE_SIMILARITY = 0.5;

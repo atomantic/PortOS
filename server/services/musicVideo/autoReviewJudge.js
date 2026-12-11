@@ -30,6 +30,7 @@
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 import { AUTO_REVIEW_CHECKS } from './autoReview.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const CHECK_VALUES = new Set(['pass', 'fail']);
 const LIP_SYNC_NOT_MEASURED_REASON = 'Lip-sync was not measured: no temporal analyzer is installed';
@@ -39,8 +40,6 @@ export const FREEZE_MIN_SEC = 1;
 // Audio and video may differ by up to one frame plus encoder padding.
 const AV_SLACK_SEC = 0.05;
 const MAX_SUMMARY_LEN = 1000;
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /** Parse `freezedetect` output (ffmpeg stderr) into `[{ startSec, endSec }]`; an open freeze runs to `spanSec`. */
 export function parseFreezeIntervals(stderr, spanSec) {

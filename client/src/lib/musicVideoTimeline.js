@@ -6,6 +6,7 @@
  * with no time keep no place on the song's clock; `timelineShots` returns them apart, in board order.
  */
 import { isPreMusicShot } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { round3 } from '../../../server/lib/roundNumber.js';
 
 /** The closest zoom: at the render's 24 fps a frame is 10 px wide, enough to place a cut on one. */
 export const TIMELINE_MAX_PX_PER_SEC = 240;
@@ -76,7 +77,6 @@ export function timelineShotAt(shots, t) {
 /** The shortest a dragged cut may leave a shot: the server's own floor for a moved cut. */
 export const TIMELINE_MIN_SHOT_SEC = 0.1;
 const CUT_FPS = 24;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const JOINED_SEC = 1e-3;
 
 /**
