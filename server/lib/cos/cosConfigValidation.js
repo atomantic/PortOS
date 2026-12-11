@@ -59,6 +59,7 @@ export const cosConfigSchema = z.object({
   autonomousJobsEnabled: z.boolean().optional(),
   autonomyLevel: z.enum(['standby', 'assistant', 'manager', 'yolo']).optional(),
   autoApproveInvestigations: z.boolean().optional(),
+  archiveCompletedCodexChats: z.boolean().optional(),
   // A durable reasoning route for the persistent mind. It is separate from
   // `alwaysOn`: saving or enabling this profile never starts background work.
   persistentMindMaintainer: persistentMindMaintainerSchema.optional(),

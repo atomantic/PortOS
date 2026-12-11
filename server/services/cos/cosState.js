@@ -122,6 +122,7 @@ export const DEFAULT_CONFIG = {
   // Investigation tasks normally hold only failure loops for a human. This
   // opt-in also admits those loop/storm investigations unattended.
   autoApproveInvestigations: false,
+  archiveCompletedCodexChats: false,
   // Persisting a profile is not consent to wake the mind. Fresh and upgraded
   // installs stay disabled until the user explicitly starts it.
   persistentMindMaintainer: normalizePersistentMindMaintainer(),

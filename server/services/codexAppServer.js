@@ -470,6 +470,11 @@ export async function groupCodexIssueClaim(options) {
   return groupCodexClaimProject({ ...options, request: (method, params) => call(method, params, 4000) });
 }
 
+export async function archivePortosCodexChat(options) {
+  const { archiveMarkedCodexThread } = await import('./agent/codexCompletedChat.js');
+  return archiveMarkedCodexThread({ ...options, request: (method, params) => call(method, params, 4000) });
+}
+
 const loginSnapshot = () => (pendingLogin
   ? { loginId: pendingLogin.loginId, startedAt: pendingLogin.startedAt, expiresAt: pendingLogin.expiresAt }
   : null);

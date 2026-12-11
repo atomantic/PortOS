@@ -88,6 +88,16 @@ describe('ConfigTab autosave', () => {
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps Codex chat archiving off until the operator enables it', async () => {
+    api.updateCosConfig.mockResolvedValue({ ...config, archiveCompletedCodexChats: true });
+    renderConfig();
+    const toggle = screen.getByRole('checkbox', { name: 'Archive completed Codex chats' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({ archiveCompletedCodexChats: true }, { silent: true }));
+    expect(toggle).toBeChecked();
+  });
+
   it('commits numeric fields on blur and discards an incomplete value', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, maxTotalProcesses: 64 });
     renderConfig();

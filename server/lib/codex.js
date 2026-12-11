@@ -24,6 +24,11 @@ export { CODEX_COMMAND, CODEX_CLI_ID, isCodexCommand } from './aiToolkit/interna
 export const isVisionCapableCodexTuiProvider = (provider) =>
   provider?.type === 'tui' && isCodexCommand(provider.command);
 
+// A run-scoped, non-secret marker used to identify the native first turn. The
+// shortened Windows TUI brief must retain the same prefix.
+export const codexRunMarker = token => `PortOS-run:${token}`;
+export const codexRunMarkerPrefix = prompt => prompt.match(/^PortOS-run:[a-f0-9-]{36}\n\n/i)?.[0] || '';
+
 // Approval/sandbox flags a user may already have pinned.
 const APPROVAL_POLICY_FLAGS = [
   '--ask-for-approval', '-a',
