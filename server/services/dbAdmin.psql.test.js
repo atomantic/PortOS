@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _importReplayFile } from './dbAdmin.js';
+import { importDumpFile } from './dbAdmin.js';
 
 // The psql client must come from the shared resolver so PORTOS_PSQL is honored,
 // not from a PATH prefix computed at module load.
@@ -23,7 +23,7 @@ describe.skipIf(process.platform === 'win32')('dbAdmin psql resolution', () => {
     writeFileSync(dump, 'SELECT 1;\n');
     process.env.PORTOS_PSQL = fake;
 
-    await _importReplayFile(dump, 5999, { ...process.env });
+    await importDumpFile(dump, 5999, { ...process.env });
 
     expect(readFileSync(marker, 'utf8')).toContain('-p 5999');
   });

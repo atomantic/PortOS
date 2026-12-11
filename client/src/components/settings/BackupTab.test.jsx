@@ -66,6 +66,19 @@ const renderTab = async ({ openExclusions = true, openSnapshots = true, initialH
 };
 
 describe('BackupTab', () => {
+  it('replays a backup:changed that arrived during a visible snapshot load', async () => {
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
+    await renderTab();
+    let finishLoad;
+    getBackupSnapshots.mockReturnValueOnce(new Promise((resolve) => { finishLoad = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: /^Snapshot history/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Snapshot history/i }));
+    await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+    getBackupSnapshots.mockResolvedValue([{ id: 'snap-new', selectionKey: 'local/snap-new' }]);
+    await act(async () => { finishLoad([{ id: 'snap-old', selectionKey: 'local/snap-old' }]); });
+    await screen.findByRole('button', { name: 'Download snapshot snap-new' });
+  });
+
   it('refreshes the open snapshot history on backup:changed and keeps the list if the read fails', async () => {
     getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
     await renderTab();

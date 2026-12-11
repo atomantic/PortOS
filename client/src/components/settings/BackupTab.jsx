@@ -194,6 +194,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const updateRestoreAction = (operation) => {
     restoreActionRef.current = operation;
     setRestoreAction(operation);
+    if (!operation) flushBackupChange();
   };
 
   const closeRestore = () => {
@@ -233,6 +234,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setSnapshotState('error');
     } finally {
       if (!quiet && generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
+      flushBackupChange();
     }
   };
 
@@ -243,11 +245,24 @@ export function BackupTab({ initialHistoryOpen = false }) {
 
   // A scheduled run, a run from the dashboard widget or a retention prune changes the
   // history while this view is open. Never refresh under a save, restore or delete in flight.
-  const refreshOnBackupChange = () => {
-    if (!historyOpenRef.current || savingRef.current || restoreActionRef.current || pendingDeletes.current.size > 0) return;
-    // A visible load in flight already reads fresh data; a quiet read would supersede it.
-    if (snapshotLoadingRef.current) return;
+  // A change that arrives under a guard is remembered and replayed when the guard lifts
+  // (load settled, delete finished, restore closed), so it is never silently dropped.
+  const backupChangedRef = useRef(false);
+  const flushBackupChange = () => {
+    if (!backupChangedRef.current || !historyOpenRef.current || savingRef.current || restoreActionRef.current
+      || pendingDeletes.current.size > 0 || snapshotLoadingRef.current) return;
+    backupChangedRef.current = false;
     refreshSnapshots({ quiet: true });
+  };
+  const refreshOnBackupChange = () => {
+    // The run's outcome also belongs to the status panel, whether or not history is open.
+    getBackupStatus({ silent: true }).then(status => {
+      setPgBackup(status?.pgBackup ?? null);
+      setBackupStatus(status?.status ?? 'never');
+      setRestoreWarning(status?.restoreWarning ?? null);
+    }).catch((err) => { console.warn(`⚠️ Failed to refresh backup status: ${err?.message || err}`); });
+    backupChangedRef.current = true;
+    flushBackupChange();
   };
   useSocketEvent('backup:changed', refreshOnBackupChange, { reconcile: refreshOnBackupChange });
 
@@ -428,6 +443,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     const result = await deleteBackupSnapshot(target.snapshotId, target.source, { silent: true })
       .catch(err => ({ deleted: false, error: err }));
     pendingDeletes.current.delete(target.identity);
+    flushBackupChange();
     if (!result?.deleted) {
       toast.error(result?.error?.message || 'Failed to delete snapshot');
       if (result?.error?.code === 'BACKUP_SNAPSHOT_DELETE_FAILED'
