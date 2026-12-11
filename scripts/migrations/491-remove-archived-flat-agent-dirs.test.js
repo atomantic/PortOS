@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
+import { createTempDataRoot } from '../../server/lib/mockPathsDataRoot.js';
 import migration from './491-remove-archived-flat-agent-dirs.js';
 
 let rootDir;
@@ -22,18 +21,16 @@ async function createDuplicate(id, flatFiles, archiveFiles = { 'metadata.json': 
   await createRecord([bucket, id], archiveFiles);
 }
 
-beforeEach(async () => {
-  rootDir = await mkdtemp(join(tmpdir(), 'portos-flat-agent-migration-'));
-  vi.stubEnv('PORTOS_DATA_ROOT', rootDir);
+beforeEach(() => {
+  rootDir = createTempDataRoot('portos-flat-agent-migration-');
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   await rm(rootDir, { recursive: true, force: true });
 });
 
 describe('remove archived duplicate flat agent directories', () => {
-  const migrate = () => migration.up({ rootDir: resolveInstallRoot(join(rootDir, 'checkout')) });
+  const migrate = () => migration.up({ rootDir });
 
   it('deletes only disposable flat artifacts that have an archived record', async () => {
     await createDuplicate('agent-duplicate', { 'output.txt': 'late output', 'metadata.json': '{"exitCode":137}' });
