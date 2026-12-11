@@ -10,6 +10,7 @@ import { enqueueJob } from '../mediaJobQueue/index.js';
 import { updateStageWithLatest, assertStageUnlocked } from './issues.js';
 import { buildStoryboardsSceneOwner, buildStoryboardsShotOwner } from './owners.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { VIDEO_PROMPT_MAX } from '../../lib/videoGenValidation.js';
 import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js';
@@ -133,6 +134,11 @@ export async function enqueueStoryboardSceneVideo(issueId, sceneIndex, options =
   // the worker will fail with "Unknown video model" and leave a persisted
   // doomed entry in the queue. Mirrors the same fail-fast pattern as
   // /api/video-gen's route validation.
+  if (prompt.length > VIDEO_PROMPT_MAX) {
+    throw new ServerError(`Video prompt is ${prompt.length}/${VIDEO_PROMPT_MAX} characters. Shorten the scene description or the characters it features; nothing was submitted or truncated.`, {
+      status: 400, code: 'VIDEO_PROMPT_TOO_LONG',
+    });
+  }
   if (!getVideoModels().some((m) => m.id === modelId)) {
     throw new ServerError(`Unknown video model "${modelId}"`, {
       status: 400, code: 'PIPELINE_UNKNOWN_VIDEO_MODEL',

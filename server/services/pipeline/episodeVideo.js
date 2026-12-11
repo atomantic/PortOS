@@ -45,9 +45,6 @@ const CD_NEGATIVE_PROMPT = 'text, watermark, blur, motion blur, low quality';
 // time so callers don't carry a placeholder. Duration is clamped to [1,10] for
 // CD pacing — narrower than the sanitizer's [1,30] storage envelope on purpose.
 function buildCdScene({ sceneId, intent, prompt, durationSecondsRaw, useContinuationFromPrior }) {
-  if (prompt.length > CD_PROMPT_MAX) {
-    throw codedError(`Scene ${sceneId} prompt is ${prompt.length}/${CD_PROMPT_MAX} characters. Shorten the scene description or the characters it features; nothing was truncated.`, ERR_EPISODE_PROMPT_TOO_LONG);
-  }
   return {
     sceneId,
     intent: intent.slice(0, 1000),
@@ -98,7 +95,7 @@ function expandShotsToCdScenes(scene, sceneIdx, shortIssueId, baselinePrompt) {
  * MAX_SCENES caps the flattened CD scene count so an issue with deep shot
  * decomposition can't push the CD render queue past its single-issue budget.
  */
-export function buildTreatmentFromStoryboards({ issue, series, canon = null }) {
+export function buildTreatmentFromStoryboards({ issue, series, canon = null, enforcePromptLimit = true }) {
   const storyboards = issue.stages?.storyboards;
   const rawScenes = Array.isArray(storyboards?.scenes) ? storyboards.scenes : [];
   const usable = rawScenes.filter((s) => (s?.description || '').trim().length > 0);
@@ -136,6 +133,13 @@ export function buildTreatmentFromStoryboards({ issue, series, canon = null }) {
   }
   // Stamp final order indices after truncation so the CD project sees a
   // contiguous [0..N) sequence regardless of where the cap kicked in.
+  // Checked on the scenes actually sent, after the MAX_SCENES cut; the reuse path only counts scenes.
+  if (enforcePromptLimit) {
+    const tooLong = flattened.find((cd) => cd.prompt.length > CD_PROMPT_MAX);
+    if (tooLong) {
+      throw codedError(`Scene ${tooLong.sceneId} prompt is ${tooLong.prompt.length}/${CD_PROMPT_MAX} characters. Shorten the scene description or the characters it features; nothing was truncated.`, ERR_EPISODE_PROMPT_TOO_LONG);
+    }
+  }
   const scenes = flattened.map((cd, i) => ({ ...cd, order: i }));
   const logline = (series?.logline || issue.title || 'Episode video').slice(0, 500);
   const synopsis = ((issue.stages?.idea?.output || issue.title || 'Pipeline episode') + '').slice(0, 5000);
@@ -166,8 +170,9 @@ export async function startEpisodeVideoForIssue(issueId, options = {}) {
   // context (INT/EXT, timeOfDay, palette, recurring details) for matched
   // sluglines. Orphan series render with empty canon.
   const canon = await getSeriesCanon(series);
-  const treatment = buildTreatmentFromStoryboards({ issue, series, canon });
-  if (existing && !options.force) {
+  const reuse = Boolean(existing) && !options.force;
+  const treatment = buildTreatmentFromStoryboards({ issue, series, canon, enforcePromptLimit: !reuse });
+  if (reuse) {
     // SSE / UI status messaging stays consistent between fresh-start and
     // reuse paths by reusing the treatment builder for the scene count —
     // shot expansion + MAX_SCENES truncation produce the same number both

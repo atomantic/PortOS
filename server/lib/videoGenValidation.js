@@ -61,6 +61,7 @@ const optionalInt = (min, max, label) => z.preprocess(
 // weight raising its own maxReferences doesn't get rejected by a stale literal in
 // the schema before the per-mode assertion below can speak. Per-weight bounds are
 // still enforced against the mode's own spec (assertIcReferenceCount).
+export const VIDEO_PROMPT_MAX = 20000;
 const MAX_IC_REFERENCES = Math.max(...listIcLoraRemixModes().map((s) => s.maxReferences));
 
 const MAX_REFERENCE_IMAGE_FILES = 64;
@@ -237,7 +238,7 @@ export const generateBodySchema = z.object({
     (v) => (v === '' ? undefined : v),
     z.enum(REACTOR_ASPECTS).optional(),
   ),
-  prompt: z.preprocess(lfLineBreaks, z.string().max(20000)),
+  prompt: z.preprocess(lfLineBreaks, z.string().max(VIDEO_PROMPT_MAX)),
   negativePrompt: z.preprocess(lfLineBreaks, z.string().max(8000).optional()),
   modelId: z.string().max(64).optional(),
   width: optionalNum(64, 2048, 'width'),

@@ -72,6 +72,15 @@ describe('enqueueStoryboardSceneVideo', () => {
     await expect(enqueueStoryboardSceneVideo('iss-test', 0)).rejects.toThrow(/no description/);
   });
 
+  it('refuses a composed prompt over the video ceiling with its count', async () => {
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      stages: { ...mockIssue.stages, storyboards: { scenes: [{ description: 'w '.repeat(10500) }] } },
+    });
+    await expect(enqueueStoryboardSceneVideo('iss-test', 0)).rejects.toMatchObject({ code: 'VIDEO_PROMPT_TOO_LONG', status: 400 });
+    expect(enqueueJobMock).not.toHaveBeenCalled();
+  });
+
   it('rejects when modelId is unknown for this platform', async () => {
     await expect(enqueueStoryboardSceneVideo('iss-test', 0, { modelId: 'ltx-typo' }))
       .rejects.toThrow(/Unknown video model/);

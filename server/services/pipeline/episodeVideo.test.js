@@ -473,6 +473,14 @@ describe('episode video prompt length', () => {
     expect(cdCreated).toHaveLength(0);
   });
 
+  it('still reuses the in-flight project when the storyboard now composes past the ceiling', async () => {
+    const { issue } = await seedSeriesAndIssue({ scenes: [{ description: 'one' }] });
+    const first = await svc.startEpisodeVideoForIssue(issue.id);
+    await issuesSvc.updateStage(issue.id, 'storyboards', { status: 'edited', scenes: [{ description: 'w '.repeat(4500) }] });
+    const again = await svc.startEpisodeVideoForIssue(issue.id);
+    expect(again).toMatchObject({ cdProjectId: first.cdProjectId, reused: true });
+  });
+
   it('keeps a long scene prompt whole when it fits', async () => {
     const { issue } = await seedSeriesAndIssue({ scenes: [{ description: 'w '.repeat(2500) }] });
     cdCreated.length = 0;
