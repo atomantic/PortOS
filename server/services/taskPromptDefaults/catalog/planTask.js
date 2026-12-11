@@ -8,14 +8,14 @@ const PLAN_TASK_PHASES_1_TO_5 = `[Plan Task: {appName}] Claim and ship next PLAN
 
 Pick the next available unclaimed PLAN.md item by its \`[<slug>]\` ID, **create your own worktree at \`claim/<slug>\`**, implement, ship a PR, and clean up. Mirrors the \`/claim\` slash command — same in-flight scan, same branch naming, same no-local-merge cleanup. **YOU pick the item in Phase 1 — the scheduler does not reserve one for you.** Picking at execution time and immediately creating the \`claim/<slug>\` branch **narrows** the window for two concurrent runs to collide on the same slug — it does NOT eliminate it: two runs can still complete Phase 1 before either creates a branch, then race at \`git worktree add\`. That race is handled in Phase 2 — the loser re-picks the next item. (A dispatch-time pre-pick is strictly worse: it commits both runs to the same slug long before any branch exists.) Do NOT modify files in the source repo directly; ALL editing happens inside the worktree you create.
 
-**How claiming works.** Every PLAN.md checkbox carries a \`[<slug>]\` ID. A slug is "in flight" when it appears as the slug-position segment in either a \`claim/<slug>\` ref (the human/TUI pattern) or a \`cos/<task>/<slug>/<agent>\` ref (the CoS sub-agent pattern) — across local branches, remote branches, or open PR head refs. The \`claim/<slug>\` branch you create IS the claim, visible to every other agent and to the human running \`/claim\` in a TUI.
+**How claiming works.** A claimable PLAN.md checkbox carries a unique \`[<slug>]\` ID. A slug is "in flight" when it appears as the slug-position segment in either a \`claim/<slug>\` ref (the human/TUI pattern) or a \`cos/<task>/<slug>/<agent>\` ref (the CoS sub-agent pattern) — across local branches, remote branches, or open PR head refs. The \`claim/<slug>\` branch you create IS the claim, visible to every other agent and to the human running \`/claim\` in a TUI.
 
 ## Phase 1 — Pick the target slug
 
 Run steps 1–5 in order.
 
 1. Read PLAN.md from the repo root.
-2. **If any \`- [ ]\` line lacks an \`[<slug>]\` ID, stop and exit cleanly** — \`do-replan\` populates IDs in one pass; without IDs, this task has nothing to claim.
+2. **Scan the entire plan for explicit checkbox IDs before choosing any item.** Skip every unchecked entry with a missing ID or an ID that appears on more than one checkbox, including later occurrences and entries that would otherwise be excluded. Report each skipped entry by line number and reason, including the slug for duplicates. Leave those entries untouched for \`do-replan\`. Never infer, assign, or repair IDs in this task. Continue with the remaining entries.
 3. Build the in-flight set. Collect every ref from these sources:
    \`\`\`bash
    git fetch --prune 2>/dev/null
@@ -28,10 +28,16 @@ Run steps 1–5 in order.
 
    A slug is "in flight" iff it appears in a ref matching one of those patterns AND is present in PLAN.md. **Do NOT** flag a slug just because the bare word appears as some other segment of a ref — that would falsely flag any slug literally named \`main\`, \`fix\`, \`feature\`, \`release\`, \`dev\`, etc. against virtually every branch in the repo.
 4. **Pick the target slug:** walk PLAN.md top-to-bottom and pick the FIRST \`- [ ]\` line where ALL of the following are true:
+   - The line has an explicit, unique \`[<slug>]\` ID from step 2.
    - The slug is NOT in the in-flight set.
    - The immediately-preceding line does NOT start with \`> ⚠️ DRIFT:\`.
    - The line does NOT carry the \`<!-- NEEDS_INPUT -->\` annotation.
-5. **If no eligible item exists**, exit cleanly — that's a healthy plan state, not a failure. Brainstorming is handled by the \`feature-ideas\` task; do NOT add new items here.
+5. **If no eligible item exists**, report what prevented selection and exit as a no-op before creating a branch or worktree. Brainstorming is handled by the \`feature-ideas\` task; do NOT add new items here.
+
+Selection examples (entries are unchecked and listed in plan order):
+- \`[repeat] First\`, \`Missing ID\`, \`[ready] Ready\`, \`[repeat] Second\`, \`[later] Later\` → report both \`[repeat]\` entries and the missing ID, leave them untouched, and claim \`[ready]\`.
+- \`Missing ID\`, \`[repeat] First\`, \`[repeat] Second\` → report the missing and duplicate IDs, leave the plan untouched, and exit as a no-op.
+- \`[busy] Active\` with a \`claim/busy\` ref, \`[waiting] Decision <!-- NEEDS_INPUT -->\`, \`[drifted] Stale\` immediately after a \`> ⚠️ DRIFT:\` line, \`[ready] Ready\` → claim \`[ready]\` and leave the preceding entries untouched. If \`[ready]\` is absent, report the exclusions and exit as a no-op.
 
 Capture the exact text of the selected item (without the leading \`- [ ]\`) verbatim, **including its \`[<slug>]\` ID** — the changelog entry will reuse both.
 

@@ -239,7 +239,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
     const current = DEFAULT_TASK_PROMPTS['plan-task'];
     const claimFlow = DEFAULT_TASK_PROMPTS['plan-task-claim'];
 
-    expect(PROMPT_VERSIONS['plan-task']).toBe(32);
+    expect(PROMPT_VERSIONS['plan-task']).toBe(33);
     expect(current).not.toContain('## Phase 6 — Review locally');
     expect(current).not.toContain('{reviewers}');
     expect(current).not.toContain('LOCAL reviewers');
@@ -1208,6 +1208,23 @@ describe('taskPromptDefaults integrity snapshot', () => {
     expect(prompt).toMatch(/Remove (?:the|a) completed item from PLAN\.md/);
     expect(prompt).toContain('keep the same unchecked slug');
     expect(prompt).not.toMatch(/(?:change|Add).*checked item|^- \[x\]/m);
+  });
+
+  it.each(['plan-task', 'plan-task-claim'])('%s skips ambiguous IDs before selecting an eligible claim', key => {
+    const selection = DEFAULT_TASK_PROMPTS[key].split('## Phase 1 — Pick the target slug')[1].split('## Phase 2')[0];
+
+    expect(selection).toContain('Scan the entire plan for explicit checkbox IDs before choosing any item.');
+    expect(selection).toContain('Skip every unchecked entry with a missing ID or an ID that appears on more than one checkbox');
+    expect(selection).toContain('Leave those entries untouched for `do-replan`. Never infer, assign, or repair IDs');
+    expect(selection).toContain('pick the FIRST `- [ ]` line where ALL of the following are true');
+    expect(selection).toContain('The line has an explicit, unique `[<slug>]` ID');
+    expect(selection).toContain('The slug is NOT in the in-flight set.');
+    expect(selection).toContain('The immediately-preceding line does NOT start with `> ⚠️ DRIFT:`.');
+    expect(selection).toContain('The line does NOT carry the `<!-- NEEDS_INPUT -->` annotation.');
+    expect(selection).toContain('report what prevented selection and exit as a no-op before creating a branch or worktree');
+    expect(selection).toContain('report both `[repeat]` entries and the missing ID, leave them untouched, and claim `[ready]`');
+    expect(selection).toContain('leave the plan untouched, and exit as a no-op');
+    expect(selection).toContain('claim `[ready]` and leave the preceding entries untouched');
   });
 
   it.each(['feature-ideas', 'plan-task', 'plan-task-claim', 'claim-issue-jira'])('%s slices cohesive work by behavior', key => {
