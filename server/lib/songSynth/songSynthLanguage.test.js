@@ -34,6 +34,15 @@ describe('song language notation', () => {
 });
 
 describe('song language parts', () => {
+  it('quantizes pitches, applies groove templates and chooses nearby inversions', () => {
+    expect(notesOf(compile('const a = note("c#4 f#4").scale("c", "major");')).slice(0, 2).map((n) => n.n)).toEqual([60, 65]);
+    expect(starts(compile('const a = sound("hat*8").groove("shuffle");'))[1]).toBeCloseTo(1 / 3);
+    expect(starts(compile('const a = sound("hat*16").groove("mpc");'))[1]).toBeCloseTo(0.145);
+    expect(starts(compile('const a = sound("clap").groove("late");'))[0]).toBeCloseTo(0.022);
+    expect(notesOf(compile('const a = chord("<C C#>").voicelead();')).map((n) => n.n)).toEqual([52, 55, 60, 53, 56, 61]);
+    expect(() => compile('const a = note("c3").mod("env", "amp", 1);')).toThrow(/Unsupported modulation/);
+  });
+
   it('voices chords near an anchor, plays their roots, and arpeggiates', () => {
     const voiced = compile('const a = chord("<Am7 Fmaj7>").voicing("c4");');
     expect(notesOf(voiced).every((note) => note.n > 48 && note.n <= 60)).toBe(true);

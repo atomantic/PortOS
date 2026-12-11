@@ -48,6 +48,9 @@ NOTATION (one string is one bar)
 - Steps are separated by spaces and share the bar equally. ~ is a rest. [a b] fits a group into one step. <a b c> plays one item per bar in turn. a*4 repeats inside the step. a!3 repeats as separate steps. a@3 makes a step three times as long. _ extends the step before it. a,b plays both together. x(3,8) spreads 3 hits over 8 steps. a? drops the step half of the time.
 
 SOUNDS
+- .scale("a", "minor") snaps pitches to major, minor, dorian or pentatonic after transposition. chord(...).voicelead("c4") selects inversions with small moves between chords. .groove("shuffle", 0.8) sets eighth swing. "mpc" sets sixteenth swing and "late" delays notes. Amount is 0–1.
+- Chain .mod("lfo", "filter", 2).mod("env", "morph", 0.5).modrate(1) to route a shared sine LFO (rate in Hz) or the note ADSR envelope to filter (octaves), pitch (semitones, oscillators only), morph (wavetable position), or amp (LFO only). Each route sets a signed depth.
+- .sound("wavetable").morph(0.5).morphdepth(0.4).morphrate(0.25) sweeps from sine to bright harmonics during held notes (rate in Hz). .sound("string").damping(0.2) plucks a modeled string. Higher damping shortens the ring.
 - Synths (for note and chord parts, .sound("...")): ${SONG_SYNTH_WAVES.join(', ')}.
 - Drums (in sound("...")): ${SONG_SYNTH_DRUMS.join(', ')} (bd, sd, cp, hh, oh also work).
 - Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. There are no samples: use only these names.

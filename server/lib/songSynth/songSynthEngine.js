@@ -87,6 +87,47 @@ const polyBlep = (t, dt) => {
 // ---------------------------------------------------------------------------
 // Synth voices.
 
+// Interpolate phase within each cycle and crossfade two spectra. Select a
+// harmonic budget below Nyquist before synthesizing the bright endpoint.
+const TABLE_SIZE = 1024;
+const spectra = [1, 2, 4, 8, 16].map((harmonics) => {
+  const table = new Float32Array(TABLE_SIZE + 1);
+  for (let i = 0; i < TABLE_SIZE; i += 1) {
+    for (let h = 1; h <= harmonics; h += 1) table[i] += Math.sin(TWO_PI * h * i / TABLE_SIZE) / h;
+    table[i] *= 0.6;
+  }
+  return table;
+});
+function tableSample(phase, dt, morph) {
+  const table = spectra[clamp(Math.floor(Math.log2(0.49 / dt)), 0, spectra.length - 1)];
+  const x = (phase - Math.floor(phase)) * TABLE_SIZE;
+  const at = Math.floor(x);
+  const bright = table[at] + (table[at + 1] - table[at]) * (x - at);
+  return Math.sin(TWO_PI * phase) * (1 - morph) + bright * morph;
+}
+
+// Karplus–Strong. One finite excitation per voice, with a half-sample
+// correction for the two-point loop filter. No random input after attack.
+function stringModel(period, next) {
+  const samples = new Float32Array(clamp(Math.round(period - 0.5), 2, 8192));
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    samples[i] = next() * 2 - 1;
+    sum += samples[i];
+  }
+  for (let i = 0; i < samples.length; i += 1) samples[i] -= sum / samples.length;
+  return { samples, index: 0, last: 0 };
+}
+
+function pluck(model, damping) {
+  const { samples, index, last } = model;
+  const current = samples[index];
+  samples[index] = (current + last) * 0.5 * (0.999 - damping * 0.08);
+  model.last = current;
+  model.index = (index + 1) % samples.length;
+  return current;
+}
+
 function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   const p = note.p || {};
   const sound = note.s;
@@ -115,7 +156,7 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   }
   const attack = p.attack ?? 0.003;
   const sustain = p.sustain ?? 0.8;
-  const lpf = p.lpf ?? null;
+  const lpf = p.lpf ?? (p.lfofilter || p.envfilter ? 1500 : null);
   const ladder = p.ftype === 'ladder';
   const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq ? layer.lastFreq / freq : 1;
   layer.lastFreq = freq;
@@ -138,6 +179,11 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
     noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
+    strings: wave === 'string' ? Array.from(inc, (step) => stringModel(1 / step, next)) : null,
+    damping: p.damping ?? 0.18,
+    mod: p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
+    modAmp: 1, modMorph: 0,
+    morph: p.morph ?? 0.5, morphDepth: p.morphdepth ?? 0, morphRate: (p.morphrate ?? 0.5) / sampleRate,
     pw: p.pw ?? 0.5,
     fm: p.fm ?? 0, fmPhase: 0, fmInc: (freq * (p.fmh ?? 2)) / sampleRate, fmEnv: 1,
     fmMul: p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1,
@@ -187,13 +233,22 @@ function renderSynthVoice(voice, left, right, frames) {
         const fade = Math.min(1, voice.age / (0.25 * sampleRate));
         pitch *= 2 ** ((Math.sin(voice.vibPhase * TWO_PI) * voice.vibrato * fade) / 12);
       }
+      const mod = voice.mod;
+      let cutoffShift = 0;
+      if (mod) {
+        const lfo = Math.sin(TWO_PI * voice.age * (mod.modrate ?? 1) / sampleRate);
+        pitch *= 2 ** ((lfo * (mod.lfopitch ?? 0) + voice.env * (mod.envpitch ?? 0)) / 12);
+        cutoffShift = lfo * (mod.lfofilter ?? 0) + voice.env * (mod.envfilter ?? 0);
+        voice.modMorph = lfo * (mod.lfomorph ?? 0) + voice.env * (mod.envmorph ?? 0);
+        voice.modAmp = 1 - Math.abs(mod.lfoamp ?? 0) * 0.5 + lfo * (mod.lfoamp ?? 0) * 0.5;
+      }
       voice.pitch = pitch;
       if (filters) {
         if (voice.fenvRising) {
           voice.fenv += voice.fenvInc;
           if (voice.fenv >= 1) { voice.fenv = 1; voice.fenvRising = false; }
         } else voice.fenv *= voice.fenvMul;
-        const cutoff = voice.lpf * 2 ** (voice.lpenv * voice.fenv);
+        const cutoff = voice.lpf * 2 ** (voice.lpenv * voice.fenv + cutoffShift);
         if (voice.ladder) {
           tuneSvf(filters[0], cutoff, 0.6, sampleRate); tuneSvf(filters[1], cutoff, 0.6, sampleRate);
           tuneSvf(filters[2], cutoff, voice.lpq, sampleRate); tuneSvf(filters[3], cutoff, voice.lpq, sampleRate);
@@ -225,7 +280,11 @@ function renderSynthVoice(voice, left, right, frames) {
       phase[u] = t;
       let sample;
       if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
-      else if (wave === 'square' || wave === 'pulse') {
+      else if (wave === 'string') sample = pluck(voice.strings[u], voice.damping);
+      else if (wave === 'wavetable') {
+        const morph = voice.morphDepth ? voice.morph + voice.morphDepth * Math.sin(TWO_PI * voice.age * voice.morphRate) : voice.morph;
+        sample = tableSample(t, dt, clamp(morph + voice.modMorph, 0, 1));
+      } else if (wave === 'square' || wave === 'pulse') {
         const width = voice.pw;
         let shifted = t + 1 - width;
         if (shifted >= 1) shifted -= 1;
@@ -281,7 +340,7 @@ function renderSynthVoice(voice, left, right, frames) {
       const makeup = 1 / Math.tanh(amount * 0.6);
       l = Math.tanh(l * amount) * makeup * 0.6; r = Math.tanh(r * amount) * makeup * 0.6;
     }
-    const amp = voice.env * voice.env * voice.level;
+    const amp = voice.env * voice.env * voice.level * voice.modAmp;
     left[index] += l * amp;
     right[index] += r * amp;
   }
