@@ -30,7 +30,7 @@
  * The pure mappers (instant conversion, candidate mapping) are exported and
  * unit-tested with fixtures — no real Signal DB required.
  */
-import { readBlocklist, filterBlockedMessages, withSignalPrivacyLock } from './signalPrivacy.js';
+import { readBlocklist, filterBlockedMessages, handleKey, signalAci, signalChatKey, withSignalPrivacyLock, writeBlocklist } from './signalPrivacy.js';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { join } from 'node:path';
@@ -42,6 +42,7 @@ import { identityFromHandle } from '../lib/tribeMatch.js';
 import { decryptSafeStorageValue, isRawHexKey } from '../lib/signalCrypto.js';
 import { shortSummary, localDayKey, recordEvents } from './humanActivity.js';
 import { withConsistentSnapshot } from './signalSnapshot.js';
+import { listAccounts } from './messageAccounts.js';
 import { getSettings } from './settings.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { scrubHomePath } from '../lib/homePath.js';
@@ -337,17 +338,67 @@ function verifySchema(db) {
   return { ok: true };
 }
 
-// Read a batch of messages after `cursorRowid` plus the conversation→e164 map.
-// Returns normalized message records (the shape the pure mappers consume) and the
-// max rowid seen. Kept separate from runSync so the SQL boundary is small.
-function readMessages(db, cursorRowid, limit) {
-  // Conversation metadata: private conversations carry an `e164` (phone) we can
-  // match to a tracked person; group rows don't (their members live in JSON).
-  const convById = new Map();
-  for (const r of db.prepare('SELECT id, e164, type, name, profileName FROM conversations').all()) {
-    if (!r.id) continue;
-    convById.set(r.id, { e164: r.e164 || '', type: r.type || '', name: r.name || r.profileName || '' });
+// Signal's conversation UUID is local. The service ID is stored separately,
+// and older Desktop schemas can expose it under legacy UUID fields.
+function readConversations(db) {
+  const cols = new Set(db.prepare('PRAGMA table_xinfo(conversations)').all().map(row => row.name));
+  const serviceId = cols.has('serviceId') ? 'serviceId'
+    : cols.has('json') ? "CASE WHEN json_valid(json) THEN COALESCE(json_extract(json, '$.serviceId'), json_extract(json, '$.uuid')) END"
+      : cols.has('uuid') ? 'uuid' : 'NULL';
+  const groupId = cols.has('groupId') ? 'groupId'
+    : cols.has('json') ? "CASE WHEN json_valid(json) THEN json_extract(json, '$.groupId') END" : 'NULL';
+  return db.prepare(`SELECT id, e164, name, profileName, ${serviceId} AS service_id, ${groupId} AS group_id FROM conversations`).all()
+    .filter(row => row.id)
+    .map(row => ({
+      id: row.id,
+      e164: row.e164 || '',
+      name: row.name || row.profileName || '',
+      aliases: [
+        row.e164 && handleKey(row.e164),
+        signalAci(row.service_id),
+        /^[\da-z+/]{43}=$/i.test(row.group_id) && `group:${row.group_id}`,
+      ].filter(Boolean),
+    }));
+}
+
+export async function resolveSignalConversationAliases(ids) {
+  if (!ids.length) return {};
+  if (!(await getSignalConfig()).enabled) return null;
+  const key = await resolveDbKey();
+  if (!key.ok) return null;
+  const snapshot = await readSignalDb(dbPath(), key.key, db => ({ conversations: readConversations(db) }));
+  if (!snapshot.ok) return null;
+  const byKey = new Map();
+  for (const { id, aliases } of snapshot.conversations) {
+    const keys = [id, ...aliases].map(signalChatKey);
+    for (const key of keys) {
+      const related = byKey.get(key) ?? new Set();
+      for (const candidate of keys) related.add(candidate);
+      byKey.set(key, related);
+    }
   }
+  return Object.fromEntries(ids.map(id => {
+    const key = signalChatKey(id);
+    return [id, [...(byKey.get(key) ?? [])].filter(candidate => candidate !== key)];
+  }));
+}
+
+/** Backfill UUID-only exclusions on first bridge use after an upgrade. Caller holds the privacy lock. */
+export async function readSignalBridgeBlocklist() {
+  const current = await readBlocklist();
+  const missing = current.conversationIds.filter(id => !Object.hasOwn(current.conversationAliases, id));
+  if (!missing.length) return { blocklist: current, backfilled: false };
+  const resolved = await resolveSignalConversationAliases(missing);
+  if (!resolved) return { blocklist: current, backfilled: false };
+  const blocklist = await writeBlocklist({
+    ...current, conversationAliases: { ...current.conversationAliases, ...resolved },
+  }, current.updatedAt);
+  return { blocklist, backfilled: true };
+}
+
+// Read normalized messages plus the highest cursor, including rows skipped by policy.
+function readMessages(db, cursorRowid, limit) {
+  const convById = new Map(readConversations(db).map(row => [row.id, row]));
 
   const rows = db.prepare(
     `SELECT m.rowid AS rowid, m.id AS id, m.conversationId AS conversation_id,
@@ -375,6 +426,7 @@ function readMessages(db, cursorRowid, limit) {
       type: row.type || '',
       conversationId: row.conversation_id || null,
       conversationName: conv?.name || '',
+      aliases: conv?.aliases,
       handles,
     });
   }
@@ -446,8 +498,9 @@ async function doRunSync() {
   const timezone = await getUserTimezone();
   const tribe = await import('./tribe.js');
 
-  const blocklist = await readBlocklist();
-  const allowedMessages = filterBlockedMessages(batch.messages, blocklist);
+  const [blocklist, liveSince] = await Promise.all([readBlocklist(), getSignalLiveSince()]);
+  const desktopMessages = liveSince ? batch.messages.filter(message => message.at < new Date(liveSince)) : batch.messages;
+  const allowedMessages = filterBlockedMessages(desktopMessages, blocklist);
   const activityCandidates = signalActivityCandidates(allowedMessages);
   const touchpointCandidates = signalTouchpointCandidates(allowedMessages, timezone);
 
@@ -483,8 +536,18 @@ async function doRunSync() {
   return result;
 }
 
+// The Desktop database is machine-local, and the earliest paired bridge owns
+// the live window for this install. Disabling or disconnecting it is not unpairing.
+export async function getSignalLiveSince() {
+  const pairedTimes = (await listAccounts())
+    .filter(account => account.type === 'signal' && account.bridge?.paired)
+    .map(account => Date.parse(account.bridge.pairedAt))
+    .filter(Number.isFinite);
+  return pairedTimes.length ? new Date(Math.min(...pairedTimes)).toISOString() : null;
+}
+
 // Status for the settings UI: config + cursor state (no DB open / key read).
 export async function getStatus() {
-  const [config, { state, stateError }] = await Promise.all([getSignalConfig(), readSyncCursorStateForStatus(stateFilePath(), 'cursorRowid')]);
-  return { config, state, ...(stateError ? { stateError } : {}) };
+  const [config, { state, stateError }, liveSince] = await Promise.all([getSignalConfig(), readSyncCursorStateForStatus(stateFilePath(), 'cursorRowid'), getSignalLiveSince()]);
+  return { config, state, liveSince, ...(stateError ? { stateError } : {}) };
 }

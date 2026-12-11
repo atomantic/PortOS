@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { formatDateTime } from '../../lib/formatters';
+
 const api = vi.hoisted(() => ({
   getSettings: vi.fn(), patchSettingsSlice: vi.fn(), getSignalStatus: vi.fn(),
   checkSignalSetup: vi.fn(), syncSignal: vi.fn(),
@@ -52,4 +54,11 @@ it('warns that sync is stopped when the status reports an unreadable store', asy
   render(<SignalTab />);
   expect(await screen.findByText(/Sync is stopped: its saved position could not be read/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+});
+
+it('shows the pairing date and explains the history cutoff', async () => {
+  const liveSince = '2026-12-01T09:00:00.000Z';
+  api.getSignalStatus.mockResolvedValue({ state: {}, liveSince });
+  render(<SignalTab />);
+  expect(await screen.findByText(`Live messages come from the linked device since ${formatDateTime(liveSince)}. Signal Desktop imports earlier history.`)).toBeTruthy();
 });

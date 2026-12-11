@@ -45,16 +45,18 @@ In **Messages → Config**, add a WhatsApp account and scan the pairing QR code 
 
 ## Link Signal
 
-In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. Signal delivers new messages to linked devices. Use **Messages → Signal** for the separate Signal Desktop import when you need older history.
+In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. The earliest linked-device pairing on this install sets the cutoff. With a bridge paired, its live messages feed the Timeline and Tribe, while **Messages → Signal** imports Signal Desktop history dated before the cutoff. The Signal tab shows the local pairing date. Signal's linked-device interface has no history lookup.
 
 The bridge runs on macOS and Linux hosts with a Unix-domain socket and Java 25 or newer. Make Java available to the PortOS process or set `JAVA_HOME`. On first linking, PortOS verifies and installs the pinned signal-cli release under `data/tools/signal-cli/`. The daemon's identity keys stay under `data/messages/sessions/signal/`, outside backups and federation. An update to the pinned release installs a new runtime on the next connection while retaining the same linked-device data.
 
 Signal replies use the normal Messages draft approval flow. The bridge skips disappearing and view-once messages. Unpairing unregisters the linked device and deletes its local signal-cli data. To remove a remaining device entry from Signal, use **Linked devices** on the primary phone. Signal's [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc) describes the sidecar interface.
 
+In **Messages → Signal**, saving exclusions removes matching messages from Signal inbox caches and prevents the bridge and Desktop reader from importing blocked conversations. **Block and purge** also removes PortOS activity and automatic touchpoints for the conversation. **Purge history** removes cached and imported copies without creating an exclusion. These actions leave Signal itself untouched.
+
 ### iMessage on macOS
 
 Add iMessage under **Messages → Config** on a PortOS host running macOS. Each install can have one iMessage account, using the Apple ID currently signed in to Messages on that Mac. Grant the PortOS process Full Disk Access to read Messages and grant macOS Automation permission for Messages.app if prompted on the first send. PortOS stores no separate Apple login.
 
-**Messages → Sync** imports recent incoming iMessages into the machine-local inbox cache for drafting replies. The iMessage settings and scheduler still control Tribe and Timeline ingestion. The iMessage manager's purge acts on those events. Use **Clear cache** on the account to clear the separate inbox copy.
+**Messages → Sync** imports recent incoming iMessages into the machine-local inbox cache for drafting replies. The iMessage settings and scheduler still control Tribe and Timeline ingestion. Blocking a handle also removes matching messages from the PortOS inbox cache and prevents future imports. **Block and purge** additionally removes matching imported activity and automatic touchpoints. Purging a conversation clears its imported activity and cached inbox messages. These actions leave Apple Messages itself untouched.
 
 Replies go to the existing direct or group conversation through the standard draft approval and Send actions. PortOS checks for a new sent row with the exact text in that conversation before marking the draft sent. If Messages.app reports an error or fails to record the send, check the conversation in Messages.app before reconciling the draft. Some macOS versions exhibit this behavior on group sends. [Messages.app group-send behavior](https://imsg.sh/groups.html#tahoe-ghost-row-failure)

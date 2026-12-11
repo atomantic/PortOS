@@ -47,3 +47,12 @@ export async function writeBlocklist(handles) {
   await writeSecureJson(dataPath(BLOCKLIST_FILE), payload);
   return payload;
 }
+
+/** Existing bridge rows carry a sender handle and, for direct chats, a handle in the GUID. */
+export function createImessageBridgeBlockMatcher(handles) {
+  const keys = new Set(handles);
+  return (row) => {
+    const directHandle = /^(?:iMessage|any);-;(.+)$/.exec(row.chatId ?? '')?.[1];
+    return keys.has(blocklistKey(row.from?.handle)) || keys.has(blocklistKey(directHandle));
+  };
+}

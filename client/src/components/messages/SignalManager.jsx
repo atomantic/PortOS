@@ -47,7 +47,7 @@ export default function SignalManager() {
   const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
   return <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
     <h3 className="text-lg font-semibold">Manage imported Signal data</h3>
-    <p className="text-sm text-gray-400">Purge removes PortOS activity and Tribe touchpoints. Signal messages stay on your device. Blocking excludes future syncs; unblocking does not replay skipped history.</p>
+    <p className="text-sm text-gray-400">Purge removes cached inbox messages, PortOS activity and Tribe touchpoints. Your original messages stay in Signal. Blocking prevents future imports.</p>
     <button type="button" disabled={busy} onClick={() => run(load)} className="min-h-10 px-3 py-2 border border-port-border rounded">{data ? 'Refresh imported data' : 'Manage imported data'}</button>
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {data && <>
@@ -68,7 +68,7 @@ export default function SignalManager() {
       </div>}
       <label htmlFor="signal-blocked-handles" className="block">Blocked handles (one per line)<textarea disabled={busy} id="signal-blocked-handles" value={handles} onChange={(event) => setHandles(event.target.value)} className="block w-full bg-port-bg border border-port-border rounded p-2" /></label>
       <label htmlFor="signal-blocked-conversations" className="block">Blocked conversation IDs (one per line)<textarea disabled={busy} id="signal-blocked-conversations" value={conversations} onChange={(event) => setConversations(event.target.value)} className="block w-full bg-port-bg border border-port-border rounded p-2" /></label>
-      <p className="text-xs text-gray-400">Saving exclusions affects future imports. Use Block and purge above to remove existing conversation history.</p>
+      <p className="text-xs text-gray-400">Saving exclusions removes matching inbox messages and prevents future imports. Use Block and purge above to erase existing activity and touchpoints.</p>
       <button disabled={busy} onClick={() => run(async () => { const saved = await setSignalBlocklist({ handles: lines(handles), conversationIds: lines(conversations) }); setHandles(saved.handles.join('\n')); setConversations(saved.conversationIds.join('\n')); await load(); toast.success('Signal exclusions saved'); })} className="min-h-10 p-2 border border-port-border rounded">Save exclusions</button>
     </>}
   </section>;

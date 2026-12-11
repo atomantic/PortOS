@@ -2,15 +2,14 @@
  * iMessage activity manager (#2413) — PortOS-side browse / purge / blocklist
  * for events ingested from chat.db (#2151).
  *
- * Hard boundary: this module never opens Apple's Messages database. Deletes
- * remove rows from the machine-local `human_activity_events` table only.
- * Blocklisted handles are skipped on future syncs (see imessageSync.runSync).
+ * Deletes affect PortOS activity, automatic touchpoints and the inbox cache.
+ * Apple's Messages database is read by the sync and remains untouched.
  */
 import { ensureSchema, withTransaction } from '../lib/db.js';
 import { normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
 import * as humanActivity from './humanActivity.js';
 import { getStatus } from './imessageSync.js';
-import { blocklistKey, readBlocklist, writeBlocklist, withImessagePrivacyLock } from './imessagePrivacy.js';
+import { blocklistKey, createImessageBridgeBlockMatcher, readBlocklist, writeBlocklist, withImessagePrivacyLock } from './imessagePrivacy.js';
 
 const SOURCE = 'imessage';
 
@@ -48,11 +47,18 @@ export function decodeChatKey(chatKey) {
 
 export { blocklistKey, readBlocklist };
 
+async function saveBlocklist(handles) {
+  const saved = await writeBlocklist(handles);
+  const { purgeBridgeCache } = await import('./messageSync.js');
+  await purgeBridgeCache(SOURCE, createImessageBridgeBlockMatcher(saved.handles));
+  return saved;
+}
+
 /** Replace the whole list. Refuses (UNREADABLE_STORE) to overwrite a store it cannot read. */
 export function setBlocklist(handles) {
   return withImessagePrivacyLock(async () => {
     await readBlocklist();
-    return writeBlocklist(handles);
+    return saveBlocklist(handles);
   });
 }
 
@@ -124,7 +130,7 @@ export function addToBlocklist(handles, { purgeExisting = false } = {}) {
     const current = await readBlocklist();
     const existing = new Set(current.handles);
     const added = [...new Set(incoming)].filter((key) => !existing.has(key));
-    const saved = await writeBlocklist([...current.handles, ...added]);
+    const saved = await saveBlocklist([...current.handles, ...added]);
     const purge = purgeExisting && incoming.length > 0
       ? await purgeHandles(incoming, new Set(saved.handles))
       : { events: 0, touchpoints: 0 };
@@ -137,7 +143,7 @@ export function removeFromBlocklist(handle) {
   return withImessagePrivacyLock(async () => {
     const current = await readBlocklist();
     if (!key || !current.handles.includes(key)) return current;
-    return writeBlocklist(current.handles.filter((h) => h !== key));
+    return saveBlocklist(current.handles.filter((h) => h !== key));
   });
 }
 
@@ -317,7 +323,10 @@ export function purgeConversation(chatKey) {
   const chatGuid = decodeChatKey(chatKey);
   if (chatGuid == null) return Promise.resolve({ deleted: 0, chatGuid: null });
   return withImessagePrivacyLock(async () => {
-    const { deleteAutoTouchpoints } = await import('./tribe.js');
+    const [{ deleteAutoTouchpoints }, { purgeBridgeCache }] = await Promise.all([
+      import('./tribe.js'), import('./messageSync.js'),
+    ]);
+    await purgeBridgeCache(SOURCE, row => row.chatId === chatGuid);
     await ensureSchema();
     // Touchpoint dedupe keys are imsg:<chatGuid>:<day>; erase both stores together.
     return withTransaction(async (client) => {

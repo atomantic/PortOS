@@ -5,7 +5,7 @@
  * never federated; timeline events stay in PostgreSQL. Browser rows carry additive identity fields that
  * retain established timeline keys; older caches stay readable and are reconciled lazily.
  */
-import { emitToOperatorsOn } from './socketIo.js';
+import { emitToOperators, emitToOperatorsOn } from './socketIo.js';
 import { messageLogError } from '../lib/messageLogError.js';
 
 import { browserSummaryId, browserDetailIdentities, messageIngestionIdentity, matchBrowserMessage, createBrowserMessageMatcher, retainLegacyActivityIdentities } from '../lib/messageBrowserIdentity.js';
@@ -20,6 +20,9 @@ import { getUserTimezone } from './userTimezone.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
+
+import { createImessageBridgeBlockMatcher, readBlocklist as readImessageBlocklist, withImessagePrivacyLock } from './imessagePrivacy.js';
+import { createSignalBlockMatcher, signalBridgeMessageKeys, withSignalPrivacyLock } from './signalPrivacy.js';
 
 const CACHE_DIR = join(PATHS.messages, 'cache');
 // `syncLocks` is a boolean re-entrancy guard that rejects a *duplicate* in-flight
@@ -222,6 +225,37 @@ export async function getMessages(options = {}) {
   return forModel ? { ...page, googleAccountsExcluded, chatAccountTypesExcluded } : page;
 }
 
+/** Called under the transport privacy lock. Cache writers follow privacy → account lock order. */
+export async function purgeBridgeCache(type, isBlocked) {
+  const accounts = await listAccounts();
+  for (const { id } of accounts.filter(account => account.type === type)) {
+    await queueAccountWrite(id, async () => {
+      const cache = await loadCache(id);
+      const remaining = cache.messages.filter(row => !isBlocked(row));
+      if (remaining.length === cache.messages.length) return;
+      await saveCache(id, { ...cache, messages: remaining });
+      emitToOperators('messages:changed', {});
+    });
+  }
+}
+
+function withBridgePrivacy(type, work) {
+  if (type === 'signal') {
+    return withSignalPrivacyLock(async () => {
+      const { readSignalBridgeBlocklist } = await import('./signalSync.js');
+      const { blocklist, backfilled } = await readSignalBridgeBlocklist();
+      const matcher = createSignalBlockMatcher(blocklist);
+      const isBlocked = row => matcher(signalBridgeMessageKeys(row));
+      if (backfilled) await purgeBridgeCache('signal', isBlocked);
+      return work(isBlocked);
+    });
+  }
+  if (type === 'imessage') {
+    return withImessagePrivacyLock(async () => work(createImessageBridgeBlockMatcher((await readImessageBlocklist()).handles)));
+  }
+  return work();
+}
+
 /** Remove only a confirmed action target, serialized with sync/refresh writes. */
 export async function removeMessageFromCache(accountId, messageId) {
   if (!UUID_RE.test(accountId)) throw new Error('Invalid accountId');
@@ -288,7 +322,7 @@ export async function syncAccount(accountId, io, options = {}) {
     emitToOperatorsOn(io, 'messages:sync:started', { accountId, mode });
     console.log(`📧 Starting ${mode} sync for account ${account.id} (${account.type})`);
 
-    const providerSync = async () => {
+    const providerSync = async (isBlocked) => {
       // The initial read may predate queued deletion. Recheck under the cache
       // queue before a stale sync can write after cleanup.
       const currentAccount = await getAccount(accountId);
@@ -324,7 +358,8 @@ export async function syncAccount(accountId, io, options = {}) {
       }
 
       // Support structured result { messages, status } or plain array
-      const newMessages = Array.isArray(providerResult) ? providerResult : providerResult?.messages ?? [];
+      const fetched = Array.isArray(providerResult) ? providerResult : providerResult?.messages ?? [];
+      const newMessages = isBlocked ? fetched.filter(row => !isBlocked(row)) : fetched;
       const providerStatus = Array.isArray(providerResult) ? 'success' : providerResult?.status ?? 'success';
       const providerReason = typeof providerResult?.error === 'string' ? { reason: providerResult.error } : {};
       // Sent mail (Gmail reply-detection ingest, #2796) is activity-only: recorded to
@@ -377,14 +412,14 @@ export async function syncAccount(accountId, io, options = {}) {
 
       // Only explicit, exhaustive inbox coverage authorizes membership deletion.
       // Legacy arrays and bounded/partial successes still merge, but never prune.
-      let pruned = 0;
+      const beforePrune = cache.messages.length;
+      if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
       if (mode === 'full' && providerStatus === 'success' && providerResult?.inboxComplete === true) {
         const fetchedIds = new Set(newMessages.filter(m => m.externalId).map(m => m.externalId));
-        const before = cache.messages.length;
         cache.messages = cache.messages.filter(m => !m.externalId || fetchedIds.has(m.externalId));
-        pruned = before - cache.messages.length;
-        if (pruned > 0) console.log(`🧹 Pruned ${pruned} stale messages from account ${account.id}`);
       }
+      const pruned = beforePrune - cache.messages.length;
+      if (pruned > 0) console.log(`🧹 Pruned ${pruned} cached messages from account ${account.id}`);
 
       // Trim to maxMessages
       if (account.syncConfig?.maxMessages && cache.messages.length > account.syncConfig.maxMessages) {
@@ -477,7 +512,7 @@ export async function syncAccount(accountId, io, options = {}) {
     // `updateMessageEvaluations` on the same account (#2537). `syncLocks` already
     // blocks a second concurrent sync; the tail additionally orders the sync's
     // write against the other cache mutators so none clobbers the others.
-    const result = await queueAccountWrite(accountId, providerSync).catch(async (error) => {
+    const result = await withBridgePrivacy(account.type, isBlocked => queueAccountWrite(accountId, () => providerSync(isBlocked))).catch(async (error) => {
       console.error(`📧 Sync failed for account ${account.id} (${account.type}): ${messageLogError(error)}`);
       await updateSyncStatus(accountId, 'error').catch((statusError) => {
         console.error(`📧 Sync error status write failed for account ${accountId}: ${messageLogError(statusError)}`);
@@ -498,43 +533,48 @@ export async function syncAccount(accountId, io, options = {}) {
  * rows feed the activity timeline. Serialized on the account's cache queue with sync and the other writers.
  */
 export async function ingestLiveMessages(accountId, { messages = [], sentMessages = [] }, io) {
-  return queueAccountWrite(accountId, async () => {
+  const initial = await getAccount(accountId);
+  if (!initial || initial.enabled === false) return { added: 0 };
+  return withBridgePrivacy(initial.type, isBlocked => queueAccountWrite(accountId, async () => {
     const account = await getAccount(accountId);
     if (!account || account.enabled === false) return { added: 0 };
-    const store = async (inbox, sent, recordActivity) => {
-      const cache = await loadCache(accountId);
-      // Channel opt-in applies to socket events too. Check it here against the current settings.
-      const allowsMessage = (row) => row.source !== 'slack' || row.chatType !== 'channel'
-        || account.syncConfig?.slackChannelIds?.includes(row.chatId);
-      const known = new Set(cache.messages.map(messageIngestionIdentity));
-      const added = inbox.filter(message => allowsMessage(message) && !known.has(messageIngestionIdentity(message)));
-      const eligibleSent = sent.filter(allowsMessage);
-      if (added.length) {
-        cache.messages.push(...added);
-        const cap = account.syncConfig?.maxMessages;
-        if (cap && cache.messages.length > cap) {
-          cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
-          cache.messages = cache.messages.slice(0, cap);
-        }
-        await saveCache(accountId, cache);
-        emitToOperatorsOn(io, 'messages:changed', {});
+    const cache = await loadCache(accountId);
+    // Channel opt-in and transport exclusions apply to socket events too.
+    const allowsMessage = row => !isBlocked?.(row) && (row.source !== 'slack' || row.chatType !== 'channel'
+      || account.syncConfig?.slackChannelIds?.includes(row.chatId));
+    const previous = cache.messages.length;
+    if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
+    const known = new Set(cache.messages.map(messageIngestionIdentity));
+    const added = messages.filter(row => allowsMessage(row) && !known.has(messageIngestionIdentity(row)));
+    const eligibleSent = sentMessages.filter(allowsMessage);
+    if (added.length || cache.messages.length !== previous) {
+      cache.messages.push(...added);
+      const cap = account.syncConfig?.maxMessages;
+      if (cap && cache.messages.length > cap) {
+        cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
+        cache.messages = cache.messages.slice(0, cap);
       }
-      if (added.length || eligibleSent.length) {
-        await recordActivity(added, eligibleSent).catch((err) =>
-          console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
-      }
-      return { added: added.length };
-    };
-    if (account.type === 'signal') {
-      const { withSignalBridgeActivity } = await import('./messageBridges/signalActivity.js');
-      return withSignalBridgeActivity(accountId, messages, sentMessages, store);
+      await saveCache(accountId, cache);
+      emitToOperatorsOn(io, 'messages:changed', {});
     }
-    return store(messages, sentMessages, async (added, sent) => {
-      const rows = [...added, ...sent];
-      await recordMessageActivity(account, rows);
-      if (account.type === 'whatsapp') await logMessageTouchpoints(account, rows);
-    });
-  });
+    if (added.length || eligibleSent.length) {
+      const rows = [...added, ...eligibleSent];
+      await recordLiveActivity(account, rows).catch(err =>
+        console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
+    }
+    return { added: added.length };
+  }));
+}
+
+async function recordLiveActivity(account, rows) {
+  if (account.type === 'signal') {
+    const { recordSignalBridgeActivity } = await import('./messageBridges/signalActivity.js');
+    return recordSignalBridgeActivity(account.id, rows);
+  }
+  // The iMessage Desktop reader owns activity and touchpoints.
+  if (account.type === 'imessage') return;
+  await recordMessageActivity(account, rows);
+  if (account.type === 'whatsapp') await logMessageTouchpoints(account, rows);
 }
 
 function mergeRefreshedMessage(cache, accountId, source, message, detail) {
