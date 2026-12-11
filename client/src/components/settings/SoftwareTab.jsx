@@ -343,6 +343,7 @@ export default function SoftwareTab() {
       setRestarting(true);
     }
     const runtimeAction = row.action.kind === 'managed-local-runtime';
+    const harnessUpdate = row.action.kind === 'harness-update';
     const spec = runtimeAction ? localRuntimeJob(row.action.runtime) : BACKGROUND_JOBS[row.action.kind];
     const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
     const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec, success, quiet: fromBatch } : null;
@@ -350,7 +351,7 @@ export default function SoftwareTab() {
     const result = await launch(row.action, actionOptions({
       acknowledgeBusy,
       signal,
-      onProgress: row.action.kind === 'harness-update' ? (message) => setProgress({ id: row.id, message }) : undefined,
+      onProgress: harnessUpdate ? (message) => setProgress({ id: row.id, message }) : undefined,
     })).catch((err) => {
       if (err?.name === 'AbortError' || signal?.aborted) return 'cancelled';
       // The busy guard warns; the owner decides whether to go ahead anyway.
@@ -383,14 +384,17 @@ export default function SoftwareTab() {
       }
     } else {
       if (job && jobRef.current === job) jobRef.current = null;
-      if (result && !row.action.restarts && !fromBatch) toast.success(CHECKS[row.action.kind] || `${row.name} updated`);
+      if (result && !row.action.restarts && !fromBatch && !harnessUpdate) {
+        toast.success(CHECKS[row.action.kind] || `${row.name} updated`);
+      }
     }
-    setPending(null);
-    // The inventory is a paint cache that a check does not touch, so read the row afresh.
-    if (CHECKS[row.action.kind]) {
+    // A forced check and a finished harness update both leave the inventory
+    // snapshot untouched. Read it afresh before enabling the action again.
+    if (CHECKS[row.action.kind] || (harnessUpdate && result)) {
       const fresh = await getSoftwareInventory({ fresh: true, silent: true }).catch(() => null);
       if (fresh) updateData(fresh); else refetch();
     } else refetch();
+    setPending(null);
     return outcome;
   };
 
