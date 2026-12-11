@@ -84,6 +84,15 @@ describe('Explorer board', () => {
     expect(JSON.parse(sessionStorage.getItem('explorer_pending_board'))).toEqual([{ jobId: 'job-2', variation: 'Two.', aspect: '1024 / 1024' }]);
   });
 
+  it('opens an existing history image as the exploration target, as the picked kind', async () => {
+    mount('/explorer?kind=place');
+    fireEvent.click(await screen.findByRole('button', { name: 'From history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'gallery pick' }));
+    await waitFor(() => expect(location.pathname).toBe('/explorer/mood.png'));
+    expect(location.search).toBe('?kind=place');
+    expect(startExploreRound).not.toHaveBeenCalled();
+  });
+
   it('renders the idea as written when variations fail, and says so', async () => {
     writeExploreVariations.mockRejectedValue(new Error('No provider'));
     mount();
