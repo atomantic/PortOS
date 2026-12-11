@@ -29,11 +29,15 @@ export function snapVideoCanvas(model, { width, height }) {
   return { width: Math.floor(Number(width) / step) * step, height: Math.floor(Number(height) / step) * step };
 }
 
+export const isDirectTextVideo = (params) => !(
+  params.musicVideo || params.fableLoom || (params.mode != null && params.mode !== 'text') || params.chunks > 1
+  || params.sourceImagePath || params.lastImagePath || params.extendFromVideoPath || params.audioFilePath
+  || params.keyframes?.length || params.icReferencePaths?.length || params.referenceImagePaths?.length
+  || params.referenceVideoPaths?.length || params.referenceAudioPaths?.length
+);
+
 export function planDirectTextVideoCanvas(model, params) {
-  if (params.musicVideo || params.fableLoom || (params.mode != null && params.mode !== 'text') || params.chunks > 1
-    || params.sourceImagePath || params.lastImagePath || params.extendFromVideoPath || params.audioFilePath
-    || params.keyframes?.length || params.icReferencePaths?.length || params.referenceImagePaths?.length
-    || params.referenceVideoPaths?.length || params.referenceAudioPaths?.length) return undefined;
+  if (!isDirectTextVideo(params)) return undefined;
 
   const requested = resolveVideoDimensions(model, params.width, params.height);
   const effective = snapVideoCanvas(model, requested);

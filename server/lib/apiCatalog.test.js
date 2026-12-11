@@ -36,6 +36,7 @@ describe('apiCatalog', () => {
 
   it('makes inferred side effects explicit', () => {
     expect(apiSideEffectFor('GET', '/api/apps')).toBe('read');
+    expect(apiSideEffectFor('POST', '/api/video-gen/prompt-preview')).toBe('read');
     expect(apiSideEffectFor('PATCH', '/api/apps/:id')).toBe('write');
     expect(apiSideEffectFor('POST', '/api/apps/:id/restart')).toBe('process-control');
     expect(apiSideEffectFor('DELETE', '/api/apps/:id')).toBe('destructive');

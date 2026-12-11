@@ -13,7 +13,7 @@ import { resolveRequestedVideoBackend, resolveVideoRequestModel, validateDeclare
 import { createVideoInputStaging, stagePrimaryMedia, withStagedRollback } from './stageVideoInputs.js';
 import { resolveReferenceInputs } from './resolveVideoReferences.js';
 
-export { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, unknownVideoModelMessage, validateVideoRetryParams } from './validateVideoContract.js';
+export { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel, unknownVideoModelMessage, validateVideoRetryParams } from './validateVideoContract.js';
 export { cleanupMultipartTemp, withStagedRollback } from './stageVideoInputs.js';
 
 /**

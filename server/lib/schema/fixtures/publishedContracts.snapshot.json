@@ -63,6 +63,837 @@
     }
    }
   },
+  "/api/video-gen/prompt-preview": {
+   "post": {
+    "summary": "Preview the video render prompt and local canvas",
+    "description": "Build the prompt record without staging uploads or queueing a render. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "schedule": {
+          "type": "object",
+          "properties": {
+           "startAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+           },
+           "stopBy": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+           }
+          }
+         },
+         "referenceLabel1": {
+          "type": "string",
+          "maxLength": 120
+         },
+         "referenceLabel2": {
+          "type": "string",
+          "maxLength": 120
+         },
+         "referenceLabel3": {
+          "type": "string",
+          "maxLength": 120
+         },
+         "continuityShot": {
+          "type": "object",
+          "properties": {
+           "kind": {
+            "type": "string",
+            "enum": [
+             "creative-director",
+             "music-video"
+            ]
+           },
+           "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+           },
+           "shotId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+           }
+          },
+          "required": [
+           "kind",
+           "id",
+           "shotId"
+          ],
+          "additionalProperties": false
+         },
+         "promptAdditions": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 64
+            },
+            "label": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 120
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 1000000
+            }
+           },
+           "required": [
+            "id",
+            "label",
+            "text"
+           ]
+          }
+         },
+         "backend": {
+          "type": "string",
+          "enum": [
+           "local",
+           "grok",
+           "fal",
+           "reactor",
+           "runway",
+           "gemini",
+           "higgsfield",
+           "google"
+          ]
+         },
+         "grokDuration": {
+          "anyOf": [
+           {
+            "type": "number",
+            "const": 6
+           },
+           {
+            "type": "number",
+            "const": 10
+           },
+           {
+            "type": "number",
+            "const": 15
+           }
+          ]
+         },
+         "falModelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "falDuration": {
+          "type": "number"
+         },
+         "falResolution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+         },
+         "falGenerateAudio": {
+          "type": "boolean"
+         },
+         "runwayModelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "runwayDuration": {
+          "type": "number"
+         },
+         "runwayResolution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+         },
+         "runwaySeed": {
+          "type": "number"
+         },
+         "higgsfieldModelId": {
+          "type": "string",
+          "enum": [
+           "bytedance/seedance-2.5",
+           "kling-video/v4.0",
+           "kling-video/v4.0-flash",
+           "kling-video/v3.0/pro",
+           "kling-video/v3.0/std",
+           "alibaba/wan-3.0"
+          ]
+         },
+         "higgsfieldDuration": {
+          "type": "number"
+         },
+         "higgsfieldResolution": {
+          "type": "string",
+          "enum": [
+           "480p",
+           "720p",
+           "1080p"
+          ]
+         },
+         "higgsfieldGenerateAudio": {
+          "type": "boolean"
+         },
+         "higgsfieldSeed": {
+          "type": "number"
+         },
+         "googleModelId": {
+          "type": "string",
+          "enum": [
+           "veo-3.1-generate-001",
+           "veo-3.1-fast-generate-001",
+           "veo-3.0-generate-001",
+           "veo-3.0-fast-generate-001"
+          ]
+         },
+         "googleDuration": {
+          "type": "number"
+         },
+         "googleResolution": {
+          "type": "string",
+          "enum": [
+           "720p",
+           "1080p"
+          ]
+         },
+         "googleGenerateAudio": {
+          "type": "boolean"
+         },
+         "googleSeed": {
+          "type": "number"
+         },
+         "runwayTargetAspect": {
+          "type": "string",
+          "enum": [
+           "16:9",
+           "4:3",
+           "3:2",
+           "1:1",
+           "2:3",
+           "3:4",
+           "9:16",
+           "21:9"
+          ]
+         },
+         "runwayRatio": {
+          "type": "string",
+          "enum": [
+           "1280:720",
+           "720:1280",
+           "960:960",
+           "1104:832",
+           "832:1104",
+           "1584:672"
+          ]
+         },
+         "runwayBodyControl": {
+          "type": "boolean"
+         },
+         "runwayExpressionIntensity": {
+          "type": "number"
+         },
+         "reactorClipId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "reactorSeconds": {
+          "type": "number"
+         },
+         "reactorSeed": {
+          "type": "number"
+         },
+         "reactorAspect": {
+          "type": "string",
+          "enum": [
+           "16:9",
+           "4:3",
+           "1:1",
+           "9:16"
+          ]
+         },
+         "prompt": {
+          "type": "string",
+          "maxLength": 20000
+         },
+         "negativePrompt": {
+          "type": "string",
+          "maxLength": 8000
+         },
+         "modelId": {
+          "type": "string",
+          "maxLength": 64
+         },
+         "width": {
+          "type": "number"
+         },
+         "height": {
+          "type": "number"
+         },
+         "numFrames": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "fps": {
+          "type": "number"
+         },
+         "steps": {
+          "type": "number"
+         },
+         "guidanceScale": {
+          "type": "number"
+         },
+         "batchSize": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "seed": {
+          "type": "number"
+         },
+         "imageStrength": {
+          "type": "number"
+         },
+         "i2vReferenceMode": {
+          "type": "string",
+          "enum": [
+           "anchor",
+           "inspire"
+          ]
+         },
+         "ltxVideoDecoder": {
+          "type": "string",
+          "enum": [
+           "conv",
+           "diffusion"
+          ]
+         },
+         "a2vLoraStageStrengths": {
+          "type": "array",
+          "prefixItems": [
+           {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+           },
+           {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+           }
+          ],
+          "items": false,
+          "minItems": 2
+         },
+         "tiling": {
+          "type": "string",
+          "enum": [
+           "auto",
+           "none",
+           "spatial",
+           "temporal"
+          ]
+         },
+         "textEncoderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "speedProfileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+         },
+         "streamingMode": {
+          "type": "string",
+          "enum": [
+           "auto",
+           "resident",
+           "stream"
+          ]
+         },
+         "continuityStrategy": {
+          "type": "string",
+          "enum": [
+           "frame",
+           "window"
+          ]
+         },
+         "audioStartSec": {
+          "type": "number"
+         },
+         "disableAudio": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "string",
+            "const": "true"
+           },
+           {
+            "type": "string",
+            "const": "false"
+           }
+          ]
+         },
+         "displaySleep": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "string",
+            "const": "true"
+           },
+           {
+            "type": "string",
+            "const": "false"
+           }
+          ]
+         },
+         "sourceImageFile": {
+          "type": "string",
+          "maxLength": 512
+         },
+         "guidanceImageFile": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+         },
+         "lastImageFile": {
+          "type": "string",
+          "maxLength": 512
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "text",
+           "image",
+           "fflf",
+           "extend",
+           "a2v",
+           "ic-control",
+           "ic-colorize",
+           "ic-ingredients",
+           "ic-ingredients-25",
+           "video-edit",
+           "character-performance"
+          ]
+         },
+         "chunks": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "chunkPrompts": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "maxLength": 8000
+          }
+         },
+         "contextFrames": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+         },
+         "extendFromVideoId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+         },
+         "icReferenceVideoIds": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+         },
+         "icReferenceImageFiles": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 512
+          }
+         },
+         "referenceImageFiles": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 512
+          }
+         },
+         "referenceVideoIds": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+         },
+         "icStrength": {
+          "type": "number"
+         },
+         "icAttentionStrength": {
+          "type": "number"
+         },
+         "icSkipStage2": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "string",
+            "const": "true"
+           },
+           {
+            "type": "string",
+            "const": "false"
+           }
+          ]
+         },
+         "keyframes": {
+          "minItems": 2,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "file": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 512
+            },
+            "index": {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 1023
+            }
+           },
+           "required": [
+            "file",
+            "index"
+           ]
+          }
+         },
+         "loraFilenames": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 255,
+           "pattern": "^[^/\\\\]+\\.safetensors$"
+          }
+         },
+         "loraScales": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 2
+          }
+         },
+         "musicVideo": {
+          "type": "object",
+          "properties": {
+           "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "sceneId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "catalogBasis": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+           },
+           "revisionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "promptAsTyped": {
+            "type": "boolean"
+           },
+           "compose": {
+            "type": "boolean"
+           },
+           "audioReactive": {
+            "type": "boolean"
+           },
+           "songAudio": {
+            "type": "boolean"
+           },
+           "expectedShot": {
+            "type": "string",
+            "enum": [
+             "cutaway",
+             "lipsync",
+             "music"
+            ]
+           },
+           "expectedClipReferenceFiles": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 512
+            }
+           },
+           "expectedClipReferenceLabels": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 512
+            }
+           },
+           "wholeLine": {
+            "type": "boolean"
+           },
+           "startFrameLayout": {
+            "type": "boolean"
+           },
+           "frameRoute": {
+            "type": "string",
+            "enum": [
+             "reference",
+             "image"
+            ]
+           },
+           "batchId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+           },
+           "tier": {
+            "type": "string",
+            "enum": [
+             "draft",
+             "final"
+            ]
+           }
+          },
+          "required": [
+           "projectId",
+           "sceneId"
+          ]
+         },
+         "musicVideoProjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "collectionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "fableLoom": {
+          "type": "object",
+          "properties": {
+           "loomId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "episodeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "entry",
+             "hold",
+             "exit"
+            ]
+           },
+           "transitionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+           }
+          },
+          "required": [
+           "loomId",
+           "episodeId",
+           "nodeId"
+          ]
+         },
+         "mediaProviderPeerId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+         },
+         "mediaProviderEngine": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "previewUploads": {
+          "maxItems": 13,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "enum": [
+            "sourceImage",
+            "lastImage",
+            "audioFile",
+            "referenceAudio0",
+            "referenceAudio1",
+            "referenceAudio2",
+            "referenceImage1",
+            "referenceImage2",
+            "referenceImage3",
+            "referenceImage4",
+            "icReference",
+            "runwayVideo",
+            "runwayCharacterVideo"
+           ]
+          }
+         }
+        },
+        "required": [
+         "prompt"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Video prompt preview with optional local canvas",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "backend"
+         ],
+         "properties": {
+          "backend": {
+           "type": "string"
+          },
+          "sentPrompt": {
+           "type": "string"
+          },
+          "sentNegativePrompt": {
+           "type": "string"
+          },
+          "promptAdditions": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          },
+          "canvas": {
+           "type": "object",
+           "properties": {
+            "requested": {
+             "type": "object",
+             "properties": {
+              "width": {
+               "type": "number",
+               "minimum": 64,
+               "maximum": 2048
+              },
+              "height": {
+               "type": "number",
+               "minimum": 64,
+               "maximum": 2048
+              }
+             },
+             "required": [
+              "width",
+              "height"
+             ],
+             "additionalProperties": false
+            },
+            "effective": {
+             "type": "object",
+             "properties": {
+              "width": {
+               "type": "integer",
+               "exclusiveMinimum": 0,
+               "maximum": 2048
+              },
+              "height": {
+               "type": "integer",
+               "exclusiveMinimum": 0,
+               "maximum": 2048
+              }
+             },
+             "required": [
+              "width",
+              "height"
+             ],
+             "additionalProperties": false
+            },
+            "adjustmentReason": {
+             "type": "string",
+             "const": "resolution-grid"
+            }
+           },
+           "required": [
+            "requested",
+            "effective"
+           ],
+           "additionalProperties": false
+          },
+          "remote": {
+           "type": "boolean"
+          },
+          "shotPreviewUnavailable": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/media/collections/:id/primary/cancel": {
    "post": {
     "summary": "Cancel media collection consolidation",
