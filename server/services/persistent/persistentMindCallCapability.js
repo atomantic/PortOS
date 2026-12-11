@@ -264,7 +264,7 @@ export async function requestUserCall({
   // Recorded only on a call that actually went out, so a refused dial does not
   // spend the day's budget.
   await persistPlacedCall({ at, reason: request.reason, source });
-  console.log(`📞 mind call placed (${source}): ${request.reason.slice(0, 80)}`);
+  console.log(`📞 mind call placed (${source}): reasonLength=${request.reason.length}`);
   return finish({ placed: true, reason: null });
 }
 

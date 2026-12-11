@@ -82,7 +82,9 @@ beforeEach(() => {
 
 describe('persistent mind call capability', () => {
   it('places the call, speaking the opening line, only when every gate passes', async () => {
-    await expect(request()).resolves.toEqual({ placed: true, reason: null });
+    const reason = 'Private fixture sentence that must not appear in application logs.';
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await expect(request({ reason })).resolves.toEqual({ placed: true, reason: null });
     expect(startCall).toHaveBeenCalledWith(expect.objectContaining({
       openingLine: 'This is PortOS. Your nightly backup has failed three nights running.',
       origin: 'mind',
@@ -92,8 +94,13 @@ describe('persistent mind call capability', () => {
     // written to durable state rather than kept in module memory.
     expect(saveState).toHaveBeenCalledTimes(1);
     expect(root.persistentMind.callHistory).toEqual([
-      expect.objectContaining({ source: 'mind', reason: 'The nightly backup has been failing for three days' }),
+      expect.objectContaining({ source: 'mind', reason }),
     ]);
+    expect(eventFor('mind.call.requested').data.displayText).toContain(reason);
+    expect(eventFor('mind.call.placed').data.displayText).toContain(reason);
+    const logs = log.mock.calls.map(([line]) => line);
+    expect(logs).toContain(`📞 mind call placed (mind): reasonLength=${reason.length}`);
+    expect(logs.join('\n')).not.toContain(reason);
   });
 
   it('never records the dialed handle on the trajectory', async () => {
