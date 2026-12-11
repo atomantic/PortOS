@@ -10,7 +10,7 @@ import {
   joinWritingSamples,
   joinWrittenSamples,
   overAnalysisLimitMessage,
-} from './digitalTwinInputLimits.js';
+} from './digitalTwin/inputLimits.js';
 import {
   documentCategoryEnum,
   exportFormatEnum,

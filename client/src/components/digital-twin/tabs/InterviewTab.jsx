@@ -23,7 +23,7 @@ import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';
-import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwinInputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 // Module-level so the identity is stable for useListResource.
 const fetchGaps = () => getDigitalTwinGaps({ silent: true }).then((data) => data?.gaps ?? []);

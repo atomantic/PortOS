@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
-import { joinWritingSamples } from '../../lib/digitalTwinInputLimits.js';
+import { joinWritingSamples } from '../../lib/digitalTwin/inputLimits.js';
 
 const tempRoot = createTempDataRoot('portos-dt-analysis-budget-');
 const twinDir = join(tempRoot, 'digital-twin');
