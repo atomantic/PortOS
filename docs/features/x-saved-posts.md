@@ -2,6 +2,12 @@
 
 Comms → X → **Likes & bookmarks** watches what you like and bookmark on X and runs each new post through a checklist, so PortOS can pick up what you saved without you copying links around.
 
+## Choose the account in PortOS
+
+The X page starts with an enabled account. **X account in scope** switches accounts without leaving the current tab. Each account has its own saved-post inbox, watch settings, diagnostics, and drafts. **Accounts & safety** is where you add accounts and edit the selected account. The account and tab are part of the page link, so reopening that link restores both.
+
+The account picker does not change which account is signed in to the managed X browser. For private likes and bookmarks, sign in there as the account you want to check.
+
 ## How it reads X
 
 PortOS reads `x.com/<you>/likes` and `x.com/i/bookmarks` in its own managed browser (Dev Tools → Browser). Sign in to X there as the account you added on the X page. X shows likes only to their owner, so a browser signed in as someone else sees none. No X API key or paid tier is needed, and PortOS never posts, likes, replies or follows. If the browser is signed out, the check reports "Sign in to X in the PortOS browser".
