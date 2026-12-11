@@ -50,13 +50,16 @@ function AgentRuns({ agentId }) {
 
   return (
     <div className="space-y-2">
-      {runs.map((run, i) => (
-        <div key={run.id || i} className="bg-port-card border border-port-border rounded-lg">
+      {runs.map((run, i) => {
+        // Newest-first history grows at the top, so expansion follows the run, not its position.
+        const rowKey = run.id || i;
+        return (
+        <div key={rowKey} className="bg-port-card border border-port-border rounded-lg">
           <button
-            onClick={() => setExpanded(prev => ({ ...prev, [i]: !prev[i] }))}
+            onClick={() => setExpanded(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))}
             className="w-full flex items-center gap-3 p-3 text-left hover:bg-port-border/30 rounded-lg transition-colors"
           >
-            {expanded[i] ? <ChevronDown size={14} className="text-gray-500 shrink-0" /> : <ChevronRight size={14} className="text-gray-500 shrink-0" />}
+            {expanded[rowKey] ? <ChevronDown size={14} className="text-gray-500 shrink-0" /> : <ChevronRight size={14} className="text-gray-500 shrink-0" />}
             <span className={`text-xs px-2 py-0.5 rounded shrink-0 ${
               run.status === 'completed' ? 'bg-port-success/10 text-port-success' :
               run.status === 'error' ? 'bg-port-error/10 text-port-error' :
@@ -68,7 +71,7 @@ function AgentRuns({ agentId }) {
             <span className="text-xs text-gray-600 shrink-0">{timeAgo(run.completedAt)}</span>
           </button>
 
-          {expanded[i] && (
+          {expanded[rowKey] && (
             <div className="px-4 pb-3 space-y-2 border-t border-port-border mt-1 pt-2">
               {run.branchName && <p className="text-xs font-mono text-gray-400 break-all">{run.branchName}</p>}
               {run.filesChanged?.length > 0 && (
@@ -90,7 +93,8 @@ function AgentRuns({ agentId }) {
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
