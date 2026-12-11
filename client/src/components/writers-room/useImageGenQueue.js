@@ -271,7 +271,10 @@ export default function useImageGenQueue() {
         ? { ...q, status: 'canceling', _prevStatus: q.status }
         : q
     )));
-    const err = await cancelImageGen({ all: true }, { silent: true }).then(() => null).catch((e) => e);
+    const jobIds = queueRef.current
+      .filter((q) => q.status === 'canceling' && q.jobId)
+      .map((q) => q.jobId);
+    const err = await cancelImageGen({ jobIds }, { silent: true }).then(() => null).catch((e) => e);
     if (err) {
       toast.error(`Cancel all failed: ${err.message || err}`);
       patch((prev) => prev.map((q) => {

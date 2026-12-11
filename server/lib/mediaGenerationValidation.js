@@ -14,6 +14,7 @@ import { mediaFilenameSchema } from './sharedSchemas.js';
 const mediaCancelJobIdSchema = z.string().trim().min(1).max(200);
 export const imageCancelBodySchema = z.object({
   jobId: mediaCancelJobIdSchema.optional(),
+  jobIds: z.array(mediaCancelJobIdSchema).max(100).optional(),
   all: z.boolean().optional(),
 });
 export const videoCancelBodySchema = z.object({

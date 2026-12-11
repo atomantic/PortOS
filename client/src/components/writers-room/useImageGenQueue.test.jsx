@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
+import { cancelImageGen } from '../../services/apiImageVideo';
 
 const handlers = new Map();
 vi.mock('../../services/socket', () => ({
@@ -42,5 +43,19 @@ describe('useImageGenQueue reconnect settle (#15167)', () => {
     getMediaJob.mockResolvedValue({ status: 'running' });
     await act(async () => { handlers.get('connect')(); });
     expect(result.current.renderingCount).toBe(1);
+  });
+
+  it('Stop all cancels only the dock job ids', async () => {
+    cancelImageGen.mockResolvedValue({ ok: true });
+    const { result } = renderHook(() => useImageGenQueue());
+    act(() => {
+      result.current.register({ jobId: 'dock-1', sceneId: 's1', sceneLabel: 'S01' });
+      result.current.register({ jobId: 'dock-2', sceneId: 's2', sceneLabel: 'S02' });
+    });
+
+    await act(async () => { await result.current.stopAll(); });
+
+    expect(cancelImageGen).toHaveBeenCalledWith({ jobIds: ['dock-1', 'dock-2'] }, { silent: true });
+    expect(cancelImageGen).not.toHaveBeenCalledWith({ all: true }, expect.anything());
   });
 });
