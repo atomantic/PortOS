@@ -62,6 +62,9 @@ describe('Socket.IO event inventory', () => {
 
   it('every server-to-client event emitted by server/ has a client listener or an explicit exemption', async () => {
     const { events } = await buildSocketEventInventory();
+    expect(events.find(event => event.event === 'cos:jobs:changed')).toMatchObject({
+      serverEmitted: true, clientReferenced: true,
+    });
     const unlistened = events
       .filter((event) => event.serverEmitted && !event.clientReferenced && !isAckOrTemplate(event.event))
       .map((event) => event.event)

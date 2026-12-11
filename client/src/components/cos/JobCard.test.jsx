@@ -40,6 +40,24 @@ const renderCard = (job) => render(
   />
 );
 
+it('updates a deadline label and marks the job due without another render from its parent', async () => {
+  vi.useFakeTimers();
+  try {
+    renderCard({ ...SCRIPT_JOB, nextRunAt: new Date(Date.now() + 3_000).toISOString() });
+    expect(screen.getByText('Next: in 3s')).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByText('Next: in 2s')).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText('Next: Now')).toBeInTheDocument();
+    expect(screen.getByText('Due')).toBeInTheDocument();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it('labels a disabled job without dimming the card or hiding its actions', () => {
   renderCard({ ...SCRIPT_JOB, enabled: false });
 

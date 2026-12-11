@@ -275,10 +275,10 @@ async function deleteJob(jobId) {
 
     const deleted = data.jobs.splice(idx, 1)[0]
     await saveJobs(data)
+    cosEvents.emit('jobs:deleted', { id: jobId })
     await (await import('./notepad.js')).clearJobNotes(jobId) // loaded at use to keep the boot closure small
 
     console.log(`🗑️ Autonomous job deleted: ${deleted.name}`)
-    cosEvents.emit('jobs:deleted', { id: jobId })
 
     return true
   })
@@ -289,7 +289,7 @@ async function deleteJob(jobId) {
  * @param {string} jobId
  * @returns {Promise<Object|null>} Updated job
  */
-async function recordJobExecution(jobId) {
+async function recordJobExecution(jobId, { origin } = {}) {
   return withLock(async () => {
     const data = await loadJobs()
     const job = data.jobs.find(j => j.id === jobId)
@@ -304,6 +304,7 @@ async function recordJobExecution(jobId) {
 
     await saveJobs(data)
 
+    cosEvents.emit('jobs:ran', { id: jobId, origin })
     console.log(`🤖 Job executed: ${job.name} (run #${job.runCount})`)
 
     return job
