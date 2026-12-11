@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   // (incl. []) = a successful read.
   pm2Processes: [],
   restartImpl: null,
+  restartCalls: [],
   // What a fresh PM2 read returns once a restart has been issued (null = read
   // failed). Default models a healthy recovery; tests override to model a
   // process that falls straight back to errored, vanishes, or is unreadable.
@@ -55,7 +56,7 @@ vi.mock('./cosEvents.js', () => ({
 }));
 
 import { emitLog } from './cosEvents.js';
-import { runHealthCheck, getHealthStatus, RESTART_VERIFY } from './cosHealthMonitor.js';
+import { runHealthCheck, getHealthStatus, RESTART_VERIFY, resetAutoRestartedProcessesForTests } from './cosHealthMonitor.js';
 
 const recoverAll = (procs) => procs.map(p => (p.status === 'errored' ? { ...p, status: 'online' } : p));
 
@@ -77,6 +78,7 @@ describe('cosHealthMonitor.runHealthCheck', () => {
     mock.pm2Processes = [];
     mock.postRestart = recoverAll;
     mock.restartIssued = false;
+    mock.restartCalls = [];
     mock.readsAfterRestart = 0;
     mock.cacheClears = 0;
     emitLog.mockClear();
@@ -85,6 +87,7 @@ describe('cosHealthMonitor.runHealthCheck', () => {
     mock.desktopProcessNames = new Set();
     // default restart success
     mock.restartImpl = async () => ({ success: true });
+    resetAutoRestartedProcessesForTests();
   });
 
   it('short-circuits when the daemon is not running', async () => {
@@ -135,6 +138,49 @@ describe('cosHealthMonitor.runHealthCheck', () => {
   describe('post-restart verification', () => {
     const errored = () => [{ name: 'boom', pm_id: 3, status: 'errored' }];
     const critical = () => mock.events.some(e => e.name === 'health:critical');
+
+    it('pauses repeated automatic restarts and keeps reporting the crash on consecutive checks', async () => {
+      mock.pm2Processes = errored();
+      mock.restartImpl = async name => { mock.restartCalls.push(name); return { success: true }; };
+      mock.postRestart = recoverAll;
+
+      const first = await runHealthCheck();
+      expect(first.issues).toEqual([]);
+      expect(first.metrics.pm2).toMatchObject({ errored: 0, online: 1 });
+      expect(mock.restartCalls).toEqual(['boom']);
+
+      mock.pm2Processes = errored();
+      mock.postRestart = p => p;
+      const second = await runHealthCheck();
+      expect(mock.restartCalls).toEqual(['boom']);
+      expect(second.issues).toEqual([expect.objectContaining({
+        type: 'error', category: 'processes',
+        message: expect.stringMatching(/boom crashed again after an automatic restart; auto-restart is paused/)
+      })]);
+
+      const third = await runHealthCheck();
+      expect(mock.restartCalls).toEqual(['boom']);
+      expect(third.issues).toEqual(second.issues);
+      expect(mock.savedState.stats.healthIssues).toEqual(third.issues);
+      expect(critical()).toBe(true);
+    });
+
+    it('clears the pause after observing online so a later crash can restart normally', async () => {
+      mock.pm2Processes = errored();
+      mock.restartImpl = async name => { mock.restartCalls.push(name); return { success: true }; };
+      await runHealthCheck();
+      expect(mock.restartCalls).toEqual(['boom']);
+
+      mock.pm2Processes = [{ ...errored()[0], status: 'online' }];
+      mock.postRestart = p => p;
+      expect((await runHealthCheck()).issues).toEqual([]);
+
+      mock.pm2Processes = errored();
+      mock.postRestart = p => mock.readsAfterRestart === 4 ? recoverAll(p) : p;
+      const { issues } = await runHealthCheck();
+      expect(mock.restartCalls).toEqual(['boom', 'boom']);
+      expect(issues).toEqual([]);
+    });
 
     it('observed online recovery clears the issue, logs success and reports fresh metrics', async () => {
       mock.pm2Processes = errored();
