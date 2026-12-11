@@ -11,11 +11,11 @@ import { copyToClipboard } from '../../lib/clipboard';
  */
 export default function SentPromptPanel({
   prompt = '', sentPrompt = null, sentNegativePrompt = null, additions = [],
-  segmentPrompts, alwaysShowFull = false,
+  segmentPrompts, alwaysShowFull = false, initiallyExpanded = false,
   asWrittenText = 'Sent to the model exactly as written.',
 }) {
   const [openChip, setOpenChip] = useState(null);
-  const [showFull, setShowFull] = useState(false);
+  const [showFull, setShowFull] = useState(initiallyExpanded);
   if (typeof sentPrompt !== 'string') return null;
 
   const asWritten = !additions.length && !sentNegativePrompt && sentPrompt.trim() === (prompt || '').trim();

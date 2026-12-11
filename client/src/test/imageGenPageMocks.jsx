@@ -96,6 +96,7 @@ export const state = {
   /** Catalog `listImageModels` resolves to; reassign for a different model list. */
   models: [imageGenModel('dev', { name: 'FLUX.1 Dev' })],
   listImageModels: vi.fn(async () => state.models),
+  stylePresets: [],
   getGalleryImages: vi.fn(async () => []),
   listMediaJobs: vi.fn(async () => []),
   locationSearch: '',
@@ -151,6 +152,7 @@ export const state = {
 export function resetImageGenMockState() {
   state.models = [imageGenModel('dev', { name: 'FLUX.1 Dev' })];
   state.listImageModels.mockReset().mockImplementation(async () => state.models);
+  state.stylePresets = [];
   state.getGalleryImages.mockReset().mockResolvedValue([]);
   state.listMediaJobs.mockReset().mockResolvedValue([]);
   state.locationSearch = '';
@@ -204,6 +206,7 @@ vi.mock('../services/apiImageVideo', () => ({
   generateImageMultipart: state.generateImageMultipart,
   previewImagePrompt: (...args) => state.previewImagePrompt(...args),
   listImageModels: (...args) => state.listImageModels(...args),
+  listImageStylePresets: async () => state.stylePresets,
   getGalleryImages: (...args) => state.getGalleryImages(...args),
   listLorasFull: (...args) => state.listLorasFull(...args),
   listImageGalleryPage: (...args) => state.listImageGalleryPage(...args),
@@ -315,7 +318,6 @@ vi.mock('../components/imageGen/LoraPicker', () => ({
     return Factory ? <Factory {...props} /> : null;
   },
 }));
-vi.mock('../components/media/StylePresetPicker', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: () => null }));
 vi.mock('../components/media/ResolutionField', () => ({
   default: (props) => {

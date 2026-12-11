@@ -20,7 +20,7 @@ import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import FalCatalogStatus from './FalCatalogStatus.jsx';
 import DraftNumber from '../ui/DraftNumber';
 
-export default function ImageGenFormEditor({ form, backend, generation }) {
+export default function ImageGenFormEditor({ form, backend, generation, styleComparison }) {
   const { fields, catalogs, settings, derived, actions, loraTest, cloudModelPicker } = form;
   const { effectiveMode, isLocalMode, isAgyMode, remoteTarget } = backend;
   const isFalMode = effectiveMode === IMAGE_GEN_MODE.FAL;
@@ -48,7 +48,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
       </FormField>
       <ModelInputPreview preview={generation.modelInputPreview} prompt={fields.prompt} />
 
-      <ImageGenActionBar form={form} generation={generation} />
+      <ImageGenActionBar form={form} generation={generation} styleComparison={styleComparison} />
 
       <MusicVideoFilingSelect id="image-gen-music-video" />
 
@@ -180,7 +180,7 @@ export default function ImageGenFormEditor({ form, backend, generation }) {
   );
 }
 
-function ImageGenActionBar({ form, generation }) {
+function ImageGenActionBar({ form, generation, styleComparison }) {
   const { fields, derived, images } = form;
   const { generating, canCancel, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
   return (
@@ -198,6 +198,17 @@ function ImageGenActionBar({ form, generation }) {
         <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
         {derived.isAsyncMode && fields.batchCount > 1 && <span className="text-xs opacity-80">× {fields.batchCount}</span>}
       </button>
+      {derived.comparisonEligible && styleComparison && (
+        <button
+          type="button"
+          aria-expanded={styleComparison.open}
+          aria-controls={styleComparison.open ? styleComparison.id : undefined}
+          onClick={styleComparison.toggle}
+          className="min-h-[44px] rounded-lg border border-port-border px-3 text-sm hover:bg-port-border/30"
+        >
+          Compare styles
+        </button>
+      )}
       {derived.unsupportedCloudInputs && (
         <>
           <span id="image-gen-unsupported-cloud-inputs" role="status" className="text-xs text-port-warning">

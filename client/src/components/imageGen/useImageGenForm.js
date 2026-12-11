@@ -340,10 +340,11 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       localLimits,
       cloudModelId: cloudModelPicker.resolvedModel,
     });
-  const activeStylePresets = useMemo(() => [
-    selectedUniverse ? withUniverseLabel(universeStylePreset(selectedUniverse)) : null,
-    stylePreset,
-  ].filter(Boolean), [selectedUniverse, stylePreset]);
+  const universePreset = useMemo(
+    () => selectedUniverse ? withUniverseLabel(universeStylePreset(selectedUniverse)) : null,
+    [selectedUniverse],
+  );
+  const activeStylePresets = useMemo(() => [universePreset, stylePreset].filter(Boolean), [universePreset, stylePreset]);
   const composedPrompt = useMemo(
     () => composeStyledPrompt(prompt, negativePrompt, activeStylePresets),
     [prompt, negativePrompt, activeStylePresets],
@@ -434,9 +435,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     },
   });
 
-  // The one list of submit gates, read by both the Generate button and `handleGenerate`.
-  const submitBlock = resolveSubmitBlock([
-    [unsupportedLocalInputs, unsupportedLocalInputs],
+  const sharedSubmitGates = [
     [handoffs.loraTest.pending, 'Preparing this LoRA test…'],
     [handoffs.loraTest.error, handoffs.loraTest.error],
     [handoffs.remix.pending, 'Restoring this image’s settings…'],
@@ -447,6 +446,14 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     [!remoteTargetActive && cloudModelPicker.unavailable, 'Select an available Runway model in Options or update your Settings default.'],
     [unsupportedCloudInputs],
     [!remoteTargetActive && notConnected],
+  ];
+  const submitBlock = resolveSubmitBlock([[unsupportedLocalInputs, unsupportedLocalInputs], ...sharedSubmitGates]);
+  const comparisonEligible = Boolean(localModel && !isEditOnlyModel && localModel.supportsSeed !== false);
+  const comparisonBlock = resolveSubmitBlock([
+    [!comparisonEligible, 'Choose a local text-to-image model with seed support.'],
+    [initImage.source != null || populatedRefs.length > 0 || droppedRefCount > 0, 'Clear the selected images to compare text-to-image styles.'],
+    [seed !== '' && (!Number.isSafeInteger(Number(seed)) || Number(seed) < 0), 'Enter a nonnegative whole-number seed or leave it blank.'],
+    ...sharedSubmitGates,
   ]);
 
   useEffect(() => {
@@ -542,6 +549,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     },
     derived: {
       submitBlock,
+      comparisonEligible,
+      comparisonBlock,
       unsupportedLocalInputs,
       referenceRefusal,
       localLimits,
@@ -556,6 +565,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       composedPrompt,
       styledPrompt: composedPrompt.prompt,
       activeStylePresets,
+      universePreset,
       populatedRefs,
       droppedRefCount,
       remoteUnsupportedInputs,
