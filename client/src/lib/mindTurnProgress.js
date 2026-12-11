@@ -84,10 +84,30 @@ const MODEL_PURPOSE = {
 };
 
 export function mindModelProgressLabel(data) {
+  if (data?.stage === 'shell') return 'Provider terminal is open';
   if (data?.stage === 'reasoning') return 'Model is reasoning';
   if (data?.stage === 'output') return 'Provider output is arriving';
   if (data?.stage !== 'starting') return null;
   return Object.hasOwn(MODEL_PURPOSE, data.purpose) ? MODEL_PURPOSE[data.purpose] : 'Calling the model';
+}
+
+/**
+ * The live TUI shell of the active turn's current model call, or null once that
+ * call has a receipt (the provider session is gone) or no call opened one.
+ */
+export function activeMindShellSessionId(events, activeTurnId) {
+  const turnId = trimmed(activeTurnId);
+  if (!turnId || !Array.isArray(events)) return null;
+  let shell = null;
+  for (const event of events) {
+    if (event?.turnId !== turnId) continue;
+    if (event.kind === 'mind.model.progress' && event.data?.stage === 'shell' && trimmed(event.data.shellSessionId)
+      && (shell === null || (event.sequence ?? -1) >= (shell.sequence ?? -1))) shell = event;
+  }
+  const sessionId = shell ? trimmed(shell.data.shellSessionId) : null;
+  if (!sessionId) return null;
+  const settled = events.some((event) => event?.kind === 'mind.model.call' && event.data?.runId === sessionId);
+  return settled ? null : sessionId;
 }
 
 /**

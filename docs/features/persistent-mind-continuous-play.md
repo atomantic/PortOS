@@ -30,8 +30,9 @@ Open Mind activity to see whether a call was placed or suppressed. A connected v
 
 The maintainer role is opt-in per install. Preview it in Mind context settings,
 select the managed repositories and cadence, then grant only the required
-tools for those apps. Pin a healthy local API model for curation and configure
-coding access separately. Check the effective context and watchdog before
+tools for those apps. Any Mind provider can run the role; a local API model
+keeps curation free, and the Mind never switches itself to a paid route.
+Configure coding access separately. Check the effective context and watchdog before
 leaving it unattended. Role enablement itself grants no tools or inference
 fallback. The config stays local to this install.
 

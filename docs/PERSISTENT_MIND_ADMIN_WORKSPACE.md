@@ -47,6 +47,12 @@ when they supply no intermediate output. The indicator reports activity, not
 private reasoning text. Working notes are the model's validated user-facing
 summaries. No extra inference calls or prompts are added for the timeline.
 
+When the profile or a thinking preset uses an interactive TUI provider, each
+model call runs in a live terminal with that provider's own tools and
+permission settings. The terminal appears above the composer while the call
+runs, so you can watch it and type into it; **Full screen** opens the same
+session in Shell.
+
 ## Teach from operator actions (next phase)
 
 Use the existing machine-local operator-action ledger and typed task receipts.

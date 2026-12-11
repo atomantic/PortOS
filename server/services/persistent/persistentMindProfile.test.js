@@ -55,20 +55,20 @@ describe('resolvePersistentMindProfile', () => {
       .toMatchObject({ ok: false, error: /not available/ });
   });
 
-  it('refuses a saved route whose provider cannot run tool-free, and admits a tool-free CLI (#13840)', async () => {
+  it('refuses a headless CLI that cannot run tool-free, and admits a tool-free CLI and an interactive TUI (#13840)', async () => {
+    mocks.provider = { id: 'local', type: 'cli', command: 'codex', models: ['reasoner'] };
+    await expect(resolvePersistentMindProfile(profile)).resolves
+      .toMatchObject({ ok: false, error: /cannot run without host shell and file tools/ });
     for (const provider of [
-      { id: 'local', type: 'cli', command: 'codex', models: ['reasoner'] },
+      { id: 'local', type: 'cli', command: 'claude', models: ['reasoner'] },
       { id: 'local', type: 'tui', command: 'claude', models: ['reasoner'] },
     ]) {
       mocks.provider = provider;
-      await expect(resolvePersistentMindProfile(profile)).resolves
-        .toMatchObject({ ok: false, error: /cannot run without host shell and file tools/ });
+      await expect(resolvePersistentMindProfile(profile)).resolves.toMatchObject({ ok: true });
     }
-    mocks.provider = { id: 'local', type: 'cli', command: 'claude', models: ['reasoner'] };
-    await expect(resolvePersistentMindProfile(profile)).resolves.toMatchObject({ ok: true });
   });
 
-  it('allows read-only Codex CLI when opted in and still refuses interactive sessions', async () => {
+  it('allows read-only Codex CLI when opted in', async () => {
     const optedIn = { ...profile, allowSandboxedProviderTools: true };
     mocks.provider = { id: 'local', type: 'cli', command: 'codex', models: ['reasoner'] };
     await expect(resolvePersistentMindProfile(optedIn)).resolves.toMatchObject({ ok: true, allowSandboxedProviderTools: true });
@@ -79,9 +79,6 @@ describe('resolvePersistentMindProfile', () => {
     config.persistentMindProfile = profile;
     await expect(resolvePersistentMindThinkingSession({ presetId: selection.id, selection, config }))
       .resolves.toMatchObject({ ok: false, error: /Enable Allow read-only provider tools/ });
-
-    mocks.provider.type = 'tui';
-    await expect(resolvePersistentMindProfile(optedIn)).resolves.toMatchObject({ ok: false });
   });
 
   it('requires a complete enabled pin and rejects effort a provider cannot accept', async () => {

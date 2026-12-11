@@ -218,7 +218,7 @@ export function createPersistentMindCallBoundary({
     let runId = null;
     const reportRunId = (id) => { if (typeof id === 'string' && id) runId = id; };
     const index = callIndex++;
-    const progress = (stage) => appendEvent({
+    const progress = (stage, extra = {}) => appendEvent({
       kind: 'mind.model.progress',
       mindId,
       turnId,
@@ -227,6 +227,7 @@ export function createPersistentMindCallBoundary({
         purpose: PERSISTENT_MIND_CALL_PURPOSES.includes(purpose) ? purpose : null,
         round: Number.isSafeInteger(round) && round >= 0 ? round : null,
         stage,
+        ...extra,
       },
     }).catch(() => {}); // Display telemetry must not determine whether inference runs.
     const observed = new Map([['starting', progress('starting')]]);
@@ -236,8 +237,14 @@ export function createPersistentMindCallBoundary({
       if (settled || signal?.aborted || observed.has(stage) || observed.has('output')) return;
       observed.set(stage, progress(stage));
     };
+    // An interactive TUI call publishes its live shell, named by the run id it
+    // registered under, so the conversation can attach a terminal to it.
+    const reportShell = (shellRunId) => {
+      if (settled || signal?.aborted || observed.has('shell') || typeof shellRunId !== 'string' || !shellRunId) return;
+      observed.set('shell', progress('shell', { shellSessionId: shellRunId }));
+    };
     try {
-      const result = await run({ reportRunId, reportOutput: () => report('output'), reportReasoning: () => report('reasoning'), timeoutMs: 0 });
+      const result = await run({ reportRunId, reportOutput: () => report('output'), reportReasoning: () => report('reasoning'), reportShell, timeoutMs: 0 });
       settled = true;
       const elapsedMs = Math.max(0, now() - startedAt);
       reportRunId(result?.runId);

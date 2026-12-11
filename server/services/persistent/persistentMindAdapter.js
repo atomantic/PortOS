@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composeMaintainerInstructions, persistentMindMaintainerTransportRefusal } from '../../lib/persistent/persistentMindMaintainer.js';
+import { composeMaintainerInstructions } from '../../lib/persistent/persistentMindMaintainer.js';
 /**
  * Production text-provider adapter for the persistent Chief-of-Staff mind.
  *
@@ -369,12 +369,8 @@ const rejectTaskRequests = async ({ taskRequests, turnId, message, recordCapabil
   return results;
 };
 
-export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false, maintainerEnabled = false) {
+export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false) {
   const type = provider?.type || null;
-  const maintainerRefusal = persistentMindMaintainerTransportRefusal(maintainerEnabled, provider);
-  if (maintainerRefusal) {
-    return { type, label: 'Development maintainer', recommendation: 'unavailable', detail: maintainerRefusal };
-  }
   if (type === 'api') {
     return {
       type,
@@ -410,7 +406,12 @@ export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools 
     };
   }
   if (type === 'tui') {
-    return { type, label: 'Interactive TUI', recommendation: 'unavailable', detail: refusal };
+    return {
+      type,
+      label: 'Interactive TUI',
+      recommendation: 'supported',
+      detail: 'Runs each model call in a live terminal with the provider\'s own tools and permission settings, not the tool-free lane. The terminal opens in the conversation while a call runs, so you can watch it and type into it.',
+    };
   }
   return {
     type,
@@ -495,7 +496,7 @@ export function buildPersistentMindSummaryPrompt({ events, previousSummary, jour
  */
 const passthroughCallBoundary = (_descriptor, run) => run({ reportRunId: () => {} });
 
-async function runPinnedPrompt({ provider, model, effort, allowSandboxedProviderTools, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning }) {
+async function runPinnedPrompt({ provider, model, effort, allowSandboxedProviderTools, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning, reportShell }) {
   // Defense in depth behind the route resolver. The runner applies the
   // vendor’s tool-disable or read-only recipe on the final argv.
   const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
@@ -561,6 +562,10 @@ async function runPinnedPrompt({ provider, model, effort, allowSandboxedProvider
     },
     ...(reportOutput ? { onData: (_chunk, metadata) => { if (!metadata?.reasoningOnly) reportOutput(); } } : {}),
     ...(reportReasoning ? { onReasoningActivity: reportReasoning } : {}),
+    // An interactive TUI registers its PTY as a viewable shell session under
+    // the run id; the conversation attaches to it so the operator can watch
+    // and type into the live provider.
+    ...(reportShell ? { onRunReady: (meta) => reportShell(meta?.runId) } : {}),
     onRunCreated: (runId) => {
       activeRunId = runId;
       // Reported as soon as the run id exists, so a receipt for a call that
@@ -625,7 +630,7 @@ export function createPersistentMindTurnAdapter() {
 
     async summarize({ events, previousSummary, journal, mindId, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const prompt = buildPersistentMindSummaryPrompt({ events, previousSummary, journal, mindId });
-      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
+      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
         provider,
         model,
         effort,
@@ -635,6 +640,7 @@ export function createPersistentMindTurnAdapter() {
         reportRunId,
         reportOutput,
         reportReasoning,
+        reportShell,
         prompt,
       }));
       return result.text.trim();
@@ -644,8 +650,8 @@ export function createPersistentMindTurnAdapter() {
     // closed-schema validation and the single repair retry, so the adapter
     // cannot accidentally accept a batch the contract would have refused.
     async extractJournal({ prompt, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
-      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
-        provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, prompt,
+      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
+        provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, reportShell, prompt,
       }));
       return result.text.trim();
     },
@@ -831,7 +837,7 @@ export function createPersistentMindTurnAdapter() {
         const prompt = await composeRoundPrompt(namingPrompt + taskResultPrompt);
         result = await callBoundary(
           { purpose: round === 0 ? 'turn' : 'tool-round', round, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) },
-          async ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
+          async ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
             provider,
             model,
             effort,
@@ -842,6 +848,7 @@ export function createPersistentMindTurnAdapter() {
             reportRunId,
             reportOutput,
             reportReasoning,
+            reportShell,
             prompt,
             responseSchema: persistentMindResponseSchema,
           }),

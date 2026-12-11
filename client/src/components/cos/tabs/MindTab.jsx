@@ -26,7 +26,6 @@ import {
 import { readFileAsBase64, validateImageFile } from '../../../lib/fileUpload';
 import { findMindThinkingPreset } from '../../../lib/mindThinkingPresets.js';
 import { describeMindTurnProgress } from '../../../lib/mindTurnProgress.js';
-import { persistentMindMaintainerTransportRefusal } from '../../../../../server/lib/persistent/persistentMindMaintainer.js';
 import MindHeader, { MindNotices } from './MindHeader.jsx';
 import MindConversationPanel from './MindConversationPanel.jsx';
 import MindStateSidebar from './MindStateSidebar.jsx';
@@ -222,7 +221,6 @@ export default function MindTab() {
           identity: response.identity,
           state: mindStateRef.current,
           profile: response.profile,
-          maintainerEnabled: response.maintainerEnabled,
           capabilities: response.capabilities,
           imageCapability: response.imageCapability,
           autonomyMode: response.autonomyMode,
@@ -667,9 +665,7 @@ export default function MindTab() {
   const turnProgress = describeMindTurnProgress({ state, runtime, events, snapshotAgeMs });
   const selectedEvent = events?.find((event) => event.eventId === selectedEventId) || null;
   const isPaused = state?.status === 'paused';
-  const profileProvider = providers.find(provider => provider.id === mind?.profile?.providerId);
-  const profileBlocker = persistentMindMaintainerTransportRefusal(mind?.maintainerEnabled, profileProvider);
-  const profileReady = Boolean(mind?.profile?.enabled && mind.profile.providerId && mind.profile.model && !profileBlocker);
+  const profileReady = Boolean(mind?.profile?.enabled && mind.profile.providerId && mind.profile.model);
   const grantedCapabilityCount = Object.entries(mind?.capabilities || {})
     .filter(([key, value]) => key !== 'schemaVersion' && value === true).length;
   const { status: imageCapabilityStatus, guidance: imageCapabilityGuidance } = imageCapability(mind);
@@ -827,7 +823,6 @@ export default function MindTab() {
           turnProgress={turnProgress}
           state={state}
           isPaused={isPaused}
-          profileBlocker={profileBlocker}
           openPanel={openPanel}
           mind={mind}
           providers={providers}
@@ -881,7 +876,6 @@ export default function MindTab() {
         state={state}
         setupSaving={setupSaving}
         profileReady={profileReady}
-        profileBlocker={profileBlocker}
         lifecyclePending={lifecyclePending}
         loading={loading}
         runLifecycle={runLifecycle}

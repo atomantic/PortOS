@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  activeMindShellSessionId,
   describeMindTurnProgress,
   formatMindTurnRuntime,
   mindTurnActivityRuntimeMs,
@@ -249,5 +250,19 @@ describe('formatMindTurnRuntime', () => {
     expect(formatMindTurnRuntime(12_000)).toBe('12s');
     expect(formatMindTurnRuntime(160_000)).toBe('2m 40s');
     expect(formatMindTurnRuntime(3_720_000)).toBe('1h 2m');
+  });
+});
+
+describe('activeMindShellSessionId', () => {
+  const shell = (sequence, turnId, shellSessionId) => ({
+    kind: 'mind.model.progress', sequence, turnId, data: { stage: 'shell', shellSessionId },
+  });
+  it('returns the newest open shell of the active turn until its call has a receipt', () => {
+    const events = [shell(1, 'turn-0', 'run-old'), shell(2, 'turn-1', 'run-a'), shell(4, 'turn-1', 'run-b')];
+    expect(activeMindShellSessionId(events, 'turn-1')).toBe('run-b');
+    expect(activeMindShellSessionId(events, 'turn-2')).toBeNull();
+    expect(activeMindShellSessionId(events, null)).toBeNull();
+    const settled = [...events, { kind: 'mind.model.call', sequence: 5, turnId: 'turn-1', data: { runId: 'run-b' } }];
+    expect(activeMindShellSessionId(settled, 'turn-1')).toBeNull();
   });
 });

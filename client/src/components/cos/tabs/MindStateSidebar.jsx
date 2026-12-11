@@ -9,7 +9,6 @@ export default function MindStateSidebar({
   turnProgress,
   state,
   isPaused,
-  profileBlocker,
   openPanel,
   mind,
   providers,
@@ -42,7 +41,7 @@ export default function MindStateSidebar({
               ? `${turnProgress.reason || 'Local context window is too small for this wake'}. Raise provider numCtx under ${PROVIDERS_PAGE_BREADCRUMB} (or shrink Context), then Resume.`
               : `${turnProgress.reason || 'Blocked'}${turnProgress.retryAt ? ' — the mind retries on its own; no action needed.' : '. No retry is scheduled.'}`)
               : turnProgress.phase === 'thinking' ? `${turnProgress.stage || 'Working through the current turn'}.`
-                : profileBlocker || state?.pauseReason || (state?.started ? 'Listening for messages and scheduled wakes.' : 'Configure the AI profile to begin.')}
+                : state?.pauseReason || (state?.started ? 'Listening for messages and scheduled wakes.' : 'Configure the AI profile to begin.')}
         </p>
         {state?.lastError && state.lastError !== state.pauseReason && !state?.contextBudgetBlocked && (
           <p data-testid="mind-last-error" className="mt-1 text-xs text-port-warning">Last wake: {state.lastError}</p>

@@ -262,6 +262,9 @@ describe('triggerFeatureAgent', () => {
   it('wakes at the saved local cron time, not immediately or during an existing run', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date('2026-12-11T16:59:55Z'));
+    // The shared fixture's lastRunAt is the real time at import; a cron anchor
+    // later than the faked clock would push the first slot past 09:00 local.
+    writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [{ ...agent, lastRunAt: new Date().toISOString() }] }));
     const wake = vi.fn();
     cosEvents.on('cos:dequeue-requested', wake);
     try {

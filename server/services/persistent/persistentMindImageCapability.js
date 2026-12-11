@@ -1,6 +1,11 @@
 /** Resolve whether the pinned Persistent Mind provider/model can consume images. */
 
-import { isVisionModel } from '../../lib/localModelHeuristics.js';
+import { isVisionCapableCliProvider, isVisionModel } from '../../lib/localModelHeuristics.js';
+import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
+import { canReadImagesOneShot } from '../../lib/provider/providerOneShotArgs.js';
+import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
+
+const imageReadingCli = (provider) => isVisionCapableCliProvider(provider) && canReadImagesOneShot(provider);
 import { listModels } from '../localLlm.js';
 import * as ollamaManager from '../ollamaManager.js';
 
@@ -26,7 +31,8 @@ const modelId = (model) => (typeof model === 'string' ? model.trim() : '');
 
 export function imageCapabilityAllowsAttempt(capability, provider) {
   return capability?.status === PERSISTENT_MIND_IMAGE_CAPABILITY.SUPPORTED
-    || (capability?.status === PERSISTENT_MIND_IMAGE_CAPABILITY.UNKNOWN && provider?.type === 'api');
+    || (capability?.status === PERSISTENT_MIND_IMAGE_CAPABILITY.UNKNOWN
+      && (provider?.type === 'api' || imageReadingCli(provider)));
 }
 
 export async function resolvePersistentMindImageCapability(
@@ -34,10 +40,19 @@ export async function resolvePersistentMindImageCapability(
   { listBackendModels = listModels, getOllamaCapabilities = ollamaManager.getModelCapabilities } = {},
 ) {
   if (!provider) return result('unsupported', 'Choose a Persistent Mind provider before attaching images.');
-  // The mind runs its provider tool-free, and a CLI/TUI reads a staged image
-  // with a file tool, so only a direct API provider can actually see one.
+  // Codex and Claude Code CLIs receive staged images through the shared vision
+  // runner, which keeps only the vendor's image-read tool on a tool-free run.
+  if (imageReadingCli(provider)) {
+    // A CLI pointed at a local runtime serves whatever model is installed there.
+    if (!localRuntimeForProvider(provider)) return result('supported', 'This CLI receives image attachments with its vendor models.');
+    return isVisionModel(modelId(model || provider.defaultModel))
+      ? result('supported', 'The pinned local model is a known vision model family.')
+      : result('unknown', 'This CLI runs a local model whose image support PortOS cannot verify.');
+  }
+  // The interactive Codex runner forwards images with its native --image flag.
+  if (isVisionCapableCodexTuiProvider(provider)) return result('supported', 'The interactive Codex terminal receives image attachments.');
   if (provider.type === 'cli' || provider.type === 'tui') {
-    return result('unsupported', 'Persistent Mind runs CLI providers without file tools, so they cannot read image attachments. Choose a vision-capable API provider.');
+    return result('unsupported', 'This provider cannot receive image attachments. Choose Codex, Claude Code, or a vision-capable API provider.');
   }
   if (provider.type !== 'api') return result('unsupported', 'This provider transport cannot receive image attachments.');
 
