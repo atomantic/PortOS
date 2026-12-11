@@ -402,15 +402,15 @@ const ABORT_KILL_GRACE_MS = 2_000;
  */
 export async function importDumpFile(dumpFile, port, env, timeout = 120_000) {
   try {
-    return await withDatabaseImport(dumpFile, replay => _importReplayFile(replay, port, env, timeout));
+    const psqlBinary = await resolvePsqlBinary(null);
+    return await withDatabaseImport(dumpFile, replay => _importReplayFile(replay, port, env, timeout, psqlBinary));
   } catch (err) {
     return { stdout: '', stderr: scrubPgToolOutput(err.message, env?.PGPASSWORD || pgPassword), exitCode: 1 };
   }
 }
 
 // Separate process boundary so read-error escalation can be exercised precisely.
-export async function _importReplayFile(dumpFile, port, env, timeout = 120_000) {
-  const psqlBinary = await resolvePsqlBinary(null);
+export function _importReplayFile(dumpFile, port, env, timeout = 120_000, psqlBinary = 'psql') {
   return new Promise((resolve) => {
     const psql = spawn(psqlBinary, [
       '-h', 'localhost', '-p', String(port), '-U', pgUser, '-d', pgDb,
