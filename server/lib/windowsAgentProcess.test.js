@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { DISPOSABLE_ROOT_MARKER } from './dataRoot.js';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots, ownTestBodies } from './mockPathsDataRoot.js';
@@ -14,12 +14,13 @@ vi.mock('./fileUtils.js', async original => {
   const root = lazyTempDataRoot('windows-agent-proof-');
   return makePathsProxy(await original(), { dataRoot: () => join(root, 'data') });
 });
+import { windowsPowerShell51Path } from './processEnv.js';
 import { PATHS } from './fileUtils.js';
 import { spawn, execFile } from './childProcess.js';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
 import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, spawnPreparedAgent, watchWindowsAgentProcess } from './windowsAgentProcess.js';
 
-import { exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
+import { containmentEndings, exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
 
 const { it, drain } = ownTestBodies(vitestIt);
 afterAll(async () => { await drain(); await cleanupTempDataRoots(); });
@@ -101,10 +102,28 @@ async function waitForFile(file) {
 }
 
 describe.skipIf(process.platform !== 'win32')('native Windows release-agent boundary', () => {
-  it('drains detached ordinary-agent descendants at each ending and reports only forced cleanup', async () => {
-    await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id);
-    expect(existsSync(root)).toBe(false);
-  }, 60000);
+  let observer;
+  async function getObserver() {
+    if (!observer) {
+      await mkdir(PATHS.data, { recursive: true });
+      const executable = join(PATHS.data, 'containment-observer.exe');
+      const source = fileURLToPath(new URL('../test/fixtures/windowsContainmentObserver.cs', import.meta.url));
+      const quote = path => "'" + path.replaceAll("'", "''") + "'";
+      await promisify(execFile)(windowsPowerShell51Path(), ['-NoProfile', '-NonInteractive', '-Command',
+        `$ErrorActionPreference='Stop'; Add-Type -Path ${quote(source)} -OutputAssembly ${quote(executable)} -OutputType ConsoleApplication`],
+      { timeout: 15000 });
+      observer = executable;
+    }
+    return observer;
+  }
+  for (let sample = 1; sample <= 8; sample++) {
+    for (const mode of containmentEndings) {
+      it(`drains detached ordinary-agent descendants on ${mode} (sample ${sample})`, async () => {
+        await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id, { observer: await getObserver(), sample, modes: [mode] });
+        expect(existsSync(root)).toBe(false);
+      }, 60000);
+    }
+  }
 
   it('withholds proof for a live parent and surviving detached descendant, then recovers settlement in a fresh reader', async () => {
     await reserveWindowsAgentProcess(agent);
