@@ -28,8 +28,13 @@ vi.mock('../provider/providers.js', () => ({
   getProviderById: (...args) => mocks.provider(...args),
   getActiveProvider: (...args) => mocks.provider(...args),
 }));
-vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: (...args) => mocks.run(...args) }));
-vi.mock('../aiProvider.js', () => ({ parseLLMJSON: JSON.parse }));
+vi.mock('../promptRunner.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  runPromptThroughProvider: (...args) => mocks.run(...args),
+}));
+vi.mock('../moaPresets.js', () => ({
+  resolveMoaProvider: async (id) => ({ id, type: 'moa', defaultModel: 'preset-aggregator' }),
+}));
 vi.mock('../socketIo.js', () => ({ emitToOperators: (...args) => mocks.emit(...args) }));
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated: vi.fn() }));
 vi.mock('../mediaCollections.js', () => ({
@@ -190,17 +195,67 @@ describe('generate more workflow', () => {
     expect(mocks.board.items).toHaveLength(1);
   });
 
-  it('refuses a disabled renderer before the LLM and refuses an unsupported selected provider without substitution', async () => {
+  it('refuses a disabled renderer before the LLM and a disabled writer without substitution', async () => {
     const id = mocks.board.id;
     await startGenerateJob(id, input({ render: { mode: 'codex' } }));
     await settled(id);
     expect(getGenerateJob(id).error).toContain('disabled');
     expect(mocks.run).not.toHaveBeenCalled();
-    mocks.provider.mockResolvedValueOnce({ id: 'example-llm', type: 'tui', enabled: true });
-    await startGenerateJob(id, input());
+    mocks.provider.mockResolvedValueOnce({ id: 'example-llm', type: 'tui', enabled: false });
+    await startGenerateJob(id, input(), { hasHostControl: true });
     await settled(id);
-    expect(getGenerateJob(id).error).toContain('supported one-shot LLM');
+    expect(getGenerateJob(id).error).toContain('disabled');
     expect(mocks.run).not.toHaveBeenCalled();
     expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each(['cli', 'tui'])('lets the operator use a %s preset with its selected model and effort', async (type) => {
+    const id = mocks.board.id;
+    const provider = { id: 'example-llm', type, command: type === 'tui' ? 'codex' : 'agy', enabled: true };
+    mocks.provider.mockResolvedValue(provider);
+    await startGenerateJob(id, input(), { hasHostControl: true });
+    expect((await settled(id)).status).toBe('queued');
+    expect(mocks.provider).toHaveBeenCalledExactlyOnceWith(provider.id);
+    expect(mocks.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider, model: 'chosen-model', effort: 'low', toolFree: true, allowFallback: false,
+      prompt: expect.stringContaining(type === 'tui' ? 'save the final answer to the response path' : 'Do not use tools'),
+    }));
+    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves an API-only mixture preset without terminal authority', async () => {
+    const id = mocks.board.id;
+    await startGenerateJob(id, input({ providerId: 'moa:example' }));
+    expect((await settled(id)).status).toBe('queued');
+    expect(mocks.provider).not.toHaveBeenCalled();
+    expect(mocks.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider: expect.objectContaining({ id: 'moa:example', type: 'moa' }),
+      model: 'preset-aggregator', allowFallback: false, toolFree: true,
+    }));
+  });
+
+  it('refuses TUI prompt writing without operator authority, including retries', async () => {
+    const id = mocks.board.id;
+    mocks.provider.mockResolvedValue({ id: 'example-llm', type: 'tui', command: 'codex', enabled: true });
+    const delegated = input();
+    await startGenerateJob(id, delegated);
+    expect((await settled(id)).error).toContain('requires host control');
+    await startGenerateJob(id, { ...delegated, retry: true }, { hasHostControl: true });
+    expect((await settled(id)).error).toContain('requires host control');
+    expect(mocks.run).not.toHaveBeenCalled();
+
+    const operator = input();
+    mocks.run.mockRejectedValueOnce(new Error('Writer unavailable'));
+    await startGenerateJob(id, operator, { hasHostControl: true });
+    expect((await settled(id)).error).toBe('Writer unavailable');
+    await startGenerateJob(id, { ...operator, retry: true });
+    expect((await settled(id)).error).toContain('requires host control');
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+
+    await startGenerateJob(id, { ...operator, retry: true }, { hasHostControl: true });
+    expect((await settled(id)).status).toBe('queued');
+    expect(mocks.run).toHaveBeenCalledTimes(2);
+    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
   });
 });

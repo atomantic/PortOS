@@ -117,6 +117,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
       {open && <div className="min-w-0 space-y-3">
         <p className="text-xs text-gray-400">Create new images from this board’s saved analyses, prompts, captions and notes. The prompt writer receives text, not image pixels. Use Analyze in the Style tool for references that need visual descriptions. Existing references stay in place.</p>
         <DefaultModelRunsOn label="Prompt-writing LLM" />
+        <p className="text-xs text-gray-500">Use terminal presets only with board text you trust. They may have access to tools.</p>
         <FormField label="Direction (optional)">
           <textarea className={fieldClass} rows={2} maxLength={2000} value={direction} disabled={busy}
             placeholder="Explore new scenes with the same palette and atmosphere…" onChange={(e) => setDirection(e.target.value)} />
