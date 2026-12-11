@@ -295,7 +295,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/codeAnimation*',
       'server/lib/{image,media,video,threejs,sprite,html,lora,flux,runway,higgsfield,grok,fal,photoreal}*',
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',
-      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaAssetIndex,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
+      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaAssetIndex,mediaPrompt,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
       'server/services/blenderInstaller*',
       'server/routes/blenderModels*',
       'server/{lib,routes}/continuity*',

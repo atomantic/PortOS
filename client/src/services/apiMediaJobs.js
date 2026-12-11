@@ -79,6 +79,12 @@ export const promptFromMedia = (data, options) => request('/media-jobs/prompt-fr
   ...options,
 });
 
+export const promptFromNativeVideo = (data, options) => request('/media-jobs/prompt-from-media/native-video', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options,
+});
+
 // Holds outlive queued jobs, so status stays available when a batch is canceled.
 export const listMediaVideoHolds = (options = {}) => request('/media-jobs/holds', options);
 

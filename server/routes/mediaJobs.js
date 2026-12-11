@@ -11,6 +11,7 @@ import { planDirectTextVideoCanvas } from '../lib/mediaModels/videoCanvas.js';
 import { isRetryNegativePromptAddition, retryPromptParts } from '../services/mediaJobQueue/retryPrompt.js';
 import {
   promptFromMediaSchema,
+  nativeVideoPromptFromMediaSchema,
   resumeHoldParamsSchema,
   resumeHoldBodySchema,
   EFFORT_CLEAR_SENTINEL,
@@ -31,7 +32,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, enqueueJob, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
-import { promptFromMedia } from '../services/mediaPromptFromMedia.js';
+import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
 import { videoSegmentReplayReceiptSchema } from '../services/mediaJobQueue/videoExecution.js';
 import { sanitizeJob } from '../services/mediaJobQueue/sanitizeJob.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
@@ -93,6 +94,27 @@ router.post('/prompt-from-media', asyncHandler(async (req, res) => {
   const source = { sourceKind: data.sourceKind, filename: data.filename, videoId: data.videoId };
   const record = await saveMediaPromptExamination(source, result);
   res.json({ ...result, examinationId: record.id });
+}));
+
+router.post('/prompt-from-media/native-video', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const data = validateRequest(nativeVideoPromptFromMediaSchema, req.body);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.once('close', abort);
+  if (res.destroyed) abort();
+  try {
+    const result = await promptFromNativeVideo(data, { signal: controller.signal }).catch((error) => {
+      if (controller.signal.aborted) return null;
+      throw error;
+    });
+    if (controller.signal.aborted) return;
+    const { sourceKind, filename, videoId } = data;
+    const record = await saveMediaPromptExamination({ sourceKind, filename, videoId }, result);
+    if (!controller.signal.aborted) res.json({ ...result, examinationId: record.id });
+  } finally {
+    res.off('close', abort);
+  }
 }));
 
 router.get('/holds', asyncHandler(async (_req, res) => {

@@ -18,6 +18,7 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 - [Suno in Music Designer](features/suno-mcp.md) covers music creation, covers, and extensions without consuming download credits.
 - [Music Video](features/music-video.md) walks through a project from brief and song to production. See [project voice-over](features/project-voice-over.md) for placing local dialogue in Music Video and Creative Director, [video generation](features/video-generation.md), [music renderer benchmarks](features/music-renderer-benchmarks.md), [local cinema packages](MUSIC_VIDEO_DCP.md) for DCP export, and the [artist submission profile](features/artist-submission-profile.md) for reusable press and festival materials.
 - [Model Comparison](MODEL-COMPARISON.md) explains the catalog methodology. [Runway model options](RUNWAY_MODELS.md) covers hosted video model selection.
+- [Prompt From Media](features/prompt-from-media.md) covers the opt-in native video pilot and synthetic test clip.
 
 ### Optional features
 
