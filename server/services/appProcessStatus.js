@@ -87,7 +87,9 @@ export async function getAppStatuses() {
 export async function getAppStatusSummary() {
   const statuses = await getAppStatuses();
   const managed = statuses.filter(s => s.managed);
-  const unknown = managed.filter(s => s.overallStatus === 'unknown').length;
+  // Only a failed read is "unavailable": a process in a transient PM2 state
+  // (launching, waiting restart) is `unknown` but not degraded.
+  const unknown = managed.filter(s => s.degraded).length;
 
   return {
     total: managed.length,

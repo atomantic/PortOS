@@ -24,9 +24,10 @@ const CASES = [
   { label: 'stopped', statuses: ['stopped', 'not_found'], expected: 'stopped' },
   { label: 'never launched', statuses: [], expected: 'not_started' },
   { label: 'a transitional state', statuses: ['launching', 'not_found'], expected: 'unknown' },
+  { label: 'a crash PM2 reports as waiting restart', statuses: [{ status: 'waiting restart', restartEvidence: { kind: 'errored' } }], expected: 'error' },
 ];
 
-const processesFor = (statuses) => statuses.map((status, i) => ({ name: NAMES[i], status }));
+const processesFor = (statuses) => statuses.map((status, i) => ({ name: NAMES[i], ...(typeof status === 'string' ? { status } : status) }));
 
 beforeEach(() => {
   mocks.apps = [app];
@@ -62,6 +63,12 @@ describe('overall app status derivation', () => {
     expect(enrichedNative.overallStatus).toBe('n/a');
     const statuses = await getAppStatuses();
     expect(statuses.map(s => s.overallStatus)).toEqual(['not_started', 'n/a']);
+  });
+
+  it('does not report a transient PM2 state as a failed read in the summary', async () => {
+    mocks.processes = processesFor(['launching']);
+
+    await expect(getAppStatusSummary()).resolves.toMatchObject({ error: 0, unknown: 0, degraded: false });
   });
 
   it('counts errored apps under their own summary key without renaming the others', async () => {
