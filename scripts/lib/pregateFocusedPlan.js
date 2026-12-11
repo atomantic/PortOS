@@ -89,13 +89,26 @@ async function scanTexts(files, readText, visit) {
 }
 
 // A factory mock replaces a module wholesale, so a suite that does it for a module the
-// changed source imports fails at load when the source starts importing a new name.
+// changed source imports fails at load when the source starts importing a new name
+// (an exhaustive factory; a passthrough one is excluded below).
 const FACTORY_MOCK_RE = /\bvi\.(?:mock|doMock)\(\s*(['"`])([^'"`]+)\1\s*,/g;
 
 /** Identity of a specifier for matching a mock to an import: base name when relative, else the package path. */
 const specifierKey = spec => spec.startsWith('.') ? baseName(spec.split(/[?#]/)[0]) : spec;
 
-const factoryMockKeys = text => new Set([...text.matchAll(FACTORY_MOCK_RE)].map(match => specifierKey(match[2])));
+// A factory that spreads the real module (`importOriginal`/`importActual`) keeps every export, so a
+// new import name cannot break it. The factory body is read as the text up to the next mock call.
+const PASSTHROUGH_RE = /\bimport(?:Original|Actual)\b/;
+
+function factoryMockKeys(text) {
+  const calls = [...text.matchAll(FACTORY_MOCK_RE)];
+  const keys = new Set();
+  calls.forEach((call, index) => {
+    const body = text.slice(call.index, calls[index + 1]?.index);
+    if (!PASSTHROUGH_RE.test(body)) keys.add(specifierKey(call[2]));
+  });
+  return keys;
+}
 
 /** The keys of every static import `source` spells; empty when it cannot be read or tokenized. */
 async function importKeysOf(source, readText) {
