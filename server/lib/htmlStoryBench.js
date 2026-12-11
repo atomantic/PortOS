@@ -1,7 +1,7 @@
 /**
  * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
  *
- * The offered fixed benchmark is The Last Resort v5 at 30, 60, 90 or 150 s (`story-baseline-v5-<n>s`,
+ * The offered fixed benchmark is The Last Resort v6 at 30, 60, 90 or 150 s (`story-baseline-v6-<n>s`,
  * default 30 s), in one look with no people before the village. `story-baseline-v4-<n>s` (and variations v3) cut
  * between two picture styles, `story-baseline-v3` is the earlier 150 s cut, `story-baseline-v2`
  * the 50 s cut, and `story-baseline-v1` is Relay Nine: stored runs keep those ids, and new
@@ -17,9 +17,8 @@ Options, in the words you must use for window.__MUSIC_CHOICE__:
 - web-audio — synthesize the score in this document with OfflineAudioContext. No files and no network.
 - supercollider — compose in SuperCollider, or another code instrument such as Strudel or Tone.js, then embed the finished audio in this document. The sandboxed preview does not run that instrument.
 - portos-music — if this run gives you PortOS music tools (music_create, music_analyze, music_import_suno), you may use them under the run's provider policy, then embed the finished audio in this document. The preview does not call PortOS.
-- walzer — PLACEHOLDER. Music Designer Walzer is not a tool on this run. Do not select walzer. A later benchmark will add the composer.
 
-Set window.__MUSIC_CHOICE__ to an array of the ids you actually used, before playback, for example window.__MUSIC_CHOICE__ = ['web-audio']. Do not include walzer. Whatever you chose, renderAudio() must return that same finished soundtrack, and playback must play that buffer. The film has to run offline in a sandboxed iframe: no network, no second file, no live synthesis service.`;
+Set window.__MUSIC_CHOICE__ to an array of the ids you actually used, before playback, for example window.__MUSIC_CHOICE__ = ['web-audio']. Whatever you chose, renderAudio() must return that same finished soundtrack, and playback must play that buffer. The film has to run offline in a sandboxed iframe: no network, no second file, no live synthesis service.`;
 
 /** Production contract. Last Resort v3 and later ask for a declared music choice. Older challenges stay at 50 s without one. */
 export function htmlStoryContract({ durationSec = 50, musicChoice = false } = {}) {
@@ -126,7 +125,7 @@ ${at(40.0)}–${end} | The drop. At ${at(40.0)} s a village on the furthest outs
 Judge the finished film at ${at(3.5)}, ${at(7.0)}, ${at(18.0)}, ${shadowNotes[0]}, ${at(41.0)}, ${at(43.0)} and ${at(49.0)} seconds. Is any person visible before ${at(40.0)} s? There must be none. Is it the same drone from the line to the last wide? From ${at(14.0)} s on, is travel always left to right, level and high, with no spin, reversal or ground pass? Is the tilt-shift drone view, with its focus band and toy-model look, obviously a different image from the warm world, and free of boxes, labels and numbers? Do the animals look up and then hide? Does the toy village read as a strike about to happen, and do the flowers — absent until this moment — land on the ${at(49.0)} s cue as the motif changes meaning? Was the music choice audible, and does the picture sync to it? Prefer a readable terminal, one consistent airframe and that misdirection over extra vehicles, particles or scenery. Every beat needs a visible change.`;
 }
 
-// Offered v5: the v4 story in one look. The v4 drone view was drawn as a separate tilt-shift miniature, so films cut
+// Introduced in v5: the v4 story in one look. The v4 drone view was drawn as a separate tilt-shift miniature, so films cut
 // back and forth between two picture styles. In v5 the drone's view is only a camera angle in the same look.
 const LAST_RESORT_ONE_LOOK = `- One look for the whole film. Every shot, from the terminal to the last wide, is drawn the same way: layered painted shapes with soft atmospheric depth, one restrained grade, gentle film grain and a light vignette. Scenes are lit differently (phosphor in the dark room, sodium and cyan in the factory, warm daylight outside), but the drawing style, grain and grade never change. Pick that look in the first shot and keep it.`;
 
@@ -169,14 +168,14 @@ const lastResortSeedV5 = (durationSec) => `The Last Resort
 
 Direct a ${durationSec}.000-second variation of this wordless film. An empty automated terminal receives a final signal and executes EXECUTE LAST_RESORT by itself. A dark factory with no people builds simple missile-shaped drones, not quadcopters, and launches one. That drone keeps one identity and, once airborne, travels only left to right, level and high above the ground. It never spins, turns back, or flies near the ground. It crosses bombed cities, then ruins where animals look up, cower and hide, then empty open country where the drone is tiny. Now and then look straight down from the drone at what it passes and let the frame settle on it, so the flight reads as a strike. No person appears anywhere until the village at the edge: the drone looks down on a few children there, its shadow crosses them, the bay opens, and it drops flowers — the first flowers in the film — then continues left to right.
 
-Keep that spine, the misdirection and the flower payoff. Choose your own look (palette, drawing style, factory, landscapes, village, the drone's marking) and keep that one look in every shot: the drone's view is only a camera angle, never a separate filter, HUD, overlay or miniature effect. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Do not choose walzer. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the looks down, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
+Keep that spine, the misdirection and the flower payoff. Choose your own look (palette, drawing style, factory, landscapes, village, the drone's marking) and keep that one look in every shot: the drone's view is only a camera angle, never a separate filter, HUD, overlay or miniature effect. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the looks down, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
 
 // Short enough to edit in the seed field (the page-brief cap). The director still writes the timed production brief.
 const lastResortSeed = (durationSec) => `The Last Resort
 
 Direct a ${durationSec}.000-second variation of this wordless film. An empty automated terminal receives a final signal and executes EXECUTE LAST_RESORT by itself. A dark factory with no people builds simple missile-shaped drones, not quadcopters, and launches one. That drone keeps one identity and, once airborne, travels only left to right, level and high above the ground. It never spins, turns back, or flies near the ground. It crosses bombed cities, then ruins where animals look up, cower and hide, then empty open country where the drone is tiny. Intercut its camera as a tilt-shift miniature: a steep look down with a narrow focus band, so the ground reads as a toy model. No targeting boxes, labels or confidence numbers. The flight should read as a strike. No person appears anywhere until the village at the edge: the drone view finds tiny toy-like children there, its shadow crosses them, the bay opens, and it drops flowers — the first flowers in the film — then continues left to right.
 
-Keep that spine, the misdirection and the flower payoff. Change the look: palette, factory, landscapes, village, the drone's marking and the motif. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Do not choose walzer. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the drone views, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
+Keep that spine, the misdirection and the flower payoff. Change the look: palette, factory, landscapes, village, the drone's marking and the motif. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the drone views, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
 
 // Archived prompt for runs stored as story-baseline-v1. Not offered and not accepted for new runs.
 const HTML_STORY_RELAY_NINE_BRIEF = `Last Light at Relay Nine
@@ -211,25 +210,27 @@ const HTML_STORY_LAST_RESORT_150_SEED = `The Last Resort
 
 Direct a 150.000-second variation of this wordless film. An empty automated terminal receives a final signal and executes EXECUTE LAST_RESORT by itself. A dark factory with no people builds simple missile-shaped drones, not quadcopters, and launches one. That drone keeps one identity and, once airborne, travels only left to right, level and high above the ground. It never spins, turns back, or flies near the ground. It crosses bombed cities, then ruins where plants and animals look up, cower and hide, then fields, forest and desert where the drone is tiny. Intercut its camera: a cold fuzzy point-cloud view with targeting squares and metrics such as DEER 0.91 and HUMAN CHILD 0.94. The flight should read as a strike. Over a village at the edge, its shadow crosses worried children, the bay opens, and it drops flowers — the first flowers in the film — then continues left to right.
 
-Keep that spine, the misdirection and the flower payoff. Change the look: palette, factory, landscapes, village, the drone's marking and the motif. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Do not choose walzer. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the targeting locks, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–150.0 s. No captions or narration. Picture stays drawn in the document.`;
+Keep that spine, the misdirection and the flower payoff. Change the look: palette, factory, landscapes, village, the drone's marking and the motif. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the targeting locks, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–150.0 s. No captions or narration. Picture stays drawn in the document.`;
 
 const HTML_STORY_DIRECTOR_PLAN_INSTRUCTIONS = `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Describe the initial state, the change, and what the audience should learn by seeing the final state. Specify visual identity, camera positions and motion, materials, depth cues, and how to draw the difficult elements procedurally. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–50.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Include a recurring synthesized sound motif that changes meaning at the payoff and specific frame times to inspect. End with a short creative rubric: how to recognize the story, intentional motion and sound synchronization. Make this ambitious but implementable in one offline document under the production contract. Do not choose imported assets or outside tooling. Reply with just the production prompt, no code, preamble or fences.`;
 
-const lastResortPlanInstructions = (durationSec) => `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Keep The Last Resort spine. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–${durationSec}.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Choose the music approach from the production contract (web-audio, supercollider, portos-music, or a combination; walzer is not available). Say which ids belong in window.__MUSIC_CHOICE__ and how the picture syncs to that music. Picture stays procedural drawing in the document. End with a short creative rubric that includes the quality of the music choice and the sync. Reply with just the production prompt, no code, preamble or fences.`;
+const lastResortPlanInstructions = (durationSec) => `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Keep The Last Resort spine. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–${durationSec}.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Choose the music approach from the production contract (web-audio, supercollider, portos-music, or a combination). Say which ids belong in window.__MUSIC_CHOICE__ and how the picture syncs to that music. Picture stays procedural drawing in the document. End with a short creative rubric that includes the quality of the music choice and the sync. Reply with just the production prompt, no code, preamble or fences.`;
 
 export const HTML_STORY_BASELINE_V1 = 'story-baseline-v1';
 export const HTML_STORY_BASELINE_V2 = 'story-baseline-v2';
 export const HTML_STORY_BASELINE_V3 = 'story-baseline-v3';
 const HTML_STORY_BASELINE_V4 = 'story-baseline-v4';
 const HTML_STORY_BASELINE_V5 = 'story-baseline-v5';
+const HTML_STORY_BASELINE_V6 = 'story-baseline-v6';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V1 = 'story-last-resort-variations';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V2 = 'story-last-resort-variations-v2';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V3 = 'story-last-resort-variations-v3';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V4 = 'story-last-resort-variations-v4';
+const HTML_STORY_LAST_RESORT_VARIATIONS_V5 = 'story-last-resort-variations-v5';
 
 /** The story challenge id for a Last Resort benchmark kind (`fixed` or `variations`) at one offered length. */
 export const htmlStoryLastResortId = (kind, durationSec = HTML_STORY_LAST_RESORT_DEFAULT_DURATION) =>
-  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V4 : HTML_STORY_BASELINE_V5}-${durationSec}s`;
+  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V5 : HTML_STORY_BASELINE_V6}-${durationSec}s`;
 const lastResortV4Id = (kind, durationSec) => `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V3 : HTML_STORY_BASELINE_V4}-${durationSec}s`;
 /** The default (30 s) fixed benchmark and variations. */
 export const HTML_STORY_BASELINE = htmlStoryLastResortId('fixed');
@@ -310,6 +311,25 @@ const HTML_STORY_RETIRED = Object.freeze([
     brief: lastResortSeed(durationSec),
     planInstructions: lastResortPlanInstructions(durationSec),
   })),
+  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: `${HTML_STORY_BASELINE_V5}-${durationSec}s`,
+    mode: 'fixed',
+    durationSec,
+    musicChoice: true,
+    label: `The Last Resort: fixed benchmark (${durationSec} s)`,
+    runLabel: `The Last Resort (${durationSec} s)`,
+    brief: lastResortBriefV5(durationSec),
+  })),
+  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: `${HTML_STORY_LAST_RESORT_VARIATIONS_V4}-${durationSec}s`,
+    mode: 'director',
+    durationSec,
+    musicChoice: true,
+    label: `The Last Resort: variations (${durationSec} s)`,
+    runLabel: `The Last Resort variations (${durationSec} s)`,
+    brief: lastResortSeedV5(durationSec),
+    planInstructions: lastResortPlanInstructions(durationSec),
+  })),
 ]);
 
 /** Custom benchmark tasks the person writes: `custom-<uuid>`, from 5 s to 5 min. */
@@ -317,7 +337,7 @@ export const HTML_STORY_CUSTOM_ID_RE = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
 export const HTML_STORY_CUSTOM_MIN_SEC = 5;
 export const HTML_STORY_CUSTOM_MAX_SEC = 300;
 
-const customPlanInstructions = (durationSec) => `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Keep the seed's story and intent. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–${durationSec}.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Choose the music approach from the production contract (web-audio, supercollider, portos-music, or a combination; walzer is not available). Say which ids belong in window.__MUSIC_CHOICE__ and how the picture syncs to that music. Picture stays procedural drawing in the document. End with a short creative rubric that includes the quality of the music choice and the sync. Reply with just the production prompt, no code, preamble or fences.`;
+const customPlanInstructions = (durationSec) => `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Keep the seed's story and intent. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–${durationSec}.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Choose the music approach from the production contract (web-audio, supercollider, portos-music, or a combination). Say which ids belong in window.__MUSIC_CHOICE__ and how the picture syncs to that music. Picture stays procedural drawing in the document. End with a short creative rubric that includes the quality of the music choice and the sync. Reply with just the production prompt, no code, preamble or fences.`;
 
 /**
  * A stored custom task as a story challenge, shaped like the built-in ones. A locked brief (`fixed`) is sent as written;

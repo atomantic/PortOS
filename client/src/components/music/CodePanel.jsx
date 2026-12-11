@@ -44,7 +44,7 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { clamp, formatTimecode } from '../../lib/formatters';
+import { clamp, formatCount, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import { findStudioSections } from './studio/studioCode';
 import StudioDeck from './studio/StudioDeck';
@@ -58,6 +58,7 @@ import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
+import { MUSIC_CODE_MAX } from '../../../../server/lib/musicCodeLimits.js';
 import { SYNTH_VERSION } from './synthFrame';
 import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
@@ -69,8 +70,6 @@ import {
 } from './codeLayers';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
-// Mirrors MUSIC_CODE_MAX in server/lib/musicCodeLimits.js.
-const CODE_MAX = 20000;
 const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
 // Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
 // music upload cap.
@@ -280,7 +279,7 @@ export default function CodePanel({
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
   const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
   const applyStudio = (next) => {
-    if (next.length > CODE_MAX) toast.error('Studio edits exceed the 20,000 character limit.');
+    if (next.length > MUSIC_CODE_MAX) toast.error(`Studio edits exceed the ${formatCount(MUSIC_CODE_MAX)} character limit.`);
     else if (next !== code) replaceSong(next);
   };
   const replaceSong = (next) => {
@@ -590,8 +589,8 @@ export default function CodePanel({
       return;
     }
     const source = mixSource(playback.source, playback.controls.mix(), playback.score.tracks);
-    if (source.length > CODE_MAX) {
-      toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
+    if (source.length > MUSIC_CODE_MAX) {
+      toast.error(`Shorten the source to fit the mix in the ${formatCount(MUSIC_CODE_MAX)} character limit.`);
       return;
     }
     // An untouched length field shows the song's length rounded up; the take itself is the
@@ -933,7 +932,7 @@ export default function CodePanel({
           onKeyDown={handleEditorKeyDown}
           onBlur={() => { rememberCode(code); refreshScore(); }}
           disabled={disabled || busy}
-          maxLength={CODE_MAX}
+          maxLength={MUSIC_CODE_MAX}
           placeholder={lang.placeholder}
           tall={studio}
           laneNames={laneNames}

@@ -1,3 +1,4 @@
+import { htmlStoryLastResortId } from '../../../../server/lib/htmlStoryBench.js';
 import { useEffect, useRef, useState } from 'react';
 import { Clapperboard } from '../icons';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -40,20 +41,18 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
 // The library lists story challenges; the panel runs Code Animation tasks. A built-in Last Resort challenge is its task at
 // one length, and a custom task is its own Code Animation task. Other built-in challenges are HTML Pages only.
 const LIBRARY_TASKS = [
-  { taskId: 'story-baseline-v5', pattern: /^story-baseline-v5-(\d+)s$/ },
-  { taskId: 'story-last-resort-variations-v4', pattern: /^story-last-resort-variations-v4-(\d+)s$/ },
+  { taskId: 'story-baseline-v5', kind: 'fixed' },
+  { taskId: 'story-last-resort-variations-v4', kind: 'variations' },
 ];
 const fromLibrary = (challenge) => {
   if (challenge.custom) return { taskId: challenge.id, durationSec: challenge.durationSec };
-  for (const { taskId, pattern } of LIBRARY_TASKS) {
-    const match = pattern.exec(challenge.id);
-    if (match) return { taskId, durationSec: Number(match[1]) };
-  }
-  return null;
+  const { durationSec } = challenge;
+  const built = LIBRARY_TASKS.find(({ kind }) => htmlStoryLastResortId(kind, durationSec) === challenge.id);
+  return built ? { taskId: built.taskId, durationSec } : null;
 };
 const toLibraryId = (taskId, durationSec) => {
   const built = LIBRARY_TASKS.find((item) => item.taskId === taskId);
-  return built ? `${taskId}-${durationSec}s` : taskId;
+  return built ? htmlStoryLastResortId(built.kind, durationSec) : taskId;
 };
 
 /**

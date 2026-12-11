@@ -127,7 +127,7 @@ describe('BenchmarkTaskPanel', () => {
     api.listCodeAnimationTasks.mockResolvedValueOnce(catalog).mockResolvedValue({ ...catalog, tasks: [...catalog.tasks, customRow] });
     api.listHtmlStoryTasks.mockResolvedValue({
       builtIn: [
-        { id: 'story-baseline-v5-60s', mode: 'fixed', durationSec: 60, label: 'The Last Resort: fixed benchmark (60 s)', brief: 'The Last Resort brief' },
+        { id: 'story-baseline-v6-60s', mode: 'fixed', durationSec: 60, label: 'The Last Resort: fixed benchmark (60 s)', brief: 'The Last Resort brief' },
         { id: 'story-director-v1', mode: 'director', durationSec: 50, label: 'Animated story: model directs', brief: 'Invent a film.' },
       ],
       tasks: [],
