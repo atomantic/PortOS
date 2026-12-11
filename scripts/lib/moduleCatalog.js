@@ -33,6 +33,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/eidoverse',
   'server/lib/fableLoom',
   'server/lib/ffmpeg',
+  'server/lib/uv',
   'server/lib/github',
   'server/lib/grok',
   'server/lib/http',

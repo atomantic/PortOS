@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { UV_VERSION } from './uvRelease.js';
+import { UV_VERSION } from './uv/release.js';
 import { LOCK_PROFILES } from './pythonLockProfiles.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from './processEnv.js';
 

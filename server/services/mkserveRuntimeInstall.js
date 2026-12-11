@@ -9,7 +9,7 @@ import { atomicWrite, sha256File, sha256Text } from '../lib/fileCore.js';
 import { assessDownloadPreflight, assertDownloadFits, etagPathFor, partialPathFor, streamResumableDownload } from '../lib/downloadPreflight.js';
 import { MKSERVE_MODEL } from '../lib/mkserveRuntime.js';
 import { PATHS } from '../lib/paths.js';
-import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../lib/uvRelease.js';
+import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../lib/uv/release.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { artifactDownloadEnv } from '../lib/processEnv.js';
