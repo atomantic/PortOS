@@ -28,7 +28,7 @@ export default function DashboardTab({ cos }) {
   const {
     status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
     providers, providersLoaded, apps,
-    fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted,
+    fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted, queueIdentity,
   } = cos;
 
   // Duration estimates drive the agent progress bars and the queue's ETA chips.
@@ -86,6 +86,9 @@ export default function DashboardTab({ cos }) {
             tasksError={tasksError}
             onRetryTasks={fetchQueue}
             agents={agents}
+            agentsLoaded={agentsLoaded}
+            agentsError={agentsError}
+            identity={queueIdentity}
             onRefresh={fetchData}
             onTaskUnblocked={handleTaskUnblocked}
             onTaskDeleted={handleTaskDeleted}

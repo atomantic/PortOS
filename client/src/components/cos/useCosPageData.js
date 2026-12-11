@@ -21,7 +21,7 @@ import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { sameJsonShape } from '../../lib/sameJsonShape';
 import useAssignableInstances from '../../hooks/useAssignableInstances';
 import { groupTasksByStatus } from '../../../../server/lib/taskParser.js';
-import { createTaskQueueContext, taskQueueSection } from './tabs/taskQueueSection';
+import { createTaskQueueContext, pendingSectionTasks } from './tabs/taskQueueSection';
 import { fresherHealth } from './constants';
 import useCosAvatarState from './useCosAvatarState';
 import useCosSocketSync from './useCosSocketSync';
@@ -622,7 +622,12 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const current = prev.user?.tasks || [];
       if (current.some(existing => existing.id === task.id)) return prev;
       const nextTasks = position === 'top' ? [task, ...current] : [...current, task];
-      const grouped = groupTasksByStatus(nextTasks);
+      // Append to the server-settled groups rather than regrouping by status, which would
+      // return a mid-spawn task to `pending`.
+      const priorGrouped = prev.user?.grouped;
+      const grouped = priorGrouped
+        ? { ...priorGrouped, [task.status]: position === 'top' ? [task, ...(priorGrouped[task.status] || [])] : [...(priorGrouped[task.status] || []), task] }
+        : groupTasksByStatus(nextTasks);
       return {
         ...prev,
         user: {
@@ -646,12 +651,12 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // different-instance check the tab makes.
   const { instances: assignableInstances, error: instancesError } = useAssignableInstances();
   const selfInstanceId = assignableInstances?.find(instance => instance.isSelf)?.instanceId;
+  const queueIdentity = useMemo(() => ({ selfInstanceId, assignableInstances, instancesError }), [selfInstanceId, assignableInstances, instancesError]);
   const pendingTaskCount = useMemo(() => {
     if (!needsTasks) return status?.pendingTasks || 0;
-    const ctx = createTaskQueueContext({ agents, agentsLoaded, agentsError, identity: { selfInstanceId, assignableInstances, instancesError } });
-    return [...(tasks.user?.tasks || []), ...(tasks.cos?.tasks || [])]
-      .filter(task => taskQueueSection(task, ctx) === 'pending').length;
-  }, [tasks.user?.tasks, tasks.cos?.tasks, agents, agentsLoaded, agentsError, selfInstanceId, assignableInstances, instancesError, needsTasks, status?.pendingTasks]);
+    const ctx = createTaskQueueContext({ agents, agentsLoaded, agentsError, identity: queueIdentity });
+    return pendingSectionTasks(tasks.user?.tasks, ctx).length + pendingSectionTasks(tasks.cos?.tasks, ctx).length;
+  }, [tasks.user?.tasks, tasks.cos?.tasks, agents, agentsLoaded, agentsError, queueIdentity, needsTasks, status?.pendingTasks]);
 
   const page = {
     status,
@@ -681,6 +686,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     avatarStyle: avatar.avatarStyle,
     activeAgentCount,
     pendingTaskCount,
+    queueIdentity,
     fetchData,
     fetchQueue,
     handleTaskUnblocked,

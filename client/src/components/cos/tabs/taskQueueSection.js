@@ -78,3 +78,8 @@ export function groupBySection(tasks, ctx) {
   for (const task of tasks) groups[taskQueueSection(task, ctx)].push(task);
   return groups;
 }
+
+/** The tasks of one queue source that sit in the Pending section, in queue order. */
+export function pendingSectionTasks(tasks, ctx) {
+  return (tasks || []).filter(task => taskQueueSection(task, ctx) === 'pending');
+}
