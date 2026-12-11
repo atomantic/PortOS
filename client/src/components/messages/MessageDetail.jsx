@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
+import { isBridgeAccountType } from '../../../../server/lib/messageTransport.js';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { ArrowLeft, Reply, Sparkles, Send, RefreshCw, Archive, Trash2, User, ImageOff } from '../icons';
 import toast from '../ui/Toast';
@@ -261,15 +262,20 @@ export default function MessageDetail({ message, accounts, onBack }) {
   const handleCreateDraft = useSingleFlight(async () => {
     if (!account) return toast.error('No account available');
     if (needsReplyEmail && !recipientEmail) return;
-    const to = recipientEmail ? [recipientEmail] : [];
-    const subject = `Re: ${displayedMessage.subject || ''}`;
+    const fields = {
+      body: replyBody,
+      ...(!isBridgeAccountType(account.type) && {
+        to: recipientEmail ? [recipientEmail] : [],
+        subject: `Re: ${displayedMessage.subject || ''}`,
+      }),
+    };
     const result = generatedDraftId
-      ? await updateMessageDraft(generatedDraftId, { to, subject, body: replyBody }).catch(() => null)
+      ? await updateMessageDraft(generatedDraftId, fields).catch(() => null)
       : await createMessageDraft({
           accountId: account.id,
           replyToMessageId: displayedMessage.id,
           threadId: displayedMessage.threadId,
-          to, subject, body: replyBody,
+          ...fields,
           generatedBy: 'manual'
         }).catch(() => null);
     if (!result) return;

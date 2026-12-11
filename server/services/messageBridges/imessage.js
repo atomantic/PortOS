@@ -69,15 +69,16 @@ function findReply(db, chatId, messageGuid) {
   `).get(chatId, messageGuid);
 }
 
-export function prepareImessageDelivery(draft, replyTarget) {
+export function imessageReplyChatId(replyTarget) {
+  return CHAT_GUID.test(replyTarget?.chatId ?? '') && replyTarget.providerMessageId ? replyTarget.chatId : null;
+}
+
+export function prepareImessageDelivery(draft, chatId, replyToId) {
   if (!supportsImessageAccount()) return { refusal: failure(400, 'IMESSAGE_MACOS_REQUIRED', PLATFORM_ERROR) };
-  if (!CHAT_GUID.test(replyTarget?.chatId ?? '') || !replyTarget.providerMessageId) {
-    return { refusal: failure(400, 'IMESSAGE_REPLY_REQUIRED', 'Reply to an iMessage from this account’s inbox.') };
-  }
   if (!draft.body?.trim() || draft.body.includes('\0')) {
     return { refusal: failure(400, 'IMESSAGE_BODY_INVALID', 'Enter a non-empty reply without null characters.') };
   }
-  return { delivery: { chatId: replyTarget.chatId, replyToId: replyTarget.providerMessageId } };
+  return { delivery: { chatId, replyToId } };
 }
 
 /** Compare against the target chat after dispatch. Script success alone cannot confirm a send. */

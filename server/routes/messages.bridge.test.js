@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { tl } from '@mtcute/core';
@@ -183,6 +183,7 @@ vi.mock('@mtcute/core/client.js', () => ({
         makeMessage(8, 'hi', '2026-12-01T10:01:00Z', true),
       ]),
       resolvePeer: vi.fn(async (chatId) => {
+        if (chatId === 43) return { ...peer, id: 43, displayName: 'New chat' };
         if (chatId !== peer.id) throw new Error('Unexpected Telegram peer');
         return peer;
       }),
@@ -224,16 +225,17 @@ async function approvedDraft(app, payload) {
   const created = await request(app).post('/api/messages/drafts').send({ body: 'Example reply', ...payload });
   expect(created.status).toBe(201);
   const path = `/api/messages/drafts/${created.body.id}`;
-  expect((await request(app).post(`${path}/approve`)).status).toBe(200);
-  return { id: created.body.id, path };
+  expect((await request(app).post(`${path}/approve`).send({ chatId: created.body.destination.chatId })).status).toBe(200);
+  return { id: created.body.id, path, chatId: created.body.destination.chatId };
 }
 
 async function expectEditableRefusal(app, path, response, { status, code, error }) {
   expect(response.status).toBe(status);
   expect(response.body).toMatchObject({ code, error });
   expect((await request(app).post(`${path}/send`)).status).toBe(409);
-  expect((await request(app).put(path).send({ body: 'Edited reply' })).body.status).toBe('failed');
-  expect((await request(app).post(`${path}/approve`)).body.status).toBe('approved');
+  const edited = await request(app).put(path).send({ body: 'Edited reply' });
+  expect(edited.body.status).toBe('failed');
+  expect((await request(app).post(`${path}/approve`).send({ chatId: edited.body.destination.chatId })).body.status).toBe('approved');
 }
 
 async function expectUnknownDelivery(app, accountId, path, response, transport) {
@@ -340,14 +342,65 @@ describe('Messages chat bridge routes', () => {
     const homeIds = (await request(app).get(`/api/messages/inbox?accountId=${home}`)).body.messages.map(m => m.externalId);
     expect(homeIds).not.toContain('telegram:42:10');
 
-    // Reply through the draft approval flow.
+    // Approval must name the same cached chat that delivery uses.
     const original = (await request(app).get(`/api/messages/inbox?accountId=${work}`)).body.messages.find(m => m.externalId === 'telegram:42:7');
-    const draft = (await request(app).post('/api/messages/drafts').send({ accountId: work, replyToMessageId: original.id, threadId: 'telegram:42', body: 'see you soon' })).body;
+    const data = { accountId: work, replyToMessageId: original.id, threadId: 'telegram:999', body: 'see you soon' };
+    const draftsPath = '/api/messages/drafts';
+    for (const addressing of [{ to: ['different@example.com'] }, { cc: [] }, { subject: '' }]) {
+      const refused = await request(app).post(draftsPath).send({ ...data, ...addressing });
+      expect(refused.status).toBe(400);
+      expect(refused.body.code).toBe('BRIDGE_DRAFT_ADDRESSING_FORBIDDEN');
+    }
+    const created = await request(app).post(draftsPath).send(data);
+    expect(created.status).toBe(201);
+    const draft = created.body;
     expect(draft.sendVia).toBe('bridge');
-    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`)).status).toBe(200);
-    const sent = await request(app).post(`/api/messages/drafts/${draft.id}/send`);
+    const path = `${draftsPath}/${draft.id}`;
+    const listedDrafts = await request(app).get(`${draftsPath}?accountId=${work}`);
+    expect(listedDrafts.body[0].destination).toEqual({
+      accountLabel: 'Work Telegram', transport: 'Telegram', chatId: '42', chatName: 'Friend', chatType: 'direct',
+    });
+    expect((await request(app).put(path).send({ subject: 'Other destination' })).body.code).toBe('BRIDGE_DRAFT_ADDRESSING_FORBIDDEN');
+    expect((await request(app).put(path).send({ status: 'approved' })).body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+
+    // A thread-only Telegram draft needs a cached chat too.
+    const other = await request(app).post(draftsPath).send({ accountId: work, threadId: 'telegram:999', body: 'hello' });
+    expect(other.body.destination).toEqual({ unresolved: true });
+    const unresolved = await request(app).post(`${draftsPath}/${other.body.id}/approve`).send({ chatId: '999' });
+    expect(unresolved.status).toBe(409);
+    expect(unresolved.body.code).toBe('BRIDGE_DESTINATION_UNRESOLVED');
+    const cachedThread = await request(app).post(draftsPath).send({ accountId: work, threadId: 'telegram:42', body: 'hello' });
+    expect(cachedThread.body.destination.chatId).toBe('42');
+
+    isAuthEnabled.mockResolvedValue(true);
+    const operator = 'Bearer example-operator-session';
+    expect((await request(app).post(`${path}/approve`).send({ chatId: '42' })).status).toBe(401);
+    expect((await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '42' })).status).toBe(200);
+
+    // Model a reply target whose chat identity changes when the local cache is refreshed.
+    const cachePath = join(TEST_DATA_ROOT, 'messages', 'cache', `${work}.json`);
+    const cache = JSON.parse(readFileSync(cachePath, 'utf8'));
+    const reply = cache.messages.find(row => row.id === original.id);
+    Object.assign(reply, { chatId: '43', threadId: 'telegram:43', subject: 'New chat' });
+    writeFileSync(cachePath, JSON.stringify(cache));
+
+    expect((await request(app).post(`${path}/send`)).status).toBe(401);
+    const refused = await request(app).post(`${path}/send`).set('Authorization', operator);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+    expect(fake.send).not.toHaveBeenCalled();
+    const stale = await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '42' });
+    expect(stale.body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+
+    const refreshed = await request(app).get(`${draftsPath}?accountId=${work}`).set('Authorization', operator);
+    expect(refreshed.body.find(row => row.id === draft.id)).toMatchObject({
+      needsDestinationApproval: true, destination: { chatId: '43', chatName: 'New chat' }
+    });
+    expect((await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '43' })).status).toBe(200);
+    const sent = await request(app).post(`${path}/send`).set('Authorization', operator);
     expect(sent.status).toBe(200);
-    expect(fake.send).toHaveBeenCalledExactlyOnceWith(42, 'see you soon', { replyTo: 7 });
+    expect(fake.send).toHaveBeenCalledExactlyOnceWith(43, 'see you soon', { replyTo: 7 });
+    isAuthEnabled.mockResolvedValue(false);
 
     // Deleting the account signs the login out and removes only its session.
     expect((await request(app).delete(`/api/messages/accounts/${work}`)).status).toBe(204);
@@ -365,6 +418,10 @@ describe('Messages chat bridge routes', () => {
     await request(app).post(pairing).send({ step: 'code', code: '12345' });
     expect((await request(app).post(pairing).send({ step: 'password', password: PASSWORD })).body.step).toBe('done');
 
+    await vi.waitFor(async () => {
+      const inbox = await request(app).get(`/api/messages/inbox?accountId=${accountId}`);
+      expect(inbox.body.messages).toHaveLength(1);
+    });
     const payload = { accountId, threadId: 'telegram:42' };
     const oversized = await approvedDraft(app, { ...payload, body: 'x'.repeat(5_000) });
     await expectLengthRefusal(app, { accountId, ...oversized, limit: '4,096', count: '5,000' });
@@ -380,7 +437,9 @@ describe('Messages chat bridge routes', () => {
     const send = request(app).post(`${revised.path}/send`).then(response => response);
     await resolving.promise;
     try {
-      expect((await request(app).put(revised.path).send({ body: 'x'.repeat(5_000), status: 'approved' })).status).toBe(200);
+      const updated = await request(app).put(revised.path).send({ body: 'x'.repeat(5_000) });
+      expect(updated.body.status).toBe('draft');
+      expect((await request(app).post(`${revised.path}/approve`).send({ chatId: revised.chatId })).status).toBe(200);
     } finally {
       resolved.resolve({ id: 42 });
     }
@@ -485,7 +544,7 @@ describe('Messages chat bridge routes', () => {
         const path = `/api/messages/drafts/${draft}`;
         expect((await request(app).post(`${path}/send`)).status).toBe(409);
         expect(osascript).toHaveBeenCalledTimes(index);
-        expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+        expect((await request(app).post(`${path}/approve`).send({ chatId: chatGuid })).status).toBe(200);
         isAuthEnabled.mockResolvedValue(true);
         expect((await request(app).post(`${path}/send`)).status).toBe(401);
         expect(osascript).toHaveBeenCalledTimes(index);
@@ -504,7 +563,7 @@ describe('Messages chat bridge routes', () => {
 
       const unconfirmed = await createDraft(1);
       const path = `/api/messages/drafts/${unconfirmed}`;
-      await request(app).post(`${path}/approve`);
+      await request(app).post(`${path}/approve`).send({ chatId: chatGuids[1] });
       osascript.mockImplementationOnce((_file, args, _options, callback) => {
         insertMessage({ guid: 'wrong-chat', text: args[4], chatId: 1, sent: true });
         insertMessage({ guid: 'unjoined-sms', text: '', sent: true, service: 'SMS' });
@@ -516,7 +575,7 @@ describe('Messages chat bridge routes', () => {
       expect((await request(app).post(`${path}/send`)).status).toBe(409);
 
       const scriptError = await createDraft(0);
-      await request(app).post(`/api/messages/drafts/${scriptError}/approve`);
+      await request(app).post(`/api/messages/drafts/${scriptError}/approve`).send({ chatId: chatGuids[0] });
       osascript.mockImplementationOnce((_file, _args, _options, callback) => callback(new Error('fixture script error')));
       expect((await request(app).post(`/api/messages/drafts/${scriptError}/send`)).body.code).toBe('DELIVERY_UNKNOWN');
       expect(osascript).toHaveBeenCalledTimes(4);
@@ -597,7 +656,7 @@ describe('Messages chat bridge routes', () => {
     const draft = await request(app).post('/api/messages/drafts').send({ accountId: work.id, replyToMessageId: row.id, body: 'Example reply' });
     expect(draft.status).toBe(201);
     const path = `/api/messages/drafts/${draft.body.id}`;
-    expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+    expect((await request(app).post(`${path}/approve`).send({ chatId: draft.body.destination.chatId })).status).toBe(200);
     const refused = await request(app).post(`${path}/send`);
     expect(refused.status).toBe(501);
     expect(refused.body.code).toBe('SEND_NOT_SUPPORTED');
@@ -669,7 +728,7 @@ describe('Messages chat bridge routes', () => {
     const draftPath = `/api/messages/drafts/${draft.id}`;
     expect((await request(app).post(`${draftPath}/send`)).status).toBe(409);
     expect(signal.calls.some(call => call.method === 'send')).toBe(false);
-    expect((await request(app).post(`${draftPath}/approve`)).status).toBe(200);
+    expect((await request(app).post(`${draftPath}/approve`).send({ chatId: draft.destination.chatId })).status).toBe(200);
     expect((await request(app).post(`${draftPath}/send`)).status).toBe(200);
     expect(signal.calls.filter(call => call.method === 'send')).toEqual([
       { method: 'send', params: { account: workNumber, recipient: [peer], message: 'Example reply' } },
@@ -976,7 +1035,7 @@ describe('Slack workspace bridge routes', () => {
     const sendPath = `/api/messages/drafts/${draft.id}/send`;
     expect((await request(app).post(sendPath)).status).toBe(409);
     expect(posts).toHaveLength(0);
-    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`)).status).toBe(200);
+    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`).send({ chatId: draft.destination.chatId })).status).toBe(200);
     expect((await request(app).post(sendPath)).status).toBe(200);
     expect(posts).toEqual([expect.objectContaining({ workspace: 'work', channel: 'DDM', thread_ts: '1720000000.000001', text: 'Test reply' })]);
 
