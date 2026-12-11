@@ -217,7 +217,10 @@ async function loadFixture(page, origin, { showLayout, showScroll, showRealPages
     if (url.pathname.startsWith('/api/')) {
       const endpoint = url.pathname.slice(4);
       if (showVersionGuide && endpoint === '/capabilities/getting-started') return route.fulfill({ json: {
-        recipes: [{ id: 'local-coding', title: 'Local coding', group: 'Core', state: 'not_set_up', decision: 'interested', suggest: true }],
+        recipes: [
+          { id: 'voice-avatar', title: 'Animated avatar', group: 'Voice', state: 'configured', route: '/voice/call' },
+          { id: 'local-coding', title: 'Local coding', group: 'Core', state: 'not_set_up', decision: 'interested', suggest: true },
+        ],
         local: {
           recommendation: {
             id: 'example', model: { label: 'Example model', downloadSize: '1 GB' },
@@ -333,6 +336,12 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(panel.y).toBeGreaterThanOrEqual(0);
       expect(panel.y + panel.height).toBeLessThanOrEqual(800);
       await dialog.getByRole('button', { name: '2. Set up features' }).click();
+      const ready = dialog.getByRole('region', { name: 'Already configured' });
+      const readyHeading = ready.getByRole('heading', { name: 'Animated avatar' });
+      const pendingHeading = dialog.getByRole('heading', { name: 'Local coding' });
+      await readyHeading.waitFor();
+      expect(await readyHeading.locator('svg.text-port-success[aria-hidden="true"]').count()).toBe(1);
+      expect((await readyHeading.boundingBox()).y).toBeGreaterThan((await pendingHeading.boundingBox()).y);
       await dialog.getByRole('button', { name: 'Install example model' }).click();
       const confirmation = page.getByRole('dialog', { name: 'Confirm setup change' });
       await confirmation.getByRole('button', { name: 'Cancel' }).click();
