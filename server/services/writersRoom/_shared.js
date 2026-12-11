@@ -7,6 +7,7 @@ import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 // The one set of write queues for Writers Room records, shared by the local
 // mutators (local.js), the sync merges (both store backends) and tombstone
@@ -21,7 +22,7 @@ export const queueWorkWrite = createRecordWriteQueue();
 export const queueFolderWrite = createFileWriteQueue();
 export const queueExerciseWrite = createFileWriteQueue();
 
-export const nowIso = () => new Date().toISOString();
+export { nowIso };
 export const badRequest = (message) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });
 export const notFound = (what) => new ServerError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
 

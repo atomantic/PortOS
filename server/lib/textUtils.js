@@ -123,6 +123,9 @@ export function truncateOnBoundary(slug, max) {
   return (cut > 0 ? slug.slice(0, cut) : slug.slice(0, max)).replace(/-+$/, '');
 }
 
-/** `pluralize(1, 'item')` → "1 item"; `pluralize(2, 'item')` → "2 items"; a third arg gives an irregular plural. Server-side because it builds count prose too (`lib/systemIdle.js`). */
-export const pluralize = (count, singular, pluralForm = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : pluralForm}`;
+/**
+ * `pluralize(1, 'item')` → "1 item"; `pluralize(2, 'item')` → "2 items"; a third arg gives an irregular plural. Server-side because it builds count prose too (`lib/systemIdle.js`).
+ * The optional fourth arg formats the displayed count only (the singular test still reads the raw `count`), e.g. the client's grouped `formatCount`.
+ */
+export const pluralize = (count, singular, pluralForm = `${singular}s`, format = (n) => n) =>
+  `${format(count)} ${count === 1 ? singular : pluralForm}`;

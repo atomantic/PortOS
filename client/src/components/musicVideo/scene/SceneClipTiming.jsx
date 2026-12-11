@@ -2,8 +2,7 @@ import { stepButtonClass as STEP } from '../controlClasses.js';
 import { useState } from 'react';
 import { Minus, Plus } from '../../icons';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
-
-const plural = (n) => `${n} frame${n === 1 ? '' : 's'}`;
+import { pluralize } from '../../../lib/textUtils.js';
 
 function Stepper({ id, label, value, range, disabled, onSet, readout, less, more }) {
   const [draft, setDraft] = useState(null);
@@ -44,8 +43,8 @@ export default function SceneClipTiming({ fieldId, scene, disabled = false, disa
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
   const offset = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
   const rate = clipSpeedRate(scene);
-  const offsetText = offset > 0 ? `starts ${plural(offset)} into the clip`
-    : offset < 0 ? `clip starts ${plural(-offset)} later` : 'on the cut';
+  const offsetText = offset > 0 ? `starts ${pluralize(offset, 'frame')} into the clip`
+    : offset < 0 ? `clip starts ${pluralize(-offset, 'frame')} later` : 'on the cut';
   return (
     <div className="space-y-1" title={disabledReason || undefined}>
       <Stepper id={fieldId('speed')} label="Speed" value={speed} range={CLIP_SPEED_FPS_RANGE} disabled={disabled}

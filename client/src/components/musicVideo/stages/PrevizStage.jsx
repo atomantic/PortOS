@@ -19,7 +19,7 @@ import { ingredientPath } from '../../../lib/creativeLibraries.js';
 import { createCatalogIngredient, finishCatalogPrevizBuildJob, saveCatalogWorld, startCatalogPrevizBuildJob } from '../../../services/apiCatalog.js';
 import { draftWorldFromRouteMaps, worldClockText, worldSetFootprint } from '../../../../../server/lib/worldMap.js';
 import { sceneShotName } from '../../../lib/musicVideoStages.js';
-import { formatCount, formatDateTime, formatTimecode } from '../../../lib/formatters.js';
+import { formatCount, formatDateTime, formatTimecode, plural } from '../../../lib/formatters.js';
 import { shotNumbers } from '../shot/ShotStepper.jsx';
 import {
   backfillPrevizFromShots, previzCutProblems, previzPawnColors, updatePrevizCut, previzCutTiming, previzCutVisibleIds, previzPlaceGreybox, previzSetsWithoutGreybox, projectPreviz,
@@ -104,8 +104,6 @@ function Vehicles({ project, objects, onChange }) {
 }
 
 const CAMERA_STYLE_LABELS = { steady: 'Steady', handheld: 'Handheld shake', still: 'Still (snapshot)', documentary: 'Documentary drift' };
-
-const plural = (count, word) => `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
 
 /** The sets cuts play on that have no greybox, so those cuts play an empty set; each links to its Greybox panel. */
 function SetsWithoutGreybox({ sets, project, places, locked, jobRunning, onSavePreviz, onPlaceUpdated }) {

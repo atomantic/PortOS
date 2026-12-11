@@ -52,6 +52,7 @@ import {
 } from './localModelAssessments.js';
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { nowIso } from '../lib/nowIso.js';
 
 // One sweep at a time. This is a re-entrancy guard, not a concurrency control:
 // PortOS serves one user, and the thing being prevented is a second click (or a
@@ -71,8 +72,6 @@ let startingSweep = false;
 // Measure click refuses immediately; an unattended queue should ride out a short image
 // render but not wait all night behind LoRA training and look hung.
 const CLAIM_WAIT_MS = 10 * 60 * 1000;
-
-const nowIso = () => new Date().toISOString();
 
 /** Public snapshot. Never leaks the AbortController or the emit hook. */
 function snapshot() {

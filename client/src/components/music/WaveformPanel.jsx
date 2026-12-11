@@ -33,6 +33,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyl
 import { drawTrackWaveform, getTrack, renderTrackWaveform } from '../../services/apiTracks.js';
 import { isPaintedCanvas, normalizeWaveSketch } from '../../../../server/lib/waveSketch.js';
 import { PAINTED_CANVAS_LIMITS, paintedCanvasStats } from '../../../../server/lib/paintedCanvas.js';
+import { pluralize } from '../../lib/textUtils.js';
 
 // Before #8376 the latest drawing lived only in this per-viewer key; the track
 // is now the store, so the stale key is just cleared.
@@ -47,7 +48,6 @@ const FREQ_GUIDES = [100, 1000, 10000];
 // Theme tokens (RGB triplets), so the drawing follows the active PortOS theme.
 const VOICE_COLORS = ['rgb(var(--port-accent))', 'rgb(var(--port-accent-2))', 'rgb(var(--port-success))', 'rgb(var(--port-warning))', 'rgb(var(--port-error))', 'rgb(var(--port-text-muted))'];
 const voiceColor = (index) => VOICE_COLORS[index % VOICE_COLORS.length];
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One drawn cycle, shown twice so the loop seam is visible. */
 function ShapeDrawing({ name, points, color, usedBy }) {
@@ -162,13 +162,13 @@ const CanvasPainting = memo(function CanvasPainting({ canvas, peaksPath, playhea
     <>
       <div className="text-xs text-gray-400" data-testid="waveform-canvas-summary">
         <span className="text-white">{canvas.title || 'Untitled painting'}</span>
-        {' — '}{canvas.durationSec}s · {plural(stats.strokes, 'stroke')}
-        {stats.noise ? ` (${stats.noise} noise)` : ''} · {plural(stats.keyframes, 'keyframe')} · {plural(passages, 'passage')}
+        {' — '}{canvas.durationSec}s · {pluralize(stats.strokes, 'stroke')}
+        {stats.noise ? ` (${stats.noise} noise)` : ''} · {pluralize(stats.keyframes, 'keyframe')} · {pluralize(passages, 'passage')}
         {canvas.bpm ? ` · ${canvas.bpm} BPM` : ''}
       </div>
       <div className="rounded border border-port-border bg-port-bg p-2">
         <div className="relative">
-          <canvas ref={canvasRef} className="block w-full" style={{ height: `${CANVAS_HEIGHT}px` }} role="img" aria-label={`Spectrogram of the painting: ${plural(stats.strokes, 'stroke')} over ${canvas.durationSec} seconds`} />
+          <canvas ref={canvasRef} className="block w-full" style={{ height: `${CANVAS_HEIGHT}px` }} role="img" aria-label={`Spectrogram of the painting: ${pluralize(stats.strokes, 'stroke')} over ${canvas.durationSec} seconds`} />
           <svg viewBox={`0 0 ${PEAK_COLUMNS} 100`} className="mt-2 h-16 w-full" preserveAspectRatio="none" aria-hidden="true">
             <line x1="0" y1="50" x2={PEAK_COLUMNS} y2="50" stroke="rgb(var(--port-border))" vectorEffect="non-scaling-stroke" />
             <path d={peaksPath} stroke="rgb(var(--port-accent))" strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -201,7 +201,7 @@ const SketchDrawing = memo(function SketchDrawing({ sketch, peaksPath, playheadR
     <>
       <div className="text-xs text-gray-400">
         <span className="text-white">{sketch.title || 'Untitled drawing'}</span>
-        {' — '}{sketch.durationSec}s · {plural(shapes.length, 'drawn shape')} · {plural(sketch.voices.length, 'voice')} · {plural(noteCount, 'stroke')}
+        {' — '}{sketch.durationSec}s · {pluralize(shapes.length, 'drawn shape')} · {pluralize(sketch.voices.length, 'voice')} · {pluralize(noteCount, 'stroke')}
       </div>
 
       {shapes.length > 0 && (

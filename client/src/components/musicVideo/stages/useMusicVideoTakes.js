@@ -35,6 +35,7 @@ import { selectTakePatch, reviewTakePatch, markTakeAssetMarks, takeControl, revi
 import { handheldVideo, trimVideo, uploadGalleryVideo, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { validateImageFile } from '../../../lib/fileUpload.js';
+import { pluralize } from '../../../lib/textUtils.js';
 
 // Mirrors the server's handoff import cap, checked BEFORE uploading so an
 // oversized pick can't leave a gallery full of files nothing imported.
@@ -51,7 +52,6 @@ function handoffFileProblem(file, isVideo) {
 
 // The queue key for project-wide mark decisions, beside the per-shot ones.
 const MARKS_QUEUE = 'asset-marks';
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const handoffSlug = (name) => String(name || 'music-video').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'music-video';
 const handoffFilename = (name) => `${handoffSlug(name)}-handoff.json`;
 const handoffBundleFilename = (name) => `${handoffSlug(name)}-handoff.zip`;
@@ -349,7 +349,7 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   const exportHandoff = () => getMusicVideoHandoff(project.id, { silent: true })
     .then((manifest) => {
       downloadBlob(JSON.stringify(manifest, null, 2), handoffFilename(project.name), 'application/json');
-      toast.success(`Exported prompts for ${plural(manifest.scenes.length, 'scene')}`);
+      toast.success(`Exported prompts for ${pluralize(manifest.scenes.length, 'scene')}`);
     })
     .catch((err) => toast.error(err?.message || 'Handoff export failed'));
 
@@ -390,9 +390,9 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
         .then(({ project: next, imported, skipped }) => {
           const touched = new Set(imported.map((i) => i.sceneId));
           for (const scene of next.scenes || []) if (touched.has(scene.sceneId)) applyScene(projectId, scene);
-          if (imported.length) toast.success(`Imported ${plural(imported.length, 'take')} from ${provider}`);
+          if (imported.length) toast.success(`Imported ${pluralize(imported.length, 'take')} from ${provider}`);
           if (skipped.length) {
-            toast.error(`${plural(skipped.length, 'file')} matched no scene tag — they're in the gallery; use "Import take" on a scene to place them`);
+            toast.error(`${pluralize(skipped.length, 'file')} matched no scene tag — they're in the gallery; use "Import take" on a scene to place them`);
           }
         })
         .catch((err) => failures.push(err?.message || 'Handoff import failed'));

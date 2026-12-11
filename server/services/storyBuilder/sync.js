@@ -19,8 +19,8 @@ import {
   sanitizeSession,
   getStorySession,
 } from './crud.js';
+import { nowIso } from '../../lib/nowIso.js';
 
-const nowIso = () => new Date().toISOString();
 const store = () => getStoryBuilderStore(sanitizeSession);
 
 // ── Cross-machine sync (#730) ─────────────────────────────────────────────

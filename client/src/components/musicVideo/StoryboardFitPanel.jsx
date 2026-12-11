@@ -2,11 +2,10 @@ import { useMemo, useState } from 'react';
 import { AudioLines, Loader2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { fitMusicVideoToStoryboard } from '../../services/apiStoryboards.js';
-import { formatCount, formatTimecode } from '../../lib/formatters';
+import { formatCount, formatTimecode, plural } from '../../lib/formatters';
 import { fitStoryboardToSong, STORYBOARD_FIT_MIN_SHOT_SEC, storyboardFitSong } from '../../../../server/lib/storyboardFit.js';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 const SNAP_LABELS = { start: 'Song start', section: 'On a section', lyric: 'On a sung line', downbeat: 'On a downbeat', picked: 'Your pick' };
 const MARK_KINDS = { section: 'Section', lyric: 'Line' };
 

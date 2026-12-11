@@ -33,9 +33,9 @@ import {
 } from '../../lib/editorial/panelDisagreement.js';
 import { renderDigestText } from './readerPanelDigest.js';
 import { seedReviewFromFindings } from './manuscriptReview.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const CONSENSUS_CHECK_ID = 'reader-panel.consensus';
-const nowIso = () => new Date().toISOString();
 
 const panelDir = () => join(PATHS.data, 'pipeline-reader-panel');
 const snapshotPath = (seriesId) => join(panelDir(), `${seriesId}.json`);

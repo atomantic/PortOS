@@ -46,6 +46,7 @@ import { getIssue, listIssues } from './issues.js';
 import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const STAGE = 'pipeline-judge-issue';
 
@@ -82,8 +83,6 @@ const VERDICT_MAX = 400;
 const MAX_SENTENCES = 3;
 const MAX_REVISIONS = 3;
 const JUDGE_OUTPUT_RESERVE_TOKENS = 2_500;
-
-const nowIso = () => new Date().toISOString();
 
 const judgeDir = () => join(PATHS.data, 'pipeline-judge');
 const snapshotPath = (issueId) => join(judgeDir(), `${issueId}.json`);

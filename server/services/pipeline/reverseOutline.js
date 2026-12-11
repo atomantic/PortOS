@@ -33,6 +33,7 @@ import { getSeriesCanon } from './seriesCanon.js';
 import { collectManuscriptSections, sectionsCorpus } from './arcPlanner.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const STAGE = 'pipeline-reverse-outline';
 
@@ -85,7 +86,6 @@ const PLOTLINE_COLORS = Object.freeze([
 ]);
 const UNASSIGNED_PLOTLINE = Object.freeze({ id: '_unassigned', label: 'Unassigned', kind: 'other', color: '#6b7280' });
 
-const nowIso = () => new Date().toISOString();
 const colorForIndex = (i) => PLOTLINE_COLORS[i % PLOTLINE_COLORS.length];
 
 // ---------- per-series write tail ----------

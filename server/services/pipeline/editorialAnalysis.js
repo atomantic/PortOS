@@ -28,6 +28,7 @@ import { getIssue, listIssues } from './issues.js';
 import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const STAGE = 'pipeline-editorial-analysis';
 const ARC_DIRECTIONS = Object.freeze(['rising', 'falling', 'flat', 'complex']);
@@ -49,8 +50,6 @@ const NOTE_MAX = 500;
 // window (and the JSON instruction block with it) on a long issue and yield a
 // malformed response extractJson rejects.
 const ANALYSIS_OUTPUT_RESERVE_TOKENS = 4_000;
-
-const nowIso = () => new Date().toISOString();
 
 const editorialDir = () => join(PATHS.data, 'pipeline-editorial');
 const snapshotPath = (issueId) => join(editorialDir(), `${issueId}.json`);

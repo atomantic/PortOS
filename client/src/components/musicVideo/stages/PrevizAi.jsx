@@ -7,12 +7,11 @@ import WorldMap, { fitWorldView } from '../../catalog/WorldMapView';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { proposeMusicVideoPrevizEdit } from '../../../services/apiMusicVideo.js';
 import { saveCatalogWorld } from '../../../services/apiCatalog.js';
-import { formatCount } from '../../../lib/formatters.js';
+import { formatCount, plural } from '../../../lib/formatters.js';
 import { worldClockText } from '../../../../../server/lib/worldMap.js';
 
 const inputCls = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs';
 const PART_ORDER = ['world', 'timeline', 'vehicles', 'cuts', 'pawnColors', 'cameraStyles'];
-const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 
 const cutLine = (patch, nameOf, numberOf) => {
   const bits = [];

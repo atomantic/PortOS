@@ -16,6 +16,7 @@ import { createUniverse, deleteUniverse } from '../universeBuilder.js';
 import { createSeries } from '../pipeline/series.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 export const ERR_NOT_FOUND = 'STORY_BUILDER_NOT_FOUND';
 export const ERR_VALIDATION = 'STORY_BUILDER_VALIDATION';
@@ -38,8 +39,6 @@ export const IMPORT_READY_STEPS = Object.freeze(['idea', 'plotArc', 'characters'
 export const AESTHETIC_LOCK_FIELDS = Object.freeze([
   'logline', 'premise', 'styleNotes', 'influencesEmbrace', 'influencesAvoid',
 ]);
-
-const nowIso = () => new Date().toISOString();
 
 // Group → header label for the composed fallback seed. Prefer the ACTIVE
 // registry's canonical label (getActiveCatalogType covers user-defined types

@@ -35,6 +35,7 @@ import { seriesStore, getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { collectManuscriptSections, sectionsCorpus } from './arcPlanner.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { nowIso } from '../../lib/nowIso.js';
 
 const STAGE = 'pipeline-continuity-bible';
 
@@ -72,8 +73,6 @@ const ANCHOR_MAX = 240;
 // mirrors reverseOutline) — the corpus scales to fill the window above a manuscript
 // floor, so a big-context model reads the whole manuscript while a small one trims.
 const LEDGER_OUTPUT_RESERVE_TOKENS = 6_000;
-
-const nowIso = () => new Date().toISOString();
 
 // ---------- per-series write tail ----------
 
