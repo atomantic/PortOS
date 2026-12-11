@@ -559,6 +559,7 @@ describe('cosToolRegistry', () => {
       'x-saved.act',
       'x-saved.render',
       'x-saved.close',
+      'media.render-draft',
       'portos.decide',
       'brain.search',
       'brain.capture',

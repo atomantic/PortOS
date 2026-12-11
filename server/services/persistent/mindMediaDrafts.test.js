@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { evaluateMindMediaDraft, assertMindMediaDispatch, queueMindMediaDraft } from './mindMediaDrafts.js';
+import { mergeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
+
+const deps = vi.hoisted(() => ({ config: vi.fn(), image: vi.fn(), video: vi.fn() }));
+vi.mock('../cos/cosState.js', () => ({ getConfig: deps.config }));
+vi.mock('../imageGen/submitJob.js', () => ({ executeImageGenerate: deps.image }));
+vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: deps.video }));
+const configure = mediaPolicy => deps.config.mockResolvedValue({ persistentMindWakeSignals: { mediaPolicy } });
+
+describe('Mind media draft admission', () => {
+  beforeEach(() => { vi.resetAllMocks(); configure(undefined); });
+
+  it('keeps local X drafts but makes standalone and each hosted kind opt-in', () => {
+    expect(evaluateMindMediaDraft(undefined, { kind: 'image', backend: 'local' })).toBeNull();
+    expect(evaluateMindMediaDraft(undefined, { kind: 'image', backend: 'local', standalone: true })).toMatch(/Standalone/);
+    expect(evaluateMindMediaDraft(undefined, { kind: 'video', backend: 'fal' })).toMatch(/off/);
+    const policy = mergeMindMediaPolicy({ image: { fal: 'allow' } }, { standalone: true });
+    expect(evaluateMindMediaDraft(policy, { kind: 'image', backend: 'fal', standalone: true })).toBeNull();
+    expect(evaluateMindMediaDraft(policy, { kind: 'video', backend: 'fal', standalone: true })).toMatch(/off/);
+  });
+
+  it('fails closed on unsupported adapters, unknown quotas, and malformed policy', async () => {
+    configure({ video: { grok: 'allow', fal: 'quota' } });
+    await expect(queueMindMediaDraft({ kind: 'video', backend: 'grok', prompt: 'A landscape' })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    await expect(queueMindMediaDraft({ kind: 'video', backend: 'fal', prompt: 'A landscape' })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    expect(deps.video).not.toHaveBeenCalled();
+    expect(evaluateMindMediaDraft({ video: { local: 'typo' } }, { kind: 'video', backend: 'local' })).toMatch(/off/);
+  });
+
+  it('pins one hosted provider without falling back and rechecks permission at dispatch', async () => {
+    configure({ standalone: true, video: { fal: 'allow' } });
+    deps.video.mockResolvedValue({ jobId: 'test-job' });
+    const render = { kind: 'video', backend: 'fal', prompt: 'A landscape', standalone: true };
+    await expect(queueMindMediaDraft(render)).resolves.toMatchObject({ backend: 'fal', mediaJobId: 'test-job' });
+    expect(deps.video).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      backend: 'fal', mode: 'text', falDuration: 6,
+    }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true } });
+    await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'fal', mindResearch: true, mindMediaOrigin: { standalone: true } })).resolves.toBeUndefined();
+    configure({ standalone: true, video: { fal: 'off' } });
+    await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'fal', mindResearch: true, mindMediaOrigin: { standalone: true } })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    // Manual Media Gen uses its existing authorization, not this policy.
+    await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'fal' })).resolves.toBeUndefined();
+    await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'text', mindResearch: true, remoteMedia: {} })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+  });
+});

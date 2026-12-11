@@ -265,12 +265,16 @@ router.get('/mind/signals', asyncHandler(async (_req, res) => {
     import('../lib/persistent/persistentMindWakeSignals.js'),
   ]);
   const signals = await readPersistentMindWakeSignals(root);
+  const { describeMindMediaBackends } = await import('../lib/persistent/mindMediaPolicy.js');
+  const wakeConfig = normalizePersistentMindWakeSignals(root.config?.persistentMindWakeSignals);
   res.json({
     signals: signals.map(({ items, ...signal }) => ({ ...signal, items: items.map(({ promptLine: _promptLine, ...item }) => item) })),
     inputs: describePersistentMindWakeInputs(root),
     limits: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS,
     includeProviderUsage: root.config?.persistentMindWakeSignals?.includeProviderUsage === true,
-    grokVideoRule: normalizePersistentMindWakeSignals(root.config?.persistentMindWakeSignals).grokVideoRule,
+    grokVideoRule: wakeConfig.grokVideoRule,
+    mediaPolicy: wakeConfig.mediaPolicy,
+    mediaBackends: describeMindMediaBackends(),
   });
 }));
 

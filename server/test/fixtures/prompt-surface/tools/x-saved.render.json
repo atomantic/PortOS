@@ -1,9 +1,36 @@
 {
   "name": "x-saved.render",
-  "description": "Queue one original text-to-image or short text-to-video draft for an open saved X post, using the local Media Gen queue. Only available when that account opted in to local draft renders. No uploads, paid providers, peer routing, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.",
+  "description": "Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts and the instance must allow the chosen provider. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.",
   "schema": {
     "type": "object",
     "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "image",
+          "video"
+        ]
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "local",
+          "codex",
+          "grok",
+          "agy",
+          "fal",
+          "runway",
+          "gemini",
+          "higgsfield",
+          "google",
+          "reactor"
+        ]
+      },
+      "prompt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 3000
+      },
       "accountId": {
         "type": "string",
         "format": "uuid",
@@ -12,25 +39,13 @@
       "remoteId": {
         "type": "string",
         "pattern": "^\\d{1,25}$"
-      },
-      "kind": {
-        "type": "string",
-        "enum": [
-          "image",
-          "video"
-        ]
-      },
-      "prompt": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 3000
       }
     },
     "required": [
-      "accountId",
-      "remoteId",
       "kind",
-      "prompt"
+      "prompt",
+      "accountId",
+      "remoteId"
     ],
     "additionalProperties": false
   },

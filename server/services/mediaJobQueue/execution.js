@@ -642,6 +642,10 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
         await assertFableLoomDispatchInputs(safeParams);
       }
       await assertReviewedReferenceDispatch(job, safeParams);
+      if (safeParams.mindResearch === true && !isLocalFinishReplay(job)) {
+        const { assertMindMediaDispatch } = await loadMediaRuntimeModule('mindMediaDrafts');
+        await assertMindMediaDispatch(job, safeParams);
+      }
       // Remote recovery must still reach its adapter to cancel an existing render.
       // Local cancellation before dispatch owns no provider process to stop.
       if (job.cancelRequested && !mustDispatchToCancel(job)) {

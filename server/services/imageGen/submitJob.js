@@ -81,7 +81,7 @@ export async function enqueueLoggedImage(job, { source = null } = {}) {
 // `data` is already validated. Uploaded temp paths are returned for callers that own cleanup;
 // the HTTP route cleans every upload after dispatch settles. A caller with no uploads
 // gets an empty list.
-export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false } = {}) {
+export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false, mindMediaOrigin = null } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
@@ -89,7 +89,10 @@ export async function executeImageGenerate({ correlationId, ...data }, files = {
     referenceImageFields: REFERENCE_IMAGE_FIELDS,
   });
 
-  if (mindResearch) params.mindResearch = true;
+  if (mindResearch) {
+    params.mindResearch = true;
+    if (mindMediaOrigin) params.mindMediaOrigin = mindMediaOrigin;
+  }
   let dispatched;
   try {
     dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId });
