@@ -6,7 +6,7 @@ import { LTX_VIDEO_DECODERS } from './ltxVideoDecoder.js';
 import { z } from './schema/index.js';
 import { VIDEO_GEN_MODES } from './generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
-import { grokVideoDurationSchema, modelDownloadQuerySchema } from './sharedSchemas.js';
+import { grokVideoLengthSchema, modelDownloadQuerySchema } from './sharedSchemas.js';
 import { HANDHELD_SEED_MAX } from './handheldCamera.js';
 import { JSON_BODY_LIMIT_BYTES } from './uploadLimits.js';
 import { VERTICAL_RATIO_IDS } from './verticalReframe.js';
@@ -196,12 +196,11 @@ export const generateBodySchema = z.object({
   // width/height (mapped to an aspect ratio), sourceImageFile/sourceImage,
   // and their own duration field.
   backend: z.enum(VIDEO_GEN_MODES).optional(),
-  // Grok image_to_video clip length in seconds — the shared schema (see
-  // lib/grokVideoClip.js for which lengths grok actually delivers). Multipart
-  // bodies arrive as strings, so coerce first.
+  // Grok video length in seconds (lib/grokVideoClip.js): one clip up to 15s,
+  // chained clips past it. Multipart bodies arrive as strings, so coerce first.
   grokDuration: z.preprocess(
     (v) => (v == null || v === '' ? undefined : Number(v)),
-    grokVideoDurationSchema.optional(),
+    grokVideoLengthSchema.optional(),
   ),
   // Model, length, output size, provider audio and seed for fal.ai, Runway,
   // Higgsfield and Google Veo, named per provider (lib/hostedVideoClipFields.js).

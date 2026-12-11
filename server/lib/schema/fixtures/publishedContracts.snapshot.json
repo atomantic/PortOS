@@ -186,6 +186,18 @@
            {
             "type": "number",
             "const": 15
+           },
+           {
+            "type": "number",
+            "const": 20
+           },
+           {
+            "type": "number",
+            "const": 25
+           },
+           {
+            "type": "number",
+            "const": 30
            }
           ]
          },

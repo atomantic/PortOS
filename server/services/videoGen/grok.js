@@ -38,7 +38,7 @@ import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImage
 import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
-import { runGrokDurationChain } from './grokChain.js';
+import { cancelGrokChain, runGrokDurationChain } from './grokChain.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -75,7 +75,10 @@ const runner = createCliMediaJobRunner({
 });
 const { jobs, activeJobs, preparations, finalizeJobFailure } = runner;
 
-export const { getActiveJob, attachSseClient, cancel, cancelAll } = runner;
+export const { getActiveJob, attachSseClient, cancelAll } = runner;
+
+/** Cancel one render: a chained job stops its current clip and starts no more. */
+export const cancel = (jobId) => cancelGrokChain(jobId, runner.cancel) ?? runner.cancel(jobId);
 
 // MP4/QuickTime signature: a top-level `ftyp` box at byte offset 4. Grok is
 // directed to save MP4; anything else (webm, text error, truncated file) is
