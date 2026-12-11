@@ -109,17 +109,18 @@ describe('XSavedPanel', () => {
     await waitFor(() => expect(renders).toBeChecked());
   });
 
-  it('defaults to ignoring likes on replies to the watched account and persists switching it off', async () => {
+  it('defaults to source posts and persists opting in to all replies', async () => {
     const user = userEvent.setup();
-    const updated = { ...watch, ignoreOwnReplyLikes: false };
+    const replyRules = { ignoreReplyLikes: false, ignoreOwnReplyLikes: false };
+    const updated = { ...watch, ...replyRules };
     api.updateXSavedWatch.mockResolvedValue(updated);
     api.getXSaved.mockResolvedValueOnce({ watch, posts: [] }).mockResolvedValue({ watch: updated, posts: [] });
     renderPanel();
-    const related = await screen.findByRole('checkbox', { name: 'Ignore likes on replies to your posts' });
-    expect(related).toBeChecked();
-    await user.click(related);
-    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, { ignoreOwnReplyLikes: false }, { silent: true });
-    await waitFor(() => expect(related).not.toBeChecked());
+    const likedPosts = await screen.findByRole('combobox', { name: 'Which liked posts to watch' });
+    expect(likedPosts).toHaveValue('source');
+    await user.selectOptions(likedPosts, 'all');
+    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, replyRules, { silent: true });
+    await waitFor(() => expect(likedPosts).toHaveValue('all'));
   });
 
   it('saves watch settings as they change', async () => {
