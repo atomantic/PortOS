@@ -547,10 +547,7 @@ async function planAnchorRender({ recordId, record, manifest, body, genKey }) {
 }
 
 function resolveReferenceRenderRoute(settings, body, mode, spritePin) {
-  // No edit-capability fallback here: every queueable backend accepts an input
-  // image (local `--image-path`, codex `referenced_image_paths`, grok
-  // `image_edit.image`, agy `ImagePaths` — see EDIT_INCAPABLE_IMAGE_MODES), so
-  // the seed a reference render carries can go wherever the ladder resolved.
+  // External conditioning is checked after the planner supplies its inputs.
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
   // The model the provider will ACTUALLY run, for candidate provenance —
   // grok picks its model internally, so its sidecars record null. body.model
@@ -646,12 +643,15 @@ async function startReferenceGenerationImpl(recordId, body, upload = null) {
       ...(designReferencePath ? { designReferencePath } : {}),
     },
   };
+  const external = mode === IMAGE_GEN_MODE.EXTERNAL
+    ? (await import('../imageGen/external.js')).externalImageJobParams(settings, baseParams)
+    : null;
   const params = cloud
     ? { ...cloudJobParams, ...baseParams }
       // Thread the resolved model (request override → saved local model) —
       // the queue dispatches straight to local.generateImage, which does NOT
       // read settings and would otherwise fall back to its own default.
-      : { mode, pythonPath: settings.imageGen?.local?.pythonPath || null, ...(effectiveModel ? { modelId: effectiveModel } : {}), ...baseParams };
+      : external || { mode, pythonPath: settings.imageGen?.local?.pythonPath || null, ...(effectiveModel ? { modelId: effectiveModel } : {}), ...baseParams };
 
   const { jobId } = await enqueueJob({ kind: 'image', params, owner: 'sprites' });
   console.log(`🧍 sprite reference render queued ${recordId}/${anchorId} mode=${mode} jobId=${jobId.slice(0, 8)}`);

@@ -50,7 +50,7 @@ export function buildPortraitPrompt(ingredient) {
 
 /**
  * Resolve the queue-backed image-gen mode + per-job base params, or a not-ready marker when
- * first-pass gen can't run as a background batch (external mode, codex disabled). Reads
+ * first-pass gen has no usable renderer (missing endpoint, disabled provider). Reads
  * settings like the imageGen route + universeBuilderRender so the cleanC2PA / denoise cleaners
  * apply as in a manual portrait render.
  *
@@ -72,8 +72,8 @@ async function resolveOrRouteQueueParams(project = null) {
 async function resolveQueueModeParams(project = null) {
   const settings = await getSettings();
   // Render-target ladder: the CD project's persisted renderBackend image pin → the
-  // series-first-pass pin in settings.renderDefaults → the install default → external (not
-  // ready). The record pin is usability-gated by the resolver, matching
+  // series-first-pass pin in settings.renderDefaults → the install default → external.
+  // The record pin follows the shared resolver, matching
   // enforceRenderBackendPin's live-settings contract.
   const projectPin = project?.renderBackend?.image || null;
   const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.SERIES_FIRST_PASS, {
@@ -107,8 +107,16 @@ async function resolveQueueModeParams(project = null) {
       },
     };
   }
-  // external (or unknown mode): synchronous SD-API isn't suited to a background batch and
-  // doesn't route through the durable attach hook, so first-pass gen sits out.
+  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('../imageGen/external.js');
+    try {
+      const cleaners = resolveImageCleaners(undefined, settings, mode);
+      return { mode, ready: true, jobParams: externalImageJobParams(settings, cleaners) };
+    } catch (err) {
+      if (!(err instanceof ServerError)) throw err;
+      return { mode, ready: false, reason: err.code };
+    }
+  }
   return { mode, ready: false, reason: 'mode-unsupported' };
 }
 

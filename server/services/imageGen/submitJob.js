@@ -7,7 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { REFERENCE_IMAGE_FIELDS } from '../../lib/imageGenValidation.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';
-import { configuredSdUrl, sdTarget } from './external.js';
+import { externalImageJobParams } from './external.js';
 import { prepareFableLoomImageParams } from './fableLoomParams.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
 import { prepareGenerateParams, quickEditCompositionDigest, resolveLocalImageModel } from './prepareParams.js';
@@ -261,8 +261,7 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, job
     });
   }
   if (mode !== IMAGE_GEN_MODE.EXTERNAL) throw new ServerError('Unknown image backend', { status: 400 });
-  const target = sdTarget(configuredSdUrl(settings));
-  const queued = await enqueueLoggedImage({ kind: 'image', params: { ...params, mode, sdTarget: target } }, { source, jobId });
+  const queued = await enqueueLoggedImage({ kind: 'image', params: externalImageJobParams(settings, params) }, { source, jobId });
   return queuedImageResponse({ ...queued, mode, model: null });
 }
 

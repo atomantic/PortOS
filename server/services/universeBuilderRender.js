@@ -66,7 +66,7 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
   const settings = await getSettings();
   // Render-target ladder (#3231): body.mode → the universe's persisted pin
   // (Phase 3) → the universe-bible pin in settings.renderDefaults → the
-  // install default → external (rejected below). body.cloudModel wins over
+  // install default → external. body.cloudModel wins over
   // the record's imageModelId pin the same way.
   const renderPin = recordRenderPin(universe);
   const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_BIBLE, {
@@ -77,12 +77,9 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
   });
 
-  // Reject `external` mode upfront — batch rendering against a remote SD-API
-  // would block this request for the entire batch, and we don't want to leave
-  // an orphaned media collection behind when we discover this mid-loop below.
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {
     throw new ServerError(
-      'Batch render requires local, codex, or grok mode — switch image-gen mode in Media Gen Settings → Backend',
+      'Batch render requires a queued image backend — switch image-gen mode in Media Gen Settings → Backend',
       { status: 400, code: 'WORLD_BUILDER_EXTERNAL_UNSUPPORTED' },
     );
   }
@@ -101,6 +98,9 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
 
   // Refuse a batch the media queue cannot hold (#8326) whole — before the
   // collection is provisioned or any render lands — rather than half-queue it.
+  const external = mode === IMAGE_GEN_MODE.EXTERNAL
+    ? (await import('./imageGen/external.js')).externalImageJobParams(settings, {})
+    : null;
   assertMediaQueueRoom(compiled.length);
 
   // Provision the collection up front so renders can be tagged as they
@@ -198,8 +198,7 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
     const jobParams = cloud
       ? { ...cloud.jobParams, cleanC2PA, denoise, ...params }
-      // mode === IMAGE_GEN_MODE.LOCAL (validated upfront).
-      : { pythonPath: localModel.pythonPath, modelId: localModel.selectedModel.id, cleanC2PA, denoise, ...params };
+      : external ? { ...external, cleanC2PA, denoise, ...params } : { pythonPath: localModel.pythonPath, modelId: localModel.selectedModel.id, cleanC2PA, denoise, ...params };
     const queued = await enqueueJob({ kind: 'image', params: jobParams }).catch(async (err) => {
       // Refused part-way (another producer filled the queue after the
       // preflight): the rest will never be enqueued, so release them from the

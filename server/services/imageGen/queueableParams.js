@@ -11,7 +11,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 
 /**
  * @param {object} settings - getSettings() result
@@ -33,6 +33,10 @@ export async function queueableImageParams(settings, { mode = null, model = null
   if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, resolved.mode);
   if (resolved.cloud) return { ...resolved.cloud.jobParams, ...common, cleanC2PA, denoise };
+  if (resolved.mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('./external.js');
+    return externalImageJobParams(settings, { ...common, cleanC2PA, denoise });
+  }
   const { resolveLocalImageModel } = await import('./prepareParams.js');
   const { pythonPath, selectedModel } = resolveLocalImageModel(settings, { ...common, modelId: model || common.modelId }, resolved.modelCandidates);
   return { ...common, cleanC2PA, denoise, pythonPath, ...(selectedModel?.id ? { modelId: selectedModel.id } : {}) };

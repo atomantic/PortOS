@@ -23,6 +23,7 @@
           "gemini",
           "higgsfield",
           "google",
+          "external",
           "reactor"
         ]
       },

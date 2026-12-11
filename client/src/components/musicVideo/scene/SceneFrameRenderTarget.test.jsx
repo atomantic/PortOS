@@ -67,6 +67,10 @@ describe('frame Render on control', () => {
     expect(pick.textContent).toContain('Project setting · Grok · example-model');
     expect(screen.queryByLabelText('Model')).toBeNull();
 
+    fireEvent.change(pick, { target: { value: 'external' } });
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    expect(frameRenderTargetOverrides('external')).toEqual({ mode: 'external' });
+
     fireEvent.change(pick, { target: { value: 'grok' } });
     expect(screen.queryByLabelText('Model')).toBeNull();
     expect(lastFrameRenderTarget()).toEqual({ pick: 'grok', options: {} });

@@ -165,10 +165,10 @@ describe('enqueueFirstPassPortraits', () => {
     expect(enqueueJob.mock.calls[0][0].params.modelId).toBe('pinned-flux');
   });
 
-  it('skips gracefully for external mode (not queue-backed)', async () => {
+  it('skips an External render when the endpoint is missing', async () => {
     getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
     const out = await enqueueFirstPassPortraits([{ ingredientId: 'a' }]);
-    expect(out).toEqual({ mode: 'external', enqueued: [], skipped: [], reason: 'mode-unsupported' });
+    expect(out).toEqual({ mode: 'external', enqueued: [], skipped: [], reason: 'IMAGE_GEN_NOT_CONFIGURED' });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
@@ -259,11 +259,11 @@ describe('enqueueFirstPassSceneFrames (#1867)', () => {
     expect(out.skipped).toEqual([{ sceneId: 's1', reason: 'no-prompt' }]);
   });
 
-  it('skips gracefully for external mode (not queue-backed)', async () => {
+  it('skips an External render when the endpoint is missing', async () => {
     getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
     const project = { id: 'cd-1', treatment: { scenes: [scene()] } };
     const out = await enqueueFirstPassSceneFrames(project);
-    expect(out).toEqual({ mode: 'external', enqueued: [], skipped: [], reason: 'mode-unsupported' });
+    expect(out).toEqual({ mode: 'external', enqueued: [], skipped: [], reason: 'IMAGE_GEN_NOT_CONFIGURED' });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 

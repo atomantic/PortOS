@@ -257,13 +257,12 @@ async function enforceRenderBackendPin(kind, params, project) {
 
   const pin = project?.renderBackend?.[kind];
   const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
-  if (!pin?.mode && !targetDefaults.imageMode) return params;
+  if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return params;
 
   // Project pin (explicit, per-record) → creative-agent renderDefaults pin —
   // both usability-laddered so a disabled backend degrades instead of failing
-  // a nightly commission. One ladder covers text-to-image and edit/reference
-  // renders alike: every queueable backend accepts input images.
-  const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode, settings);
+  // a nightly commission. External remains exact and accepts text only.
+  const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode || params.mode, settings);
   // Mode is laddered above; this threads the creative-agent renderDefaults
   // imageModel into the cloud job params (#3231). The project's own
   // `pin.modelId` is deliberately NOT passed as the cloud model override —
@@ -271,6 +270,10 @@ async function enforceRenderBackendPin(kind, params, project) {
   // on the local branch below.
   const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.CREATIVE_AGENT, { mode });
   if (cloud) return { ...params, ...cloud.jobParams };
+  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('../../imageGen/external.js');
+    return externalImageJobParams(settings, params);
+  }
   return {
     ...params,
     mode: IMAGE_GEN_MODE.LOCAL,

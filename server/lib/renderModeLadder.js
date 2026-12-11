@@ -11,17 +11,18 @@ import {
   CLOUD_IMAGE_GEN_MODES,
   IMAGE_GEN_MODE,
   QUEUEABLE_IMAGE_MODES,
+  configuredSdUrl,
 } from './generationModes.js';
 import { normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
 
-/**
- * Can the queue-backed surfaces render in `mode` right now? Local is always usable (its pythonPath/model validation happens per call site); external isn't queueable; a cloud CLI needs its own opt-in toggle. `QUEUEABLE_IMAGE_MODES` is LOCAL plus every
- * `CLOUD_IMAGE_GEN_MODES` mode (each enable/disable-able via `settings.imageGen.<mode>.enabled`), so no per-provider spec lookup is needed (contrast `resolveCloudProviderConfig`, imageGen/cloudProviderConfig.js, unsafe to import from a leaf).
- * No edit/i2i variant: every queueable backend accepts an input image.
- */
+/** Hosted backends require opt-in. External uses the configured SD API endpoint. */
 export function isModeUsable(settings, mode) {
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) return false;
   if (mode === IMAGE_GEN_MODE.LOCAL) return true;
+  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const endpoint = URL.parse(configuredSdUrl(settings) || '');
+    return endpoint?.protocol === 'http:' || endpoint?.protocol === 'https:';
+  }
   return settings?.imageGen?.[mode]?.enabled === true;
 }
 
@@ -74,7 +75,9 @@ export function resolveRenderTargetPins(settings, target, {
     { imageMode: recordMode, imageModelId: recordModel },
     { imageMode: defaults.imageMode, imageModelId: defaults.imageModel },
   ];
-  const usable = (candidate) => isModeUsable(settings, candidate);
+  // Keep an explicit saved External pin even when the endpoint was removed.
+  // Dispatch can then report the missing endpoint before sending the prompt.
+  const usable = (candidate) => candidate === IMAGE_GEN_MODE.EXTERNAL || isModeUsable(settings, candidate);
   const pin = resolveRenderPins(sources, { usable });
   const installMode = settings?.imageGen?.mode;
   // Saved cloud preferences may outlive their enable toggle. Keep explicit

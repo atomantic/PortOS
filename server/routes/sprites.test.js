@@ -633,10 +633,16 @@ describe('sprites routes', () => {
     expect(reference.startReferenceGeneration.mock.calls[0][2]).not.toHaveProperty('originalname');
   });
 
-  it('POST /:id/reference/generate rejects a non-queueable mode', async () => {
-    const r = await request(app).post('/api/sprites/pioneer/reference/generate')
-      .send({ target: 'main', mode: 'external' });
-    expect(r.status).toBe(400);
+  it('POST /:id/reference/generate forwards External and rejects a non-queueable mode', async () => {
+    const path = '/api/sprites/pioneer/reference/generate';
+    const external = await request(app).post(path).send({ target: 'main', mode: 'external' });
+    expect(external.status).toBe(200);
+    expect(reference.startReferenceGeneration).toHaveBeenCalledWith(
+      'pioneer', expect.objectContaining({ mode: 'external' }), null,
+    );
+    const unknown = await request(app).post(path).send({ target: 'main', mode: 'unknown' });
+    expect(unknown.status).toBe(400);
+    expect(reference.startReferenceGeneration).toHaveBeenCalledOnce();
   });
 
   it('POST /:id/reference/lock validates and forwards', async () => {

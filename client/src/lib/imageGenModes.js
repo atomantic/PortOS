@@ -28,6 +28,7 @@ import {
   GENERATION_MODE_LABELS as MODE_LABELS,
   IMAGE_GEN_MODE,
   MEDIA_JOB_EXECUTION_LANES,
+  QUEUEABLE_IMAGE_MODES,
   VIDEO_GEN_MODES,
   mediaJobExecutionLane,
 } from '../../../server/lib/generationModes.js';
@@ -188,18 +189,11 @@ export { RENDER_TARGET_OPTIONS } from '../../../server/lib/renderTargets.js';
 // local accelerator.
 export const isCloudVideoMode = (mode) => CLOUD_VIDEO_GEN_MODES.includes(mode);
 
-// Backends a record pin or a one-shot frame render can name. External is an
-// install route, not a choice on those pickers.
+// Keep the existing picker order, with External appended as a text-only choice.
 export const IMAGE_PIN_MODES = Object.freeze([
-  IMAGE_GEN_MODE.LOCAL,
-  IMAGE_GEN_MODE.CODEX,
-  IMAGE_GEN_MODE.GROK,
-  IMAGE_GEN_MODE.AGY,
-  IMAGE_GEN_MODE.FAL,
-  IMAGE_GEN_MODE.RUNWAY,
-  IMAGE_GEN_MODE.HIGGSFIELD,
-  IMAGE_GEN_MODE.GOOGLE,
+  ...QUEUEABLE_IMAGE_MODES.filter((mode) => ![IMAGE_GEN_MODE.GEMINI, IMAGE_GEN_MODE.EXTERNAL].includes(mode)),
   IMAGE_GEN_MODE.GEMINI,
+  IMAGE_GEN_MODE.EXTERNAL,
 ]);
 
 export { RUNWAY_IMAGE_DISCLOSURE, RUNWAY_IMAGE_MODELS, RUNWAY_IMAGE_DEFAULT_MODEL, RUNWAY_IMAGE_MODEL_IDS, getRunwayImageModel } from '../../../server/lib/runwayImageModels.js';
@@ -295,7 +289,7 @@ export function localModelSelectOptions(models, pinned, fallbackId = LOCAL_IMAGE
  */
 export function renderPinLadder(sources, availableBackends = null) {
   const { mode, modelId } = resolveRenderPins(sources, {
-    usable: (candidate) => !Array.isArray(availableBackends)
+    usable: (candidate) => candidate === IMAGE_GEN_MODE.EXTERNAL || !Array.isArray(availableBackends)
       || availableBackends.some((backend) => backend.id === candidate),
   });
   return { mode, modelId };

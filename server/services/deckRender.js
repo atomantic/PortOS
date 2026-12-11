@@ -74,6 +74,9 @@ export async function renderDeckCards(deckId, { cardIds, onlyMissing = false, mo
     ? resolveLocalImageModel(settings, { modelId: model || localPinModel || undefined })
     : null;
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
+  const external = mode === IMAGE_GEN_MODE.EXTERNAL
+    ? (await import('./imageGen/external.js')).externalImageJobParams(settings, {})
+    : null;
   // Refuse a batch the media queue cannot hold (#8326) whole, before any card
   // is queued, rather than landing part of it.
   assertMediaQueueRoom(targets.length);
@@ -96,7 +99,7 @@ export async function renderDeckCards(deckId, { cardIds, onlyMissing = false, mo
     };
     const params = cloud
       ? { ...cloud.jobParams, ...base }
-      : {
+      : external ? { ...external, ...base } : {
         mode,
         pythonPath: localModel?.pythonPath || null,
         ...(localModel?.selectedModel?.id ? { modelId: localModel.selectedModel.id } : {}),

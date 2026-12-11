@@ -120,7 +120,7 @@ export async function resolveCatalogImageTarget(id) {
  */
 export function resolveImageTargetLimits(settings, renderTarget, pins, refusal, localModelId = undefined) {
   const target = resolveRenderTargetConfig(settings, renderTarget, pins);
-  if (!QUEUEABLE_IMAGE_MODES.includes(target.mode)) throw new ServerError(refusal, { status: 400 });
+  if (target.mode === IMAGE_GEN_MODE.EXTERNAL || !QUEUEABLE_IMAGE_MODES.includes(target.mode)) throw new ServerError(refusal, { status: 400 });
   const cloud = target.cloud;
   if (cloud && !cloud.enabled) throw cloud.disabledError;
   const local = target.mode === IMAGE_GEN_MODE.LOCAL

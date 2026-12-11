@@ -44,9 +44,12 @@ export const METERED_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filte
 
 const modeEnum = (ids) => Object.freeze(Object.fromEntries(ids.map(id => [id.toUpperCase(), id])));
 
-// Modes allowed by downstream render surfaces. External SD-API is queued by Image Gen only.
-export const QUEUEABLE_IMAGE_MODES = Object.freeze([LOCAL, ...CLOUD_IMAGE_GEN_MODES]);
-export const IMAGE_GEN_MODES = Object.freeze([EXTERNAL, ...QUEUEABLE_IMAGE_MODES]);
+// These queues can dispatch text-to-image on External. Surfaces requiring image
+// conditioning use the narrower capability list in imageGenCapabilities.js.
+export const QUEUEABLE_IMAGE_MODES = Object.freeze([LOCAL, ...CLOUD_IMAGE_GEN_MODES, EXTERNAL]);
+export const IMAGE_GEN_MODES = Object.freeze([EXTERNAL, LOCAL, ...CLOUD_IMAGE_GEN_MODES]);
+
+export const configuredSdUrl = (settings) => settings?.imageGen?.external?.sdapiUrl || settings?.imageGen?.sdapiUrl || null;
 export const IMAGE_GEN_MODE = modeEnum(IMAGE_GEN_MODES);
 
 // Local video's text/image/fflf modes are a separate semantic value.

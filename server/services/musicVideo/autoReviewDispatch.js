@@ -42,7 +42,7 @@ async function frameRoute(project, env) {
     recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true,
   });
   if (!QUEUEABLE_IMAGE_MODES.includes(resolved.mode)) {
-    return unavailable(`The ${resolved.mode} image backend renders synchronously and cannot run unattended — pin a queued frame backend, or generate this frame on the board`);
+    return unavailable(`The ${resolved.mode} image backend is unavailable for unattended rendering — pin a queued frame backend, or generate this frame on the board`);
   }
   const model = resolved.mode === IMAGE_GEN_MODE.LOCAL
     ? selectLocalImageModelFromSettings(env.settings, '', env.imageModels || [], resolved.modelCandidates)?.id || null

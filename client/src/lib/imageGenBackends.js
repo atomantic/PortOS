@@ -14,7 +14,7 @@
 
 import { Cpu, Terminal, Cloud, Sparkles, Zap } from '../components/icons';
 import {
-  IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, LOCAL_IMAGEGEN_DEFAULT_MODEL, MODE_LABELS, isSelfManagedLocalImageModelId,
+  IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, LOCAL_IMAGEGEN_DEFAULT_MODEL, MODE_LABELS, isModeUsable, isSelfManagedLocalImageModelId,
 } from './imageGenModes.js';
 
 export * from './imageGenModes.js';
@@ -70,7 +70,7 @@ export function deriveAvailableBackends(settings, { excludeExternal = false } = 
     out.push({ id: IMAGE_GEN_MODE.GOOGLE, ...metaFor(IMAGE_GEN_MODE.GOOGLE) });
   if (ig.gemini?.enabled === true)
     out.push({ id: IMAGE_GEN_MODE.GEMINI, ...metaFor(IMAGE_GEN_MODE.GEMINI) });
-  if (!excludeExternal && (ig.external?.sdapiUrl || ig.sdapiUrl || '').trim())
+  if (!excludeExternal && isModeUsable(settings, IMAGE_GEN_MODE.EXTERNAL))
     out.push({ id: IMAGE_GEN_MODE.EXTERNAL, ...metaFor(IMAGE_GEN_MODE.EXTERNAL) });
   return out;
 }
