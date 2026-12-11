@@ -148,7 +148,7 @@ describe('Daily Synth model isolation', () => {
     await expect(writeMusicCode(request)).resolves.toMatchObject({ code: 'export default song({}, {});' });
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
       provider, model: request.model, toolFree: true, allowFallback: false,
-      timeout: 180_000, absoluteTimeoutMs: 480_000,
+      timeout: 900_000, absoluteTimeoutMs: 7_200_000, allowExtendedAbsoluteTimeout: true,
     }));
   });
 

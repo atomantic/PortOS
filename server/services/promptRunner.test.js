@@ -297,6 +297,17 @@ describe('promptRunner — happy paths', () => {
     expect(runner.executeApiRun).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 8192, absoluteTimeoutMs: 120000, model: 'gpt-test' }));
   });
 
+  it('passes the trusted extended API cap with its independent stall timeout', async () => {
+    runner.executeApiRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
+    await runPromptThroughProvider({
+      provider: apiProvider(), prompt: 'p', source: 'test', model: 'gpt-test',
+      allowFallback: false, timeout: 900_000, absoluteTimeoutMs: 7_200_000, allowExtendedAbsoluteTimeout: true,
+    });
+    expect(runner.executeApiRun).toHaveBeenCalledWith(expect.objectContaining({
+      timeout: 900_000, absoluteTimeoutMs: 7_200_000, allowExtendedAbsoluteTimeout: true,
+    }));
+  });
+
   it('reports the concrete run lifecycle so a parent workflow can stop it', async () => {
     const events = [];
     runner.executeApiRun.mockImplementation(async ({ runId, onComplete }) => {

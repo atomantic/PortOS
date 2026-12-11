@@ -2116,6 +2116,39 @@ describe('AI Toolkit runner service', () => {
     expect(completeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['reasoning progress', 6 * 60_000, 'absolute', 120 * 60_000],
+    ['no stream activity', 16 * 60_000, 'stall', 15 * 60_000],
+  ])('keeps the two-hour caller budget separate from the stall bound with %s', async (_name, intervalMs, bound, endAt) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-extended-budget-'));
+    tempDirs.push(dataDir);
+    vi.useFakeTimers();
+    providerRequest.mockImplementation(vi.fn(async (_url, opts) => ({
+      ok: true,
+      body: { getReader: () => clockDrivenReader({ intervalMs, signal: opts.signal, delta: { reasoning_content: 'thinking' } }) },
+    })));
+    const runner = createRunnerService({
+      dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) },
+    });
+    let complete;
+    const completed = new Promise(resolve => { complete = resolve; });
+    const runId = 'run-extended-budget';
+    await runner.executeApiRun({
+      runId, provider: runReady(), model: null, prompt: 'hi', workspacePath: process.cwd(),
+      timeout: 15 * 60_000, absoluteTimeoutMs: 120 * 60_000, allowExtendedAbsoluteTimeout: true, onComplete: complete,
+    });
+
+    await vi.advanceTimersByTimeAsync(endAt - 1);
+    expect(await runner.isRunActive(runId)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    const metadata = await completed;
+    expect(metadata).toMatchObject({ success: false, timeoutBound: bound });
+    if (bound === 'absolute') {
+      expect(metadata).toMatchObject({ errorCategory: 'runtime-budget-exhausted', runtimeBudgetMs: endAt });
+    }
+    expect(await runner.isRunActive(runId)).toBe(false);
+  });
+
   // `Math.max` against the default cap: an install that deliberately raised
   // `provider.timeout` past 30 minutes keeps running exactly as long as it
   // asked to, rather than being silently clamped DOWN by the new ceiling.

@@ -75,7 +75,7 @@ export function createApiStreamExecutor({
     return `data:${mimeType};base64,${buffer.toString('base64')}`;
   }
 
-  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onReasoningActivity, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, responseFormat, effort = provider?.effort ?? null }) {
+  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onReasoningActivity, onComplete, timeout, absoluteTimeoutMs, allowExtendedAbsoluteTimeout = false, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, responseFormat, effort = provider?.effort ?? null }) {
     const ownershipSaved = patchRunMetadata(runId, runOwnership('api'));
     const runDir = join(runsPath, runId);
     const outputPath = join(runDir, 'output.txt');
@@ -101,7 +101,7 @@ export function createApiStreamExecutor({
     // Only the streaming API runner interprets provider.timeout as a stall
     // bound. Other provider and CLI callers can use it as a wall clock.
     const stallTimeout = timeout ?? provider.timeout ?? DEFAULT_API_RUN_TIMEOUT_MS;
-    const absoluteTimeout = apiRunAbsoluteTimeoutMs(stallTimeout, absoluteTimeoutMs);
+    const absoluteTimeout = apiRunAbsoluteTimeoutMs(stallTimeout, absoluteTimeoutMs, allowExtendedAbsoluteTimeout);
     let finalizer;
     const lifecycle = createRunLifecycle({
       runId,
@@ -121,7 +121,8 @@ export function createApiStreamExecutor({
       lifecycle,
       stallTimeout,
       absoluteTimeout,
-      callerRuntimeBudget: absoluteTimeout < apiRunAbsoluteTimeoutMs(stallTimeout),
+      callerRuntimeBudget: absoluteTimeout < apiRunAbsoluteTimeoutMs(stallTimeout)
+        || (allowExtendedAbsoluteTimeout && absoluteTimeout > 0 && absoluteTimeout === absoluteTimeoutMs),
       outputPath,
       metadataPath,
       getOutput: () => recording ? recording.redact(output) : output,
