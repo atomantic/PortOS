@@ -478,7 +478,7 @@ describe('Apps CRUD Routes', () => {
         pm2ProcessNames: ['test-app']
       };
       appsService.getAppById.mockResolvedValue(mockApp);
-      pm2Service.getAppStatusStrict.mockResolvedValue({ name: 'test-app', status: 'online' });
+      pm2Service.listProcessesStrict.mockResolvedValue([{ name: 'test-app', status: 'online' }]);
 
       const response = await request(app).get('/api/apps/app-001');
 
@@ -494,16 +494,26 @@ describe('Apps CRUD Routes', () => {
         pm2ProcessNames: ['test-app']
       };
       appsService.getAppById.mockResolvedValue(mockApp);
-      // Detail endpoint reads per-process status via the strict variant, which
-      // returns null on a failed read — must surface as degraded, not collapse
-      // into a confident not_started.
-      pm2Service.getAppStatusStrict.mockResolvedValue(null);
+      // The strict read returns null on a failed read — must surface as
+      // degraded, not collapse into a confident not_started.
+      pm2Service.listProcessesStrict.mockResolvedValue(null);
 
       const response = await request(app).get('/api/apps/app-001');
 
       expect(response.status).toBe(200);
       expect(response.body.overallStatus).toBe('unknown');
       expect(response.body.degraded).toBe(true);
+    });
+
+    it('reports a crashed (errored) process as error, not degraded', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'Test App', pm2ProcessNames: ['test-app'] });
+      pm2Service.listProcessesStrict.mockResolvedValue([{ name: 'test-app', status: 'errored' }]);
+
+      const response = await request(app).get('/api/apps/app-001');
+
+      expect(response.status).toBe(200);
+      expect(response.body.overallStatus).toBe('error');
+      expect(response.body.degraded).toBe(false);
     });
 
     it('should return 404 if app not found', async () => {

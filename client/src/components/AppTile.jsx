@@ -38,7 +38,8 @@ const AppTile = memo(function AppTile({ app, onUpdate }) {
 
   const isOnline = app.overallStatus === 'online';
   // PM2 read failed — status is genuinely unknown, so don't offer Start/Stop.
-  const isDegraded = app.degraded || app.overallStatus === 'unknown';
+  // An `error` (crashed) app is not degraded: it keeps Start.
+  const isDegraded = Boolean(app.degraded);
 
   return (
     <article className={`border rounded-lg p-3 transition-colors ${

@@ -2,7 +2,7 @@ import { managedRuntimeAppNames } from '../lib/managedRuntimeApps.js';
 import { getAllApps } from './apps.js';
 import { isDesktopType, usesAppLifecycle, usesAppPm2 } from './appProcessTypes.js';
 import { readAppLifecycleStatus } from './appRuntime/lifecycleCommands.js';
-import { listProcessesStrict } from './pm2.js';
+import { deriveOverallStatus, readPm2HomeMaps } from './appRuntime/appPm2Status.js';
 
 export async function getDesktopProcessNames() {
   const apps = await getAllApps();
@@ -63,24 +63,7 @@ export async function annotateExpectedExit(processes) {
 export async function getAppStatuses() {
   const apps = await getAllApps({ includeArchived: false });
 
-  const homeGroups = new Map();
-  for (const app of apps) {
-    if (!usesAppPm2(app)) continue;
-    const home = app.pm2Home || null;
-    if (!homeGroups.has(home)) homeGroups.set(home, true);
-  }
-
-  const procMaps = new Map();
-  const failedHomes = new Set();
-  for (const home of homeGroups.keys()) {
-    const procs = await listProcessesStrict(home);
-    if (procs === null) {
-      failedHomes.add(home);
-      procMaps.set(home, new Map());
-    } else {
-      procMaps.set(home, new Map(procs.map(p => [p.name, p])));
-    }
-  }
+  const { procMaps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2));
 
   return Promise.all(apps.map(async app => {
     const managed = usesAppPm2(app);
@@ -96,15 +79,7 @@ export async function getAppStatuses() {
     if (failedHomes.has(home)) {
       return { ...base, overallStatus: 'unknown', managed: true, degraded: true };
     }
-    const procMap = procMaps.get(home) || new Map();
-    const names = app.pm2ProcessNames || [];
-    let overallStatus = 'not_started';
-    if (names.length > 0) {
-      const statuses = names.map(n => procMap.get(n)?.status || 'not_found');
-      if (statuses.some(s => s === 'online')) overallStatus = 'online';
-      else if (statuses.some(s => s === 'stopped')) overallStatus = 'stopped';
-      else overallStatus = 'not_started';
-    }
+    const overallStatus = deriveOverallStatus(app, procMaps.get(home) || new Map(), false);
     return { ...base, overallStatus, managed: true };
   }));
 }
@@ -119,6 +94,7 @@ export async function getAppStatusSummary() {
     online: managed.filter(s => s.overallStatus === 'online').length,
     stopped: managed.filter(s => s.overallStatus === 'stopped').length,
     notStarted: managed.filter(s => s.overallStatus === 'not_started').length,
+    error: managed.filter(s => s.overallStatus === 'error').length,
     unknown,
     degraded: unknown > 0,
     unmanaged: statuses.length - managed.length

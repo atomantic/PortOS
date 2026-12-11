@@ -8,9 +8,9 @@
  * derivation. The route just fetches the apps and responds — this module is
  * the single home for the enrichment logic.
  *
- * The pure port/status derivation helpers (`deriveAppPorts`,
- * `computeOverallStatus`, and `deriveUiPort` re-exported from
- * `lib/ecosystemProcessPorts.js`) live here too and are re-exported from
+ * The port derivation helpers (`deriveAppPorts`, and `deriveUiPort` re-exported
+ * from `lib/ecosystemProcessPorts.js`) live here too, with `computeOverallStatus`
+ * re-exported from `appRuntime/appPm2Status.js`, and are re-exported from
  * `routes/apps/shared.js` so the detail (`GET /:id`) and lifecycle routes keep
  * a single shared implementation without importing a service from a route.
  */
@@ -18,7 +18,7 @@
 import { readAppLifecycleStatus } from './appRuntime/lifecycleCommands.js';
 import { usesAppLifecycle, usesAppPm2 } from './appProcessTypes.js';
 import { parseEcosystemFromPath } from './streamingDetect.js';
-import { listProcessesStrict } from './pm2.js';
+import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from './appRuntime/appPm2Status.js';
 import { hasDeployScript } from './appDeployer.js';
 import { checkScripts } from './xcodeScripts.js';
 import { pathExists } from '../lib/fileUtils.js';
@@ -27,7 +27,7 @@ import { attributeProcessPorts, deriveUiPort } from '../lib/ecosystemProcessPort
 // The served-by-API derivation itself lives in the pure lib leaf beside the
 // port-attribution rules (its two halves are one decision); re-exported here so
 // routes/apps/shared.js and every existing deep import keep resolving it.
-export { deriveUiPort };
+export { deriveUiPort, computeOverallStatus };
 
 /**
  * Derive uiPort/apiPort/devUiPort from an app's process list when not
@@ -51,22 +51,6 @@ export function deriveAppPorts(app, processes) {
 }
 
 /**
- * Compute the overall status from a set of per-process PM2 statuses. A degraded
- * (failed-read) home short-circuits to `unknown` rather than collapsing to a
- * confident `not_started`. Shared by the list and detail endpoints.
- */
-export function computeOverallStatus(statusValues, degraded) {
-  // Mirrors the original inline logic exactly: an empty status set (an app with
-  // no PM2 process names) satisfies the vacuous `every(...)` and resolves to
-  // `not_started`, NOT `unknown`.
-  if (degraded) return 'unknown';
-  if (statusValues.some(s => s.status === 'online')) return 'online';
-  if (statusValues.some(s => s.status === 'stopped')) return 'stopped';
-  if (statusValues.every(s => s.status === 'not_found')) return 'not_started';
-  return 'unknown';
-}
-
-/**
  * Enrich a list of app records with live PM2 status, backfilled processes, and
  * derived ports. Reads PM2 once per unique `pm2Home`.
  *
@@ -80,24 +64,7 @@ export function computeOverallStatus(statusValues, degraded) {
  * @returns {Promise<Array<object>>} PM2-status-enriched app records
  */
 export async function enrichAppsWithPm2Status(apps) {
-  // Group apps by their PM2_HOME (null = default) so each unique home is
-  // queried at most once.
-  const pm2Homes = new Set();
-  for (const app of apps) {
-    if (usesAppPm2(app)) pm2Homes.add(app.pm2Home || null);
-  }
-
-  const pm2Maps = new Map();
-  const failedHomes = new Set();
-  for (const pm2Home of pm2Homes) {
-    const processes = await listProcessesStrict(pm2Home);
-    if (processes === null) {
-      failedHomes.add(pm2Home);
-      pm2Maps.set(pm2Home, new Map());
-    } else {
-      pm2Maps.set(pm2Home, new Map(processes.map(p => [p.name, p])));
-    }
-  }
+  const { procMaps: pm2Maps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2));
 
   return Promise.all(apps.map(async (app) => {
     if (usesAppLifecycle(app)) {
@@ -116,15 +83,7 @@ export async function enrichAppsWithPm2Status(apps) {
     const pm2Map = pm2Maps.get(pm2Home) || new Map();
     const homeFailed = failedHomes.has(pm2Home);
 
-    const statuses = {};
-    for (const processName of app.pm2ProcessNames || []) {
-      const pm2Proc = pm2Map.get(processName);
-      // A failed PM2 read leaves status genuinely unknown — don't claim
-      // `not_found` (which the UI reads as "registered but never launched").
-      statuses[processName] = pm2Proc
-        ?? { name: processName, status: homeFailed ? 'unknown' : 'not_found', pm2_env: null };
-    }
-
+    const statuses = deriveProcessStatuses(app, pm2Map, homeFailed);
     // A failed PM2 home short-circuits to `unknown` with a `degraded` flag
     // rather than collapsing to `not_started`.
     const overallStatus = computeOverallStatus(Object.values(statuses), homeFailed);

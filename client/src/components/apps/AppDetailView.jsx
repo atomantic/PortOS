@@ -427,7 +427,7 @@ function AppDetail() {
                     <span className="text-xs">{actionLoading === 'restart' ? 'Restarting...' : 'Restart'}</span>
                   </button>
                 </>
-              ) : (app.degraded || app.overallStatus === 'unknown') ? (
+              ) : app.degraded ? (
                 // PM2 read failed — don't offer a misleading Start; surface the
                 // gap and let the user re-check. Mirrors the Apps list page.
                 <button

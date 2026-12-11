@@ -284,6 +284,28 @@ describe('AppDetailView Stop action', () => {
   });
 });
 
+describe('AppDetailView Start action', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('offers Start for a crashed (error) app', async () => {
+    getApp.mockResolvedValue({ ...APP, overallStatus: 'error' });
+    renderDetail();
+
+    expect(await screen.findByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(screen.queryByText('Status unavailable')).toBeNull();
+  });
+
+  it('shows Status unavailable, not Start, for a degraded app', async () => {
+    getApp.mockResolvedValue({ ...APP, overallStatus: 'unknown', degraded: true });
+    renderDetail();
+
+    expect(await screen.findByText('Status unavailable')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+  });
+});
+
 describe('AppDetailView managed-app feature tabs', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -12,6 +12,9 @@ export default function QuickStatsWidget({ dashboardState }) {
         <StatCard label="Online" value={appStats.online} icon="🟢" className="bg-port-bg" />
         <StatCard label="Stopped" value={appStats.stopped} icon="🟡" className="bg-port-bg" />
         <StatCard label="Offline" value={appStats.notStarted} icon="⚪" className="bg-port-bg" />
+        {appStats.error > 0 && (
+          <StatCard label="Errored" value={appStats.error} icon="🔴" className="bg-port-bg" />
+        )}
         {/* Only when a PM2 read failed — status unavailable, not confidently offline. */}
         {appStats.unknown > 0 && (
           <StatCard label="Status N/A" value={appStats.unknown} icon="⚠️" className="bg-port-bg" />
