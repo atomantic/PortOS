@@ -1,6 +1,7 @@
 /** Zod schemas for X accounts, local drafts, reviews, browser handoffs, and the saved-post (likes and bookmarks) watch. */
 
 import { z } from './schema/index.js';
+import { instantSchema } from './sharedSchemas.js';
 import { X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
 
 export const xIdSchema = z.string().uuid();
@@ -32,9 +33,15 @@ export const xSavedWatchSchema = z.object({
   ignoreReplyLikes: z.boolean().optional(),
   ignoreOwnReplyLikes: z.boolean().optional(),
 }).strict();
+const xSavedBeforeSchema = z.string().max(53)
+  .transform((value) => value.split('/'))
+  .pipe(z.tuple([instantSchema, xSavedRemoteIdSchema]))
+  .transform(([at, id]) => ({ at, id }));
+
 export const xSavedListQuerySchema = z.object({
-  state: z.enum(X_SAVED_STATES).optional(),
+  state: z.enum([...X_SAVED_STATES, 'pending']).optional(),
   remoteId: xSavedRemoteIdSchema.optional(),
+  before: xSavedBeforeSchema.optional(),
 }).strict();
 export const xSavedAddSchema = z.object({ url: z.string().trim().min(1).max(2_000) }).strict();
 export const xSavedUpdateSchema = z.object({

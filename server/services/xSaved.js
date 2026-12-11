@@ -35,6 +35,7 @@ import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../integrations/
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 const MAX_POSTS_PER_ACCOUNT = 1_000;
+const SAVED_POST_PAGE_SIZE = 200;
 const MAX_ENRICH_PER_CHECK = 25;
 const MAX_SYNDICATION_ATTEMPTS = 5;
 const MAX_ACTIONS_PER_POST = 20;
@@ -145,19 +146,65 @@ const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
   OR p.signals->>'readable' IS DISTINCT FROM 'true'
 ))`;
 
-export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
-  await requireAccountRow(accountId);
+const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
+  OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
+const PENDING_SAVED_STATES = ['new', 'triaging'];
+
+async function readSavedPostRows(accountId, { state, remoteId, before, limit }) {
   const params = [accountId];
   const filters = ['p.account_id = $1'];
-  if (state) { params.push(state); filters.push(`p.state = $${params.length}`); }
-  if (remoteId) { params.push(remoteId); filters.push(`p.remote_id = $${params.length}`); }
-  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY} OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`);
-  params.push(limit);
+  if (state) {
+    filters.push(`p.state = ANY($${params.push(state === 'pending' ? PENDING_SAVED_STATES : [state])}::text[])`);
+  }
+  if (remoteId) filters.push(`p.remote_id = $${params.push(remoteId)}`);
+  else filters.push(SAVED_POST_VISIBLE);
+  if (before) {
+    params.push(before.at, before.id);
+    filters.push(`(p.first_seen_at, p.remote_id) < ($${params.length - 1}::timestamptz, $${params.length})`);
+  }
+  // Build the cursor in SQL so JavaScript's millisecond precision cannot skip rows.
   const { rows } = await query(
-    `SELECT p.* ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')} ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.length}`,
+    `SELECT p.*, to_char(p.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+       ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')}
+       ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.push(limit)}`,
     params,
   );
+  return rows;
+}
+
+export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, ...filters } = {}) {
+  await requireAccountRow(accountId);
+  const rows = await readSavedPostRows(accountId, { ...filters, limit });
   return (await reconcileListedRows(rows)).map(postView);
+}
+
+async function countSavedPostTabs(accountId) {
+  const { rows } = await query(
+    `SELECT p.state, COUNT(*)::int AS count ${ACCOUNT_SAVED_POSTS}
+      WHERE p.account_id = $1 AND ${SAVED_POST_VISIBLE} GROUP BY p.state`,
+    [accountId],
+  );
+  const states = Object.fromEntries(rows.map(({ state, count }) => [state, count]));
+  return {
+    pending: PENDING_SAVED_STATES.reduce((sum, state) => sum + (states[state] ?? 0), 0),
+    baseline: states.baseline ?? 0,
+    done: states.done ?? 0,
+    all: rows.reduce((sum, { count }) => sum + count, 0),
+  };
+}
+
+export async function listSavedPostPage(accountId, filters) {
+  const [rows, counts] = await Promise.all([
+    readSavedPostRows(accountId, { ...filters, limit: SAVED_POST_PAGE_SIZE + 1 }),
+    countSavedPostTabs(accountId),
+  ]);
+  const page = rows.slice(0, SAVED_POST_PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    posts: (await reconcileListedRows(page)).map(postView),
+    counts,
+    nextBefore: rows.length > SAVED_POST_PAGE_SIZE ? `${last.cursor_at}/${last.remote_id}` : null,
+  };
 }
 
 /** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
