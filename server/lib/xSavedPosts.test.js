@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import partialNote from './fixtures/xSavedPartialNote.json' with { type: 'json' };
 import {
-  deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedTaskEntry, suggestXSavedActions,
+  X_SAVED_SIGNALS_VERSION, deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedTaskEntry, suggestXSavedActions,
 } from './xSavedPosts.js';
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
@@ -90,13 +90,6 @@ describe('saved X post triage signals', () => {
     'I tried generating images with Midjourney V9 today and the results surprised me.',
     'We rendered a lighthouse clip using Kling 3.0.',
     'I used Veo 3 to animate the storyboard.',
-  ])('suggests software research for firsthand use of a versioned model: %s', (text) => {
-    const json = { text, entities: { urls: [] } };
-    expect(deriveXSavedSignals(json)).toMatchObject({ software: true, links: [], repos: [] });
-    expect(actions(json)).toEqual(['research-software']);
-  });
-
-  it.each([
     'Midjourney V9 looks great.',
     'Made with Midjourney V9.',
     'I made this with Midjourney V9.',
@@ -104,7 +97,7 @@ describe('saved X post triage signals', () => {
     'I generated concept art with Midjourney.',
     'They tried generating concept art with Midjourney V9.',
     'I tried generating concept art. Anyone working with Midjourney V9?',
-  ])('keeps incidental and unsupported model references out of software research: %s', (text) => {
+  ])('leaves vendor-only mentions to triage judgment: %s', (text) => {
     expect(actions({ text, entities: { urls: [] } })).toEqual(['just-liked']);
   });
 
@@ -164,9 +157,9 @@ describe('saved X post triage signals', () => {
   });
 
   it('falls back to just liked, and reports an unreadable post instead of guessing', () => {
-    expect(deriveXSavedSignals({ text: 'what a sunset' }).partialText).toBe(false);
+    expect(deriveXSavedSignals({ text: 'what a sunset' })).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, partialText: false });
     expect(actions({ text: 'what a sunset', entities: { urls: [] } })).toEqual(['just-liked']);
-    expect(deriveXSavedSignals(null)).toEqual({ readable: false });
+    expect(deriveXSavedSignals(null)).toEqual({ v: X_SAVED_SIGNALS_VERSION, readable: false });
     expect(suggestXSavedActions({ readable: false })).toEqual([]);
   });
 
