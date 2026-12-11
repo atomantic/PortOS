@@ -158,8 +158,6 @@ describe('analyzeAssessment', () => {
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
 
-    updateTraits.mockResolvedValue({ ...traitsUpdated, communicationProfile: { formality: 5 } });
-
     const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', providerId, model);
 
     expect(updateTraits).toHaveBeenCalledWith(traitsUpdated);

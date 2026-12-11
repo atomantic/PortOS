@@ -12,7 +12,7 @@ import {
   confidenceDimensionEnum,
   confidenceOverall,
 } from '../../lib/digitalTwinSchemas.js';
-import { isPlainObject } from '../../lib/objects.js';
+import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt, readTwinDoc } from './digital-twin-context.js';
@@ -382,13 +382,19 @@ export async function getTraits() {
 function mergeSectionFields(current, candidate, schema) {
   if (!isPlainObject(candidate)) return current;
   const merged = { ...(isPlainObject(current) ? current : {}) };
+  let accepted = false;
   for (const [key, fieldSchema] of Object.entries(schema.shape)) {
     if (candidate[key] === undefined) continue;
     const result = fieldSchema.safeParse(candidate[key]);
-    if (result.success) merged[key] = result.data;
+    if (!result.success) continue;
+    merged[key] = result.data;
+    accepted = true;
   }
-  return merged;
+  // Nothing valid: keep the stored section (or none) rather than inventing {}.
+  return accepted ? merged : current;
 }
+
+const TRAIT_SECTIONS = ['bigFive', 'valuesHierarchy', 'communicationProfile'];
 
 function mergeValuesHierarchy(current, candidate) {
   if (!Array.isArray(candidate)) return current;
@@ -427,15 +433,19 @@ export function mergeTraits(current, candidate) {
  */
 export async function updateTraits(updates) {
   let newTraits;
+  let changed = false;
   await mutateMeta((meta) => {
-    newTraits = {
-      ...mergeTraits(meta.traits, updates),
-      lastAnalyzed: new Date().toISOString(),
-      analysisVersion: 'manual'
-    };
-    meta.traits = newTraits;
+    const previous = isPlainObject(meta.traits) ? meta.traits : {};
+    const merged = mergeTraits(previous, updates);
+    changed = TRAIT_SECTIONS.some((key) => canonicalStringify(merged[key]) !== canonicalStringify(previous[key]));
+    // A manual edit whose fields were all rejected must not restamp the traits
+    // as freshly analyzed (federation merges newer-wins on that stamp).
+    newTraits = changed
+      ? { ...merged, lastAnalyzed: new Date().toISOString(), analysisVersion: 'manual' }
+      : previous;
+    if (changed) meta.traits = newTraits;
   });
-  digitalTwinEvents.emit('traits:updated', newTraits);
+  if (changed) digitalTwinEvents.emit('traits:updated', newTraits);
 
   return newTraits;
 }
