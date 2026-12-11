@@ -15,7 +15,6 @@ import { QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS } fr
 import OverflowMenu from '../ui/OverflowMenu';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';
-import { pluralize } from '../../lib/textUtils';
 
 // Run/schedule forms live in a slide-out keyed by ?qualityPanel so the page
 // itself stays a metrics view; the value is the drawer title.
@@ -261,7 +260,6 @@ function CategoryDetail({ category, runLink }) {
     {category.stale ? 'Stale · ' : ''}{category.coverage}{category.confidence && ` · ${category.confidence}`}
     {category.assessedAt && ` · ${formatDateShort(category.assessedAt)}`}
     {category.sourcePeerId || category.sourcePeerName ? ` · ${category.sourcePeerName || 'federated peer'}` : ''}
-    {windowRuns > 1 && ` · ${pluralize(windowRuns, 'run')}`}
   </>;
   return (
     <section aria-label={`${category.label} details`} className="flex items-start justify-between gap-2 rounded border border-port-border bg-port-bg/40 px-2 py-1.5 text-xs">
@@ -273,7 +271,6 @@ function CategoryDetail({ category, runLink }) {
           {details && <InfoTooltip label={`${category.label} assessment details`} placement="below" align="start" width={288} panelClassName="font-normal">
             {category.summary && <p className="break-words">{category.summary}</p>}
             {category.slice && <p className="mt-1 break-words">Latest slice: {category.slice}{category.runScore != null && ` · rated ${category.runScore}/100`}</p>}
-            {windowRuns > 1 && <p className="mt-1">Score: mean of the last {pluralize(windowRuns, 'qualifying run')}{category.window.worstSeverity != null && ` · worst severity in window: ${category.window.worstSeverity}/10`}</p>}
             {windowRuns === 1 && category.score != null && category.runScore != null && category.score !== category.runScore && <p className="mt-1">Qualifying score: {category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
             {category.totalFiles > 0 && <p className="mt-1">{category.scannedFiles}/{category.totalFiles} files scanned · Worst severity: {category.worstSeverity}/10</p>}
             {category.id === 'better-dependency-freedom' && <p className="mt-1">Assesses whether packages earn their place; dependency count carries no automatic penalty.</p>}

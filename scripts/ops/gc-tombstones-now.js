@@ -29,42 +29,7 @@
  * peer null from a same-day mass-delete that the user wanted off disk early).
  */
 import { sweepTombstones, getSweepStatus } from '../../server/services/sharing/tombstoneGc.js';
-import { formatPrunedByKind } from '../../server/lib/tombstoneKindLabels.js';
-
-// Mirrors `TOMBSTONE_KIND_COUNT_LABELS` in `client/src/pages/DataManager.jsx`
-// so the CLI output matches the toast wording. Dedupe handles the series/issue cohort.
-const KIND_PLURAL = {
-  universe: 'universes',
-  series: 'series',
-  issue: 'issues',
-  mediaCollection: 'collections',
-  author: 'authors',
-  artist: 'artists',
-  album: 'albums',
-  track: 'tracks',
-  creativeDirectorProject: 'creative director projects',
-  moodBoard: 'mood boards',
-  fableLoom: 'looms',
-  writersRoomWork: 'writers room works',
-  writersRoomFolder: 'writers room folders',
-  writersRoomExercise: 'writers room exercises',
-  musicVideoProject: 'music videos',
-  commissionFeedback: 'commission feedback',
-  creativeCommission: 'commissions',
-  deck: 'decks',
-  storyboard: 'storyboards',
-};
-const labelKinds = (kinds) => [...new Set(kinds.map((k) => KIND_PLURAL[k] ?? k))].join(', ');
-
-// Same sentence as Data Manager: resume or remove releases a paused peer's
-// deletes. Pausing does not.
-function pausedHoldSentence(held) {
-  if (!Array.isArray(held) || held.length === 0) return '';
-  const ids = held.map((row) => row?.instanceId).filter(Boolean);
-  const kinds = [...new Set(held.flatMap((row) => (Array.isArray(row?.kinds) ? row.kinds : [])))];
-  const who = ids.length === 1 ? `Paused peer ${ids[0]} is` : `Paused peers ${ids.join(', ')} are`;
-  return `${who} holding ${labelKinds(kinds) || 'deleted records'}. Resume or remove the peer to release them.`;
-}
+import { formatPrunedByKind, kindPluralList, pausedHoldSentence } from '../../server/lib/tombstoneKindLabels.js';
 
 function parseArgs(argv) {
   const out = { apply: false };
@@ -91,7 +56,7 @@ async function main() {
   const heldSentence = pausedHoldSentence(status.heldByPausedPeers);
   if (heldSentence) console.log(`⚠️  ${heldSentence}`);
   if (status.refused.length > 0) {
-    console.log(`⚠️  Still waiting on ${labelKinds(status.refused)}: open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`);
+    console.log(`⚠️  Still waiting on ${kindPluralList(status.refused)}: open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`);
     console.log('   Cleanup stays off so a peer that has not received the deletion cannot bring the record back.');
   } else if (!heldSentence) {
     console.log('✅ No refusals — deleted-record cleanup can run for every kind');
@@ -105,7 +70,7 @@ async function main() {
   const result = await sweepTombstones({ graceMs: 0 });
   console.log(`\n🗑️  Pruned ${formatPrunedByKind(result.prunedByKind) || 'nothing'}`);
   if (result.refused.length > 0) {
-    console.log(`⚠️  Skipped ${labelKinds(result.refused)}: open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`);
+    console.log(`⚠️  Skipped ${kindPluralList(result.refused)}: open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`);
   }
 }
 

@@ -14,6 +14,20 @@ export const MEMORY_READ_COLUMNS = `id, version, archive_reason, last_review, re
   source_task_id, source_agent_id, source_app_id, embedding_model, confidence, importance, access_count, last_accessed,
   created_at, updated_at, expires_at, status, origin_instance_id`;
 
+const MEMORY_META_FIELDS = ['id', 'type', 'category', 'tags', 'summary', 'confidence', 'importance', 'created_at', 'status', 'source_app_id', 'source_task_id', 'source_agent_id'];
+
+/**
+ * Columns rowToMeta reads, for list/search selects. `prefix` ('m.') qualifies them in
+ * joined queries; `includeSourceAgent: false` omits the agent id from a response that must not expose it.
+ */
+export function memoryMetaColumns({ prefix = '', includeSourceAgent = true } = {}) {
+  return MEMORY_META_FIELDS
+    .filter(col => includeSourceAgent || col !== 'source_agent_id')
+    .map(col => prefix + col)
+    .join(', ');
+}
+export const MEMORY_META_COLUMNS = memoryMetaColumns();
+
 export function memoryIdList(ids) {
   const unique = [];
   const seen = new Set();
@@ -73,6 +87,7 @@ export function rowToMeta(row) {
     status: row.status,
     sourceAppId: row.source_app_id,
     sourceAgentId: row.source_agent_id,
+    sourceTaskId: row.source_task_id ?? null,
   };
 }
 

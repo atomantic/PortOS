@@ -1368,3 +1368,10 @@ describe('sweepTombstones — track GC cohort widened by musicVideoProject bundl
     expect(cutoff).toBe(createdAt + 1); // conservative floor to createdAt
   });
 });
+
+describe('tombstone kind labels', () => {
+  it('label keys equal the prune spec keys', async () => {
+    const { KIND_LABELS } = await import('../../lib/tombstoneKindLabels.js');
+    expect(Object.keys(KIND_LABELS).sort()).toEqual(Object.keys(TOMBSTONE_PRUNE_SPECS).sort());
+  });
+});

@@ -4,7 +4,7 @@
  */
 
 import { query, arrayToPgvector } from '../../lib/db.js';
-import { excludePersistentMindWhere, rowToMeta } from './memoryDBShared.js';
+import { MEMORY_META_COLUMNS, excludePersistentMindWhere, memoryMetaColumns, rowToMeta } from './memoryDBShared.js';
 
 // Tally and page the same filtered matches in one snapshot. The left join
 // preserves the total when the requested page is empty.
@@ -18,8 +18,7 @@ async function querySearchPage({ score, where, params, limit, offset, includeSou
        SELECT id, score FROM hits ORDER BY score DESC, id
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
      )
-     SELECT tally.total, page.score, m.id, m.type, m.category, m.tags, m.summary,
-            m.confidence, m.importance, m.created_at, m.status, m.source_app_id${includeSourceAgent ? ', m.source_agent_id' : ''}
+     SELECT tally.total, page.score, ${memoryMetaColumns({ prefix: 'm.', includeSourceAgent })}
      FROM tally LEFT JOIN page ON TRUE LEFT JOIN memories m ON m.id = page.id
      ORDER BY page.score DESC, page.id`,
     [...params, limit, offset]
@@ -143,7 +142,7 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
       return { total, memories };
     }
     searches.push(query(
-      `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id,
+      `SELECT ${MEMORY_META_COLUMNS},
               ts_rank(search_tsv, ${tsQuery}) AS fts_score
        FROM memories
        WHERE ${filterWhere}
@@ -156,7 +155,7 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
 
   if (queryEmbedding) {
     searches.push(query(
-      `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id,
+      `SELECT ${MEMORY_META_COLUMNS},
               1 - (embedding <=> $${queryParam}) AS similarity
        FROM memories
        WHERE embedding IS NOT NULL AND ${filterWhere}
