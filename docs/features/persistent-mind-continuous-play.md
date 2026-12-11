@@ -56,3 +56,13 @@ the Mind's choice, or authorize an action.
 Turn on **Include provider usage on wake** in Mind’s wake inputs to give the selected model this instance’s last saved subscription readings and reset times. Update those readings on **Models → Usage**. Wakes never refresh a provider to collect this context. Readings are for planning, not permission to spend. In particular, a Grok Build CLI reading does not establish that a given video render will use the same included allowance rather than a separate or metered route.
 
 Use **Check saved rule** to run a read-only preview against the Grok media executable, without a generation request. The example uses more than 50% normally, or at least 5% within 24 hours of the weekly reset. There is no automatic render action from this preview; it is not a grant.
+
+### Review a proposed render
+
+Mind can suggest an original image or short video in **Review Hub** without
+running a provider. Grok renders from Mind or X always take this route. Mind can
+also request review for another provider rather than using credits or quota
+unattended. **Review render prompt** opens editable text in Media Gen; it never
+starts a job. Review the text, select Grok or another provider, and click
+**Generate** when you are ready. **Mark reviewed** clears the proposal without
+rendering.

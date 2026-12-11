@@ -43,7 +43,17 @@ export async function assertMindMediaDispatch(job, params) {
   await assertAllowed({ kind: job.kind, backend, standalone: mindMediaOrigin?.standalone === true });
 }
 
-export async function queueMindMediaDraft({ kind, backend = 'local', prompt, accountId, standalone = false }) {
+export async function queueMindMediaDraft({ kind, backend = 'local', prompt, accountId, remoteId, standalone = false, review = false }) {
+  if (backend === 'grok' || review === true) {
+    if (!standalone && (!accountId || !remoteId)) throw deny('The proposal has no approved source.');
+    if (standalone) {
+      const { getConfig } = await import('../cos/cosState.js');
+      const policy = normalizeMindMediaPolicy((await getConfig())?.persistentMindWakeSignals?.mediaPolicy);
+      if (!policy.standalone) throw deny('Standalone Mind drafts are off.');
+    }
+    const { proposeMindRender } = await import('./mindRenderProposals.js');
+    return proposeMindRender({ kind, backend, prompt, accountId, remoteId });
+  }
   await assertAllowed({ kind, backend, standalone });
   const options = { mindResearch: true, ...(standalone || accountId ? { mindMediaOrigin: standalone ? { standalone: true } : { accountId } } : {}) };
   let queued;

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { evaluateMindMediaDraft, assertMindMediaDispatch, queueMindMediaDraft } from './mindMediaDrafts.js';
 import { mergeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
 
-const deps = vi.hoisted(() => ({ config: vi.fn(), image: vi.fn(), video: vi.fn() }));
+const deps = vi.hoisted(() => ({ config: vi.fn(), image: vi.fn(), video: vi.fn(), propose: vi.fn() }));
+vi.mock('./mindRenderProposals.js', () => ({ proposeMindRender: deps.propose }));
 vi.mock('../cos/cosState.js', () => ({ getConfig: deps.config }));
 vi.mock('../imageGen/submitJob.js', () => ({ executeImageGenerate: deps.image }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: deps.video }));
@@ -26,6 +27,20 @@ describe('Mind media draft admission', () => {
     await expect(queueMindMediaDraft({ kind: 'video', backend: 'fal', prompt: 'A landscape' })).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
     expect(deps.video).not.toHaveBeenCalled();
     expect(evaluateMindMediaDraft({ video: { local: 'typo' } }, { kind: 'video', backend: 'local' })).toMatch(/off/);
+  });
+
+  it('offers Grok and explicit hosted proposals without dispatching or spending', async () => {
+    configure({ standalone: true });
+    deps.propose.mockResolvedValue({ status: 'proposed', proposalId: 'review-draft' });
+    for (const input of [{ backend: 'grok' }, { backend: 'fal', review: true }]) {
+      await expect(queueMindMediaDraft({ ...input, kind: 'video', prompt: 'A landscape', standalone: true }))
+        .resolves.toMatchObject({ status: 'proposed' });
+    }
+    expect(deps.propose).toHaveBeenCalledTimes(2);
+    expect(deps.video).not.toHaveBeenCalled();
+    expect(deps.image).not.toHaveBeenCalled();
+    await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'grok', mindResearch: true, mindMediaOrigin: { standalone: true } }))
+      .rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
   });
 
   it('pins one hosted provider without falling back and rechecks permission at dispatch', async () => {

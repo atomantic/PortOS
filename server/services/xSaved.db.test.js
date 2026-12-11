@@ -30,7 +30,8 @@ vi.mock('./videoDownload.js', () => downloads);
 const videoHistory = vi.hoisted(() => ({ getHistoryItem: vi.fn() }));
 vi.mock('./videoGen/history.js', () => videoHistory);
 
-const render = vi.hoisted(() => ({ executeImageGenerate: vi.fn(), submitVideoGenJob: vi.fn() }));
+const render = vi.hoisted(() => ({ executeImageGenerate: vi.fn(), submitVideoGenJob: vi.fn(), proposeMindRender: vi.fn() }));
+vi.mock('./persistent/mindRenderProposals.js', () => ({ proposeMindRender: render.proposeMindRender }));
 vi.mock('./imageGen/submitJob.js', () => ({ executeImageGenerate: render.executeImageGenerate }));
 vi.mock('./videoGen/submitJob.js', () => ({ submitVideoGenJob: render.submitVideoGenJob }));
 
@@ -510,6 +511,23 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
     }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
+  });
+
+  it('offers one Grok proposal without requiring unattended hosted rendering', async () => {
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind', allowMindRenders: true, allowMindHostedRenders: false });
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/952');
+    render.proposeMindRender.mockResolvedValue({ status: 'proposed', proposalId: 'proposal-x', kind: 'image', backend: 'grok', link: '/review' });
+    const input = { kind: 'image', backend: 'grok', prompt: 'One original paper greenhouse' };
+    const [first, retry] = await Promise.all([
+      xSaved.queueSavedPostRender(accountId, '952', input), xSaved.queueSavedPostRender(accountId, '952', input),
+    ]);
+    expect(first).toEqual({ status: 'proposed', proposalId: 'proposal-x', kind: 'image', backend: 'grok', link: '/review' });
+    expect(retry).toEqual(first);
+    expect(render.proposeMindRender).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...input, accountId, remoteId: '952' }),
+    );
+    expect(render.executeImageGenerate).not.toHaveBeenCalled();
+    expect(render.submitVideoGenJob).not.toHaveBeenCalled();
   });
 
   it('skips like-only replies to the watched account, and lets bookmarks and manual saves override', async () => {

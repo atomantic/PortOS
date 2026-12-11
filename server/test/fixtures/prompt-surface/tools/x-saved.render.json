@@ -1,6 +1,6 @@
 {
   "name": "x-saved.render",
-  "description": "Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts and the instance must allow the chosen provider. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.",
+  "description": "Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts. Grok always saves a review proposal without rendering. Set review true to propose any provider for owner review rather than spending credits or quota. Other unattended renders require provider approval. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt or a Review Hub proposal; do not retry either.",
   "schema": {
     "type": "object",
     "properties": {
@@ -30,6 +30,9 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 3000
+      },
+      "review": {
+        "type": "boolean"
       },
       "accountId": {
         "type": "string",

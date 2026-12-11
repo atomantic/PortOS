@@ -26,7 +26,8 @@ export const notificationEvents = new EventEmitter();
 let notificationsCache = null;
 let cacheGeneration = 0;
 
-export { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
+import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
+export { NOTIFICATION_TYPES };
 
 // Priority levels
 export const PRIORITY_LEVELS = {
@@ -100,7 +101,19 @@ function selectNotifications(records, options) {
     notifications = notifications.slice(0, options.limit);
   }
 
-  return notifications;
+  return notifications.map(notificationEventView);
+}
+
+const notificationEventView = (record) => {
+  if (record.type !== NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL) return record;
+  const { prompt: _privateProposalPrompt, ...metadata } = record.metadata || {};
+  return { ...record, metadata };
+};
+
+export async function getPendingRenderProposalRecord(id) {
+  const { notifications } = await loadNotifications();
+  return notifications.find(item => item.type === NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL
+    && item.metadata?.proposalId === id && item.actionCompleted !== true);
 }
 
 export async function getNotifications(options = {}) {
@@ -204,7 +217,7 @@ async function writeNotification(notification, replaces = () => false, matchesEx
 
     console.log(`🔔 Notification added: ${newNotification.type} - ${newNotification.title}`);
     for (const id of removedIds) notificationEvents.emit('removed', { id });
-    notificationEvents.emit('added', newNotification);
+    notificationEvents.emit('added', notificationEventView(newNotification));
     notificationEvents.emit('count-changed', await getUnreadCount());
 
     return newNotification;
