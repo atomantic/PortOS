@@ -1,5 +1,7 @@
+export const daemonStatusLabel = (running, paused = false) => (!running ? 'Stopped' : paused ? 'Paused' : 'Running');
+
 export default function StatusIndicator({ running, paused = false }) {
-  const label = !running ? 'Stopped' : paused ? 'Paused' : 'Running';
+  const label = daemonStatusLabel(running, paused);
   const tone = !running
     ? 'bg-gray-700 text-gray-400'
     : paused

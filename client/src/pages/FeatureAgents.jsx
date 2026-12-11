@@ -2,16 +2,9 @@ import { useCallback } from 'react';
 import { Link } from '../lib/router/index.js';
 import { Wand2, Plus, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
-import {
-  getFeatureAgents,
-  startFeatureAgent,
-  pauseFeatureAgent,
-  resumeFeatureAgent,
-  stopFeatureAgent,
-  triggerFeatureAgent,
-  deleteFeatureAgent,
-} from '../services/apiAgents.js';
+import { getFeatureAgents, deleteFeatureAgent } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
+import useFeatureAgentActions from '../components/feature-agents/useFeatureAgentActions';
 import FeatureAgentCard from '../components/feature-agents/FeatureAgentCard';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
@@ -33,44 +26,8 @@ export default function FeatureAgents() {
   const loadFailed = error != null;
   const setAgents = useCallback(updater => updateData(prev => updater(prev ?? [])), [updateData]);
 
-  const handleStart = useCallback((id) => {
-    startFeatureAgent(id, { silent: true }).then(agent => {
-      setAgents(prev => prev.map(a => a.id === id ? { ...a, ...agent } : a));
-      toast.success('Feature agent activated');
-    }).catch(err => toast.error(err.message || 'Couldn’t activate feature agent'));
-  }, []);
-
-  const handlePause = useCallback((id) => {
-    pauseFeatureAgent(id, { silent: true }).then(agent => {
-      setAgents(prev => prev.map(a => a.id === id ? { ...a, ...agent } : a));
-      toast.success('Feature agent paused');
-    }).catch(err => toast.error(err.message || 'Couldn’t pause feature agent'));
-  }, []);
-
-  const handleResume = useCallback((id) => {
-    resumeFeatureAgent(id, { silent: true }).then(agent => {
-      setAgents(prev => prev.map(a => a.id === id ? { ...a, ...agent } : a));
-      toast.success('Feature agent resumed');
-    }).catch(err => toast.error(err.message || 'Couldn’t resume feature agent'));
-  }, []);
-
-  const handleStop = useCallback((id) => {
-    stopFeatureAgent(id, { silent: true }).then(agent => {
-      setAgents(prev => prev.map(a => a.id === id ? { ...a, ...agent } : a));
-      toast.success('Feature agent stopped');
-    }).catch(err => toast.error(err.message || 'Couldn’t stop feature agent'));
-  }, []);
-
-  const handleTrigger = useCallback((id) => {
-    triggerFeatureAgent(id, { silent: true }).then(result => {
-      if (result?.triggered === false) {
-        toast.error(result.reason || 'Run could not be started');
-        return;
-      }
-      if (result?.agent) setAgents(prev => prev.map(a => a.id === id ? { ...a, ...result.agent } : a));
-      toast.success('Run started');
-    }).catch(err => toast.error(err.message || 'Couldn’t start feature agent run'));
-  }, []);
+  const applyAgent = useCallback((id, agent) => setAgents(prev => prev.map(a => a.id === id ? { ...a, ...agent } : a)), [setAgents]);
+  const actions = useFeatureAgentActions(applyAgent);
 
   const handleDelete = useCallback((id) => {
     deleteFeatureAgent(id, { silent: true }).then(() => {
@@ -141,11 +98,7 @@ export default function FeatureAgents() {
               <FeatureAgentCard
                 key={agent.id}
                 agent={agent}
-                onStart={handleStart}
-                onPause={handlePause}
-                onResume={handleResume}
-                onStop={handleStop}
-                onTrigger={handleTrigger}
+                {...actions}
                 onDelete={handleDelete}
               />
                 ))}

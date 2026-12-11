@@ -5,18 +5,12 @@ import useListResource from '../hooks/useListResource';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { Wand2, ArrowLeft } from '../components/icons';
 import toast from '../components/ui/Toast';
-import {
-  getFeatureAgent,
-  startFeatureAgent,
-  pauseFeatureAgent,
-  resumeFeatureAgent,
-  stopFeatureAgent,
-  triggerFeatureAgent,
-} from '../services/apiAgents.js';
+import { getFeatureAgent } from '../services/apiAgents.js';
 import { getApps } from '../services/apiApps.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { TABS } from '../components/feature-agents/constants';
 import { useValidTab } from '../hooks/useValidTab';
+import useFeatureAgentActions, { SHORT_TOASTS } from '../components/feature-agents/useFeatureAgentActions';
 import OverviewTab from '../components/feature-agents/OverviewTab';
 import ConfigTab from '../components/feature-agents/ConfigTab';
 import RunsTab from '../components/feature-agents/RunsTab';
@@ -54,28 +48,8 @@ export default function FeatureAgentDetail() {
     if (loadError && agent) toast.error(`Couldn’t refresh feature agent: ${loadError.message || 'Request failed'}`);
   }, [loadError]);
 
-  const handleStart = useCallback((agentId) => {
-    startFeatureAgent(agentId, { silent: true }).then(data => { setAgent(prev => ({ ...prev, ...data })); toast.success('Activated'); }).catch(err => toast.error(err.message || 'Couldn’t activate feature agent'));
-  }, []);
-  const handlePause = useCallback((agentId) => {
-    pauseFeatureAgent(agentId, { silent: true }).then(data => { setAgent(prev => ({ ...prev, ...data })); toast.success('Paused'); }).catch(err => toast.error(err.message || 'Couldn’t pause feature agent'));
-  }, []);
-  const handleResume = useCallback((agentId) => {
-    resumeFeatureAgent(agentId, { silent: true }).then(data => { setAgent(prev => ({ ...prev, ...data })); toast.success('Resumed'); }).catch(err => toast.error(err.message || 'Couldn’t resume feature agent'));
-  }, []);
-  const handleStop = useCallback((agentId) => {
-    stopFeatureAgent(agentId, { silent: true }).then(data => { setAgent(prev => ({ ...prev, ...data })); toast.success('Stopped'); }).catch(err => toast.error(err.message || 'Couldn’t stop feature agent'));
-  }, []);
-  const handleTrigger = useCallback((agentId) => {
-    triggerFeatureAgent(agentId, { silent: true }).then(result => {
-      if (result?.triggered === false) {
-        toast.error(result.reason || 'Run could not be started');
-        return;
-      }
-      if (result?.agent) setAgent(prev => ({ ...prev, ...result.agent }));
-      toast.success('Run started');
-    }).catch(err => toast.error(err.message || 'Couldn’t start feature agent run'));
-  }, []);
+  const applyAgent = useCallback((_id, patch) => setAgent(prev => ({ ...prev, ...patch })), [setAgent]);
+  const actions = useFeatureAgentActions(applyAgent, SHORT_TOASTS);
 
   const handleSave = useCallback((saved) => {
     if (isCreate) {
@@ -155,7 +129,7 @@ export default function FeatureAgentDetail() {
           <ConfigTab agent={agent} isCreate={isCreate} apps={apps} onSave={handleSave} />
         )}
         {!isCreate && activeTab === 'overview' && (
-          <OverviewTab agent={agent} onStart={handleStart} onPause={handlePause} onResume={handleResume} onStop={handleStop} onTrigger={handleTrigger} />
+          <OverviewTab agent={agent} {...actions} />
         )}
         {!isCreate && activeTab === 'runs' && <RunsTab agent={agent} />}
         {!isCreate && activeTab === 'output' && <OutputTab agent={agent} />}

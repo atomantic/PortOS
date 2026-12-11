@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Save } from '../icons';
+import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
@@ -159,19 +160,13 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
           </FormField>
           <FormField label="Priority">
             <select value={form.priority} onChange={e => set('priority', e.target.value)} className={selectCls}>
-              <option value="LOW">Low</option>
-              <option value="MEDIUM">Medium</option>
-              <option value="HIGH">High</option>
-              <option value="CRITICAL">Critical</option>
+              {PRIORITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </FormField>
         </div>
         <FormField label="Autonomy Level">
           <select value={form.autonomyLevel} onChange={e => set('autonomyLevel', e.target.value)} className={selectCls}>
-            <option value="standby">Standby - Only when triggered</option>
-            <option value="assistant">Assistant - Follows instructions closely</option>
-            <option value="manager">Manager - Makes independent decisions</option>
-            <option value="yolo">YOLO - Full autonomy</option>
+            {AUTONOMY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </FormField>
       </div>

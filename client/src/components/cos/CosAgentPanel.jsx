@@ -131,6 +131,7 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
       statusMessage={statusMessage}
       eventLogs={eventLogs}
       running={status?.running}
+      paused={status?.paused}
       onStart={cos.handleStart}
       onStop={cos.handleStop}
       stats={status?.stats}
