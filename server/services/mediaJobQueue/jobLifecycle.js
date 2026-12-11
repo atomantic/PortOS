@@ -177,13 +177,17 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
         job.visualProfileFinishing.abort(new Error(payload.error || 'Image finishing interrupted'));
         return;
       }
+      const recordPartialOutputs = (j) => {
+        if (Array.isArray(payload.referenceImageFilenames)) j.referenceImageFilenames = payload.referenceImageFilenames;
+        if (Array.isArray(payload.results) && payload.results.length) j.result = { ...j.result, results: payload.results };
+      };
       // If cancelJob() flagged this job before the underlying gen reported
       // failure, treat the SIGTERM-induced failure as a clean cancel rather
       // than an error so /api/media-jobs?status=canceled works.
       if (job.cancelRequested && !(isTopazUpscale(job) && payload.remoteCancellationConfirmed !== true)) {
         trackTerminalOperation(
           terminate('canceled', (j) => {
-            if (Array.isArray(payload.referenceImageFilenames)) j.referenceImageFilenames = payload.referenceImageFilenames;
+            recordPartialOutputs(j);
             // Persist the reason so a late SSE reconnect after the live entry
             // is cleaned up still gets a meaningful terminal frame from the
             // archived state, rather than the generic "Canceled" fallback.
@@ -197,7 +201,7 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
       }
       trackTerminalOperation(
         terminate('failed', (j) => {
-          if (Array.isArray(payload.referenceImageFilenames)) j.referenceImageFilenames = payload.referenceImageFilenames;
+          recordPartialOutputs(j);
           j.error = payload.error || 'unknown error';
           // Evidence only — this job still fails through the normal terminal
           // path. What it buys is every job queued BEHIND it: they hold for the

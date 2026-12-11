@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Linux x86_64 / CPython 3.11 / CUDA 12.6; uv 0.13.6.
 # Input: scripts/ml/requirements/requirements-pixal3d-cuda.txt; cutoff 2026-11-04T00:00:00Z.
 # Exact regeneration and OSV/MAL audit: docs/RUNTIME_LOCKS.md#pixal3d-cuda.
@@ -303,9 +304,9 @@ easydict==1.13 \
 einops==0.8.2 \
     --hash=sha256:54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193 \
     --hash=sha256:609da665570e5e265e27283aab09e7f279ade90c4f01bcfca111f3d3e13f2827
-filelock==4.2.7 \
-    --hash=sha256:31f6f7e3a8b6f0bd89114d30c5d5218ea1cfb63e5c4aa695b7559314a209bc7f \
-    --hash=sha256:d08972bbca2b8767ee552aff877b091dd111ffb1d22de7de885766ea7d719d5e
+filelock==4.3.2 \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
 fonttools==4.68.0 \
     --hash=sha256:039142b75a068c93f8596ef68787f82c74940b9153d24c224ab31e750eb083a2 \
     --hash=sha256:03c9ef1272e464747f67c623f76449b888da6d5de7fb46275bb36488b9ceedba \

@@ -744,7 +744,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const [done, reuse] = await Promise.all([
       xSaved.queueSavedPostRender(accountId, '950', image), xSaved.queueSavedPostRender(accountId, '950', video),
     ]);
-    expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', link: '/media/history' });
+    expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', backend: 'local', link: '/media/history' });
     expect(reuse).toEqual({ ...done, status: 'already-queued' });
     expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
     expect(render.submitVideoGenJob).not.toHaveBeenCalled();
@@ -752,13 +752,25 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     const pending = (await xSaved.listMindSavedPosts()).posts.find(row => row.remoteId === '950');
     expect(pending).toMatchObject({ allowMindRenders: true,
-      actions: [{ action: 'render-image', actor: 'mind', ref: { mediaJobId: 'image-test' } }] });
+      actions: [{ action: 'render-image', actor: 'mind', ref: { mediaJobId: 'image-test', kind: 'image', backend: 'local' } }] });
 
     await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/951');
     await expect(xSaved.queueSavedPostRender(accountId, '951', video)).resolves.toMatchObject({ mediaJobId: 'video-test', kind: 'video' });
     expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
     }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
+  });
+
+  it('keeps the hosted backend on the saved draft receipt', async () => {
+    cosState.getConfig.mockResolvedValueOnce({ persistentMindWakeSignals: { mediaPolicy: { image: { fal: 'allow' } } } });
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind', allowMindRenders: true, allowMindHostedRenders: true });
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/953');
+    render.executeImageGenerate.mockResolvedValue({ body: { jobId: 'hosted-image' } });
+
+    await xSaved.queueSavedPostRender(accountId, '953', { kind: 'image', backend: 'fal', prompt: 'An original paper greenhouse' });
+
+    const post = (await xSaved.listMindSavedPosts()).posts.find(row => row.remoteId === '953');
+    expect(post.actions).toMatchObject([{ action: 'render-image', ref: { mediaJobId: 'hosted-image', kind: 'image', backend: 'fal' } }]);
   });
 
   it('offers one Grok proposal without requiring unattended hosted rendering', async () => {

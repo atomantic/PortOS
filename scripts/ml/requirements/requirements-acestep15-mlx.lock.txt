@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded depfree regeneration: uv 0.13.7; cutoff 2026-11-25T00:00:00Z; dropped unused torchvision, scipy, typer-slim, torchcodec, torchao, numba, peft, mlx-lm, sentencepiece, pytorch-wavelets, pywavelets, and wheel; retained versions and hashes unchanged.
 # Bounded #17571 regeneration: uv 0.13.7; cutoff 2026-11-07T00:00:00Z; dropped unimported training, TensorBoard, plotting and ModelScope packages; every retained version and hash unchanged.
 # Bounded #16047 regeneration: cutoff 2026-11-07T00:00:00Z; Transformers 5.22.2 only; retained companion versions and artifact hashes.
@@ -335,9 +336,9 @@ einx==0.4.3 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:47ce54a0144f6dffcfacdd8fe2cc9e2e5e6485dda2471330ab75ee747dd22f39 \
     --hash=sha256:be7d81ea1908b9f00e4a467840998fc483c33aa32aaaaa3ada6c8386f693edf9
     # via vector-quantize-pytorch
-filelock==4.2.6 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:ee7af8ede36dcaf12e1016d9f7c3a63ecd5497d46f85dab21b8c779b8f944e97 \
-    --hash=sha256:fd7d4fca497bf3e3d0945a13261f8e684f2aef12ce7cf76aef26e13bf7388b88
+filelock==4.3.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
     # via diffusers, huggingface-hub, torch, -r requirements-acestep15-mlx.txt
 frozendict==2.5.1 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:0321bfcaaa30654b358000d1e395dca4710a8202f2e5d4ac228cd22867b7dab9 \

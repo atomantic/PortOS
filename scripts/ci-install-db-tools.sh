@@ -7,8 +7,8 @@
 # So the download phase runs under a wall-clock budget: the runner's mirror gets
 # APT_PRIMARY_BUDGET_SECONDS, then the Ubuntu sources are pointed at the
 # official archive and the download resumes (finished .debs stay cached) until
-# APT_TOTAL_BUDGET_SECONDS. Repository signing is untouched — only the mirror
-# URI changes, so apt still verifies every Release file against its keyring.
+# APT_TOTAL_BUDGET_SECONDS. If no Ubuntu package indexes are available,
+# re-read the runner sources before falling back to signed archive sources.
 # A complete verified cache can provision the tools without modifying dpkg's state.
 # Other installs run from the local archive directory with --no-download.
 #
@@ -43,13 +43,27 @@ APT_SOURCEPARTS_DIR=$(mktemp -d)
 trap 'rm -rf -- "$APT_SOURCEPARTS_DIR"' EXIT
 chmod 755 "$APT_SOURCEPARTS_DIR"
 ubuntu_sourceparts=()
-shopt -s nullglob
-for src in "${ROOT}/etc/apt/sources.list.d/"ubuntu*.sources "${ROOT}/etc/apt/sources.list.d/"ubuntu*.list; do
-  [[ -f "$src" ]] || continue
-  ubuntu_sourceparts+=("$src")
-  ln -s "$src" "${APT_SOURCEPARTS_DIR}/${src##*/}"
-done
-shopt -u nullglob
+remove_ubuntu_links() {
+  local src
+  for src in ${ubuntu_sourceparts[@]+"${ubuntu_sourceparts[@]}"}; do
+    rm -- "${APT_SOURCEPARTS_DIR}/${src##*/}"
+  done
+}
+
+load_ubuntu_sources() {
+  local src
+  remove_ubuntu_links
+  ubuntu_sourceparts=()
+  shopt -s nullglob
+  for src in "${ROOT}/etc/apt/sources.list.d/"ubuntu*.sources "${ROOT}/etc/apt/sources.list.d/"ubuntu*.list; do
+    [[ -f "$src" ]] || continue
+    ubuntu_sourceparts+=("$src")
+    ln -s "$src" "${APT_SOURCEPARTS_DIR}/${src##*/}"
+  done
+  shopt -u nullglob
+}
+load_ubuntu_sources
+resolution_errors="${APT_SOURCEPARTS_DIR}/.resolution-errors"
 APT_SOURCE_OPTS=(-o "Dir::Etc::sourceparts=${APT_SOURCEPARTS_DIR}")
 APT_OPTS+=("${APT_SOURCE_OPTS[@]}")
 ARCHIVES="${ROOT}/var/cache/apt/archives"
@@ -157,7 +171,7 @@ restore_archives() {
 }
 
 download_by() {
-  local manifest started=$SECONDS
+  local manifest status=0 started=$SECONDS
   apt_stage='index refresh'
   # APT can otherwise exit successfully and reuse old indexes after a fetch error.
   bounded "$1" sudo apt-get "${APT_OPTS[@]}" update --error-on=any || return
@@ -166,9 +180,11 @@ download_by() {
   apt_stage='package resolution'
   # Resolve even on a cold cache. Use the same signed-index manifest to verify
   # restored archives, leaving APT's normal dependency and trust checks in place.
-  manifest=$(bounded "$1" sudo apt-get "${APT_OPTS[@]}" \
+  manifest=$(bounded "$1" sudo env LC_ALL=C apt-get "${APT_OPTS[@]}" \
     -o "Dir::Cache::archives=${ARCHIVES}/verify-empty" -o Acquire::ForceHash=sha256 \
-    --print-uris "${APT_INSTALL_OPTS[@]}" "${PACKAGES[@]}") || return
+    --print-uris "${APT_INSTALL_OPTS[@]}" "${PACKAGES[@]}" 2>"$resolution_errors") || status=$?
+  [[ ! -s "$resolution_errors" ]] || cat "$resolution_errors" >&2
+  (( status == 0 )) || return "$status"
   apt_stage='cache restoration'
   restore_archives "$manifest" || return
   [[ "$PRIVATE_READY" == false ]] || return 0
@@ -205,16 +221,64 @@ describe_sources() {
   source_summary="Recognized Ubuntu source-parts files: ${#ubuntu_sourceparts[@]}; legacy source file present: ${legacy_present}; replaceable runner mirror URI match: ${mirror_match}."
 }
 
+missing_ubuntu_indexes() {
+  local indexes
+  [[ "$1" == 100 && "$apt_stage" == 'package resolution' ]] || return 1
+  grep -Fxq 'E: Unable to locate package ffmpeg' "$resolution_errors" || return 1
+  # Query usable package indexes, including cache hits from the refresh.
+  # PGDG indexes do not count as Ubuntu indexes.
+  indexes=$(bounded "$PRIMARY_BUDGET" sudo apt-get "${APT_OPTS[@]}" indextargets \
+    'Origin: Ubuntu' 'Identifier: Packages') || return 1
+  [[ -z "$indexes" ]]
+}
+
+use_official_sources() {
+  # shellcheck source=/dev/null
+  . "${ROOT}/etc/os-release"
+  remove_ubuntu_links
+  APT_SOURCE_OPTS+=(-o Dir::Etc::sourcelist=/dev/null)
+  APT_OPTS+=(-o Dir::Etc::sourcelist=/dev/null)
+  cat > "${APT_SOURCEPARTS_DIR}/ubuntu-official.sources" <<EOF
+Types: deb
+URIs: ${OFFICIAL_ARCHIVE}
+Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: https://security.ubuntu.com/ubuntu/
+Suites: ${VERSION_CODENAME}-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+}
+
 download_status=0
 download_by "$PRIMARY_BUDGET" || download_status=$?
+retried_sources=false
+if missing_ubuntu_indexes "$download_status"; then
+  retried_sources=true
+  echo '⚠️ APT could not locate ffmpeg with no Ubuntu package indexes; re-reading runner sources after 2s.'
+  download_status=0
+  bounded "$PRIMARY_BUDGET" sleep 2 || download_status=$?
+  if (( download_status == 0 )); then
+    load_ubuntu_sources
+    download_by "$PRIMARY_BUDGET" || download_status=$?
+  fi
+fi
 if (( download_status != 0 )); then
   describe_sources
-  apt_timed_out "$download_status" "$PRIMARY_BUDGET" ||
+  if apt_timed_out "$download_status" "$PRIMARY_BUDGET"; then
+    (( ${#mirror_sources[@]} > 0 )) ||
+      fail "APT ${apt_stage} exceeded the ${PRIMARY_BUDGET}s budget with no runner mirror URI to replace. ${source_summary}"
+    echo "⚠️ APT ${apt_stage} exceeded the ${PRIMARY_BUDGET}s runner mirror budget; switching to ${OFFICIAL_ARCHIVE}. ${source_summary}"
+    sudo sed -i -E "/${SOURCE_URI_LINE}/s#${RUNNER_MIRROR}#${OFFICIAL_ARCHIVE}#g" "${mirror_sources[@]}"
+  elif "$retried_sources" && missing_ubuntu_indexes "$download_status"; then
+    echo "⚠️ APT still has no Ubuntu package indexes after re-reading runner sources; switching to signed official sources. ${source_summary}"
+    use_official_sources
+  else
     fail "APT ${apt_stage} failed (exit ${download_status}). ${source_summary}"
-  (( ${#mirror_sources[@]} > 0 )) ||
-    fail "APT ${apt_stage} exceeded the ${PRIMARY_BUDGET}s budget with no runner mirror URI to replace. ${source_summary}"
-  echo "⚠️ APT ${apt_stage} exceeded the ${PRIMARY_BUDGET}s runner mirror budget; switching to ${OFFICIAL_ARCHIVE}. ${source_summary}"
-  sudo sed -i -E "/${SOURCE_URI_LINE}/s#${RUNNER_MIRROR}#${OFFICIAL_ARCHIVE}#g" "${mirror_sources[@]}"
+  fi
   download_status=0
   download_by "$TOTAL_BUDGET" || download_status=$?
   if (( download_status != 0 )); then

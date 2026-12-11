@@ -31,8 +31,16 @@ describe('areaForNavPath', () => {
     expect(areaForNavPath('/post/morse#top')?.id).toBe('post');
   });
 
-  it('returns null for the dashboard and for unknown paths', () => {
-    expect(areaForNavPath('/')).toBeNull();
+  it.each([
+    ['/', 'dashboard'], ['/dashboard', 'dashboard'],
+    ['/sync', 'sync'], ['/peers', 'sync'], ['/instances', 'sync'],
+    ['/system/resources', 'system'], ['/system-resources/queues', 'system'],
+    ['/import', 'system'], ['/importer', 'story-studio'],
+  ])('maps %s to %s', (path, owner) => {
+    expect(areaForNavPath(path)?.id).toBe(owner);
+  });
+
+  it('returns null for empty and unknown paths', () => {
     expect(areaForNavPath('')).toBeNull();
     expect(areaForNavPath('/no-such-page')).toBeNull();
   });

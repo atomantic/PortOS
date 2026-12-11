@@ -67,8 +67,8 @@ export function readScorePreview(score) {
       const start = finite(event.t);
       if (start === null) continue;
       const end = start + Math.max(0, finite(event.d) ?? 0);
-      const first = Math.floor(start / barSeconds);
-      const last = Math.floor(Math.max(start, end - 1e-6) / barSeconds);
+      const first = barIndex(score.barTimes, barSeconds, start);
+      const last = barIndex(score.barTimes, barSeconds, Math.max(start, end - 1e-6));
       for (let bar = first; bar <= last; bar += 1) {
         if (bar >= 0 && bar < barCount) occupied[bar] = true;
       }
@@ -86,6 +86,7 @@ export function readScorePreview(score) {
 
   return {
     readable: true,
+    barTimes: score.barTimes,
     lanes,
     hasIntensity,
     bpm,
@@ -96,10 +97,22 @@ export function readScorePreview(score) {
   };
 }
 
+export function barIndex(times, seconds, time) {
+  if (!times) return Math.floor(time / seconds);
+  let lo = 0;
+  let hi = times.length - 1;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (times[mid] <= time) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Bar index at `position` seconds, clamped inside the loop. */
 export function scoreBarAt(preview, position) {
   if (!preview?.readable || !preview.barSeconds) return 0;
-  const bar = Math.floor((finite(position) ?? 0) / preview.barSeconds);
+  const bar = barIndex(preview.barTimes, preview.barSeconds, finite(position) ?? 0);
   return Math.min(preview.barCount - 1, Math.max(0, bar));
 }
 

@@ -65,6 +65,7 @@ const scoreHarness = vi.hoisted(() => {
     setIntensity: vi.fn(),
     intensity: vi.fn(() => 0.7),
     setTrackLevel: vi.fn(),
+    mix: vi.fn(),
     analyser: vi.fn(() => null),
     record: vi.fn(async () => new ArrayBuffer(64)),
     load: vi.fn(),
@@ -791,10 +792,20 @@ describe('strudelFrame controller', () => {
     const editor = screen.getByLabelText(/PortOS Synth code/i);
     const original = SONG_SYNTH_TEMPLATE;
     const variation = '// variation\n' + original;
-    const compiled = () => receive({ type: 'compiled', requestId: sent.mock.calls.at(-1)[0].requestId, result: {} });
+    let requestId = 0;
+    const compiled = async (code) => {
+      const request = await waitFor(() => {
+        const message = sent.mock.calls.findLast(([msg]) =>
+          msg.type === 'compile' && msg.code === code && msg.requestId > requestId)?.[0];
+        expect(message).toBeDefined();
+        return message;
+      });
+      requestId = request.requestId;
+      await receive({ type: 'compiled', requestId, result: {} });
+    };
     fireEvent.change(editor, { target: { value: original } });
     fireEvent.blur(editor);
-    await compiled();
+    await compiled(original);
     writeMusicCode.mockResolvedValueOnce({ code: variation });
     fireEvent.click(screen.getByText('Revise code'));
     const accept = await screen.findByText('Keep variation');
@@ -802,14 +813,25 @@ describe('strudelFrame controller', () => {
     expect(editor.value).toBe(variation);
     const draft = () => JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode')).code;
     expect(draft()).toBe(original);
-    await compiled();
+    await compiled(variation);
     expect(accept).toBeEnabled();
     fireEvent.click(screen.getByText('A · Original'));
-    await compiled();
+    await compiled(original);
     expect(editor.value).toBe(original);
     expect(accept).toBeDisabled();
     fireEvent.click(screen.getByText('B · Variation'));
-    await compiled();
+    await compiled(variation);
+    const second = '// second proposal\n' + original;
+    writeMusicCode.mockResolvedValueOnce({ code: second });
+    fireEvent.click(screen.getByText('Another variation'));
+    const pick = await screen.findByLabelText('Choose variation');
+    expect(writeMusicCode.mock.calls.at(-1)[0].current).toBe(original);
+    expect(editor.value).toBe(second);
+    expect(draft()).toBe(original);
+    await compiled(second);
+    fireEvent.change(pick, { target: { value: '0' } });
+    await compiled(variation);
+    expect(editor.value).toBe(variation);
     fireEvent.click(accept);
     expect(draft()).toBe(variation);
     fireEvent.click(screen.getByText(/Undo revision/));
@@ -1035,7 +1057,8 @@ describe('strudelFrame controller', () => {
   it('saves an untouched score take at the exact song length, not the rounded one the field shows', async () => {
     const whole = scoreHarness.score.seconds;
     scoreHarness.score.seconds = 8.5;
-    renderPanel();
+    const resolveTrackId = vi.fn(async () => 'new-track');
+    renderPanel({ trackId: null, resolveTrackId });
     fireEvent.click(screen.getByRole('button', { name: 'PortOS Synth' }));
     const scoreIframe = await screen.findByTitle(/PortOS Synth 9\.9\.9 compiler/);
     const posted = vi.spyOn(scoreIframe.contentWindow, 'postMessage').mockImplementation(() => {});
@@ -1059,8 +1082,14 @@ describe('strudelFrame controller', () => {
     await screen.findByRole('slider', { name: 'Song ruler' });
     await waitFor(() => expect(screen.getByLabelText('Take length (sec)')).toHaveValue(9));
     scoreHarness.session.record.mockClear();
+    scoreHarness.session.mix.mockReturnValueOnce({ intensity: 1, levels: { kick: 0.25 } });
     fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
-    await waitFor(() => expect(scoreHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function)));
+    expect(scoreHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function));
+    await waitFor(() => expect(renderTrackCode).toHaveBeenCalled());
+    expect(scoreHarness.session.record).toHaveBeenCalledBefore(resolveTrackId);
+    const [id, form] = renderTrackCode.mock.calls[0];
+    expect(id).toBe('new-track');
+    expect(form.get('codeSource')).toMatch(/^\/\/ PortOS mix .*"kick":0\.25/);
     scoreHarness.score.seconds = whole;
   });
 

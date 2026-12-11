@@ -32,6 +32,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
+import FavoritePhrases from './studio/FavoritePhrases';
+import SectionEditor from './studio/SectionEditor';
+import { scoreStarter } from './studio/scoreStarters';
 import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import { composerGuidance } from './studio/composer';
@@ -41,7 +44,7 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { clamp, formatTimecode } from '../../lib/formatters';
+import { clamp, formatCount, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import { findStudioSections } from './studio/studioCode';
 import StudioDeck from './studio/StudioDeck';
@@ -55,6 +58,7 @@ import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
+import { MUSIC_CODE_MAX } from '../../../../server/lib/musicCodeLimits.js';
 import { SYNTH_VERSION } from './synthFrame';
 import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
@@ -66,8 +70,6 @@ import {
 } from './codeLayers';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
-// Mirrors MUSIC_CODE_MAX in server/lib/musicCodeLimits.js.
-const CODE_MAX = 20000;
 const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
 // Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
 // music upload cap.
@@ -191,7 +193,7 @@ export default function CodePanel({
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
-  storageKey = CODE_KEY, layout = 'panel', briefField = null, onSongLoaded = null,
+  storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, onSongLoaded = null,
   remixSong = null, onRemixLoaded = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
@@ -271,10 +273,15 @@ export default function CodePanel({
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const busy = !!writing || !!savePhase || !!variation;
-  const scope = { ...direction, range: direction.scopeLoop ? loop : null };
+  const originalError = variation ? variation.originalError : scorePlayback?.error;
+  const scope = variation?.scope ?? { ...direction, range: direction.scopeLoop ? loop : null };
   const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
   const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
+  const applyStudio = (next) => {
+    if (next.length > MUSIC_CODE_MAX) toast.error(`Studio edits exceed the ${formatCount(MUSIC_CODE_MAX)} character limit.`);
+    else if (next !== code) replaceSong(next);
+  };
   const replaceSong = (next) => {
     if (code.trim()) setHistory((prior) => [code, ...prior].slice(0, 12));
     setCode(next);
@@ -501,7 +508,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: instructions || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
-      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && originalError ? { compileError: originalError } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -511,7 +518,11 @@ export default function CodePanel({
     setWriting(null);
     if (!res?.code) return;
     if (synthStudio && code.trim()) {
-      setVariation({ ...scope, code: res.code, original: scorePlayback?.engineScore, active: true });
+      const alternates = [...(variation?.alternates ?? []), res.code];
+      setVariation({
+        ...scope, scope, mode, originalError, alternates, index: alternates.length - 1,
+        code: res.code, original: variation ? variation.original : scorePlayback?.source === code ? scorePlayback.engineScore : null, active: true,
+      });
       refreshScore();
       return;
     }
@@ -578,12 +589,10 @@ export default function CodePanel({
       return;
     }
     const source = mixSource(playback.source, playback.controls.mix(), playback.score.tracks);
-    if (source.length > CODE_MAX) {
-      toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
+    if (source.length > MUSIC_CODE_MAX) {
+      toast.error(`Shorten the source to fit the mix in the ${formatCount(MUSIC_CODE_MAX)} character limit.`);
       return;
     }
-    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
-    if (!targetTrackId || !mountedRef.current) return;
     // An untouched length field shows the song's length rounded up; the take itself is the
     // exact length, because rendering past the end would wrap into the opening bars.
     const songLength = Number(playback.score.seconds);
@@ -593,6 +602,8 @@ export default function CodePanel({
     setTakeSec(seconds);
     setRecordedSec(0);
     setSavePhase('recording');
+    // Capture the player in the same turn as mixSource. Resolving a new
+    // track first would let fader changes reach only the WAV.
     const wav = await playback.controls.record(seconds, (sec) => {
       if (mountedRef.current) setRecordedSec(sec);
     }).catch((err) => {
@@ -601,6 +612,12 @@ export default function CodePanel({
     });
     if (!mountedRef.current) return;
     if (!(wav instanceof ArrayBuffer)) {
+      setSavePhase(null);
+      return;
+    }
+    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
+    if (!mountedRef.current) return;
+    if (!targetTrackId || targetTrackId !== saveContextRef.current.trackId) {
       setSavePhase(null);
       return;
     }
@@ -718,7 +735,7 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
     ...(separateInputs ? { current: code } : {}),
-    ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+    ...(lang.scoreEngine && code.trim() && originalError ? { compileError: originalError } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
   const languagePicker = studio ? (
@@ -820,7 +837,10 @@ export default function CodePanel({
           {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
           {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
           {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
-            select={(active) => { setVariation({ ...variation, active }); refreshScore(); }}
+            original={code} writing={!!writing}
+            change={(next) => { setVariation(next); refreshScore(); }}
+            again={variation.alternates.length < 4 && brief && !disabled && instructions.length <= 4000 && !filmTooLong
+              ? () => write(variation.mode) : null}
             accept={() => replaceSong(variation.code)} discard={() => { setVariation(null); refreshScore(); }} />}
           {!!history.length && !variation && (
             <button type="button" disabled={busy || disabled} className={GHOST_BTN}
@@ -882,12 +902,25 @@ export default function CodePanel({
       <div className="grid gap-3 @4xl:grid-cols-2 @4xl:items-start">
       <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
       {studio && languagePicker}
+      {synthStudio && (
+        <div className="flex flex-wrap gap-2">
+          {starter && <button type="button" className={PRIMARY_BTN} disabled={busy || disabled} onClick={() => loadLibrarySong(starter)}>Load {starter.title}</button>}
+          <button type="button" className={GHOST_BTN} disabled={busy || disabled}
+            onClick={() => loadLibrarySong(scoreStarter({ kind: 'ambient', seed: Math.floor(Math.random() * 2147483648) }))}>
+            New ambient sketch
+          </button>
+        </div>
+      )}
+      {synthStudio && <FavoritePhrases source={code} loop={loop} onLoad={loadLibrarySong}
+        score={scorePlayback?.engineScore} disabled={disabled || busy}
+        canCapture={scorePlayback?.source === code && !scorePlayback.error} />}
       {studio && aiBlock}
       {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
-        <StudioRoll score={scorePlayback.engineScore} source={code} disabled={busy || disabled} onChange={(next) => {
-          if (next.length > CODE_MAX) toast.error('Studio edits exceed the 20,000 character limit.');
-          else if (next !== code) replaceSong(next);
-        }} />
+        <>
+          <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
+            loop={loop} source={code} disabled={busy || disabled} onChange={applyStudio} />
+          <StudioRoll score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={busy || disabled} onChange={applyStudio} />
+        </>
       )}
       <div>
         <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>
@@ -899,7 +932,7 @@ export default function CodePanel({
           onKeyDown={handleEditorKeyDown}
           onBlur={() => { rememberCode(code); refreshScore(); }}
           disabled={disabled || busy}
-          maxLength={CODE_MAX}
+          maxLength={MUSIC_CODE_MAX}
           placeholder={lang.placeholder}
           tall={studio}
           laneNames={laneNames}
@@ -997,10 +1030,10 @@ export default function CodePanel({
             controls={scorePlayback?.controls}
             engineInfo={scorePlayback?.info ?? ''}
             onLocate={(name) => {
-              const section = findStudioSections(code, laneNames).find((item) => item.name === name);
+              const section = findStudioSections(shown, laneNames).find((item) => item.name === name);
               const editor = editorRef.current;
               if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
-              const lines = code.split('\n');
+              const lines = shown.split('\n');
               const start = lines.slice(0, section.startLine).reduce((sum, line) => sum + line.length + 1, 0);
               editor.focus();
               editor.setSelectionRange(start, start + lines[section.startLine].length);

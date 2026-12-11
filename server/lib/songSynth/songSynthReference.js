@@ -35,7 +35,7 @@ const names = (controls) => Object.keys(controls).join(', ');
 export const SONG_SYNTH_REFERENCE = `A song is one JavaScript module. Each constant is a part; song() names the parts as tracks and is the default export.
 
 SONG
-- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars 1-256, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional: master: { gain, ceiling (dBFS, the limiter's top), compressor: { threshold (dB), ratio, attack, release (seconds), knee, makeup } }, room: { size, damp } (0-1) for the shared reverb, seed (a whole number: every random choice follows it), each: (part) => part.room(0.2) to pass every track through one treatment.
+- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars 1-256, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional section arrangement: append a final line after the module like // @synth-studio {"sections":[{"name":"Build","from":0,"to":8,"bpm":100,"endBpm":120,"beats":4}]}. Each section plays source bars [from,to), in listed order, changing BPM once per bar. Use source bars inside the song length. Optional: master: { gain, ceiling (dBFS, the limiter's top), compressor: { threshold (dB), ratio, attack, release (seconds), knee, makeup } }, room: { size, damp } (0-1) for the shared reverb, seed (a whole number: every random choice follows it), each: (part) => part.room(0.2) to pass every track through one treatment.
 - A numeric key groups tracks that join once the listener raises the intensity to it: { kick, bass, 0.5: { lead } }. Tracks written directly always play. .intensity(0.5) on a part does the same for one track.
 
 PARTS
@@ -56,6 +56,7 @@ SOUNDS
 - Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. There are no samples: use only these names.
 
 TIME METHODS
+- .atSeconds([0, 1.25, 3]) triggers the first step at those exact seconds (up to 1024, inside the song). .evolve(0.7) adds slow seeded filter and level movement that continues across repeats.
 - .fast(2) / .slow(4): rounds per bar / bars per round. .during("0-4 8-12"): the bars the part plays in (from 0, end excluded). .struct("x ~ x x"): take the rhythm from the string. .swing(0.15, 8), .late(bars), .early(bars), .legato(0.5) (note length), .add("<0 3 5>") (semitones), .prob(0.8), .humanize(0.2). .nudge(seconds) moves each note (a signal such as rand.seed(3).range(0, 0.012) loosens the timing); .accent(amount) and .postgain(amount) multiply each note's level; .speed(2) plays an octave up; .gate(0.5) is .legato(0.5).
 
 PER-NOTE SOUND METHODS (a number, or a notation string read at each note such as .gain("1 0.5"), or a signal)

@@ -464,7 +464,7 @@ function makeLayer(spec, sampleRate) {
   const layer = {
     notes: spec.notes, times, next: 0, voices: [], bus, lastFreq: 0,
     left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
-    lp: bus.buslpf === undefined ? null : [makeSvf(), makeSvf()],
+    lp: bus.buslpf === undefined && bus.evolve === undefined ? null : [makeSvf(), makeSvf()],
     hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
     phaser: bus.phaser ? { stages: new Float32Array(16), lfo: 0, feedbackL: 0, feedbackR: 0 } : null,
     chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
@@ -481,8 +481,10 @@ function makeLayer(spec, sampleRate) {
   return layer;
 }
 
-function runBus(layer, frames, bars, sampleRate, duckOffset) {
+function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
   const { left, right, bus } = layer;
+  const depth = busValue(bus.evolve, bars, 0);
+  const drift = depth ? depth * (Math.sin(layer.driftPhase + elapsedBars * layer.driftRate) + 1) * 0.5 : 0;
   if (layer.hp) {
     const cutoff = busValue(bus.bushpf, bars, 20);
     tuneSvf(layer.hp[0], cutoff, 0.707, sampleRate); tuneSvf(layer.hp[1], cutoff, 0.707, sampleRate);
@@ -492,7 +494,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset) {
     }
   }
   if (layer.lp) {
-    const cutoff = busValue(bus.buslpf, bars, 20000);
+    const cutoff = busValue(bus.buslpf, bars, 20000) * (drift ? 2 ** (-4 * drift) : 1);
     const q = 0.707 + busValue(bus.busq, bars, 0) * 0.5;
     tuneSvf(layer.lp[0], cutoff, q, sampleRate); tuneSvf(layer.lp[1], cutoff, q, sampleRate);
     for (let i = 0; i < frames; i += 1) { left[i] = runSvf(layer.lp[0], left[i]); right[i] = runSvf(layer.lp[1], right[i]); }
@@ -633,8 +635,8 @@ function runBus(layer, frames, bars, sampleRate, duckOffset) {
       left[i] += echoL; right[i] += echoR;
     }
   }
-  if (bus.volume !== undefined) {
-    const gain = busValue(bus.volume, bars, 1);
+  if (bus.volume !== undefined || bus.evolve !== undefined) {
+    const gain = busValue(bus.volume, bars, 1) * (1 - 0.7 * drift);
     for (let i = 0; i < frames; i += 1) {
       left[i] *= gain;
       right[i] *= gain;
@@ -722,6 +724,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let reverb;
   let position = 0;
   let loopCount = 0;
+  let elapsedBars = 0;
   let intensity = clamp(initialIntensity, 0, 1);
   // Set offline gains before the first attack, without the live fader ramp.
   const levels = new Map(Object.entries(initialLevels ?? {}).filter(([, level]) => Number.isFinite(level))
@@ -774,13 +777,18 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     score = next;
     loopFrames = Math.max(BLOCK, Math.round(score.seconds * sampleRate));
     const names = score.tracks.map((track) => track.name);
-    tracks = score.tracks.map((track) => ({
+    tracks = score.tracks.map((track, trackIndex) => ({
       name: track.name,
       intensity: typeof track.intensity === 'number' ? track.intensity : null,
       gain: 0,
       onset: -1,
-      layers: track.layers.map((layer) => {
+      layers: track.layers.map((layer, index) => {
         const made = makeLayer(layer, sampleRate);
+        if (layer.bus?.evolve !== undefined) {
+          const hash = Math.imul((score.seed ^ ((trackIndex + 1) * 131 + index)), 2654435761) >>> 0;
+          made.driftPhase = hash / 4294967296 * TWO_PI;
+          made.driftRate = 0.11 + (hash % 127) / 700;
+        }
         made.duckTrack = layer.bus?.duck !== undefined ? names.indexOf(layer.bus.duckBy || 'kick') : -1;
         return made;
       }),
@@ -811,10 +819,17 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
   };
 
+  const barTime = (bar) => score.barTimes?.[bar] ?? bar * score.barSeconds;
+  const musicalPosition = (time) => {
+    if (!score.barTimes) return time / score.barSeconds;
+    const i = clamp(lowerBound(score.barTimes, time) - 1, 0, score.bars - 1);
+    return i + (time - barTime(i)) / (barTime(i + 1) - barTime(i));
+  };
+
   const renderBlock = (frames, taps, tapOffset) => {
     const startSeconds = position / sampleRate;
     const endSeconds = (position + frames) / sampleRate;
-    const bars = startSeconds / score.barSeconds;
+    const bars = musicalPosition(startSeconds);
     // Pass 1: start the notes that begin in this block.
     for (const track of tracks) {
       track.onset = -1;
@@ -850,7 +865,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
           if (alive) { voices[kept] = voice; kept += 1; }
         }
         voices.length = kept;
-        runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1);
+        runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars);
         const send = busValue(layer.bus.room, bars, 0) * to;
         for (let i = 0; i < frames; i += 1) {
           trackL[i] += left[i]; trackR[i] += right[i];
@@ -898,6 +913,8 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       mixL[i] = clamp(outL, -0.999, 0.999);
       mixR[i] = clamp(outR, -0.999, 0.999);
     }
+    const currentBar = Math.min(score.bars - 1, Math.floor(bars));
+    elapsedBars += frames / sampleRate / (barTime(currentBar + 1) - barTime(currentBar));
     position += frames;
     if (range && position >= range.end) {
       locate(range.start);
@@ -923,7 +940,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   // the exact sample boundary even if the page is backgrounded.
   engine.setLoop = (start, end) => {
     range = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= score.bars
-      ? { start: Math.round(start * score.barSeconds * sampleRate), end: Math.round(end * score.barSeconds * sampleRate) }
+      ? { start: Math.round(barTime(start) * sampleRate), end: Math.round(barTime(end) * sampleRate) }
       : null;
     if (range && (position < range.start || position >= range.end)) locate(range.start);
   };
@@ -940,10 +957,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     else levels.delete(name);
   };
   engine.setScore = (next) => {
-    const barsIn = position / sampleRate / score.barSeconds;
+    const barsIn = musicalPosition(position / sampleRate) % next.bars;
     range = null;
     load(next);
-    locate((barsIn % next.bars) * next.barSeconds * sampleRate);
+    const bar = Math.floor(barsIn);
+    locate((barTime(bar) + (barsIn - bar) * (barTime(bar + 1) - barTime(bar))) * sampleRate);
   };
   engine.trackNames = () => tracks.map((track) => track.name);
 

@@ -22,17 +22,17 @@ describe('useSceneBatch', () => {
     expect(result.current.state).toEqual({ total: 4, done: 2, failed: 2, canceled: 0, cancelRequested: false });
   });
 
-  it('cancel() cancels every unsettled job and counts a running-cancel failure as canceled', () => {
+  it('cancel() cancels every unsettled job and counts each confirmed outcome', () => {
     const { result } = renderHook(() => useSceneBatch());
     act(() => { result.current.begin(3); ['a', 'b', 'c'].forEach(result.current.register); });
     act(() => result.current.settled({ jobId: 'a', outcome: 'completed' }));
     act(() => result.current.cancel());
     expect(cancelMediaJob.mock.calls.map(([id]) => id).sort()).toEqual(['b', 'c']);
     act(() => {
-      result.current.settled({ jobId: 'b', outcome: 'failed' }); // running-cancel reports failed first
+      result.current.settled({ jobId: 'b', outcome: 'failed' });
       result.current.settled({ jobId: 'c', outcome: 'canceled' });
     });
-    expect(result.current.state).toMatchObject({ done: 1, failed: 0, canceled: 2, cancelRequested: true });
+    expect(result.current.state).toMatchObject({ done: 1, failed: 1, canceled: 1, cancelRequested: true });
   });
 
   it('a kickoff that resolves after cancel is canceled the moment it registers', () => {

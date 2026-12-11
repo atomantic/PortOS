@@ -20,8 +20,8 @@
  *   node scripts/lib-catalog.js --area <id|file>
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { isAbsolute, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { CATALOG_ROOTS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
@@ -91,18 +91,28 @@ export function searchCatalog(terms, { root = ROOT, dirs = discoverSearchDirs(ro
 
 export const formatEntry = ({ path, summary, exports }) => `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}`;
 
-async function discoveryRows(mode, terms) {
-  if (mode === '--area') {
-    const { getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
-    const [query] = terms;
-    const area = getFeatureArea(query.toLowerCase());
-    const areas = area ? [area] : areasForFile(query.replace(/^\.[/\\]/, ''));
-    return areas.map(({ id, label, codeGlobs }) => [
-      `${id} — ${label}`,
-      ...codeGlobs.map((glob) => `  ${glob}`),
-    ].join('\n'));
+async function runAreaDiscovery(query) {
+  const { getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
+  const area = getFeatureArea(query.toLowerCase());
+  const file = query.replaceAll('\\', '/').replace(/^\.\//, '');
+  const areas = area ? [area] : areasForFile(file);
+  if (!area) {
+    const { trackedFiles } = await import('./lib/trackedFiles.js');
+    const relativeFile = !isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file;
+    if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file)
+      || lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory() !== false) {
+      console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+      return 1;
+    }
   }
+  if (!areas.length) console.log('shared code: no feature area (server/lib/featureAreas.js)');
+  for (const { id, label, codeGlobs } of areas) {
+    console.log([`${id} — ${label}`, ...codeGlobs.map((glob) => `  ${glob}`)].join('\n'));
+  }
+  return 0;
+}
 
+async function discoveryRows(mode) {
   if (mode === '--routes') {
     const { getApiRouteCatalog } = await import('../server/lib/apiRouteGraph.js');
     return getApiRouteCatalog().routes.map(({ method, path, sources }) => `${method} ${path} — ${sources.join(', ')}`);
@@ -124,8 +134,9 @@ async function runDiscovery([mode, ...terms]) {
     return 2;
   }
 
-  const rows = await discoveryRows(mode, terms);
-  const needles = mode === '--area' ? [] : terms.map((term) => term.toLowerCase());
+  if (mode === '--area') return runAreaDiscovery(terms[0]);
+  const rows = await discoveryRows(mode);
+  const needles = terms.map((term) => term.toLowerCase());
   const matches = rows.filter((entry) => {
     const haystack = (typeof entry === 'string' ? entry : `${entry.row} ${entry.search}`).toLowerCase();
     return needles.every((needle) => haystack.includes(needle));

@@ -51,8 +51,7 @@ export default function useSceneBatch() {
   const completedWithoutJob = useCallback(() => bump('done'), [bump]);
   const settled = useCallback(({ jobId, outcome }) => {
     if (!jobsRef.current.delete(jobId)) return;
-    // A running job canceled over the API reports `failed` before `canceled`.
-    bump(outcome === 'completed' ? 'done' : outcome === 'canceled' || cancelRef.current ? 'canceled' : 'failed');
+    bump(outcome === 'completed' ? 'done' : outcome);
   }, [bump]);
   const cancel = useCallback(() => {
     cancelRef.current = true;

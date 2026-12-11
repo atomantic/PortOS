@@ -1,3 +1,5 @@
+import { barIndex } from './scoreLanes';
+
 /** Portable monitor-independent mix settings carried on the first line of a Synth take. */
 const PREFIX = '// PortOS mix ';
 const unit = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
@@ -31,11 +33,12 @@ export function analyzeSong(score) {
   for (const track of score.tracks) {
     for (const layer of track.layers) {
       for (const note of layer.notes) {
-        const i = Math.min(bars.length - 1, Math.floor((note.t + 1e-6) / score.barSeconds));
+        const i = Math.min(bars.length - 1, barIndex(score.barTimes, score.barSeconds, note.t + 1e-6));
         const end = Math.min(score.seconds, note.t + note.d);
         last = Math.max(last, end);
-        bars[i].attacks.push([track.name, Math.round((note.t / score.barSeconds - i) * 96), note.n, note.s]);
-        for (let j = i; j < bars.length && j * score.barSeconds < end - 1e-6; j += 1) {
+        const at = (n) => score.barTimes?.[n] ?? n * score.barSeconds;
+        bars[i].attacks.push([track.name, Math.round((note.t - at(i)) / (at(i + 1) - at(i)) * 96), note.n, note.s]);
+        for (let j = i; j < bars.length && at(j) < end - 1e-6; j += 1) {
           bars[j].active.add(track.name);
           if (note.n < 48) bars[j].low.add(track.name);
         }

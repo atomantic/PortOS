@@ -11,6 +11,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import ScoreLink from '../music/studio/ScoreLink';
+import { themeSeed } from '../music/studio/scoreStarters';
 import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { threadRefUrl } from '../../lib/threadRefKinds';
@@ -543,6 +545,7 @@ export default function CanonCard({
   // visually consistent with the bucket cards above it.
   const actions = (
     <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+      {kind.key === 'places' && <ScoreLink input={themeSeed('places', entry)} />}
       <button
         type="button"
         onClick={onRender}

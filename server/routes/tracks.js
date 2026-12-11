@@ -16,7 +16,6 @@
  *   POST   /api/tracks/:id/audio/upload → Track      (multipart 'track' file + optional
  *                                                   source/prompt/lyrics provenance fields)
  *   POST   /api/tracks/:id/audio/attach → Track      (attach a library filename)
- *   DELETE /api/tracks/:id/audio        → Track      (clear the audio pointer)
  *   POST   /api/tracks/:id/waveform/draw   → { sketch, llm, track } (LLM-drawn sketch, stored on the track)
  *   POST   /api/tracks/:id/waveform/render → { track, filename, durationSec } (drawn-waveform take)
  *   POST   /api/tracks/:id/supercollider/take → { track, filename, durationSec } (a finished SuperCollider preview saved as the take, with provenance)

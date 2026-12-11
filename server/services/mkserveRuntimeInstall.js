@@ -21,7 +21,7 @@ const ARCHIVE_SHA256 = 'c72e99348f3ba301df71ae6bce755be959f1a3e8db8fafc8c4275d6d
 // Patched uv is bootstrapped without requiring Python, Homebrew, or Xcode.
 const UV_VERSION = '0.13.7';
 const UV_SHA256 = '81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731';
-const WHEEL_LOCK_SHA256 = '981792e4dce2b4177eaa26bec3670f0a30ec3507a363028a9dea5bfc9e68a20b';
+const WHEEL_LOCK_SHA256 = '4e64d87ae1f855b8b792cb99d7f5197f72d3f4c8051190113b926212d035aa62';
 export const MKSERVE_BUNDLE = sha256Text([MKSERVE_VERSION, ARCHIVE_SHA256, MODEL_REVISION, UV_SHA256, WHEEL_LOCK_SHA256]
   .join(':')).slice(0, 40);
 const RUNTIME_ROOT = join(PATHS.data, 'cache', 'mkserve');
