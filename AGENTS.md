@@ -15,7 +15,7 @@ macOS is the primary browser target and Windows is secondary. Linux browser-only
 
 ## Resolve every accepted finding
 
-Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Retained lint rules are errors.
+Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Before proposing a structural change, check `docs/AUDIT_LEDGER.md`; add a row when you measure and reject one. Retained lint rules are errors.
 
 Reassess rules before retirement and give rationale. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, an owner and a tracked next step.
 
