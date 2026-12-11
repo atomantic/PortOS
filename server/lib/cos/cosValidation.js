@@ -487,6 +487,42 @@ export const taskDataInputsSchema = z.array(z.enum(TASK_DATA_INPUT_IDS))
   .max(TASK_DATA_INPUT_IDS.length)
   .transform((ids) => [...new Set(ids)]);
 
+// skillTemplates.test.js checks job metadata parity against generateTaskFromJob.
+export const cosJobTaskMetadataSchema = z.object({
+  useWorktree: z.boolean().optional(),
+  openPR: z.boolean().optional(),
+  prCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
+  simplify: z.boolean().optional(),
+  // Absent = true for code-shaped work. `false` marks a report-shaped job whose
+  // deliverable is intentionally outside the worktree (#3102).
+  worktreeChangesExpected: z.boolean().optional(),
+  // PortOS-owned audits may succeed after proving the branch is empty; the
+  // finalizer still requires the forge/no-commit proof before honoring this.
+  noChangeSuccess: z.boolean().optional(),
+  // Opt a custom AGENT job into file-issues delivery. A custom job is
+  // user-authored, so unlike a built-in audit type it has no catalog default
+  // — the explicit flag IS the opt-in, and `generateTaskFromJob` turns it
+  // into the shared posture from lib/auditCatalog.js
+  // (`FILE_ISSUES_DELIVERY_SETTINGS`), overriding the code-shipping
+  // useWorktree/openPR/simplify keys above. Zod strips unknown keys, so
+  // without this row the flag never survives a job create/update.
+  fileIssues: z.boolean().optional(),
+  auditDepth: z.enum(['quick', 'deep']).optional(),
+  auditWorkflow: z.literal('extended-v1').optional(),
+  deepAuditId: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/).optional(),
+  // The two "lands no code" postures, which are NOT the same. `noCodeOutput`
+  // = the deliverable is something the agent DOES during the run (files an
+  // issue, calls an endpoint), so there is no branch and every commit/push/PR
+  // instruction is stripped from the prompt. `discardWorktree` = it wants a
+  // scratch checkout but nothing in it may land — without which
+  // `useWorktree` + `openPR: false` is the AUTO-MERGE posture. Both are
+  // carried by a job converted from a legacy quota-burn step (#6381), and Zod
+  // strips unknown keys, so without these rows the posture would silently
+  // vanish the first time the user saved that job.
+  noCodeOutput: z.boolean().optional(),
+  discardWorktree: z.boolean().optional(),
+});
+
 export const createCosJobSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -559,42 +595,7 @@ export const createCosJobSchema = z.object({
   // so undefined would silently preserve the old scope). Absent key stays
   // undefined (preserve existing on PUT, default null on create).
   appId: z.preprocess(emptyToNull, z.string().nullable().optional()),
-  // Optional git-workflow options for app-scoped agent jobs.
-  taskMetadata: z.object({
-    useWorktree: z.boolean().optional(),
-    openPR: z.boolean().optional(),
-    prCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
-    simplify: z.boolean().optional(),
-    // Absent = true for code-shaped work. `false` marks a report-shaped job whose
-    // deliverable is intentionally outside the worktree — see
-    // ALLOWED_TASK_METADATA_KEYS below and agentTuiSpawning.js (#3102).
-    worktreeChangesExpected: z.boolean().optional(),
-    // PortOS-owned audits may succeed after proving the branch is empty; the
-    // finalizer still requires the forge/no-commit proof before honoring this.
-    noChangeSuccess: z.boolean().optional(),
-    // Opt a custom AGENT job into file-issues delivery. A custom job is
-    // user-authored, so unlike a built-in audit type it has no catalog default
-    // — the explicit flag IS the opt-in, and `generateTaskFromJob` turns it
-    // into the shared posture from lib/auditCatalog.js
-    // (`FILE_ISSUES_DELIVERY_SETTINGS`), overriding the code-shipping
-    // useWorktree/openPR/simplify keys above. Zod strips unknown keys, so
-    // without this row the flag never survives a job create/update.
-    fileIssues: z.boolean().optional(),
-    auditDepth: z.enum(['quick', 'deep']).optional(),
-    auditWorkflow: z.literal('extended-v1').optional(),
-    deepAuditId: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/).optional(),
-    // The two "lands no code" postures, which are NOT the same. `noCodeOutput`
-    // = the deliverable is something the agent DOES during the run (files an
-    // issue, calls an endpoint), so there is no branch and every commit/push/PR
-    // instruction is stripped from the prompt. `discardWorktree` = it wants a
-    // scratch checkout but nothing in it may land — without which
-    // `useWorktree` + `openPR: false` is the AUTO-MERGE posture. Both are
-    // carried by a job converted from a legacy quota-burn step (#6381), and Zod
-    // strips unknown keys, so without these rows the posture would silently
-    // vanish the first time the user saved that job.
-    noCodeOutput: z.boolean().optional(),
-    discardWorktree: z.boolean().optional(),
-  }).optional(),
+  taskMetadata: cosJobTaskMetadataSchema.optional(),
 });
 
 export const updateCosJobSchema = createCosJobSchema.partial();
