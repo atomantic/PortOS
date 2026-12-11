@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
-import { MESSAGE_ACCOUNT_TRANSPORT, accountTypeCanSend, accountTypeHasReadState, actionsForAccountType, sendViaForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
+import { MESSAGE_ACCOUNT_TRANSPORT, isBridgeAccountType, accountTypeCanSend, accountTypeHasReadState, actionsForAccountType, sendViaForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
 
 const ACCOUNTS_FILE = join(PATHS.messages, 'accounts.json');
 // All account IDs share this file, including sync metadata writes.
@@ -32,7 +32,8 @@ const withDerivedCapabilities = account => ({
   syncModes: [...syncModesForAccountType(account.type)],
   hasReadState: accountTypeHasReadState(account.type),
   supportsBodyRefresh: MESSAGE_ACCOUNT_TRANSPORT[account.type]?.supportsBodyRefresh === true,
-  actions: [...actionsForAccountType(account.type)]
+  actions: [...actionsForAccountType(account.type)],
+  isBridge: isBridgeAccountType(account.type)
 });
 
 export async function listAccounts() {
@@ -52,7 +53,7 @@ export async function createAccount(data) {
     accounts[id] = {
       id,
       name: data.name,
-      type: data.type, // gmail, outlook, teams
+      type: data.type, // gmail, outlook, teams, or a bridge type such as telegram
       provider: sendViaForAccountType(data.type) ?? 'playwright',
       email: data.email || '',
       enabled: true,
@@ -151,5 +152,19 @@ export async function markSentIngested(id, { at = new Date().toISOString(), part
     accounts[id].sentCoveragePartial = partial;
     await saveAccounts(accounts);
     return accounts[id];
+  });
+}
+
+// Record a bridge account's pairing outcome (#22244): whether a session is stored and which login it is.
+// Only the display identity lives here; the session itself stays in the encrypted bridge store.
+export async function updateBridgeState(id, { paired, identity = null }) {
+  return queueAccountWrite(async () => {
+    const accounts = await loadAccounts();
+    if (!accounts[id]) return null;
+    accounts[id].bridge = paired
+      ? { paired: true, identity: identity && { name: String(identity.name || ''), ...(identity.handle ? { handle: String(identity.handle) } : {}) }, pairedAt: new Date().toISOString() }
+      : { paired: false, identity: null, pairedAt: null };
+    await saveAccounts(accounts);
+    return withDerivedCapabilities(accounts[id]);
   });
 }

@@ -1,5 +1,6 @@
 import { importBodySchema, whatsappImportBodySchema, dayQuerySchema, timelineSearchQuerySchema, eraseQuerySchema, gmailImportSchema } from '../lib/timelineValidation.js';
 import { Router } from '../lib/http/index.js';
+import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 import { unlink } from 'fs/promises';
 
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -94,15 +95,14 @@ router.get('/sources', asyncHandler(async (req, res) => {
 // resurrect erased evidence.
 const EVIDENCE_KINDS = new Set(['media.listen', 'media.watch', 'message.sent', 'calendar.event']);
 const EVIDENCE_SOURCES = new Set([
-  'spotify', 'youtube', 'calendar', 'gmail', 'outlook', 'teams', 'message', 'imessage', 'signal', 'discord', 'whatsapp',
+  'spotify', 'youtube', 'calendar', ...MESSAGE_ACCOUNT_TYPES, 'message', 'imessage', 'signal', 'discord', 'whatsapp',
 ]);
 
 // Sources whose syncs also auto-log rows in tribe_touchpoints (and record_audit).
 const TOUCHPOINT_SOURCES = new Map([
   ['calendar', new Set(['calendar.event'])],
-  ['gmail', new Set(['message.sent', 'message.received'])],
-  ['outlook', new Set(['message.sent', 'message.received'])],
-  ['teams', new Set(['message.sent', 'message.received'])],
+  // Every Messages account type, chat bridges included (#22244), logs touchpoints the same way.
+  ...MESSAGE_ACCOUNT_TYPES.map(type => [type, new Set(['message.sent', 'message.received'])]),
   ['imessage', new Set(['message.sent', 'message.received'])],
   ['signal', new Set(['message.sent', 'message.received'])],
 ]);

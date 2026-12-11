@@ -202,6 +202,7 @@ vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler:
 vi.mock('./eidoverse/eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
 vi.mock('./imessageScheduler.js', () => ({ startImessageScheduler: asyncNoop }));
 vi.mock('./signalScheduler.js', () => ({ startSignalScheduler: asyncNoop }));
+vi.mock('./messageBridges/bridgeManager.js', () => ({ startMessageBridges: asyncNoop, stopMessageBridges: asyncNoop }));
 vi.mock('./spotifyScheduler.js', () => ({ startSpotifyScheduler: asyncNoop }));
 vi.mock('./youtubeScheduler.js', () => ({ startYoutubeScheduler: asyncNoop }));
 vi.mock('./youtubeCommentWatcher.js', () => ({ startYoutubeCommentWatcher: asyncNoop }));

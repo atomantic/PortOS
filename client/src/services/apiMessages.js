@@ -9,6 +9,11 @@ export const getMessageAccounts = (options) => request('/messages/accounts', opt
 export const createMessageAccount = (data, options = {}) => request('/messages/accounts', { method: 'POST', body: JSON.stringify(data), ...options });
 export const updateMessageAccount = (id, data, options = {}) => request(`/messages/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data), ...options });
 export const deleteMessageAccount = (id) => request(`/messages/accounts/${id}`, { method: 'DELETE' });
+// Chat bridge pairing: one step per call (start with phone, then code, then password when asked).
+export const pairBridgeAccount = (id, step, options = {}) => request(`/messages/accounts/${id}/bridge/pair`, { method: 'POST', body: JSON.stringify(step), ...options });
+export const cancelBridgePairing = (id, options = {}) => request(`/messages/accounts/${id}/bridge/cancel`, { method: 'POST', ...options });
+export const connectBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/connect`, { method: 'POST', ...options });
+export const unpairBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/unpair`, { method: 'POST', ...options });
 export const getMessageTokenStatus = (options = {}) => request('/messages/debug/token-status', options);
 export const testMessageToken = (provider) => request('/messages/debug/test-token', { method: 'POST', body: JSON.stringify({ provider }) });
 export const clearMessageToken = (provider) => request('/messages/debug/clear-token', { method: 'POST', body: JSON.stringify({ provider }) });

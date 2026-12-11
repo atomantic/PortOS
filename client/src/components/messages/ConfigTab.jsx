@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User } from '../icons';
+import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User, Send } from '../icons';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../lib/formatters';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
@@ -21,9 +21,13 @@ import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
 import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
 import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAuthSetupSection';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
+import BridgePairingPanel from './BridgePairingPanel';
 
-const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare };
-const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)' };
+const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send };
+const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram' };
+// Chat bridge types pair a phone login instead of an email address.
+const BRIDGE_TYPES = new Set(['telegram']);
 
 const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
 
@@ -46,6 +50,12 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
   const [clearingCache, setClearingCache] = useState(null);
   const [confirmClear, setConfirmClear] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+
+  // Bridge connection state is pushed; own pairing responses apply their account directly.
+  useSocketEvent('messages:bridge:status', ({ accountId, status, error }) => {
+    setAccounts(prev => prev.map(a => (a.id === accountId ? { ...a, bridgeStatus: { status, ...(error ? { error } : {}) } } : a)));
+  });
+  const replaceAccount = (updated) => setAccounts(prev => prev.map(a => (a.id === updated.id ? updated : a)));
 
   // AI config
   const [config, setConfig] = useState(null);
@@ -170,7 +180,8 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
     if (!form.name) return toast.error('Name is required');
     setSaving(true);
     let failure = null;
-    const result = await createMessageAccount(form, { silent: true }).catch(err => { failure = err; return null; });
+    const payload = BRIDGE_TYPES.has(form.type) ? { name: form.name, type: form.type } : form;
+    const result = await createMessageAccount(payload, { silent: true }).catch(err => { failure = err; return null; });
     setSaving(false);
     if (!result) return toast.error(failureMessage('Could not create the account', failure));
     setShowForm(false);
@@ -273,7 +284,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
       {/* Accounts */}
       <section>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-          <h2 className="text-lg font-semibold text-white">Email Accounts</h2>
+          <h2 className="text-lg font-semibold text-white">Accounts</h2>
           <button
             onClick={() => setShowForm(!showForm)}
             className="flex items-center justify-center gap-2 px-3 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors self-start sm:self-auto"
@@ -376,9 +387,10 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 <option value="gmail">Gmail (API)</option>
                 <option value="outlook">Outlook (Playwright)</option>
                 <option value="teams">Teams (Playwright)</option>
+                <option value="telegram">Telegram (pair on this computer)</option>
               </select>
             </FormField>
-            <FormField label="Email">
+            {!BRIDGE_TYPES.has(form.type) && <FormField label="Email">
               <input
                 type="email"
                 value={form.email}
@@ -386,7 +398,10 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 placeholder="user@example.com"
                 className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
               />
-            </FormField>
+            </FormField>}
+            {BRIDGE_TYPES.has(form.type) && (
+              <p className="text-xs text-gray-500">After creating it, pair the account below with your phone number. Add one account per login, such as Work and Home.</p>
+            )}
             <div className="flex gap-2">
               <button
                 onClick={handleCreate}
@@ -409,7 +424,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
           <div className="text-center py-12 text-gray-500">
             <Mail size={48} className="mx-auto mb-4 opacity-50" />
             <p>No accounts configured</p>
-            <p className="text-sm mt-1">Add a Gmail, Outlook, or Teams account to get started</p>
+            <p className="text-sm mt-1">Add a Gmail, Outlook, Teams or Telegram account to get started</p>
           </div>
         )}
 
@@ -428,7 +443,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium text-white truncate">{account.name}</div>
                       <div className="text-xs text-gray-500 truncate">
-                        {TYPE_LABELS[account.type]} · {account.email || 'No email set'}
+                        {TYPE_LABELS[account.type]} · {account.isBridge ? (account.bridge?.identity?.handle || account.bridge?.identity?.name || 'Not paired') : (account.email || 'No email set')}
                       </div>
                       {account.lastSyncAt && (
                         <div className="text-xs text-gray-600 truncate">
@@ -493,6 +508,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                     </button>
                   </div>
                 </div>
+                {account.isBridge && <BridgePairingPanel account={account} onAccountChange={replaceAccount} />}
                 {isConfirming(account.id) && (
                   <InlineConfirmRow
                     className="mt-2"

@@ -1,6 +1,6 @@
 // One table for what each message-account type can deliver and over which transport.
 //
-// `MESSAGE_ACCOUNT_TRANSPORT`, `MESSAGE_ACCOUNT_TYPES` — the one table of what each message-account
+// `MESSAGE_ACCOUNT_TRANSPORT`, `MESSAGE_ACCOUNT_TYPES`, `BRIDGE_ACCOUNT_TYPES` — the one table of what each message-account
 // type delivers (`sendVia`, email-capable): `sendViaForAccountType`, `accountTypeCanSend`, and
 // `pickEmailSenderAccount` (privacy email lanes prefer an API transport, never pick a Teams chat).
 //
@@ -20,10 +20,20 @@ const NO_MESSAGE_ACTIONS = Object.freeze([]);
 export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
   gmail: Object.freeze({ sendVia: 'api', email: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: false, actions: EMAIL_MESSAGE_ACTIONS }),
   outlook: Object.freeze({ sendVia: 'playwright', email: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: true, actions: EMAIL_MESSAGE_ACTIONS }),
-  teams: Object.freeze({ sendVia: 'playwright', email: false, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
+  teams: Object.freeze({ sendVia: 'playwright', email: false, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  // PortOS-owned chat bridges (#22244): a linked login on this machine, paired from Messages, with its
+  // session in the encrypted bridge store. A chat reaches a conversation, never a mailbox.
+  telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
 });
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));
+
+/** Account types that run through a PortOS-owned bridge and need pairing before they sync. */
+export const BRIDGE_ACCOUNT_TYPES = Object.freeze(MESSAGE_ACCOUNT_TYPES.filter(type => MESSAGE_ACCOUNT_TRANSPORT[type].bridge === true));
+
+export function isBridgeAccountType(type) {
+  return MESSAGE_ACCOUNT_TRANSPORT[type]?.bridge === true;
+}
 
 export const ALL_SYNC_MODES = Object.freeze(['unread', 'full']);
 

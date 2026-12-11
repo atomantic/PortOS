@@ -36,6 +36,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/spotify/tokens.json', reason: 'Machine-local Spotify OAuth tokens — reauthorized per host', overridable: false },
   { path: '/spotify/tokens.json.*.tmp', reason: 'Unpublished Spotify OAuth token writes', overridable: false },
   { path: '/spotify/cache/', reason: 'Machine-local Spotify raw response cache', overridable: false },
+  { path: '/messages/sessions/', reason: 'Machine-local chat bridge logins — a restored copy would be a live login, so restores re-pair', overridable: false },
   { path: '/jira.json', reason: 'Machine-local Jira API token — never export credentials', overridable: false },
   { path: '/jira.json.*.tmp', reason: 'Unpublished Jira API token writes', overridable: false },
   { path: '/datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', overridable: false },

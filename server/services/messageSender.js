@@ -55,6 +55,17 @@ export async function sendDraft(draftId, io) {
         if (!planned.ok) throw new ServerError(planned.error, { status: planned.status, code: planned.code });
       };
     }
+  } else if (draft.sendVia === 'bridge') {
+    let replyTarget = null;
+    if (draft.replyToMessageId) {
+      const { getMessage } = await import('./messageSync.js');
+      replyTarget = await getMessage(account.id, draft.replyToMessageId);
+      if (!replyTarget) return { success: false, status: 404, code: 'REPLY_TARGET_NOT_FOUND', error: 'The message this draft answers is no longer in this account.' };
+    }
+    const { prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
+    const prepared = await prepareBridgeDelivery(account, draft, replyTarget);
+    if (prepared.refusal) return prepared.refusal;
+    delivery = prepared.delivery;
   } else if (draft.replyToMessageId) {
     const { getMessage } = await import('./messageSync.js');
     const { prepareGmailReply, assertGmailReplyDraft } = await import('./messageGmailSync.js');
@@ -69,6 +80,10 @@ export async function sendDraft(draftId, io) {
   console.log(`📧 Sending draft ${draft.id} via ${draft.sendVia}`);
 
   const dispatch = async () => {
+    if (draft.sendVia === 'bridge') {
+      const { sendBridgeDraft } = await import('./messageBridges/bridgeManager.js');
+      return sendBridgeDraft(account, draft, delivery);
+    }
     if (draft.sendVia === 'api') {
       const { sendGmail } = await import('./messageGmailSync.js');
       return delivery ? sendGmail(account, draft, delivery) : sendGmail(account, draft);
