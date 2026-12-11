@@ -63,3 +63,12 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 - [Versioning and releases](VERSIONING.md) describes the release workflow.
 - [Retiring a feature](FEATURE_REMOVAL.md) lists what a removal must clean up and how it ships as a breaking change.
 - [Architecture decisions](decisions/README.md) and [configuration examples](examples/) provide targeted references.
+
+## Auditing the repo
+
+- `npm run audit:health` checks repository structure, including large files, module sprawl, boot paths, hygiene, bundles, and docs.
+- `npm run audit:fixes -- --days 10` uses the current checkout’s Git history to rank fix-heavy areas and files and find recurring file pairs. It folds tests with a matching source file into that file and counts feature commits that changed a Registry, Manifest, or Catalog file.
+- `npm run audit:runs -- --days 7` summarizes completed CoS runs in `data/cos/agents` by task type and outcome. Prompt sizes are in UTF-8 bytes. The repetition share measures bytes on nonblank lines whose trimmed text occurs at least three times in the largest prompt of each type.
+- `npm run audit:logs -- --days 3` summarizes timestamped stderr lines in `$PM2_HOME/logs` (default `~/.pm2/logs`) by normalized diagnostic shape. Lines without usable timestamps are counted separately.
+
+All four accept `--json` and run locally without model or network calls.
