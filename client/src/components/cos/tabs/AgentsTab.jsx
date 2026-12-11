@@ -6,7 +6,6 @@ import {
   getCosAgent,
   getCosPendingAgentFeedback,
   getCosCompletedAgents,
-  getCosLearningDurations,
   deleteCosAgent,
   hydrateCosAgentDescription,
   resumeCosAgent,
@@ -51,7 +50,7 @@ const RESUME_MESSAGES = {
 const needsAgentFeedback = isAgentFeedbackEligible;
 const FEEDBACK_EVENTS = ['cos:agent:feedback', 'cos:agent:completed'];
 
-export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, liveOutputs, providers, providersLoaded, apps }) {
+export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, liveOutputs, providers, providersLoaded, apps, durations }) {
   const { agentId } = useParams();
   const mounted = useMounted();
   const [deletedIds, setDeletedIds] = useState(() => new Set());
@@ -74,7 +73,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   const [searchParams, setSearchParams] = useSearchParams();
   const [resumingAgent, setResumingAgent] = useState(null);
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
-  const [durations, setDurations] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [feedbackUpdates, setFeedbackUpdates] = useState({});
 
@@ -106,15 +104,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   useEffect(() => { if (completedRevision) history.refreshFirst(); }, [completedRevision, history.refreshFirst]);
   const loadedAgents = history.items;
   const refresh = useCallback(() => { history.reload(); onRefresh(); }, [history.reload, onRefresh]);
-
-  // Fetch duration estimates for progress indicators
-  useEffect(() => {
-    let active = true;
-    getCosLearningDurations({ silent: true }).then(result => {
-      if (active) setDurations(result);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
 
   const { kill: handleKill, pause: handlePause } = useAgentRunControls(refresh);
 

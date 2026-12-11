@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, Bot, CalendarDays, ChevronRight, Clock3, GitBranch, Infinity as InfinityIcon, RefreshCw, RotateCcw, TimerReset, Workflow } from '../../icons';
 import { getCosWorkflow } from '../../../services/apiAgents.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
+import useMounted from '../../../hooks/useMounted';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
 import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../lib/cronHelpers';
 import ScheduleEditor from './workflow/ScheduleEditor';
@@ -9,6 +11,9 @@ import AutomationOptimizerChanges from '../AutomationOptimizerChanges';
 import PerAppOverrideList from './schedule/PerAppOverrideList';
 import { isManualOnlyCadence } from './schedule/scheduleConstants';
 import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay } from '../../../lib/formatters';
+
+// The timeline is derived from the schedule, the scheduler's registrations and the apps' own overrides.
+const WORKFLOW_EVENTS = ['cos:schedule:changed', 'cos:scheduler:changed', 'apps:changed'];
 
 const TRACK_COLORS = {
   cron: { marker: 'bg-purple-400', text: 'text-purple-300', wash: 'bg-purple-500/10' },
@@ -379,14 +384,24 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const [graph, setGraph] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  // A failed re-read keeps the last good timeline on screen beside the error banner.
+  const { data: graph, loading: initialLoading, error: loadError, refetch: fetchGraph } = useSocketResource(
+    () => getCosWorkflow(hours, { silent: true }),
+    { namespace: 'cos', events: WORKFLOW_EVENTS, resourceKey: hours }
+  );
+  const error = loadError ? (loadError.message || 'Failed to load schedule') : null;
+  const mounted = useMounted();
+  const [refreshing, setRefreshing] = useState(false);
+  const loading = initialLoading || refreshing;
+  const refreshGraph = useCallback(async () => {
+    setRefreshing(true);
+    await fetchGraph();
+    if (mounted.current) setRefreshing(false);
+  }, [fetchGraph, mounted]);
   // Which task rows have their per-app options panel expanded. Kept as local
   // view state (a lightweight detail, not a selected record) rather than in the
   // URL — the ?track= param already owns the selected editor panel.
   const [expandedIds, setExpandedIds] = useState(() => new Set());
-  const fetchGeneration = useRef(0);
 
   const toggleExpand = useCallback((id) => {
     setExpandedIds(prev => {
@@ -396,25 +411,6 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
       return next;
     });
   }, []);
-
-  const fetchGraph = useCallback(async () => {
-    const generation = ++fetchGeneration.current;
-    setLoading(true);
-    const data = await getCosWorkflow(hours, { silent: true }).catch(err => {
-      if (generation === fetchGeneration.current) setError(err?.message || 'Failed to load schedule');
-      return null;
-    });
-    if (data && generation === fetchGeneration.current) {
-      setGraph(data);
-      setError(null);
-    }
-    if (generation === fetchGeneration.current) setLoading(false);
-  }, [hours]);
-
-  useEffect(() => {
-    fetchGraph();
-    return () => { fetchGeneration.current += 1; };
-  }, [fetchGraph]);
 
   // Per-app option mutations are shared with ScheduleTab; refetch the graph so
   // the enabled-app counts and inherited defaults stay in sync after each change.
@@ -530,7 +526,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
               <button key={value} type="button" onClick={() => setHours(value)} aria-pressed={hours === value} className={`rounded px-2.5 py-1 text-xs ${hours === value ? 'bg-port-accent/20 text-port-accent' : 'text-gray-500 hover:text-gray-300'}`}>{label}</button>
             ))}
           </div>
-          <button type="button" onClick={fetchGraph} disabled={loading} className="flex items-center gap-1.5 rounded border border-port-border bg-port-card px-3 py-1.5 text-xs text-gray-300 hover:border-gray-500 disabled:opacity-50">
+          <button type="button" onClick={refreshGraph} disabled={loading} className="flex items-center gap-1.5 rounded border border-port-border bg-port-card px-3 py-1.5 text-xs text-gray-300 hover:border-gray-500 disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>

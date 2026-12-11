@@ -1,10 +1,13 @@
 import { useCallback, useState } from 'react';
 import { Play, ChevronDown, ChevronRight } from '../icons';
 import { getFeatureAgentRuns } from '../../services/apiAgents.js';
-import useListResource from '../../hooks/useListResource';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { timeAgo } from './constants';
+
+// A finished run lands in this agent's history; other agents' completions are not ours to re-read.
+const RUN_EVENTS = ['cos:feature-agent:run-complete'];
 
 export default function RunsTab({ agent }) {
   // Scope the resource and expanded rows to this agent, including the first render after a switch.
@@ -17,10 +20,15 @@ function AgentRuns({ agentId }) {
     if (!Array.isArray(runs)) throw new Error('Invalid runs response');
     return runs;
   }, [agentId]);
-  const { items: runs, state, retry } = useListResource(fetchRuns);
+  const matchesAgent = useCallback(payload => payload?.id === agentId, [agentId]);
+  // A failed re-read keeps the last good list; only a failed first read is an error state.
+  const { data, loading, error, refetch } = useSocketResource(fetchRuns, {
+    namespace: 'cos', events: RUN_EVENTS, resourceKey: agentId, matchesEvent: matchesAgent,
+  });
+  const runs = data ?? [];
   const [expanded, setExpanded] = useState({});
 
-  if (state === 'loading') {
+  if (loading && !data) {
     return (
       <div className="flex items-center justify-center h-32">
         <BrailleSpinner text="Loading runs" />
@@ -28,7 +36,7 @@ function AgentRuns({ agentId }) {
     );
   }
 
-  if (state === 'error') return <ListLoadError what="runs" onRetry={retry} />;
+  if (!data && error) return <ListLoadError what="runs" onRetry={refetch} />;
 
   if (runs.length === 0) {
     return (

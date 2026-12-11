@@ -12,6 +12,7 @@ import {
   getCosTasks,
   getCosHealth,
   getCosLearningSummary,
+  getCosLearningDurations,
   getCosActionableInsights,
   getCosTask,
 } from '../../services/apiAgents.js';
@@ -165,6 +166,8 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const providersCurrentRef = useRef(false);
   const lastTabRef = useRef(activeTab);
   const [learningSummary, setLearningSummary] = useState(null);
+  // Duration estimates ride the same learning reads; a failed read keeps the last good map.
+  const [learningDurations, setLearningDurations] = useState(null);
   // Actionable insights (blocked/approval/health counts) are fetched here with
   // the queue and passed to ActionableInsightsBanner as a prop, so every trigger
   // that refetches the queue — task mutations, socket-driven changes, explicit
@@ -288,10 +291,13 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // the last good summary instead of blanking the tile.
   const refreshLearningSummary = useCallback(async () => {
     const seq = ++learningSeqRef.current;
-    let failed = false;
-    const data = await getCosLearningSummary({ silent: true }).catch(() => { failed = true; return null; });
-    if (failed || seq !== learningSeqRef.current || !mountedRef.current) return;
-    setLearningSummary(data);
+    const [data, durations] = await Promise.all([
+      getCosLearningSummary({ silent: true }).then(value => ({ value }), () => null),
+      getCosLearningDurations({ silent: true }).then(value => ({ value }), () => null),
+    ]);
+    if (seq !== learningSeqRef.current || !mountedRef.current) return;
+    if (data) setLearningSummary(data.value);
+    if (durations) setLearningDurations(durations.value);
   }, [mountedRef]);
 
   // The full refresh: shell (status, health, learning) plus every slice the
@@ -359,6 +365,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const learningSeq = ++learningSeqRef.current;
       const secondaryRead = Promise.all([
         getCosLearningSummary({ silent: true }).catch(() => null),
+        getCosLearningDurations({ silent: true }).then(value => ({ value }), () => null),
         // Preserve the last good insights on a transient refresh failure.
         needs.tasks ? awaitSlice('tasks', getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null)) : Promise.resolve(null)
       ]);
@@ -383,13 +390,16 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const runningAgent = initialAgents.find(a => a.status === 'running');
       setActiveAgentMeta(runningAgent?.metadata || null);
 
-      const [learningSummaryData, insightsData] = await secondaryRead;
+      const [learningSummaryData, durationsRead, insightsData] = await secondaryRead;
       // All three self-committing reads are barriers, not values: the state derivation
       // below reads what `healthRead` wrote (via `healthRef`), so it must not run before they settle.
       await Promise.all([healthRead, providersRead, appsRead]);
       // Health events may have delivered a newer snapshot while these reads settled.
       if (controller.signal.aborted) return;
-      if (learningSeqRef.current === learningSeq) setLearningSummary(learningSummaryData);
+      if (learningSeqRef.current === learningSeq) {
+        setLearningSummary(learningSummaryData);
+        if (durationsRead) setLearningDurations(durationsRead.value);
+      }
       // Apply a real insights payload (including a legitimately-empty []); a null
       // from a failed/transient fetch preserves the last-good array so the banner
       // doesn't flicker empty on a blip.
@@ -680,6 +690,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     speaking: avatar.speaking,
     statusMessage: avatar.statusMessage,
     learningSummary,
+    learningDurations,
     insights,
     insightsFailed,
     configAvatarStyle: avatar.configAvatarStyle,

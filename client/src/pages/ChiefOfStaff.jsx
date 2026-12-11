@@ -72,7 +72,7 @@ export default function ChiefOfStaff() {
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
     status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
-    providers, providersLoaded, activeProviderId, apps, appsStatus, readApps,
+    providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, learningDurations,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
     setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
   } = cos;
@@ -220,13 +220,13 @@ export default function ChiefOfStaff() {
             <>
               <ActionableInsightsBanner insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
               <Suspense fallback={<TabLoadFallback label="tasks" />}>
-                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} />
+                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
               </Suspense>
             </>
           )}
           {activeTab === 'agents' && (
             <Suspense fallback={<TabLoadFallback label="agents" />}>
-              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} liveOutputs={liveOutputs} providers={providers} providersLoaded={providersLoaded} apps={apps} />
+              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} liveOutputs={liveOutputs} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
             </Suspense>
           )}
           {activeTab === 'jobs' && (

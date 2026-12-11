@@ -96,6 +96,9 @@ export default function LearningTab() {
   useSocketSubscription('cos', { onResubscribe: refreshVerdicts });
   useSocketEvent('cos:reviewer-verdict:recorded', refreshVerdicts);
   useSocketEvent('cos:agents:changed', refreshVerdicts);
+  // Learning data persisted elsewhere (outcomes, resets, backfills) re-reads the whole dashboard.
+  // A failed re-read keeps the last good dashboard and shows the page's Retry banner.
+  useSocketEvent('cos:learning:changed', () => { loadData(); });
 
   const handleDismissRec = useCallback(async (rec) => {
     const result = await dismissCosRecommendation(rec.id, rec.snapshot ?? null).catch(() => null);

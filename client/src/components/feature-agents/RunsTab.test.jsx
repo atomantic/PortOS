@@ -1,9 +1,20 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getFeatureAgentRuns } from '../../services/apiAgents.js';
+import socket from '../../services/socket';
 import RunsTab from './RunsTab.jsx';
 
 vi.mock('../../services/apiAgents.js', () => ({ getFeatureAgentRuns: vi.fn() }));
+const socketStub = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    on: (event, handler) => { if (!handlers.has(event)) handlers.set(event, new Set()); handlers.get(event).add(handler); },
+    off: (event, handler) => handlers.get(event)?.delete(handler),
+    emit: vi.fn(),
+    receive: (event, payload) => handlers.get(event)?.forEach(handler => handler(payload)),
+  };
+});
+vi.mock('../../services/socket', () => ({ default: socketStub }));
 
 beforeEach(() => {
   getFeatureAgentRuns.mockReset();
@@ -48,5 +59,26 @@ describe('feature agent RunsTab', () => {
     expect(screen.queryByText('Second run')).not.toBeInTheDocument();
     fireEvent.click(thirdRun);
     expect(screen.getByText('Third details')).toBeInTheDocument();
+  });
+
+  it('re-reads on this agent\'s run-complete event only and keeps the list when the re-read fails', async () => {
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r1', summary: 'First run' }]);
+    render(<RunsTab agent={{ id: 'first' }} />);
+    expect(await screen.findByRole('button', { name: /First run/ })).toBeInTheDocument();
+
+    await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'other', runId: 'x' }));
+    expect(getFeatureAgentRuns).toHaveBeenCalledTimes(1);
+
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r2', summary: 'Second run' }, { id: 'r1', summary: 'First run' }]);
+    await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r2' }));
+    expect(await screen.findByRole('button', { name: /Second run/ })).toBeInTheDocument();
+    expect(getFeatureAgentRuns).toHaveBeenCalledTimes(2);
+
+    getFeatureAgentRuns.mockRejectedValueOnce(new Error('Read failed'));
+    await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r3' }));
+    expect(getFeatureAgentRuns).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('button', { name: /Second run/ })).toBeInTheDocument();
+    expect(screen.queryByText('No Runs Yet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

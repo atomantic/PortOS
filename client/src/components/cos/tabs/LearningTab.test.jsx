@@ -92,6 +92,22 @@ describe('LearningTab failed reads', () => {
     expect(api.getReviewerVerdictStats).not.toHaveBeenCalled();
   });
 
+  it('re-reads the dashboard when learning data changes and keeps the last good one on a failed re-read', async () => {
+    renderTab();
+    expect(await screen.findByText('Tasks Analyzed')).toBeInTheDocument();
+    expect(api.getCosLearningDashboard).toHaveBeenCalledTimes(1);
+
+    dashboard.learning = { totals: { completed: 13, succeeded: 11, failed: 2, successRate: 85 }, recommendations: [] };
+    await act(async () => { socket.receive('cos:learning:changed', {}); });
+    expect(api.getCosLearningDashboard).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('13')).toBeInTheDocument();
+
+    api.getCosLearningDashboard.mockRejectedValueOnce(new Error('Synthetic refresh failure'));
+    await act(async () => { socket.receive('cos:learning:changed', {}); });
+    expect(await screen.findByText('Could not load learning analytics')).toBeInTheDocument();
+    expect(screen.getByText('13')).toBeInTheDocument();
+  });
+
   it('reloads the dashboard once after backfilling history', async () => {
     api.getCosLearningDashboard.mockResolvedValueOnce({
       ...dashboard, learning: { totals: { completed: 0 }, recommendations: [] },
