@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js
 
 const api = {
   getXAccounts: vi.fn(),
+  getXSaved: vi.fn(),
+  updateXSavedWatch: vi.fn(),
   getXPosts: vi.fn(),
   getXDrafts: vi.fn(),
   createXAccount: vi.fn(),
@@ -20,6 +22,8 @@ const api = {
 };
 vi.mock('../services/apiX.js', () => ({
   getXAccounts: api.getXAccounts,
+  getXSaved: api.getXSaved,
+  updateXSavedWatch: api.updateXSavedWatch,
   getXPosts: api.getXPosts,
   getXDrafts: api.getXDrafts,
   createXAccount: api.createXAccount,
@@ -33,6 +37,8 @@ vi.mock('../services/apiX.js', () => ({
   reviewXDraft: api.reviewXDraft,
   openXDraft: api.openXDraft,
 }));
+
+vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn().mockResolvedValue([]) }));
 
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
 vi.mock('../services/socket', () => ({ default: socket }));
@@ -81,6 +87,7 @@ describe('X page', () => {
     api.getXAccounts.mockResolvedValue({ accounts: [account] });
     api.getXPosts.mockResolvedValue({ posts: [] });
     api.getXDrafts.mockResolvedValue({ drafts: [] });
+    api.getXSaved.mockResolvedValue({ watch: { enabled: false, sources: ['like'], intervalMinutes: 30, triage: 'manual' }, posts: [] });
   });
 
   it('deep-links to an account and reports verified reach checks without claiming recommendation status', async () => {
@@ -143,7 +150,8 @@ describe('X page', () => {
   it('opens the account editor from the accounts index with an id-backed URL', async () => {
     const user = userEvent.setup();
     renderPage('/x');
-    await screen.findByRole('heading', { name: 'X accounts' });
+    await user.click(await screen.findByRole('tab', { name: 'Accounts & safety' }));
+    expect(await screen.findByRole('heading', { name: 'Settings for @example_user' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('heading', { name: 'Edit X account' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/x/${account.id}/accounts?xAccount=edit`);
@@ -158,9 +166,42 @@ describe('X page', () => {
     first.unmount();
 
     renderPage('/x');
-    await screen.findByRole('heading', { name: 'X accounts' });
-    expect(screen.getAllByRole('button', { name: 'Add account' })).toHaveLength(2);
-    expect(screen.getByLabelText('X account in scope')).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Reach diagnostics for @example_user' });
+    expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('X account in scope')).toHaveValue(account.id);
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/x/${account.id}/health`));
+  });
+
+  it('prefers the enabled account on /x and opens Likes & bookmarks without a preliminary switch', async () => {
+    const user = userEvent.setup();
+    const disabled = { ...account, id: 'disabled-account', username: 'disabled_user', enabled: false };
+    api.getXAccounts.mockResolvedValue({ accounts: [disabled, account] });
+    renderPage('/x');
+    await screen.findByRole('heading', { name: 'Reach diagnostics for @example_user' });
+    expect(screen.getByLabelText('X account in scope')).toHaveValue(account.id);
+    expect(screen.getByText(/does not sign you into a different X account/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Likes & bookmarks' }));
+    expect(await screen.findByRole('heading', { name: /Act on what @example_user likes/ })).toBeInTheDocument();
+    expect(api.getXSaved).toHaveBeenCalledWith(account.id, {}, { silent: true });
+    expect(api.getXPosts).not.toHaveBeenCalledWith(disabled.id, expect.anything());
+  });
+
+  it('preserves the saved tab across account switches and writes only the selected account watch', async () => {
+    const user = userEvent.setup();
+    const second = { ...account, id: 'second', username: 'second_user', label: 'Other X' };
+    const watch = { enabled: false, sources: ['like'], intervalMinutes: 30, triage: 'manual' };
+    api.getXAccounts.mockResolvedValue({ accounts: [account, second] });
+    api.getXSaved.mockImplementation(async (id) => ({ watch: { ...watch, enabled: id === account.id }, posts: [] }));
+    api.updateXSavedWatch.mockResolvedValue({ ...watch, enabled: true });
+    renderPage(`/x/${account.id}/saved`);
+    expect(await screen.findByRole('checkbox', { name: 'Watch automatically' })).toBeChecked();
+    await user.selectOptions(screen.getByLabelText('X account in scope'), second.id);
+    expect(await screen.findByRole('heading', { name: /Act on what @second_user likes/ })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/x/second/saved');
+    expect(screen.getByRole('checkbox', { name: 'Watch automatically' })).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Watch automatically' }));
+    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(second.id, { enabled: true }, { silent: true });
+    expect(api.openXAccountDestination).not.toHaveBeenCalled();
   });
 
   it('renders a not-found fallback for stale account URLs', async () => {
@@ -324,6 +365,7 @@ describe('X page', () => {
     expect(api.getXDrafts).toHaveBeenLastCalledWith(account.id, { silent: true });
 
     api.getXDrafts.mockResolvedValue({ drafts: [] });
+    api.getXSaved.mockResolvedValue({ watch: { enabled: false, sources: ['like'], intervalMinutes: 30, triage: 'manual' }, posts: [] });
     await act(async () => onChanged());
     await waitFor(() => expect(screen.queryByText('Submitted from another tab')).not.toBeInTheDocument());
     expect(api.getXDrafts).toHaveBeenCalledTimes(3);
@@ -345,10 +387,10 @@ describe('X page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Accounts unavailable');
     expect(screen.queryByText(/Add an X account to begin/)).not.toBeInTheDocument();
     await act(async () => onChanged());
-    expect(await screen.findByRole('heading', { name: 'Second X' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Reach diagnostics for @second_user' })).toBeInTheDocument();
     await act(async () => { resolveStale({ accounts: [account] }); });
-    await waitFor(() => expect(screen.queryByRole('heading', { name: account.label })).not.toBeInTheDocument());
-    expect(screen.getByRole('heading', { name: 'Second X' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Reach diagnostics for @example_user' })).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Reach diagnostics for @second_user' })).toBeInTheDocument();
   });
 
   it('keeps loaded drafts on screen when a silent x:changed reload fails', async () => {
@@ -365,12 +407,12 @@ describe('X page', () => {
 
   it('keeps loaded accounts on screen when a silent x:changed accounts reload fails', async () => {
     renderPage('/x');
-    expect(await screen.findByRole('heading', { name: account.label })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Reach diagnostics for @example_user' })).toBeInTheDocument();
     const [, onChanged] = socket.on.mock.calls.find(([name]) => name === 'x:changed');
     api.getXAccounts.mockRejectedValueOnce(new Error('Accounts blip'));
     await act(async () => onChanged());
     expect(api.getXAccounts).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('heading', { name: account.label })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reach diagnostics for @example_user' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

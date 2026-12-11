@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
+import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
 import {
   getXAccounts,
@@ -46,6 +46,7 @@ const formatDate = (value) => formatDateTime(value, '—');
 const APPROVAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const isApprovalExpired = (draft) => !draft.approvedAt || Date.now() - new Date(draft.approvedAt).getTime() > APPROVAL_MAX_AGE_MS;
 const stateLabel = (state) => ({ draft: 'Draft', pending_review: 'Awaiting review', approved: 'Approved', rejected: 'Rejected', opened: 'Opened in X' }[state] || state);
+const xAccountPath = (id, tab) => `/x/${encodeURIComponent(id)}/${tab}`;
 const normalizeHandle = (value) => String(value || '').trim().replace(/^@/, '');
 
 function StatusBadge({ value, children }) {
@@ -118,7 +119,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
 
 export default function XPage() {
   const navigate = useNavigate();
-  const { accountId } = useParams();
+  const { accountId: routeAccountId } = useParams();
   const activeRouteTab = useValidTab(TABS, 'health');
   const [searchParams, setSearchParams] = useSearchParams();
   const [accounts, setAccounts] = useState([]);
@@ -141,14 +142,16 @@ export default function XPage() {
   const selectedLoadRef = useRef({ posts: 0, drafts: 0 });
   const accountsLoadRef = useRef(0);
   const accountsLoadedRef = useRef(false);
-  const currentAccountIdRef = useRef(accountId);
+  const currentAccountIdRef = useRef(null);
   const selectedAccountIdRef = useRef(null);
   const savedAccountRef = useRef(emptyAccount);
+  const defaultAccount = accounts.find(account => account.enabled) || accounts[0] || null;
+  // A missing route starts on an enabled account; an invalid explicit account
+  // link must not silently redirect a write or browser action to another one.
+  const selected = routeAccountId ? accounts.find(account => account.id === routeAccountId) || null : defaultAccount;
+  const accountId = selected?.id ?? null;
   currentAccountIdRef.current = accountId;
-
-  const selected = accounts.find((account) => account.id === accountId) || null;
   const activeTab = selected ? activeRouteTab : 'accounts';
-  const accountPath = (id, tab = activeRouteTab) => `/x/${id}/${tab}`;
   const accountFormMode = searchParams.get('xAccount');
   const accountDrawerOpen = accountFormMode === 'new' || (accountFormMode === 'edit' && Boolean(selected));
   // The diagnostic and "open on X" actions resolve `account.username` SERVER-side
@@ -182,7 +185,7 @@ export default function XPage() {
 
   const openEditAccount = (account) => {
     setAccountForm({ label: account.label, username: account.username, enabled: account.enabled, notes: account.notes || '' });
-    navigate(`/x/${account.id}/accounts?xAccount=edit`);
+    navigate(`${xAccountPath(account.id, 'accounts')}?xAccount=edit`);
   };
 
   // `refresh` is a socket-driven silent reload: keep the rendered list and skip the
@@ -245,6 +248,11 @@ export default function XPage() {
   const resourceError = (message, retry, label) => <div role="alert" className="mt-3 rounded border border-port-error p-3 text-sm text-port-error">{message} <button type="button" className={secondaryButton} onClick={retry}>Retry {label}</button></div>;
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
+  useEffect(() => {
+    if (routeAccountId || !accountId) return;
+    const query = searchParams.toString();
+    navigate(`${xAccountPath(accountId, activeRouteTab)}${query ? `?${query}` : ''}`, { replace: true });
+  }, [accountId, activeRouteTab, navigate, routeAccountId, searchParams]);
   useEffect(() => { loadSelected(); }, [loadSelected]);
   const reconcile = () => {
     void loadAccounts(true);
@@ -261,6 +269,14 @@ export default function XPage() {
     }
     const next = { label: selected.label, username: selected.username, enabled: selected.enabled, notes: selected.notes || '' };
     const switched = selectedAccountIdRef.current !== selected.id;
+    if (switched) {
+      setDraftBody('');
+      setDraftDeletion(null);
+      setDeleteAccountId(null);
+      setAccountFormError('');
+      setError('');
+      setNotice('');
+    }
     setAccountForm((current) => switched || sameAccount(current, savedAccountRef.current) ? next : current);
     setSavedAccountForm(next);
     savedAccountRef.current = next;
@@ -271,7 +287,9 @@ export default function XPage() {
     setBusy(key);
     setError('');
     setNotice('');
-    promise.then(onSuccess, (err) => setError(err.message)).finally(() => setBusy(''));
+    promise.then(onSuccess, (err) => {
+      if (currentAccountIdRef.current === accountId) setError(err.message);
+    }).finally(() => setBusy(''));
   };
 
   const updateAccountForm = (key, value) => setAccountForm((previous) => ({ ...previous, [key]: value }));
@@ -294,9 +312,9 @@ export default function XPage() {
           setAccountForm(next);
           setSavedAccountForm(next);
           savedAccountRef.current = next;
+          closeAccountForm();
+          setNotice('X account settings saved.');
         }
-        closeAccountForm();
-        setNotice('X account settings saved.');
       });
       return;
     }
@@ -304,7 +322,7 @@ export default function XPage() {
       setAccounts((previous) => [...previous, result]);
       setAccountForm(emptyAccount);
       closeAccountForm();
-      navigate(accountPath(result.id, 'health'));
+      navigate(xAccountPath(result.id, 'health'));
       setNotice('X account added.');
     });
   };
@@ -312,7 +330,11 @@ export default function XPage() {
   const removeAccount = (id) => finish(`delete-account-${id}`, deleteXAccount(id, { silent: true }), () => {
     setAccounts((previous) => previous.filter((candidate) => candidate.id !== id));
     setDeleteAccountId(null);
-    if (id === accountId) navigate('/x');
+    if (id === accountId) {
+      const remaining = accounts.filter(candidate => candidate.id !== id);
+      const next = remaining.find(candidate => candidate.enabled) || remaining[0];
+      navigate(next ? xAccountPath(next.id, 'accounts') : '/x', { replace: true });
+    }
     setNotice('X account removed.');
   });
 
@@ -327,6 +349,7 @@ export default function XPage() {
   });
 
   const openDestination = (kind) => selected && finish(`open-${kind}`, openXAccountDestination(selected.id, kind, { silent: true }), () => {
+    if (currentAccountIdRef.current !== accountId) return;
     setNotice('Opened the requested X page in the managed browser.');
   });
 
@@ -334,6 +357,7 @@ export default function XPage() {
     event.preventDefault();
     if (!selected || !draftBody.trim()) return;
     finish('create-draft', createXDraft({ accountId: selected.id, body: draftBody.trim() }, { silent: true }), (result) => {
+      if (currentAccountIdRef.current !== accountId) return;
       setDrafts((previous) => [result, ...previous]);
       setDraftBody('');
       setNotice('Draft saved locally. Submit it for review when you are ready.');
@@ -370,22 +394,29 @@ export default function XPage() {
   };
 
   const reviewDraft = (draft, state) => finish(`review-${draft.id}`, reviewXDraft(draft.id, { state }, { silent: true }), (result) => {
+    if (currentAccountIdRef.current !== accountId) return;
     setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
     setNotice(state === 'pending_review' ? 'Draft submitted to Review Hub.' : `Draft ${state}.`);
   });
 
   const openDraft = (draft) => finish(`open-draft-${draft.id}`, openXDraft(draft.id, { silent: true }), (result) => {
+    if (currentAccountIdRef.current !== accountId) return;
     setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
     setNotice('Opened the approved draft in X for a final manual check. Nothing was posted.');
   });
 
-  const accountSwitcher = <div className="flex flex-wrap items-center gap-2">
-    <label htmlFor="x-account-switcher" className="sr-only">X account in scope</label>
-    <select id="x-account-switcher" className={`${fieldClass} w-auto min-w-48`} value={selected?.id || ''} onChange={(event) => navigate(event.target.value ? accountPath(event.target.value) : '/x')}>
-      <option value="">Choose an X account</option>
-      {accounts.map((account) => <option key={account.id} value={account.id}>@{account.username}</option>)}
-    </select>
-    <button type="button" className={secondaryButton} onClick={() => { setAccountForm(emptyAccount); openAccountForm('new'); }}><Plus size={15} className="mr-1 inline" />Add account</button>
+  const accountSwitcher = <div className="flex min-w-0 flex-wrap items-end gap-2">
+    <div className="min-w-0">
+      <label htmlFor="x-account-switcher" className="mb-1 block text-xs font-medium text-gray-400">X account in scope</label>
+      <select id="x-account-switcher" aria-describedby="x-account-scope-help" className={`${fieldClass} min-w-40`} value={accountId || ''} onChange={(event) => {
+        if (event.target.value) navigate(xAccountPath(event.target.value, activeTab));
+      }}>
+        {!selected && <option value="" disabled>Select an account</option>}
+        {accounts.map((account) => (
+          <option key={account.id} value={account.id}>{account.label} (@{account.username}){account.enabled ? '' : ' · Disabled'}</option>
+        ))}
+      </select>
+    </div>
   </div>;
 
   const renderHealth = () => {
@@ -418,7 +449,7 @@ export default function XPage() {
         </div>
         {selected.lastSyncAt && <p className="mt-3 text-xs text-gray-500">Last checked {formatDate(selected.lastSyncAt)}{selected.lastError ? ` · Last error: ${selected.lastError}` : ''}</p>}
       </section>
-      <section className="rounded border border-port-border bg-port-card p-4"><h2 className="font-semibold text-white">What this can and cannot conclude</h2><div className="mt-2 space-y-2 text-sm text-gray-300"><p>These checks rule out several hard visibility failures: the profile is public, the handle is searchable, and recent posts are returned in Latest search when a snapshot succeeds.</p><p>They cannot prove that X is recommending the account in Home or Explore. PortOS intentionally reports that as unknown instead of calling ordinary low reach a shadowban.</p><p className="text-gray-400">Automatic posting, follow/unfollow behavior, and background AI activity are off. Approved drafts only open X’s compose screen for a final human check.</p></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('people')}>Open account search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('latest')}>Open Latest search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('settings')}>Open X account settings</button></div></section>
+      <section className="rounded border border-port-border bg-port-card p-4"><h2 className="font-semibold text-white">What this can and cannot conclude</h2><div className="mt-2 space-y-2 text-sm text-gray-300"><p>These checks rule out several hard visibility failures: the profile is public, the handle is searchable, and recent posts are returned in Latest search when a snapshot succeeds.</p><p>They cannot prove that X is recommending the account in Home or Explore. PortOS intentionally reports that as unknown instead of calling ordinary low reach a shadowban.</p><p className="text-gray-400">Automatic posting, follow/unfollow behavior, and background AI activity are off. Approved drafts only open X’s compose screen for a final human check.</p></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('people')}>Open account search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('latest')}>Open Latest search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('settings')}>Open settings in X</button></div></section>
     </div>;
   };
 
@@ -428,7 +459,7 @@ export default function XPage() {
     <div className="space-y-4">
       <section className="rounded border border-port-border bg-port-card p-4">
         <h2 className="font-semibold text-white">Draft a post for review</h2>
-        <p className="mt-1 text-sm text-gray-400">Drafts stay local until you submit them to Review Hub. PortOS will never publish automatically.</p>
+        <p className="mt-1 text-sm text-gray-400">Drafts stay local until you submit them to Review Hub. Before posting an approved draft, verify that X compose is signed in as @{selected.username}. PortOS never publishes automatically.</p>
         <form className="mt-3 space-y-3" onSubmit={createDraft}>
           <label htmlFor="x-draft-body" className="sr-only">X draft text</label>
           <textarea id="x-draft-body" className={fieldClass} rows="5" maxLength={4000} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />
@@ -461,11 +492,77 @@ export default function XPage() {
     </div>
   );
 
-  const renderAccounts = () => <section className="rounded border border-port-border bg-port-card p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold text-white">X accounts</h2><p className="mt-1 text-sm text-gray-400">Browser-only diagnostics and review-gated compose handoffs. No X credentials are stored.</p></div><button type="button" className={buttonClass} onClick={() => { setAccountForm(emptyAccount); openAccountForm('new'); }}><Plus size={15} className="mr-1 inline" />Add account</button></div>{accountsReadError ? resourceError(accountsReadError, () => loadAccounts(), 'accounts') : !accounts.length ? <div className="mt-4 rounded border border-port-border p-4 text-sm text-gray-400">Add an X account to begin. Sync is manual, so nothing contacts X at boot.</div> : <div className="mt-4 grid gap-3 md:grid-cols-2">{accounts.map((account) => <article key={account.id} className="rounded border border-port-border p-4"><div className="flex items-start justify-between gap-2"><div><h3 className="font-semibold text-white">{account.label}</h3><p className="text-sm text-gray-400">@{account.username}</p></div><StatusBadge value={account.enabled}>{account.enabled ? 'Enabled' : 'Disabled'}</StatusBadge></div><p className="mt-3 text-xs text-gray-500">{account.lastSyncAt ? `Last diagnostic ${formatDate(account.lastSyncAt)}` : 'No diagnostic yet'}</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={secondaryButton} onClick={() => openEditAccount(account)}>Edit</button><button type="button" className={secondaryButton} onClick={() => navigate(accountPath(account.id, 'health'))}>Open</button>{deleteAccountId === account.id ? <><button type="button" className="rounded border border-port-error px-3 py-2 text-sm text-port-error disabled:opacity-50" disabled={Boolean(busy)} onClick={() => removeAccount(account.id)}>Delete</button><button type="button" className={secondaryButton} onClick={() => setDeleteAccountId(null)}>Cancel</button></> : <button type="button" className={secondaryButton} onClick={() => setDeleteAccountId(account.id)}>Remove</button>}</div></article>)}</div>}</section>;
+  const renderAccounts = () => (
+    <div className="space-y-4">
+      {selected && (
+        <section aria-labelledby="x-current-account" className="rounded border border-port-border bg-port-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="x-current-account" className="font-semibold text-white">Settings for @{selected.username}</h2>
+              <p className="mt-1 text-sm text-gray-400">{selected.label} · {selected.enabled ? 'Enabled' : 'Disabled'}</p>
+            </div>
+            <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => openEditAccount(selected)}>Edit</button>
+          </div>
+          <p className="mt-3 text-sm text-gray-400">Watch settings are saved separately for each account.</p>
+          <button type="button" className={`${secondaryButton} mt-2`} onClick={() => navigate(xAccountPath(accountId, 'saved'))}>Open watch settings</button>
+        </section>
+      )}
+      <section aria-labelledby="x-configured-accounts" className="rounded border border-port-border bg-port-card p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="x-configured-accounts" className="font-semibold text-white">X accounts</h2>
+            <p className="mt-1 text-sm text-gray-400">No X credentials are stored. Use the managed browser to change the account signed into X.</p>
+          </div>
+          <button type="button" className={buttonClass} onClick={() => { setAccountForm(emptyAccount); openAccountForm('new'); }}><Plus size={15} className="mr-1 inline" />Add account</button>
+        </div>
+        {accountsReadError ? resourceError(accountsReadError, () => loadAccounts(), 'accounts')
+          : !accounts.length ? <p className="mt-4 rounded border border-port-border p-4 text-sm text-gray-400">Add an X account to begin. Nothing contacts X at boot.</p>
+          : <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {accounts.map((account) => (
+              <article key={account.id} className="rounded border border-port-border p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div><h3 className="font-semibold text-white">{account.label}</h3><p className="text-sm text-gray-400">@{account.username}</p></div>
+                  <StatusBadge value={account.enabled}>{account.enabled ? 'Enabled' : 'Disabled'}</StatusBadge>
+                </div>
+                <p className="mt-3 text-xs text-gray-500">{account.lastSyncAt ? `Last diagnostic ${formatDate(account.lastSyncAt)}` : 'No diagnostic yet'}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {account.id === accountId ? <span className="self-center text-sm text-port-accent">Current account</span>
+                    : <button type="button" className={secondaryButton} onClick={() => navigate(xAccountPath(account.id, 'accounts'))}>Switch to @{account.username}</button>}
+                  {deleteAccountId === account.id ? <><button type="button" className="rounded border border-port-error px-3 py-2 text-sm text-port-error disabled:opacity-50" disabled={Boolean(busy)} onClick={() => removeAccount(account.id)}>Delete</button><button type="button" className={secondaryButton} onClick={() => setDeleteAccountId(null)}>Cancel</button></>
+                    : <button type="button" className={secondaryButton} onClick={() => setDeleteAccountId(account.id)}>Remove</button>}
+                </div>
+              </article>
+            ))}
+          </div>}
+      </section>
+    </div>
+  );
 
   const accountDrawer = <Drawer open={accountDrawerOpen} onClose={closeAccountForm} title={accountFormMode === 'edit' ? 'Edit X account' : 'Add X account'} subtitle="Read-only diagnostics with human-reviewed drafts" size="md"><form className="space-y-4" onSubmit={saveAccount}><label className="block text-sm text-gray-300" htmlFor="x-account-label">Local label<input id="x-account-label" className={`${fieldClass} mt-1`} required value={accountForm.label} onChange={(event) => updateAccountForm('label', event.target.value)} /></label><label className="block text-sm text-gray-300" htmlFor="x-account-username">X username<input id="x-account-username" className={`${fieldClass} mt-1`} required placeholder="example_user" value={accountForm.username} onChange={(event) => updateAccountForm('username', event.target.value)} /><span className="mt-1 block text-xs text-gray-500">Enter the handle without or with @. PortOS normalizes it.</span></label><label className="block text-sm text-gray-300" htmlFor="x-account-notes">Notes<textarea id="x-account-notes" className={`${fieldClass} mt-1`} rows="4" value={accountForm.notes} onChange={(event) => updateAccountForm('notes', event.target.value)} /></label><label className="flex items-center gap-2 text-sm text-gray-300" htmlFor="x-account-enabled"><input id="x-account-enabled" type="checkbox" checked={accountForm.enabled} onChange={(event) => updateAccountForm('enabled', event.target.checked)} /> Allow diagnostics and compose handoffs</label><div className="rounded border border-port-border bg-port-bg p-3 text-xs text-gray-400">The managed browser reads public X pages. PortOS does not store your X password or API token, does not run background posting, and only opens an approved draft for final manual submission.</div>{accountFormError && <p role="alert" className="text-sm text-port-error">{accountFormError}</p>}<div className="flex justify-end gap-2"><button type="button" className={secondaryButton} onClick={closeAccountForm}>Cancel</button><button className={buttonClass} disabled={Boolean(busy) || !accountForm.label.trim() || !accountForm.username.trim()}>{accountFormMode === 'edit' ? 'Save account' : 'Add account'}</button></div></form></Drawer>;
 
-  const notFound = Boolean(accountId && !selected && !accountsReadError);
+  const notFound = Boolean(routeAccountId && !selected && !accountsReadError);
   if (loading) return <PageSkeleton header="bar" label="Loading X" tabs={TABS.length} cards={3} />;
-  return <div className="flex h-full min-h-0 flex-col"><PageHeader icon={AtSign} title="X" subtitle="Account health, reach diagnostics, review-gated drafts, and acting on your likes and bookmarks" actions={accounts.length === 0 && !accountsReadError ? null : accountSwitcher} /><TabPills tabs={TABS} activeTab={activeTab} onChange={(nextTab) => selected ? navigate(accountPath(selected.id, nextTab)) : navigate('/x')} ariaLabel="X sections" /><section className="flex-1 overflow-auto p-4">{error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}{notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}{notFound && <div className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate('/x')}>Return to accounts.</button></div>}{activeTab === 'health' && selected && renderHealth()}{activeTab === 'posts' && selected && renderPosts()}{activeTab === 'drafts' && selected && renderDrafts()}{activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}{activeTab === 'accounts' && renderAccounts()}{accountDrawer}</section></div>;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader icon={AtSign} title="X" subtitle="Reach, drafts, and saved posts by account" actions={accounts.length ? accountSwitcher : null} />
+      {accounts.length > 0 && (
+        <p id="x-account-scope-help" className="px-4 pb-2 text-xs text-gray-400">
+          Switching here only changes what you see in PortOS. It does not sign you into a different X account. To change the X login, use the <Link to="/browser" className="text-port-accent underline">managed browser</Link>.
+        </p>
+      )}
+      <TabPills tabs={selected ? TABS : TABS.map(tab => ({ ...tab, disabled: tab.id !== 'accounts' }))} activeTab={activeTab}
+        onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" mobileCompact controlsIdPrefix="x-panel" />
+      <section role="tabpanel" id={`x-panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="flex-1 overflow-auto p-4">
+        {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
+        {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
+        {notFound && <div className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
+        {activeTab === 'health' && selected && renderHealth()}
+        {activeTab === 'posts' && selected && renderPosts()}
+        {activeTab === 'drafts' && selected && renderDrafts()}
+        {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
+        {activeTab === 'accounts' && renderAccounts()}
+        {accountDrawer}
+      </section>
+    </div>
+  );
 }
