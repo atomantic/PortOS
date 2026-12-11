@@ -22,28 +22,35 @@ import { writeFile } from 'fs/promises';
 import { sleep } from '../../lib/fileCore.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
-import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
+import {
+  describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL,
+  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS,
+  TOOLS_MENU_BUTTON, visibleToolChip,
+} from '../geminiWebSession.js';
 
 export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout } from '../geminiWebSession.js';
 
 const RENDER_POLL_MS = 5000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 // Gemini answers in the chat when it will not render. Only short answers count, so a longer reply quoting these words does not.
-const REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade)\b/i;
-const IMAGE_REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade|reached your|daily limit|policy)\b/i;
+const REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|encountering an error|try something else|upgrade)\b/i;
+const IMAGE_REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|encountering an error|try something else|upgrade|reached your|daily limit|policy)\b/i;
 const REFUSAL_MAX_CHARS = 600;
 // "Something went wrong" can sit there with Stop response still showing and no feedback row
 // (seen 2026-11-05), so a refusal is whatever stays put for this many polls, finished or not.
 const REFUSAL_STABLE_POLLS = 3;
+// On the React island UI, action buttons (including Download full size) can mount slightly
+// before the full-res <img> finishes decoding (img.complete); give it a short grace window.
+const IMAGE_DECODE_GRACE_POLLS = 5;
 // After Retry, the old answer can stay on screen until the new one starts. An unchanged answer
 // still showing after this long is the new answer (Gemini can repeat itself word for word).
 const RETRY_SETTLE_MS = 60_000;
 
 
 /**
- * Each create tool as its composer shows it (2026-12-01). `media` is the selector for the
- * answer's player; a music answer's cover art is an image beside it, so only a video answer
- * that comes back as a still is a failure.
+ * Each create tool as its composer shows it (2026-12-01, plus React island rollout 2026-12-08).
+ * `media` is the selector for the answer's player; a music answer's cover art is an image beside
+ * it, so only a video answer that comes back as a still is a failure.
  *
  * An image answer can swap in its full-size picture while the turn is still finishing, so
  * `awaitFinished` gives an unfinished one a poll to settle, and a finished answer without a
@@ -51,16 +58,16 @@ const RETRY_SETTLE_MS = 60_000;
  */
 export const GEMINI_WEB_TOOLS = Object.freeze({
   video: Object.freeze({
-    menuItem: 'Create video', chip: /^Deselect Videos\b/i, status: 'Starting a Gemini video',
+    menuItem: 'Create video', menuPattern: /Create videos?/i, chip: /^Deselect Videos\b/i, status: 'Starting a Gemini video',
     media: 'video', mediaType: /^video\//, noun: 'video', item: 'clip', stillFails: true,
   }),
   music: Object.freeze({
-    menuItem: 'Create music', chip: /^Deselect Music\b/i, status: 'Starting a Gemini track',
+    menuItem: 'Create music', menuPattern: /Create music/i, chip: /^Deselect Music\b/i, status: 'Starting a Gemini track',
     media: 'audio, video', mediaType: /^(audio|video)\//, noun: 'track', item: 'track', stillFails: false,
     noResultCode: 'GEMINI_WEB_NO_TRACK',
   }),
   image: Object.freeze({
-    menuItem: 'Create image', chip: /^Deselect (Images?|Create image|Imagen)/i, status: 'Starting a Gemini image',
+    menuItem: 'Create image', menuPattern: /Create images?/i, chip: /^Deselect (Images?|Create images?|Imagen)/i, status: 'Starting a Gemini image',
     noun: 'image', item: 'image', stillFails: false,
     pollMs: 3000, refusal: IMAGE_REFUSAL, awaitFinished: true, noResultCode: 'GEMINI_WEB_NO_IMAGE',
   }),
@@ -70,8 +77,12 @@ const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
 async function enableTool(page, tool) {
   if (await isToolChipActive(page, tool)) return;
-  await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
-  await page.getByRole('menuitemcheckbox', { name: tool.menuItem }).click({ timeout: STEP_TIMEOUT_MS });
+  await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
+  const matcher = tool.menuPattern ?? tool.menuItem;
+  await page.getByRole('menuitemcheckbox', { name: matcher })
+    .or(page.getByRole('menuitem', { name: matcher }))
+    .first()
+    .click({ timeout: STEP_TIMEOUT_MS });
   await visibleToolChip(page, tool).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
@@ -80,14 +91,16 @@ async function enableTool(page, tool) {
  * one is made ("Aspect ratio, Landscape (16:9)", "Length, Short"), and nothing before that.
  */
 async function chooseOption(page, { button: name, choice }) {
-  const button = page.getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}\\b`) });
-  const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
-  if (current?.includes(choice)) return;
+  const button = page.getByRole('button', { name: new RegExp(escapeRegExp(name), 'i') }).first();
+  const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
+  const currentText = await button.innerText?.().catch(() => '') ?? '';
+  if (current?.includes(choice) || currentText.includes(choice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
   const radio = page.getByRole('menuitemradio', { name: choice });
   await radio.click({ timeout: STEP_TIMEOUT_MS });
-  const updated = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
-  if (updated?.includes(choice)) return;
+  const updated = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
+  const updatedText = await button.innerText?.().catch(() => '') ?? '';
+  if (updated?.includes(choice) || updatedText.includes(choice)) return;
   const checked = await radio.getAttribute('aria-checked').catch(() => null);
   if (checked === 'true') return;
   throw fail(
@@ -97,8 +110,8 @@ async function chooseOption(page, { button: name, choice }) {
   );
 }
 
-const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector }) => {
-  const responses = document.querySelectorAll('model-response');
+const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector, responseSelector, actionsSelector }) => {
+  const responses = document.querySelectorAll(responseSelector);
   const latest = responses[responses.length - 1];
   if (!latest) return { responded: false };
   const player = latest.querySelector(selector);
@@ -110,10 +123,10 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
     mediaUrl: player?.currentSrc || player?.src || player?.querySelector('source')?.src || null,
     text: (content.innerText || '').trim(),
     image: Boolean(content.querySelector('img')),
-    // Gemini shows the feedback row only on a finished answer.
-    finished: Boolean(latest.querySelector('message-actions button')),
+    // Gemini shows the feedback row (or data-turn-status="settled" on the React island) only on a finished answer.
+    finished: Boolean(latest.querySelector(actionsSelector)) || latest.getAttribute('data-turn-status') === 'settled',
   };
-}, { mark: RETRIED_MARK, selector: media });
+}, { mark: RETRIED_MARK, selector: media, responseSelector: MODEL_RESPONSE_SELECTOR, actionsSelector: RESPONSE_ACTIONS_SELECTOR });
 
 /** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
 function buildTimeoutError(page, tool, { responded = false, finished = false, hasMedia = false, promptSent = true } = {}) {
@@ -143,6 +156,7 @@ function buildTimeoutError(page, tool, { responded = false, finished = false, ha
 export async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null, promptSent = true }) {
   let refusal = null;
   let refusalPolls = 0;
+  let decodeGracePolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
   const pollMs = tool.pollMs ?? RENDER_POLL_MS;
@@ -182,6 +196,12 @@ export async function waitForMedia(page, tool, read, { deadline, signal, onWait,
       throw fail('GEMINI_WEB_REFUSED', `Gemini did not render this ${tool.item}: ${refused.replace(/^Gemini said\s*/i, '')}`, 502);
     }
     if (tool.noResultCode && state.finished && state.responded && !state.mediaUrl) {
+      if (tool.awaitFinished && state.hasDownloadBtn && decodeGracePolls < IMAGE_DECODE_GRACE_POLLS && Date.now() <= deadline) {
+        decodeGracePolls += 1;
+        onWait?.();
+        await sleep(pollMs);
+        continue;
+      }
       const snippet = state.text.replace(/\s+/g, ' ').slice(0, 200);
       throw fail(tool.noResultCode, `Gemini finished without returning ${withArticle(tool.noun)}${snippet ? `: "${snippet}"` : ''}.`, 502);
     }
@@ -225,7 +245,7 @@ async function downloadMedia(page, context, tool, url, outputPath) {
  */
 export async function renderOnGeminiWeb({
   tool = GEMINI_WEB_TOOLS.video, aspectChoice = null, choices = [], outputPath,
-  enableTool: enable = enableTool, chooseOptions, readLatestResponse: read = (page) => readLatestResponse(page, tool.media),
+  enableTool: enable = enableTool, chooseOptions, chooseOptionsAfterPrompt = null, readLatestResponse: read = (page) => readLatestResponse(page, tool.media),
   download = (page, context, url) => downloadMedia(page, context, tool, url, outputPath),
   ...request
 }) {
@@ -239,6 +259,7 @@ export async function renderOnGeminiWeb({
         await step(LABEL, 'choose ' + option.button + ': ' + option.choice, () => chooseOption(page, option));
       }
     }),
+    chooseOptionsAfterPrompt,
     readLatestResponse: read,
     waitForResult: (page, options) => waitForMedia(page, tool, read, options),
     download,

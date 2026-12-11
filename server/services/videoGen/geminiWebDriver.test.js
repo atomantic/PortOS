@@ -32,6 +32,7 @@ function fakeGemini({
       if (name === 'uploader') log.uploaderFilters.push(options);
       return control(name, { matcher, visibleOnly: visibleOnly || Boolean(options?.visible), optionButton, radioChoice });
     },
+    or: () => control(name, { matcher, visibleOnly, optionButton, radioChoice }),
     first: () => control(name, { matcher, visibleOnly, optionButton, radioChoice }),
     waitFor: async () => {
       if (name === 'dialog' && !consent) await new Promise(() => {});
@@ -78,8 +79,14 @@ function fakeGemini({
     locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => {
       if (role === 'button' && name instanceof RegExp && name.test('Stop response')) return stop;
+      if (role === 'button' && name instanceof RegExp && name.test('Upload & tools')) return control('Upload & tools');
       if (role === 'dialog') return control('dialog');
       if (role === 'menuitemradio') return control('mode', { radioChoice: String(name) });
+      if ((role === 'menuitemcheckbox' || role === 'menuitem') && name instanceof RegExp) {
+        if (name.test('Create video')) return control('Create video');
+        if (name.test('Create music')) return control('Create music');
+        if (name.test('Upload files')) return control('uploader');
+      }
       if (role === 'menuitem' && /Upload files/.test(String(name))) return control('uploader');
       if (role === 'button' && /Deselect/i.test(String(name))) return control('tool-chip', { matcher: name });
       if (role === 'button' && name instanceof RegExp) {
