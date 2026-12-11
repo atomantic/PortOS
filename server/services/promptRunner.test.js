@@ -2205,6 +2205,50 @@ describe('promptRunner — Tier 1 config/env correction (issue #2342)', () => {
     expect(status.markUnavailable).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { cached: [], listed: ['nomic-embed-text:latest', 'ready-chat'], retry: 'ready-chat' },
+    { cached: ['old-chat'], listed: [], retry: null },
+    { cached: ['old-chat'], listed: null, retry: 'old-chat' },
+  ])('uses the serving Ollama catalog for a pinned digest (cached $cached, listed $listed)', async ({ cached, listed, retry }) => {
+    const status = mockToolkitWithFallback();
+    const endpoint = 'http://127.0.0.1:11434/v1';
+    const provider = apiProvider({ id: 'ollama', name: 'Ollama', endpoint, models: cached });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      listed === null
+        ? new Response(null, { status: 503 })
+        : Response.json({ data: listed.map(id => ({ id })) })
+    );
+    runner.executeApiRun.mockImplementation(async ({ model, onData, onComplete }) => {
+      if (model === 'removed-chat') {
+        onComplete({ success: false, error: "model 'removed-chat' not found", errorAnalysis: { category: ERROR_CATEGORIES.MODEL_NOT_FOUND } });
+      } else {
+        onData('digest response');
+        onComplete({ success: true });
+      }
+    });
+
+    try {
+      const result = runPromptThroughProvider({
+        provider, model: 'removed-chat', prompt: 'digest prompt', source: 'brain-brain-daily-digest',
+        toolFree: true, allowFallback: false, allowModelCorrection: true,
+      });
+      if (retry) {
+        await expect(result).resolves.toMatchObject({ model: retry, fixTier: 1, provider: { id: 'ollama' } });
+        expect(autoFixer.noteFallbackHandled).toHaveBeenCalledWith({ provider: 'Ollama', model: 'removed-chat' });
+      } else {
+        await expect(result).rejects.toThrow("model 'removed-chat' not found");
+        expect(autoFixer.noteFallbackHandled).not.toHaveBeenCalled();
+      }
+      expect(runner.executeApiRun.mock.calls.map(([run]) => run.model)).toEqual(
+        retry ? ['removed-chat', retry] : ['removed-chat'],
+      );
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(`${endpoint}/models`, expect.objectContaining({ method: 'GET', redirect: 'error' }));
+      expect(status.getFallbackProvider).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it('escalates to Tier 3 when the Tier-1 corrected retry ALSO fails, and cancels both queued tasks on recovery', async () => {
     mockToolkitWithFallback();
     const primary = apiProvider({ id: 'primary-api', name: 'Primary API', defaultModel: 'primary-model', models: ['primary-model', 'good-model'] });

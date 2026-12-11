@@ -1,7 +1,11 @@
 /** Retries a provider with a valid configured model after a model selection failure. */
 
+import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { ERROR_CATEGORIES } from '../../lib/aiToolkit/errorDetection.js';
+import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacked.js';
+import { isLocalInstanceEndpoint } from '../../lib/localEndpoint.js';
 import { isGenerationModel } from '../../lib/localModelHeuristics.js';
+import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
 import { executeProviderRunOnce, providerHonorsModelOverride } from './providerExecution.js';
 
 // Provider fields naming a model the operator chose, in the order Tier 1 prefers them.
@@ -44,7 +48,18 @@ export function pickConfigCorrectedModel(provider, failedModel) {
 export async function attemptConfigCorrection({ args, source, failed, failedModel, category, investigation, primaryKey, stopOnTerminalRequest }) {
   if (category !== ERROR_CATEGORIES.MODEL_NOT_FOUND && category !== 'model-not-supported') return null;
   if (!providerHonorsModelOverride(failed)) return null;
-  const correctedModel = pickConfigCorrectedModel(failed, failedModel);
+  let catalog = failed;
+  if (category === ERROR_CATEGORIES.MODEL_NOT_FOUND && failed.type === PROVIDER_TYPES.API
+    && isLocalInstanceEndpoint(failed.endpoint) && isOllamaBackedProvider(failed)) {
+    // Scheduled callers may never open the provider picker that refreshes saved models.
+    // Probe this run's endpoint. An empty live catalog is authoritative, while a failed
+    // probe leaves the existing cached candidates usable.
+    const { models } = await probeOpenAiModels(failed.endpoint, {
+      apiKey: failed.apiKey, allowRedirects: false,
+    });
+    if (models !== null) catalog = { ...failed, models };
+  }
+  const correctedModel = pickConfigCorrectedModel(catalog, failedModel);
   if (!correctedModel) return null;
 
   console.log(`🔧 Tier 1 (config/env) retry: ${source} on ${failed.name} with model ${correctedModel} (requested ${failedModel} → ${category})`);
