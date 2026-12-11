@@ -2550,10 +2550,13 @@ CREATE TABLE IF NOT EXISTS x_saved_posts (
     decided_by TEXT NOT NULL DEFAULT '',
     actions JSONB NOT NULL DEFAULT '[]'::jsonb,
     triage_task_id TEXT,
+    syndication_attempts SMALLINT NOT NULL DEFAULT 0,
     first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (account_id, remote_id)
   );
+
+ALTER TABLE x_saved_posts ADD COLUMN IF NOT EXISTS syndication_attempts SMALLINT NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_x_saved_posts_account_state ON x_saved_posts (account_id, state, first_seen_at DESC);
 

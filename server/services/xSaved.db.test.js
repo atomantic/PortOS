@@ -72,6 +72,103 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     net.fetchPublicText.mockResolvedValue(JSON.stringify(videoPost));
     cos.addTask.mockResolvedValue({ id: 'task-x-saved-1' });
     cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'pending' });
+    cosState.loadState.mockResolvedValue({ config: {} });
+  });
+
+  it('retries an indeterminate syndication read and does not wake the Mind while unread', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example retry', $2)", [other, `${handle}r`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind', ignoreReplyLikes: false, ignoreOwnReplyLikes: false });
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: true } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('701')] });
+      net.fetchPublicText.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '701' }));
+
+      await xSaved.checkSavedPosts(other);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toEqual({});
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '701' }))[0].signals).toMatchObject({ readable: true, hasVideo: true });
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '701']);
+      expect(rows[0].syndication_attempts).toBe(0);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('stores an HTTP 404 as definitely unavailable on the first read', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example unavailable', $2)", [other, `${handle}u`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind' });
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: true } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('702')] });
+      net.fetchPublicText.mockImplementationOnce(async (_url, options) => {
+        options.acceptResponse({ status: 404 });
+        return null;
+      });
+
+      await xSaved.checkSavedPosts(other);
+      const [saved] = await xSaved.listSavedPosts(other, { remoteId: '702' });
+      expect(saved.signals).toEqual({ readable: false, reason: 'unavailable' });
+      expect(await xSaved.listSavedPosts(other)).toEqual([expect.objectContaining({ remoteId: '702', signals: { readable: false, reason: 'unavailable' } })]);
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '702']);
+      expect(rows[0].syndication_attempts).toBe(0);
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('re-inspects legacy unreadable rows without a retry reason', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example legacy', $2)", [other, `${handle}l`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'manual' });
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, signals)
+         VALUES ($1, '704', ARRAY['like']::text[], '{"readable":false}'::jsonb)`,
+        [other],
+      );
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: '704' }));
+
+      await xSaved.checkSavedPosts(other);
+
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '704' }))[0].signals).toMatchObject({ readable: true, hasVideo: true });
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('stops retrying after five indeterminate reads', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example attempts', $2)", [other, `${handle}a`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'manual' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('703')] });
+      net.fetchPublicText.mockResolvedValue(null);
+      for (let attempt = 0; attempt < 6; attempt++) await xSaved.checkSavedPosts(other);
+
+      const [saved] = await xSaved.listSavedPosts(other, { remoteId: '703' });
+      expect(saved.signals).toEqual({ readable: false, reason: 'unreachable' });
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(5);
+      const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '703']);
+      expect(rows[0].syndication_attempts).toBe(5);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('records a baseline first, then queues one triage task for newly saved posts', async () => {
@@ -160,11 +257,11 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       const many = Array.from({ length: 39 }, (_, i) => post(String(1000 + i)));
       browser.executeXBrowserRead.mockResolvedValue({ posts: many });
       cos.addTask.mockResolvedValueOnce({ id: 'task-batch-1' }).mockResolvedValueOnce({ id: 'task-batch-2' });
-      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 39, triage: { queued: 30, taskId: 'task-batch-1' } });
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 25, triage: { queued: 25, taskId: 'task-batch-1' } });
       expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
 
-      // Same list again: nothing new, but the 9 still pending are queued.
-      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 9, taskId: 'task-batch-2' } });
+      // The remaining 14 are inspected on a quiet check before triage.
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 14, taskId: 'task-batch-2' } });
       expect(await xSaved.listSavedPosts(other, { state: 'new' })).toEqual([]);
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [other]);
