@@ -22,6 +22,8 @@ Each new post is inspected through X's public post endpoint for a video, images,
 | Research the software for PortOS | Queues a CoS agent that researches the linked software against PortOS and files ready-to-work GitHub issues, unassigned and with no in-progress label. |
 | Just liked, no action | Closes the post. |
 
+When X supplies only an excerpt from a long-form post, the inbox shows **Read full post on X**. PortOS can still suggest actions supported by the excerpt, such as saving a video or researching a linked repository. It leaves the checklist empty when the excerpt offers no evidence for an action. Use **Refresh preview** to check an older saved post for this signal while keeping its sources and review history.
+
 The suggestion is only a starting point. **Who handles new saves** decides who chooses the actions:
 
 - **The Persistent Mind, on its wakes** (default). New posts join the Mind's queue of wake signals (**Mind → Wake inputs**). Every wake carries the oldest waiting posts as ids and detected facts, never the post text, until each one is closed. A post that is both liked and bookmarked is one item. A running Mind is also woken when a check finds new posts, unless that signal is switched off there, in which case posts only queue; a Mind that is off or paused is never started by this. To act, the Mind needs the **Read PortOS** and **Create tasks** grants; it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools.
@@ -48,7 +50,10 @@ All routes are under `/api/x/accounts/:id/saved` and need host control for write
 | POST | `/check` | Check now |
 | POST | `/` | `{ url }` add a post |
 | PATCH | `/:remoteId` | `{ state, note }` |
+| POST | `/:remoteId/refresh` | Refresh signals and suggestions for a saved post |
 | POST | `/:remoteId/actions` | `{ action, note, boardId \| boardName }` |
 | POST | `/:remoteId/style-studies/:studyId/result` | `{ prompt, videoHistoryId }` from the style-study agent; the render must exist in Video Gen history |
+
+A readable preview with `signals.partialText: true` is an excerpt. Use the post's `sourceUrl` to read the full text.
 
 Post text and links are other people's content. Agent prompts carry only ids and fence the text as untrusted data. Saved posts are stored per install and are not synced to peers, so two machines never repeat the same downloads or tasks.

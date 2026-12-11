@@ -155,6 +155,7 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
   const [pickingBoard, setPickingBoard] = useState(false);
   const signals = post.signals || {};
   const canRefresh = signals.readable !== true
+    || typeof signals.partialText !== 'boolean'
     || (signals.quotesPost === true && !hasContextLink(signals.quotedPost))
     || (signals.replyParent && typeof signals.replyParent.hasVideo !== 'boolean');
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
@@ -170,13 +171,14 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
           <span>{STATE_LABELS[post.state] || post.state}</span>
           <span>saved {formatDateTime(post.firstSeenAt, '')}</span>
         </span>
-        <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">Open on X<ExternalLink size={12} /></a>
+        <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">{signals.partialText ? 'Read full post on X' : 'Open on X'}<ExternalLink size={12} /></a>
       </div>
       {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-gray-500">(no text captured)</p>}
       <ReplyParentContext parent={signals.replyParent} />
       <QuotedPostContext quoted={signals.quotedPost} quotesPost={signals.quotesPost} />
       <div className="mt-2 flex flex-wrap gap-2">
         {signals.readable === false && <span className={chipClass}>Could not inspect this post</span>}
+        {signals.partialText && <span className={chipClass}>Partial preview</span>}
         {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}
         {signals.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />YouTube video card</span>}
         {signals.imageCount > 0 && <span className={chipClass}><Image size={12} />{signals.imageCount} image{signals.imageCount === 1 ? '' : 's'}</span>}
