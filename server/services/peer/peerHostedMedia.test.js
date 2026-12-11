@@ -7,15 +7,28 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import express from '../../lib/http/index.js';
 import { Readable } from 'stream';
 import { get } from 'node:http';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-peer-hosted-media-');
-vi.mock('../../lib/fileUtils.js', async (importOriginal) => (
-  makePathsProxy(await importOriginal(), { dataRoot: tempRoot })
-));
+const { readJSONFileSpy } = vi.hoisted(() => ({ readJSONFileSpy: vi.fn() }));
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  const proxied = makePathsProxy(actual, { dataRoot: tempRoot });
+  return new Proxy(proxied, {
+    get(target, property, receiver) {
+      if (property === 'readJSONFile') {
+        return (...args) => {
+          readJSONFileSpy(...args);
+          return actual.readJSONFile(...args);
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+});
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const PEER = { id: 'p1', instanceId: 'peer-instance-1', name: 'Studio Mac', host: 'peer.example.com', port: 5555 };
@@ -27,7 +40,7 @@ const peerFetch = vi.fn();
 vi.mock('../../lib/peerHttpClient.js', () => ({ peerStreamRequest: (...args) => streamRequest(...args), peerFetch: (...args) => peerFetch(...args) }));
 const { peerStreamRequest: realPeerStreamRequest } = await vi.importActual('../../lib/peerHttpClient.js');
 
-const { markHosted, unmarkHosted, hostFileOn, reconcileHostedMedia, releasedHostedKeys, takeHostedAssets, resolveMediaLocations, hostedByForCollectionItems, hostedCountsByPeer, hostedKeysOf, peerServesFile, __resetPeerCooldown } = await import('./peerHostedMedia.js');
+const { markHosted, unmarkHosted, hostFileOn, reconcileHostedMedia, releasedHostedKeys, takeHostedAssets, resolveMediaLocations, hostedByForCollectionItems, hostedCountsByPeer, hostedKeysOf, peerServesFile, listHostedEntries, __resetPeerCooldown } = await import('./peerHostedMedia.js');
 const { mountAssetRoutes } = await import('../assetMounts.js');
 const { saveHistory } = await import('../videoGen/history.js');
 
@@ -44,9 +57,37 @@ beforeEach(async () => {
   streamRequest.mockReset();
   peerFetch.mockReset();
   __resetPeerCooldown();
+  readJSONFileSpy.mockClear();
   getPeers.mockImplementation(async () => [PEER]);
   rmSync(join(tempRoot, 'peer-hosted-media.json'), { force: true });
   rmSync(join(tempRoot, 'video-history.json'), { force: true });
+});
+
+describe('hosted index reads', () => {
+  it('reuses a frozen parsed index until a write, then exposes the new entry', async () => {
+    await markHosted(PEER.instanceId, [{ kind: 'image', filename: 'first.png' }]);
+    readJSONFileSpy.mockClear();
+
+    const first = await listHostedEntries();
+    const second = await listHostedEntries();
+    expect(first).toBe(second);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(readJSONFileSpy).toHaveBeenCalledTimes(1);
+
+    await markHosted(PEER.instanceId, [{ kind: 'image', filename: 'second.png' }]);
+    expect(await listHostedEntries()).toHaveProperty('image:second.png');
+  });
+
+  it('picks up an externally replaced index on the next read', async () => {
+    await markHosted(PEER.instanceId, [{ kind: 'image', filename: 'before.png' }]);
+    expect(await listHostedEntries()).toHaveProperty('image:before.png');
+
+    const replacement = join(tempRoot, 'peer-hosted-media-replacement.json');
+    writeFileSync(replacement, JSON.stringify({ version: 1, entries: { 'image:after.png': { peerId: PEER.instanceId } } }));
+    renameSync(replacement, join(tempRoot, 'peer-hosted-media.json'));
+
+    expect(await listHostedEntries()).toHaveProperty('image:after.png');
+  });
 });
 
 const upstream = (body, status = 200, headers = {}) => ({

@@ -21,6 +21,7 @@
  */
 import { join, extname, basename } from 'path';
 import { existsSync } from 'fs';
+import { stat } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { randomUUID } from 'crypto';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
@@ -37,6 +38,7 @@ import { loadCollectionVideoFilenames, resolveCollectionVideoFilename, VIDEO_FIL
 const HOSTED_FILE = () => join(PATHS.data, 'peer-hosted-media.json');
 const SCHEMA_VERSION = 1;
 const queueWrite = createFileWriteQueue();
+let hostedEntriesMemo = null;
 const STREAM_TIMEOUT_MS = 30000;
 // A thumbnail is only a preview: fail promptly so the card can try the
 // original, while leaving large original-media streams their longer deadline.
@@ -75,12 +77,37 @@ async function readEntries() {
   const raw = await readJSONFile(HOSTED_FILE(), null, { strict: true });
   return isPlainObject(raw) && isPlainObject(raw.entries) ? raw.entries : {};
 }
-const readEntriesOrEmpty = () => readEntries().catch(() => ({}));
+async function readEntriesOrEmpty() {
+  let stamp;
+  try {
+    const info = await stat(HOSTED_FILE());
+    stamp = `${info.ino}:${info.mtimeMs}:${info.size}`;
+  } catch (err) {
+    if (err?.code !== 'ENOENT') return {};
+    stamp = null;
+  }
+  if (hostedEntriesMemo?.stamp === stamp) return hostedEntriesMemo.entries;
+  if (stamp === null) {
+    const entries = Object.freeze({});
+    hostedEntriesMemo = { stamp, entries };
+    return entries;
+  }
+  try {
+    const entries = Object.freeze(await readEntries());
+    hostedEntriesMemo = { stamp, entries };
+    return entries;
+  } catch {
+    return {};
+  }
+}
 
 /** The `{ '<kind>:<filename>': { peerId } }` index, or `{}` when unreadable. */
 export const listHostedEntries = () => readEntriesOrEmpty();
 
-const writeEntries = (entries) => atomicWrite(HOSTED_FILE(), { version: SCHEMA_VERSION, entries });
+const writeEntries = async (entries) => {
+  await atomicWrite(HOSTED_FILE(), { version: SCHEMA_VERSION, entries });
+  hostedEntriesMemo = null;
+};
 
 /**
  * Record that `peerInstanceId` hosts these `{ kind, filename }` files. A file
