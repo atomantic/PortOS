@@ -3,27 +3,20 @@ import { spawn } from '../../lib/childProcess.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { join } from 'path';
 import { createHash } from 'node:crypto';
-import { atomicWrite, readJSONFile, PATHS, ensureDir, safeJSONParse } from '../../lib/fileUtils.js';
+import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { dispatchHintFromLabels } from '../../lib/dispatchLabels.js';
 import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
 
-const DATA_DIR = PATHS.data;
-const REPOS_FILE = join(DATA_DIR, 'github-repos.json');
+const REPOS_FILE = join(PATHS.data, 'github-repos.json');
 const CONCURRENCY = 3;
 const GITHUB_HOST = 'github.com';
 const GITHUB_ENV_TOKEN_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN'];
 const REPO_SYNC_LIMIT = 200;
 const SECRET_SYNC_TIMEOUT_MS = 30000;
-const queueDataWrite = createFileWriteQueue();
 const withGitHubMutation = createMutex();
-
-let cache = null;
-let cacheTimestamp = 0;
-const CACHE_TTL_MS = 2000;
 
 const defaultData = () => ({
   repos: {},
@@ -33,28 +26,17 @@ const defaultData = () => ({
   githubUser: null
 });
 
-async function load() {
-  const now = Date.now();
-  if (cache && (now - cacheTimestamp) < CACHE_TTL_MS) return cache;
-  await ensureDir(DATA_DIR);
-  // This cache includes user flags and secret assignments, not just remote repo data.
-  cache = await readJSONFile(REPOS_FILE, defaultData(), { strict: true });
-  cacheTimestamp = now;
-  return cache;
-}
+// Holds user flags and secret assignments, not just remote repo data. The
+// store's serialized `mutate` owns every read-modify-write, and its
+// `withLiveRestore` is registered in backup/restore.js so a live restore
+// invalidates the cache before queued mutations run.
+const store = createCachedStore(REPOS_FILE, defaultData(), { context: 'github' });
+const load = () => store.load();
 
-async function save(data) {
-  await ensureDir(DATA_DIR);
-  await atomicWrite(REPOS_FILE, JSON.stringify(data, null, 2) + '\n');
-  cache = data;
-  cacheTimestamp = Date.now();
-}
+export const withLiveRestore = (restore) => store.withLiveRestore(restore);
 
 /** Test seam — drops the short-lived persisted-data cache. */
-export function __resetGitHubDataCache() {
-  cache = null;
-  cacheTimestamp = 0;
-}
+export const __resetGitHubDataCache = () => store.invalidateCache();
 
 const DEFAULT_EXEC_GH_TIMEOUT_MS = 60000;
 const githubDotComEnv = (baseEnv = process.env) => ({ ...baseEnv, GH_HOST: GITHUB_HOST });
@@ -494,8 +476,10 @@ export async function syncRepos() {
     }
     const listingMayBeTruncated = parsedRepos.length > REPO_SYNC_LIMIT;
     const remoteRepos = listingMayBeTruncated ? parsedRepos.slice(0, REPO_SYNC_LIMIT) : parsedRepos;
-    const { data, removed, missingFromRemote } = await queueDataWrite(async () => {
-      const current = await load();
+    const removed = [];
+    const missingFromRemote = [];
+    // mutate persists whatever fn returns, so the outcome lists are captured by closure.
+    const data = await store.mutate((current) => {
       const remoteNames = new Set();
 
       for (const repo of remoteRepos) {
@@ -529,8 +513,6 @@ export async function syncRepos() {
         ? []
         : Object.entries(current.repos)
           .filter(([, repo]) => repoBelongsToAccount(repo, owner) && !remoteNames.has(repo.fullName));
-      const removed = [];
-      const missingFromRemote = [];
       for (const [fullName, repo] of candidates) {
         const hasUserState = repo.managedSecrets?.length > 0 || Object.keys(repo.flags || {}).length > 0;
         if (hasUserState) {
@@ -545,8 +527,6 @@ export async function syncRepos() {
       current.lastRepoSync = new Date().toISOString();
       current.lastRepoSyncTruncated = listingMayBeTruncated;
       current.githubUser = owner;
-      await save(current);
-      return { data: current, removed, missingFromRemote };
     });
     const removedMsg = removed.length ? `, removed ${removed.length} deleted` : '';
     const missingMsg = missingFromRemote.length ? `, flagged ${missingFromRemote.length} missing-with-config` : '';
@@ -592,8 +572,8 @@ export async function getRepos() {
  */
 export async function updateRepoFlags(fullName, updates) {
   await requireActiveCachedAccount(await load());
-  return queueDataWrite(async () => {
-    const data = await load();
+  let updated;
+  await store.mutate((data) => {
     const repo = data.repos[fullName];
     if (!repo || !repoBelongsToAccount(repo, data.githubUser)) {
       throw new ServerError(`Repo not found: ${fullName}`, { status: 404, code: 'REPO_NOT_FOUND' });
@@ -614,9 +594,9 @@ export async function updateRepoFlags(fullName, updates) {
       repo.managedSecrets = updates.managedSecrets;
     }
 
-    await save(data);
-    return repo;
+    updated = repo;
   });
+  return updated;
 }
 
 /**
@@ -636,13 +616,11 @@ export async function setSecret(name, value) {
     await updateSettings({ secrets });
 
     // Update metadata in github-repos.json
-    await queueDataWrite(async () => {
-      const data = await load();
+    await store.mutate((data) => {
       data.secrets[name] = {
         hasValue: true,
         updatedAt: new Date().toISOString()
       };
-      await save(data);
     });
 
     // Call the unwrapped `*Now` form, not `syncSecretToRepos` — `setSecret` is
@@ -694,15 +672,13 @@ async function syncSecretToReposNow(name) {
 
   await runWithConcurrency(tasks, CONCURRENCY);
 
-  await queueDataWrite(async () => {
-    const current = await load();
+  await store.mutate((current) => {
     if (current.githubUser?.toLowerCase() !== auth.login.toLowerCase()) return;
     for (const fullName of succeeded) {
       if (current.repos[fullName]) {
         current.repos[fullName].lastSecretSync = new Date().toISOString();
       }
     }
-    await save(current);
   });
 
   console.log(`🔑 Secret ${name} synced to ${synced} repos (${failed} failed)`);
@@ -736,8 +712,8 @@ export async function setRepoArchived(fullName, archived) {
     const cmd = archived ? 'archive' : 'unarchive';
     await execGh(['repo', cmd, fullName, '--yes'], DEFAULT_EXEC_GH_TIMEOUT_MS, { env: auth.env });
 
-    const updated = await queueDataWrite(async () => {
-      const current = await load();
+    let updated;
+    await store.mutate((current) => {
       if (!current.repos[fullName] || current.githubUser?.toLowerCase() !== auth.login.toLowerCase()) {
         // The archive/unarchive call above already ran against GitHub, but the
         // account changed underneath us before we could persist it — report
@@ -749,8 +725,7 @@ export async function setRepoArchived(fullName, archived) {
         });
       }
       current.repos[fullName].isArchived = archived;
-      await save(current);
-      return current.repos[fullName];
+      updated = current.repos[fullName];
     });
 
     console.log(`📦 ${archived ? 'Archived' : 'Unarchived'} ${fullName}`);

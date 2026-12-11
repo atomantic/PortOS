@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   spawn: vi.fn(),
-  readJSONFile: vi.fn(),
-  atomicWrite: vi.fn(async () => {}),
   getSettings: vi.fn(async () => ({ secrets: { EXAMPLE_SECRET: 'fake-value' } })),
   updateSettings: vi.fn(async () => ({})),
 }));
@@ -14,14 +14,10 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
   return { ...actual, spawn: mock.spawn };
 });
 
+// Real file IO against a temp data root: the repository cache is a createCachedStore, so its persistence is observed on disk.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    readJSONFile: mock.readJSONFile,
-    atomicWrite: mock.atomicWrite,
-    ensureDir: vi.fn(async () => {}),
-  };
+  const { makePathsProxy, lazyTempDataRoot } = await import('../../lib/mockPathsDataRoot.js');
+  return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-github-data-') });
 });
 
 vi.mock('../settings.js', () => {
@@ -32,6 +28,8 @@ vi.mock('../settings.js', () => {
 });
 
 import { spawn } from '../../lib/childProcess.js';
+import { PATHS } from '../../lib/fileUtils.js';
+import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 import {
   __resetGitHubDataCache,
@@ -41,12 +39,24 @@ import {
   getGitHubAuthStatus,
   getIssueDispatchHint,
   getPullRequestState,
+  getRepos,
   setRepoArchived,
   setSecret,
   syncRepos,
   syncSecretToRepos,
   updateRepoFlags,
+  withLiveRestore,
 } from './github.js';
+
+afterAll(cleanupTempDataRoots);
+
+const reposFile = () => join(PATHS.data, 'github-repos.json');
+const seedRepos = (data) => {
+  mkdirSync(PATHS.data, { recursive: true });
+  writeFileSync(reposFile(), JSON.stringify(data));
+  __resetGitHubDataCache();
+};
+const persistedRepos = () => JSON.parse(readFileSync(reposFile(), 'utf8'));
 
 const makeChild = () => {
   const child = new EventEmitter();
@@ -693,11 +703,9 @@ describe('GitHub repository sync account selection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mock.spawn.mockReset();
-    mock.atomicWrite.mockReset();
-    mock.atomicWrite.mockResolvedValue(undefined);
-    __resetGitHubDataCache();
+    rmSync(reposFile(), { force: true });
     __resetGhCallBackoff();
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: { 'legacy-owner/old-repo': { fullName: 'legacy-owner/old-repo' } },
       secrets: {},
       lastRepoSync: null,
@@ -837,7 +845,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('refuses to push secrets while cached repositories belong to another account', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'legacy-owner/old-repo': {
           fullName: 'legacy-owner/old-repo',
@@ -866,7 +874,7 @@ describe('GitHub repository sync account selection', () => {
       code: 'GITHUB_ACCOUNT_MISMATCH',
     });
     expect(mock.updateSettings).not.toHaveBeenCalled();
-    expect(mock.atomicWrite).not.toHaveBeenCalled();
+    expect(persistedRepos().secrets).toEqual({});
   });
 
   it('refuses to archive a cached repository owned by another account', async () => {
@@ -900,7 +908,7 @@ describe('GitHub repository sync account selection', () => {
   });
 
   it('refuses to archive a repository that is not in the authenticated account cache', async () => {
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {},
       secrets: {},
       lastRepoSync: null,
@@ -917,7 +925,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('archives a cached repository when the active account matches', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/example-repo': {
           name: 'example-repo',
@@ -945,7 +953,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('pushes a secret only when the active account matches the repository cache', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/example-repo': {
           name: 'example-repo',
@@ -973,9 +981,10 @@ describe('GitHub repository sync account selection', () => {
   });
 
   it('bounds a hung secret push and releases later GitHub mutations', async () => {
-    vi.useFakeTimers();
+    // Only the gh timeout is faked; the store's real file IO must keep running.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/example-repo': {
           name: 'example-repo',
@@ -994,6 +1003,10 @@ describe('GitHub repository sync account selection', () => {
     ));
 
     const secretSync = syncSecretToRepos('EXAMPLE_SECRET');
+    // Real file IO runs before the push spawns; setImmediate is not faked, so yield until the hung push has armed its timeout.
+    const pushSpawned = () => mock.spawn.mock.calls.some(([, args]) => args[0] === 'secret');
+    for (let turn = 0; turn < 500 && !pushSpawned(); turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(pushSpawned()).toBe(true);
     await vi.advanceTimersByTimeAsync(60000);
     await expect(secretSync).resolves.toMatchObject({ synced: 0, failed: 1 });
 
@@ -1016,7 +1029,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('does not delete cached repositories when the GitHub listing is actually truncated', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/keep-me': {
           name: 'keep-me',
@@ -1045,7 +1058,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('does not treat exactly REPO_SYNC_LIMIT repos as truncated', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/deleted-on-github': {
           name: 'deleted-on-github',
@@ -1074,7 +1087,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('preserves a cached repo with configured flags or secrets when a scope-degraded credential omits it, but still prunes an unconfigured one', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         // Not returned by the (scope-limited) listing below, but carries user
         // configuration — must be preserved, not deleted, even though the
@@ -1113,13 +1126,13 @@ describe('GitHub repository sync account selection', () => {
       managedSecrets: ['NPM_TOKEN'],
     });
     expect(result.repos['example-user/private-unconfigured']).toBeUndefined();
-    const persisted = JSON.parse(mock.atomicWrite.mock.calls.at(-1)[1]);
+    const persisted = persistedRepos();
     expect(persisted.repos['example-user/private-configured'].missingFromRemote).toEqual(expect.any(String));
   });
 
   it('rejects an unparseable repository listing instead of throwing a bare SyntaxError', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {}, secrets: {}, lastRepoSync: null, githubUser: 'example-user',
     });
     mock.spawn.mockImplementation((_command, args) => (
@@ -1134,7 +1147,7 @@ describe('GitHub repository sync account selection', () => {
 
   it('preserves another account\'s repository configuration across account switches', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'legacy-owner/configured-repo': {
           name: 'configured-repo',
@@ -1155,7 +1168,7 @@ describe('GitHub repository sync account selection', () => {
     const result = await syncRepos();
 
     expect(result.repos).toEqual({});
-    const persisted = JSON.parse(mock.atomicWrite.mock.calls.at(-1)[1]);
+    const persisted = persistedRepos();
     expect(persisted.repos['legacy-owner/configured-repo']).toMatchObject({
       flags: { npmProject: true },
       managedSecrets: ['NPM_TOKEN'],
@@ -1164,9 +1177,8 @@ describe('GitHub repository sync account selection', () => {
   });
 
   it('serializes concurrent updates to the shared repository cache', async () => {
-    let releaseFirstWrite;
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.readJSONFile.mockResolvedValue({
+    seedRepos({
       repos: {
         'example-user/example-repo': {
           name: 'example-repo',
@@ -1180,21 +1192,32 @@ describe('GitHub repository sync account selection', () => {
       githubUser: 'example-user',
     });
     mock.spawn.mockImplementation(() => childReturning('example-user'));
-    mock.atomicWrite
-      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirstWrite = resolve; }))
-      .mockResolvedValue(undefined);
 
-    const first = updateRepoFlags('example-user/example-repo', { flags: { npmProject: true } });
-    const second = updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] });
+    await Promise.all([
+      updateRepoFlags('example-user/example-repo', { flags: { npmProject: true } }),
+      updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] }),
+    ]);
 
-    await vi.waitFor(() => expect(mock.atomicWrite).toHaveBeenCalledTimes(1));
-    releaseFirstWrite();
-    await Promise.all([first, second]);
-
-    const persisted = JSON.parse(mock.atomicWrite.mock.calls[1][1]);
-    expect(persisted.repos['example-user/example-repo']).toMatchObject({
+    expect(persistedRepos().repos['example-user/example-repo']).toMatchObject({
       flags: { npmProject: true },
       managedSecrets: ['EXAMPLE_SECRET'],
     });
+  });
+
+  it('serves the restored file after a live restore replaces github-repos.json', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    mock.spawn.mockImplementation(() => childReturning('example-user'));
+    const repo = (flags) => ({ 'example-user/example-repo': { name: 'example-repo', fullName: 'example-user/example-repo', flags, managedSecrets: [] } });
+    seedRepos({ repos: repo({ npmProject: false }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' });
+    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: false });
+
+    await withLiveRestore(async (reload) => {
+      writeFileSync(reposFile(), JSON.stringify({ repos: repo({ npmProject: true }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' }));
+      await reload();
+    });
+
+    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: true });
+    await updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] });
+    expect(persistedRepos().repos['example-user/example-repo'].flags).toEqual({ npmProject: true });
   });
 });
