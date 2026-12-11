@@ -42,6 +42,7 @@ export function useMediaCompletionRefresh({ onImageCompleted, onVideoCompleted, 
       subscribeSocketEvent('image-gen:completed', onImageDone),
       subscribeSocketEvent('video-gen:completed', onVideoDone),
       subscribeSocketEvent('video-gen:failed', onVideoFailed),
+      subscribeSocketEvent('video-gen:canceled', onVideoFailed),
       subscribeSocketEvent('media:history:changed', onHistoryChanged),
       subscribeSocketReconcile(() => { onImageDone(); onVideoDone(); }),
     ];

@@ -45,7 +45,8 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
   useEffect(() => {
     const onFailed = () => { load(); };
     const stopGenFailed = subscribeSocketEvent('video-gen:failed', onFailed);
-    return () => { stopGenFailed(); };
+    const stopGenCanceled = subscribeSocketEvent('video-gen:canceled', onFailed);
+    return () => { stopGenFailed(); stopGenCanceled(); };
   }, [load]);
 
   const images = (Array.isArray(media) ? media : []).filter((m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference'));

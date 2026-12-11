@@ -34,7 +34,7 @@ describe('useMediaJobProgress — canceled handling (#1791)', () => {
     getMediaJob.mockClear();
     fire('image-gen:canceled', { generationId: 'job-1' });
     expect(result.current.status).toBe('canceled');
-    // The canceled event is authoritative — no re-fetch needed (unlike :failed).
+    // The canceled event is authoritative — no re-fetch needed.
     expect(getMediaJob).not.toHaveBeenCalled();
   });
 
@@ -75,21 +75,11 @@ describe('useMediaJobProgress — canceled handling (#1791)', () => {
   it('settles to failed on a matching audio-gen:failed with the error', async () => {
     const { result } = renderHook(() => useMediaJobProgress('job-1', { kind: 'audio' }));
     await waitFor(() => expect(result.current.status).toBe('running'));
-    // Re-fetch after :failed returns the still-failed job (not a canceled one).
-    getMediaJob.mockResolvedValueOnce({ status: 'failed', error: 'sidecar crashed' });
+    getMediaJob.mockClear();
     fire('audio-gen:failed', { generationId: 'job-1', error: 'sidecar crashed' });
     await waitFor(() => expect(result.current.status).toBe('failed'));
     expect(result.current.error).toBe('sidecar crashed');
-  });
-
-  it('a :failed for a user-canceled running job still corrects to canceled via re-fetch', async () => {
-    const { result } = renderHook(() => useMediaJobProgress('job-1'));
-    await waitFor(() => expect(result.current.status).toBe('running'));
-    // The gen module reports a SIGTERM cancel as a failure; the persisted state
-    // is 'canceled', so onFailed re-fetches and corrects.
-    getMediaJob.mockResolvedValueOnce({ status: 'canceled', error: 'Canceled while running' });
-    fire('image-gen:failed', { generationId: 'job-1', error: 'killed' });
-    await waitFor(() => expect(result.current.status).toBe('canceled'));
+    expect(getMediaJob).not.toHaveBeenCalled();
   });
 });
 

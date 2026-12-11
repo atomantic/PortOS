@@ -62,6 +62,15 @@ describe('SceneCard reconnect settle', () => {
     await waitFor(() => expect(onSceneImageAttached).toHaveBeenCalledWith(analysis));
   });
 
+  it('clears a canceled render directly and ignores cancellation for other jobs', async () => {
+    const button = await startRender();
+    act(() => handlers.get('image-gen:canceled')({ generationId: 'other' }));
+    expect(button).toBeDisabled();
+    act(() => handlers.get('image-gen:canceled')({ generationId: 'job-1' }));
+    expect(button).not.toBeDisabled();
+    expect(getMediaJob).not.toHaveBeenCalled();
+  });
+
   it('keeps rendering while the job is still running', async () => {
     getMediaJob.mockResolvedValue({ status: 'running' });
     const button = await startRender();

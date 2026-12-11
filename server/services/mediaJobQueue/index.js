@@ -70,7 +70,7 @@ export {
 export { attachSseClient } from './sse.js';
 
 export { JOB_KINDS, JOB_STATUSES } from '../../lib/mediaRecoveryActivity.js';
-export { recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
+export { getMediaJobEmitter, recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
 export { VISUAL_PROFILE_FINISH_TIMEOUT_MS } from './jobLifecycle.js';
 export { MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
 
