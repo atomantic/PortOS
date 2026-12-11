@@ -56,24 +56,29 @@ export async function sendDraft(draftId, io) {
       };
     }
   } else if (draft.sendVia === 'bridge') {
-    let replyTarget = null;
-    if (draft.replyToMessageId) {
-      const { getMessage } = await import('./messageSync.js');
-      replyTarget = await getMessage(account.id, draft.replyToMessageId);
-      if (!replyTarget) return { success: false, status: 404, code: 'REPLY_TARGET_NOT_FOUND', error: 'The message this draft answers is no longer in this account.' };
+    const { resolveBridgeDraftTarget, prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
+    const target = await resolveBridgeDraftTarget(account, draft);
+    if (!target) {
+      return { success: false, status: 409, code: 'BRIDGE_DESTINATION_UNRESOLVED', error: 'The destination chat is unavailable. Sync the account and review the draft again.' };
     }
-    const { prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
-    const prepared = await prepareBridgeDelivery(account, draft, replyTarget);
+    const assertDestinationApproved = claimed => {
+      if (claimed.approvedChatId !== target.destination.chatId) {
+        throw new ServerError('Review and approve the current destination chat before sending.', {
+          status: 409, code: 'BRIDGE_DESTINATION_NOT_APPROVED'
+        });
+      }
+    };
+    assertDestinationApproved(draft);
+    const prepared = await prepareBridgeDelivery(account, draft, target);
     if (prepared.refusal) return prepared.refusal;
     delivery = prepared.delivery;
-    if (account.type === 'imessage') {
-      const preparedBody = draft.body;
-      validateClaim = claimed => {
-        if (claimed.body !== preparedBody) {
-          throw new ServerError('The approved iMessage reply changed. Send the current draft again.', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
-        }
-      };
-    }
+    validateClaim = claimed => {
+      assertDestinationApproved(claimed);
+      // iMessage delivery preparation validates the exact body passed to Messages.app.
+      if (account.type === 'imessage' && claimed.body !== draft.body) {
+        throw new ServerError('The approved iMessage reply changed. Send the current draft again.', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
+      }
+    };
   } else if (draft.replyToMessageId) {
     const { getMessage } = await import('./messageSync.js');
     const { prepareGmailReply, assertGmailReplyDraft } = await import('./messageGmailSync.js');

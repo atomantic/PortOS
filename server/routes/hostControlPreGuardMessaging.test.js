@@ -65,7 +65,7 @@ beforeEach(() => {
 describe('Messages and Review routers behind the default-deny gate (#16114)', () => {
   it('delegates draft edits while requiring the operator to approve or send', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows, operatorOnly });
-    expect(effects.approve).toHaveBeenLastCalledWith(DRAFT);
+    expect(effects.approve).toHaveBeenLastCalledWith(DRAFT, expect.any(Function));
     expect(effects.resolveQueueItem).toHaveBeenLastCalledWith(`drafts:${DRAFT}`);
   });
 });

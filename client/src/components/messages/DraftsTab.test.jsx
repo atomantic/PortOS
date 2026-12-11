@@ -69,6 +69,54 @@ describe('DraftsTab Teams recipients', () => {
   });
 });
 
+describe('DraftsTab bridge destinations', () => {
+  const draft = {
+    id: 'bridge-draft', accountId: 'telegram', sendVia: 'bridge', status: 'draft',
+    to: ['legacy@example.com'], cc: ['legacy-cc@example.com'], subject: 'Legacy subject',
+    body: 'Original body', replyToMessageId: 'message',
+  };
+  const accounts = [{ id: 'telegram', name: 'Work account', type: 'telegram', canSend: true }];
+
+  it('renders the server destination, edits only the body and approves the displayed chat', async () => {
+    const destination = { chatId: '42', chatName: 'Example group', transport: 'Telegram', accountLabel: 'Work account', chatType: 'group' };
+    const addressed = { ...draft, destination, status: 'approved', needsDestinationApproval: true };
+    const edited = { ...addressed, status: 'draft', body: 'Edited body', needsDestinationApproval: false };
+    getMessageDrafts.mockResolvedValueOnce([addressed]);
+    updateMessageDraft.mockResolvedValueOnce(edited);
+    approveMessageDraft.mockResolvedValueOnce({ ...edited, status: 'approved' });
+    render(<DraftsTab accounts={accounts} />);
+
+    expect(await screen.findByText('Example group')).toBeInTheDocument();
+    expect(screen.getByText(/Telegram/)).toBeInTheDocument();
+    expect(screen.getByText('Work account', { selector: 'bdi' })).toBeInTheDocument();
+    expect(screen.queryByText(/Legacy subject|legacy@example.com|legacy-cc@example.com/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    for (const name of ['To', 'Cc', 'Subject']) {
+      expect(screen.queryByRole('textbox', { name })).not.toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByRole('textbox', { name: 'Body' }), { target: { value: 'Edited body' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(updateMessageDraft).toHaveBeenCalledWith('bridge-draft', { body: 'Edited body' });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(approveMessageDraft).toHaveBeenCalledWith('bridge-draft', { chatId: '42' });
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('disables approval and explains when a cached destination is unavailable', async () => {
+    getMessageDrafts.mockResolvedValueOnce([{ ...draft, destination: { unresolved: true } }]);
+    render(<DraftsTab accounts={accounts} />);
+
+    expect(await screen.findByText(/Destination chat unavailable/)).toBeInTheDocument();
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
+    expect(approveMessageDraft).not.toHaveBeenCalled();
+  });
+});
+
 // jsdom doesn't do layout, so domIndex's isVisible() geometry checks would
 // drop every element — same stub domIndex.test.jsx uses.
 const makeVisible = () => {

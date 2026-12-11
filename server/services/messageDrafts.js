@@ -23,6 +23,7 @@ const draftStoreSchema = z.array(z.object({
   id: z.string().min(1),
   status: z.string().min(1),
   privacyErased: z.literal(true).optional(),
+  approvedChatId: z.string().min(1).optional(),
   sendAttemptId: z.string().min(1).nullish(),
   sendAttempts: z.array(z.object({ id: z.string().min(1) }).passthrough()).nullish()
 }).passthrough().refine(draft => draft.status !== 'delivery_unknown'
@@ -136,27 +137,42 @@ export async function createDraft(data) {
   });
 }
 
-export async function updateDraft(id, updates) {
+export async function updateDraft(id, updates, validateEdit) {
+  return writeDraftUpdate(id, updates, { validateEdit });
+}
+
+async function writeDraftUpdate(id, updates, { validateEdit, verifyDestination } = {}) {
   return queueWrite(async () => {
     const drafts = await loadDrafts();
-    const idx = drafts.findIndex(d => d.id === id);
-    if (idx === -1) return null;
-    if (drafts[idx].privacyErased || ['sending', 'delivery_unknown', 'sent'].includes(drafts[idx].status)
+    const draft = drafts.find(d => d.id === id);
+    if (!draft) return null;
+    if (draft.privacyErased || ['sending', 'delivery_unknown', 'sent'].includes(draft.status)
       || ['sending', 'delivery_unknown', 'sent', 'failed', 'erased'].includes(updates.status)) {
       throw new ServerError('Draft cannot be edited in its current send state', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
+    }
+    await validateEdit?.(draft);
+    if (updates.status === 'approved') {
+      const chatId = await verifyDestination?.(draft);
+      if (draft.sendVia === 'bridge' && !chatId) {
+        throw new ServerError('Open the draft and approve its destination chat.', {
+          status: 409, code: 'BRIDGE_DESTINATION_NOT_APPROVED'
+        });
+      }
+      if (chatId) draft.approvedChatId = chatId;
     }
     // Approval is send intent for the content the approver saw (#13055): an
     // edit to who or what gets sent drops it unless the same update re-approves.
     const contentChanged = ['to', 'cc', 'subject', 'body']
-      .some((key) => updates[key] !== undefined && !isDeepStrictEqual(updates[key], drafts[idx][key]));
+      .some((key) => updates[key] !== undefined && !isDeepStrictEqual(updates[key], draft[key]));
     const allowed = ['to', 'cc', 'subject', 'body', 'status'];
     for (const key of allowed) {
-      if (updates[key] !== undefined) drafts[idx][key] = updates[key];
+      if (updates[key] !== undefined) draft[key] = updates[key];
     }
-    if (contentChanged && drafts[idx].status === 'approved' && updates.status !== 'approved') drafts[idx].status = 'draft';
-    drafts[idx].updatedAt = new Date().toISOString();
+    if (contentChanged && draft.status === 'approved' && updates.status !== 'approved') draft.status = 'draft';
+    if (draft.status !== 'approved') delete draft.approvedChatId;
+    draft.updatedAt = new Date().toISOString();
     await saveDrafts(drafts);
-    return drafts[idx];
+    return draft;
   });
 }
 
@@ -234,8 +250,8 @@ export async function reconcileDraftSend(id, { attemptId, outcome }) {
   });
 }
 
-export async function approveDraft(id) {
-  return updateDraft(id, { status: 'approved' });
+export async function approveDraft(id, verifyDestination) {
+  return writeDraftUpdate(id, { status: 'approved' }, { verifyDestination });
 }
 
 export async function deleteDraftsByAccountId(accountId) {

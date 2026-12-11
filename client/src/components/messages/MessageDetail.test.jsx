@@ -136,6 +136,26 @@ describe('MessageDetail Teams reply recipients', () => {
 });
 
 it.each([
+  ['Reply', api.createMessageDraft],
+  ['AI Reply', api.updateMessageDraft],
+])('saves a Telegram %s without email addressing fields', async (action, saveDraft) => {
+  api.createMessageDraft.mockClear();
+  api.updateMessageDraft.mockClear();
+  if (action === 'AI Reply') api.generateMessageDraft.mockResolvedValueOnce({ id: 'bridge-draft', body: 'Chat reply' });
+  saveDraft.mockResolvedValueOnce({ id: 'bridge-draft' });
+  renderMessage({ ...baseMessage, threadId: 'telegram:42' }, [{ id: 'acct-1', type: 'telegram' }]);
+
+  await userEvent.click(screen.getByRole('button', { name: action }));
+  if (action === 'Reply') await userEvent.type(screen.getByRole('textbox', { name: 'Reply message body' }), 'Chat reply');
+  await userEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+
+  if (action === 'AI Reply') expect(saveDraft).toHaveBeenCalledWith('bridge-draft', { body: 'Chat reply' });
+  else expect(saveDraft).toHaveBeenCalledWith({
+    accountId: 'acct-1', replyToMessageId: 'msg-1', threadId: 'telegram:42', generatedBy: 'manual', body: 'Chat reply',
+  });
+});
+
+it.each([
   [{ type: 'teams' }, false, false],
   [{ type: 'teams', actions: [] }, false, false],
   [{ type: 'gmail', actions: [] }, false, false],
