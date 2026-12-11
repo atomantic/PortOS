@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { manualUpdateBlockers } from '../lib/systemIdle.js';
 
 const deps = vi.hoisted(() => ({
-  capability: vi.fn(), utilization: vi.fn(), jobs: vi.fn(), running: vi.fn(), models: vi.fn(), loaded: vi.fn(), tasks: vi.fn(), status: vi.fn(), agents: vi.fn(),
+  appleSilicon: vi.fn(), capability: vi.fn(), utilization: vi.fn(), jobs: vi.fn(), running: vi.fn(), models: vi.fn(), loaded: vi.fn(), tasks: vi.fn(), status: vi.fn(), agents: vi.fn(),
   mind: vi.fn(), operations: vi.fn(), updating: vi.fn(), runCount: vi.fn(), backupRunning: vi.fn(),
   capacity: vi.fn(), modelCount: vi.fn(), mindRunning: vi.fn(), runnerAgents: vi.fn(), retiredTrainer: vi.fn(),
   runSummaries: vi.fn(), shellSession: vi.fn(),
 }));
 vi.mock('../lib/heavyJobClaim.js', () => ({ findSurvivingTrainer: deps.retiredTrainer }));
+vi.mock('../lib/platform.js', async (importOriginal) => ({ ...(await importOriginal()), isAppleSilicon: deps.appleSilicon }));
 vi.mock('../lib/cudaCapability.js', () => ({ getCudaCapability: deps.capability, getCudaUtilization: deps.utilization }));
 vi.mock('./mediaJobQueue/index.js', () => ({ listJobs: deps.jobs, getRunningJob: deps.running, getQueueCapacity: deps.capacity }));
 vi.mock('./mediaJobQueue/sanitizeJob.js', () => ({ sanitizeJob: (job) => ({ id: job.id, kind: job.kind, status: job.status, params: { musicStudio: job.params.musicStudio } }) }));
@@ -156,6 +157,21 @@ describe('active processing snapshot', () => {
     expect(snapshot.extras.ollama).toEqual([{ id: 'model-1', name: 'Fake model' }]);
     expect(snapshot.agents).toEqual({ trusted: true, active: 2, queued: 1 });
     expect(deps.status).not.toHaveBeenCalled();
+  });
+
+  it('reports the Apple integrated GPU without CUDA probes or fabricated utilization', async () => {
+    deps.appleSilicon.mockReturnValue(true);
+    deps.running.mockReturnValue(null);
+    deps.loaded.mockResolvedValue([]);
+    const { getGpuTelemetry } = await import('./activeProcessing.js');
+    const snapshot = await getGpuTelemetry();
+    expect(snapshot.gpu).toMatchObject({
+      status: 'available', memoryModel: 'unified', laneBusy: false, gpus: [
+        { name: 'Apple integrated GPU', utilizationPercent: null, memoryUsedMib: null, memoryTotalMib: null },
+      ],
+    });
+    expect(deps.capability).not.toHaveBeenCalled();
+    expect(deps.utilization).not.toHaveBeenCalled();
   });
 
   it('preserves an absent GPU as a real negative state without probing utilization', async () => {

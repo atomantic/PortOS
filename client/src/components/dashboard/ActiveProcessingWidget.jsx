@@ -17,6 +17,7 @@ export { sameProcessingSnapshot };
 // itself is not polled.
 const GPU_SAMPLE_MS = 3000;
 const sameGpuSample = (a, b) => a?.gpu?.status === b?.gpu?.status
+  && a?.gpu?.memoryModel === b?.gpu?.memoryModel
   && a?.gpu?.laneBusy === b?.gpu?.laneBusy
   && a?.gpu?.gpus?.[0]?.utilizationPercent === b?.gpu?.gpus?.[0]?.utilizationPercent
   && JSON.stringify(a?.ollama) === JSON.stringify(b?.ollama);
@@ -133,6 +134,11 @@ function ActiveProcessingWidget() {
   const cancel = (id) => cancelMediaJob(id).catch(() => undefined);
   const jobs = data?.jobs || [];
   const gpu = telemetry?.gpu;
+  const unifiedGpu = gpu?.memoryModel === 'unified';
+  const gpuMetric = unifiedGpu ? 'unified' : gpu?.status === 'available' ? (gpu.laneBusy ? 'busy' : 'ready') : 'unknown';
+  const gpuSummary = unifiedGpu ? 'GPU · unified memory'
+    : gpu?.status === 'available' ? 'GPU ready'
+      : gpu?.status === 'absent' ? 'No NVIDIA GPU detected' : 'GPU status unknown';
   const imageTo3d = data?.extras?.imageTo3d || [];
   const mind = data?.mind;
   const llm = data?.llm;
@@ -162,8 +168,8 @@ function ActiveProcessingWidget() {
         <span className={`rounded-full px-2 py-1 text-[10px] font-medium uppercase tracking-wider ${idle ? 'bg-port-border/60 text-gray-500' : 'bg-port-accent/15 text-port-accent'}`}>{!confirmed ? 'unknown' : idle ? 'idle' : `${activity.activeCount} active${activity.queuedCount ? ` · ${activity.queuedCount} queued` : ''}`}</span>
       </div>
       {!confirmed && !data ? <p className="text-xs text-gray-500">Checking render lanes…</p> : !data ? <p className="text-xs text-gray-500">Activity unknown</p> : <>
-        {!idle ? <div className="mb-3 grid grid-cols-2 gap-1.5 text-center @xs:grid-cols-5"><Metric icon={Bot} value={activeAgents} label="agents" /><Metric icon={Layers3} value={runningJobs} label="rendering" /><Metric icon={Cpu} value={llm?.trusted === false ? '?' : formatCount(llm?.active || 0)} label="LLM" /><Metric icon={Brain} value={mind?.thinking ? 'yes' : 'no'} label="thinking" /><Metric icon={Cpu} value={gpu?.laneBusy ? 'busy' : 'ready'} label="GPU" /></div> : null}
-        {idle ? <Link to="/system-resources/overview" className="flex items-center justify-between rounded-lg border border-port-border bg-port-bg px-3 py-3 text-xs text-gray-400 transition-colors hover:border-port-accent/50 hover:text-gray-200"><span>Nothing is running</span><span>GPU {gpu?.status === 'available' ? 'ready' : gpu?.status || 'unknown'} →</span></Link> : null}
+        {!idle ? <div className="mb-3 grid grid-cols-2 gap-1.5 text-center @xs:grid-cols-5"><Metric icon={Bot} value={activeAgents} label="agents" /><Metric icon={Layers3} value={runningJobs} label="rendering" /><Metric icon={Cpu} value={llm?.trusted === false ? '?' : formatCount(llm?.active || 0)} label="LLM" /><Metric icon={Brain} value={mind?.thinking ? 'yes' : 'no'} label="thinking" /><Metric icon={Cpu} value={gpuMetric} label="GPU" /></div> : null}
+        {idle ? <Link to="/system-resources/overview" className="flex items-center justify-between rounded-lg border border-port-border bg-port-bg px-3 py-3 text-xs text-gray-400 transition-colors hover:border-port-accent/50 hover:text-gray-200"><span>Nothing is running</span><span>{gpuSummary} →</span></Link> : null}
         <div className="space-y-1.5">{jobs.map((job) => <JobRow key={job.id} job={job} onCancel={cancel} now={now} />)}</div>
         {renders.map((render, index) => <LaneRow key={`render-${render.kind}-${index}`} to={render.to || '/system-resources/overview'} icon={Film} label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'} detail={elapsed(render.startedAt, now)} shell={render.shell} />)}
         {(llm?.runs || []).map((run) => <LaneRow key={`llm-${run.runId}`} to={`/cos/runs?run=${encodeURIComponent(run.runId)}`} icon={Cpu} label={`${run.providerId || 'LLM'} · ${run.model || 'default model'} · ${run.source || 'run'}`} detail={elapsed(run.startedAt, now)} shell={run.shell} />)}

@@ -66,6 +66,34 @@ describe('ActiveProcessingWidget', () => {
     expect(screen.getByRole('link', { name: /GPU ready/ })).toHaveAttribute('href', '/system-resources/overview');
   });
 
+  it('shows unified memory on an idle Apple Silicon GPU', async () => {
+    mockGetGpuTelemetry.mockResolvedValue({
+      gpu: { status: 'available', memoryModel: 'unified', laneBusy: false, gpus: [{ utilizationPercent: null }] },
+    });
+    renderWidget();
+    expect(await screen.findByRole('link', { name: /GPU · unified memory/i })).toHaveAttribute('href', '/system-resources/overview');
+    expect(screen.queryByText(/GPU absent/i)).toBeNull();
+  });
+
+  it('does not turn active work into a GPU utilization reading on Apple Silicon', async () => {
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle, activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    });
+    mockGetGpuTelemetry.mockResolvedValue({
+      gpu: { status: 'available', memoryModel: 'unified', laneBusy: true, gpus: [{ utilizationPercent: null }] },
+    });
+    renderWidget();
+    expect(await screen.findByText('unified')).toBeInTheDocument();
+    expect(screen.getByText('GPU utilization unknown')).toBeInTheDocument();
+    expect(screen.queryByText('busy')).toBeNull();
+  });
+
+  it('does not interpret CUDA absence as absence of all GPUs', async () => {
+    mockGetGpuTelemetry.mockResolvedValue({ gpu: { status: 'absent', gpus: [] } });
+    renderWidget();
+    expect(await screen.findByRole('link', { name: /No NVIDIA GPU detected/i })).toBeInTheDocument();
+  });
+
   it('does not subscribe to the one-second clock while idle or offscreen', async () => {
     vi.useFakeTimers();
     intersecting = false;

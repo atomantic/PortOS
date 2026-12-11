@@ -1,5 +1,6 @@
 import { isPidAlive } from '../lib/processLiveness.js';
 import { getCudaCapability, getCudaUtilization } from '../lib/cudaCapability.js';
+import { isAppleSilicon } from '../lib/platform.js';
 import { summarizeSystemActivity } from '../lib/systemIdle.js';
 import { runningAgentsByTaskId, unclaimedTaskIds } from '../lib/cos/cosSpawnWindow.js';
 import { listJobs, getRunningJob, getQueueCapacity } from './mediaJobQueue/index.js';
@@ -249,19 +250,25 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
 }
 
 /**
- * GPU samples have no lifecycle event — nvidia-smi is a poll. Kept off
+ * GPU samples have no lifecycle event. Kept off
  * `getSystemActivity()` so the shared activity read stays bounded, and so the
  * dashboard inspector can poll this alone while it is on screen.
  */
 export async function getGpuTelemetry() {
-  const capability = await getCudaCapability();
-  const utilization = capability.status === 'available' ? await getCudaUtilization() : { status: capability.status, gpus: [] };
+  // CUDA discovery says nothing about the integrated GPU on Apple Silicon.
+  // Report the hardware without inventing utilization or dedicated VRAM.
+  const unifiedMemory = isAppleSilicon();
+  const capability = unifiedMemory
+    ? { status: 'available', gpus: [{ name: 'Apple integrated GPU' }] }
+    : await getCudaCapability();
+  const utilization = !unifiedMemory && capability.status === 'available' ? await getCudaUtilization() : { gpus: [] };
   const running = getRunningJob();
   return {
     updatedAt: new Date().toISOString(),
     ollama: await getOllamaTelemetry(),
     gpu: {
       status: capability.status,
+      ...(unifiedMemory ? { memoryModel: 'unified' } : {}),
       laneBusy: Boolean(running),
       laneKind: running?.kind || null,
       gpus: (utilization.gpus.length ? utilization.gpus : capability.gpus).map((gpu) => ({
