@@ -8,6 +8,7 @@ import ListLoadError from '../ui/ListLoadError';
 
 // Silent: a failed read renders its own Retry row below the select.
 const fetchStylePresets = () => listImageStylePresets({ silent: true });
+const NO_EXCLUSIONS = [];
 
 export default function StylePresetPicker({
   value,
@@ -15,6 +16,8 @@ export default function StylePresetPicker({
   disabled = false,
   className = '',
   label = 'Style preset',
+  placeholder = 'None — use prompt as-is',
+  excludedIds = NO_EXCLUSIONS,
 }) {
   const { items: presets, state: presetsState, error: presetsError, retry: retryPresets } = useListResource(fetchStylePresets);
   // Unique per instance so multiple pickers on one page each pair label→select.
@@ -23,12 +26,13 @@ export default function StylePresetPicker({
   const grouped = useMemo(() => {
     const map = new Map();
     for (const p of presets) {
+      if (excludedIds.includes(p.id)) continue;
       const cat = p.category || 'Other';
       if (!map.has(cat)) map.set(cat, []);
       map.get(cat).push(p);
     }
     return Array.from(map.entries());
-  }, [presets]);
+  }, [presets, excludedIds]);
 
   const activePreset = useMemo(
     () => (value ? presets.find((p) => p.id === value) : null),
@@ -64,10 +68,10 @@ export default function StylePresetPicker({
         id={selectId}
         value={value || ''}
         onChange={handleChange}
-        disabled={disabled || presets.length === 0}
+        disabled={disabled || grouped.length === 0}
         className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
       >
-        <option value="">None — use prompt as-is</option>
+        <option value="">{placeholder}</option>
         {grouped.map(([cat, items]) => (
           <optgroup key={cat} label={cat}>
             {sortByLabel(items, (preset) => preset.label).map((p) => (
