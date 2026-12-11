@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../../services/apiMeatspace.js', () => ({
   getDailyNicotine: vi.fn(),
@@ -32,7 +32,7 @@ describe('NicotineChart (shared daily chart)', () => {
     const onViewChange = vi.fn();
     render(<NicotineChart onViewChange={onViewChange} />);
     await screen.findByTestId('chart');
-    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '7 Days' })); });
     expect(onViewChange).toHaveBeenCalledWith('7d');
     expect(screen.getByRole('button', { name: '7 Days' })).toHaveAttribute('aria-pressed', 'true');
     await vi.waitFor(() => expect(screen.getByTestId('bars')).toHaveAttribute('data-n', '8'));
