@@ -16,3 +16,6 @@ export const clearSpotifyAuth = (options = {}) =>
 export const syncSpotify = (options = {}) => request('/spotify/sync', { method: 'POST', ...options });
 export const getSpotifyPlaylists = (options = {}) => request('/spotify/playlists', options);
 export const syncSpotifyPlaylists = (options = {}) => request('/spotify/playlists/sync', { method: 'POST', ...options });
+export const getSpotifyLikedSongs = ({ q = '', offset = 0, limit = 50 } = {}, options = {}) =>
+  request(`/spotify/liked-songs?${new URLSearchParams({ q, offset, limit })}`, options);
+export const syncSpotifyLikedSongs = (options = {}) => request('/spotify/liked-songs/sync', { method: 'POST', ...options });

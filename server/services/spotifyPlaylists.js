@@ -10,17 +10,13 @@
  * federated; listening evidence lives in the federated Brain activity record. No
  * sync cursor or tombstone.
  */
-import { dataPath, readJSONFile, sleep } from '../lib/fileUtils.js';
+import { dataPath, readJSONFile } from '../lib/fileUtils.js';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
-import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { fetchSpotifyJson, SPOTIFY_API_BASE } from './spotify/api.js';
 import { getAccessToken } from './spotifyAuth.js';
 
-const API_BASE = 'https://api.spotify.com/v1';
-const REQUEST_TIMEOUT_MS = 15000;
 const PAGE_LIMIT = 50;
 const PLAYLIST_BATCH_SIZE = 5;
-const MAX_RATE_LIMIT_RETRIES = 2;
-const MAX_RATE_LIMIT_WAIT_MS = 10000;
 const PLAYLISTS_FILE = dataPath('spotify', 'playlists.json');
 const SNAPSHOT_VERSION = 1;
 
@@ -85,29 +81,6 @@ export function playlistSnapshotSummary(snapshot) {
   };
 }
 
-async function fetchJson(url, accessToken) {
-  for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
-    const response = await fetchWithTimeout(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }, REQUEST_TIMEOUT_MS);
-    if (!response.ok && response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
-      const retryAfterHeader = response.headers?.get?.('retry-after');
-      const retryAfter = retryAfterHeader == null ? NaN : Number(retryAfterHeader);
-      const waitMs = Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter * 1000 : 1000;
-      if (waitMs > MAX_RATE_LIMIT_WAIT_MS) throw new Error(`Spotify rate limited; retry after ${retryAfter}s`);
-      await sleep(waitMs);
-      continue;
-    }
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw Object.assign(
-        new Error(`Spotify API returned ${response.status}${payload?.error?.message ? `: ${payload.error.message}` : ''}`),
-        { spotifyStatus: response.status },
-      );
-    }
-    return payload;
-  }
-}
 
 async function fetchPages(path, accessToken) {
   const items = [];
@@ -115,7 +88,7 @@ async function fetchPages(path, accessToken) {
   let total = null;
   let pageItems = [];
   do {
-    const page = await fetchJson(`${API_BASE}${path}?limit=${PAGE_LIMIT}&offset=${offset}`, accessToken);
+    const page = await fetchSpotifyJson(`${SPOTIFY_API_BASE}${path}?limit=${PAGE_LIMIT}&offset=${offset}`, accessToken);
     pageItems = Array.isArray(page?.items) ? page.items : [];
     items.push(...pageItems);
     if (!pageItems.length) break;

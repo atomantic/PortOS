@@ -40,6 +40,8 @@ const AUTH_DIR = dataPath('spotify');
 const CREDENTIALS_FILE = dataPath('spotify', 'credentials.json');
 const TOKENS_FILE = dataPath('spotify', 'tokens.json');
 const PLAYLISTS_FILE = dataPath('spotify', 'playlists.json');
+export const SPOTIFY_LIKED_SONGS_FILE = dataPath('spotify', 'liked-songs.json');
+export const SPOTIFY_LIBRARY_SCOPE = 'user-library-read';
 const LEGACY_CACHE_DIR = dataPath('spotify', 'cache');
 const LEGACY_CACHE_FILE = dataPath('spotify', 'cache', 'recently-played.json');
 
@@ -50,6 +52,7 @@ export const SPOTIFY_SCOPES = [
   'user-read-recently-played',
   'playlist-read-private',
   'playlist-read-collaborative',
+  SPOTIFY_LIBRARY_SCOPE,
 ];
 
 const ACCOUNTS_BASE = 'https://accounts.spotify.com';
@@ -155,7 +158,7 @@ export async function clearAuth() {
   return withAuthLock(async () => {
     await saveTokens({});
     advanceAuthGeneration();
-    await Promise.all([PLAYLISTS_FILE, LEGACY_CACHE_FILE].map((path) => rm(path, { force: true }).catch((error) => {
+    await Promise.all([PLAYLISTS_FILE, SPOTIFY_LIKED_SONGS_FILE, LEGACY_CACHE_FILE].map((path) => rm(path, { force: true }).catch((error) => {
       if (error?.code !== 'ENOENT') throw error;
     })));
     await rmdir(LEGACY_CACHE_DIR).catch((error) => {
@@ -233,6 +236,8 @@ export async function handleCallback({ code, state, error }) {
   });
   return withAuthLock(async () => {
     if (generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
+    // A reconnect can select another Spotify account. Keep no saved-library snapshot from the old grant.
+    await rm(SPOTIFY_LIKED_SONGS_FILE, { force: true });
     await saveTokens(withExpiry(tokens));
     advanceAuthGeneration();
     console.log('🎧 Spotify OAuth callback processed, tokens stored');
@@ -297,4 +302,21 @@ export async function getAuthStatus(options = {}) {
     scope: tokens?.scope || null,
     redirectUri: getRedirectUri(options),
   };
+}
+
+/** A local shelf write may commit only under the same grant that authorized its read. */
+export async function getSpotifyLibraryGrant() {
+  const generation = authGeneration;
+  const tokens = await getTokens();
+  if (!String(tokens?.scope || '').split(/\s+/).includes(SPOTIFY_LIBRARY_SCOPE)) return null;
+  const accessToken = await getAccessToken();
+  return accessToken && generation === authGeneration ? { accessToken, generation } : null;
+}
+
+export function commitSpotifyLibrarySnapshot(generation, write) {
+  return withAuthLock(async () => {
+    if (generation !== authGeneration) return false;
+    await write();
+    return true;
+  });
 }

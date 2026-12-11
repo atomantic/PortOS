@@ -1,4 +1,4 @@
-import { spotifyCredentialsSchema } from '../lib/spotifyValidation.js';
+import { spotifyCredentialsSchema, spotifyLikedSongsQuerySchema } from '../lib/spotifyValidation.js';
 import { Router } from '../lib/http/index.js';
 import { oauthCallbackQuerySchema } from '../lib/queryValidation.js';
 
@@ -12,6 +12,18 @@ import * as spotifyPlaylists from '../services/spotifyPlaylists.js';
 import { requireSyncResult } from './mediaSyncResult.js';
 
 const router = Router();
+
+router.get('/liked-songs', asyncHandler(async (req, res) => {
+  const query = validateRequest(spotifyLikedSongsQuerySchema, req.query);
+  const { listSpotifyLikedSongs } = await import('../services/spotify/likedSongs.js');
+  res.set('Cache-Control', 'no-store');
+  res.json(await listSpotifyLikedSongs(query));
+}));
+
+router.post('/liked-songs/sync', asyncHandler(async (_req, res) => {
+  const { syncSpotifyLikedSongs } = await import('../services/spotify/likedSongs.js');
+  res.json(requireSyncResult(await syncSpotifyLikedSongs(), 'SPOTIFY_LIKED_SONGS_SYNC_FAILED'));
+}));
 
 // OAuth uses the origin the request arrived on (Host + socket scheme), never X-Forwarded-*.
 
