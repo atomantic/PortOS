@@ -541,8 +541,13 @@ export async function analyzeAssessment(content, providerId, model) {
   if (parsed.valuesHierarchy) traitUpdates.valuesHierarchy = parsed.valuesHierarchy;
   if (parsed.communicationProfile) traitUpdates.communicationProfile = parsed.communicationProfile;
 
+  // Report what was stored: updateTraits drops invalid fields.
+  let traitsUpdated = {};
   if (Object.keys(traitUpdates).length > 0) {
-    await updateTraits(traitUpdates);
+    const stored = await updateTraits(traitUpdates);
+    traitsUpdated = Object.fromEntries(Object.keys(traitUpdates)
+      .filter((key) => stored?.[key] !== undefined)
+      .map((key) => [key, stored[key]]));
   }
 
   // 5. Create/update documents from suggestions
@@ -586,7 +591,7 @@ export async function analyzeAssessment(content, providerId, model) {
   const gaps = await getGapRecommendations();
 
   const analysisResult = {
-    traitsUpdated: traitUpdates,
+    traitsUpdated,
     documentsCreated: docsCreated,
     documentsUpdated: docsUpdated,
     documentsSkipped,
