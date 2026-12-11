@@ -1,6 +1,7 @@
 /** Restore the opted-in, installed world at boot without installing or inferring. */
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
+import { resetEidoverseStartupSetupLog } from '../../lib/eidoverse/eidoverseStartupLog.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const startup = createSingleFlight();
@@ -49,7 +50,10 @@ export function reconcileEidoverseRuntime() {
     const { ensureEidoverseWorldConfig, ensureEidoverseWorldPresence, reconcilePendingEidoverseWorld } = await import('./eidoverseWorld.js');
     const config = await ensureEidoverseWorldConfig();
     if (!await isInstanceFeatureEnabled('eidoverse')) return { running: true, started, reason: 'feature-disabled' };
-    if (config.cos.enabled) await ensureEidoverseWorldPresence();
+    if (config.cos.enabled) {
+      const presence = await ensureEidoverseWorldPresence();
+      if (presence.connected) resetEidoverseStartupSetupLog();
+    }
     await reconcilePendingEidoverseWorld();
     return { running: true, started, presenceEnabled: config.cos.enabled };
   });
