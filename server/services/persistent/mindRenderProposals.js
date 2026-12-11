@@ -21,7 +21,7 @@ export async function proposeMindRender({ kind, backend, prompt, accountId, remo
     link: `/media/${kind}?mindRenderProposal=${proposalId}`,
     metadata: { proposalId, kind, backend, prompt: content },
   });
-  return { status: 'proposed', proposalId, kind: notification.metadata.kind, backend: notification.metadata.backend, link: '/review' };
+  return { status: notification.actionCompleted === true ? 'already-reviewed' : 'proposed', proposalId, kind: notification.metadata.kind, backend: notification.metadata.backend, link: '/review' };
 }
 
 export async function getMindRenderProposal(id) {

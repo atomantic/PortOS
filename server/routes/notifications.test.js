@@ -69,6 +69,28 @@ describe('notifications routes', () => {
     await expect(getMindRenderProposal('unrelated')).rejects.toMatchObject({ code: 'MIND_RENDER_PROPOSAL_NOT_FOUND' });
   });
 
+  it('never leaks proposal text through notification updates or read responses', async () => {
+    const input = { kind: 'image', backend: 'grok', prompt: 'A private dusk sketch' };
+    const proposal = await proposeMindRender(input);
+    const [note] = await notifications.getNotifications({ type: notifications.NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL });
+    const changes = vi.fn();
+    notifications.notificationEvents.on('updated', changes);
+    try {
+      const response = await request(app).post(`/api/notifications/${note.id}/read`).send({});
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(response.body)).not.toContain(input.prompt);
+      await notifications.updateNotificationDetails(note.id, { description: 'Review the image', link: note.link });
+      await notifications.completeNotificationActions(({ id }) => id === note.id);
+      expect(changes).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(changes.mock.calls)).not.toContain(input.prompt);
+      await expect(proposeMindRender(input)).resolves.toEqual({ ...proposal, status: 'already-reviewed' });
+      const removed = await notifications.removeNotification(note.id);
+      expect(JSON.stringify(removed)).not.toContain(input.prompt);
+    } finally {
+      notifications.notificationEvents.off('updated', changes);
+    }
+  });
+
   it('does not expose a proposal prompt to a request without host authority', async () => {
     const proposed = await proposeMindRender({ kind: 'image', backend: 'grok', prompt: 'A private prompt' });
     const result = await get(`/render-proposal/${proposed.proposalId}`);

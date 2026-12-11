@@ -101,10 +101,10 @@ function selectNotifications(records, options) {
     notifications = notifications.slice(0, options.limit);
   }
 
-  return notifications.map(notificationEventView);
+  return notifications.map(notificationView);
 }
 
-const notificationEventView = (record) => {
+const notificationView = (record) => {
   if (record.type !== NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL) return record;
   const { prompt: _privateProposalPrompt, ...metadata } = record.metadata || {};
   return { ...record, metadata };
@@ -182,7 +182,7 @@ async function writeNotification(notification, replaces = () => false, matchesEx
     const data = await loadNotifications();
 
     const existing = data.notifications.find(matchesExisting);
-    if (existing) return existing;
+    if (existing) return notificationView(existing);
 
     const newNotification = {
       id: uuidv4(),
@@ -217,10 +217,10 @@ async function writeNotification(notification, replaces = () => false, matchesEx
 
     console.log(`🔔 Notification added: ${newNotification.type} - ${newNotification.title}`);
     for (const id of removedIds) notificationEvents.emit('removed', { id });
-    notificationEvents.emit('added', notificationEventView(newNotification));
+    notificationEvents.emit('added', notificationView(newNotification));
     notificationEvents.emit('count-changed', await getUnreadCount());
 
-    return newNotification;
+    return notificationView(newNotification);
   });
 }
 
@@ -246,7 +246,7 @@ export async function removeNotification(id) {
     notificationEvents.emit('removed', { id });
     notificationEvents.emit('count-changed', await getUnreadCount());
 
-    return { success: true, notification: removed };
+    return { success: true, notification: notificationView(removed) };
   });
 }
 
@@ -288,10 +288,10 @@ export async function completeNotificationActions(matches) {
     });
     if (completed.length > 0) {
       await saveNotifications({ ...data, notifications: records });
-      for (const notification of completed) notificationEvents.emit('updated', notification);
+      for (const notification of completed) notificationEvents.emit('updated', notificationView(notification));
       notificationEvents.emit('count-changed', await getUnreadCount());
     }
-    return completed;
+    return completed.map(notificationView);
   });
 }
 
@@ -306,7 +306,7 @@ export async function updateNotificationDetails(id, { description, link }) {
     const notification = { ...current, description, link, read: false };
     const notifications = data.notifications.with(index, notification);
     await saveNotifications({ ...data, notifications });
-    notificationEvents.emit('updated', notification);
+    notificationEvents.emit('updated', notificationView(notification));
     notificationEvents.emit('count-changed', await getUnreadCount());
   });
 }
@@ -327,11 +327,11 @@ export async function markAsRead(id) {
       notification.read = true;
       await saveNotifications(data);
 
-      notificationEvents.emit('updated', notification);
+      notificationEvents.emit('updated', notificationView(notification));
       notificationEvents.emit('count-changed', await getUnreadCount());
     }
 
-    return { success: true, notification };
+    return { success: true, notification: notificationView(notification) };
   });
 }
 

@@ -817,7 +817,7 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
     }
     const row = await requirePostRow(accountId, remoteId);
     const existing = (row.actions || []).find(entry => entry.ref?.mediaJobId || entry.ref?.proposalId);
-    if (existing) return { status: existing.ref.proposalId ? 'proposed' : 'already-queued', ...existing.ref, link: existing.ref.proposalId ? '/review' : '/media/history' };
+    if (existing) return { status: existing.ref.proposalId ? 'already-proposed' : 'already-queued', ...existing.ref, link: existing.ref.proposalId ? '/review' : '/media/history' };
     if (row.state !== 'new') {
       throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
     }

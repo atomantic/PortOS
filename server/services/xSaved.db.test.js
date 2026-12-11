@@ -522,7 +522,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       xSaved.queueSavedPostRender(accountId, '952', input), xSaved.queueSavedPostRender(accountId, '952', input),
     ]);
     expect(first).toEqual({ status: 'proposed', proposalId: 'proposal-x', kind: 'image', backend: 'grok', link: '/review' });
-    expect(retry).toEqual(first);
+    expect(retry).toEqual({ ...first, status: 'already-proposed' });
     expect(render.proposeMindRender).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ ...input, accountId, remoteId: '952' }),
     );
