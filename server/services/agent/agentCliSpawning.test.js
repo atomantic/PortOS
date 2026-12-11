@@ -166,13 +166,26 @@ describe('buildCliSpawnConfig', () => {
     // The bypass flag is the Codex equivalent of Claude/Antigravity's
     // --dangerously-skip-permissions. Without it, codex exec runs sandboxed (no network → `gh`
     // can't reach api.github.com) and non-interactive approval prompts get cancelled.
-    expect(config.args).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false']);
+    expect(config.args).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false', '-c', 'check_for_update_on_startup=false']);
   });
 
   it('passes explicit Codex model selections through alongside the sandbox bypass', () => {
     const config = buildCliSpawnConfig({ id: 'codex', command: 'codex' }, 'gpt-5.4');
 
-    expect(config.args).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '-c', 'check_for_update_on_startup=false', '--model', 'gpt-5.4']);
+    expect(config.args).toEqual(['exec', '--dangerously-bypass-approvals-and-sandbox', '-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false', '-c', 'check_for_update_on_startup=false', '--model', 'gpt-5.4']);
+  });
+
+  it.each(['fast', 'ultrafast', 'standard'])('does not disable an explicit CoS Codex %s tier', (serviceTier) => {
+    const config = buildCliSpawnConfig({ command: 'codex', type: 'cli', executionOptions: { serviceTier } }, 'example-model');
+    expect(config.args).toContain(`service_tier="${serviceTier === 'standard' ? 'default' : serviceTier}"`);
+    expect(config.args).not.toContain('features.fast_mode=false');
+    expect(config.args).not.toContain('features.ultrafast_mode=false');
+  });
+
+  it('blocks inherited Fast even if headless Codex has a saved argv pin it will not forward', () => {
+    const { args } = buildCliSpawnConfig({ command: 'codex', type: 'cli', args: ['-c', 'service_tier="fast"'] }, 'example-model');
+    expect(args).toContain('features.fast_mode=false');
+    expect(args).not.toContain('service_tier="fast"');
   });
 
   it('gives a cloud Codex swarm enough threads for its root plus every worker', () => {

@@ -96,6 +96,19 @@ export const CODEX_SPEED_SETTINGS = Object.freeze({
   ultrafast: { request: 'ultrafast', feature: 'ultrafast_mode' },
 });
 
+/**
+ * CoS should not inherit a paid speed tier from the user's last Codex session.
+ * Disable the speed features for this launch only; older CLIs can reject a
+ * literal service_tier="default". Explicit PortOS options and forwarded TUI
+ * speed pins remain authoritative. Do not change Codex's local-model routes.
+ */
+export function buildCodexTaskSpeedDefaults(provider, forwardedArgs = []) {
+  if (Object.keys(provider?.executionOptions || {}).length || codexOssLocalProvider(provider)
+      || argvHasFlag(forwardedArgs, ['--oss', '--local-provider'])
+      || forwardedArgs.some((arg) => /service_tier\s*=|(?:^|[.=])(?:fast_mode|ultrafast_mode|fast_default_opt_out)(?:=|$)/.test(arg))) return [];
+  return ['-c', 'features.fast_mode=false', '-c', 'features.ultrafast_mode=false'];
+}
+
 export function codexAdvertisesSpeed(tiers, speed) {
   return Array.isArray(tiers) && (speed.request === 'default'
     || tiers.some(({ id }) => id === speed.request || (speed.alias && id === speed.alias)));
