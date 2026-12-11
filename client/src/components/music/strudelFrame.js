@@ -36,8 +36,8 @@
  * bootstrap serve both Strudel and Tone.js without change.
  */
 
-import acornSource from '../../../node_modules/acorn/dist/acorn.js?raw';
-import acornLicense from '../../../node_modules/acorn/LICENSE?raw';
+import acornSource from 'acorn?raw';
+import acornLicense from './ACORN_LICENSE?raw';
 import { CODE_PALETTE_SCHEME } from './codePalette';
 
 export const STRUDEL_VERSION = '1.3.0';
@@ -480,6 +480,10 @@ ${controllerScript(engine)}
 
 // Tone has no built-in reset. Reuse its AudioContext and Transport and
 // dispose the nodes tracked through the constructor proxy before each run.
+// Acorn ships a self-contained ES module. Omit its final export statement
+// when embedding it in the classic frame script.
+const acornScript = acornSource.replace(/\nexport \{[^\n]+\};\s*$/, '');
+
 const TONE_ENGINE = `
 mount(({ fail, setState }) => {
   const Tone = window.Tone;
@@ -528,15 +532,15 @@ mount(({ fail, setState }) => {
   // some browsers omit the song location on syntax errors. Parse the same
   // function shape only on a compile failure, inside the same opaque frame.
   const syntaxLocation = (code) => {
-    const exports = {};
-    const module = { exports };
-    const define = undefined;
-    /* ${acornLicense} */
-    ${acornSource}
+    const parse = (() => {
+      /* ${acornLicense} */
+      ${acornScript}
+      return parseExpressionAt;
+    })();
     const firstSongLine = 3;
     const source = 'function anonymous(Tone\\n) {\\n' + code + '\\n}';
     try {
-      const song = exports.parseExpressionAt(source, 0, { ecmaVersion: 'latest', locations: true });
+      const song = parse(source, 0, { ecmaVersion: 'latest', locations: true });
       // A stray brace in the song can close the diagnostic wrapper early.
       if (song.end !== source.length) return { line: song.loc.end.line - firstSongLine + 1 };
     } catch (err) {
