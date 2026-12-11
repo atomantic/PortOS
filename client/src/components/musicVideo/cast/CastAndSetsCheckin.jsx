@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { RotateCcw } from '../../icons';
+import { CheckCircle2, RotateCcw } from '../../icons';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { castSetsInspectionBlockers, castSetsInspectionInputs, currentCastSetsInspection } from '../../../../../server/lib/musicVideo/musicVideoCastSetsInspection.js';
 import { castAndSetsGreyboxPending, musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import useMusicVideoGreyboxPlaces from '../../../hooks/useMusicVideoGreyboxPlaces.js';
@@ -54,6 +55,40 @@ function VisionRetryNotice({ uncheckedKeys, busy, onReinspectImages }) {
   );
 }
 
+/** Flagged or unchecked images vision has answered for, which the director can accept as they are. */
+export function acceptableCastSetsKeys(stage) {
+  if (stage?.status !== 'review') return [];
+  return castSetsInspectionBlockers(stage).filter((key) => castSetsInspectionInputs(stage, key)
+    && currentCastSetsInspection(stage, key)?.verdict !== 'pending');
+}
+
+/** Why Approve is unavailable, named beside the button instead of a silently disabled control. */
+export function castSetsApprovalBlockedReason({ greyboxPending, blockers }) {
+  if (greyboxPending) return 'Regenerate the set plates with the selected greybox before approving.';
+  if (!blockers) return null;
+  return `Accept, retry vision on or regenerate ${formatCount(blockers)} flagged or unchecked image${blockers === 1 ? '' : 's'} before approving.`;
+}
+
+function AcceptAllNotice({ stage, keys, busy, onAcknowledgeImages }) {
+  const [confirming, setConfirming] = useState(false);
+  if (keys.length <= 1 || !onAcknowledgeImages) return null;
+  const inputs = keys.map((key) => ({ inputs: castSetsInspectionInputs(stage, key), inspectionId: currentCastSetsInspection(stage, key)?.id || null }));
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/60 p-2" role="status">
+      <p className="min-w-0 flex-1 text-xs text-port-warning">{formatCount(keys.length)} images are flagged or unchecked by vision.</p>
+      {confirming ? (
+        <ConfirmButtonPair prompt={`Accept all ${formatCount(keys.length)} as they are?`} confirmText="Accept all" tone="warning" busy={busy} responsiveTouchTargets
+          ariaLabel="Accept all flagged images" confirmAriaLabel="Confirm accept all flagged images"
+          onConfirm={async () => { await onAcknowledgeImages(inputs); setConfirming(false); }} onCancel={() => setConfirming(false)} />
+      ) : (
+        <button type="button" disabled={busy} onClick={() => setConfirming(true)} className={`${buttonClass} border border-port-border`}>
+          <CheckCircle2 size={14} aria-hidden="true" /> Accept all flagged
+        </button>
+      )}
+    </div>
+  );
+}
+
 function referenceActions(project, stage, working, feedbackPending, busy, images) {
   const { onRegenerateImages, onEditDirection, onUseImage, onEditImage, onAcceptImageEdit, onDiscardImageEdit, onRefresh } = images;
   if (working || feedbackPending || !stage.direction || stage.status === 'skipped' || !onRegenerateImages || !onEditDirection) return null;
@@ -101,9 +136,9 @@ export default function CastAndSetsCheckin({
   const queuedImages = stage.queuedImagesToCheck ?? Object.values(stage.images || {}).filter((image) => image.status === 'queued' && image.jobId).length;
   const sets = stage.direction?.sets || [];
   const greyboxPending = greyboxNeedsRender(project, stage, sets, greyboxPlaces);
-  const inspectionPending = castSetsInspectionBlockers(stage).length > 0;
+  const blockers = castSetsInspectionBlockers(stage).length;
   const staleText = stage.status === 'approved' ? staleApprovalText(readiness.stale) : null;
-  const { onEditDirection, onOpenPreview, onAcknowledgeImage, onReinspectImages, onRegenerateImages } = imageActions;
+  const { onEditDirection, onOpenPreview, onAcknowledgeImage, onAcknowledgeImages, onReinspectImages, onRegenerateImages } = imageActions;
   const reviewable = REVIEWABLE.has(stage.status);
   // Images vision never answered for (provider down, incomplete reply) can be checked again (#14794).
   const canRetryVision = !!onReinspectImages && !working && !feedbackPending && reviewable;
@@ -120,13 +155,14 @@ export default function CastAndSetsCheckin({
           setGreyboxesOpen={setGreyboxesOpen} busy={busy} onEditDirection={onEditDirection} />
       )}
       <VisionRetryNotice uncheckedKeys={uncheckedKeys} busy={busy} onReinspectImages={onReinspectImages} />
+      <AcceptAllNotice stage={stage} keys={feedbackPending ? [] : acceptableCastSetsKeys(stage)} busy={busy} onAcknowledgeImages={onAcknowledgeImages} />
       {greyboxPending && <p role="status" className="text-xs text-port-warning">Greybox selection saved. Regenerate to render the set plates with it.</p>}
       <CastAndSetsReferenceProgress stage={stage} onOpenPreview={onOpenPreview} onAcknowledgeImage={feedbackPending ? null : onAcknowledgeImage}
         onReinspectImage={canRetryVision ? (key) => onReinspectImages([key]) : null} busy={busy}
         subjects={project.concept?.subjects || []} olderLookKeys={(casting.changes?.images || []).map((i) => i.key)}
         actions={referenceActions(project, stage, working, feedbackPending, busy, imageActions)} />
       <CastAndSetsActionBar project={project} stage={stage} busy={busy} working={working} feedbackPending={feedbackPending}
-        queuedImages={queuedImages} staleText={staleText} approvalBlocked={greyboxPending || inspectionPending} sheetActions={sheetActions} onEditDirection={onEditDirection} />
+        queuedImages={queuedImages} staleText={staleText} approvalBlockedReason={castSetsApprovalBlockedReason({ greyboxPending, blockers })} sheetActions={sheetActions} onEditDirection={onEditDirection} />
       <CheckinFeedback stage={stage} working={working} feedbackPending={feedbackPending} busy={busy} feedbackActions={feedbackActions} />
     </div>
   );

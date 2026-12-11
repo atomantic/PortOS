@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { RotateCcw, Users } from '../../icons';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import Pill from '../../ui/Pill.jsx';
 import LlmRouteNote from '../LlmRouteNote.jsx';
 import StaleApprovalActions from '../StaleApprovalActions.jsx';
@@ -91,6 +93,31 @@ export function CastAndSetsStatus({ project, stage, staleText, feedbackPending, 
   );
 }
 
+/**
+ * Rebuilding from the story clears a sheet in review before building a new
+ * one, so the director confirms first and sees how many images leave the
+ * check-in (they stay in the gallery). Any other sheet rebuilds in place.
+ */
+function StoryStaleBanner({ stage, storyStale, busy, onRebuildFromStory }) {
+  const [confirming, setConfirming] = useState(false);
+  const clears = stage.status === 'review';
+  const images = Object.values(stage.images || {}).filter((img) => img?.imageId).length;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/60 p-2">
+      <p className="min-w-0 flex-1 text-xs text-port-warning">Built before your latest {changedFieldsText(storyStale.changedFields)}. Rebuild to cast and set it from them, or approve this sheet as it is.</p>
+      {confirming ? (
+        <ConfirmButtonPair prompt={`Clear this check-in's ${formatCount(images)} image${images === 1 ? '' : 's'} and build a new sheet from the story? The images stay in your gallery.`}
+          confirmText="Rebuild" tone="warning" busy={busy} responsiveTouchTargets ariaLabel="Rebuild Cast & Sets from story" confirmAriaLabel="Confirm rebuild from story"
+          onConfirm={async () => { if (await onRebuildFromStory()) setConfirming(false); }} onCancel={() => setConfirming(false)} />
+      ) : (
+        <button type="button" disabled={busy} onClick={() => (clears ? setConfirming(true) : onRebuildFromStory())} className={`${buttonClass} border border-port-border`}>
+          <RotateCcw size={14} aria-hidden="true" /> Rebuild from story
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function CastAndSetsBanners({ stage, readiness, staleText, casting, working, feedbackPending, busy, sheetActions, onRegenerateImages }) {
   const { stale, storyStale } = readiness;
   const { changes: castingChanges, loadError: castingChangesError, retry: onRetryCastingChanges } = casting;
@@ -105,12 +132,7 @@ export default function CastAndSetsBanners({ stage, readiness, staleText, castin
           keepTitle="Keep this sheet approved on the current concept, style, subjects and song" />
       )}
       {storyStale && !working && !feedbackPending && (
-        <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/60 p-2">
-          <p className="min-w-0 flex-1 text-xs text-port-warning">Built before your latest {changedFieldsText(storyStale.changedFields)}. Rebuild to cast and set it from them.</p>
-          <button type="button" disabled={busy} onClick={onRebuildFromStory} className={`${buttonClass} border border-port-border`}>
-            <RotateCcw size={14} aria-hidden="true" /> Rebuild from story
-          </button>
-        </div>
+        <StoryStaleBanner stage={stage} storyStale={storyStale} busy={busy} onRebuildFromStory={onRebuildFromStory} />
       )}
       {castingChanges && !working && !feedbackPending && (
         <CastingChangesNotice changes={castingChanges} plan={stage.plan} busy={busy} rebuildOffered={!!storyStale}

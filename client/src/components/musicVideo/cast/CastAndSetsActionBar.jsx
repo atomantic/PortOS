@@ -6,7 +6,7 @@ import { REBUILD_TITLE } from './CastAndSetsBanners.jsx';
 import { bareButtonClass as buttonClass } from '../controlClasses.js';
 
 export default function CastAndSetsActionBar({
-  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlocked, sheetActions, onEditDirection,
+  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlockedReason = null, sheetActions, onEditDirection,
 }) {
   const { onOpenSheet, onRegenerate, onApprove, onResume, onRebuild, onDiscard, onSkip } = sheetActions;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -28,9 +28,11 @@ export default function CastAndSetsActionBar({
           {onEditDirection && stage.direction && (
             <CastAndSetsDirectionEditor key={stage.revision} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} />
           )}
-          <button type="button" disabled={busy || approvalBlocked} onClick={onApprove} className={`${buttonClass} bg-port-accent text-white`}>
+          <button type="button" disabled={busy || !!approvalBlockedReason} onClick={onApprove} aria-describedby={approvalBlockedReason ? 'cast-sets-approve-blocked' : undefined}
+            className={`${buttonClass} bg-port-accent text-white`}>
             <CheckCircle2 size={14} aria-hidden="true" /> Approve &amp; continue
           </button>
+          {approvalBlockedReason && <p id="cast-sets-approve-blocked" className="basis-full text-xs text-port-warning">{approvalBlockedReason}</p>}
         </>
       )}
       {(stage.interrupted || stage.status === 'failed') && (

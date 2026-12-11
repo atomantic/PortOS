@@ -8,7 +8,7 @@ import { castAndSetsPreviewItems } from './CastAndSetsReferenceProgress.jsx';
 
 const { listeners, api, getMediaJob, greyboxData } = vi.hoisted(() => ({
   listeners: new Map(),
-  api: { linkMusicVideoCastAndSetsToCatalog: vi.fn(), selectMusicVideoCastAndSetsImage: vi.fn(), previewMusicVideoCastAndSetsImageEdit: vi.fn(), editMusicVideoCastAndSetsImage: vi.fn(), acceptMusicVideoCastAndSetsImageEdit: vi.fn(), discardMusicVideoCastAndSetsImageEdit: vi.fn(), getMusicVideoProject: vi.fn(), getMusicVideoCastAndSets: vi.fn(), startMusicVideoCastAndSets: vi.fn(), regenerateMusicVideoCastAndSets: vi.fn(), editMusicVideoCastAndSetsDirection: vi.fn(), resumeMusicVideoCastAndSets: vi.fn(), approveMusicVideoCastAndSets: vi.fn(), reconfirmMusicVideoCastAndSets: vi.fn(), inspectMusicVideoCastAndSetsImages: vi.fn(), revertMusicVideoProductionInput: vi.fn(), skipMusicVideoCastAndSets: vi.fn(), applyMusicVideoCastAndSetsFeedback: vi.fn(), renderMusicVideoCastAndSetsFeedback: vi.fn(), refreshMusicVideoCastAndSetsFeedbackRenderer: vi.fn(), removeMusicVideoCastAndSetsFeedback: vi.fn(), removeMusicVideoCastAndSetsImageFeedback: vi.fn(), discardMusicVideoCastAndSets: vi.fn(), getMusicVideoCastAndSetsCastingChanges: vi.fn(), getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })) },
+  api: { linkMusicVideoCastAndSetsToCatalog: vi.fn(), selectMusicVideoCastAndSetsImage: vi.fn(), previewMusicVideoCastAndSetsImageEdit: vi.fn(), editMusicVideoCastAndSetsImage: vi.fn(), acceptMusicVideoCastAndSetsImageEdit: vi.fn(), discardMusicVideoCastAndSetsImageEdit: vi.fn(), getMusicVideoProject: vi.fn(), getMusicVideoCastAndSets: vi.fn(), startMusicVideoCastAndSets: vi.fn(), regenerateMusicVideoCastAndSets: vi.fn(), editMusicVideoCastAndSetsDirection: vi.fn(), resumeMusicVideoCastAndSets: vi.fn(), approveMusicVideoCastAndSets: vi.fn(), acknowledgeMusicVideoCastAndSetsImage: vi.fn(), reconfirmMusicVideoCastAndSets: vi.fn(), inspectMusicVideoCastAndSetsImages: vi.fn(), revertMusicVideoProductionInput: vi.fn(), skipMusicVideoCastAndSets: vi.fn(), applyMusicVideoCastAndSetsFeedback: vi.fn(), renderMusicVideoCastAndSetsFeedback: vi.fn(), refreshMusicVideoCastAndSetsFeedbackRenderer: vi.fn(), removeMusicVideoCastAndSetsFeedback: vi.fn(), removeMusicVideoCastAndSetsImageFeedback: vi.fn(), discardMusicVideoCastAndSets: vi.fn(), getMusicVideoCastAndSetsCastingChanges: vi.fn(), getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })) },
   getMediaJob: vi.fn(),
   greyboxData: { places: {} },
 }));
@@ -569,7 +569,7 @@ describe('Cast & Sets per-image actions', () => {
       { protagonist: { forms: [{ label: 'Teen', age: '17', description: 'lanky, braces', height: '5 ft 4 in', hair: '', wardrobe: '', era: '', look: '' }] } }, { silent: true });
   });
 
-  it('says a sheet in review predates the story and rebuilds it from the story in one tap', async () => {
+  it('says a sheet in review predates the story and rebuilds it from the story only after confirming', async () => {
     api.discardMusicVideoCastAndSets.mockResolvedValue({ project: { id: 'example-project' } });
     api.startMusicVideoCastAndSets.mockResolvedValue({ project: sheet('directing', { revision: 2 }) });
     const Page = () => {
@@ -580,7 +580,11 @@ describe('Cast & Sets per-image actions', () => {
     };
     render(<Page />);
     expect(screen.getByText(/Built before your latest story, cast guide/)).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Rebuild from story/ })); });
+    fireEvent.click(screen.getByRole('button', { name: /Rebuild from story/ }));
+    // Clearing a sheet in review is not one stray tap: nothing is discarded until the director confirms.
+    expect(api.discardMusicVideoCastAndSets).not.toHaveBeenCalled();
+    expect(screen.getByText(/Clear this check-in's 0 images and build a new sheet from the story\? The images stay in your gallery/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm rebuild from story' })); });
     expect(api.discardMusicVideoCastAndSets).toHaveBeenCalledWith('example-project', { silent: true });
     expect(api.startMusicVideoCastAndSets).toHaveBeenCalledWith('example-project', {}, { silent: true });
     // While the new direction is written, the banner gives way to progress.
@@ -965,4 +969,35 @@ it('previews an image edit beside the source and requires accept before replacin
   fireEvent.click(card('Keeper').getByRole('button', { name: 'Accept image edit' }));
   await waitFor(() => expect(api.acceptMusicVideoCastAndSetsImageEdit).toHaveBeenCalledWith('example-project', { key: 'character', requestId: 'example-request' }, { silent: true }));
   await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('example-candidate.webp'));
+});
+
+describe('Cast & Sets approval with flagged images', () => {
+  const plan = {
+    looks: { key: 'looks', label: 'Wardrobe', prompt: 'Planned wardrobe', deps: [], refKeys: [] },
+    props: { key: 'props', label: 'Props', prompt: 'Planned props', deps: [], refKeys: [] },
+  };
+  const inputs = (key) => ({ key, imageId: `${key}.png`, jobId: `job-${key}`, imageRevision: 1, planPrompt: plan[key].prompt, submittedPrompt: plan[key].prompt });
+  const flagged = (key, acknowledged = false) => ({ status: 'done', imageId: `${key}.png`, jobId: `job-${key}`, submittedRevision: 1, submittedPrompt: plan[key].prompt,
+    inspection: { id: `inspection-${key}`, inputs: inputs(key), verdict: 'mismatch', discrepancy: 'Not quite the plan.' },
+    ...(acknowledged ? { inspectionAcknowledgement: { inputs: inputs(key), inspectionId: `inspection-${key}` } } : {}) });
+  const review = (acknowledged = false) => ({ id: 'example-project', castAndSets: { revision: 1, status: 'review', direction: { sets: [] }, plan,
+    images: { looks: flagged('looks', acknowledged), props: flagged('props', acknowledged) } } });
+
+  // Uniquely catches a silently disabled Approve: the director is told why and can clear every flag in one confirmed step.
+  it('names why Approve is unavailable and accepts every flagged image after one confirm', async () => {
+    api.acknowledgeMusicVideoCastAndSetsImage.mockResolvedValueOnce({ project: review() }).mockResolvedValueOnce({ project: review(true) });
+    render(<Harness initial={review()} locked={false} />);
+    expect(screen.getByRole('button', { name: 'Approve & continue' })).toBeDisabled();
+    expect(screen.getByText('Accept, retry vision on or regenerate 2 flagged or unchecked images before approving.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept all flagged' }));
+    expect(api.acknowledgeMusicVideoCastAndSetsImage).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm accept all flagged images' })); });
+    expect(api.acknowledgeMusicVideoCastAndSetsImage.mock.calls).toEqual([
+      ['example-project', { inputs: inputs('looks'), inspectionId: 'inspection-looks' }, { silent: true }],
+      ['example-project', { inputs: inputs('props'), inspectionId: 'inspection-props' }, { silent: true }],
+    ]);
+    expect(screen.getByRole('button', { name: 'Approve & continue' })).not.toBeDisabled();
+    expect(screen.queryByText(/before approving/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Accept all flagged' })).toBeNull();
+  });
 });
