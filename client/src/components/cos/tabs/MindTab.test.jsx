@@ -550,7 +550,7 @@ describe('MindTab', () => {
     const provider = within(await findEnabledByLabelText('AI provider'));
     expect(await provider.findByRole('option', { name: /Headless Demo/ })).toBeEnabled();
     expect(provider.getByRole('option', { name: /Ollama Demo/ })).toBeEnabled();
-    expect(provider.queryByRole('option', { name: /Interactive Demo/ })).not.toBeInTheDocument();
+    expect(provider.getByRole('option', { name: /Interactive Demo/ })).toBeEnabled();
   });
 
   it('lets a CLI profile start regardless of the maintainer role', async () => {

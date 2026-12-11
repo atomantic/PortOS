@@ -224,6 +224,22 @@ describe('createPersistentMindCallBoundary', () => {
     expect(receipts()[0].data.outcome).toBe('completed');
   });
 
+  it('publishes an interactive call\'s live shell once, while the call is still running', async () => {
+    const { call } = boundary();
+    let report;
+    await call({ purpose: 'turn', round: 0 }, async ({ reportShell }) => {
+      report = reportShell;
+      reportShell('');
+      reportShell('run-tui');
+      reportShell('run-tui');
+      return { text: 'done' };
+    });
+    report('run-late');
+    const shells = mock.appendMindEvent.mock.calls.map(([event]) => event)
+      .filter(event => event.kind === 'mind.model.progress' && event.data.stage === 'shell');
+    expect(shells.map(({ data }) => data)).toEqual([{ purpose: 'turn', round: 0, stage: 'shell', shellSessionId: 'run-tui' }]);
+  });
+
   it('records unknown usage rather than zero when the provider reported none', async () => {
     const { call } = boundary();
     await call({ purpose: 'summary' }, async () => ({ text: 'summary', runId: 'run-1' }));

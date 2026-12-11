@@ -3,6 +3,7 @@
 import { isVisionCapableCliProvider, isVisionModel } from '../../lib/localModelHeuristics.js';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { canReadImagesOneShot } from '../../lib/provider/providerOneShotArgs.js';
+import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
 
 const imageReadingCli = (provider) => isVisionCapableCliProvider(provider) && canReadImagesOneShot(provider);
 import { listModels } from '../localLlm.js';
@@ -48,6 +49,8 @@ export async function resolvePersistentMindImageCapability(
       ? result('supported', 'The pinned local model is a known vision model family.')
       : result('unknown', 'This CLI runs a local model whose image support PortOS cannot verify.');
   }
+  // The interactive Codex runner forwards images with its native --image flag.
+  if (isVisionCapableCodexTuiProvider(provider)) return result('supported', 'The interactive Codex terminal receives image attachments.');
   if (provider.type === 'cli' || provider.type === 'tui') {
     return result('unsupported', 'This provider cannot receive image attachments. Choose Codex, Claude Code, or a vision-capable API provider.');
   }

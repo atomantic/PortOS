@@ -8,6 +8,8 @@ import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
 import MindTurnActivity from './MindTurnActivity.jsx';
+import MindLiveShell from './MindLiveShell.jsx';
+import { activeMindShellSessionId } from '../../../lib/mindTurnProgress.js';
 
 export default function MindConversationPanel({
   turnProgress,
@@ -42,6 +44,7 @@ export default function MindConversationPanel({
   handleMessageKeyDown,
   selectedPreset,
 }) {
+  const liveShellSessionId = activeMindShellSessionId(events, activeTurnId);
   return (
     <section data-testid="mind-chat" aria-label="Persistent mind chat" className="flex min-w-0 h-[68dvh] min-h-[30rem] flex-col overflow-hidden rounded-[1.5rem] border border-port-border bg-port-card shadow-lg shadow-black/10 sm:min-h-[34rem] cos-wide:h-auto cos-wide:flex-1 pointer-fine:cos-wide:min-h-0">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-port-border bg-port-card/95 px-3 py-2.5 sm:px-4">
@@ -77,6 +80,8 @@ export default function MindConversationPanel({
           </ol>
         )}
       </div>
+
+      {liveShellSessionId && <MindLiveShell key={liveShellSessionId} sessionId={liveShellSessionId} />}
 
       <form onSubmit={submitMessage} className="shrink-0 border-t border-port-border bg-port-card/95 px-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4">
         {submitError && <p role="alert" className="mt-2 text-sm text-port-error">{submitError} — Retry uses the same id, so it will not duplicate the input.</p>}

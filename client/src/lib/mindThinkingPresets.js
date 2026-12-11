@@ -25,7 +25,9 @@ import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from './provid
 
 export const mindProviderSelectionPolicy = (allowSandboxedProviderTools = false) => ({
   modes: ['api'],
+  // An interactive TUI runs supervised in a live terminal the conversation shows.
   provider: (provider) => provider?.type === 'moa'
+    || (provider?.type === 'tui' && provider.enabled !== false)
     || supportsStrictToolFreeOneShot(provider)
     || (allowSandboxedProviderTools && supportsToolFreeOneShot(provider)),
 });

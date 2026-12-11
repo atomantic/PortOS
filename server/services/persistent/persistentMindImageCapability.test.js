@@ -5,11 +5,12 @@ import {
 } from './persistentMindImageCapability.js';
 
 describe('Persistent Mind image capability', () => {
-  it('accepts the image-reading CLIs and refuses other CLI and TUI transports', async () => {
+  it('accepts the image-reading CLIs and Codex terminal and refuses other transports', async () => {
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'codex' }, model: 'gpt-5' })).resolves.toMatchObject({ status: 'supported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'claude' }, model: 'claude-opus' })).resolves.toMatchObject({ status: 'supported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'opencode' }, model: 'example' })).resolves.toMatchObject({ status: 'unsupported' });
-    await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui', command: '/opt/bin/codex' }, model: 'gpt-6-astra' })).resolves.toMatchObject({ status: 'unsupported' });
+    await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui', command: 'codex' }, model: 'gpt-6-astra' })).resolves.toMatchObject({ status: 'supported' });
+    await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui', command: 'claude' }, model: 'example' })).resolves.toMatchObject({ status: 'unsupported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui' }, model: 'example' })).resolves.toMatchObject({ status: 'unsupported' });
   });
 

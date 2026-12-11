@@ -115,10 +115,15 @@ export function mergePersistentMindProfile(previous, update) {
   });
 }
 
-/** Unattended text can only reach a tool-free or explicitly allowed read-only harness. */
+/**
+ * Headless text reaches only a tool-free or explicitly allowed read-only harness.
+ * An interactive TUI is the owner's deliberate choice of a supervised harness: it
+ * runs with its own tools and permission settings in a terminal the conversation
+ * shows live, so the operator can watch and steer it.
+ */
 export function persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools = false) {
   // Mixture of Agents presets validate their API members on every run.
-  if (!provider || isToolFreeOneShotProvider(provider) || isMoaProvider(provider)) return null;
+  if (!provider || provider.type === 'tui' || isToolFreeOneShotProvider(provider) || isMoaProvider(provider)) return null;
   const label = provider.id || provider.command || 'unknown';
   if (isAuthoringOneShotProvider(provider)) {
     if (allowSandboxedProviderTools === true) return null;

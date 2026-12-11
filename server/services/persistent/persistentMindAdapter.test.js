@@ -1003,11 +1003,13 @@ describe('persistent mind adapter', () => {
     expect(persistentMindHarnessInfo({ type: 'api' }).recommendation).toBe('recommended');
     expect(persistentMindHarnessInfo({ type: 'cli', command: 'claude' }).recommendation).toBe('supported');
     // Lanes that cannot run without host shell/file tools are unavailable, with the reason.
-    for (const provider of [{ id: 'codex', type: 'cli', command: 'codex' }, { id: 'tui-example', type: 'tui', command: 'claude' }]) {
-      const info = persistentMindHarnessInfo(provider);
-      expect(info.recommendation).toBe('unavailable');
-      expect(info.detail).toContain(`"${provider.id}"`);
-    }
+    const codexInfo = persistentMindHarnessInfo({ id: 'codex', type: 'cli', command: 'codex' });
+    expect(codexInfo.recommendation).toBe('unavailable');
+    expect(codexInfo.detail).toContain('"codex"');
+    // An interactive TUI is a supervised lane with its own tools, shown live in the conversation.
+    expect(persistentMindHarnessInfo({ id: 'tui-example', type: 'tui', command: 'claude' })).toMatchObject({
+      recommendation: 'supported', detail: expect.stringContaining('own tools'),
+    });
     const codex = { id: 'codex', type: 'cli', command: 'codex' };
     expect(persistentMindHarnessInfo(codex, true).recommendation).toBe('supported');
   });
@@ -1055,7 +1057,6 @@ describe('persistent mind adapter', () => {
 
     it.each([
       ['codex', { id: 'codex', type: 'cli', command: 'codex' }],
-      ['TUI', { id: 'tui-example', type: 'tui', command: 'claude' }],
     ])('refuses a %s provider without spawning or falling back', async (_name, provider) => {
       const adapter = createPersistentMindTurnAdapter();
       await expect(adapter.summarize({ events: [], provider, model: 'example-model' })).rejects.toThrow(/cannot run without host shell and file tools/);
@@ -1069,6 +1070,20 @@ describe('persistent mind adapter', () => {
         recordCapabilityEvent: vi.fn(async () => true),
       })).rejects.toThrow(/cannot run without host shell and file tools/);
       expect(mock.runPrompt).not.toHaveBeenCalled();
+    });
+
+    it('runs an interactive TUI and reports its live shell to the call boundary', async () => {
+      const provider = { id: 'tui-example', type: 'tui', command: 'claude' };
+      mock.runPrompt.mockImplementation(async (args) => {
+        args.onRunReady({ runId: 'run-tui', shellReady: true });
+        return { text: 'Summary.' };
+      });
+      const reportShell = vi.fn();
+      const callBoundary = (_descriptor, run) => run({ reportRunId: () => {}, reportShell });
+      const adapter = createPersistentMindTurnAdapter();
+      await expect(adapter.summarize({ events: [], provider, model: 'example-model', callBoundary })).resolves.toBe('Summary.');
+      expect(mock.runPrompt).toHaveBeenCalledWith(expect.objectContaining({ provider: expect.objectContaining({ type: 'tui' }) }));
+      expect(reportShell).toHaveBeenCalledWith('run-tui');
     });
 
     it('fences third-party tool results as untrusted data in the continuation prompt', async () => {
