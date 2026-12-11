@@ -6,6 +6,9 @@
 
 export const MAX_ANALYSIS_INPUT_CHARS = 32_000;
 
+/** Per-sample cap the request schemas apply before the joined limit is counted. */
+export const MAX_WRITING_SAMPLE_CHARS = 20_000;
+
 /** Writing-sample analyzer join: what `analyzeWritingSamples` sends as `samples`. */
 export const joinWritingSamples = (samples) =>
   samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n');

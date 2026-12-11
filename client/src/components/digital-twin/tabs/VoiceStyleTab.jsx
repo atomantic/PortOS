@@ -11,7 +11,7 @@ import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { formatCount } from '../../../lib/formatters';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwin/inputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, MAX_WRITING_SAMPLE_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 const MIN_TRANSCRIPT = 100;
 
@@ -71,9 +71,11 @@ export default function VoiceStyleTab({ onRefresh }) {
 
   // Counted exactly as the server joins what it sends.
   const transcriptChars = transcript.trim().length;
-  const writtenChars = written.trim().length >= 10 ? joinWrittenSamples([written.trim()]).length : 0;
+  const writtenBody = written.trim();
+  const writtenChars = writtenBody.length >= 10 ? joinWrittenSamples([writtenBody]).length : 0;
+  const sampleOver = writtenBody.length > MAX_WRITING_SAMPLE_CHARS;
   const transcriptOver = transcriptChars > MAX_ANALYSIS_INPUT_CHARS;
-  const writtenOver = writtenChars > MAX_ANALYSIS_INPUT_CHARS;
+  const writtenOver = sampleOver || writtenChars > MAX_ANALYSIS_INPUT_CHARS;
   const overLimit = transcriptOver || writtenOver;
 
   const handleCompare = async () => {
@@ -188,7 +190,9 @@ export default function VoiceStyleTab({ onRefresh }) {
             />
             {writtenOver && (
               <span className="text-xs text-port-error">
-                {formatCount(writtenChars)} / {formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters (over the limit: shorten it)
+                {sampleOver
+                  ? `${formatCount(writtenBody.length)} / ${formatCount(MAX_WRITING_SAMPLE_CHARS)} characters`
+                  : `${formatCount(writtenChars)} / ${formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters`} (over the limit: shorten it)
               </span>
             )}
           </div>

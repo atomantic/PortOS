@@ -74,5 +74,12 @@ describe('VoiceStyleTab', () => {
     fireEvent.change(screen.getByLabelText(/Written sample/), { target: { value: 'x'.repeat(31_990) } });
     expect(screen.getByText(/over the limit/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
+
+    // The per-sample cap applies before the joined limit.
+    fireEvent.change(screen.getByLabelText(/Written sample/), { target: { value: 'x'.repeat(20_000) } });
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText(/Written sample/), { target: { value: 'x'.repeat(20_001) } });
+    expect(screen.getByText(/20,001 \/ 20,000 characters/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
   });
 });
