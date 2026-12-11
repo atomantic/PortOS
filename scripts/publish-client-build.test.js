@@ -208,6 +208,24 @@ describe('staged client build publication', () => {
     ]);
   });
 
+  it('validates the bundled backing files for the server-owned icon URLs', async () => {
+    const links = ['favicon.png', 'apple-touch-icon.png', 'manifest.json']
+      .map(file => `<link href="/instance-icon/${file}">`).join('');
+    const buildWithIcons = (stageDir, includeTouchIcon) => {
+      writeBuild(stageDir, 'icons');
+      writeFileSync(join(stageDir, 'index.html'), links + readFileSync(join(stageDir, 'index.html'), 'utf8'));
+      for (const file of ['icon-192.png', 'manifest.json', ...(includeTouchIcon ? ['apple-touch-icon.png'] : [])]) {
+        writeFileSync(join(stageDir, file), file);
+      }
+    };
+
+    await expect(publishClientBuild({ clientDir, distDir, runBuild: stageDir => buildWithIcons(stageDir, false) }))
+      .rejects.toThrow('missing staged asset: /instance-icon/apple-touch-icon.png');
+    await publishClientBuild({ clientDir, distDir, runBuild: stageDir => buildWithIcons(stageDir, true) });
+    expect(readFileSync(join(distDir, 'index.html'), 'utf8')).toContain(links);
+    expect(readFileSync(join(distDir, 'apple-touch-icon.png'), 'utf8')).toBe('apple-touch-icon.png');
+  });
+
   it('removes abandoned stage directories without touching a recent build', () => {
     const stale = join(clientDir, '.dist-stage-stale');
     const recent = join(clientDir, '.dist-stage-recent');
