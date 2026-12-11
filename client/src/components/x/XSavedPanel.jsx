@@ -277,7 +277,7 @@ export default function XSavedPanel({ account }) {
 
   const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => {
     setWatch(result);
-    if (updates.ignoreOwnReplyLikes !== undefined) void load(true);
+    if (updates.ignoreReplyLikes !== undefined || updates.ignoreOwnReplyLikes !== undefined) void load(true);
   });
   const toggleSource = (source) => {
     const sources = watch.sources.includes(source) ? watch.sources.filter((value) => value !== source) : [...watch.sources, source];
@@ -339,14 +339,20 @@ export default function XSavedPanel({ account }) {
               </label>
             ))}
           </div>
-          <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
-            <input type="checkbox" className="mt-1" aria-label="Ignore likes on replies to your posts" aria-describedby={replyFilterHelpId} checked={watch.ignoreOwnReplyLikes !== false}
-              disabled={Boolean(busy)} onChange={event => saveWatch({ ignoreOwnReplyLikes: event.target.checked })} />
-            <span>
-              Ignore likes on replies to your posts
-              <span id={replyFilterHelpId} className="block text-xs text-gray-400">Bookmarks and links you add manually still go through the checklist.</span>
-            </span>
-          </label>
+          <div className="sm:col-span-2">
+            <label htmlFor={`${replyFilterHelpId}-select`} className="block text-sm text-gray-200">Which liked posts to watch</label>
+            <select id={`${replyFilterHelpId}-select`} aria-describedby={replyFilterHelpId} className={fieldClass}
+              value={(watch.ignoreReplyLikes ?? (watch.ignoreOwnReplyLikes !== false)) ? 'source' : watch.ignoreOwnReplyLikes !== false ? 'skip-own' : 'all'}
+              disabled={Boolean(busy)} onChange={event => saveWatch({
+                ignoreReplyLikes: event.target.value === 'source',
+                ignoreOwnReplyLikes: event.target.value !== 'all',
+              })}>
+              <option value="source">Source posts only (default)</option>
+              <option value="skip-own">Skip replies to my posts only</option>
+              <option value="all">Include all replies</option>
+            </select>
+            <p id={replyFilterHelpId} className="text-xs text-gray-400">Bookmarks and links you add manually still go through the checklist.</p>
+          </div>
           <div>
             <label htmlFor={intervalId} className="text-xs text-gray-500">Check every</label>
             <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={Boolean(busy)} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>

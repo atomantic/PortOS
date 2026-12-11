@@ -494,7 +494,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     let likes = [];
     await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, owner]);
     try {
-      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'mind' });
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'mind', ignoreReplyLikes: false });
       expect((await xSaved.getSavedWatch(other)).ignoreOwnReplyLikes).toBe(true);
       browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
         posts: (kind === 'like' ? likes : bookmarks).map(post),
@@ -534,6 +534,41 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
+  it('defaults to source posts across accounts while bookmarks and quotes still pass', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', 'example_source')", [other]);
+    let likes = [];
+    let bookmarks = [];
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, triage: 'mind' });
+      expect((await xSaved.getSavedWatch(other)).ignoreReplyLikes).toBe(true);
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
+        posts: (kind === 'like' ? likes : bookmarks).map(post),
+      }));
+      await xSaved.checkSavedPosts(other);
+      likes = ['991', '992', '993'];
+      net.fetchPublicText.mockImplementation(async (url) => {
+        const id = new URL(url).searchParams.get('id');
+        const data = { id_str: id, text: 'Saved post', user: { screen_name: 'example_other' } };
+        if (id !== '993') data.in_reply_to_status_id_str = '990';
+        if (id === '991') data.in_reply_to_screen_name = 'unrelated_author';
+        if (id === '993') data.quoted_tweet = { id_str: '990', text: 'Quoted source' };
+        return JSON.stringify(data);
+      });
+      const pending = async () => (await xSaved.listMindSavedPosts({ limit: 30 })).posts
+        .filter(row => row.accountId === other).map(row => row.remoteId).sort();
+      expect((await xSaved.checkSavedPosts(other)).added).toBe(1);
+      expect(await pending()).toEqual(['993']);
+      bookmarks = ['991'];
+      expect((await xSaved.checkSavedPosts(other)).added).toBe(1);
+      expect(await pending()).toEqual(['991', '993']);
+      await xSaved.updateSavedWatch(other, { ignoreReplyLikes: false, ignoreOwnReplyLikes: false });
+      expect(await pending()).toEqual(['991', '992', '993']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('holds likes beyond the inspection budget and wakes Mind only for the eligible one', async () => {
     const other = randomUUID();
     const owner = 'example_budget';
@@ -547,7 +582,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
         const id = new URL(url).searchParams.get('id');
         return JSON.stringify({
           id_str: id, text: 'Reply', user: { screen_name: 'example_guest' },
-          in_reply_to_status_id_str: '955', in_reply_to_screen_name: id === '985' ? 'example_other' : owner,
+          ...(id === '985' ? {} : { in_reply_to_status_id_str: '955', in_reply_to_screen_name: owner }),
         });
       });
       expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 0 } });
