@@ -30,7 +30,7 @@ export const MUSIC_VIDEO_STAGES = [
   { id: 'setup', label: 'Song', title: 'Song', doneWhen: 'Done when the track is analyzed and every lyric word is timed to the vocal.' },
   { id: 'board', label: 'Storyboard', title: 'Storyboard', doneWhen: 'Done when timed shots cover the whole song, each with its action, staging, camera and lyric.' },
   { id: 'cast-sets', label: 'Look', title: 'Look', doneWhen: 'Done when the art direction is written, a visual guide is chosen, and you approve it.' },
-  { id: 'previz', label: 'Previz', title: 'Previz', optional: true, doneWhen: 'Done when every shot has a greybox previz cut; this step is optional.' },
+  { id: 'previz', label: 'Previz', title: 'Previz', optional: true, doneWhen: 'Done when every shot has a greybox previz cut, or when you skip previz; this step is optional.' },
   { id: 'produce', label: 'Shots', title: 'Shots', doneWhen: 'Done when the shots and composition are ready.' },
   { id: 'review', label: 'Final render', title: 'Final render', doneWhen: 'Done when the full video is rendered from the approved plan and is up to date.' },
   { id: 'publish', label: 'Publish', title: 'Publish', doneWhen: 'Done when every platform you turned on has a post.' },
@@ -273,8 +273,8 @@ export function deriveStages(project, readiness = project?.productionReadiness, 
     'cast-sets': castDone,
     // Reopened for rework, the storyboard waits for Approve storyboard whatever else is done.
     board: (planned || shotsPlanned) && !project?.storyboardReopenedAt,
-    // Optional: every timed shot has a cut in the greybox previz.
-    previz: previzCoversShots(project),
+    // Optional: every timed shot has a cut in the greybox previz, or the director skipped previz.
+    previz: previzCoversShots(project) || !!project?.previzSkippedAt,
     // Once the shot sheet is in use, Shots also waits on every shot being marked Done there.
     produce: produceDone,
     // A render made before later scene edits no longer counts as the final video.
