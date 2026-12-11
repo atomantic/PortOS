@@ -25,6 +25,11 @@ vi.mock('../services/dataSync.js', async () => ({
   getSupportedCategories: (await vi.importActual('../services/dataSync.js')).getSupportedCategories,
 }));
 
+vi.mock('../services/peer/peerUsage.js', async () => ({
+  ...(await vi.importActual('../services/peer/peerUsage.js')),
+  getUsageReceiptPart: vi.fn(),
+}));
+
 // Stub only the two leaves the REAL peer-pull gate reads — the peer registry
 // and the settings file — so `findPeerById` / `peerAllowsOutbound` and the
 // warn-first ramp all run for real here. Mocking `authorizePeerPull` itself
@@ -50,6 +55,7 @@ vi.mock('../services/settings.js', async () => ({
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';
 import { getHostedMediaInventory, getImageLibraryInventory, getChecksum, getSnapshot, getManifest, getSupportedCategories } from '../services/dataSync.js';
 import { PEER_INSTANCE_ID_HEADER, __resetPullWarnThrottleForTests } from '../services/sharing/peerPullAuthorization.js';
+import { getUsageReceiptPart } from '../services/peer/peerUsage.js';
 import { MAX_MANIFEST_SLOTS } from '../lib/syncManifest.js';
 import dataSyncRoutes from './dataSync.js';
 import { syncCategoryParamSchema } from '../lib/dataSyncValidation.js';
@@ -282,6 +288,13 @@ describe('GET /api/sync/:category/snapshot — slots scoping', () => {
     expect(getSnapshot.mock.calls.at(-1)[1].held).toBeUndefined();
   });
 
+  it('opts in to receipt segments only for a supported version', async () => {
+    await getSlots('?slots=inst-a&receiptSegments=1');
+    expect(getSnapshot.mock.calls.at(-1)[1].receiptSegments).toBe(true);
+    await getSlots('?slots=inst-a&receiptSegments=2');
+    expect(getSnapshot.mock.calls.at(-1)[1].receiptSegments).toBeUndefined();
+  });
+
   it('serves the whole payload when slots is absent, blank, or repeated', async () => {
     expect(await getSlots('')).toBeUndefined();
     expect(await getSlots('?slots=%20%2C%20')).toBeUndefined();
@@ -365,6 +378,27 @@ describe('GET /api/sync/:category — peer-pull authorization', () => {
       .get('/api/sync/usage/snapshot')
       .set(PEER_INSTANCE_ID_HEADER, PEER_ID);
     expect(res.status).toBe(200);
+  });
+
+  it('applies Usage sharing to bounded receipt-part requests', async () => {
+    const fingerprint = 'a'.repeat(64);
+    const path = '/api/sync/usage/receipt-part';
+    const query = { slot: 'source', fingerprint, segment: '2026-08-30:bc' };
+    const getPart = (options = query) => request(buildApp()).get(`${path}?${new URLSearchParams(options)}`)
+      .set(PEER_INSTANCE_ID_HEADER, PEER_ID);
+    settings = { federation: { strictPullAuthorization: true } };
+    setPeers(allowedPeer({ fullSync: false, syncCategories: { usage: false } }));
+    expect((await getPart()).status).toBe(403);
+    expect(getUsageReceiptPart).not.toHaveBeenCalled();
+
+    setPeers(allowedPeer({ fullSync: false, syncCategories: { usage: true } }));
+    expect((await getPart({ ...query, slot: 'x'.repeat(129) })).status).toBe(400);
+    expect(getUsageReceiptPart).not.toHaveBeenCalled();
+    getUsageReceiptPart.mockResolvedValueOnce(null);
+    expect((await getPart()).status).toBe(404);
+    getUsageReceiptPart.mockResolvedValueOnce({ fingerprint, key: query.segment, rows: [] });
+    expect((await getPart()).body).toEqual({ fingerprint, key: query.segment, rows: [] });
+    expect(getUsageReceiptPart).toHaveBeenLastCalledWith(query);
   });
 
   it.each(['digitalTwin', 'meatspace', 'character'])(

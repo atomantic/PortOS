@@ -3,6 +3,7 @@
  */
 
 import { z } from './schema/index.js';
+import { RECEIPT_SEGMENT_VERSION } from './usageReceiptSegments.js';
 import { TOMBSTONE_GRACE_MS } from './tombstones.js';
 import { HELD_RECEIPT_PAIR, MAX_HELD_QUERY_LENGTH, MAX_MANIFEST_SLOTS } from './syncManifest.js';
 
@@ -44,6 +45,7 @@ export const syncChecksumQuerySchema = z.object({
 export const syncSnapshotQuerySchema = z.object({
   forPeer: forPeerQueryField,
   slots: slotsQueryField,
+  receiptSegments: z.literal(RECEIPT_SEGMENT_VERSION).optional().catch(undefined),
   held: z.string().max(MAX_HELD_QUERY_LENGTH).transform(value => new Map(
     value.split(',').filter(pair => HELD_RECEIPT_PAIR.test(pair)).map(pair => pair.split(':')),
   )).optional().catch(undefined),
