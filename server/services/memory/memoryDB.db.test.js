@@ -34,6 +34,7 @@ import * as dbConnection from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { mockNoPeers, mockTestIdentity, mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 import { MIND_MEMORY_AUTHORITY } from '../../lib/persistent/persistentMindMemory.js';
+import { legacyGraphSimilarity, observeGraph, resetMemories, seedGraphVectors, sortedDirected } from './memoryDB.graph.testFixtures.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
 import { up as upgradeMemorySearch } from '../../scripts/db-migrations/017-memory-search-vector.js';
 import { up as installLegacyReflectionIndex } from '../../scripts/db-migrations/028-mind-memory-reflection-index.js';
@@ -113,11 +114,6 @@ const VEC_NEAR_A = tilted(0, 1, 0.1); // ≈ 0.995 similar to VEC_A
 const VEC_FAR = axis(300);            // orthogonal to VEC_A / VEC_NEAR_A
 const VEC_UNSEEN = axis(500);         // orthogonal to every seeded embedding
 const VEC_HALFWAY = tilted(0, 1, 2);  // ≈ 0.447 to VEC_A, ≈ 0.534 to VEC_NEAR_A
-
-const resetMemories = async () => {
-  await query('DELETE FROM memories');
-  await query('DELETE FROM memory_tombstones');
-};
 
 const insertMemoryLink = (sourceId, targetId, { linkType = 'related', note = null, createdBy = 'user' } = {}) => query(
   `INSERT INTO memory_links (source_id, target_id, link_type, note, created_by)
@@ -1026,70 +1022,7 @@ describe.skipIf(!runDb)('memoryDB getGraphData (#3447)', () => {
   });
 });
 
-// Observe real graph statements on their pool connection; do not replace SQL
-// results. This also checks settings immediately after COMMIT/ROLLBACK, before
-// that same connection is released.
-function observeGraph({ afterNodes, afterSnapshot, beforeSimilarity, embeddedCount, failSimilarity = false, explain = false } = {}) {
-  const original = pg.Client.prototype.query;
-  const observation = { statements: [], settings: null, restored: null, directed: [], plan: null };
-  const graphClients = new Set();
-  const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (...args) {
-    const sql = args[0];
-    if (typeof sql === 'string' && sql.startsWith('SET TRANSACTION ISOLATION LEVEL')) graphClients.add(this);
-    if (!graphClients.has(this) || typeof sql !== 'string') return original.apply(this, args);
-    observation.statements.push(sql);
-    return (async () => {
-      if (sql.includes('CROSS JOIN LATERAL')) {
-        await beforeSimilarity?.();
-        observation.settings = (await original.call(this, `SELECT
-          current_setting('work_mem') AS work_mem,
-          current_setting('transaction_isolation') AS isolation,
-          current_setting('transaction_read_only') AS read_only`)).rows[0];
-        if (failSimilarity) await original.call(this, 'SELECT 1 / 0');
-        // The real statement and parameters, planned inside the same snapshot.
-        if (explain) observation.plan = (await original.call(this, 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + sql, args[1])).rows[0]['QUERY PLAN'][0].Plan;
-      }
-      const result = await original.apply(this, args);
-      if (sql.includes('SELECT id, type, category, summary, importance')) await afterNodes?.();
-      if (sql.includes('count(embedding)')) {
-        await afterSnapshot?.();
-        // Exercise both query shapes at the byte boundary on a small real
-        // fixture, avoiding hundreds of millions of distances in CI.
-        if (embeddedCount !== undefined) result.rows[0].embedded_count = String(embeddedCount);
-      }
-      if (sql.includes('CROSS JOIN LATERAL')) observation.directed = result.rows;
-      if (sql === 'COMMIT' || sql === 'ROLLBACK') {
-        graphClients.delete(this);
-        observation.restored = (await original.call(this, `SELECT
-          current_setting('work_mem') AS work_mem,
-          current_setting('transaction_isolation') AS isolation,
-          current_setting('transaction_read_only') AS read_only`)).rows[0];
-      }
-      return result;
-    })();
-  });
-  return { observation, restore: () => spy.mockRestore() };
-}
-
 const similarityQueries = probe => probe.observation.statements.filter(sql => sql.includes('CROSS JOIN LATERAL'));
-
-// The pre-optimization query is the compatibility oracle, including its
-// intentionally unspecified choice among equal-distance cutoff candidates.
-const legacyGraphSimilarity = `
-  SELECT a.id AS source_id, b.id AS target_id,
-         1 - (a.embedding <=> b.embedding) AS similarity
-  FROM memories a
-  CROSS JOIN LATERAL (
-    SELECT id, embedding FROM memories
-    WHERE id != a.id AND embedding IS NOT NULL AND status = 'active'
-    ORDER BY embedding <=> a.embedding LIMIT 3
-  ) b
-  WHERE a.embedding IS NOT NULL AND a.status = 'active'
-    AND 1 - (a.embedding <=> b.embedding) >= 0.8
-`;
-
-const sortedDirected = rows => [...rows].sort((a, b) =>
-  a.source_id.localeCompare(b.source_id) || a.target_id.localeCompare(b.target_id));
 
 const undirected = rows => {
   const edges = new Map();
@@ -1098,18 +1031,6 @@ const undirected = rows => {
   }
   return [...edges].sort(([a], [b]) => a.localeCompare(b));
 };
-
-async function seedGraphVectors(count, runQuery = query) {
-  // Synthetic full-dimensional float32 vectors; no live records. The row
-  // offset breaks the modulo formula's 997-row repetition (and cutoff ties).
-  await runQuery(`
-    INSERT INTO memories (id, type, content, summary, embedding)
-    SELECT md5(i::text)::uuid, 'fact', 'Synthetic graph fixture', 'Synthetic graph fixture',
-      ARRAY(SELECT ((i * 17 + j * 31) % 997)::real / 997 + i::real / 10000
-            FROM generate_series(1, $2::int) j)::vector
-    FROM generate_series(1, $1::int) i
-  `, [count, DIM]);
-}
 
 describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
   beforeEach(resetMemories);
@@ -1313,58 +1234,6 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     }
     expect((await memoryDB.getGraphData()).edges.length).toBeGreaterThan(0);
   });
-
-  // Explicit opt-in experiment: no machine-dependent timing assertions.
-  it.skipIf(!process.env.MEMORY_GRAPH_BENCHMARK)('compares stored-vector EXPLAIN plans at 512 and 1024 rows', async () => {
-    await seedGraphVectors(12);
-    const probe = observeGraph();
-    let optimized;
-    try {
-      await memoryDB.getGraphData();
-      optimized = probe.observation.statements.find(sql => sql.includes('CROSS JOIN LATERAL'));
-    } finally {
-      probe.restore();
-    }
-    for (const count of [512, 1024]) {
-      await withTransaction(async client => {
-        // Match the issue's controlled exact-scan fixture. The production table
-        // has an HNSW index whose approximate plan can mask the storage cost.
-        await client.query(`CREATE TEMP TABLE memories (
-          id uuid, type text, content text, summary text,
-          embedding vector(${DIM}), status text DEFAULT 'active'
-        ) ON COMMIT DROP`);
-        await seedGraphVectors(count, client.query.bind(client));
-        await client.query('ANALYZE memories');
-        await client.query("SET LOCAL work_mem = '64MB'");
-        const cutoffs = await client.query(`
-          WITH active_embeddings AS MATERIALIZED (
-            SELECT id, embedding::real[]::vector AS embedding FROM memories
-          )
-          SELECT count(*)::int AS ties FROM active_embeddings a
-          CROSS JOIN LATERAL (
-            SELECT array_agg(distance ORDER BY distance) AS distances FROM (
-              SELECT embedding <=> a.embedding AS distance FROM active_embeddings
-              WHERE id != a.id ORDER BY distance LIMIT 4
-            ) nearest
-          ) b WHERE b.distances[3] = b.distances[4]
-        `);
-        expect(cutoffs.rows[0].ties).toBe(0);
-        const oldRows = (await client.query(legacyGraphSimilarity)).rows;
-        const newRows = (await client.query(optimized)).rows;
-        expect(sortedDirected(newRows)).toEqual(sortedDirected(oldRows));
-        for (const [strategy, sql] of [['legacy', legacyGraphSimilarity], ['unpacked', optimized]]) {
-          const result = await client.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + sql);
-          const plan = result.rows[0]['QUERY PLAN'][0];
-          const root = plan.Plan;
-          if (strategy === 'unpacked') {
-            expect(root['Temp Read Blocks']).toBe(0);
-            expect(root['Temp Written Blocks']).toBe(0);
-          }
-          console.log(`Graph fixture rows=${count} strategy=${strategy} ms=${plan['Execution Time']} sharedHits=${root['Shared Hit Blocks']} localHits=${root['Local Hit Blocks']} tempRead=${root['Temp Read Blocks']} tempWritten=${root['Temp Written Blocks']} directed=${newRows.length}`);
-        }
-      });
-    }
-  }, 60000);
 });
 
 // #10953: Brain graph reads pass the memory ids bridged to visible Brain nodes.
