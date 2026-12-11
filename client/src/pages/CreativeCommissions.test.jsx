@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
@@ -10,17 +10,21 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   deleteCommission: vi.fn(),
   runCommissionNow: vi.fn(),
 }));
-// The create drawer's config form loads model catalogs on mount — irrelevant to
-// the index's empty state, and it would put real requests behind these renders.
-vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({ default: () => null }));
+// Keep the real form and stub only the catalog reads it needs.
+vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
+vi.mock('../services/apiSystem.js', () => ({ getSettings: async () => ({}) }));
+vi.mock('../services/apiLocalLlm.js', () => ({ getToolUseModels: async () => ({ models: [] }) }));
+vi.mock('../services/apiImageVideo.js', () => ({ listImageModels: async () => [], listVideoModels: async () => [] }));
+vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseNames: async () => [], listUniverseStyles: async () => [] }));
+vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: async () => [] }));
 vi.mock('../components/ui/Toast');
 
 import CreativeCommissions from './CreativeCommissions';
-import { listCommissions } from '../services/apiCreativeCommission.js';
+import { createCommission, listCommissions, runCommissionNow } from '../services/apiCreativeCommission.js';
 
-const renderPage = async () => {
+const renderPage = async (path = '/creative-commission') => {
   const result = render(
-    <MemoryRouter initialEntries={['/creative-commission']}>
+    <MemoryRouter initialEntries={[path]}>
       <CreativeCommissions />
     </MemoryRouter>
   );
@@ -64,5 +68,66 @@ describe('CreativeCommissions failed list read', () => {
     await act(async () => { screen.getByRole('button', { name: 'Retry' }).click(); });
     expect(await screen.findByText('Example Commission')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('New Commission preset flow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listCommissions.mockResolvedValue([]);
+  });
+
+  it('opens the chooser from New Commission and saves a Daily Synth Sketch paused', async () => {
+    createCommission.mockImplementation(async (payload) => ({ ...payload, id: 'new-sketch' }));
+    await renderPage();
+
+    fireEvent.click(screen.getByRole('link', { name: 'New Commission' }));
+    const drawer = within(screen.getByRole('dialog', { name: 'New Commission' }));
+    expect(drawer.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+    const dailySynth = drawer.getByRole('link', { name: 'Daily Synth Sketch' });
+    expect(dailySynth).toHaveAccessibleDescription(/starts paused/i);
+    fireEvent.click(dailySynth);
+
+    expect(drawer.getByLabelText('Name')).toHaveValue('Daily Synth Sketch');
+    expect(drawer.getByLabelText('Creative output')).toHaveValue('music');
+    expect(drawer.getByLabelText(/enabled/iu)).not.toBeChecked();
+    expect(createCommission).not.toHaveBeenCalled();
+
+    fireEvent.change(drawer.getByLabelText(/listening notes/i), { target: { value: 'Tape hiss and a soft synth pulse' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByRole('button', { name: /Daily Synth Sketch.*Paused/i })).toBeInTheDocument();
+    expect(createCommission).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Daily Synth Sketch',
+      enabled: false,
+      targetAbility: 'music',
+      dailySynth: { styleNotes: ['Tape hiss and a soft synth pulse'] },
+      schedule: expect.objectContaining({ kind: 'DAILY', atLocalTime: '09:00' }),
+    }), { silent: true });
+    expect(runCommissionNow).not.toHaveBeenCalled();
+  });
+
+  it('opens the chooser from the empty state and preserves the blank commission form', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('link', { name: 'Create your first commission' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Start from scratch' }));
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+    expect(screen.getByLabelText('Intent')).toHaveValue('');
+    expect(screen.getByLabelText('Creative output')).toHaveValue('video');
+    expect(screen.queryByLabelText(/listening notes/i)).not.toBeInTheDocument();
+    expect(createCommission).not.toHaveBeenCalled();
+  });
+
+  it('still opens Daily Synth Sketch directly from its original URL', async () => {
+    await renderPage('/creative-commission/new?preset=daily-synth');
+    expect(screen.getByLabelText('Name')).toHaveValue('Daily Synth Sketch');
+    expect(screen.getByLabelText(/listening notes/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Start from scratch' })).not.toBeInTheDocument();
+  });
+
+  it('falls back to choosing a preset when the URL names an unknown one', async () => {
+    await renderPage('/creative-commission/new?preset=unknown');
+    expect(screen.getByRole('link', { name: 'Start from scratch' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
   });
 });
