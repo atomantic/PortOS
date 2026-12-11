@@ -5,7 +5,7 @@
  * on a schedule through the Creative Director directive pipeline. This page lists
  * every commission and hosts the deep-linked create Drawer:
  *   /creative-commission        → index (list)
- *   /creative-commission/new    → create drawer
+ *   /creative-commission/new    → preset chooser or preset configuration
  *   /creative-commission/:id     → routed detail page (CreativeCommissionDetail.jsx)
  *
  * EDITING a commission is no longer a sidebar drawer — clicking a card navigates
@@ -14,9 +14,9 @@
  * rule. Mutations update local state directly (no full refetch).
  */
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
-import { useNavigate, useLocation } from '../lib/router/index.js';
-import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap } from '../components/icons';
+import { useMemo, useState, useCallback } from 'react';
+import { Link, useNavigate, useLocation } from '../lib/router/index.js';
+import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Music } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -43,27 +43,53 @@ import {
 
 const fetchCommissions = () => listCommissions({ silent: true });
 
-export default function CreativeCommissions() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions);
-  const loading = state === 'loading';
-  const [form, setForm] = useState(blankForm());
+const NEW_COMMISSION_PATH = '/creative-commission/new';
+const COMMISSION_STARTERS = [
+  {
+    id: 'daily-synth',
+    label: 'Daily Synth Sketch',
+    description: 'Turn your listening notes into original instrumental sketches. Starts paused.',
+    icon: Music,
+    makeForm: dailySynthSketchForm,
+  },
+  {
+    id: 'blank',
+    label: 'Start from scratch',
+    description: 'Choose an output, write your own brief, and set the schedule.',
+    icon: Plus,
+    makeForm: blankForm,
+  },
+];
+
+function CommissionPresetPicker() {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-gray-400">Choose a preset or start with a blank commission.</p>
+      <ul className="space-y-3">
+        {COMMISSION_STARTERS.map(({ id, label, description, icon: Icon }) => (
+          <li key={id}>
+            <Link
+              to={`${NEW_COMMISSION_PATH}?preset=${id}`}
+              aria-labelledby={`commission-starter-${id}`}
+              aria-describedby={`commission-starter-${id}-description`}
+              className="flex items-start gap-3 rounded-lg border border-port-border bg-port-bg p-4 hover:border-port-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+            >
+              <Icon className="mt-0.5 h-5 w-5 shrink-0 text-port-accent" aria-hidden="true" />
+              <span className="min-w-0">
+                <span id={`commission-starter-${id}`} className="block text-sm font-semibold text-gray-100">{label}</span>
+                <span id={`commission-starter-${id}-description`} className="mt-1 block text-sm text-gray-400">{description}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
+  const [form, setForm] = useState(makeForm);
   const [saving, setSaving] = useState(false);
-  const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
-  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  // The create drawer is driven by the /creative-commission/new route (a static
-  // segment, not an :id param — the :id route now renders the detail page).
-  const creating = location.pathname.replace(/\/+$/, '').endsWith('/creative-commission/new');
-
-  // Reset the form to blank each time the create drawer opens.
-  const synthPreset = new URLSearchParams(location.search).get('preset') === 'daily-synth';
-  useEffect(() => {
-    if (creating) setForm(synthPreset ? dailySynthSketchForm() : blankForm());
-  }, [creating, synthPreset]);
-
-  const closeDrawer = useCallback(() => navigate('/creative-commission'), [navigate]);
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
   const handleCreate = async () => {
@@ -72,14 +98,43 @@ export default function CreativeCommissions() {
     setSaving(true);
     try {
       const created = await createCommission(toPayload(form), { silent: true });
-      setCommissions((prev) => [...prev, created]);
-      toast.success('Commission created');
-      navigate('/creative-commission');
+      onCreated(created);
     } catch (e) {
       toast.error(e?.message || 'Save failed');
     } finally {
       setSaving(false);
     }
+  };
+
+  return (
+    <CommissionConfigForm
+      form={form}
+      patchForm={patchForm}
+      saving={saving}
+      onSave={handleCreate}
+      onCancel={onCancel}
+      saveLabel="Create"
+    />
+  );
+}
+
+export default function CreativeCommissions() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions);
+  const loading = state === 'loading';
+  const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+
+  const creating = location.pathname.replace(/\/+$/, '') === NEW_COMMISSION_PATH;
+  const presetId = new URLSearchParams(location.search).get('preset');
+  const starter = COMMISSION_STARTERS.find(({ id }) => id === presetId);
+  const closeDrawer = useCallback(() => navigate('/creative-commission'), [navigate]);
+
+  const onCreated = (created) => {
+    setCommissions((prev) => [...prev, created]);
+    toast.success('Commission created');
+    closeDrawer();
   };
 
   const handleDelete = async (commission) => {
@@ -137,21 +192,12 @@ export default function CreativeCommissions() {
         title="Creative Commissions"
         subtitle="Standing briefs that create on a schedule and steer by your taste"
         actions={(
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/creative-commission/new?preset=daily-synth')}
-              className="flex items-center gap-2 rounded border border-port-border px-3 py-2 text-sm hover:bg-port-card"
-            >
-              <Sparkles className="w-4 h-4" /> Daily Synth Sketch
-            </button>
-            <button
-              onClick={() => navigate('/creative-commission/new')}
-              className="flex items-center gap-2 bg-port-accent hover:bg-blue-600 text-white px-3 py-2 rounded text-sm font-medium"
-            >
-              <Plus className="w-4 h-4" /> New Commission
-            </button>
-          </div>
+          <Link
+            to={NEW_COMMISSION_PATH}
+            className="flex items-center gap-2 bg-port-accent hover:bg-blue-600 text-white px-3 py-2 rounded text-sm font-medium"
+          >
+            <Plus className="w-4 h-4" /> New Commission
+          </Link>
         )}
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">
@@ -164,7 +210,7 @@ export default function CreativeCommissions() {
             icon={Sparkles}
             title="No commissions yet"
             message="Create a standing brief like “every night at 2am, make me something surreal” and it runs unattended."
-            actionTo="/creative-commission/new"
+            actionTo={NEW_COMMISSION_PATH}
             actionLabel="Create your first commission"
           />
         ) : (
@@ -239,18 +285,20 @@ export default function CreativeCommissions() {
           open={creating}
           onClose={closeDrawer}
           title="New Commission"
+          subtitle={starter?.id === 'daily-synth' ? starter.label : undefined}
+          closeLabel="Close new commission"
           size="md"
-          closeOnEsc={false}
-          closeOnBackdrop={false}
+          closeOnEsc={!starter}
+          closeOnBackdrop={!starter}
         >
-          <CommissionConfigForm
-            form={form}
-            patchForm={patchForm}
-            saving={saving}
-            onSave={handleCreate}
-            onCancel={closeDrawer}
-            saveLabel="Create"
-          />
+          {starter ? (
+            <CreateCommissionForm
+              key={starter.id}
+              makeForm={starter.makeForm}
+              onCreated={onCreated}
+              onCancel={closeDrawer}
+            />
+          ) : <CommissionPresetPicker />}
         </Drawer>
       </div>
     </div>
