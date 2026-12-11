@@ -12,6 +12,20 @@ import { createRunnerShutdown } from '../../cos-runner/shutdown.js';
 
 export const containmentEndings = ['complete', 'terminate', 'force', 'shutdown', 'graceful'];
 
+// A wrapped completion promise lets the test end the agent only after all
+// synthetic identities were opened, while the native observer waits independently.
+export async function startContainmentObserver(executable, ready, supervisor, pids) {
+  const finished = new Promise(resolve => {
+    execFile(executable, [ready, String(supervisor), ...pids.map(String)], { timeout: 20000 },
+      (error, stdout) => resolve({ status: error?.code ?? (error ? -1 : 0), stdout }));
+  });
+  await Promise.race([
+    vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 10000 }),
+    finished.then(({ status }) => expect(status, 'observer startup').toBe(0)),
+  ]);
+  return { finished };
+}
+
 export async function exerciseAgentContainment(cwd, agentId, { observer, sample, modes = containmentEndings } = {}) {
   await mkdir(cwd, { recursive: true });
   const script = join(cwd, 'agent.cjs');
@@ -62,14 +76,7 @@ if (role === 'root') {
         let observation;
         if (observer) {
           const ready = join(cwd, mode + '-observing');
-          observation = new Promise(resolve => {
-            execFile(observer, [ready, String(child.pid), ...pids.map(String)], { timeout: 20000 },
-              (error, stdout) => resolve({ status: error ? error.code ?? -1 : 0, stdout }));
-          });
-          await Promise.race([
-            vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 10000 }),
-            observation.then(({ status }) => expect(status, 'observer startup').toBe(0)),
-          ]);
+          observation = await startContainmentObserver(observer, ready, child.pid, pids);
         }
         if (mode === 'shutdown') {
           const runner = createRunnerShutdown({ stopIntake() {}, closeTransports() {}, drainState() {}, exit() {} });
@@ -79,14 +86,15 @@ if (role === 'root') {
           killProcessTree(child, mode === 'force' ? 'SIGKILL' : 'SIGTERM');
         }
         const [code] = await closed;
-        // Preserve the old numeric PID observation alongside the exact native object.
+        // A Windows PID can be reused after its last handle closes. Record the
+        // reopened-PID result, but only the retained object can decide settlement.
         const pidGone = pids.map(pid => {
           try { process.kill(pid, 0); return 0; }
-          catch (error) { if (error.code === 'ESRCH') return 1; throw error; }
+          catch (error) { return error.code === 'ESRCH' ? 1 : -1; }
         });
         if (mode === 'complete' || mode === 'graceful') expect(code).toBe(7);
         if (observation) {
-          const { status, stdout } = await observation;
+          const { status, stdout } = await observation.finished;
           expect(status, 'observer exit').toBe(0);
           const rows = stdout.trim().split(/\r?\n/).map(line => line.split(' ').map(Number));
           expect(rows).toHaveLength(roles.length);
@@ -98,8 +106,9 @@ if (role === 'root') {
             expect.soft(immediate, role).toBe(0);
             expect.soft(childExit).toBe(role === 'cooperative' ? 0 : 1);
           }
+        } else {
+          expect(pidGone).toEqual(roles.map(() => 1));
         }
-        expect(pidGone).toEqual(roles.map(() => 1));
         const messages = log.mock.calls.map(([line]) => line).filter(line => String(line).includes('Agent ' + id + ' killed'));
         expect(messages).toEqual(mode === 'graceful' ? [] : [`🧹 Agent ${id} killed 1 surviving descendant`]);
       } finally {

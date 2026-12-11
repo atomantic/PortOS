@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync } from 'node:fs';
@@ -20,7 +20,7 @@ import { spawn, execFile } from './childProcess.js';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
 import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, spawnPreparedAgent, watchWindowsAgentProcess } from './windowsAgentProcess.js';
 
-import { containmentEndings, exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
+import { containmentEndings, exerciseAgentContainment, startContainmentObserver } from '../test/fixtures/agentContainment.test.fixture.js';
 
 const { it, drain } = ownTestBodies(vitestIt);
 afterAll(async () => { await drain(); await cleanupTempDataRoots(); });
@@ -102,28 +102,48 @@ async function waitForFile(file) {
 }
 
 describe.skipIf(process.platform !== 'win32')('native Windows release-agent boundary', () => {
-  let observer;
-  async function getObserver() {
-    if (!observer) {
+  describe('ordinary-agent settlement observations', () => {
+    let observer;
+    beforeAll(async () => {
       await mkdir(PATHS.data, { recursive: true });
-      const executable = join(PATHS.data, 'containment-observer.exe');
+      observer = join(PATHS.data, 'containment-observer.exe');
       const source = fileURLToPath(new URL('../test/fixtures/windowsContainmentObserver.cs', import.meta.url));
       const quote = path => "'" + path.replaceAll("'", "''") + "'";
-      await promisify(execFile)(windowsPowerShell51Path(), ['-NoProfile', '-NonInteractive', '-Command',
-        `$ErrorActionPreference='Stop'; Add-Type -Path ${quote(source)} -OutputAssembly ${quote(executable)} -OutputType ConsoleApplication`],
-      { timeout: 15000 });
-      observer = executable;
+      const status = await new Promise(resolve => execFile(windowsPowerShell51Path(), ['-NoProfile', '-NonInteractive', '-Command',
+        `$ErrorActionPreference='Stop'; Add-Type -Path ${quote(source)} -OutputAssembly ${quote(observer)} -OutputType ConsoleApplication`],
+      { timeout: 15000 }, error => resolve(error ? error.code ?? -1 : 0)));
+      expect(status, 'observer compiler').toBe(0);
+    }, 20000);
+
+    it('detects an exact process that remains live through the diagnostic deadline', async () => {
+      const boundary = spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => process.exit(7))'], { stdio: 'pipe' });
+      const boundaryClosed = once(boundary, 'close');
+      const survivor = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: 'pipe' });
+      const survivorClosed = once(survivor, 'close');
+      try {
+        const observation = await startContainmentObserver(observer, join(PATHS.data, 'control-observing'), boundary.pid, [survivor.pid]);
+        boundary.stdin.end();
+        const { status, stdout } = await observation.finished;
+        expect(status).toBe(0);
+        const [supervisor, immediate, bounded, elapsedUs, childExit] = stdout.trim().split(' ').map(Number);
+        process.stdout.write(`Containment control role=survivor supervisor=${supervisor} immediate=${immediate} bounded=${bounded} elapsedUs=${elapsedUs} childExit=${childExit}\n`);
+        expect([supervisor, immediate, bounded, childExit]).toEqual([7, 258, 258, 259]);
+      } finally {
+        boundary.kill();
+        survivor.kill();
+        await Promise.all([boundaryClosed, survivorClosed]);
+      }
+    }, 30000);
+
+    for (let sample = 1; sample <= 8; sample++) {
+      for (const mode of containmentEndings) {
+        it(`drains detached ordinary-agent descendants on ${mode} (sample ${sample})`, async () => {
+          await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id, { observer, sample, modes: [mode] });
+          expect(existsSync(root)).toBe(false);
+        }, 60000);
+      }
     }
-    return observer;
-  }
-  for (let sample = 1; sample <= 8; sample++) {
-    for (const mode of containmentEndings) {
-      it(`drains detached ordinary-agent descendants on ${mode} (sample ${sample})`, async () => {
-        await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id, { observer: await getObserver(), sample, modes: [mode] });
-        expect(existsSync(root)).toBe(false);
-      }, 60000);
-    }
-  }
+  });
 
   it('withholds proof for a live parent and surviving detached descendant, then recovers settlement in a fresh reader', async () => {
     await reserveWindowsAgentProcess(agent);
