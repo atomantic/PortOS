@@ -40,7 +40,6 @@ vi.mock('../lib/sseDownload.js', async (importOriginal) => {
 });
 
 import imageGenRoutes from './imageGen.js';
-import { imageGenEvents } from '../services/imageGenEvents.js';
 import * as fileUtils from '../lib/fileUtils.js';
 import * as regen from '../services/imageGen/regen.js';
 import * as mediaSketches from '../services/mediaSketches.js';
@@ -91,11 +90,7 @@ vi.mock('../services/imageGen/flux3Runtime.js', async original => ({ ...await or
 
 vi.mock('../services/imageGen/index.js', () => ({
   checkConnection: vi.fn(),
-  generateImage: vi.fn(),
-  generateAvatar: vi.fn(),
-  attachSseClient: vi.fn(() => false),
-  cancel: vi.fn(() => false),
-  cancelJob: vi.fn(() => false),
+  buildAvatarPrompt: () => 'a photographic portrait',
   getActiveJob: vi.fn(async () => null),
   getActiveJobs: vi.fn(async () => []),
   IMAGE_GEN_MODE: { EXTERNAL: 'external', LOCAL: 'local', CODEX: 'codex', GROK: 'grok', AGY: 'agy', FAL: 'fal' },
@@ -111,14 +106,13 @@ vi.mock('../services/imageGen/index.js', () => ({
   },
 }));
 
-// Default to external mode in tests so /generate goes through the dispatcher.
-// Local-mode tests below override the settings mock to flip into queue mode.
+// Default to the external queue runner.
 // Spread the real module (rather than replacing it outright) so `settingsEvents`
 // stays a real EventEmitter — `authGate.js` (reached via imageGenSetup.js's
 // `resolveSetupInterpreter`, #9015) subscribes to it at import time.
 vi.mock('../services/settings.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  getSettings: vi.fn(async () => ({ imageGen: { mode: 'external' } })),
+  getSettings: vi.fn(async () => ({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } })),
 }));
 
 // Route tests assert the historical local default (`dev`) and python setup
@@ -146,9 +140,10 @@ vi.mock('../lib/systemCapabilities.js', async () => {
   };
 });
 
-vi.mock('../services/mediaJobQueue/index.js', () => ({
+vi.mock('../services/mediaJobQueue/index.js', async () => ({
   assertMediaQueueRoom: vi.fn(),
-  enqueueJob: vi.fn(({ kind }) => ({ jobId: `mock-${kind}-job`, position: 1, status: 'queued' })),
+  mediaJobEvents: new (await import('node:events')).EventEmitter(),
+  enqueueJob: vi.fn(({ kind }, options) => ({ jobId: options?.jobId ?? `mock-${kind}-job`, position: 1, status: 'queued' })),
   attachSseClient: vi.fn(() => false),
   cancelJob: vi.fn(async () => ({ ok: true, status: 'canceling' })),
   listJobs: vi.fn(() => []),
@@ -228,7 +223,6 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, stat: (path) => mockStat(path) };
 });
 
-import { MEDIA_RUNTIME_MODULES, registerMediaRuntimeModules } from '../services/bootHookRegistry.js';
 
 import * as imageGen from '../services/imageGen/index.js';
 import * as characterService from '../services/character.js';
@@ -240,14 +234,6 @@ import { getSettings } from '../services/settings.js';
 import { AGY_IMAGEGEN_DEFAULT_MODEL } from '../lib/imageGenCapabilities.js';
 import { findOrCreateUniverseCollection } from '../services/mediaCollections.js';
 import { prepareRemoteMediaJob } from '../services/federatedMedia/remoteSubmission.js';
-
-const verifyImageAsync = vi.fn();
-registerMediaRuntimeModules(Object.fromEntries(
-  MEDIA_RUNTIME_MODULES.map(name => [name, async () => {
-    if (name === 'imageVerifier') return { verifyImageAsync };
-    throw new Error(`Unexpected media runtime: ${name}`);
-  }]),
-));
 
 describe('Image Gen Routes', () => {
   let app;
@@ -380,7 +366,7 @@ describe('Image Gen Routes', () => {
       await expect(access(uploadPath)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(access(stagedPath)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
-      getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
+      getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
       unlink.mockRestore();
       await closeLoopbackServer(server);
     }
@@ -412,19 +398,6 @@ describe('Image Gen Routes', () => {
       copy.mockRestore();
       await closeLoopbackServer(server);
     }
-  });
-
-  it('refuses synchronous image dispatch if the catalog changes after preparation', async () => {
-    const project = { scenes: [{ sceneId: 's1' }], castAndSets: { source: 'catalog', catalogCheckin: { approved: true, problems: [], basis: 'original' } } };
-    catalogDispatch.getProject.mockResolvedValueOnce(project).mockResolvedValueOnce(project);
-    catalogDispatch.hydrate.mockResolvedValueOnce(project).mockResolvedValueOnce({ ...project,
-      castAndSets: { source: 'catalog', catalogCheckin: { approved: false, problems: [], basis: 'changed' } } });
-    const response = await request(app).post('/api/image-gen/generate').send({ mode: 'external', prompt: 'A synthetic scene',
-      musicVideo: { projectId: 'mv-example', sceneId: 's1' } });
-    expect(response.status).toBe(409);
-    expect(response.body.code).toBe('CAST_SETS_CATALOG_REFERENCE_CHANGED');
-    expect(imageGen.generateImage).not.toHaveBeenCalled();
-    expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
   });
 
   // Uniquely catches the HTTP schema stripping the catalog basis before preparation.
@@ -459,7 +432,7 @@ describe('Image Gen Routes', () => {
         .toEqual([pathJoin(fileUtils.PATHS.images, 'catalog-updated.png')]);
     } finally {
       catalogDispatch.getProject.mockResolvedValue(null);
-      getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
+      getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
     }
   });
 
@@ -513,7 +486,7 @@ describe('Image Gen Routes', () => {
     expect(params.authoredPrompt).toBe(body.prompt);
     expect(params.sentPrompt).toBe(preview.body.sentPrompt);
     expect(params.promptAdditions).toEqual(preview.body.promptAdditions.slice(0, 2));
-    getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
+    getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
   });
 
   it('sends a catalog image-reference file after the edited image and refuses one replaced after review', async () => {
@@ -546,7 +519,7 @@ describe('Image Gen Routes', () => {
     const over = await request(app).post('/api/image-gen/prompt-preview').send({ ...body, referenceImageFiles: files, reviewReference: true });
     expect(over.status).toBe(400);
     expect(over.body.code).toBe('TOO_MANY_INPUT_IMAGES');
-    getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
+    getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
   });
 
   it('refuses complete quick-edit prompts over the limit with a count before queue admission', async () => {
@@ -577,7 +550,6 @@ describe('Image Gen Routes', () => {
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('REVIEWED_REFERENCE_CHANGED');
     expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
-    expect(imageGen.generateImage).not.toHaveBeenCalled();
   });
 
   describe('GET /api/image-gen/gallery', () => {
@@ -810,7 +782,6 @@ describe('Image Gen Routes', () => {
       expect(preview.body.authoredPrompt).toBe(body.prompt);
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
       expect(mediaJobQueue.assertMediaQueueRoom).not.toHaveBeenCalled();
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
 
       getSettings.mockResolvedValueOnce({ imageGen: { mode, local: { modelId: 'flux2-klein-9b' }, codex: { enabled: true } } });
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'example-job', status: 'queued' });
@@ -1068,74 +1039,28 @@ describe('Image Gen Routes', () => {
       expect(preview.status).toBeGreaterThanOrEqual(400);
       expect([preview.status, preview.body.code, preview.body.error]).toEqual([submit.status, submit.body.code, submit.body.error]);
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
     });
   });
 
   describe('POST /api/image-gen/generate', () => {
-    it('should generate an image', async () => {
-      imageGen.generateImage.mockResolvedValue({
-        generationId: 'gen-001',
-        filename: 'test.png',
-        path: '/data/images/test.png'
-      });
-
-      const response = await request(app)
-        .post('/api/image-gen/generate')
-        .send({ prompt: 'a fantasy landscape' });
-
-      expect(response.status).toBe(200);
-      expect(response.body.path).toBe('/data/images/test.png');
-      expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'a fantasy landscape' }));
-      expect(imageGen.generateImage.mock.calls[0][0]).not.toHaveProperty('correlationId');
-    });
-
-    it('forwards an optional observation UUID to external dispatch without changing the response', async () => {
-      const correlationId = '22222222-2222-4222-8222-222222222222';
-      const result = { generationId: 'server-generated', filename: 'render.png', path: '/data/images/render.png' };
-      imageGen.generateImage.mockResolvedValue(result);
-
+    it.each([true, false])('queues the external request with verification preference %s and a server-owned id', async verifyImage => {
       const response = await request(app).post('/api/image-gen/generate')
-        .send({ mode: 'external', prompt: 'a fantasy landscape', correlationId, jobId: correlationId });
+        .send({ prompt: 'a fantasy landscape', jobId: 'user-supplied', verifyImage });
       expect(response.status).toBe(200);
-      expect(response.body).toEqual(result);
-      expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ correlationId }));
-      expect(imageGen.generateImage.mock.calls[0][0]).not.toHaveProperty('jobId');
+      expect(response.body).toMatchObject({ jobId: 'mock-image-job', status: 'queued', mode: 'external' });
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
+      const [{ params }] = mediaJobQueue.enqueueJob.mock.calls[0];
+      expect(params).toMatchObject({ prompt: 'a fantasy landscape', mode: 'external', verifyImage });
+      expect(params).not.toHaveProperty('jobId');
+      expect(JSON.stringify(params)).not.toContain('example.test');
     });
 
-    it('rejects malformed observation UUIDs before dispatch', async () => {
-      const response = await request(app).post('/api/image-gen/generate')
-        .send({ mode: 'external', prompt: 'a fantasy landscape', correlationId: 'not-a-uuid' });
-      expect(response.status).toBe(400);
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
-    });
-
-    it.each([true, false])('starts external image verification only when requested (%s)', async verifyImage => {
-      imageGen.generateImage.mockResolvedValue({ generationId: 'gen-verify', filename: 'render.png' });
-
-      const response = await request(app)
-        .post('/api/image-gen/generate')
-        .send({ mode: 'external', prompt: 'a fantasy landscape', verifyImage });
-
-      expect(response.status).toBe(200);
-      expect(verifyImageAsync).toHaveBeenCalledTimes(verifyImage ? 1 : 0);
-      if (verifyImage) {
-        expect(verifyImageAsync).toHaveBeenCalledWith('render.png', { prompt: 'a fantasy landscape', isImport: false });
-      }
-    });
-
-    it('durably attaches a synchronous FableLoom scene render', async () => {
+    it('queues the compiled FableLoom scene for the terminal attachment hook', async () => {
       getLoom.mockResolvedValueOnce({
         id: 'loom-1',
         renderSettings: { formatId: 'landscape-16-9' },
         episodes: [{ id: 'ep-1', number: 1, startNodeId: 'node-1', nodes: [{ id: 'node-1', transitions: [] }] }],
       });
-      imageGen.generateImage.mockResolvedValue({
-        generationId: 'gen-scene-001',
-        filename: 'scene.png',
-        path: '/data/images/scene.png',
-      });
-
       const response = await request(app)
         .post('/api/image-gen/generate')
         .send({
@@ -1144,23 +1069,12 @@ describe('Image Gen Routes', () => {
         });
 
       expect(response.status).toBe(200);
-      expect(attachNodeImage).toHaveBeenCalledWith(
-        'loom-1',
-        'ep-1',
-        'node-1',
-        {
-          filename: 'scene.png',
-          jobId: 'gen-scene-001',
-          visualConditioning: expect.objectContaining({
-            render: expect.objectContaining({
-              parameters: { width: 1024, height: 576, aspectRatio: '16:9' },
-            }),
-          }),
-        },
-      );
-      expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({
+      expect(attachNodeImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({
+        fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' },
+        visualConditioning: { render: { parameters: { width: 1024, height: 576, aspectRatio: '16:9' } } },
         width: 1024, height: 576, aspectRatio: '16:9',
-      }));
+      });
       expect(compileFableLoomVisualRequest).toHaveBeenCalledWith(expect.objectContaining({
         tag: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' }, kind: 'image',
       }));
@@ -1246,22 +1160,17 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(409);
       expect(response.body.code).toBe('FABLELOOM_EPISODE_ORDER_BLOCKED');
       expect(response.body.error).toContain('Finish storyboard images for Episode 1');
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
       expect(compileFableLoomVisualRequest).not.toHaveBeenCalled();
     });
 
     it('accepts a missing/empty prompt (i2i / edit / unconditional), defaulting it to empty', async () => {
-      imageGen.generateImage.mockResolvedValue({
-        generationId: 'gen-empty',
-        filename: 'test.png',
-        path: '/data/images/test.png'
-      });
       const response = await request(app)
         .post('/api/image-gen/generate')
         .send({});
 
       expect(response.status).toBe(200);
-      expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ prompt: '' }));
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ prompt: '' }));
     });
 
     it('rejects a Codex text-to-image request with no prompt and no init image (synchronous 400)', async () => {
@@ -1282,22 +1191,20 @@ describe('Image Gen Routes', () => {
     });
 
     it('rejects a NUL character in the prompt or negative prompt with 400 (#11862)', async () => {
-      imageGen.generateImage.mockClear();
       for (const body of [{ prompt: 'a\u0000b' }, { prompt: 'ok', negativePrompt: 'x\u0000' }]) {
         const response = await request(app).post('/api/image-gen/generate').send(body);
         expect(response.status).toBe(400);
       }
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 
     it('should pass optional parameters', async () => {
-      imageGen.generateImage.mockResolvedValue({ generationId: 'gen-002', filename: 'test2.png', path: '/data/images/test2.png' });
 
       await request(app)
         .post('/api/image-gen/generate')
         .send({ prompt: 'test', width: 512, height: 768, steps: 30, cfgScale: 7, seed: 42 });
 
-      expect(imageGen.generateImage).toHaveBeenCalledWith(
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(
         expect.objectContaining({ prompt: 'test', width: 512, height: 768, steps: 30, cfgScale: 7, seed: 42 })
       );
     });
@@ -1307,7 +1214,6 @@ describe('Image Gen Routes', () => {
     // JSON body too so a future internal caller (no files attached) doesn't
     // 400 just by listing weights.
     it('accepts up to 16 referenceStrengths entries within 0..1', async () => {
-      imageGen.generateImage.mockResolvedValue({ generationId: 'gen-ref', filename: 'r.png', path: '/data/images/r.png' });
       const response = await request(app)
         .post('/api/image-gen/generate')
         .send({ prompt: 'multi-ref', referenceStrengths: Array(16).fill(0.5) });
@@ -1328,9 +1234,6 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(400);
     });
 
-    // Local mode goes through the mediaJobQueue rather than calling
-    // generateImage synchronously; the route returns immediately with
-    // { jobId, status: 'queued', position } so the UI can attach SSE.
     it('local mode enqueues through mediaJobQueue and returns queued status', async () => {
       getSettings.mockResolvedValueOnce({ imageGen: { mode: 'local', local: { pythonPath: '/usr/bin/python3' } } });
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-job-001', position: 1, status: 'queued' });
@@ -1350,9 +1253,7 @@ describe('Image Gen Routes', () => {
         kind: 'image',
         params: expect.objectContaining({ prompt: 'a fox in a forest', pythonPath: '/usr/bin/python3', modelId: 'qwen-image-2.1' }),
       }));
-      // Synchronous generateImage MUST NOT be called in local mode — the
-      // queue takes ownership of the job lifecycle.
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
       expect(recordUserAction).toHaveBeenCalledWith(expect.objectContaining({
         type: 'media.image.enqueue',
         target: 'queued-job-001',
@@ -1461,7 +1362,7 @@ describe('Image Gen Routes', () => {
       // so the test must supply a configured local section. The override
       // contract — explicit `mode: 'local'` flips into queue mode regardless
       // of the saved default — is still what's being asserted here.
-      getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', local: { pythonPath: '/usr/bin/python3' } } });
+      getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test', local: { pythonPath: '/usr/bin/python3' } } });
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-job-002', position: 2, status: 'queued' });
 
       const response = await request(app)
@@ -1471,16 +1372,11 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.status).toBe('queued');
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' }));
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
-    // #21938 — an install that stores no settings.imageGen.mode must resolve
-    // the same default backend in preparation that generateImage resolves at
-    // execution time. Preparation used to treat unset as external, so a
-    // mode-less request fell through to synchronous imageGen.generateImage
-    // (bypassing the media queue) while input images were refused with
-    // IMAGE_EDIT_UNSUPPORTED_MODE even though execution renders local.
-    it('an unset install mode with a local python runtime enqueues instead of dispatching synchronously', async () => {
+    // #21938 — an unset install mode must resolve the same backend for input validation and submission.
+    it('an unset install mode with a local python runtime enqueues locally', async () => {
       getSettings.mockResolvedValueOnce({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } });
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-unset-local', position: 1, status: 'queued' });
 
@@ -1491,7 +1387,7 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.status).toBe('queued');
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' }));
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
     it('an unset install mode with an enabled cloud CLI enqueues through it', async () => {
@@ -1505,7 +1401,7 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.status).toBe('queued');
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' }));
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
     it('prompt-preview agrees with the queued render when the install mode is unset', async () => {
@@ -1517,7 +1413,7 @@ describe('Image Gen Routes', () => {
       const preview = await request(app).post('/api/image-gen/prompt-preview').send(body);
       expect(preview.status).toBe(200);
       expect(preview.body.mode).toBe('local');
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
 
       getSettings.mockResolvedValueOnce(settings);
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-unset-preview', status: 'queued' });
@@ -1812,9 +1708,7 @@ describe('Image Gen Routes', () => {
           prompt: 'a tavern at dusk',
         }),
       }));
-      // Synchronous generateImage MUST NOT be called in codex mode either —
-      // the queue takes ownership.
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
     // #11317: the compose preview runs the same preparation and Codex builder as
@@ -1852,7 +1746,7 @@ describe('Image Gen Routes', () => {
     // storyboard chip strip) flips into queue mode so renders serialize.
     it('per-request mode=codex override enqueues even when settings default is external', async () => {
       getSettings.mockResolvedValueOnce({
-        imageGen: { mode: 'external', codex: { enabled: true, model: 'gpt-5.4' } },
+        imageGen: { mode: 'external', sdapiUrl: 'https://example.test', codex: { enabled: true, model: 'gpt-5.4' } },
       });
       mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-codex-002', position: 2, status: 'queued' });
 
@@ -1867,7 +1761,7 @@ describe('Image Gen Routes', () => {
         kind: 'image',
         params: expect.objectContaining({ mode: 'codex' }),
       }));
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
     // Per-queue-item model override. `cloudModel` is dispatcher-level: it
@@ -1962,24 +1856,22 @@ describe('Image Gen Routes', () => {
     describe('cleaner resolution (body wins over saved setting)', () => {
       it('external mode: body denoise=true overrides saved setting=false', async () => {
         getSettings.mockResolvedValueOnce({
-          imageGen: { mode: 'external', external: { cleanC2PA: false, denoise: false } },
+          imageGen: { mode: 'external', sdapiUrl: 'https://example.test', external: { cleanC2PA: false, denoise: false } },
         });
-        imageGen.generateImage.mockResolvedValue({ filename: 'x.png', path: '/data/images/x.png' });
 
         await request(app).post('/api/image-gen/generate').send({ prompt: 'p', denoise: true });
 
-        expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ denoise: true, cleanC2PA: false }));
+        expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ denoise: true, cleanC2PA: false }));
       });
 
       it('external mode: omitted body inherits saved cleanC2PA=true + denoise=false', async () => {
         getSettings.mockResolvedValueOnce({
-          imageGen: { mode: 'external', external: { cleanC2PA: true, denoise: false } },
+          imageGen: { mode: 'external', sdapiUrl: 'https://example.test', external: { cleanC2PA: true, denoise: false } },
         });
-        imageGen.generateImage.mockResolvedValue({ filename: 'x.png', path: '/data/images/x.png' });
 
         await request(app).post('/api/image-gen/generate').send({ prompt: 'p' });
 
-        expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ cleanC2PA: true, denoise: false }));
+        expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ cleanC2PA: true, denoise: false }));
       });
 
       it.each([
@@ -2025,12 +1917,11 @@ describe('Image Gen Routes', () => {
       });
 
       it('defaults to cleanC2PA=true + denoise=false when neither body nor settings specify', async () => {
-        getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external' } });
-        imageGen.generateImage.mockResolvedValue({ filename: 'x.png', path: '/data/images/x.png' });
+        getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
 
         await request(app).post('/api/image-gen/generate').send({ prompt: 'p' });
 
-        expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ cleanC2PA: true, denoise: false }));
+        expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ cleanC2PA: true, denoise: false }));
       });
 
       it('legacy autoClean=true on settings does NOT silently enable denoise on read', async () => {
@@ -2039,22 +1930,20 @@ describe('Image Gen Routes', () => {
         // explicit opt-in. Upgrading users get cleanC2PA on (it defaults on
         // anyway) and denoise off until they explicitly toggle it.
         getSettings.mockResolvedValueOnce({
-          imageGen: { mode: 'external', external: { autoClean: true } },
+          imageGen: { mode: 'external', sdapiUrl: 'https://example.test', external: { autoClean: true } },
         });
-        imageGen.generateImage.mockResolvedValue({ filename: 'x.png', path: '/data/images/x.png' });
 
         await request(app).post('/api/image-gen/generate').send({ prompt: 'p' });
 
-        expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ cleanC2PA: true, denoise: false }));
+        expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ cleanC2PA: true, denoise: false }));
       });
 
       it('legacy autoClean=true on body maps to BOTH new flags via the coerceFormFields shim', async () => {
-        getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external' } });
-        imageGen.generateImage.mockResolvedValue({ filename: 'x.png', path: '/data/images/x.png' });
+        getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
 
         await request(app).post('/api/image-gen/generate').send({ prompt: 'p', autoClean: true });
 
-        expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ cleanC2PA: true, denoise: true }));
+        expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toEqual(expect.objectContaining({ cleanC2PA: true, denoise: true }));
       });
     });
 
@@ -2112,9 +2001,7 @@ describe('Image Gen Routes', () => {
           prompt: 'a tavern at dusk',
         }),
       }), { grokOperatorRender: true });
-      // Synchronous generateImage MUST NOT be called in grok mode either —
-      // the queue takes ownership.
-      expect(imageGen.generateImage).not.toHaveBeenCalled();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
     });
 
     it('grok mode with disabled toggle returns 400 GROK_IMAGEGEN_DISABLED', async () => {
@@ -2147,127 +2034,64 @@ describe('Image Gen Routes', () => {
   });
 
   describe('POST /api/image-gen/avatar', () => {
-    it('should generate an avatar', async () => {
-      imageGen.generateAvatar.mockResolvedValue({
-        generationId: 'gen-003',
-        filename: 'avatar.png',
-        path: '/data/images/avatar.png'
-      });
-
-      const response = await request(app)
-        .post('/api/image-gen/avatar')
-        .send({ name: 'Gandalf', characterClass: 'Wizard' });
-
-      expect(response.status).toBe(200);
-      expect(response.body.path).toBe('/data/images/avatar.png');
+    beforeEach(() => {
+      getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
     });
+    const listenerCounts = () => ['completed', 'failed', 'canceled'].map(name => mediaJobQueue.mediaJobEvents.listenerCount(name));
+    const submit = (data = { persistToCharacter: true }) => request(app).post('/api/image-gen/avatar').send(data);
+    const path = '/data/images/finished.png';
+    const finish = id => mediaJobQueue.mediaJobEvents.emit('completed', { id, status: 'completed', result: { path } });
 
-    it('should accept empty body for default avatar and return a response shape', async () => {
-      imageGen.generateAvatar.mockResolvedValue({
-        generationId: 'gen-004',
-        filename: 'default.png',
-        path: '/data/images/default.png'
+    it.each([{}, { prompt: 'explicit portrait' }])('queues a portrait without changing the character by default', async data => {
+      const { body, status } = await submit(data);
+      expect(status).toBe(202);
+      expect(body).toEqual({ jobId: 'mock-image-job' });
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({
+        mode: 'external', prompt: data.prompt || 'a photographic portrait', width: 512, height: 512, negativePrompt: 'nude, nsfw',
       });
-
-      const response = await request(app)
-        .post('/api/image-gen/avatar')
-        .send({});
-
-      expect(response.status).toBe(200);
-      expect(response.body.generationId).toBe('gen-004');
-      expect(response.body.filename).toBe('default.png');
-      expect(response.body.path).toBe('/data/images/default.png');
-    });
-
-    it('persists the rendered path onto the character when persistToCharacter is set', async () => {
-      imageGen.generateAvatar.mockResolvedValue({
-        generationId: 'gen-005',
-        filename: 'avatar.png',
-        path: '/data/images/avatar.png',
-      });
-
-      const response = await request(app)
-        .post('/api/image-gen/avatar')
-        .send({ name: 'Gandalf', characterClass: 'Wizard', persistToCharacter: true });
-
-      expect(response.status).toBe(200);
-      expect(response.body.path).toBe('/data/images/avatar.png');
-      expect(characterService.setAvatar).toHaveBeenCalledWith('/data/images/avatar.png');
-    });
-
-    it('does NOT persist to the character when persistToCharacter is omitted', async () => {
-      imageGen.generateAvatar.mockResolvedValue({
-        generationId: 'gen-006',
-        filename: 'avatar.png',
-        path: '/data/images/avatar.png',
-      });
-
-      const response = await request(app)
-        .post('/api/image-gen/avatar')
-        .send({ name: 'Gandalf', characterClass: 'Wizard' });
-
-      expect(response.status).toBe(200);
+      finish(body.jobId);
+      await Promise.resolve();
       expect(characterService.setAvatar).not.toHaveBeenCalled();
     });
-  });
 
-  // Local and cloud backends resolve when the render STARTS, so the PNG behind
-  // the returned path does not exist yet (and may never).
-  describe('POST /api/image-gen/avatar with a job-based backend', () => {
-    const runningJob = ({ jobId }) => ({
-      jobId, generationId: jobId, filename: `${jobId}.png`, path: `/data/images/${jobId}.png`, status: 'running',
-    });
-    const listenerCounts = () => ['completed', 'failed', 'canceled'].map(name => imageGenEvents.listenerCount(name));
-    const startAvatarRender = () => request(app)
-      .post('/api/image-gen/avatar')
-      .send({ persistToCharacter: true });
-
-    it('persists the avatar only once its own job completes', async () => {
+    it('persists the actual result of its own completed job only', async () => {
       const before = listenerCounts();
-      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
-
-      const { body } = await startAvatarRender();
-
-      expect(body).toMatchObject({ status: 'running', path: `/data/images/${body.jobId}.png` });
-      imageGenEvents.emit('completed', { generationId: 'other-job', path: '/data/images/other-job.png' });
+      const { body, status } = await submit();
+      expect(status).toBe(202);
+      expect(body).toEqual({ jobId: expect.any(String) });
+      finish('foreign-job');
+      await Promise.resolve();
       expect(characterService.setAvatar).not.toHaveBeenCalled();
-
-      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
-      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+      finish(body.jobId);
+      await Promise.resolve();
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(path);
       expect(listenerCounts()).toEqual(before);
     });
 
-    it.each(['failed', 'canceled'])('leaves the avatar unchanged when the job emits %s', async (outcome) => {
+    it.each(['failed', 'canceled'])('leaves the avatar unchanged after a %s job', async outcome => {
       const before = listenerCounts();
-      imageGen.generateAvatar.mockImplementation(async (params) => runningJob(params));
-
-      const { body } = await startAvatarRender();
-      imageGenEvents.emit(outcome, { generationId: body.jobId, error: 'Example render failure' });
-      imageGenEvents.emit('completed', { generationId: body.jobId, path: body.path });
-
+      const { body } = await submit();
+      mediaJobQueue.mediaJobEvents.emit(outcome, { id: body.jobId, status: outcome });
+      finish(body.jobId);
+      await Promise.resolve();
       expect(characterService.setAvatar).not.toHaveBeenCalled();
       expect(listenerCounts()).toEqual(before);
     });
 
-    it('persists a job that completes before the dispatcher returns', async () => {
-      imageGen.generateAvatar.mockImplementation(async (params) => {
-        const job = runningJob(params);
-        imageGenEvents.emit('completed', { generationId: job.jobId, path: job.path });
-        return job;
+    it('persists a job that completes before the enqueue returns', async () => {
+      mediaJobQueue.enqueueJob.mockImplementationOnce(async (_, { jobId }) => {
+        finish(jobId);
+        return { jobId };
       });
-
-      const { body } = await startAvatarRender();
-
-      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(body.path);
+      const { status } = await submit();
+      expect(status).toBe(202);
+      expect(characterService.setAvatar).toHaveBeenCalledExactlyOnceWith(path);
     });
 
-    it('drops its listeners when the dispatcher rejects', async () => {
+    it('drops its listeners when the queue rejects', async () => {
       const before = listenerCounts();
-      imageGen.generateAvatar.mockRejectedValue(new Error('Example dispatch failure'));
-
-      const response = await startAvatarRender();
-
-      expect(response.status).toBe(500);
+      mediaJobQueue.enqueueJob.mockRejectedValueOnce(new Error('Example dispatch failure'));
+      expect((await submit()).status).toBe(500);
       expect(listenerCounts()).toEqual(before);
     });
   });
@@ -2301,32 +2125,21 @@ describe('Image Gen Routes', () => {
     });
   });
 
-  // GET /:jobId/events and POST /cancel both go through the dispatcher's
-  // attachSseClient/cancel — these tests lock in that contract so a future
-  // refactor can't accidentally re-couple them to the local provider.
-  describe('SSE attach + cancel via dispatcher', () => {
+  describe('SSE attach + cancel via queue', () => {
     it('GET /:jobId/events returns 404 when no provider owns the job', async () => {
-      imageGen.attachSseClient.mockReturnValueOnce(false);
+      mediaJobQueue.attachSseClient.mockReturnValueOnce(false);
       const response = await request(app).get('/api/image-gen/missing-job/events');
       expect(response.status).toBe(404);
       expect(response.body.error).toMatch(/not found/i);
       expect(response.body.code).toBe('NOT_FOUND');
-      expect(imageGen.attachSseClient).toHaveBeenCalledWith('missing-job', expect.anything());
+      expect(mediaJobQueue.attachSseClient).toHaveBeenCalledWith('missing-job', expect.anything());
     });
 
-    it('POST /cancel returns 404 when no provider had a job', async () => {
-      imageGen.cancel.mockReturnValueOnce(false);
+    it('POST /cancel returns 404 when the queue has no active image', async () => {
       const response = await request(app).post('/api/image-gen/cancel');
       expect(response.status).toBe(404);
       expect(response.body).toMatchObject({ code: 'NOT_FOUND' });
-      expect(imageGen.cancel).toHaveBeenCalled();
-    });
-
-    it('POST /cancel returns ok=true when a provider cancelled', async () => {
-      imageGen.cancel.mockReturnValueOnce(true);
-      const response = await request(app).post('/api/image-gen/cancel');
-      expect(response.status).toBe(200);
-      expect(response.body.ok).toBe(true);
+      expect(mediaJobQueue.cancelJob).not.toHaveBeenCalled();
     });
 
     it('POST /cancel { all: true } cancels every queued/running image job', async () => {
@@ -2342,8 +2155,6 @@ describe('Image Gen Routes', () => {
       expect(mediaJobQueue.cancelJob).toHaveBeenCalledTimes(3);
       // Queued jobs cancelled before the running one — slot doesn't refill mid-loop.
       expect(mediaJobQueue.cancelJob.mock.calls.map((c) => c[0])).toEqual(['b', 'c', 'a']);
-      // Belt-and-braces: legacy single-process cancel also poked.
-      expect(imageGen.cancel).toHaveBeenCalled();
     });
 
     it('POST /cancel { jobIds } cancels only the named queued/running image jobs', async () => {
@@ -2356,7 +2167,6 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ ok: true, canceled: 2, attempted: 2 });
       expect(mediaJobQueue.cancelJob.mock.calls).toEqual([['queued-owned'], ['running-owned']]);
-      expect(imageGen.cancel).not.toHaveBeenCalled();
     });
 
     it('POST /cancel (no jobId) picks the most-recently-submitted job by queuedAt — NOT the listJobs() ordering', async () => {
@@ -2414,15 +2224,12 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(400);
       expect(response.body.code).toBe('VALIDATION_ERROR');
       expect(mediaJobQueue.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancel).not.toHaveBeenCalled();
     });
 
     it('rejects a non-boolean all flag with 400', async () => {
       const response = await request(app).post('/api/image-gen/cancel').send({ all: 'yes' });
       expect(response.status).toBe(400);
       expect(mediaJobQueue.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancel).not.toHaveBeenCalled();
     });
 
     it('409s for a known terminal job without touching live job B or any bulk method', async () => {
@@ -2434,29 +2241,14 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(409);
       expect(response.body.code).toBe('ALREADY_TERMINAL');
       expect(mediaJobQueue.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancel).not.toHaveBeenCalled();
     });
 
-    it('404s for an unknown id after asking providers for that exact id only', async () => {
+    it('404s for an unknown id without touching any provider', async () => {
       mediaJobQueue.listJobs.mockReturnValueOnce([{ id: 'running-b', kind: 'image', status: 'running' }]);
-      imageGen.cancelJob.mockReturnValueOnce(false);
       const response = await request(app).post('/api/image-gen/cancel').send({ jobId: 'expired-a' });
       expect(response.status).toBe(404);
       expect(response.body.code).toBe('NOT_FOUND');
-      expect(imageGen.cancelJob).toHaveBeenCalledWith('expired-a');
       expect(mediaJobQueue.cancelJob).not.toHaveBeenCalled();
-      expect(imageGen.cancel).not.toHaveBeenCalled();
-    });
-
-    it('cancels an exact legacy-provider job the queue does not know, never the bulk path', async () => {
-      mediaJobQueue.listJobs.mockReturnValueOnce([]);
-      imageGen.cancelJob.mockReturnValueOnce(true);
-      const response = await request(app).post('/api/image-gen/cancel').send({ jobId: ' codex-1 ' });
-      expect(response.status).toBe(200);
-      expect(response.body.ok).toBe(true);
-      expect(imageGen.cancelJob).toHaveBeenCalledWith('codex-1');
-      expect(imageGen.cancel).not.toHaveBeenCalled();
     });
 
     it('maps a queue-reported ALREADY_TERMINAL race (job finished mid-request) to 409', async () => {
@@ -2464,7 +2256,7 @@ describe('Image Gen Routes', () => {
       mediaJobQueue.cancelJob.mockResolvedValueOnce({ ok: false, code: 'ALREADY_TERMINAL', status: 'completed', error: 'Job is already finishing' });
       const response = await request(app).post('/api/image-gen/cancel').send({ jobId: 'racing' });
       expect(response.status).toBe(409);
-      expect(imageGen.cancel).not.toHaveBeenCalled();
+      expect(mediaJobQueue.cancelJob.mock.calls).toEqual([['racing']]);
     });
   });
 

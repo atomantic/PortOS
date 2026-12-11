@@ -67,6 +67,7 @@ vi.mock('../../lib/maintenanceAdmission.js', async (importOriginal) => ({
 }));
 
 vi.mock('../../lib/mediaModels.js', () => ({
+  isEditOnly: () => false,
   getImageModels: vi.fn(() => [
     { id: 'flux2-example', runner: 'flux2', quantization: 'sdnq' },
     { id: 'flux2-example-bf16', runner: 'flux2', quantization: 'none' },

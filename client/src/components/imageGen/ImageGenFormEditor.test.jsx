@@ -64,7 +64,7 @@ function renderEditor({
 
 describe('ImageGenFormEditor submit guard', () => {
   it('names the batch size control and hides its multiplication glyph', () => {
-    renderEditor({ derived: { isAsyncMode: true } });
+    renderEditor();
     expect(screen.getByRole('spinbutton', { name: 'Batch size' })).toBeInTheDocument();
     expect(screen.getByText('×', { selector: 'span[aria-hidden="true"]' })).toBeInTheDocument();
   });

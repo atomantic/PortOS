@@ -10,8 +10,9 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
  */
 
 import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { createHash, randomUUID } from 'crypto';
+import { getSettings } from '../settings.js';
+import { atomicWrite, ensureDir, PATHS, UUID_RE } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
@@ -35,11 +36,21 @@ export function validateSdUrl(rawUrl) {
   return url.origin;
 }
 
-async function detectModel(baseUrl) {
+// Bind delayed jobs to the selected origin without persisting a private URL in
+// the queue. A settings change must not send a pending prompt to a different host.
+export function configuredSdUrl(settings) {
+  return settings?.imageGen?.external?.sdapiUrl || settings?.imageGen?.sdapiUrl || null;
+}
+
+export function sdTarget(url) {
+  return createHash('sha256').update(validateSdUrl(url)).digest('hex');
+}
+
+async function detectModel(baseUrl, signal) {
   if (cachedModel.name && cachedModel.baseUrl === baseUrl && Date.now() - cachedModel.timestamp < MODEL_CACHE_TTL) {
     return cachedModel.name;
   }
-  const res = await fetchWithTimeout(`${baseUrl}/sdapi/v1/options`, {}, 10000).catch(() => null);
+  const res = await fetchWithTimeout(`${baseUrl}/sdapi/v1/options`, { signal }, 10000).catch(() => null);
   if (!res?.ok) return 'unknown';
   const options = await res.json().catch(() => null);
   const model = options?.sd_model_checkpoint || 'unknown';
@@ -60,8 +71,7 @@ export async function checkConnection(sdapiUrl) {
   return { connected: true, model, mode: IMAGE_GEN_MODE.EXTERNAL, baseUrl };
 }
 
-function startProgressPolling(baseUrl, job) {
-  const { generationId } = job;
+function startProgressPolling(baseUrl, generationId, signal) {
   let lastPercent = -1;
   let lastImageEmit = -Infinity;
   let lastPreviewId = -1;
@@ -76,13 +86,13 @@ function startProgressPolling(baseUrl, job) {
       // A1111 reports active only when id_task matches the running task.
       // The global progress endpoint has no such guarantee.
       const res = await fetchWithTimeout(`${baseUrl}/internal/progress`, {
-        method: 'POST',
+        method: 'POST', signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id_task: generationId, id_live_preview: lastPreviewId, live_preview: livePreview }),
       }, 5000).catch(() => null);
       if (!res?.ok) return;
       const data = await res.json().catch(() => null);
-      if (stopped || data?.active !== true || (data.id_task !== undefined && data.id_task !== generationId)) return;
+      if (stopped || signal.aborted || data?.active !== true || (data.id_task !== undefined && data.id_task !== generationId)) return;
 
       const { progress, eta, live_preview: preview, id_live_preview: previewId } = data;
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) return;
@@ -96,11 +106,9 @@ function startProgressPolling(baseUrl, job) {
       if (currentImage) {
         lastImageEmit = Date.now();
         if (Number.isInteger(previewId)) lastPreviewId = previewId;
-        job.currentImage = currentImage;
       }
-      job.progress = progress;
-      job.eta = Number.isFinite(eta) && eta >= 0 ? eta : null;
-      imageGenEvents.emit('progress', { generationId, progress, eta: job.eta, currentImage });
+      const etaMs = Number.isFinite(eta) && eta >= 0 ? Math.round(eta * 1000) : null;
+      imageGenEvents.emit('progress', { generationId, progress, etaMs, currentImage });
     } catch (err) {
       stop();
       console.error(`❌ External image generation progress polling failed: ${err.message}`);
@@ -116,15 +124,45 @@ function startProgressPolling(baseUrl, job) {
   return stop;
 }
 
-let activeJob = null;
-export const getActiveJob = () => activeJob;
+const requests = new Map();
 
-export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, height, steps, cfgScale, seed, correlationId, visualProfile, visualProfileRevision, promptAdditions, cleanC2PA = false, denoise = false }) {
-  const baseUrl = validateSdUrl(sdapiUrl);
-  const model = await detectModel(baseUrl);
+export function cancel(jobId) {
+  const controller = requests.get(jobId);
+  if (!controller) return false;
+  controller.abort();
+  return true;
+}
+
+export async function generateImage({ jobId = randomUUID(), ...params }) {
+  if (typeof jobId !== 'string' || !UUID_RE.test(jobId)) throw new Error('Invalid external image job id');
+  const controller = new AbortController();
+  requests.set(jobId, controller);
+  try {
+    const sdapiUrl = params.sdapiUrl ?? configuredSdUrl(await getSettings());
+    const baseUrl = validateSdUrl(sdapiUrl);
+    if (params.sdTarget && params.sdTarget !== sdTarget(baseUrl)) {
+      throw new Error('The configured SD API endpoint changed. Submit the render again.');
+    }
+    controller.signal.throwIfAborted();
+    const model = await detectModel(baseUrl, controller.signal);
+    controller.signal.throwIfAborted();
+    return await render(params, jobId, baseUrl, model, controller.signal);
+  } catch (err) {
+    imageGenEvents.emit('failed', {
+      mode: IMAGE_GEN_MODE.EXTERNAL,
+      generationId: jobId,
+      error: err.message === 'fetch failed' ? 'Network error contacting image generation service' : err.message,
+    });
+    throw err;
+  } finally {
+    requests.delete(jobId);
+    controller.abort();
+  }
+}
+
+async function render({ prompt, negativePrompt, width, height, steps, cfgScale, seed, visualProfile, visualProfileRevision, promptAdditions, cleanC2PA = false, denoise = false }, generationId, baseUrl, model, signal) {
   const isFlux = model?.toLowerCase().includes('flux');
 
-  const generationId = randomUUID();
   const payload = {
     force_task_id: generationId,
     prompt,
@@ -140,22 +178,12 @@ export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, h
   };
 
   console.log(`🎨 Generating image [${generationId.slice(0, 8)}] external (${payload.width}x${payload.height}, ${payload.steps} steps)`);
-  imageGenEvents.emit('started', { generationId, totalSteps: payload.steps, ...(correlationId && { correlationId }) });
-  const job = {
-    generationId, prompt, negativePrompt,
-    width: payload.width, height: payload.height, steps: payload.steps,
-    cfgScale: payload.cfg_scale, seed: payload.seed,
-    modelId: model, mode: IMAGE_GEN_MODE.EXTERNAL,
-    step: null, progress: null, totalSteps: payload.steps, currentImage: null,
-    createdAt: new Date().toISOString(),
-  };
-
-  activeJob = job;
-  const stopPolling = startProgressPolling(baseUrl, job);
+  imageGenEvents.emit('started', { generationId, totalSteps: payload.steps });
+  const stopPolling = startProgressPolling(baseUrl, generationId, signal);
   try {
     const res = await fetchWithTimeout(
       `${baseUrl}/sdapi/v1/txt2img`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
+      { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
       300000
     );
     stopPolling();
@@ -165,11 +193,14 @@ export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, h
     }
 
     const data = await res.json();
+    signal.throwIfAborted();
     if (!data.images?.length) throw new Error('SD API returned no images');
 
+    // Publication owns the outcome once the response has been accepted.
+    requests.delete(generationId);
     return await withBackupAssetPublication(async () => {
       await ensureDir(PATHS.images);
-      const filename = `${randomUUID()}.png`;
+      const filename = `${generationId}.png`;
       const pngPath = join(PATHS.images, filename);
       const ownSidecarPath = join(PATHS.images, `${filename.slice(0, -4)}.metadata.json`);
       const sidecarPath = visualProfile ? ownSidecarPath : null;
@@ -187,21 +218,11 @@ export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, h
         await autoCleanGeneratedImage({ cleanC2PA, denoise, pngPath, sidecarPath, mode: IMAGE_GEN_MODE.EXTERNAL });
         const path = `/data/images/${filename}`;
         console.log(`🖼️ Image saved: ${filename}`);
-        if (activeJob === job) activeJob = null;
-        imageGenEvents.emit('completed', { mode: IMAGE_GEN_MODE.EXTERNAL, generationId, path, filename });
+        imageGenEvents.emit('completed', { mode: IMAGE_GEN_MODE.EXTERNAL, generationId, path, filename, model });
         return { generationId, filename, path, mode: IMAGE_GEN_MODE.EXTERNAL, model };
       });
     });
-  } catch (err) {
-    if (activeJob === job) activeJob = null;
-    imageGenEvents.emit('failed', {
-      mode: IMAGE_GEN_MODE.EXTERNAL,
-      generationId,
-      error: err.message === 'fetch failed' ? 'Network error contacting image generation service' : err.message,
-    });
-    throw err;
   } finally {
     stopPolling();
-    if (activeJob === job) activeJob = null;
   }
 }

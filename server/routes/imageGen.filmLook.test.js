@@ -49,7 +49,7 @@ vi.mock('../services/htmlComposition/browser.js', () => ({
 
 vi.mock('../services/imageGen/index.js', async () => {
   const actual = await vi.importActual('../services/imageGen/index.js');
-  return { ...actual, checkConnection: vi.fn(), generateImage: vi.fn(), generateAvatar: vi.fn(), attachSseClient: vi.fn(() => false), cancel: vi.fn(() => false) };
+  return { ...actual, checkConnection: vi.fn() };
 });
 vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({ imageGen: { mode: 'external' } })),

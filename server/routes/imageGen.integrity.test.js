@@ -32,10 +32,6 @@ vi.mock('../lib/hfCache.js', async (importOriginal) => ({
 
 vi.mock('../services/imageGen/index.js', () => ({
   checkConnection: vi.fn(),
-  generateImage: vi.fn(),
-  generateAvatar: vi.fn(),
-  attachSseClient: vi.fn(() => false),
-  cancel: vi.fn(() => false),
   IMAGE_GEN_MODE: { EXTERNAL: 'external', LOCAL: 'local', CODEX: 'codex' },
   IMAGE_GEN_MODES: ['external', 'local', 'codex'],
   resolveImageCleaners: () => ({ cleanC2PA: true, denoise: false }),

@@ -80,7 +80,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 ## Common entry points
 
 - [Image preparation](imageGen/prepareParams.js) resolves model selection and
-  input policy. [Image dispatch](imageGen/index.js) selects the backend.
+  input policy. [Image submission](imageGen/submitJob.js) enqueues the prepared request.
 - [Media queue](mediaJobQueue/index.js) owns admission, cancellation and recovery.
   Register completion hooks before resuming completion recovery.
 - [Docker discovery](dockerEngine.js) selects a local engine. The contained

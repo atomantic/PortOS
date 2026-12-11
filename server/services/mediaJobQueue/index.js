@@ -16,7 +16,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { refuseRetiredTraining, assertRetiredDataAvailable } from '../../lib/retiredLoraTraining.js';
 import { assertFlux2InputsCompatible } from '../../lib/localImageModelInputs.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
-import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
+import { mediaJobExecutionLane, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
 import { JOB_KINDS, mediaRecoveryPending } from '../../lib/mediaRecoveryActivity.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -344,7 +344,7 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   if (!JOB_KINDS.includes(kind)) {
     throw new Error(`enqueueJob: invalid kind '${kind}'`);
   }
-  if (kind === 'image' && !isRemoteMediaJob({ kind, params }) && !CLOUD_IMAGE_GEN_MODES.includes(params?.mode)
+  if (kind === 'image' && mediaJobExecutionLane({ kind, mode: params?.mode, remote: isRemoteMediaJob({ kind, params }) }) === 'gpu'
     && params?.referenceImagePaths?.length && (params.initImagePath || params.loraFilenames?.length || params.loraPaths?.length)) {
     const { getImageModels } = await import('../../lib/mediaModels.js');
     const model = getImageModels().find(entry => entry.id === (params.modelId ?? LOCAL_IMAGEGEN_DEFAULT_MODEL));

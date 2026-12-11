@@ -56,7 +56,7 @@ export const QUEUE_IMPORTING_RUNTIMES = Object.freeze(['topazUpscale', 'falUpsca
 export const MEDIA_RUNTIME_MODULES = Object.freeze([
   ...QUEUE_IMPORTING_RUNTIMES,
   'mindMediaDrafts', 'videoLocal', 'videoGrok', 'videoFal', 'videoReactor', 'videoRunway', 'videoGemini', 'videoHiggsfield', 'videoGoogle',
-  'imageUpscale', 'imageLocal', 'imageCodex', 'imageGrok', 'imageAgy', 'imageFal', 'imageRunway', 'imageHiggsfield', 'imageGoogle', 'imageGemini',
+  'imageUpscale', 'imageExternal', 'imageLocal', 'imageCodex', 'imageGrok', 'imageAgy', 'imageFal', 'imageRunway', 'imageHiggsfield', 'imageGoogle', 'imageGemini',
   'audioLocal', 'sharingCopy', 'htmlComposition', 'superCollider',
   'audioRemote', 'imageRemote', 'videoRemote',
   'reviewedReference', 'finishVisualProfile', 'imageVerifier', 'topazStaging', 'videoModelSelection',

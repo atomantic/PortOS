@@ -7,9 +7,7 @@ import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
  * or the Codex CLI built-in image_gen tool, depending on settings.imageGen.mode
  * (or the per-request `mode` override).
  *
- * Generic endpoints (status, generate, avatar) go through the dispatcher.
- * Async-mode endpoints (events SSE, cancel) also go through the dispatcher
- * which routes the jobId to whichever provider owns it. Local-only endpoints
+ * The media queue owns generation, SSE and cancellation. Local-only endpoints
  * (gallery, loras, models, delete) target the local module directly.
  */
 
@@ -51,7 +49,6 @@ import { itemKey } from '../lib/mediaItemKey.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import * as characterService from '../services/character.js';
-import { imageGenEvents } from '../services/imageGenEvents.js';
 import { randomUUID } from 'crypto';
 import { getSettings } from '../services/settings.js';
 import { deleteImageHostedCopy } from '../services/hostedRenderRemoteDelete.js';
@@ -74,7 +71,7 @@ import {
   updatePromptSchema,
   uploadImageSchema,
 } from '../lib/imageGenValidation.js';
-import { enqueueLoggedImage, executeImageGenerate, queuedImageResponse } from '../services/imageGen/submitJob.js';
+import { enqueueLoggedImage, executeImageGenerate, queuedImageResponse, submitObservedImage } from '../services/imageGen/submitJob.js';
 const router = Router();
 
 router.get('/runway-models', asyncHandler(async (_req, res) => {
@@ -142,15 +139,18 @@ router.get('/status', asyncHandler(async (req, res) => {
 }));
 
 router.get('/active', asyncHandler(async (_req, res) => {
-  const activeJob = await imageGen.getActiveJob();
+  const providerJob = await imageGen.getActiveJob();
   const queueRunning = listJobs({ kind: 'image', status: 'running' }).map((job) => ({
     jobId: job.id,
     generationId: job.id,
     status: job.status,
     position: job.position,
     startedAt: job.startedAt || null,
+    progress: job.progress,
     params: job.params,
   }));
+  const external = queueRunning.find(job => job.params?.mode === IMAGE_GEN_MODE.EXTERNAL);
+  const activeJob = providerJob || (external ? { ...external.params, ...external } : null);
   const serviceJobs = (await imageGen.getActiveJobs?.()) || [];
   const seen = new Set();
   const activeJobs = [];
@@ -222,41 +222,24 @@ router.post('/generate', imageGenUploads, asyncHandler(async (req, res) => {
   }
 }));
 
-/**
- * Persist a job-based avatar render once it succeeds. Local and cloud backends
- * resolve when the render starts, and a failed or canceled one leaves no PNG.
- * Call before dispatch (a job can end first); returns the listener cleanup.
- */
-function persistAvatarOnCompletion(jobId) {
-  const onCompleted = (event) => {
-    if (event?.generationId !== jobId) return;
-    detach();
-    characterService.setAvatar(event.path)
-      .catch((err) => console.error(`❌ Character avatar save failed [${jobId.slice(0, 8)}]: ${err.message}`));
-  };
-  const onUnsuccessful = (event) => { if (event?.generationId === jobId) detach(); };
-  const listeners = [['completed', onCompleted], ['failed', onUnsuccessful], ['canceled', onUnsuccessful]];
-  const detach = () => listeners.forEach(([name, listener]) => imageGenEvents.off(name, listener));
-  listeners.forEach(([name, listener]) => imageGenEvents.on(name, listener));
-  return detach;
-}
-
 router.post('/avatar', asyncHandler(async (req, res) => {
   const data = validateRequest(avatarSchema, req.body);
-  const jobId = randomUUID();
-  const detach = data.persistToCharacter ? persistAvatarOnCompletion(jobId) : null;
-  const result = await imageGen.generateAvatar({ ...data, jobId }).catch((err) => {
-    detach?.();
-    throw err;
-  });
-  // A result without a job id is already on disk (external SD-API).
-  // `result.path` is server-generated as `/data/images/<file>`, so it's safe to
-  // persist without re-validating against the path regex.
-  if (detach && !result?.jobId) {
-    detach();
-    if (result?.path) await characterService.setAvatar(result.path);
+  const params = {
+    prompt: data.prompt || imageGen.buildAvatarPrompt(data),
+    width: 512,
+    height: 512,
+    negativePrompt: 'nude, nsfw',
+  };
+  const options = { source: routeSource(req), grokOperatorRender: requestHasOperatorHostControl(req) };
+  const { body: { jobId }, completion } = data.persistToCharacter
+    ? await submitObservedImage(params, options)
+    : await executeImageGenerate(params, {}, options);
+  if (completion) {
+    completion.then(job => {
+      if (job.status === 'completed' && job.result?.path) return characterService.setAvatar(job.result.path);
+    }).catch(err => console.error(`❌ Character avatar save failed [${jobId.slice(0, 8)}]: ${err.message}`));
   }
-  res.json(result);
+  res.status(202).json({ jobId });
 }));
 
 // Save an uploaded image into the gallery dir so callers (e.g. author
@@ -350,14 +333,9 @@ router.get('/gallery/facets', galleryReads.facets);
 router.post('/gallery/lookup', galleryReads.lookup);
 router.get('/gallery', galleryReads.list);
 
-// SSE progress stream. Local renders run via the mediaJobQueue and emit
-// `queued` → `started` → `progress` → `complete` events; the queue owns the
-// SSE attachment for those. Codex still produces job-keyed SSE through its
-// own provider — fall through to the dispatcher when the queue doesn't know
-// the job. External backend has no SSE (it's blocking).
+// One queue stream follows an image from admission through completion.
 router.get('/:jobId/events', (req, res) => {
   if (attachQueueSseClient(req.params.jobId, res)) return;
-  if (imageGen.attachSseClient(req.params.jobId, res)) return;
   throw new ServerError('Job not found or expired', { status: 404 });
 });
 
@@ -372,31 +350,15 @@ router.post('/cancel', asyncHandler(async (req, res) => {
   //      to another job or a bulk cancel (#9932). A malformed id is a 400.
   //   4. No jobId — cancel the newest queued/running local image job (most
   //      recent activity wins, matching the user's last "submit" gesture).
-  //   5. No queue match — fall through to the codex-mode cancel.
   const { jobId: requestedJobId, jobIds, all } = validateRequest(imageCancelBodySchema, req.body ?? {});
   const imageJobs = listJobs({ kind: 'image' });
   const cancellable = imageJobs.filter((j) => j.status === 'queued' || j.status === 'running');
-  if (jobIds !== undefined) {
-    const selected = new Set(jobIds);
-    const ordered = cancellable.filter((j) => selected.has(j.id)).sort((a, b) => {
-      if (a.status === b.status) return 0;
-      return a.status === 'queued' ? -1 : 1;
-    });
+  if (jobIds !== undefined || all === true) {
+    const selected = jobIds === undefined ? null : new Set(jobIds);
+    // Cancel queued jobs first so a freed slot doesn't refill mid-request.
+    const ordered = cancellable.filter(j => !selected || selected.has(j.id))
+      .sort((a, b) => Number(a.status === 'running') - Number(b.status === 'running'));
     const results = await Promise.all(ordered.map((j) => cancelJob(j.id).catch((err) => ({ ok: false, error: err.message }))));
-    return res.json({ ok: true, canceled: results.filter((r) => r?.ok).length, attempted: results.length });
-  }
-  if (all === true) {
-    // Cancel queued first so the running job's slot doesn't get refilled the
-    // moment we cancel it. Settle individually so one stale job doesn't
-    // block the rest. cancellable is already a fresh filter() result.
-    const ordered = cancellable.sort((a, b) => {
-      if (a.status === b.status) return 0;
-      return a.status === 'queued' ? -1 : 1;
-    });
-    const results = await Promise.all(ordered.map((j) => cancelJob(j.id).catch((err) => ({ ok: false, error: err.message }))));
-    // Belt-and-braces: also poke the legacy single-process cancel so any
-    // in-flight gen outside the queue (codex sync mode) gets stopped.
-    imageGen.cancel();
     return res.json({ ok: true, canceled: results.filter((r) => r?.ok).length, attempted: results.length });
   }
   if (requestedJobId) {
@@ -407,9 +369,7 @@ router.post('/cancel', asyncHandler(async (req, res) => {
       }
       return res.json(assertCancelResult(await cancelJob(known.id)));
     }
-    // Not in the queue — it may be a legacy provider job (sync codex/grok/agy/
-    // fal, local) the dispatcher owns. Exact-ID only; never the bulk path.
-    return res.json(assertCancelResult(imageGen.cancelJob(requestedJobId)));
+    throw new ServerError('Job not found or expired', { status: 404, code: 'NOT_FOUND' });
   } else if (cancellable.length) {
     // "Most recent submit" — explicitly sort by queuedAt DESC instead of
     // relying on listJobs() ordering (which puts gpuRunning before
@@ -424,7 +384,7 @@ router.post('/cancel', asyncHandler(async (req, res) => {
     });
     return res.json(assertCancelResult(await cancelJob(latestSubmitFirst[0].id)));
   }
-  res.json(assertCancelResult(imageGen.cancel(), { notFoundMessage: 'No active image render' }));
+  throw new ServerError('No active image render', { status: 404, code: 'NOT_FOUND' });
 }));
 
 // Deletes on the machine that owns the image (services/mediaRemoteDelete.js):

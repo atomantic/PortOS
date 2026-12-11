@@ -101,43 +101,14 @@ vi.mock('../feeds.js', () => ({
   markItemRead: vi.fn(async () => ({ updated: true })),
   markAllRead: vi.fn(async () => ({ marked: 0 })),
 }));
-// imageGen dispatcher — tests pin the dispatch and let us assert what mode
-// the voice tool forwards. The settings mock controls the codex-enabled gate.
-// For async modes (local/codex) the mock also simulates the per-provider
-// 'completed' event the real providers emit on imageGenEvents — without
-// that, the tool's await would hang for 5 minutes.
 const codexEnabledRef = { value: false };
-// Drives settings.location for the weather_now configured-location tests.
 const settingsLocationRef = { value: null };
-
-// Hoisting note: vi.mock factories run before the module under test loads,
-// so we can't import imageGenEvents up here. Instead, do the import lazily
-// inside the mock factory using vi.importActual.
-let _imageGenEvents = null;
-const getEvents = async () => {
-  if (!_imageGenEvents) _imageGenEvents = (await vi.importActual('../imageGenEvents.js')).imageGenEvents;
-  return _imageGenEvents;
-};
-
-const generateImageMock = vi.fn(async (params) => {
-  const mode = params?.mode || 'external';
-  const generationId = params?.jobId || `mock-${Math.random().toString(36).slice(2, 10)}`;
-  const result = { generationId, filename: 'mock.png', path: '/data/images/mock.png', mode };
-  if (mode === 'local' || mode === 'codex') {
-    // Fire the completion event after generateImage resolves so the tool
-    // has time to register its listener with the captured generationId.
-    setImmediate(async () => {
-      const events = await getEvents();
-      events.emit('completed', { generationId, path: result.path, filename: result.filename });
-    });
-  }
-  return result;
-});
-vi.mock('../imageGen/index.js', () => ({
-  generateImage: (...args) => generateImageMock(...args),
-  IMAGE_GEN_MODE: { EXTERNAL: 'external', LOCAL: 'local', CODEX: 'codex', GROK: 'grok' },
-  CLOUD_IMAGE_GEN_MODES: ['codex', 'grok'],
-  IMAGE_GEN_MODES: ['external', 'local', 'codex', 'grok'],
+const generateImageMock = vi.fn(async params => ({
+  body: { mode: params.mode || 'external' },
+  completion: Promise.resolve({ status: 'completed', result: { filename: 'mock.png', path: '/data/images/mock.png' } }),
+}));
+vi.mock('../imageGen/submitJob.js', () => ({
+  submitObservedImage: (...args) => generateImageMock(...args),
 }));
 vi.mock('../settings.js', async () => ({
   settingsEvents: new (await import('node:events')).EventEmitter(),
@@ -1150,8 +1121,6 @@ describe('UI action tools run destructive and outbound-sounding targets immediat
   });
 });
 
-// image_generate uses imageGen.generateImage under the hood; mocked
-// above. The codexEnabledRef toggle drives the disabled-gate test.
 describe("image_generate", () => {
   const operator = { hasHostControl: () => true };
   it("rejects empty prompt", async () => {
@@ -1244,73 +1213,24 @@ describe("image_generate", () => {
     expect(r.summary).toMatch(/height must be an integer between 64 and 2048/);
   });
 
-  // The tool returns synchronously for external (file is already on disk)
-  // but for local/codex it must await the imageGenEvents 'completed' event
-  // — otherwise the palette toast says "image generated" before the file
-  // actually exists.
-  it("waits for imageGenEvents 'completed' on async modes (local) before resolving", async () => {
-    generateImageMock.mockClear();
-    const r = await dispatchTool("image_generate", { prompt: "a fox", provider: "local" }, operator);
-    expect(r.ok).toBe(true);
-    expect(r.mode).toBe("local");
-    expect(r.summary).toMatch(/^Generated image \(local\)/);
+  it.each(['local', 'external'])('waits for the final %s image, ignoring the provisional path', async provider => {
+    const { promise, resolve } = Promise.withResolvers();
+    generateImageMock.mockResolvedValueOnce({ body: { mode: provider, path: 'pending' }, completion: promise });
+    const pending = dispatchTool('image_generate', { prompt: 'a fox', provider }, operator);
+    resolve({ status: 'completed', result: { filename: 'final.png', path: '/data/images/final.png' } });
+    expect(await pending).toMatchObject({ ok: true, mode: provider, filename: 'final.png', path: '/data/images/final.png' });
   });
 
-  it("returns ok:false when imageGenEvents emits 'failed' for async modes", async () => {
-    codexEnabledRef.value = true;
-    generateImageMock.mockClear();
-    // Override the default mock to emit 'failed' instead of 'completed'.
-    generateImageMock.mockImplementationOnce(async (params) => {
-      const generationId = `mockfail-${Math.random().toString(36).slice(2, 8)}`;
-      setImmediate(async () => {
-        const events = await getEvents();
-        events.emit('failed', { generationId, error: 'mock provider failure' });
-      });
-      return { generationId, filename: 'mock.png', path: '/data/images/mock.png', mode: params.mode };
-    });
-    const r = await dispatchTool("image_generate", { prompt: "a fox", provider: "codex" }, operator);
-    expect(r.ok).toBe(false);
-    expect(r.summary).toMatch(/mock provider failure/);
-    codexEnabledRef.value = false;
+  it.each(['failed', 'canceled'])('reports the queue reason for a %s render', async status => {
+    generateImageMock.mockResolvedValueOnce({ body: { mode: 'local' }, completion: Promise.resolve({ status, error: 'example reason' }) });
+    const result = await dispatchTool('image_generate', { prompt: 'a fox' }, operator);
+    expect(result).toMatchObject({ ok: false, summary: 'Image generation failed: example reason' });
   });
 
-  // The provider can emit its terminal event while generateImage is still
-  // awaiting (frame inspection) — the tool must have registered the supplied
-  // jobId before dispatch or the event is dropped and the call times out.
-  it("settles on a 'completed' event emitted before generateImage resolves", async () => {
-    generateImageMock.mockClear();
-    generateImageMock.mockImplementationOnce(async (params) => {
-      const events = await getEvents();
-      events.emit('completed', { generationId: 'foreign-job', filename: 'foreign.png', path: '/data/images/foreign.png' });
-      events.emit('completed', { generationId: params.jobId, filename: 'early.png', path: '/data/images/early.png' });
-      return { generationId: params.jobId, filename: 'early.png', path: '/data/images/early.png', mode: 'local' };
-    });
-    const r = await dispatchTool("image_generate", { prompt: "a fox", provider: "local" }, operator);
-    expect(r.ok).toBe(true);
-    expect(r.filename).toBe("early.png");
-  });
-
-  it("settles on a 'failed' event emitted before generateImage resolves", async () => {
-    generateImageMock.mockClear();
-    generateImageMock.mockImplementationOnce(async (params) => {
-      const events = await getEvents();
-      events.emit('failed', { generationId: params.jobId, error: 'provider exited early' });
-      return { generationId: params.jobId, filename: 'x.png', path: '/data/images/x.png', mode: 'local' };
-    });
-    const r = await dispatchTool("image_generate", { prompt: "a fox", provider: "local" }, operator);
-    expect(r.ok).toBe(false);
-    expect(r.summary).toMatch(/provider exited early/);
-  });
-
-  it("detaches waiter listeners when dispatch rejects or the backend is synchronous", async () => {
-    const events = await getEvents();
-    const before = events.listenerCount('completed') + events.listenerCount('failed');
-    generateImageMock.mockImplementationOnce(async () => { throw new Error('busy'); });
-    const rejected = await dispatchTool("image_generate", { prompt: "a fox", provider: "local" }, operator);
-    expect(rejected.ok).toBe(false);
-    const sync = await dispatchTool("image_generate", { prompt: "a fox", provider: "external" }, operator);
-    expect(sync.ok).toBe(true);
-    expect(events.listenerCount('completed') + events.listenerCount('failed')).toBe(before);
+  it('returns an enqueue refusal to the caller', async () => {
+    generateImageMock.mockRejectedValueOnce(new Error('busy'));
+    const result = await dispatchTool('image_generate', { prompt: 'a fox' }, operator);
+    expect(result).toMatchObject({ ok: false, summary: 'Image generation failed: busy' });
   });
 });
 

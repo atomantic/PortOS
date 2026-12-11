@@ -3,41 +3,23 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it as vitestIt, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
-import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
-import { attachGeneratedMedia } from '../catalog/catalogDB.js';
-import { catalogEvents } from '../catalog/catalogEvents.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
-import { attachNodeImage } from '../fableLoom/records.js';
 import { prepareRemoteMediaJob } from '../federatedMedia/remoteSubmission.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
-import { assertCatalogRenderParams } from '../musicVideo/clipCastReferences.js';
 import { assertRevisionOpen } from '../musicVideo/revisionService.js';
-import { fileIntoMusicVideoCollection } from '../musicVideoCollectionHook.js';
-import { fileIntoRequestedCollection } from '../requestedCollectionHook.js';
 import { recordUserAction } from '../userActions.js';
-import { finishVisualProfileImage } from './finishVisualProfile.js';
-import { generateImage } from './index.js';
 import { prepareGenerateParams, quickEditCompositionDigest, resolveLocalImageModel } from './prepareParams.js';
 import { previewQuickImageEdit } from './promptPreview.js';
 import { reviewedReferenceDigest } from './reviewedReference.js';
 import { executeImageGenerate } from './submitJob.js';
 
-vi.mock('../bootHookRegistry.js', () => ({ loadMediaRuntimeModule: vi.fn() }));
-vi.mock('../catalog/catalogDB.js', () => ({ attachGeneratedMedia: vi.fn() }));
-vi.mock('../catalog/catalogEvents.js', () => ({ catalogEvents: { emit: vi.fn() } }));
 vi.mock('../catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn() }));
-vi.mock('../fableLoom/records.js', () => ({ attachNodeImage: vi.fn() }));
 vi.mock('../federatedMedia/remoteSubmission.js', () => ({ prepareRemoteMediaJob: vi.fn() }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: vi.fn() }));
-vi.mock('../musicVideo/clipCastReferences.js', () => ({ assertCatalogRenderParams: vi.fn() }));
 vi.mock('../musicVideo/revisionService.js', () => ({ assertRevisionOpen: vi.fn() }));
-vi.mock('../musicVideoCollectionHook.js', () => ({ fileIntoMusicVideoCollection: vi.fn() }));
-vi.mock('../requestedCollectionHook.js', () => ({ fileIntoRequestedCollection: vi.fn() }));
 vi.mock('../universeRunTag.js', () => ({ buildUniverseRunTag: vi.fn() }));
 vi.mock('../userActions.js', () => ({ recordUserAction: vi.fn() }));
 vi.mock('./fableLoomParams.js', () => ({ prepareFableLoomImageParams: vi.fn() }));
-vi.mock('./finishVisualProfile.js', () => ({ finishVisualProfileImage: vi.fn() }));
-vi.mock('./index.js', () => ({ generateImage: vi.fn() }));
 vi.mock('./prepareParams.js', () => ({
   prepareGenerateParams: vi.fn(), quickEditCompositionDigest: vi.fn(), resolveLocalImageModel: vi.fn(),
 }));
@@ -54,7 +36,7 @@ const revisionError = new ServerError('Revision is closed', { code: 'REVISION_CL
 function prepare(mode, params = {}, options = {}) {
   prepareGenerateParams.mockResolvedValue({
     mode, data: { prompt: 'A synthetic landscape', ...params },
-    settings: {}, uploadedTempPaths: [], ...options,
+    settings: { imageGen: { sdapiUrl: 'https://example.test' } }, uploadedTempPaths: [], ...options,
   });
 }
 
@@ -68,7 +50,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   enqueueJob.mockResolvedValue(queued);
   resolveLocalImageModel.mockReturnValue({ selectedModel: { id: 'local-model' }, pythonPath: 'python3' });
-  attachGeneratedMedia.mockResolvedValue(undefined);
 });
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
@@ -95,7 +76,6 @@ it('queues the local lane with the resolved model and records only a job pointer
     payload: { jobId: queued.jobId }, source: 'image-gen', happenedAt: expect.any(String),
     dedupeKey: `media.image.enqueue:${queued.jobId}`,
   });
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 it('persists Mind provenance on the queued image', async () => {
@@ -122,14 +102,12 @@ it('queues cloud work with the effective model and its provenance', async () => 
     },
   });
   expect(resolveLocalImageModel).not.toHaveBeenCalled();
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 it('refuses a disabled cloud provider before queueing', async () => {
   prepare('codex');
   await expect(executeImageGenerate({})).rejects.toMatchObject({ code: 'CODEX_IMAGEGEN_DISABLED' });
   expect(enqueueJob).not.toHaveBeenCalled();
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 it('projects a federated request and queues the marker with destination tags and without local routing fields', async () => {
@@ -165,7 +143,6 @@ it('projects a federated request and queues the marker with destination tags and
   });
   expect(assertCatalogIdentityWritable).toHaveBeenCalledExactlyOnceWith('ingredient');
   expect(resolveLocalImageModel).not.toHaveBeenCalled();
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 vitestIt.each([
@@ -205,7 +182,6 @@ vitestIt.each([
     status: 400, code: 'REVIEWED_REFERENCE_UNSUPPORTED',
   });
   expect(enqueueJob).not.toHaveBeenCalled();
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 it('binds the reviewed prompt and the first reference bytes, even with an additional reference', async () => {
@@ -238,17 +214,6 @@ vitestIt.each(['local', 'external'])('checks the revision before %s dispatch', a
   await expect(executeImageGenerate({})).rejects.toBe(revisionError);
   expect(assertRevisionOpen).toHaveBeenCalledExactlyOnceWith('project', 'revision', { sceneId: 'scene', kind: 'image' });
   expect(enqueueJob).not.toHaveBeenCalled();
-  expect(generateImage).not.toHaveBeenCalled();
-});
-
-it('checks current catalog conditioning before a synchronous render', async () => {
-  const failure = new Error('Conditioning changed');
-  assertCatalogRenderParams.mockRejectedValue(failure);
-  prepare('external', { musicVideo: revision });
-
-  await expect(executeImageGenerate({})).rejects.toBe(failure);
-  expect(assertRevisionOpen).toHaveBeenCalledBefore(assertCatalogRenderParams);
-  expect(generateImage).not.toHaveBeenCalled();
 });
 
 it('rolls back staged references and uploads after enqueue fails, preserving the original error', async () => {
@@ -274,56 +239,31 @@ it('returns an already queued job when action logging fails', async () => {
   expect(error).toHaveBeenCalledWith(expect.stringContaining('History unavailable'));
 });
 
-it('uses the finished synchronous image for filing, attachments, and requested verification', async () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const raw = { filename: 'raw.png', generationId: 'raw-render' };
-  const finished = { filename: 'finished.png', generationId: 'finished-render' };
-  const verifyImageAsync = vi.fn();
-  const visualProfile = { id: 'profile' };
-  const visualConditioning = { reference: 'style.png' };
-  generateImage.mockResolvedValue(raw);
-  finishVisualProfileImage.mockResolvedValue(finished);
-  fileIntoRequestedCollection.mockRejectedValue(new Error('Collection unavailable'));
-  loadMediaRuntimeModule.mockResolvedValue({ verifyImageAsync });
-  prepare('external', {
-    visualProfile, visualConditioning, musicVideo: revision, musicVideoProjectId: 'project',
-    collectionName: 'Test collection', fableLoom: { loomId: 'loom', episodeId: 'episode', nodeId: 'node' },
-    catalogIngredientId: 'ingredient', verifyImage: true,
-  });
-
+it('queues external finishing, filing and verification once with all destination tags', async () => {
+  const tags = {
+    visualProfile: { id: 'profile' }, visualConditioning: { reference: 'style.png' },
+    musicVideo: revision, musicVideoProjectId: 'project', collectionName: 'Test collection',
+    fableLoom: { loomId: 'loom', episodeId: 'episode', nodeId: 'node' }, verifyImage: true,
+  };
+  const reference = await writeInput('render-reference.png', 'retained reference');
+  prepare('external', { ...tags, catalogIngredientId: 'ingredient' }, { stagedRefPaths: [reference] });
   const { body } = await executeImageGenerate({ catalogIngredientId: 'ingredient' });
 
-  expect(body).toEqual(finished);
-  expect(assertCatalogRenderParams).toHaveBeenCalledBefore(generateImage);
-  expect(finishVisualProfileImage).toHaveBeenCalledExactlyOnceWith({
-    result: raw, profile: visualProfile, signal: expect.any(AbortSignal),
+  expect(body).toEqual({ ...queuedBody, mode: 'external', model: null, mediaProviderPeerId: null });
+  expect(assertRevisionOpen).toHaveBeenCalledBefore(enqueueJob);
+  expect(enqueueJob).toHaveBeenCalledExactlyOnceWith({
+    kind: 'image',
+    params: {
+      ...tags, prompt: 'A synthetic landscape', mode: 'external', sdTarget: expect.any(String),
+      catalogAttach: { ingredientId: 'ingredient' },
+    },
   });
-  const item = { kind: 'image', ref: finished.filename };
-  expect(fileIntoMusicVideoCollection).toHaveBeenCalledExactlyOnceWith('project', [item]);
-  expect(fileIntoRequestedCollection).toHaveBeenCalledExactlyOnceWith('Test collection', item);
-  expect(attachNodeImage).toHaveBeenCalledExactlyOnceWith('loom', 'episode', 'node', {
-    filename: finished.filename, jobId: finished.generationId, visualConditioning,
-  });
-  expect(attachGeneratedMedia).toHaveBeenCalledExactlyOnceWith('ingredient', finished.filename, { kind: 'reference' });
-  expect(catalogEvents.emit).toHaveBeenCalledExactlyOnceWith('primitive-changed', { ingredientId: 'ingredient' });
-  expect(loadMediaRuntimeModule).toHaveBeenCalledExactlyOnceWith('imageVerifier');
-  expect(verifyImageAsync).toHaveBeenCalledExactlyOnceWith(finished.filename, {
-    prompt: 'A synthetic landscape', isImport: false,
-  });
-  expect(error).toHaveBeenCalledWith(expect.stringContaining('Collection unavailable'));
-  expect(enqueueJob).not.toHaveBeenCalled();
+  expect(recordUserAction).toHaveBeenCalledOnce();
+  await expect(readFile(reference, 'utf8')).resolves.toBe('retained reference');
 });
 
-it('keeps render inputs when an attachment fails after a successful synchronous render', async () => {
-  const reference = await writeInput('render-reference.png', 'retained reference');
-  const failure = new Error('Attachment failed');
-  generateImage.mockResolvedValue({ filename: 'rendered.png' });
-  fileIntoMusicVideoCollection.mockRejectedValue(failure);
-  prepare('external', {
-    referenceImagePaths: [reference], musicVideoProjectId: 'project',
-  }, { stagedRefPaths: [reference] });
-
-  await expect(executeImageGenerate({})).rejects.toBe(failure);
-  await expect(readFile(reference, 'utf8')).resolves.toBe('retained reference');
-  expect(loadMediaRuntimeModule).not.toHaveBeenCalled();
+it('refuses external submission without a configured endpoint', async () => {
+  prepare('external', {}, { settings: {} });
+  await expect(executeImageGenerate({})).rejects.toMatchObject({ code: 'IMAGE_GEN_NOT_CONFIGURED' });
+  expect(enqueueJob).not.toHaveBeenCalled();
 });

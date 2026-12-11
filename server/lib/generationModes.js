@@ -44,7 +44,7 @@ export const METERED_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filte
 
 const modeEnum = (ids) => Object.freeze(Object.fromEntries(ids.map(id => [id.toUpperCase(), id])));
 
-// External SD-API remains synchronous; every other image backend is queueable.
+// Modes allowed by downstream render surfaces. External SD-API is queued by Image Gen only.
 export const QUEUEABLE_IMAGE_MODES = Object.freeze([LOCAL, ...CLOUD_IMAGE_GEN_MODES]);
 export const IMAGE_GEN_MODES = Object.freeze([EXTERNAL, ...QUEUEABLE_IMAGE_MODES]);
 export const IMAGE_GEN_MODE = modeEnum(IMAGE_GEN_MODES);
@@ -81,7 +81,7 @@ export const mediaJobExecutionLane = ({ kind, mode, remote } = {}) => {
   if (remote) return 'remote';
   if (kind === 'video-upscale' && (mode === 'topaz' || mode === 'fal')) return 'cloud';
   if (kind === 'video-erase' && mode === 'fal') return 'cloud';
-  if (kind === 'image' && CLOUD_IMAGE_GEN_MODES.includes(mode)) return 'cloud';
+  if (kind === 'image' && (mode === EXTERNAL || CLOUD_IMAGE_GEN_MODES.includes(mode))) return 'cloud';
   if (kind === 'video' && CLOUD_VIDEO_GEN_MODES.includes(mode)) return 'cloud';
   if (kind === 'audio' && CLOUD_AUDIO_GEN_MODES.includes(mode)) return 'cloud';
   return 'gpu';

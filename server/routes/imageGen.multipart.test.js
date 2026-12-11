@@ -53,10 +53,6 @@ vi.mock('../services/imageGen/index.js', async () => {
   return {
     ...actual,
     checkConnection: vi.fn(),
-    generateImage: vi.fn(),
-    generateAvatar: vi.fn(),
-    attachSseClient: vi.fn(() => false),
-    cancel: vi.fn(() => false),
   };
 });
 

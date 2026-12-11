@@ -47,6 +47,7 @@ const mediaRuntimeLoaders = {
   videoHiggsfield: () => import('./videoGen/higgsfield.js'),
   videoGoogle: () => import('./videoGen/google.js'),
   imageUpscale: () => import('./imageGen/upscale.js'),
+  imageExternal: () => import('./imageGen/external.js'),
   imageLocal: () => import('./imageGen/local.js'),
   imageCodex: () => import('./imageGen/codex.js'),
   imageGrok: () => import('./imageGen/grok.js'),

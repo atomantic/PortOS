@@ -196,7 +196,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
         className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
-        {derived.isAsyncMode && fields.batchCount > 1 && <span className="text-xs opacity-80">× {fields.batchCount}</span>}
+        {fields.batchCount > 1 && <span className="text-xs opacity-80">× {fields.batchCount}</span>}
       </button>
       {derived.comparisonEligible && styleComparison && (
         <button
@@ -232,14 +232,12 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
       {derived.needsPrompt && (
         <span className="text-xs text-port-warning">{derived.promptHint}</span>
       )}
-      {derived.isAsyncMode && (
-        <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">
-          <span className="select-none" aria-hidden="true">×</span>
-          <DraftNumber integer min={1} max={20} value={fields.batchCount} onCommit={fields.setBatchCount}>
-            {(field) => <input type="number" aria-label="Batch size" className="w-14 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent" {...field} />}
-          </DraftNumber>
-        </label>
-      )}
+      <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Batch size: number of renders to queue per submit">
+        <span className="select-none" aria-hidden="true">×</span>
+        <DraftNumber integer min={1} max={20} value={fields.batchCount} onCommit={fields.setBatchCount}>
+          {(field) => <input type="number" aria-label="Batch size" className="w-14 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent" {...field} />}
+        </DraftNumber>
+      </label>
       {canCancel && (
         <button
           type="button"

@@ -1,20 +1,4 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { randomUUID } from 'node:crypto';
-import { imageGenEvents } from '../imageGenEvents.js';
-/**
- * Image Gen — Mode-aware dispatcher.
- *
- * Reads settings.imageGen.mode (default 'external' for backward compat) and
- * routes generate/status calls to a provider: external SD-API, local
- * mflux/diffusers, one of the cloud CLIs (codex / grok / agy), or fal.ai's
- * metered queue API.
- *
- * Per-request mode override: callers (the route, the voice tool) may pass
- * `params.mode` to force a specific backend without changing the saved
- * default. The Codex backend is also user-gated — even with `mode: 'codex'`
- * we refuse unless `imageGen.codex.enabled` is true, because that toggle
- * exists for users whose Codex plan doesn't expose the image_gen tool.
- */
+/** Image Gen connection probes, provider snapshots and avatar prompt defaults. */
 
 import { getSettings } from '../settings.js';
 import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
@@ -29,14 +13,12 @@ import * as higgsfield from './higgsfield.js';
 import * as google from './google.js';
 import * as gemini from './geminiWeb.js';
 import {
-  IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES, isEditCapableMode,
+  IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES,
 } from './modes.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
 import { IMAGE_RUNTIME_READINESS } from '../../lib/imageRuntimeRemedies.js';
 import { resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
 
-// Cloud-CLI provider modules keyed by mode, so the shared gate in
-// checkConnection/generateImage dispatches without a per-provider branch.
 const CLOUD_PROVIDERS = {
   [IMAGE_GEN_MODE.CODEX]: codex,
   [IMAGE_GEN_MODE.GROK]: grok,
@@ -54,10 +36,6 @@ const CLOUD_PROVIDERS = {
 // tool-spec enums. Defined in `./modes.js` to avoid a circular import with
 // the provider modules above.
 export { IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES };
-
-const cfg = (s) => s?.imageGen || {};
-const sdapiUrl = (s) => cfg(s).external?.sdapiUrl || cfg(s).sdapiUrl || null;
-const pythonPath = (s) => cfg(s).local?.pythonPath || null;
 
 // One shared load of the diagnosis module, deferred because this dispatcher is
 // reached by ~110 server suites that never probe a local runtime, while
@@ -114,87 +92,8 @@ export async function checkConnection({ mode: modeOverride, modelId: modelIdOver
     if (!cloudCheck.enabled) return { connected: false, mode, reason: cloudCheck.connectionReason };
     return CLOUD_PROVIDERS[mode].checkConnection(cloudCheck.providerParams);
   }
-  const status = await external.checkConnection(sdapiUrl(s));
+  const status = await external.checkConnection(external.configuredSdUrl(s));
   return { ...status, mode };
-}
-
-export async function generateImage(params) {
-  const jobId = params?.jobId || randomUUID();
-  const permit = maintenance.admit('image', jobId);
-  const terminal = payload => {
-    if (payload?.generationId !== jobId) return;
-    detach();
-    queueMicrotask(() => permit.finish());
-  };
-  const detach = () => { for (const event of ['completed', 'failed', 'canceled']) imageGenEvents.off(event, terminal); };
-  for (const event of ['completed', 'failed', 'canceled']) imageGenEvents.on(event, terminal);
-  try {
-    const result = await permit.run(() => generateAdmittedImage({ ...params, jobId }));
-    // External SD-API is awaited; CLI/local providers return a live job id.
-    if (!result?.jobId) { detach(); permit.finish(); }
-    return result;
-  } catch (err) { detach(); permit.finish(); throw err; }
-}
-
-async function generateAdmittedImage(params) {
-  const s = await getSettings();
-  const requestedMode = params?.mode;
-  const mode = requestedMode || resolveDefaultImageMode(s);
-  // The external backend uses `cfgScale`, while local mflux reads `guidance`.
-  // Map cfgScale to guidance when the caller didn't explicitly set guidance.
-  const normalized = { ...params };
-  if (normalized.guidance == null && normalized.cfgScale != null) {
-    normalized.guidance = normalized.cfgScale;
-  }
-  // Strip the dispatcher-only `mode` field — providers don't expect it.
-  delete normalized.mode;
-  // Per-render cloud-CLI model override. Dispatcher-only too: it is folded
-  // into the provider's own `model` param by resolveCloudProviderConfig below,
-  // so providers never see the raw field.
-  // Its PROVENANCE rides beside it, for the same reason: a caller that already
-  // walked the render-target ladder hands back a model id the resolver itself
-  // produced, and without this marker a materialized shipped default would read
-  // as a deliberate choice (#7366). Dispatcher-only, so stripped like the id.
-  const cloudModel = normalized.cloudModel;
-  const modelIsShippedDefault = normalized.cloudModelIsShippedDefault;
-  delete normalized.cloudModel;
-  delete normalized.cloudModelIsShippedDefault;
-  // Input images are supported by local (mflux/diffusers --image-path plus
-  // FLUX.2 --reference-images), codex (image_gen.referenced_image_paths via the
-  // CLI's -i flag), grok (image_edit.image), agy (generate_image.ImagePaths) and
-  // fal.ai (the model family's /edit endpoint's image_urls).
-  // External SD-API has no input-image wiring in this codebase, so drop them
-  // there rather than failing the whole render — the prompt still produces a
-  // useful txt2img. (The route/prepareParams path rejects instead, because it
-  // has already staged uploads that would otherwise be orphaned; this branch
-  // covers direct in-process callers.)
-  if (!isEditCapableMode(mode)) {
-    delete normalized.initImagePath;
-    delete normalized.initImageStrength;
-    delete normalized.referenceImagePaths;
-    delete normalized.referenceImageStrengths;
-  }
-  // Cleaners are per-provider-mode. The route layer already resolves them so
-  // the queue/route paths agree, but resolve here too for direct callers
-  // (e.g. `generateAvatar`) that skip the route. Strip from `normalized`
-  // so the explicit args on each provider call aren't shadowed by the spread.
-  const { cleanC2PA, denoise } = resolveImageCleaners(normalized, s, mode);
-  delete normalized.cleanC2PA;
-  delete normalized.denoise;
-  delete normalized.autoClean; // legacy body field — accept-and-ignore
-  // Cloud CLIs share one gate + param bundle — the per-provider
-  // knobs (codexPath/model/effort vs grokPath/aspectRatio) come from the
-  // resolver's spec, so a saved override always wins over the provider's own
-  // internal defaults.
-  const cloud = resolveCloudProviderConfig(s, mode, { model: cloudModel, modelIsShippedDefault });
-  if (cloud) {
-    if (!cloud.enabled) throw cloud.disabledError;
-    return CLOUD_PROVIDERS[mode].generateImage({ ...cloud.providerParams, cleanC2PA, denoise, ...normalized });
-  }
-  if (mode === IMAGE_GEN_MODE.LOCAL) {
-    return local.generateImage({ pythonPath: pythonPath(s), cleanC2PA, denoise, ...normalized });
-  }
-  return external.generateImage({ sdapiUrl: sdapiUrl(s), cleanC2PA, denoise, ...normalized });
 }
 
 // Build the default avatar prompt for the human-centered Character surface (#2677).
@@ -210,16 +109,6 @@ export function buildAvatarPrompt({ name, characterClass } = {}) {
     .join(', ');
   const subject = descriptors ? `portrait of ${descriptors}` : 'portrait of a person';
   return `${subject}, photographic, natural lighting, detailed, high quality`;
-}
-
-export async function generateAvatar({ name, characterClass, prompt, jobId }) {
-  return generateImage({
-    jobId,
-    prompt: prompt || buildAvatarPrompt({ name, characterClass }),
-    width: 512,
-    height: 512,
-    negativePrompt: 'nude, nsfw',
-  });
 }
 
 // Snapshot of any in-flight generation across all modes — lets the UI
@@ -239,38 +128,9 @@ export async function getActiveJob() {
 export async function getActiveJobs() {
   return [
     local.getActiveJob(),
-    external.getActiveJob(),
     ...Object.values(CLOUD_PROVIDERS).flatMap((provider) =>
       'getActiveJobs' in provider && provider.getActiveJobs ? provider.getActiveJobs() : [provider.getActiveJob()]),
   ].filter(Boolean);
 }
 
-// Try-each-provider SSE attach + cancel — the route only knows the jobId,
-// not which backend produced it, so we ask each provider in turn and let
-// the first one that owns the job handle the attach.
-export const attachSseClient = (jobId, res) =>
-  [local, ...Object.values(CLOUD_PROVIDERS)].some((provider) => provider.attachSseClient(jobId, res));
-
-export const cancel = () => {
-  // Bulk cancel every backend before checking if any job was signalled.
-  const results = [local.cancel(), ...Object.values(CLOUD_PROVIDERS).map((provider) => provider.cancelAll())];
-  return results.some(Boolean);
-};
-
-// Exact-ID cancel (#9932). The explicit-target counterpart to cancel(): stops
-// ONLY the render that owns `jobId` and never reaches a bulk method, so a
-// request naming a finished/unknown job cancels nothing instead of nuking a
-// concurrent render. Local holds one anonymous process, so it is signalled only
-// when its active job IS the requested one; the cloud backends key by job id.
-// Returns whether a live render was signalled.
-export const cancelJob = (jobId) => {
-  if (!jobId) return false;
-  const localJob = local.getActiveJob();
-  if ((localJob?.id === jobId || localJob?.generationId === jobId) && local.cancel()) return true;
-  return Object.values(CLOUD_PROVIDERS).some((provider) => provider.cancel(jobId));
-};
-
-// Re-exports so routes can hit a specific backend directly when the request
-// is shape-specific (gallery, LoRAs). The dispatcher is for the generic
-// generate/status flow used by all modes.
 export { local, external, codex, grok, agy, fal, runway, higgsfield, google, gemini };

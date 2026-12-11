@@ -14,7 +14,7 @@ import toast from '../components/ui/Toast';
 import { timeAgo, formatCompactCount, formatCount } from '../lib/formatters';
 import api from '../services/apiCore.js';
 
-import { useImageGenProgress } from '../components/imageGen/useImageGenProgress';
+import useMediaJobProgress from '../hooks/useMediaJobProgress';
 import { clickableProps, onActivateKeyDown } from '../lib/a11yKeyboard.js';
 
 // Silent by default — every caller owns its own error UI (a catch-block toast,
@@ -171,8 +171,18 @@ export default function CharacterSheet() {
   // value back over the name the in-flight PUT is about to persist (#2409).
   const [nameSaving, setNameSaving] = useState(false);
   const [syncing, setSyncing] = useState(null);
-  const [generatingAvatar, setGeneratingAvatar] = useState(false);
-  const { progress: diffusionProgress, begin, follow, end } = useImageGenProgress();
+  const [submittingAvatar, setSubmittingAvatar] = useState(false);
+  const [avatarJobId, setAvatarJobId] = useState(null);
+  const generatingAvatar = submittingAvatar || !!avatarJobId;
+  const diffusionProgress = useMediaJobProgress(avatarJobId);
+  useEffect(() => {
+    if (!avatarJobId) return;
+    const { status, path, error } = diffusionProgress;
+    if (status === 'completed' && path) setChar(prev => ({ ...prev, avatarPath: path }));
+    else if (status === 'failed' || status === 'completed') toast.error(error || 'Failed to generate avatar');
+    else if (status !== 'canceled') return;
+    setAvatarJobId(null);
+  }, [avatarJobId, diffusionProgress]);
   // Guards the name edit against a double-commit: Enter/Escape resolve the edit
   // and also blur the input, so both the key handler and the blur handler fire.
   // Whichever runs first flips this false; the other becomes a no-op.
@@ -335,27 +345,15 @@ export default function CharacterSheet() {
   };
 
   const handleGenerateAvatar = async () => {
-    setGeneratingAvatar(true);
-    begin();
+    setSubmittingAvatar(true);
     try {
-      // The route persists `avatarPath` onto the character server-side
-      // (persistToCharacter) once the render succeeds.
-      const result = await generateAvatar({ name: char.name, characterClass: char.class, persistToCharacter: true }, { silent: true });
-      let avatarPath = result.path;
-      // A job id means the render is still running and the file doesn't exist yet.
-      if (result.jobId) {
-        const { status, event } = await follow(result.jobId);
-        if (status === 'canceled') return;
-        if (status === 'failed') throw new Error(event.error || 'Failed to generate avatar');
-        // 'unknown': the outcome was missed, so the saved record is the answer.
-        avatarPath = status === 'completed' ? event.path : (await charGet()).avatarPath;
-      }
-      setChar(prev => ({ ...prev, avatarPath }));
+      const { jobId } = await generateAvatar({ name: char.name, characterClass: char.class, persistToCharacter: true }, { silent: true });
+      if (!jobId) throw new Error('Missing avatar job ID');
+      setAvatarJobId(jobId);
     } catch (err) {
       toast.error(err.message || 'Failed to generate avatar');
     } finally {
-      end();
-      setGeneratingAvatar(false);
+      setSubmittingAvatar(false);
     }
   };
 
@@ -461,7 +459,7 @@ export default function CharacterSheet() {
                   </div>
                 )}
               </div>
-              {generatingAvatar && diffusionProgress && (
+              {generatingAvatar && diffusionProgress.totalSteps && (
                 <div className="text-[10px] text-gray-500 text-center mt-1">
                   {diffusionProgress.step ?? 0}/{diffusionProgress.totalSteps ?? '?'}
                 </div>

@@ -16,8 +16,6 @@ afterAll(cleanupTempDataRoots);
 const auth = vi.hoisted(() => ({ enabled: false }));
 const effects = vi.hoisted(() => ({
   upload: vi.fn(), prepare: vi.fn(), enqueue: vi.fn(async () => ({ jobId: 'example-job' })),
-  image: vi.fn(async () => ({ filename: 'example.png' })),
-  avatar: vi.fn(async () => ({ path: '/data/images/example.png' })),
   video: vi.fn(async () => ({ jobId: 'example-job' })),
   trim: vi.fn(async () => ({ id: 'example-trim', trimmedFrom: '22222222-2222-4222-8222-222222222222', trimStartSec: 1.25 })),
   reference: vi.fn(async () => ({})), fork: vi.fn(async () => ({})),
@@ -51,8 +49,8 @@ vi.mock('./imageGenSetup.js', () => ({ default: express.Router() }));
 vi.mock('../services/imageGen/index.js', async () => ({
   ...await import('../services/imageGen/modes.js'),
   local: { assertGalleryFilename: vi.fn(), readImageSidecar: vi.fn(async () => ({ metadata: {} })) },
-  generateImage: effects.image, generateAvatar: effects.avatar,
-  checkConnection: vi.fn(async () => ({})), cancel: vi.fn(() => ({ cancelled: true })),
+  buildAvatarPrompt: () => 'An example portrait',
+  checkConnection: vi.fn(async () => ({})),
 }));
 vi.mock('../services/imageGen/prepareParams.js', () => ({
   prepareGenerateParams: effects.prepare,
@@ -139,9 +137,9 @@ import modelRoutes from './threejsModels.js';
 const id = 'example-sprite';
 const imageBody = { prompt: 'Example scene', width: 512, height: 512 };
 const operations = [
-  ['post', '/api/image-gen/generate', imageBody, effects.image, 200],
+  ['post', '/api/image-gen/generate', imageBody, effects.enqueue, 200],
   ['post', '/api/image-gen/generate', { ...imageBody, mode: 'grok' }, effects.enqueue, 200],
-  ['post', '/api/image-gen/avatar', {}, effects.avatar, 200],
+  ['post', '/api/image-gen/avatar', {}, effects.enqueue, 202],
   ['post', '/api/video-gen', { prompt: 'Example scene', backend: 'grok' }, effects.video, 200],
   ['post', `/api/sprites/${id}/reference/generate`, { target: 'turnaround', mode: 'grok' }, effects.reference, 200],
   ['post', `/api/sprites/${id}/fork`, { name: 'Example fork', designPrompt: 'Example variation' }, effects.fork, 201],
@@ -181,7 +179,7 @@ beforeEach(() => {
   auth.enabled = false;
   effects.prepare.mockImplementation(async ({ data }) => ({
     data: { ...data }, mode: data.mode || 'external',
-    settings: { imageGen: { grok: { enabled: true } } }, uploadedTempPaths: [],
+    settings: { imageGen: { sdapiUrl: 'https://example.test', grok: { enabled: true } } }, uploadedTempPaths: [],
   }));
 });
 
@@ -194,6 +192,11 @@ describe('media generation behind the default-deny gate (#9667, #11418, #16114)'
     expect(grokCalls.map(([, options]) => options)).toEqual([{ grokOperatorRender: true }, undefined]);
     expect(effects.video.mock.calls.map(([, , options]) => options?.grokOperatorRender)).toEqual([true, false]);
     expect(effects.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ mode: 'local', regenOf: 'example.png' }) }));
+  });
+
+  it('refuses an unauthorized remote avatar request before preparation or enqueue', async () => {
+    await expectRemoteRefusal(mounts, ['post', '/api/image-gen/avatar', { persistToCharacter: true }, effects.enqueue]);
+    expect(effects.prepare).not.toHaveBeenCalled();
   });
 
   it('refuses a remote caller on the Topaz status read (a HOST_CONTROL_GET_ROUTES surface)', async () => {

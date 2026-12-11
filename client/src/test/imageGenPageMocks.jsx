@@ -196,6 +196,7 @@ vi.mock('../services/apiInstances.js', () => ({
 }));
 vi.mock('../services/apiMediaJobs.js', () => ({
   listMediaJobs: (...args) => state.listMediaJobs(...args),
+  getMediaJob: vi.fn(async () => ({ status: 'queued' })),
 }));
 vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 
