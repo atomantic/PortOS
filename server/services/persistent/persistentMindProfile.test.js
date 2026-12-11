@@ -81,6 +81,11 @@ describe('resolvePersistentMindProfile', () => {
       .resolves.toMatchObject({ ok: false, error: /Enable Allow read-only provider tools/ });
   });
 
+  it('runs a provider chosen without a model on that provider\'s default model', async () => {
+    mocks.provider = { id: 'local', type: 'api', models: ['reasoner'], defaultModel: 'reasoner' };
+    await expect(resolvePersistentMindProfile({ ...profile, model: '' })).resolves.toMatchObject({ ok: true, model: 'reasoner' });
+  });
+
   it('requires a complete enabled pin and rejects effort a provider cannot accept', async () => {
     await expect(resolvePersistentMindProfile({ ...profile, model: '' })).resolves
       .toEqual({ ok: false, error: 'Persistent mind profile requires a provider and model' });

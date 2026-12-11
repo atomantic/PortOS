@@ -665,7 +665,8 @@ export default function MindTab() {
   const turnProgress = describeMindTurnProgress({ state, runtime, events, snapshotAgeMs });
   const selectedEvent = events?.find((event) => event.eventId === selectedEventId) || null;
   const isPaused = state?.status === 'paused';
-  const profileReady = Boolean(mind?.profile?.enabled && mind.profile.providerId && mind.profile.model);
+  // The server runs a provider chosen without a model on that provider's default.
+  const profileReady = Boolean(mind?.profile?.enabled && mind.profile.providerId);
   const grantedCapabilityCount = Object.entries(mind?.capabilities || {})
     .filter(([key, value]) => key !== 'schemaVersion' && value === true).length;
   const { status: imageCapabilityStatus, guidance: imageCapabilityGuidance } = imageCapability(mind);

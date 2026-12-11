@@ -28,7 +28,7 @@ vi.mock('../../hooks/useProviderModels', () => ({
     }, {
       id: 'codex', name: 'Codex CLI', type: 'cli', toolFreeOneShot: false, authoringOneShot: true,
     }, {
-      id: 'claude', name: 'Claude Code', type: 'cli', toolFreeOneShot: true, authoringOneShot: true,
+      id: 'claude', name: 'Claude Code', type: 'cli', toolFreeOneShot: true, authoringOneShot: true, defaultModel: 'claude-example',
     }, {
       id: 'other-cli', name: 'Other CLI', type: 'cli', toolFreeOneShot: false, authoringOneShot: false,
     }],
@@ -67,6 +67,17 @@ describe('PersistentMindProfileControls', () => {
     expect(screen.getByRole('combobox', { name: 'AI provider' })).toHaveValue('codex');
     expect(screen.getByRole('option', { name: /Codex CLI/ })).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent('The saved provider requires read-only provider tools');
+  });
+
+  it('pins the chosen provider\'s default model so a provider pick alone is runnable', async () => {
+    api.updateCosConfig.mockResolvedValue({});
+    localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+    localLlm.getLocalLlmStatus.mockResolvedValue({});
+    render(<PersistentMindProfileControls profile={{ enabled: true, providerId: 'ollama', model: 'qwen3.6:35b' }} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'AI provider' }), { target: { value: 'claude' } });
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindProfile: expect.objectContaining({ providerId: 'claude', model: 'claude-example' }),
+    }, { silent: true }));
   });
 
   it('shows runtime capabilities and the local recommendation for the selected model', async () => {
