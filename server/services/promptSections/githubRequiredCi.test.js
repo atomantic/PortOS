@@ -92,6 +92,27 @@ describe('required GitHub CI at the prompt boundary', () => {
     expect(execGh.mock.calls[0][0]).toContain('repos/example/project/rules/branches/release%2Fnext');
   });
 
+  it('keeps a non-default base’s CI wait in its own branch block', async () => {
+    execGh.mockImplementation(async args => {
+      if (args[0] === 'repo') return 'main\n';
+      if (args.includes('--slurp')) {
+        const check = args.at(-1).endsWith('/release%2Fnext') ? 'Release CI' : 'CI Gate';
+        return JSON.stringify([[requiredRule(check)]]);
+      }
+      throw new Error('gh: Branch not protected (HTTP 404)');
+    });
+    const prompt = await formatInFlightForPrompt([
+      { branch: 'feature', state: 'NEEDS_PR' },
+      { branch: 'backport', state: 'IN_REVIEW', openPr: { number: 42, baseRefName: 'release/next' } },
+    ], { app: app('batch'), defaultBranch: 'main' });
+    const [procedures, branches] = prompt.split('### `feature`');
+    expect(procedures).toContain(buildGithubRequiredCiWait('<num>', { base: 'main', names: new Set(['CI Gate']) }));
+    expect(procedures).not.toContain('Release CI');
+    expect(branches).not.toContain('CI Gate');
+    const [, backport] = branches.split('### `backport`');
+    expect(backport).toContain(`- CI wait: ${buildGithubRequiredCiWait('42', { base: 'release/next', names: new Set(['Release CI']) })}`);
+  });
+
   it.each([
     ['malformed', [{ type: 'required_status_checks' }]],
     ['required workflow without check names', [{ type: 'workflows' }]],

@@ -95,69 +95,64 @@ export const driveToMerge = (pr, { mergeHandoff = false, requirements = null } =
   MANAGED_WORKTREE_CLEANUP_CONTRACT,
 ].join(' ');
 
-/**
- * Per-state instruction to the coordinator/sub-agent.
- * @param {string} state
- * @param {object} actions - per-app action toggles
- * @param {{ prNumber?: number, worktreePath?: string, collisionPaths?: string[], behind?: number }} [ctx]
- *   the branch's open PR number (when it has one), its worktree path
- *   (ABANDONED_WIP needs it — the uncommitted work only exists there, never in
- *   the primary checkout), and the drift facts feeding the supersession gate
- */
-export function desiredEndState(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false, requirements = null } = {}) {
-  const pr = prNumber ? String(prNumber) : '<num>';
-  const stillNeeded = supersessionGate({ collisionPaths, behind });
+// These steps supply both the legacy inline instruction and the batch procedures.
+function endStateSteps(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false, requirements = null, batch = false } = {}) {
+  const canMerge = actionOn(actions, 'autoMerge');
+  const merge = () => ['Drive to merge', driveToMerge(prNumber ? String(prNumber) : '<num>', { mergeHandoff, requirements })];
+  const stillNeeded = () => [
+    collisionPaths?.length ? 'Still needed? (with collisions)' : 'Still needed? (without collisions)',
+    supersessionGate({ collisionPaths, behind }),
+  ];
+  const verify = ['Verify before publishing', verifyGate];
+  const openingSteps = open => batch ? [verify, open] : [open, verify];
+  const stopAfterOpening = ['Stop after opening the PR', 'Do NOT merge (auto-merge is disabled) — stop once the PR is open and report its URL.'];
+
   if (state === 'ABANDONED_WIP') {
-    // The branch has NO commits of its own — the entire deliverable is the
-    // uncommitted tree. So the first move is to READ it, and the loudest rule is
-    // "don't commit a half-finished tree": an agent that died mid-edit can leave
-    // a syntactically-broken file, and committing that is strictly worse than
-    // leaving it for a human, since it converts recoverable scratch state into
-    // branch history.
+    // The uncommitted tree is the entire deliverable. Assess it before committing.
     const where = worktreePath ? `\`${worktreePath}\`` : 'the branch\'s worktree';
     const assess = `This branch has no commits of its own — its work is sitting UNCOMMITTED in ${where}, the worktree of a CoS agent that is no longer running (it exited, crashed, or was reaped before committing). Nothing is lost, but nothing lands either until you finish it. Working INSIDE that worktree, run \`git status\` and \`git diff\` (plus inspect every untracked file) and read the WHOLE change set before touching anything. Recover the intended deliverable from the task/issue context, the diff, and its tests; then finish incomplete code, remove stubs/TODOs/placeholders, repair half-renamed symbols, and run the touched workspaces' test suites. Do not merely inventory unfinished work and leave it for another run.`;
     const bail = 'If the work is still needed but you genuinely cannot finish it because required intent, credentials, or an external dependency is unavailable, preserve it and report the concrete blocker. That is the exceptional blocked outcome, not the default for an incomplete diff.';
     const commit = 'If it IS finished, commit it on this branch (a message that states what changed and why — never a bare "wip"), then ship it with `/do:pr --no-merge` (by hand, if slash commands are unavailable: self-review the diff, `git push -u origin <branch>`, then `gh pr create` with a Summary + Test plan).';
-    if (!actionOn(actions, 'autoMerge')) {
-      return `${stillNeeded} ${assess} ${bail} ${commit} ${verifyGate} Do NOT merge (auto-merge is disabled) — stop once the PR is open and report its URL.`;
-    }
-    return `${stillNeeded} ${assess} ${bail} ${commit} ${verifyGate} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
+    return [
+      stillNeeded(),
+      ['Uncommitted work', `${assess} ${bail}`],
+      ...openingSteps(['Commit and open the PR', commit]),
+      canMerge ? merge() : stopAfterOpening,
+    ];
   }
   if (state === 'NEEDS_PR') {
-    const verify = `${stillNeeded} Verify the branch's work is complete and ready (tests pass, no stubs/TODO markers). If it is incomplete, finish it on this branch and verify the completed behavior; do not merely report it for another run, and do not open a half-baked PR. Preserve it without shipping only when required intent, credentials, or an external dependency makes completion genuinely impossible, and report that concrete blocker.`;
-    // `--no-merge` is passed explicitly on BOTH paths — not to disable merging,
-    // but to keep the merge decision here rather than inside slashdo. Under
-    // `--merge`, /do:pr first tries GitHub-native auto-merge and reports the PR
-    // as "queued", ending the run with CI still pending — the same unattended
-    // exit this whole change exists to close. So /do:pr runs its reviewer loop
-    // and opens the PR; the merge gate below is what finishes the branch. The
-    // flag is also stated explicitly so this machine's saved slashdo defaults
-    // (which may set `merge: true`) can't decide it either way.
+    const readiness = 'Verify the branch\'s work is complete and ready (tests pass, no stubs/TODO markers). If it is incomplete, finish it on this branch and verify the completed behavior; do not merely report it for another run, and do not open a half-baked PR. Preserve it without shipping only when required intent, credentials, or an external dependency makes completion genuinely impossible, and report that concrete blocker.';
+    // Keep delivery with the coordinator by passing --no-merge to slashdo,
+    // regardless of the machine's saved defaults.
     const openPr = '`/do:pr --no-merge` — its reviewer loop runs, and the PR is left for the gate below rather than queued for auto-merge (by hand, if slash commands aren\'t available in your context: self-review the diff and fix what you find, `git push -u origin <branch>`, then `gh pr create` with a Summary + Test plan)';
-    if (!actionOn(actions, 'autoMerge')) {
-      return `${verify} If ready, ship it with ${openPr}. ${verifyGate} Do NOT merge (auto-merge is disabled) — stop once the PR is open and report its URL.`;
-    }
-    return `${verify} If ready, ship it with ${openPr}. ${verifyGate} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
+    return [
+      stillNeeded(),
+      ['Check branch readiness', readiness],
+      ...openingSteps(['Open the PR', `If ready, ship it with ${openPr}.`]),
+      canMerge ? merge() : stopAfterOpening,
+    ];
   }
   if (state === 'CONFLICTED') {
-    // The conflict IS the supersession signal here — this PR has already been
-    // told by GitHub that it collides with the default branch, so "resolve the
-    // conflicts" without first asking whether the work is still wanted is
-    // precisely how a superseded branch gets merged looking deliberate.
-    const resolve = `${stillNeeded} If it is still needed: rebase the branch onto the default branch, resolve all conflicts, run the tests, and push. ${verifyGate}`;
-    if (!actionOn(actions, 'autoMerge')) {
-      return `${resolve} Do NOT merge (auto-merge is disabled) — stop once the conflicts are resolved and pushed, and report the PR's URL.`;
-    }
-    return `${resolve} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
+    return [
+      stillNeeded(),
+      ['Resolve conflicts', 'If it is still needed: rebase the branch onto the default branch, resolve all conflicts, run the tests, and push.'],
+      verify,
+      canMerge ? merge() : ['Stop after resolving conflicts', 'Do NOT merge (auto-merge is disabled) — stop once the conflicts are resolved and pushed, and report the PR\'s URL.'],
+    ];
   }
-  // IN_REVIEW
-  const canMerge = actionOn(actions, 'autoMerge');
-  // Existing PRs have already passed through whatever review workflow the repo
-  // uses. Reconciliation must not request or assume a particular reviewer; its
-  // merge gate is the forge's live CI and mergeability state.
-  return `Drive the open PR toward green: inspect any existing review feedback and address it.${canMerge
-    ? ` Merge ONLY when CI is green and the PR is MERGEABLE. ${driveToMerge(pr, { mergeHandoff, requirements })}`
-    : ' Do NOT merge (auto-merge is disabled) — stop once the PR is green and ready for the user to merge.'}`;
+  // Existing PRs retain their own review workflow.
+  const review = 'Drive the open PR toward green: inspect any existing review feedback and address it.';
+  return [
+    ['Address existing review feedback', review],
+    ...(canMerge
+      ? [['Check merge eligibility', 'Merge ONLY when CI is green and the PR is MERGEABLE.'], merge()]
+      : [['Stop when ready to merge', 'Do NOT merge (auto-merge is disabled) — stop once the PR is green and ready for the user to merge.']]),
+  ];
+}
+
+/** Per-state instruction for a single branch, with its own facts inline. */
+export function desiredEndState(state, actions, ctx) {
+  return endStateSteps(state, actions, ctx).map(([, text]) => text).join(' ');
 }
 
 /**
@@ -262,6 +257,23 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   if (appId && inFlight.length) {
     lines.splice(lines.length - 1, 0, '', 'Ownership recheck: immediately before the FIRST edit, commit, rebase, push, merge, PR change, move or removal on a branch below (and again before its merge), run that branch\'s "Recheck" command and require a parsed JSON response with admitted:true. On admitted:false, an HTTP/auth/transport error or unreadable JSON, leave that branch and its checkout untouched and report it as held by a live owner with the returned reason — a live claim run owns it now. A successful Recheck also reserves that branch for this run until it ends, so no claim run can take it mid-mutation.');
   }
+  const batch = inFlight.length > 1;
+  const defaultRequirements = requirements.find(entry => entry?.base === defaultBranch);
+  const batchSteps = batch ? inFlight.map(b => endStateSteps(b.state, actions, {
+    collisionPaths: b.collisionPaths?.length ? ['<collision-files>'] : [],
+    mergeHandoff,
+    requirements: defaultRequirements,
+    batch,
+  })) : [];
+  if (batch) {
+    const procedures = new Map(batchSteps.flat());
+    lines.push('### Procedures', '',
+      'Follow the procedures in each branch’s Do line in order. Use its own drift and worktree facts and substitute its listed files for `<collision-files>`.');
+    if (procedures.has('Drive to merge')) {
+      lines.push('Use the branch’s existing or newly opened PR number for `<num>`. If the branch lists its own CI wait, use that wait in Drive to merge.');
+    }
+    lines.push('', ...Array.from(procedures, ([name, text]) => `- **${name}** — ${text}`), '');
+  }
   inFlight.forEach((b, i) => {
     const pr = b.openPr ? ` — PR #${b.openPr.number} (${b.openPr.mergeable})${b.openPr.url ? ` ${b.openPr.url}` : ''}` : ' — no PR';
     lines.push(`### \`${b.branch}\` [${b.state}]${pr}`);
@@ -278,7 +290,9 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
     // block, and the difference decides whether the push needs `-u`. State it
     // rather than making the agent infer it from a missing PR link.
     if (b.hasUpstream === false && b.state === 'NEEDS_PR') {
-      lines.push('- Never pushed: no upstream on `origin` — the push that opens the PR must create one (`git push -u origin <branch>`).');
+      lines.push(batch
+        ? '- Never pushed: no upstream on `origin`. Create it with `git push -u origin <branch>`.'
+        : '- Never pushed: no upstream on `origin` — the push that opens the PR must create one (`git push -u origin <branch>`).');
     }
     if (typeof b.behind === 'number') {
       lines.push(`- Drift: ${b.behind} commit(s) behind \`${defaultBranch}\`${typeof b.ahead === 'number' ? `, ${b.ahead} ahead` : ''}`);
@@ -289,14 +303,25 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
       lines.push(`- Also changed on \`${defaultBranch}\` since this branch diverged (**read these first — they are where supersession shows up**): ${b.collisionPaths.map((p) => `\`${p}\``).join(', ')}`);
     }
     if (dispatchLines[i]) lines.push(dispatchLines[i]);
-    lines.push(`- Do: ${desiredEndState(b.state, actions, {
-      prNumber: b.openPr?.number,
-      worktreePath: b.worktreePath,
-      collisionPaths: b.collisionPaths,
-      behind: b.behind,
-      mergeHandoff,
-      requirements: requirements[i],
-    })}`);
+    if (batch) {
+      const base = requirements[i]?.base ?? b.openPr?.baseRefName;
+      const steps = batchSteps[i].map(([name]) => (
+        name === 'Drive to merge' && b.openPr?.number ? `${name} (PR #${b.openPr.number})` : name
+      ));
+      lines.push(`- Do: ${steps.join(' → ')}`);
+      if (base && base !== defaultBranch && actionOn(actions, 'autoMerge')) {
+        lines.push(`- CI wait: ${buildGithubRequiredCiWait(String(b.openPr?.number ?? '<num>'), requirements[i] ?? { base })}`);
+      }
+    } else {
+      lines.push(`- Do: ${desiredEndState(b.state, actions, {
+        prNumber: b.openPr?.number,
+        worktreePath: b.worktreePath,
+        collisionPaths: b.collisionPaths,
+        behind: b.behind,
+        mergeHandoff,
+        requirements: requirements[i],
+      })}`);
+    }
     lines.push('');
   });
   // Detached trees outside the managed roots are never removed by the deterministic
