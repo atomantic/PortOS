@@ -8,8 +8,7 @@ import { tmpdir } from 'os';
 import { EventEmitter } from 'events';
 import { ChildProcess } from '../../lib/childProcess.js';
 
-// Spawn mock — capture calls, drive stdout/stderr, capture the stdin-delivered
-// prompt (grok reads it via --prompt-file /dev/stdin).
+// Spawn mock: capture calls and their staged prompt; drive stdout/stderr.
 const spawnCalls = [];
 const makeFakeChild = () => {
   const child = new EventEmitter();
@@ -32,12 +31,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
     ...actual,
     spawn: vi.fn((bin, args, options) => {
       const child = makeFakeChild();
-      // On Windows grok cannot read /dev/stdin, so prepareGrokPromptFile writes
-      // the prompt to a temp file and rewrites --prompt-file to point at it —
-      // then unlinks that file once the run closes. Capture its contents HERE,
-      // between the write and the cleanup, so promptOf() can report the prompt
-      // on both platforms instead of reading an always-empty stdin buffer.
-      // (Same capture as imageGen/grok.test.js.)
+      // Read the staged prompt at spawn, before the per-job directory is removed.
       let promptFromFile = null;
       const pfIdx = args?.indexOf?.('--prompt-file');
       const pfPath = pfIdx >= 0 ? args[pfIdx + 1] : null;
@@ -95,6 +89,16 @@ vi.mock('../grokMediaUsage.js', () => ({ recordGrokVideoUsage }));
 
 // The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
 const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
+      success: true, stderr: '',
+      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+    }) : actual.bufferedSpawn(bin, args, options)),
+  };
+});
 vi.mock('../imageGen/grokCatalog.js', async (importOriginal) => ({ ...await importOriginal(), detectGrokCatalog: catalogProbe.detect }));
 const { GROK_CATALOGS } = await import('../imageGen/grokCatalog.js');
 
@@ -109,7 +113,7 @@ const { probeVideoDuration, probeVideoStreamInfo } = await import('../../lib/ffm
 const flush = () => new Promise((r) => setImmediate(r));
 const scratchDirFor = (jobId) => join(tmpdir(), `portos-grok-video-${jobId}`);
 const stagingPathFor = (jobId) => join(scratchDirFor(jobId), 'output.mp4');
-// Prefer the --prompt-file temp file (Windows) and fall back to stdin (POSIX).
+// Read the prompt captured from the scoped file at spawn.
 const promptOf = (i = 0) => spawnCalls[i].promptFromFile ?? spawnCalls[i].child.stdin.written;
 const closeChild = async (i = 0, code = 1) => {
   const terminal = new Promise(resolve => {
@@ -133,6 +137,7 @@ const MP4_BYTES = Buffer.concat([
 ]);
 
 beforeEach(async () => {
+  vi.stubEnv('GROK_HOME', TEST_ROOT);
   spawnCalls.length = 0;
   catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
   videoGenEvents.removeAllListeners();
@@ -146,6 +151,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   grok._internals.setHarvestTimeoutForTests();
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -192,14 +198,15 @@ describe('videoGen/grok — generateVideo', () => {
     expect(job.status).toBe('running');
     const { bin, args } = spawnCalls[0];
     expect(bin).toBe('grok');
-    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions']));
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen,image_to_video', '--sandbox']));
+    expect(args).not.toContain('bypassPermissions');
     const prompt = promptOf();
     // Image-first: base image via image_gen, then image_to_video.
     expect(prompt).toContain('image_gen');
     expect(prompt).toContain('image_to_video');
     expect(prompt).toContain('a fox running');
-    expect(prompt).toContain('save it as base.png');
-    expect(prompt).toContain('working directory: output.mp4');
+    expect(prompt).toContain('keep the native image tool result');
+    expect(prompt).toContain('give it output.mp4');
     expect(prompt).not.toContain(scratchDirFor(job.jobId));
     // Default duration is the shortest supported clip.
     expect(prompt).toContain('6 seconds');
@@ -382,7 +389,7 @@ describe('videoGen/grok — harvest and finalize', () => {
     expect(prompt).toContain('image_edit');
     expect(prompt).toContain('in this order: input-1.png, input-2.png');
     expect(prompt).toContain('input-1.png is a storyboard panel');
-    expect(prompt).toContain('animate first-frame.png');
+    expect(prompt).toContain('animate the exact saved image path');
     expect(prompt).not.toContain(TEST_ROOT);
     expect(prompt).toContain('never the storyboard panel');
     expect(prompt).not.toContain('animate the source image');

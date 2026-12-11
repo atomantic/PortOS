@@ -21,6 +21,20 @@ that grid. `adjustmentReason` is omitted when the two canvases match. The job's
 `params.width` and `params.height` retain the submitted values. Older jobs and
 hosted, peer, conditioned, and chained renders may omit `canvas`.
 
+## Grok image and video jobs
+
+Media Gen uses the signed-in Grok Build CLI with a media-tool allowlist, not
+the coding harness. It runs in a per-job workspace with a fail-closed sandbox;
+shell, general file tools, web and MCP tools are not required. Reference images
+are staged into the workspace and PortOS collects only this run's local output.
+These settings do not change your interactive Grok coding sessions.
+
+Use a Grok CLI that supports the enforced sandbox and config inspection, and a
+signed-in profile that doesn't load custom hooks, plugins, MCP servers, or
+language servers for the render. PortOS refuses a render when it cannot verify
+this scope and does not retry with wider permissions. It does not inherit an
+xAI API key from the PortOS process.
+
 ## Local model downloads
 
 Video Gen model downloads continue on the server when you leave the page. Reopen Video Gen to follow an active download or cancel it. A pinned pack is available once its listed files match the sizes published for that revision. A partial pack shows the missing-file count. **Resume download** fetches the remaining files, and **Repair model** replaces damaged files as well. Local renders require the pinned pack before they enter the queue.

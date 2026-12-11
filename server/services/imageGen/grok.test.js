@@ -10,10 +10,7 @@ import { EventEmitter } from 'events';
 import { ChildProcess } from '../../lib/childProcess.js';
 
 // Spawn mock — capture every spawn call so tests can assert args, drive
-// stdout/stderr, capture the stdin-delivered prompt, and trigger the close
-// event whenever they want. Grok reads the prompt via `--prompt-file
-// /dev/stdin`, so unlike codex the prompt is captured from stdin writes,
-// not argv.
+// stdout/stderr, capture the staged prompt, and trigger close on demand.
 const spawnCalls = [];
 const makeFakeChild = () => {
   const child = new EventEmitter();
@@ -36,11 +33,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
     ...actual,
     spawn: vi.fn((bin, args, options) => {
       const child = makeFakeChild();
-      // On Windows grok cannot read /dev/stdin, so prepareGrokPromptFile writes
-      // the prompt to a temp file and rewrites --prompt-file to point at it —
-      // then unlinks that file once the run closes. Capture its contents HERE,
-      // between the write and the cleanup, so promptOf() can report the prompt
-      // on both platforms instead of reading an always-empty stdin buffer.
+      // Read the staged prompt at spawn, before the per-job directory is removed.
       let promptFromFile = null;
       const pfIdx = args?.indexOf?.('--prompt-file');
       const pfPath = pfIdx >= 0 ? args[pfIdx + 1] : null;
@@ -71,6 +64,16 @@ vi.mock('../grokMediaUsage.js', () => ({ recordGrokImageUsage }));
 
 // The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
 const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
+      success: true, stderr: '',
+      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+    }) : actual.bufferedSpawn(bin, args, options)),
+  };
+});
 vi.mock('./grokCatalog.js', async (importOriginal) => ({ ...await importOriginal(), detectGrokCatalog: catalogProbe.detect }));
 const { GROK_CATALOGS } = await import('./grokCatalog.js');
 
@@ -79,8 +82,7 @@ const { imageGenEvents } = await import('../imageGenEvents.js');
 
 const flush = () => new Promise((r) => setImmediate(r));
 const stagingPathFor = (jobId) => join(tmpdir(), `portos-grok-${jobId}`, 'output.png');
-// POSIX delivers the prompt over stdin; Windows through the rewritten
-// --prompt-file temp file (captured at spawn time above).
+// Read the prompt captured from the scoped file at spawn.
 const promptOf = (i = 0) => spawnCalls[i].promptFromFile ?? spawnCalls[i].child.stdin.written;
 const closeChild = async (i = 0, code = 1) => {
   spawnCalls[i].child.exitCode = code;
@@ -89,6 +91,7 @@ const closeChild = async (i = 0, code = 1) => {
 };
 
 beforeEach(async () => {
+  vi.stubEnv('GROK_HOME', TEST_ROOT);
   spawnCalls.length = 0;
   catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
   imageGenEvents.removeAllListeners();
@@ -98,6 +101,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   grok._internals.setHarvestTimeoutForTests();
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -133,7 +137,7 @@ describe('grok provider — deriveAspectRatio', () => {
 });
 
 describe('grok provider — generateImage', () => {
-  it('spawns grok with headless args and delivers the prompt over stdin', async () => {
+  it('spawns scoped grok with the prompt staged inside the sandbox', async () => {
     const job = await grok.generateImage({ prompt: 'a small fox' });
     expect(job.mode).toBe('grok');
     expect(job.filename).toMatch(/^[0-9a-f-]{36}\.png$/);
@@ -141,22 +145,19 @@ describe('grok provider — generateImage', () => {
     expect(spawnCalls.length).toBe(1);
     const { bin, args } = spawnCalls[0];
     expect(bin).toBe('grok');
-    // ensureGrokHeadlessArgs contract: plain output, bypassed permissions,
-    // prompt via /dev/stdin (POSIX), no --model pin.
+    // Restricted media process: only the image tool and no coding approval bypass.
     expect(args).toEqual(expect.arrayContaining(['--output-format', 'plain']));
-    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions']));
-    // Windows has no /dev/stdin, so prepareGrokPromptFile rewrites the sentinel
-    // to a real temp file. Assert the per-platform value — both ship.
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen', '--sandbox']));
+    expect(args).not.toContain('bypassPermissions');
     expect(args).toEqual(expect.arrayContaining([
-      '--prompt-file',
-      process.platform === 'win32' ? expect.stringMatching(/grok-prompt-.*\.txt$/) : '/dev/stdin',
+      '--prompt-file', expect.stringMatching(/[\\/]\.grok[\\/]media-prompt\.txt$/),
     ]));
     expect(args).not.toContain('--model');
     // The agent prompt names the tool, the image prompt, and the directed path.
     const prompt = promptOf();
     expect(prompt).toContain('image_gen');
     expect(prompt).toContain('a small fox');
-    expect(prompt).toContain('working directory: output.png');
+    expect(prompt).toContain('give it output.png');
     expect(prompt).not.toContain(stagingPathFor(job.jobId));
     await closeChild();
   });
