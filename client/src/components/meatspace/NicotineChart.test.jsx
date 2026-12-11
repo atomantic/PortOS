@@ -31,7 +31,8 @@ describe('NicotineChart (shared daily chart)', () => {
     getDailyNicotine.mockResolvedValue([{ date: localDateKey(), nicotine: { totalMg: 6 } }]);
     const onViewChange = vi.fn();
     render(<NicotineChart onViewChange={onViewChange} />);
-    fireEvent.click(await screen.findByRole('button', { name: '7 Days' }));
+    await screen.findByTestId('chart');
+    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
     expect(onViewChange).toHaveBeenCalledWith('7d');
     expect(screen.getByRole('button', { name: '7 Days' })).toHaveAttribute('aria-pressed', 'true');
     await vi.waitFor(() => expect(screen.getByTestId('bars')).toHaveAttribute('data-n', '8'));
