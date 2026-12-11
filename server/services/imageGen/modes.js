@@ -92,6 +92,10 @@ export const editIncapableModeError = (mode) => new ServerError(
   { status: 400, code: 'IMAGE_EDIT_UNSUPPORTED_MODE' },
 );
 
+// A restaged portrait or a recast role needs a strong reference without
+// the default instruction to preserve both composition and characters.
+export const PORTRAIT_EDIT_STRENGTH = 0.6;
+
 // Cloud-CLI providers expose no numeric i2i denoise knob, so map the local-runner-style
 // strength (0..1, lower = more faithful) onto a phrase the model honors. Lives here so
 // codex.js and grok.js share it without a provider→provider import.

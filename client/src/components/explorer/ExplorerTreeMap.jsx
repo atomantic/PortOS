@@ -63,7 +63,7 @@ export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSiz
           </svg>
           {layout.cells.map(({ node, x, y }) => {
             const current = node.filename === focus;
-            const label = node.variation || node.idea || (y === 0 ? 'Starting point' : 'Option');
+            const label = node.variation || node.note || node.idea || (y === 0 ? 'Starting point' : 'Option');
             return (
               <Link key={node.filename} to={explorePath(node.filename)} aria-label={label} title={label} aria-current={current ? 'true' : undefined}
                 style={{ left: left(x), top: top(y), width: thumb, height: thumb }}

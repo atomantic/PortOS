@@ -32,7 +32,7 @@ import { BACK_VIEW, FACE_PORTRAIT_FRAMING, HEADLESS_FRONT_VIEW, rulerScaleLine, 
 import { runwayImagePreservesSourceFrame } from '../lib/runwayImageModels.js';
 import { enqueueJob, getJob, mediaJobEvents } from './mediaJobQueue/index.js';
 import { buildUniverseRunTag } from './universeRunTag.js';
-import { IMAGE_GEN_MODE } from './imageGen/modes.js';
+import { IMAGE_GEN_MODE, PORTRAIT_EDIT_STRENGTH } from './imageGen/modes.js';
 import { resolveRenderTargetConfig } from './imageGen/cloudProviderConfig.js';
 import { selectLocalImageModelFromSettings } from './imageGen/prepareParams.js';
 import { RENDER_TARGET, recordRenderPin } from '../lib/renderTargets.js';
@@ -70,18 +70,21 @@ const CODEX_HEIGHT = 3072;
 // from a smaller request.
 // Codex doubles the template's own size, so a portrait-orientation template (a
 // single full-body look) keeps its orientation at codex's resolution too.
-function resolveSheetDimensions(mode, builtWidth, builtHeight) {
+export function resolveSheetDimensions(mode, builtWidth, builtHeight) {
   const width = builtWidth || DEFAULT_WIDTH;
   const height = builtHeight || DEFAULT_HEIGHT;
   if (mode === IMAGE_GEN_MODE.CODEX) return { width: width * (CODEX_WIDTH / DEFAULT_WIDTH), height: height * (CODEX_HEIGHT / DEFAULT_HEIGHT) };
   return { width, height };
 }
 
-// Codex/grok/agy/fal/runway describe the init image's fidelity in words
-// (describeFidelity): the default 0.25 tells the model to keep the source's
-// composition, which would pin a headshot. 0.6 asks for a strong reference
-// the template may restage, while identity is held by the edit-base addition.
-const PORTRAIT_EDIT_STRENGTH = 0.6;
+export function assertSheetFraming(mode, modelId, inputCount) {
+  if (mode === IMAGE_GEN_MODE.RUNWAY
+    && runwayImagePreservesSourceFrame(modelId, inputCount)) {
+    throw new ServerError('Runway FIBO Edit keeps the portrait’s framing with one image and cannot reliably reframe it for the requested sheet or look. Add another compatible reference image or choose another image model.', {
+      status: 400, code: 'CHARACTER_SHEET_PORTRAIT_FRAMING_UNSUPPORTED',
+    });
+  }
+}
 
 const DEFAULT_EXPRESSIONS = Object.freeze([
   'neutral', 'curious', 'worried', 'surprised', 'amused', 'determined', 'relaxed',
@@ -674,12 +677,7 @@ export async function buildSheetRenderParams({
     }
   }
   const editFromPortrait = !!references.initPath;
-  if (editFromPortrait && activeMode === IMAGE_GEN_MODE.RUNWAY
-    && runwayImagePreservesSourceFrame(modelId, 1 + references.paths.length)) {
-    throw new ServerError('Runway FIBO Edit keeps the portrait’s framing with one image and cannot reliably reframe it for the requested sheet or look. Add another compatible reference image or choose another image model.', {
-      status: 400, code: 'CHARACTER_SHEET_PORTRAIT_FRAMING_UNSUPPORTED',
-    });
-  }
+  if (editFromPortrait) assertSheetFraming(activeMode, modelId, 1 + references.paths.length);
   const built = typeof buildOrBuilt === 'function' ? buildOrBuilt({ editFromPortrait, referenceImages: references.images }) : buildOrBuilt;
 
   const hasPromptOverride = typeof options.overridePrompt === 'string' && !!options.overridePrompt.trim();

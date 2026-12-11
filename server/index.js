@@ -10,7 +10,7 @@ import { PATHS } from './lib/fileUtils.js';
 import { createLazyRouter, warmLazyRouters } from './lib/lazyRouter.js';
 import { scheduleModuleWarmup } from './lib/moduleWarmup.js';
 import { defaultRequestBody } from './lib/defaultRequestBody.js';
-import { mountAssetRoutes, mountClientDist } from './services/assetMounts.js';
+import { isClientPage, mountAssetRoutes, mountClientDist } from './services/assetMounts.js';
 import { existsSync } from 'fs';
 import { createTailscaleServers } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
@@ -565,7 +565,7 @@ if (existsSync(CLIENT_DIST)) {
   // with new chunk filenames; a stale snapshot would tell the browser to load
   // chunks that no longer exist on disk.
   app.get('/{*splat}', (req, res, next) => {
-    if (req.path.match(/\.\w+$/) && !req.path.endsWith('.html')) {
+    if (!isClientPage(req.path)) {
       return next();
     }
     // index.html embeds the current build's hashed asset filenames. After a

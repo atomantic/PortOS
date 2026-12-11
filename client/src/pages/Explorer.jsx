@@ -14,7 +14,7 @@ import { Drama, Mountain, Package, SlidersHorizontal, Telescope } from '../compo
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import TabPills from '../components/ui/TabPills';
-import { DEFAULT_EXPLORE_KIND, EXPLORE_KINDS, EXPLORE_KIND_IDS } from '../../../server/lib/conceptExplorer/conceptExplorer.js';
+import { DEFAULT_EXPLORE_KIND, DEFAULT_VARIATION, EXPLORE_KINDS, EXPLORE_KIND_IDS, validVariation } from '../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../lib/safeStorage';
 import ExplorerStart from '../components/explorer/ExplorerStart';
 import ExplorerFocus from '../components/explorer/ExplorerFocus';
@@ -30,6 +30,8 @@ const readOptions = () => {
     imageMode: typeof stored?.imageMode === 'string' ? stored.imageMode : null,
     imageModelId: typeof stored?.imageModelId === 'string' ? stored.imageModelId : null,
     vary: stored?.vary !== false,
+    castSheet: typeof stored?.castSheet === 'boolean' ? stored.castSheet : undefined,
+    variationLevel: validVariation(stored?.variationLevel) ? stored.variationLevel : DEFAULT_VARIATION,
   };
 };
 
@@ -65,8 +67,8 @@ export default function Explorer() {
       bodyKey={filename || 'board'}
     >
       {filename
-        ? <ExplorerFocus key={filename} filename={filename} kind={kind} options={options} />
-        : <ExplorerStart kind={kind} options={options} />}
+        ? <ExplorerFocus key={filename} filename={filename} kind={kind} options={options} onOptionsChange={saveOptions} />
+        : <ExplorerStart kind={kind} options={options} onOptionsChange={saveOptions} />}
     </PageLayout>
   );
 }

@@ -2,15 +2,21 @@
  * Concept Explorer vocabulary: explorable kinds (cast, environment, object), round limits and the `explore` lineage tag on gallery images.
  *
  * An explored image's gallery sidecar carries `explore: { kind, parent, round,
- * index, idea, note, variation }`; `parent` is the gallery filename the round
+ * index, idea, note, variation, castSheet?, castFeatures? }`; `parent` is the gallery filename the round
  * branched from, or null for a starting point. Media history therefore holds
  * the whole tree, and any gallery image can become a starting point. Pure
  * helpers only, shared by the server service and the Explorer page.
  */
 
+import { castFeatureSubject } from './castFeatures.js';
+import { BIBLE_LIMITS } from '../bibleLimits.js';
+
 export const EXPLORE_TAG = 'conceptExplore';
 export const EXPLORE_ROUND_DEFAULT = 3;
 export const EXPLORE_ROUND_MAX = 6;
+export const VARIATION_LEVELS = Object.freeze(['Subtle', 'Moderate', 'Distinct', 'Bold', 'Radical']);
+export const DEFAULT_VARIATION = 4;
+export const validVariation = (level) => Number.isInteger(level) && level >= 1 && level <= VARIATION_LEVELS.length;
 export const EXPLORE_TEXT_MAX = 2000;
 export const EXPLORE_LINE_MAX = 600;
 export const EXPLORE_MAX_REFERENCES = 3;
@@ -43,6 +49,10 @@ export function exploreLineage(record) {
   if (!tag || typeof tag !== 'object' || !EXPLORE_KIND_IDS.includes(tag.kind)) return null;
   return {
     kind: tag.kind,
+    ...(validVariation(tag.variationLevel) && { variationLevel: tag.variationLevel }),
+    ...castFeatureSubject(tag.kind, tag.castFeatures),
+    ...(tag.kind === 'character' && tag.castSheet && typeof tag.castSheet === 'object' && !Array.isArray(tag.castSheet)
+      ? { castSheet: { name: text(tag.castSheet.name, BIBLE_LIMITS.NAME_MAX) || undefined } } : {}),
     parent: text(tag.parent, 512),
     round: text(tag.round, 64),
     index: Number.isInteger(tag.index) ? tag.index : 0,

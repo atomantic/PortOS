@@ -215,3 +215,9 @@ export function mountClientDist(app, distDir) {
   app.use('/assets', express.static(join(distDir, 'assets'), CLIENT_ASSET_STATIC_OPTS));
   app.use(express.static(distDir, { index: false }));
 }
+
+// Explorer uses the gallery filename as its route parameter. A reload or a
+// shared link needs the client shell even though the last segment has a suffix.
+export function isClientPage(path) {
+  return !/\.\w+$/.test(path) || path.endsWith('.html') || /^\/explorer\/[^/]+\.(?:png|jpe?g|webp|gif)$/i.test(path);
+}
