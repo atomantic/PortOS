@@ -65,6 +65,18 @@ describe('PortOS Codex chat archive', () => {
     expect(request.mock.calls.some(([name]) => name === 'thread/archive')).toBe(false);
   });
 
+  it('archives a unique match on a later native page', async () => {
+    const request = requestFor([root]).mockResolvedValueOnce({ data: [different], nextCursor: 'page-two' });
+    expect(await archive(request)).toBe(id);
+    expect(request).toHaveBeenCalledWith('thread/list', { cwd, sourceKinds: ['exec'], limit: 100, cursor: 'page-two' });
+  });
+
+  it('fails closed on a duplicate marker across native pages', async () => {
+    const request = requestFor([{ ...root, id: token }]).mockResolvedValueOnce({ data: [root], nextCursor: 'page-two' });
+    expect(await archive(request)).toBeNull();
+    expect(request.mock.calls.map(([method]) => method)).toEqual(['thread/list', 'thread/list']);
+  });
+
   it('checks the owner opt-in again immediately before archiving', async () => {
     const request = requestFor([root]);
     expect(await archive(request, async () => false)).toBeNull();

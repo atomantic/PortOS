@@ -11,6 +11,7 @@ import { sameCheckoutPath } from '../../lib/pathContainment.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const TIME_SLOP_MS = 5_000;
+const MAX_THREAD_PAGES = 10;
 
 export async function prepareCodexChatBinding({ enabled, provider, workspacePath, headless }) {
   if (!enabled || !['cli', 'tui'].includes(provider?.type) || !isCodexCommand(provider.command) || !isAbsolute(workspacePath || '')
@@ -26,18 +27,27 @@ export function codexArchivePrompt(binding, prompt) {
 }
 
 // Native preview is usually the first user message. A missing/truncated preview,
-// a second match, or an incomplete page is not authority to archive anything.
+// a second match, or an incomplete scan is not authority to archive anything.
 export async function archiveMarkedCodexThread({ request, binding, startedAt, completedAt, stillAllowed }) {
   const start = Date.parse(startedAt);
   const end = Date.parse(completedAt);
   if (!UUID.test(binding?.token) || !isAbsolute(binding.cwd || '') || !['cli', 'exec'].includes(binding.sourceKind)
     || !Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
-  const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: 100 });
-  if (!Array.isArray(found?.data) || found.nextCursor) return null;
-  const marked = found.data.filter(row => typeof row.preview === 'string'
-    && row.preview.split(/\s/, 1)[0] === codexRunMarker(binding.token));
-  if (marked.length !== 1) return null;
-  const match = marked[0];
+  let cursor;
+  let match = null;
+  for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+    const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: 100, ...(cursor && { cursor }) });
+    if (!Array.isArray(found?.data)) return null;
+    for (const row of found.data) {
+      if (typeof row.preview !== 'string' || row.preview.split(/\s/, 1)[0] !== codexRunMarker(binding.token)) continue;
+      if (match) return null;
+      match = row;
+    }
+    if (!found.nextCursor) break;
+    if (found.nextCursor === cursor || page + 1 === MAX_THREAD_PAGES) return null;
+    cursor = found.nextCursor;
+  }
+  if (!match) return null;
   if (!UUID.test(match.id) || match.parentThreadId || match.forkedFromId || match.ephemeral || match.source !== binding.sourceKind
     || !sameCheckoutPath(match.cwd, binding.cwd) || !Number.isSafeInteger(match.createdAt)
     || match.createdAt < Math.floor(start / 1000) || match.createdAt * 1000 > end + TIME_SLOP_MS) return null;

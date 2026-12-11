@@ -1,5 +1,5 @@
-import { codexRunMarkerPrefix } from '../../lib/codex.js';
 /** Observe startup readiness and deliver the prompt to the attached TUI session. */
+import { codexRunMarkerPrefix } from '../../lib/codex.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { LIFECYCLE_LINES } from '../../lib/agent/agentOutputMarkers.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
