@@ -1,3 +1,5 @@
+// Shows PortOS network reachability and setup actions on the dashboard.
+
 import { useState, useEffect, memo, useMemo } from 'react';
 import { Link } from '../lib/router/index.js';
 import {

@@ -1,3 +1,5 @@
+// Shows a loading skeleton with header, label, and configurable content placeholders.
+
 import { SkeletonBlock, SkeletonCard, skeletonRepeat } from './Skeleton';
 
 // Shared full-page loading skeleton. Reserves the dimensions a page renders

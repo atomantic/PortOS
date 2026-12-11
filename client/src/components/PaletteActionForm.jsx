@@ -1,3 +1,5 @@
+// Collects command palette action inputs with item, error, submitting, onRun, and onBack.
+
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from './icons';
 import { modKey } from '../lib/platform';

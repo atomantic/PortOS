@@ -1,3 +1,5 @@
+// Shows host resource and service health with dashboardState.
+
 import ProgressBar from './ui/ProgressBar.jsx';
 import { useState, memo, useMemo } from 'react';
 import { Link } from '../lib/router/index.js';

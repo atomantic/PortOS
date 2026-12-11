@@ -1,3 +1,5 @@
+// Shows a full-page loading indicator during navigation.
+
 import BrailleSpinner from './BrailleSpinner';
 
 // Fallback for lazy routes. Shared by App's outer boundary (chromeless routes)

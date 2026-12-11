@@ -1,3 +1,5 @@
+// Shows recent CoS decisions and their details on the dashboard.
+
 import { useState, memo } from 'react';
 import { Link } from '../lib/router/index.js';
 import {

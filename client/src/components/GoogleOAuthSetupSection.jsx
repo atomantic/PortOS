@@ -1,3 +1,5 @@
+// Guides Google OAuth client setup with setup state, intro, and className.
+//
 // Google OAuth client setup form (automated browser run or pasted credentials),
 // shared by the Calendar and Messages config tabs. State comes from
 // `useGoogleOAuthSetup`, so it survives this section unmounting.

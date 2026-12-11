@@ -1,3 +1,5 @@
+// Displays a shortened identifier with copy support using id, chars, and className.
+
 import { Copy } from '../icons';
 import { copyToClipboard } from '../../lib/clipboard';
 

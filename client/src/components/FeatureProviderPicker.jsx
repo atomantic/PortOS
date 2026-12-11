@@ -1,3 +1,5 @@
+// Selects the AI provider for featureKey with optional controlled value and onChange.
+
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import toast from './ui/Toast';

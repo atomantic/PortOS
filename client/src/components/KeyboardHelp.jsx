@@ -1,3 +1,5 @@
+// Shows the keyboard shortcut guide with optional controlled open and setOpen props.
+
 import { useRef, useCallback } from 'react';
 import { Keyboard, X } from './icons';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';

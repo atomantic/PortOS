@@ -1,3 +1,5 @@
+// Displays an empty-state message with title, message, icon, and an optional action.
+
 import { Link } from '../lib/router/index.js';
 import { Info } from './icons';
 

@@ -1,3 +1,5 @@
+// Previews queued actions with a custom title, source filter, queue override, and selection callback.
+
 import { useId } from 'react';
 import { Link } from '../lib/router/index.js';
 import { useActionQueue } from '../hooks/useActionQueue';

@@ -1,3 +1,5 @@
+// Renders responsive navigation with desktopNav, collapsed state, and mobile open controls.
+
 import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import DefaultModelWidget from './DefaultModelWidget';
 import { NavLink, useLocation } from '../lib/router/index.js';

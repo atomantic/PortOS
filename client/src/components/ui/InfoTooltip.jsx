@@ -1,3 +1,5 @@
+// Shows supporting information in a tooltip with children, label, and className.
+
 import { useCallback, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import usePopoverPosition from '../../hooks/usePopoverPosition';

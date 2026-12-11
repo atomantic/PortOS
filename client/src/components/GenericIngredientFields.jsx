@@ -1,4 +1,6 @@
 /**
+ * Renders user-defined catalog ingredient fields with fields, payload, and onChange.
+ *
  * GenericIngredientFields — the detail/edit renderer for USER-DEFINED catalog
  * ingredient types. System types (character/place/object/idea/scene/concept)
  * keep their hand-built editor sections in

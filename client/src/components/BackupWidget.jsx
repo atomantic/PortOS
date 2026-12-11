@@ -1,3 +1,5 @@
+// Manages backup status, snapshots, and restore actions from the dashboard.
+
 import { useState, memo, useCallback, useId, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
 import {HardDrive,

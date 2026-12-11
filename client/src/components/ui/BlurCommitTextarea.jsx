@@ -1,3 +1,5 @@
+// Edits a draft textarea and persists it on blur with value and onCommit.
+
 import { forwardRef, useState } from 'react';
 import AutoSizeTextarea from './AutoSizeTextarea.jsx';
 

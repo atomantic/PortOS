@@ -1,3 +1,5 @@
+// Provides drag-and-drop ticket columns with tickets, appId, projectKey, boardId, and onTicketsChange.
+
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import { getJiraBoardColumns, getJiraTicketTransitions, transitionJiraTicket } from '../services/apiJira.js';
 import {

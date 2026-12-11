@@ -1,3 +1,5 @@
+// Renders the PortOS logo or mark with size, className, and ariaLabel.
+
 import { useContext } from 'react';
 import { instanceAppIconAsset, resolveInstanceAppIcon } from '../../../server/lib/http/instanceAppIcons.js';
 import InstanceAppIconContext from './InstanceAppIconContext.js';

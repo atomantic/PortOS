@@ -1,3 +1,5 @@
+// Asks a confirmation question in place with question, confirmText, and confirm and cancel callbacks.
+
 import { useId, useLayoutEffect, useRef } from 'react';
 
 // Inline "question + confirm + cancel" row for destructive actions — the

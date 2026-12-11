@@ -1,3 +1,5 @@
+// Renders switchable tabs or filter pills with tabs, activeTab, onChange, and variant.
+//
 // Shared tab-nav primitive. Three visual families: `underline` (default — flat
 // bottom border with port-accent marker; used across page-level tabs),
 // `pills` (rounded card with internal pill rows; used by UniverseBuilder), and

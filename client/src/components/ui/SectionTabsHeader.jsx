@@ -1,3 +1,5 @@
+// Renders tabs for the current navigation section with fallbackSection and optional tabs.
+
 import { useLocation } from '../../lib/router/index.js';
 import { getNavSectionForPath, getSectionNavTabs } from '../../../../server/lib/navManifest.js';
 import RouteTabsHeader from './RouteTabsHeader';

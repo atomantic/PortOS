@@ -1,3 +1,5 @@
+// Adds a CoS task from the dashboard with provider and app selection.
+
 import { Link } from '../lib/router/index.js';
 import { getProviders } from '../services/apiProviders.js';
 import { getApps } from '../services/apiApps.js';

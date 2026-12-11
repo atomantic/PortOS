@@ -1,3 +1,5 @@
+// Renders an accessible on/off switch with enabled, onChange, disabled, ariaLabel, and size.
+
 const SIZES = {
   sm: {
     track: 'h-7 w-12',

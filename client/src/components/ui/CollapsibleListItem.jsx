@@ -1,3 +1,5 @@
+// Animates list-item removal with removing, onExited, children, and spacing.
+
 import { useEffect, useRef } from 'react';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 

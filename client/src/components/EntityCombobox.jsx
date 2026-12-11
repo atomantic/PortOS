@@ -1,3 +1,5 @@
+// Searches or creates entities with items, value, selectedId, onPick, and onCreate.
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Search, ChevronDown, Check, Plus, Loader2 } from './icons';
 import useClickOutside from '../hooks/useClickOutside';

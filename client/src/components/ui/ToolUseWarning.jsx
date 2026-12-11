@@ -1,3 +1,5 @@
+// Warns about model tool-use limits with model, isProviderDefault, and children.
+
 import { AlertTriangle } from '../icons';
 
 /**

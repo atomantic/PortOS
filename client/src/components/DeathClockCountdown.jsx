@@ -1,3 +1,5 @@
+// Shows time remaining until deathDate with configurable size and alignment.
+
 import { useDeathClock } from './useDeathClock';
 
 const UNITS = [

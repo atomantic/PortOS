@@ -1,3 +1,5 @@
+// Guides private-network setup with networkExposure and compact mode.
+
 import { useState } from 'react';
 import { provisionTailnetCert } from '../services/apiInstances.js';
 import {

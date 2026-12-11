@@ -1,3 +1,5 @@
+// Edits lists of voice exemplar passages and notes with entries, onChange, and title.
+//
 // Shared editor for voice exemplar / anti-exemplar passage lists (#2179 — "the
 // tuning fork"). Each row is `{ passage, note }`: the passage textarea is
 // required (an empty passage prunes the row server-side), the note is an

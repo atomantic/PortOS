@@ -1,4 +1,6 @@
 /**
+ * Edits the default AI provider, model, and effort with snapshot and onClose.
+ *
  * Editor for the default model: a provider, model and effort picker opened on
  * what runs now. A save applies to this browser, or with "Set as system
  * default" becomes the active provider's default. Loaded on first open of

@@ -1,3 +1,5 @@
+// Expands long text with id, text or children, and optional expandedContent.
+
 import { Children, useCallback, useState, useRef, useEffect } from 'react';
 import { ChevronDown, ChevronUp } from '../icons';
 

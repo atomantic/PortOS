@@ -1,3 +1,5 @@
+// Shows a status label and optional glyph with status, size, and glyph.
+
 import MicroGlyph from './micrographics/MicroGlyph';
 
 const statusConfig = {

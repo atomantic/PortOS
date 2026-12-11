@@ -1,3 +1,5 @@
+// Shows completed work, upcoming activity, and incidents since the last dashboard visit.
+
 import { Link } from '../lib/router/index.js';
 import {
   Moon,

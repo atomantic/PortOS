@@ -1,3 +1,5 @@
+// Renders grouped route tabs with groups, activeTab, and ariaLabel.
+
 import { useNavigate } from '../../lib/router/index.js';
 import TabPills from './TabPills';
 

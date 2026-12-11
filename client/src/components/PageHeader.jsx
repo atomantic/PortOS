@@ -1,3 +1,5 @@
+// Renders a shared title bar with title, subtitle, icon, and actions.
+//
 // Shared title bar for tabbed top-level pages (Brain, MeatSpace, Settings,
 // Goals, Calendar, Insights, …). Before this existed each page hand-rolled its
 // own header with different padding and title scales, so navigating between

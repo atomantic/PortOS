@@ -1,3 +1,5 @@
+// Loads keyboard help when its shared open state first activates.
+
 import { Suspense, useState } from 'react';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';
 import { lazyWithReload } from '../lib/lazyWithReload';

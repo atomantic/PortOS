@@ -1,3 +1,5 @@
+// Displays a compact inline badge with tone, size, icon, and children.
+//
 // Shared inline-label-badge primitive. Replaces the hand-rolled
 // `<span className="text-xs … rounded px-2 py-0.5">{label}</span>` spans that
 // were copy-pasted across the client (peer relationship/scheme badges, length

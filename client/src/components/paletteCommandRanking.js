@@ -1,3 +1,5 @@
+// Normalizes search terms and ranks command palette items by query relevance.
+
 import { isWithinEditDistance } from '../lib/boundedEditDistance.js';
 
 // Fold alias separators on both sides: "brain ideas" also finds "brain-ideas".

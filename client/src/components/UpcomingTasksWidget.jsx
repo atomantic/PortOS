@@ -1,3 +1,5 @@
+// Shows upcoming CoS tasks and schedules on the dashboard.
+
 import { memo } from 'react';
 import { Link } from '../lib/router/index.js';
 import {

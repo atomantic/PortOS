@@ -1,3 +1,5 @@
+// Selects an AI model with models, value, onChange, and optional labels.
+
 import { sortByLabel } from '../lib/sortByLabel.js';
 // Active + Legacy optgroup `<select>` shared by media-gen pages (VideoGen,
 // CreativeDirector, the Pipeline episode-video stage). Splits `models` into

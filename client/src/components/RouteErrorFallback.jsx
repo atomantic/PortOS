@@ -1,3 +1,5 @@
+// Shows a router error with navigation and recovery actions.
+
 import { AlertTriangle } from './icons';
 import { useEffect } from 'react';
 import { useNavigate, useRouteError, isRouteErrorResponse } from '../lib/router/index.js';

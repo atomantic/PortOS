@@ -1,3 +1,5 @@
+// Shows the configured death-clock countdown on the dashboard.
+
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../lib/router/index.js';
 import { Skull } from './icons';

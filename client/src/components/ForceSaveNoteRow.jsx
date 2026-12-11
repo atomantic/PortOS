@@ -1,3 +1,5 @@
+// Offers to save a linked note when its iCloud download state is unconfirmed with offered, onConfirm, and onCancel.
+
 import InlineConfirmRow from './ui/InlineConfirmRow';
 
 /**

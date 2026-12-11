@@ -1,3 +1,5 @@
+// Shows an inline list fetch error with what, error, onRetry, and retrying.
+
 import { AlertTriangle } from '../icons';
 
 /**

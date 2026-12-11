@@ -1,5 +1,5 @@
 /**
- * Shared modal chrome — backdrop + Esc handling + click-outside.
+ * Shared modal for open, onClose, and children with backdrop and Escape handling.
  *
  * The wrapped component owns its own header / footer / form chrome; Modal only
  * owns the outer backdrop and the dialog panel container.

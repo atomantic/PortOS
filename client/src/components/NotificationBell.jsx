@@ -1,3 +1,5 @@
+// Provides the notification bell and unread state with position and provider children.
+
 import { Suspense, createContext, useContext, useMemo, useRef, useState } from 'react';
 import { Bell } from './icons';
 import { useActionQueue } from '../hooks/useActionQueue';

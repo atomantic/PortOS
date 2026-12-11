@@ -1,3 +1,5 @@
+// Grows a controlled textarea with its content using value, onChange, and className.
+
 import { forwardRef } from 'react';
 import useAutoSizeTextarea from './useAutoSizeTextarea';
 

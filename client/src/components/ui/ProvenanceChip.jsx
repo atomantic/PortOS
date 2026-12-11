@@ -1,3 +1,5 @@
+// Displays source or derivation details with level, label, and explainer.
+
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BadgeCheck, FlaskConical, HelpCircle, Sigma, Telescope } from '../icons';
 import { getProvenanceLevel } from '../../lib/healthProvenance.js';

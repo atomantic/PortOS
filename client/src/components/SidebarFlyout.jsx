@@ -1,3 +1,5 @@
+// Opens a nested navigation flyout with item, anchor, focusToken, and dismissal callbacks.
+
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalLink } from './icons';
 import { NavLink, useLocation } from '../lib/router/index.js';

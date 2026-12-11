@@ -1,3 +1,5 @@
+// Opens an overflow action menu with label, items, and optional controlled open state.
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from '../../lib/router/index.js';

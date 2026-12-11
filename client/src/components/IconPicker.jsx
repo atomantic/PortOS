@@ -1,3 +1,5 @@
+// Chooses an icon with controlled value and onChange.
+
 import { useState, useRef, useId } from 'react';
 import AppIcon, { iconNames } from './AppIcon';
 

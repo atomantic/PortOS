@@ -1,3 +1,5 @@
+// Shows a status pill during a sustained socket reconnection.
+
 import { useEffect, useState } from 'react';
 import { WifiOff } from './icons';
 import Pill from './ui/Pill.jsx';

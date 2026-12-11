@@ -1,3 +1,5 @@
+// Catches child render errors with a fallback and resetKey.
+
 import { Component } from 'react';
 import { AlertTriangle } from './icons';
 import Banner from './ui/Banner';

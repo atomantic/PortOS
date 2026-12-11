@@ -1,3 +1,5 @@
+// Edits long-form prose with value, onChange, readingTheme, and spellCheck.
+
 import { forwardRef } from 'react';
 
 // Shared prose-writing textarea — the Writers Room editing surface lifted out

@@ -1,3 +1,5 @@
+// Edits cron, recurrence, or commission schedules with value, onChange, valueShape, and timezone.
+
 import { useId, useState } from 'react';
 import {
   CRON_PRESETS,
