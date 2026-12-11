@@ -507,7 +507,7 @@ describe.skipIf(!runDb)('memoryDB listing filters (#3447)', () => {
     expect(memories.map((m) => m.id).sort()).toEqual([brainFact.id, studioPreference.id].sort());
     // rowToMeta is deliberately narrow — no content/embedding on list rows.
     expect(Object.keys(memories[0]).sort()).toEqual(
-      ['category', 'confidence', 'createdAt', 'id', 'importance', 'sourceAgentId', 'sourceAppId', 'status', 'summary', 'tags', 'type'],
+      ['category', 'confidence', 'createdAt', 'id', 'importance', 'sourceAgentId', 'sourceAppId', 'sourceTaskId', 'status', 'summary', 'tags', 'type'],
     );
     expect(memories.find((m) => m.id === brainFact.id)?.confidence).toBeCloseTo(0.78, 5);
   });
