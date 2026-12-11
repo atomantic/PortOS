@@ -66,6 +66,7 @@ WHOLE-PART EFFECTS (a number, or a signal that keeps moving while notes hold)
 - ${names(SONG_SYNTH_BUS_CONTROLS)}, and .duck(amount, release, "kick").
 - buslpf/bushpf filter the whole part: sweep them for builds. chorus, phaser, delay and room are amounts from 0 to 1. delaysync is the echo time in bars (3 / 16 is a dotted eighth). duck dips the part on every hit of the named track (the kick by default): the pumping sidechain sound.
 - transient (-1 to 1) sharpens or softens each hit's attack. cut(1) puts the part in a cut group: a new note in the group silences the ones still ringing (closed hat over open hat). .vib(rate, depth), .phaser(rate, depth), .delay(amount, seconds, feedback) set several values at once. .shape(), .distort() and .triode() are saturate. .roomsize(seconds) and .roomlp(Hz) shape the shared reverb.
+- volume is a whole-part gain multiplier after effects. For revisions preserve any final // @synth-studio JSON line verbatim. It stores the visual editor's layer and note overrides.
 - Grit for the whole part: saturate (0 to 1) drives it into a soft clipper, crush (0 to 1) lowers the bit depth, coarse (1 to 64) lowers the sample rate, and wow (0 to 1) makes the pitch drift and flutter like worn tape. The "crackle" sound is record surface noise: hold one long note of it under a slow beat.
 
 SIGNALS
