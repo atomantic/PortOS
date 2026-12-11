@@ -18,6 +18,9 @@ import {
   clearPeerSchemaGap,
 } from './peerSyncHttp.js';
 
+const LIBRARY_REFETCH_MS = 15 * 60 * 1000;
+const lastLibraryFetchMs = new Map();
+
 // `?slots=` for the narrowed snapshot fetch — empty (whole payload) whenever no
 // manifest resolved. Joined with `&` when `?forPeer=` already opened the query.
 const slotsQsOf = (manifest, forPeerQs) => (manifest
@@ -74,10 +77,18 @@ export async function syncDataCategoryFromPeer(peer, peerId, category, cachedChe
     for (const kind of kinds) {
       const unattributed = kind === 'image' && await hasUnattributedMedia(kind, { peerId: peer.instanceId }).catch(() => false);
       const inventory = await fetchHostedInventory(peer, category, kind, { probeOlderPeers: hostMode }).catch(() => null);
-      if (inventory) await dataSync.applyRemote(category, inventory, { peerId, portosMeta: inventory.portosMeta, inventory: true, inventoryKind: kind });
+      const inventoryResult = inventory
+        ? await dataSync.applyRemote(category, inventory, { peerId, portosMeta: inventory.portosMeta, inventory: true, inventoryKind: kind })
+        : null;
       if (unattributed) {
-        const library = await fetchImageLibraryInventory(peer);
-        if (library) await dataSync.applyRemote(category, library, { peerId, portosMeta: library.portosMeta, inventory: true, inventoryKind: kind, inventoryScope: 'library' });
+        const lastFetch = lastLibraryFetchMs.get(peer.instanceId) ?? 0;
+        if (inventoryResult?.changed || Date.now() - lastFetch >= LIBRARY_REFETCH_MS) {
+          const library = await fetchImageLibraryInventory(peer).catch(() => null);
+          if (library?.filenames?.length > 0) {
+            await dataSync.applyRemote(category, library, { peerId, portosMeta: library.portosMeta, inventory: true, inventoryKind: kind, inventoryScope: 'library' });
+            lastLibraryFetchMs.set(peer.instanceId, Date.now());
+          }
+        }
       }
     }
   }
