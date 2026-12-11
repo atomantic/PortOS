@@ -5,10 +5,13 @@ Run: ./data/python/venv/bin/python scripts/ml/_runner_common_test.py
 (or any python3 — the helpers under test defer the torch/PIL imports).
 Exits non-zero on first failure.
 """
+import array
 import contextlib
 import io
 import os
 import sys
+import tempfile
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -345,6 +348,66 @@ _args.negative_prompt = ""
 _guidance_kwargs, _ = runner_common.build_common_pipe_kwargs(_GuidancePipe(), _args, _generator, None)
 check("guidance_scale takes priority and optional empty inputs stay absent",
       _guidance_kwargs == dict(_base, guidance_scale=3.5))
+
+# --- wire protocol + WAV helpers shared by the music/transcription sidecars ---
+# server/lib/sidecarProcess.js parses `STAGE:` from stderr and `RESULT:` from
+# stdout; both must be flushed so the idle watchdog and result reader see them.
+class _FlushSpy(io.StringIO):
+    flushes = 0
+
+    def flush(self):
+        type(self).flushes += 1
+        super().flush()
+
+
+def _capture(fn, *args):
+    out, err = _FlushSpy(), _FlushSpy()
+    _FlushSpy.flushes = 0
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        fn(*args)
+    return out.getvalue(), err.getvalue(), _FlushSpy.flushes
+
+
+_out, _err, _flushes = _capture(runner_common.log_stage, "load-model", "repo/name")
+check("log_stage writes STAGE:name:detail to stderr only, flushed",
+      _out == "" and _err == "STAGE:load-model:repo/name\n" and _flushes == 1)
+_out, _err, _ = _capture(runner_common.log_stage, "done")
+check("log_stage omits the detail separator when there is no detail",
+      _out == "" and _err == "STAGE:done\n")
+_out, _err, _flushes = _capture(runner_common.emit_result, {"output": "a.wav", "durationSec": 1.5})
+check("emit_result writes RESULT:<json> to stdout only, flushed",
+      _err == "" and _out == 'RESULT:{"output": "a.wav", "durationSec": 1.5}\n' and _flushes == 1)
+
+with tempfile.TemporaryDirectory() as _wav_dir:
+    _wav_path = os.path.join(_wav_dir, "out.wav")
+    _samples = array.array("h", [0, 1000, -1000, 32767] * 500)  # 2000 interleaved stereo-pair samples
+    _pcm = SimpleNamespace(tobytes=_samples.tobytes)
+    runner_common.write_pcm16_wav(_wav_path, _pcm, 32000, 2)
+    with wave.open(_wav_path, "rb") as _wav:
+        check("write_pcm16_wav writes 16-bit PCM with the requested rate and channels",
+              (_wav.getnchannels(), _wav.getsampwidth(), _wav.getframerate(), _wav.getnframes())
+              == (2, 2, 32000, 1000))
+    check("wav_duration_seconds reads the true rendered length",
+          runner_common.wav_duration_seconds(_wav_path) == 1000 / 32000)
+
+try:
+    import numpy as _np
+except ImportError:
+    print("⏭️  numpy not installed — skipping to_stereo/resample_linear checks")
+else:
+    check("to_stereo orients mono, channels-first and channels-last to (2, samples)",
+          all(runner_common.to_stereo(_np.zeros(shape), _np).shape == (2, 8)
+              for shape in ((8,), (1, 8), (2, 8), (8, 2), (8, 1), (1, 2, 8))))
+    for _bad in (_np.zeros(0), _np.zeros((3, 4)), _np.zeros((3, 4, 5))):
+        try:
+            runner_common.to_stereo(_bad, _np)
+            check(f"to_stereo rejects shape {_bad.shape}", False)
+        except RuntimeError:
+            check(f"to_stereo rejects shape {_bad.shape}", True)
+    _audio = _np.zeros((2, 441), dtype=_np.float32)
+    check("resample_linear converts 44.1 kHz to 32 kHz and passes equal rates through",
+          runner_common.resample_linear(_audio, 44100, 32000, _np).shape == (2, 320)
+          and runner_common.resample_linear(_audio, 32000, 32000, _np) is _audio)
 
 
 if FAILS:

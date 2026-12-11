@@ -9,16 +9,14 @@ snapshot only, so generation never triggers an unannounced model download.
 """
 
 import argparse
-import json
 import os
 import re
 import shutil
 import sys
 import tempfile
-import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _runner_common import heartbeat  # noqa: E402
+from _runner_common import emit_result, heartbeat, log_stage, wav_duration_seconds  # noqa: E402
 
 
 MODEL_ID = "ACE-Step/Ace-Step1.5"
@@ -31,15 +29,6 @@ def validate_revision(revision):
     if not isinstance(revision, str) or not REVISION_RE.fullmatch(revision):
         raise ValueError("revision must be a 40-character hex Hugging Face commit SHA")
     return revision.lower()
-
-
-def stage(name, detail=""):
-    print(f"STAGE:{name}" + (f":{detail}" if detail else ""), file=sys.stderr, flush=True)
-
-
-def wav_duration_seconds(path):
-    with wave.open(path, "rb") as audio:
-        return audio.getnframes() / float(audio.getframerate() or 1)
 
 
 def cached_checkpoint_dir(repo, revision):
@@ -77,7 +66,7 @@ def main():
         print(f"ERROR: --revision {exc}", file=sys.stderr, flush=True)
         return 2
 
-    stage("resolve-model", args.model)
+    log_stage("resolve-model", args.model)
     try:
         with heartbeat("resolve-model"):
             checkpoint_dir = cached_checkpoint_dir(args.model, args.revision)
@@ -94,7 +83,7 @@ def main():
     from acestep.inference import GenerationConfig, GenerationParams, generate_music
 
     duration = max(1.0, min(float(args.duration or 60.0), 240.0))
-    stage("load-model", MODEL_VARIANT)
+    log_stage("load-model", MODEL_VARIANT)
     with heartbeat("load-model"):
         dit_handler = AceStepHandler()
         status, initialized = dit_handler.initialize_service(
@@ -120,7 +109,7 @@ def main():
         thinking=False,
         seed=-1,
     )
-    stage("generate", f"{duration:.1f}s")
+    log_stage("generate", f"{duration:.1f}s")
     # Render into a per-invocation temp dir, not directly into the shared
     # PortOS music library (output_dir): any extra or partial file the vendor
     # call writes to save_dir beyond the one we move out — including on a
@@ -145,13 +134,13 @@ def main():
             print("ERROR: ACE-Step 1.5 returned no audio file", file=sys.stderr, flush=True)
             return 1
         shutil.move(produced, args.output)
-    stage("encode-wav")
-    print("RESULT:" + json.dumps({
+    log_stage("encode-wav")
+    emit_result({
         "output": args.output,
         "model": args.model,
         "durationSec": round(wav_duration_seconds(args.output), 3),
-    }), flush=True)
-    stage("done")
+    })
+    log_stage("done")
     return 0
 
 

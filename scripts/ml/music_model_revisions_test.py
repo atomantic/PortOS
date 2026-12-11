@@ -36,7 +36,7 @@ class MusicModelRevisions(unittest.TestCase):
                      patch.multiple(
                          generate_audioldm2,
                          _import_pipeline=Mock(return_value=SimpleNamespace(from_pretrained=load)),
-                         _pick_device=Mock(return_value="cpu"),
+                         pick_device=Mock(return_value="cpu"),
                      ), self.assertRaises(ReachedModelLoad):
                     self.run_cli(generate_audioldm2, revision)
                 options = {"revision": revision} if revision else {}

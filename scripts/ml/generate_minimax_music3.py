@@ -2,14 +2,19 @@
 """MiniMax Music 3 Diffusers sidecar using PortOS' STAGE/RESULT protocol."""
 import argparse
 import inspect
-import json
 import os
 import sys
 import time
-import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _runner_common import choose_cuda_pipeline_placement, heartbeat
+from _runner_common import (
+    choose_cuda_pipeline_placement,
+    emit_result,
+    heartbeat,
+    resample_linear,
+    to_stereo,
+    write_pcm16_wav,
+)
 
 
 FULL_CUDA_PROFILE = 'cuda-bf16-full'
@@ -75,19 +80,6 @@ def to_numpy(audio, np, torch):
     if isinstance(audio, torch.Tensor):
         return audio.detach().float().cpu().numpy()
     return np.asarray(audio)
-
-
-def to_stereo(audio, np):
-    """Orient a decoded waveform to (2, samples) float32 whichever layout it arrives in."""
-    audio = np.squeeze(audio).astype(np.float32)
-    if audio.ndim == 1:
-        return np.stack([audio, audio])
-    if audio.ndim != 2:
-        raise RuntimeError(f'unexpected audio shape {audio.shape}')
-    if audio.shape[0] == 2:
-        return audio
-    # Channels-last (samples, 2), or a lone channel row - orient to (2, samples).
-    return audio.T if audio.shape[1] == 2 else np.stack([audio[0], audio[0]])
 
 
 def seeded_generation_kwargs(pipe, torch, seed):
@@ -161,16 +153,12 @@ def main():
     peak_vram_allocated_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
     peak_vram_reserved_gb = torch.cuda.max_memory_reserved() / (1024 ** 3)
     source_rate = int(pipe.sampling_rate)
-    if source_rate != 32000:
-        source_x = np.arange(audio.shape[1], dtype=np.float64)
-        target_x = np.linspace(0, audio.shape[1] - 1, round(audio.shape[1] * 32000 / source_rate))
-        audio = np.stack([np.interp(target_x, source_x, channel) for channel in audio])
+    audio = resample_linear(audio, source_rate, 32000, np)
     pcm = np.clip(audio, -1, 1)
     pcm = (pcm.T * 32767).astype(np.int16)
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
-    with wave.open(args.output, 'wb') as wav:
-        wav.setnchannels(2); wav.setsampwidth(2); wav.setframerate(32000); wav.writeframes(pcm.tobytes())
-    print('RESULT:' + json.dumps({
+    write_pcm16_wav(args.output, pcm, 32000, 2)
+    emit_result({
         'durationSec': len(pcm) / 32000,
         'executionProfile': execution_profile,
         # Reserved is the conservative device-memory bound; allocated remains
@@ -179,7 +167,7 @@ def main():
         'peakVramAllocatedGb': round(peak_vram_allocated_gb, 3),
         'totalTimeSec': round(time.perf_counter() - started_at, 3),
         **({'seed': args.seed, 'seedApplied': True} if args.seed is not None else {}),
-    }), flush=True)
+    })
 
 
 if __name__ == '__main__':
