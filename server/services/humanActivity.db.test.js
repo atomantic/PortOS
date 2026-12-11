@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import { checkHealth, ensureSchema, close, query, withTransaction } from '../lib/db.js';
+import { whatsappActivityCandidates as linkedWhatsappCandidates, whatsappMessageBatch } from './messageBridges/whatsappMessages.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 // Pin the user timezone per test so day bounds are deterministic.
 const tzState = vi.hoisted(() => ({ tz: 'UTC' }));
@@ -641,6 +642,30 @@ describe.skipIf(!runDb)('WhatsApp conversation management (#14694)', () => {
     expect(await deleteEvents({ source: 'whatsapp', chatGuid: JSON.stringify(['title', title]).replace(',', ', ') })).toEqual({ deleted: 1 });
     expect(await listEvents({ source: 'whatsapp', conversationId: title })).toHaveLength(1);
   });
+  it('keeps the same WhatsApp peer separate for two linked accounts and a manual import', async () => {
+    const prefix = `${nonce}-wa-linked`;
+    const chatId = '15550100103@s.whatsapp.net';
+    const { messages } = whatsappMessageBatch([{
+      key: { remoteJid: chatId, id: 'test-message' }, messageTimestamp: 1796122790,
+      message: { conversation: 'Test message' },
+    }]);
+    const accounts = [`${prefix}-work`, `${prefix}-home`];
+    const linked = accounts.flatMap(id => linkedWhatsappCandidates({ id }, messages));
+    const manualScope = `${prefix}-import`;
+    await recordEvents([...linked, mk({ source: 'whatsapp', dedupeKey: manualScope, metadata: { chatTitle: manualScope } })]);
+    const conversations = await listConversations({ source: 'whatsapp', q: prefix });
+    const selectors = conversations.map(row => JSON.parse(row.chatGuid));
+    expect(selectors).toEqual(expect.arrayContaining([
+      ...accounts.map(id => ['scope', `${id}:${chatId}`]), ['title', manualScope],
+    ]));
+    expect(conversations).toHaveLength(3);
+    const selected = conversations.find(row => JSON.parse(row.chatGuid)[1] === `${accounts[0]}:${chatId}`);
+    expect(await deleteEvents({ source: 'whatsapp', chatGuid: selected.chatGuid })).toEqual({ deleted: 1 });
+    for (const row of conversations.filter(row => row !== selected)) {
+      expect(await listEvents({ source: 'whatsapp', chatGuid: row.chatGuid })).toHaveLength(1);
+    }
+  });
+
 });
 
 describe.skipIf(!runDb)('Message thread conversation management', () => {

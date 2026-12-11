@@ -40,9 +40,9 @@ const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opa
 
 export default function BridgePairingPanel({ account, onAccountChange }) {
   const slack = account.type === 'slack';
-  const signal = account.type === 'signal';
+  const device = { signal: 'Signal', whatsapp: 'WhatsApp' }[account.type];
   const [qr, setQr] = useState(null);
-  const accountError = signal ? 'Signal could not complete that action' : slack ? 'Slack could not complete that action' : 'Telegram did not accept that';
+  const accountError = device ? `${device} could not complete that action` : slack ? 'Slack could not complete that action' : 'Telegram did not accept that';
   const status = account.bridgeStatus?.status ?? 'unpaired';
   // The pairing step is local UI state; a reload mid-pairing starts over from the phone step.
   const [step, setStep] = useState(status === 'pairing' ? 'code' : 'start');
@@ -82,16 +82,16 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
     });
   };
 
-  const startSignal = () => run(() => pairBridgeAccount(account.id, { step: 'qr' }, { silent: true }), (result) => {
+  const startDeviceLink = () => run(() => pairBridgeAccount(account.id, { step: 'qr' }, { silent: true }), (result) => {
     if (result.account) onAccountChange(result.account);
     setQr(result.uri);
   });
 
-  const finishSignal = () => {
+  const finishDeviceLink = () => {
     setQr(null);
     run(() => pairBridgeAccount(account.id, { step: 'finish' }, { silent: true }), (result) => {
       if (result.account) onAccountChange(result.account);
-      toast.success('Signal linked');
+      toast.success(`${device} linked`);
     });
   };
 
@@ -129,21 +129,21 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       </div>
       {account.bridgeStatus?.error && <p role="status" className="text-xs text-port-warning break-words">{account.bridgeStatus.error}</p>}
 
-      {showPairing && signal && (
+      {showPairing && device && (
         <div className="space-y-2">
           {qr && (
             <>
-              <p className="text-xs text-gray-400">On your phone, open Signal → Settings → Linked devices. Scan this code, then choose Finish linking.</p>
+              <p className="text-xs text-gray-400">On your phone, open {device} → Linked devices. Scan this code, then choose Finish linking.</p>
               <img
                 className="w-48 max-w-full"
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(generateQrCodeSvg(qr))}`}
-                alt="Signal linked-device QR code"
+                alt={`${device} linked-device QR code`}
               />
             </>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={qr ? finishSignal : startSignal} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
-              {busy ? 'Working…' : qr ? 'Finish linking' : 'Link Signal'}
+            <button type="button" disabled={busy} onClick={qr ? finishDeviceLink : startDeviceLink} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
+              {busy ? 'Working…' : qr ? 'Finish linking' : `Link ${device}`}
             </button>
             {qr && <button type="button" disabled={busy} onClick={cancel} className={`${buttonClass} bg-port-border text-gray-300`}>Cancel</button>}
           </div>
@@ -151,7 +151,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       )}
 
       {showPairing && slack && <SlackAuthorization account={account} />}
-      {showPairing && !signal && !slack && (
+      {showPairing && !device && !slack && (
         <form onSubmit={submitStep} className="space-y-2">
           {missingCredential && (
             <p className="text-xs text-port-warning">

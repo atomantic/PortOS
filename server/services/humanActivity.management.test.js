@@ -46,6 +46,7 @@ it('guards ambiguous raw WhatsApp deletion and uses typed management selectors',
   expect(query.mock.calls[0][1]).toEqual(['whatsapp', 'family:%_']);
   await listEvents({ source: 'whatsapp', chatGuid: '["scope", "family"]' });
   expect(query.mock.calls[1][0]).toContain('jsonb_build_array(');
+  expect(query.mock.calls[1][0]).not.toContain("metadata->>'threadId'");
   expect(query.mock.calls[1][1]).toEqual(['whatsapp', '["scope", "family"]', 500]);
 });
 
@@ -77,7 +78,8 @@ it('uses the Discord channel fallback consistently for listing, viewing and purg
 // viewing or purging a message thread, including imports predating conversationId
 // and account-scoped threads.
 it('uses the message thread fallback consistently for listing, viewing and purging', async () => {
-  const threadSources = MESSAGE_ACCOUNT_TYPES.filter(type => type !== 'signal');
+  // The native Signal and WhatsApp selectors are exercised above.
+  const threadSources = MESSAGE_ACCOUNT_TYPES.filter(type => !['signal', 'whatsapp'].includes(type));
   for (const source of threadSources) {
     query.mockResolvedValueOnce({ rows: [{ chat_guid: 'thread-a' }, { chat_guid: 'thread-b' }] });
     const conversations = await listConversations({ source, q: 'invoice' });

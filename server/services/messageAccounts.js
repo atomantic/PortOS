@@ -65,7 +65,7 @@ export async function createAccount(data) {
       id,
       name: data.name,
       type: data.type, // gmail, outlook, teams, or a bridge type such as telegram
-      provider: sendViaForAccountType(data.type) ?? 'playwright',
+      provider: isBridgeAccountType(data.type) ? 'bridge' : sendViaForAccountType(data.type) ?? 'playwright',
       email: data.email || '',
       enabled: true,
       syncConfig: {
@@ -172,13 +172,15 @@ export async function updateBridgeState(id, { paired, identity = null, loginKey 
   return queueAccountWrite(async () => {
     const accounts = await loadAccounts();
     if (!accounts[id]) return null;
+    const type = accounts[id].type;
+    const label = type === 'whatsapp' ? 'WhatsApp' : 'Slack';
     const priorLogin = accounts[id].bridge?.loginKey;
     if (paired && priorLogin && loginKey !== priorLogin) {
-      throw new ServerError('This account belongs to a different Slack login. Add a separate account to keep workspace history isolated.', { status: 409, code: 'SLACK_LOGIN_MISMATCH' });
+      throw new ServerError(`This account belongs to a different ${label} login. Add a separate account to keep its history isolated.`, { status: 409, code: `${type.toUpperCase()}_LOGIN_MISMATCH` });
     }
-    if (loginKey && Object.values(accounts).some(account => account.id !== id && account.type === 'slack'
+    if (loginKey && Object.values(accounts).some(account => account.id !== id && account.type === type
       && account.bridge?.paired && account.bridge?.loginKey === loginKey)) {
-      throw new ServerError('That Slack login already has a paired account.', { status: 409, code: 'SLACK_LOGIN_ALREADY_PAIRED' });
+      throw new ServerError(`That ${label} login already has a paired account.`, { status: 409, code: `${type.toUpperCase()}_LOGIN_ALREADY_PAIRED` });
     }
     accounts[id].bridge = {
       ...(paired

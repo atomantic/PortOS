@@ -30,6 +30,7 @@ export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
   telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
   slack: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
   signal: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  whatsapp: Object.freeze({ sendVia: null, email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
   imessage: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
 });
 
