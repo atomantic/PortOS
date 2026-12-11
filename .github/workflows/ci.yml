@@ -195,7 +195,8 @@ jobs:
         run: node scripts/run-ci-tests.js server --check-ctc
 
       # scripts/ml/align_lyrics_ctc_test.py skips its Viterbi cases without numpy
-      # and still exits 0 (issue #15676). When the plan runs that suite, cache and
+      # and still exits 0 (issue #15676); scripts/ml/avatarforcing/test_audio_io.py
+      # needs numpy the same way. When the plan runs that suite, cache and
       # restore a venv with the repo's numpy pin and make the suite fail rather
       # than skip if no numpy interpreter resolves. Never touches system Python.
       - name: Cache CTC numpy virtualenv

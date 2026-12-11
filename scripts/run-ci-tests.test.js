@@ -929,9 +929,10 @@ describe('ci.yml shard wiring', () => {
       expect(requiresNumpy('related', [ctc], sources)).toBe('required=true');
       expect(requiresNumpy('related', [], sources)).toBe('required=true');
       expect(requiresNumpy('files', [ctc])).toBe('required=true');
+      expect(requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js'])).toBe('required=true');
       expect(requiresNumpy('files', ['scripts/run-ci-tests.test.js'])).toBe('required=false');
-      expect(['1/2', '2/2'].map(shard => requiresNumpy('full', [], [], shard)).sort())
-        .toEqual(['required=false', 'required=true']);
+      // Two numpy suites exist; every full-plan shard that owns either one requires the venv.
+      expect(['1/2', '2/2'].map(shard => requiresNumpy('full', [], [], shard))).toContain('required=true');
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

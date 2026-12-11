@@ -122,6 +122,6 @@ it('locks the direct reactor-sdk pin with a hash and bootstraps a patched uv', (
   expect(lock).toContain(`reactor-sdk==${pin} ;`);
   expect(lock).toMatch(/--hash=sha256:[0-9a-f]{64}/);
   // GHSA-hq85-5cpj-mr62 (compromised CA, wheel extraction) is fixed in uv 0.13.4.
-  const [major, minor, patch] = read('./setup-reactor.js').match(/const version = '(\d+\.\d+\.\d+)'/)[1].split('.').map(Number);
+  const [major, minor, patch] = read('../server/lib/uvRelease.js').match(/UV_VERSION = '(\d+\.\d+\.\d+)'/)[1].split('.').map(Number);
   expect(major > 0 || minor > 13 || (minor === 13 && patch >= 4)).toBe(true);
 });

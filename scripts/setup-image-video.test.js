@@ -698,8 +698,10 @@ describe('uv installs target their own venv, not an inherited one', () => {
     expect(major > 0 || minor > 13 || (minor === 13 && patch >= 4)).toBe(true);
     // The tool directory and version probe must track the locked release.
     const version = pin.slice(1).join('.');
-    expect(source.match(new RegExp(`uv-${version.replaceAll('.', '\\.')}`, 'g'))).toHaveLength(1);
-    expect(source).toContain('^uv\\ 0\\.13\\.7($|[[:space:]])');
+    expect(source).not.toContain(`uv-${version}`);
+    expect(source).not.toMatch(new RegExp(`uv(?: |-|==)${version.replaceAll('.', '\\.')}`));
+    expect(source).toContain('uv-${PORTOS_UV_VERSION}');
+    expect(source).toContain('PORTOS_UV_VERSION="$(sed -n');
   });
 
   it('passes --python to every uv pip install', () => {

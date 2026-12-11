@@ -48,6 +48,8 @@ export function parseShard(shard) {
 }
 
 let deadlineExpired = false;
+// Suites that need the CI numpy venv (ci.yml `ctc-selection` step) and fail rather than skip without it.
+const NUMPY_PYTHON_SUITES = ['scripts/ml/align_lyrics_ctc.test.js', 'scripts/ml/avatarforcing/avatarforcing.test.js'];
 const DEADLINE_ENV = 'PORTOS_CI_TEST_DEADLINE_MINUTES';
 
 /**
@@ -378,7 +380,7 @@ async function main() {
     // Related mode can reach beyond CI_TEST_FILES. Use its full candidate
     // inventory, which the runner partitions before checking related reach.
     const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard });
-    writeStepOutput('required', String(owned.includes('scripts/ml/align_lyrics_ctc.test.js')));
+    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => owned.includes(suite))));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's

@@ -90,7 +90,9 @@ use PyTorch. `test_wav2vec2.py` also checks parity with the Transformers
 `weights/audio` directory to run that check on the pinned checkpoint as well.
 The audio I/O tests compare the owned WAV reader and resampler with SciPy when
 SciPy is installed. The AvatarForcing runtime itself ships neither SciPy nor
-Transformers.
+Transformers. CI runs the same discovery through
+`scripts/ml/avatarforcing/avatarforcing.test.js` with a numpy interpreter, so the
+torch-dependent files skip there.
 
 ## Offline greybox sequences
 
@@ -108,13 +110,6 @@ frames before exporting a silent guide. The clip appears in the shot's takes
 and Video History, with first and last PNGs available from the take card. Use
 **Refine from guide** to explicitly choose it as the source for a video edit.
 GLB layouts require a primitive replacement to use motion guides.
-
-## Compare cooled runtime pins
-
-The opt-in [cooled runtime probe](../scripts/ml/cooled_runtime_probe.py)
-compares the declared baseline and candidate Python dependencies in
-isolated environments with the same fixtures. Use it as supporting
-evidence for selective lock refreshes.
 
 ## Repository health audit
 
