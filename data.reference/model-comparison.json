@@ -146,7 +146,7 @@
         }
       },
       "costPerTask": {
-        "value": 4.0,
+        "value": 4,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
           "retrievedAt": "2026-11-17T23:48:30Z",
@@ -430,7 +430,7 @@
       "billing": "api",
       "benchmark": "ModelDial Coding Rankings (five dimensions, 2026-11-16)",
       "quality": {
-        "value": 93.0,
+        "value": 93,
         "source": {
           "url": "https://modeldial.com/en/models/gpt-6.2-astra",
           "retrievedAt": "2026-11-17T18:20:30.959561Z",
@@ -63631,9 +63631,16 @@
         }
       },
       "responseSeconds": null,
-      "tokensPerSecond": null,
+      "tokensPerSecond": {
+        "value": 55,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T23:41:14.204Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at low effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+        }
+      },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at low: 3.13k."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-medium-openai-standard",
@@ -63684,9 +63691,16 @@
         }
       },
       "responseSeconds": null,
-      "tokensPerSecond": null,
+      "tokensPerSecond": {
+        "value": 57,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T23:41:14.204Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at medium effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+        }
+      },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at medium: 7.94k."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-high-openai-standard",
@@ -63737,9 +63751,16 @@
         }
       },
       "responseSeconds": null,
-      "tokensPerSecond": null,
+      "tokensPerSecond": {
+        "value": 55,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T23:41:14.204Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at high effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+        }
+      },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at high: 14k."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-xhigh-openai-standard",
@@ -63790,9 +63811,16 @@
         }
       },
       "responseSeconds": null,
-      "tokensPerSecond": null,
+      "tokensPerSecond": {
+        "value": 58,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T23:41:14.204Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at xhigh effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+        }
+      },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at xhigh: 20.2k."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-max-openai-standard",
@@ -63845,7 +63873,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at max: 44.6k; speed and latency not published for max. A separate persistent (24h) mode scores 63 on AA but is not a selectable effort here."
     },
     {
       "id": "openai-gpt-6.3-astra-unspecified-pricing-2026-12-11-long-context",
@@ -63885,6 +63913,31 @@
       "tokensPerSecond": null,
       "quota": null,
       "notes": "Long-context rates cover the entire request across fixed efforts. Cached input costs $0.80 per million tokens."
+    },
+    {
+      "id": "portos-research-20261211-gpt-6.3-astra-low",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "low",
+      "configuration": "PortOS bridge estimate from AA v5.0.2 low-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 45.1,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-11T23:41:14.204Z",
+          "methodology": "PortOS estimate: AA v5.0.2 low-effort score 43 mapped to the v4.3.2 scale with a least-squares line fitted on 12 exact paired model/effort identities (gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-luna; v4.3.2 = 0.639 x v5.0.1 + 17.66, RMS 2.0, fit range 19-50): 0.639x43+17.66 = 45.1. Cross-check: gpt-6-astra low scores 43 on v5.0.1 and 45.8 on v4.3.2. Uncertainty about +/-3 points, since v5.0.2 is assumed comparable to v5.0.1 at this level. Medium to max (57-64) lie beyond the fit range (max 50) and are not estimated. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra and https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Low-confidence bridge for the v4.3.2 view only. No v4.3.2 or v5.0.1 measurement of gpt-6.3-astra is published (AA lists only v5.0.2), so no task-cost estimate is supplied."
     }
   ]
 }
