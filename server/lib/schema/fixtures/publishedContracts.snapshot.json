@@ -2999,6 +2999,331 @@
   }
  },
  "sockets": {
+  "image-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "image-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "image-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "image-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "image-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "video-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "video-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "video-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "video-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "video-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "audio-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "audio-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "audio-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "audio-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "audio-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
   "software:blender": {
    "direction": "server-to-client",
    "summary": "Managed Blender installation output.",
