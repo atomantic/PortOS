@@ -7,7 +7,7 @@
  * posts, replies, likes or otherwise acts on X.
  */
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
-import { X_SAVED_ACTION_LABELS } from '../lib/xSavedPosts.js';
+import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS } from '../lib/xSavedPosts.js';
 
 const AUTH = '-H "Authorization: Bearer ${PORTOS_API_TOKEN:-}"';
 const JSON_HEADER = '-H "Content-Type: application/json"';
@@ -55,7 +55,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
     '',
     '## Run an action',
     `curl -sS -X POST "${base}/<postId>/actions" ${AUTH} ${JSON_HEADER} -d '{"action":"<action>","note":"<one short sentence: why>"}'`,
-    `Actions: ${Object.entries(X_SAVED_ACTION_LABELS).map(([id, label]) => `\`${id}\` (${label})`).join(', ')}. \`add-to-mood-board\` also takes \`boardId\` or \`boardName\`.`,
+    `Actions: ${X_SAVED_ACTIONS.map(id => `\`${id}\` (${X_SAVED_ACTION_LABELS[id]})`).join(', ')}. \`add-to-mood-board\` also takes \`boardId\` or \`boardName\`.`,
     'When you have decided what to do with a post and run its actions, mark it done with your reason:',
     `curl -sS -X PATCH "${base}/<postId>" ${AUTH} ${JSON_HEADER} -d '{"state":"done","note":"<why it was saved and what you did>"}'`,
     '',
