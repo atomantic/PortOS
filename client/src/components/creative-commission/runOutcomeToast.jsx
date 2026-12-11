@@ -72,7 +72,8 @@ function HistoryWarningToast({ t, projectId, outcome }) {
 export function toastRunOutcome(result, startedMessage) {
   const warning = result?.historyWarning;
   if (!warning) {
-    if (result?.status === 'started') toast.success(startedMessage);
+    if (result?.status === 'completed') toast.success('Synth sketch saved to Music');
+    else if (result?.status === 'started') toast.success(startedMessage);
     else toast.error(failureSummary(result));
     return;
   }

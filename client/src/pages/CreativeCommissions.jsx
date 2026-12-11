@@ -30,7 +30,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import {
-  blankForm, toPayload, patchFormState, validateForm, describeSchedule, describeAssignment,
+  blankForm, dailySynthSketchForm, toPayload, patchFormState, validateForm, describeSchedule, describeAssignment,
   COMMISSION_STOP_COPY,
 } from '../components/creative-commission/commissionForm.js';
 import {
@@ -58,7 +58,10 @@ export default function CreativeCommissions() {
   const creating = location.pathname.replace(/\/+$/, '').endsWith('/creative-commission/new');
 
   // Reset the form to blank each time the create drawer opens.
-  useEffect(() => { if (creating) setForm(blankForm()); }, [creating]);
+  const synthPreset = new URLSearchParams(location.search).get('preset') === 'daily-synth';
+  useEffect(() => {
+    if (creating) setForm(synthPreset ? dailySynthSketchForm() : blankForm());
+  }, [creating, synthPreset]);
 
   const closeDrawer = useCallback(() => navigate('/creative-commission'), [navigate]);
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
@@ -134,12 +137,21 @@ export default function CreativeCommissions() {
         title="Creative Commissions"
         subtitle="Standing briefs that create on a schedule and steer by your taste"
         actions={(
-          <button
-            onClick={() => navigate('/creative-commission/new')}
-            className="flex items-center gap-2 bg-port-accent hover:bg-blue-600 text-white px-3 py-2 rounded text-sm font-medium"
-          >
-            <Plus className="w-4 h-4" /> New Commission
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/creative-commission/new?preset=daily-synth')}
+              className="flex items-center gap-2 rounded border border-port-border px-3 py-2 text-sm hover:bg-port-card"
+            >
+              <Sparkles className="w-4 h-4" /> Daily Synth Sketch
+            </button>
+            <button
+              onClick={() => navigate('/creative-commission/new')}
+              className="flex items-center gap-2 bg-port-accent hover:bg-blue-600 text-white px-3 py-2 rounded text-sm font-medium"
+            >
+              <Plus className="w-4 h-4" /> New Commission
+            </button>
+          </div>
         )}
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">

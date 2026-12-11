@@ -254,6 +254,10 @@ export function sanitizeCommission(raw) {
     // Preserve the resolved output type as-is (#2769) — known types pass through,
     // an unknown forward-version type round-trips untouched (see above).
     targetAbility: resolvedAbility,
+    ...(raw.dailySynthPreset === true || Array.isArray(raw.dailySynth?.styleNotes) ? {
+      dailySynthPreset: true,
+      dailySynth: { styleNotes: (raw.dailySynth?.styleNotes || []).filter(isStr).map((note) => note.trim().slice(0, 500)).filter(Boolean).slice(0, 20) },
+    } : {}),
     brief: {
       intent: isStr(brief.intent) ? brief.intent : '',
       genre: isStr(brief.genre) ? brief.genre : null,
@@ -339,7 +343,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'dailySynth'];
 // The federated brief fields — a patch touching any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -392,7 +396,7 @@ export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions =
     // Dormant insert: enabled:false + the sanitizer's null-time schedule (no cron)
     // so editing only the synced brief on the receiver can't silently arm a daily
     // run. The user explicitly enables + schedules it locally to activate.
-    return { next: { ...remote, enabled: false }, inserted: true, remoteWins: true, changed: true };
+    return { next: { ...remote, ...(remote.dailySynthPreset ? { dailySynth: { styleNotes: [] } } : {}), enabled: false }, inserted: true, remoteWins: true, changed: true };
   }
   const sanitizedLocal = sanitizeCommission(local);
   const remoteWins = compareNewerWins(remote.briefUpdatedAt, sanitizedLocal.briefUpdatedAt);
@@ -591,6 +595,8 @@ export async function createCommission(input) {
   return record;
 }
 
+const nextAddsSynth = (patch) => Array.isArray(patch.dailySynth?.styleNotes);
+
 export async function updateCommission(id, patch) {
   if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
@@ -602,6 +608,10 @@ export async function updateCommission(id, patch) {
     const currentRaw = await store.readRaw(id);
     if (!currentRaw) return null;
     const current = sanitizeCommission(currentRaw);
+    if (patch.dailySynth?.expectedNotes
+      && JSON.stringify(patch.dailySynth.expectedNotes) !== JSON.stringify(current.dailySynth?.styleNotes ?? [])) {
+      throw codedError('The Synth queue changed while you were editing. Reload the commission before saving your notes.', ERR_VALIDATION);
+    }
     const nowIso = new Date().toISOString();
     const next = sanitizeCommission({
       ...current,
@@ -639,7 +649,7 @@ export async function updateCommission(id, patch) {
       // it could push a stale brief to peers / make a real brief edit lose. When it
       // DOES advance, it equals `updatedAt` (same `nowIso`); a local-only edit
       // leaves it at the prior value (< updatedAt).
-      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch)
+      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) || (!current.dailySynthPreset && nextAddsSynth(patch))
         ? nowIso : current.briefUpdatedAt,
     });
     await store.writeRaw(id, next);
@@ -723,9 +733,15 @@ export async function recordCommissionRun(id, runEntry) {
       error: isStr(runEntry.error) ? runEntry.error : null,
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
+      ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
     };
+    const notes = current.dailySynth?.styleNotes;
+    const consumedIndex = notes && runEntry.synthTrackId ? notes.indexOf(runEntry.consumedStyleNote) : -1;
+    const dailySynth = consumedIndex >= 0
+      ? { styleNotes: notes.filter((_, index) => index !== consumedIndex) }
+      : current.dailySynth;
     const runs = [...(current.runs || []), run].slice(-MAX_PERSISTED_RUNS);
-    await store.writeRaw(id, { ...current, runs, updatedAt: new Date().toISOString() });
+    await store.writeRaw(id, { ...current, ...(dailySynth ? { dailySynth } : {}), runs, updatedAt: new Date().toISOString() });
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
     return run;
   });
