@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { readMix } from './studio/studioMix';
 import { checkRevision } from './studio/composer';
 import useMounted from '../../hooks/useMounted';
 import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from './synthFrame';
@@ -107,6 +108,8 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       setIntensity: (value) => sessionRef.current?.setIntensity(value),
       intensity: () => sessionRef.current?.intensity() ?? 0.7,
       setLoop: (range) => sessionRef.current?.setLoop?.(range),
+      mix: () => sessionRef.current?.mix?.(),
+      stem: (name) => sessionRef.current?.stem(name),
       setSilent: (names) => sessionRef.current?.setSilent?.(names),
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
@@ -232,6 +235,13 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
         if (!sessionRef.current) {
           sessionRef.current = mod.createSession();
+          const mix = readMix(pending.code);
+          if (mix) {
+            sessionRef.current.setIntensity(mix.intensity);
+            for (const { name } of validated.score.tracks) {
+              if (Object.hasOwn(mix.levels, name)) sessionRef.current.setTrackLevel(name, mix.levels[name]);
+            }
+          }
         }
 
         if (pending.mode === 'refresh' && !playingRef.current) {

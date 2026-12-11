@@ -296,6 +296,23 @@ export default function StudioDeck({
   const [clock, setClock] = useState(() => clockOf(controls));
   const [intensity, setIntensity] = useState(() => clampIntensity(controls?.intensity?.()));
   const [levels, setLevels] = useState({});
+  const [snapshot, setSnapshot] = useState(null);
+  const hasScore = !!score;
+  useEffect(() => {
+    const mix = hasScore && controls?.mix?.();
+    if (mix) {
+      setIntensity(mix.intensity);
+      setLevels(mix.levels);
+    }
+  }, [controls, hasScore]);
+  const recall = () => {
+    if (!snapshot) return;
+    setSnapshot(controls.mix());
+    setIntensity(snapshot.intensity);
+    controls.setIntensity(snapshot.intensity);
+    setLevels(snapshot.levels);
+    for (const { name } of preview.lanes) controls.setTrackLevel(name, Object.hasOwn(snapshot.levels, name) ? snapshot.levels[name] : 1);
+  };
   const [muted, setMuted] = useState([]);
   const [solo, setSolo] = useState([]);
   const [range, setRange] = useState(null);
@@ -554,6 +571,10 @@ export default function StudioDeck({
                     </select>
                   </label>
                 ))}
+                {controls?.mix && <>
+                  <button type="button" className={GHOST_BTN} onClick={() => setSnapshot(controls.mix())}>Capture mix</button>
+                  <button type="button" className={GHOST_BTN} disabled={!snapshot} onClick={recall}>Swap mix</button>
+                </>}
                 <span className="text-gray-400">Drag ruler to loop · Mute, solo and loop affect preview only</span>
               </div>
             )}
