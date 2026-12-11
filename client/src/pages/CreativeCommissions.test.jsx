@@ -93,7 +93,13 @@ describe('New Commission preset flow', () => {
     expect(drawer.getByLabelText(/enabled/iu)).not.toBeChecked();
     expect(createCommission).not.toHaveBeenCalled();
 
-    fireEvent.change(drawer.getByLabelText(/listening notes/i), { target: { value: 'Tape hiss and a soft synth pulse' } });
+    const notes = drawer.getByLabelText(/listening notes/i);
+    expect(notes.value.split('\n')).toEqual([
+      expect.stringContaining('four-on-the-floor'),
+      expect.stringContaining('tape wobble'),
+      expect.stringContaining('walking out of a tunnel'),
+    ]);
+    fireEvent.change(notes, { target: { value: 'Tape hiss and a soft synth pulse' } });
     fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
 
     expect(await screen.findByRole('button', { name: /Daily Synth Sketch.*Paused/i })).toBeInTheDocument();

@@ -12,6 +12,9 @@ describe('commissionForm helpers', () => {
   it('starts the Daily Synth preset paused and round-trips independent listening notes', () => {
     const form = dailySynthSketchForm();
     expect(form).toMatchObject({ enabled: false, targetAbility: 'music', schedule: { kind: 'DAILY' } });
+    expect(validateForm(form)).toBeNull();
+    expect(toPayload(form).dailySynth.styleNotes).toHaveLength(3);
+    expect(toForm({ id: 'saved-sketch', dailySynth: { styleNotes: [] } }).dailySynth.notes).toBe('');
     form.dailySynth.notes = ' Tape wobble \n\n Dry synth drums';
     expect(validateForm(form)).toBeNull();
     const payload = toPayload(form);
