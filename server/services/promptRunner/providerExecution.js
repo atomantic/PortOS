@@ -112,6 +112,7 @@ export async function executeProviderRunOnce({
   timeout: timeoutOverride,
   stallTimeoutMs = 0,
   absoluteTimeoutMs,
+  allowExtendedAbsoluteTimeout = false,
   apiResponseFormat,
   maxTokens,
   cwd: cwdOverride,
@@ -323,7 +324,7 @@ export async function executeProviderRunOnce({
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
-      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, stallTimeoutMs, onRunReady, source, reportFailure,
+      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs, onRunReady, source, reportFailure,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
@@ -337,7 +338,7 @@ export async function executeProviderRunOnce({
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
   prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
-  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, stallTimeoutMs = 0, onRunReady, source, reportFailure, apiResponseFormat,
+  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs = 0, onRunReady, source, reportFailure, apiResponseFormat,
 }) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -500,7 +501,7 @@ function dispatchProviderRun({
       // healthy, productive run silently produced nothing. Sixteen NVIDIA NIM
       // nemotron persistent-mind runs died this way at exactly 302s in the two
       // days after #7560 merged, and none before it (#7665).
-      const backstopTimeout = apiRunAbsoluteTimeoutMs(effectiveTimeout, absoluteTimeoutMs);
+      const backstopTimeout = apiRunAbsoluteTimeoutMs(effectiveTimeout, absoluteTimeoutMs, allowExtendedAbsoluteTimeout);
       if (backstopTimeout > 0) apiTimeoutHandle = setTimeout(() => {
         stopRun(runId).catch(() => { /* best-effort cancel */ });
         safeReject(new Error(`API execution timed out after ${backstopTimeout}ms`));
@@ -514,7 +515,7 @@ function dispatchProviderRun({
         ...(apiResponseFormat ? { responseFormat: apiResponseFormat } : {}),
         runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd,
         screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout,
-        absoluteTimeoutMs, maxTokens: dispatchMaxTokens, reportFailure,
+        absoluteTimeoutMs, allowExtendedAbsoluteTimeout, maxTokens: dispatchMaxTokens, reportFailure,
         ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}),
       }).catch(safeReject);
     } else if (effectiveProvider.type === PROVIDER_TYPES.TUI) {

@@ -15,6 +15,7 @@ const svc = {
   createCommission: vi.fn(),
   updateCommission: vi.fn(),
   deleteCommission: vi.fn(),
+  removeCommissionRun: vi.fn(),
   submitCommissionFeedback: vi.fn(),
 };
 vi.mock('../services/creativeCommissions/store.js', () => svc);
@@ -314,5 +315,16 @@ describe('GET /api/creative-commission pagination (#17475)', () => {
     for (const bad of ['limit=501', 'limit=0', 'offset=-1']) {
       expect((await request(buildApp()).get(`/api/creative-commission?${bad}`)).status, bad).toBe(400);
     }
+  });
+});
+
+describe('DELETE /api/creative-commission/:id/runs/:runId', () => {
+  it('removes the selected attempt only', async () => {
+    svc.removeCommissionRun.mockResolvedValueOnce({ id: 'run-1', deleted: true });
+    const res = await request(buildApp()).delete('/api/creative-commission/commission-1/runs/run-1');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id: 'run-1', deleted: true });
+    expect(svc.removeCommissionRun).toHaveBeenCalledWith('commission-1', 'run-1');
+    expect(svc.deleteCommission).not.toHaveBeenCalled();
   });
 });

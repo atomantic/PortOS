@@ -54,6 +54,7 @@ export async function runDailySynthSketch({
 }) {
   if (active.has(commission.id)) return { status: 'skipped', reason: 'A Synth sketch is already running' };
   active.add(commission.id);
+  let stage = 'prepare';
   try {
     const current = await reload();
     if (!current?.dailySynth || current.targetAbility !== 'music'
@@ -68,13 +69,17 @@ export async function runDailySynthSketch({
     }
     const note = current.dailySynth.styleNotes[0];
     if (!note) return { status: 'skipped', reason: 'Add a listening note to the Synth queue' };
+    stage = 'compose';
     const sketch = await composeSketch({ note, profile });
     if (!sketch) return { status: 'skipped', reason: 'Configure and enable a local API model in Persistent Mind' };
+    stage = 'prepare';
     await charge();
+    stage = 'render';
     const { wav, durationSeconds } = await renderSketch(sketch.code);
     if (durationSeconds < 60 || durationSeconds > 90) {
       return { status: 'failed', error: 'Synth score must render between 60 and 90 seconds' };
     }
+    stage = 'save';
     const fresh = await reload();
     if (!fresh?.dailySynth?.styleNotes.includes(note) || fresh.targetAbility !== 'music'
       || (trigger === 'schedule' && !fresh.enabled)) {
@@ -90,8 +95,17 @@ export async function runDailySynthSketch({
     }
     const missingProvider = ['PROVIDER_NOT_FOUND', 'PROVIDER_DISABLED'].includes(error?.code);
     if (missingProvider) return { status: 'skipped', reason: 'Configure and enable a local API model in Persistent Mind' };
-    // Provider and parser errors may contain private note excerpts.
-    return { status: 'failed', error: 'Could not compose or save a valid Synth sketch. Check the model and run again.' };
+    // Do not persist provider or parser error text: it can include the private listening note.
+    if (stage === 'compose' && (error?.timeoutBound || error?.code === 'RUN_RUNTIME_BUDGET_EXHAUSTED')) {
+      return { status: 'failed', error: 'The local Mind model timed out while composing. Try again when the model is idle, or choose a faster local model in Mind Settings.' };
+    }
+    const messages = {
+      prepare: 'Could not prepare the Synth sketch. Try again.',
+      compose: 'The local Mind model did not return a usable Synth score. Check Mind Settings and try again.',
+      render: 'PortOS Synth could not render the generated score. Try again to compose a new score.',
+      save: 'The Synth sketch rendered, but PortOS could not save its Music draft or run record.',
+    };
+    return { status: 'failed', error: messages[stage] };
   } finally {
     active.delete(commission.id);
   }

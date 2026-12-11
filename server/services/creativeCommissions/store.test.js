@@ -65,6 +65,7 @@ const {
   listCommissions,
   listCommissionsForIntegrity,
   recordCommissionRun,
+  removeCommissionRun,
   getCommissionMusicContextForProject,
   recordCommissionMusicOutput,
   submitCommissionFeedback,
@@ -947,4 +948,29 @@ describe('submitCommissionFeedback', () => {
 it('keeps effort on a valid commission assignment and clears orphaned effort', () => {
   expect(sanitizeCommission({ id: 'example', assignment: { providerId: 'agent', effort: 'high' } }).assignment).toEqual({ providerId: 'agent', model: null, effort: 'high' });
   expect(sanitizeCommission({ id: 'example', assignment: { effort: 'high' } }).assignment).toEqual({ providerId: null, model: null });
+});
+
+describe('removeCommissionRun', () => {
+  it('removes failed/skipped entries only and preserves notes, schedules, and outputs', async () => {
+    const commission = await createCommission({
+      ...validInput(), targetAbility: 'music', dailySynth: { styleNotes: ['glassy tones'] },
+    });
+    const bad = await recordCommissionRun(commission.id, { status: 'failed' });
+    const skipped = await recordCommissionRun(commission.id, { status: 'skipped' });
+    const project = await recordCommissionRun(commission.id, { status: 'failed', projectId: 'project-to-keep' });
+    const song = await recordCommissionRun(commission.id, { status: 'completed', synthTrackId: 'track-to-keep', synthDay: '2026-12-11' });
+    await expect(removeCommissionRun(commission.id, project.id)).rejects.toMatchObject({ code: ERR_VALIDATION });
+    await expect(removeCommissionRun(commission.id, song.id)).rejects.toMatchObject({ code: ERR_VALIDATION });
+    await expect(removeCommissionRun(commission.id, skipped.id)).resolves.toMatchObject({ deleted: true });
+    const [removed, added] = await Promise.all([
+      removeCommissionRun(commission.id, bad.id),
+      recordCommissionRun(commission.id, { status: 'started' }),
+    ]);
+    expect(removed).toEqual({ id: bad.id, deleted: true });
+    const refreshed = await getCommission(commission.id);
+    expect(refreshed.runs.map(run => run.id)).toEqual([project.id, song.id, added.id]);
+    expect(refreshed.dailySynth.styleNotes).toEqual(['glassy tones']);
+    expect(refreshed.schedule).toEqual(commission.schedule);
+    await expect(removeCommissionRun(commission.id, bad.id)).rejects.toMatchObject({ code: ERR_NOT_FOUND });
+  });
 });

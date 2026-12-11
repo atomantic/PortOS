@@ -100,3 +100,7 @@ export const COMMISSION_MUSIC_TASTE_ANCHOR_MAX = 5;
 export const COMMISSION_MUSIC_TASTE_PERCENT_MAX = 100;
 export const COMMISSION_MUSIC_TASTE_ENGINE_MAX = 64;
 export const CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS = Object.freeze(['week', 'month']);
+
+/** Only failed or skipped attempts with no linked output can be removed from history. */
+export const canRemoveCommissionRun = (run) =>
+  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.synthTrackId && !run.musicOutput;

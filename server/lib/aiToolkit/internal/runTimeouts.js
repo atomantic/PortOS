@@ -11,10 +11,12 @@ export const DEFAULT_API_RUN_MAX_RUNTIME_MS = 1800000;
 // A host backstop based on the stall setting can stop a healthy stream and
 // record a user cancellation, which suppresses fallback. The default cap
 // cannot undercut a raised stall bound.
-export const apiRunAbsoluteTimeoutMs = (stallTimeout, requestedCap) => {
+export const apiRunAbsoluteTimeoutMs = (stallTimeout, requestedCap, allowExtendedAbsoluteTimeout = false) => {
   // Zero is an explicit caller opt-out; omission retains ordinary provider bounds.
   if (requestedCap === 0) return 0;
   const legacy = Math.max(DEFAULT_API_RUN_MAX_RUNTIME_MS, Number(stallTimeout) > 0 ? Number(stallTimeout) : 0);
-  // A caller's explicit spending ceiling may only shorten the existing bound.
-  return Number.isFinite(requestedCap) && requestedCap > 0 ? Math.min(requestedCap, legacy) : legacy;
+  if (!Number.isFinite(requestedCap) || requestedCap <= 0) return legacy;
+  // Ordinary caller caps can only shorten the baseline. Internal workflows
+  // may deliberately opt into a longer total run with a separate stall bound.
+  return allowExtendedAbsoluteTimeout ? requestedCap : Math.min(requestedCap, legacy);
 };
