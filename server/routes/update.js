@@ -201,7 +201,9 @@ router.post('/execute', asyncHandler(async (req, res) => {
 // security releases, nvm, pm2 (shipped, daemon, terminal CLI) and the boot script.
 router.get('/node-runtime', asyncHandler(async (req, res) => {
   const status = await getNodeRuntimeStatus();
-  res.json(requestHasHostControl(req) ? status : { ...status, job: withoutSoftwareJobLines(status.job) });
+  res.json(requestHasHostControl(req) ? status : {
+    ...status, job: withoutSoftwareJobLines(status.job), lastJob: withoutSoftwareJobLines(status.lastJob),
+  });
 }));
 
 // GET /api/update/software — every additional component PortOS manages, for

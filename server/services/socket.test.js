@@ -830,6 +830,33 @@ describe('socket.js — initSocket', () => {
     expect(socket.emitted).toContainEqual(['cos:tasks:changed', payload]);
   });
 
+  it('forwards only job invalidation metadata to CoS subscribers', () => {
+    const socket = makeSocket('job-events');
+    const other = makeSocket('no-job-events');
+    createdSockets.push(socket, other);
+    io.connect(socket);
+    io.connect(other);
+    socket.handlers['cos:subscribe']();
+
+    const [created, updated, deleted, toggled, ran] = ['created', 'updated', 'deleted', 'toggled', 'ran']
+      .map(reason => queueListeners.cos.find(([event]) => event === `jobs:${reason}`)[1]);
+    created({ id: 'job-1', name: 'Private job name' });
+    updated({ id: 'job-1', updates: { promptTemplate: 'Private prompt' } });
+    deleted({ id: 'job-2' });
+    writeOriginScope({ get: () => 'source-tab' }, null, () => {
+      toggled({ id: 'job-1', enabled: true });
+      ran({ id: 'job-1' }); // Later agent dispatch is independent of the trigger request.
+    });
+    expect(socket.emitted.filter(([event]) => event === 'cos:jobs:changed')).toEqual([
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'created' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'updated' }],
+      ['cos:jobs:changed', { jobId: 'job-2', reason: 'deleted' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'toggled', origin: 'source-tab' }],
+      ['cos:jobs:changed', { jobId: 'job-1', reason: 'ran' }],
+    ]);
+    expect(other.emitted.some(([event]) => event === 'cos:jobs:changed')).toBe(false);
+  });
+
   it('forwards job incident changes to CoS subscribers with only the jobId', () => {
     const socket = makeSocket('incident-events');
     createdSockets.push(socket);
@@ -948,6 +975,24 @@ describe('socket.js — initSocket', () => {
     const frame = { generationId: 'example-job', progress: 0.4, message: 'Rendering', etaMs: 80_000 };
     events.emit('progress', frame);
     expect(io.emitted).toContainEqual([`${channel}:progress`, frame]);
+  });
+
+  it.each([
+    ['collage', imageGenEvents, 'image-gen', { filename: 'collage.png' }],
+    ['download', videoGenEvents, 'video-gen', { generationId: 'download-example', filename: 'download.mp4' }],
+    ['upload', videoGenEvents, 'video-gen', { generationId: 'upload-example', filename: 'upload.mp4' }],
+  ])('preserves non-queue %s completion', (_source, bus, prefix, data) => {
+    bus.emit('completed', data);
+    expect(io.emitted.filter(([event]) => event === `${prefix}:completed`)).toEqual([[`${prefix}:completed`, data]]);
+  });
+
+  it('announces a single start when a busy accelerator promotes the same job again', () => {
+    const job = { id: 'example-requeued', kind: 'image' };
+    mediaJobEvents.emit('started', job);
+    mediaJobEvents.emit('started', job);
+    expect(io.emitted.filter(([event]) => event === 'image-gen:started')).toEqual([
+      ['image-gen:started', { generationId: job.id }],
+    ]);
   });
 
   it('bridges a canceled image job to image-gen:canceled keyed by generationId', () => {

@@ -3,20 +3,16 @@
  * the clips are long, so `POST /api/video-gen/stitch` queues it and returns the
  * job; the new gallery row lands when the worker finishes.
  *
- * Cancel handles live in this module rather than the shared `videoJobState`:
- * a stitch child is not a GPU render, so `videoGen.cancel()` must never kill
- * it (same split as upscaleJob.js). Chained and continuous renders keep calling
- * `stitchVideos` in-process with their own id and never come through here.
+ * Chained and continuous renders call `stitchVideos` directly with their own id.
  */
 
+import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob, listJobs } from '../mediaJobQueue/index.js';
 import { videoGenEvents } from './events.js';
 import { stitchVideos } from './stitchVideos.js';
 
 export const STITCH_JOB_KIND = 'video-stitch';
 
-// jobId → { abort } for the in-flight worker run.
-const activeStitches = new Map();
 const pendingAdmissions = new Map();
 
 const stitchKey = (videoIds) => videoIds.join(',');
@@ -44,32 +40,12 @@ export async function enqueueStitch(videoIds) {
   return admission.finally(() => pendingAdmissions.delete(key));
 }
 
-// Called by mediaJobQueue's cancelJob and its idle watchdog.
-export function cancel(jobId) {
-  const entry = activeStitches.get(jobId);
-  if (!entry) return false;
-  entry.abort.abort();
-  return true;
-}
+const runner = createDerivedJobRunner({
+  label: 'Video stitch',
+  events: videoGenEvents,
+  started: (id, { videoIds }) => ({ id, stitchedFrom: videoIds, etaMs: null }),
+  run: ({ jobId, params: { videoIds }, signal }) => stitchVideos(videoIds, { id: jobId, signal }),
+});
 
-/** What the queue worker invokes; settles on the videoGen event bus like upscale. */
-export async function runVideoStitch({ jobId, videoIds }) {
-  const entry = { abort: new AbortController() };
-  activeStitches.set(jobId, entry);
-  let result = null;
-  let failureReason;
-  try {
-    videoGenEvents.emit('started', { generationId: jobId, id: jobId, stitchedFrom: videoIds, etaMs: null });
-    result = await stitchVideos(videoIds, { id: jobId, signal: entry.abort.signal });
-  } catch (err) {
-    const canceled = entry.abort.signal.aborted;
-    failureReason = canceled ? 'Canceled while running' : (err.message || 'Stitch failed');
-    if (canceled) console.log(`🛑 Video stitch canceled [${jobId.slice(0, 8)}]: ${failureReason}`);
-    else console.error(`❌ Video stitch failed [${jobId.slice(0, 8)}]: ${failureReason}`);
-  } finally {
-    activeStitches.delete(jobId);
-  }
-  if (failureReason) videoGenEvents.emit('failed', { generationId: jobId, error: failureReason });
-  else videoGenEvents.emit('completed', { generationId: jobId, ...result });
-  return result;
-}
+export const { cancel } = runner;
+export const runVideoStitch = ({ jobId, videoIds }) => runner.start(jobId, { videoIds });

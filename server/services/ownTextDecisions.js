@@ -41,15 +41,17 @@ export function resolveOwnTextMode(decisionId) {
 }
 
 async function readOwnTextMode(decisionId) {
-  const { isJevFeatureEnabled, resolveJevMode } = await import('./jevRouter.js');
+  const { isJevFeatureEnabled, resolveJevMode, recordJevSkip } = await import('./jevRouter.js');
   // The feature first: when it is off, no settings read is paid for.
-  if (!await isJevFeatureEnabled()) return 'disabled';
+  if (!await isJevFeatureEnabled()) {
+    await recordJevSkip(decisionId, 'feature-off');
+    return 'disabled';
+  }
   const { readSettingsStrict } = await import('./settings.js');
   const state = await readSettingsStrict();
   if (state.corrupt) return 'disabled';
   const configured = resolveOwnTextDecisionMode(state.settings?.decisionClassifiers, decisionId);
-  if (configured === 'disabled') return 'disabled';
-  const mode = await resolveJevMode({ jevMode: configured === 'prefer' ? 'prefer' : 'off' });
+  const mode = await resolveJevMode({ jevMode: configured === 'shadow' ? 'off' : configured }, decisionId);
   return mode === 'prefer' || mode === 'shadow' ? mode : 'disabled';
 }
 

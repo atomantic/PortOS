@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'toast-id'), dismiss: vi.fn() }));
 
+const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn() }));
+vi.mock('../../../services/socket', () => ({ default: socket }));
+
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosJobs: api.getCosJobs,
   createCosJob: api.createCosJob,
@@ -76,6 +79,21 @@ describe('CustomTasksSection trigger outcomes', () => {
       }]
     });
     api.getSettings.mockResolvedValue({ timezone: 'UTC' });
+  });
+
+  it('refreshes from job creation and only displays jobs for the current app', async () => {
+    api.getCosJobs.mockResolvedValue({ jobs: [] });
+    render(<CustomTasksSection appId="app-1" appName="Example App" />);
+    await screen.findByText(/No custom tasks yet/);
+    const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+    api.getCosJobs.mockResolvedValue({ jobs: [
+      task, { ...task, id: 'job-2', appId: 'app-2', name: 'Another app task' }
+    ] });
+
+    act(() => onChange({ jobId: 'job-1', reason: 'created' }));
+
+    expect(await screen.findByText('Example Task')).toBeInTheDocument();
+    expect(screen.queryByText('Another app task')).not.toBeInTheDocument();
   });
 
   it('creates an app-scoped task with provider, model, and effort selections', async () => {

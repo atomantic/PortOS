@@ -18,10 +18,10 @@ export function startXSavedWatchScheduler() {
   if (started) return;
   started = true;
   onXSavedChanged((accountId) => emitToOperators('x:changed', { accountId }));
-  // A style study settles from its CoS task; each check also reconciles any change this missed.
+  // Investigations settle from their CoS tasks; each check also reconciles any change this missed.
   cosEvents.on('tasks:changed', (change) => {
     settleXSavedTaskChange(change)?.catch((error) => {
-      console.error(`❌ X saved style study settlement failed: ${error?.message || error}`);
+      console.error(`❌ X saved investigation settlement failed: ${error?.message || error}`);
     });
   });
   schedule({

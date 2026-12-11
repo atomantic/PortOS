@@ -2,6 +2,7 @@
 import { createMutex } from '../../lib/asyncMutex.js';
 import { MANAGED_RESIDENT_PATH, readPrivateResidentRecord, validManagedResident } from '../../lib/eidoverse/eidoverseManagedResident.js';
 import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
+import { RESIDENT_SETUP_STEPS } from '../../lib/eidoverse/eidoverseResidentSetupCodes.js';
 import { getEidoversePaths } from './eidoverse.js';
 import { findImportedNamesake } from './eidoverseImportedOwner.js';
 import { ensureManagedResidentEnrolled, verifyResidentIdentity } from './eidoverseResidentEnrollment.js';
@@ -176,14 +177,10 @@ function grantSummary(grant) {
 /** The last reconcile's grant outcome in this process (null before the first), for world status. */
 export const getResidentGrantStatus = () => lastGrant;
 
-export const RESIDENT_SETUP_CODES = new Set([
-  'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', 'EIDOVERSE_WORLD_GRANT_REQUIRED', 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED',
-]);
-
 /** Run resident setup for an enrollment or grant refusal and retry once if it
  * changed anything; otherwise surface the original refusal unchanged. */
 export async function retryAfterResidentSetup(error, retry, { reconcile = reconcileManagedResident } = {}) {
-  if (!RESIDENT_SETUP_CODES.has(error?.code)) throw error;
+  if (!RESIDENT_SETUP_STEPS.has(error?.code)) throw error;
   const result = await reconcile().catch((setupError) => {
     console.log(`⏭️ Eidoverse resident setup could not run: ${setupError.message}`);
     return null;

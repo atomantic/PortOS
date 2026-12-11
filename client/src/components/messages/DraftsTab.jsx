@@ -1,5 +1,6 @@
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { isBridgeAccountType } from '../../../../server/lib/messageTransport.js';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { unfoldEmailHeader } from '../../../../server/lib/messageReplySubject.js';
 import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil } from '../icons';
@@ -26,8 +27,8 @@ const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages
 // updateDraft refuses sending, delivery_unknown, and sent. These four are the
 // statuses a person can still change before or after a failed send.
 const EDITABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'approved', 'failed'];
-// pending_review is a pre-approval status on the server; Approve must reach it.
-const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review'];
+// A definite send failure requires explicit reapproval before another attempt.
+const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'failed'];
 
 const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
 
@@ -157,15 +158,19 @@ export default function DraftsTab({ accounts }) {
     };
   }, [fetchDrafts]);
 
-  const handleApprove = async (id) => {
+  const handleApprove = async ({ id, destination }) => {
     if (approvingRef.current.has(id)) return;
     approvingRef.current.add(id);
     setApprovingIds(new Set(approvingRef.current));
-    const result = await approveMessageDraft(id).catch(() => null).finally(() => {
+    const approval = destination ? approveMessageDraft(id, { chatId: destination.chatId }) : approveMessageDraft(id);
+    const result = await approval.catch(() => null).finally(() => {
       approvingRef.current.delete(id);
       setApprovingIds(new Set(approvingRef.current));
     });
-    if (!result) return;
+    if (!result) {
+      if (destination) void fetchDrafts();
+      return;
+    }
     setDrafts(prev => prev.map(d => d.id === id ? result : d));
     toast.success('Draft approved');
   };
@@ -181,9 +186,13 @@ export default function DraftsTab({ accounts }) {
     });
   };
 
+  const isBridgeDraft = draft => Boolean(draft?.destination || draft?.sendVia === 'bridge' ||
+    isBridgeAccountType(accounts.find(account => account.id === draft?.accountId)?.type));
+  const destinationUnavailable = draft => isBridgeDraft(draft) && !draft.destination?.chatId;
   const editingDraft = drafts.find(draft => draft.id === editingId);
   const editingAccount = accounts.find(account => account.id === editingDraft?.accountId);
   const isTeamsDraft = editingAccount?.type === 'teams';
+  const editingBridgeDraft = isBridgeDraft(editingDraft);
   const isEmailReply = !isTeamsDraft && Boolean(editingDraft?.replyToMessageId);
   // Outlook replies use the recipients already set by the provider.
   const canEditCc = editingAccount?.canSend !== false && (
@@ -211,9 +220,9 @@ export default function DraftsTab({ accounts }) {
   const handleSaveEdit = (event) => {
     event.preventDefault();
     return runEditAction('save', draft => updateMessageDraft(draft.id, {
-      to: parseRecipientList(editForm.to),
+      ...(!editingBridgeDraft && { to: parseRecipientList(editForm.to) }),
       ...(canEditCc && { cc: parseRecipientList(editForm.cc) }),
-      ...(!isEmailReply && !isTeamsDraft && { subject: editForm.subject }),
+      ...(!editingBridgeDraft && !isEmailReply && !isTeamsDraft && { subject: editForm.subject }),
       body: editForm.body,
     }));
   };
@@ -328,7 +337,7 @@ export default function DraftsTab({ accounts }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className={`px-2 py-0.5 rounded text-xs ${statusColors[draft.status] || ''}`}>
-                  {draft.status === 'delivery_unknown' ? 'Delivery unknown' : draft.status}
+                  {draft.status === 'delivery_unknown' ? 'Delivery unknown' : draft.needsDestinationApproval ? 'Needs approval' : draft.status}
                 </span>
                 <span className="text-xs text-gray-500">{getAccountName(draft.accountId)}</span>
                 {draft.generatedBy === 'ai' && (
@@ -347,11 +356,11 @@ export default function DraftsTab({ accounts }) {
                     <Pencil size={16} />
                   </button>
                 )}
-                {APPROVABLE_DRAFT_STATUSES.includes(draft.status) && !isCopyOnly(draft) && editingId !== draft.id && (
+                {(APPROVABLE_DRAFT_STATUSES.includes(draft.status) || draft.needsDestinationApproval) && !isCopyOnly(draft) && editingId !== draft.id && (
                   <button
-                    onClick={() => handleApprove(draft.id)}
+                    onClick={() => handleApprove(draft)}
                     data-voice-guard="exclude"
-                    disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft)}
+                    disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
                     aria-busy={approvingIds.has(draft.id)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-success transition-colors disabled:opacity-50"
                     title="Approve" aria-label="Approve"
@@ -366,12 +375,12 @@ export default function DraftsTab({ accounts }) {
                 {/* Send goes out from the user's account and cannot be recalled, so
                     the click is the user's own: the control stays out of the voice
                     index (ETHOS §4). Approving a draft by voice still works. */}
-                {draft.status === 'approved' && !isCopyOnly(draft) && editingId !== draft.id && (
+                {draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id && (
                   <button
                     onClick={() => handleSend(draft.id)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors disabled:opacity-50"
                     title="Send" aria-label="Send"
-                    disabled={sendingIds.has(draft.id) || needsTeamsRecipient(draft)}
+                    disabled={sendingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
                     aria-busy={sendingIds.has(draft.id)}
                     data-voice-guard="exclude"
                   >
@@ -414,7 +423,17 @@ export default function DraftsTab({ accounts }) {
                   : 'Choose Edit and enter a valid Teams recipient email in the To field before approval or sending.'}
               </p>
             )}
-            {(draft.privacyErased || editingId !== draft.id) && (
+            {isBridgeDraft(draft) && (destinationUnavailable(draft) ? (
+              <p className="text-sm text-port-warning">Destination chat unavailable. Sync this account and refresh drafts.</p>
+            ) : (
+              <div className="text-sm break-words">
+                To: <bdi>{draft.destination.chatName}</bdi> · {draft.destination.transport} · <bdi>{draft.destination.accountLabel}</bdi>
+                {draft.destination.chatName !== draft.destination.chatId && (
+                  <p className="text-xs text-gray-400">Chat ID <bdi>{draft.destination.chatId}</bdi></p>
+                )}
+              </div>
+            ))}
+            {!isBridgeDraft(draft) && (draft.privacyErased || editingId !== draft.id) && (
               <>
                 <div className="text-sm text-white">{draft.subject || '(no subject)'}</div>
                 {draft.to?.length > 0 && (
@@ -422,22 +441,24 @@ export default function DraftsTab({ accounts }) {
                 )}
               </>
             )}
-            {draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
+            {!isBridgeDraft(draft) && draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
               <div className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
             )}
             {!draft.privacyErased && editingId === draft.id ? (
               <form onSubmit={handleSaveEdit} className="space-y-2">
-                <div>
-                  <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
-                  <input
-                    id={`draft-to-${draft.id}`}
-                    value={editForm.to}
-                    onChange={event => setEditForm(prev => ({ ...prev, to: event.target.value }))}
-                    placeholder="one@example.com, two@example.com"
-                    disabled={savingEdit}
-                    className={draftFieldClass}
-                  />
-                </div>
+                {!isBridgeDraft(draft) && (
+                  <div>
+                    <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
+                    <input
+                      id={`draft-to-${draft.id}`}
+                      value={editForm.to}
+                      onChange={event => setEditForm(prev => ({ ...prev, to: event.target.value }))}
+                      placeholder="one@example.com, two@example.com"
+                      disabled={savingEdit}
+                      className={draftFieldClass}
+                    />
+                  </div>
+                )}
                 {canEditCc && (
                   <div>
                     <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-gray-400 mb-1">Cc</label>
@@ -451,7 +472,7 @@ export default function DraftsTab({ accounts }) {
                     />
                   </div>
                 )}
-                {!isTeamsDraft && (
+                {!isBridgeDraft(draft) && !isTeamsDraft && (
                   <div>
                     <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-gray-400 mb-1">Subject</label>
                     <input

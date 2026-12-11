@@ -20,6 +20,7 @@ import { useTimeTick } from '../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
 import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
+import { getBackupSnapshotStatus } from './backupSnapshotStatus';
 
 const RESOURCE_EVENTS = ['backup:changed'];
 
@@ -415,61 +416,51 @@ function SnapshotList({ restoringSnapshotId, onRestoreStateChange }) {
   return (
     <div className="mt-3 space-y-1">
       {inventoryError}
-      {snapshots.map(snap => (
-        <div key={snapshotIdentity(snap)}>
-          <div className="flex items-center justify-between gap-2 py-1.5 px-2 rounded bg-port-bg/50 hover:bg-port-bg/80 transition-colors">
-            <div className="min-w-0 flex-1">
-              <div className="text-xs text-gray-300 font-mono truncate">{snap.id}</div>
-              <div className="text-xs text-gray-500 truncate">Source: {snapshotSourceLabel(snap)}</div>
-              <div className="text-xs text-gray-600">
-                {snap.deletionPending
-                  ? 'Deletion pending'
-                  : snap.interrupted
-                  ? 'Interrupted'
-                  : snap.incomplete
-                  ? 'Still being written…'
-                  : snap.failed
-                    ? 'Backup failed — download available for salvage'
-                    : pluralize(snap.fileCount, 'file')}
+      {snapshots.map(snap => {
+        const { label, restoreBlockedReason } = getBackupSnapshotStatus(snap);
+        return (
+          <div key={snapshotIdentity(snap)}>
+            <div className="flex items-center justify-between gap-2 py-1.5 px-2 rounded bg-port-bg/50 hover:bg-port-bg/80 transition-colors">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs text-gray-300 font-mono truncate">{snap.id}</div>
+                <div className="text-xs text-gray-500 truncate">Source: {snapshotSourceLabel(snap)}</div>
+                <div className="text-xs text-gray-600">{label}</div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  onClick={() => handleDownload(snap)}
+                  // Deliberately disabled across every row, not just this one:
+                  // each download spawns a tar over the whole snapshot on the
+                  // same external drive, so two at once only thrash the disk.
+                  disabled={downloadingId !== null || snap.incomplete || snap.interrupted}
+                  aria-label={`Download snapshot ${snap.id} from ${snapshotSourceLabel(snap)}`}
+                  className="flex items-center gap-1 px-2 py-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[32px]"
+                >
+                  {downloadingId === snapshotIdentity(snap) ? <BrailleSpinner /> : <Download size={12} />}
+                  Download
+                </button>
+                <button
+                  onClick={() => setSelectedId(selectedId === snapshotIdentity(snap) ? null : snapshotIdentity(snap))}
+                  disabled={Boolean(restoreBlockedReason) || restoringSnapshotId !== null}
+                  title={restoreBlockedReason}
+                  className="flex items-center gap-1 px-2 py-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[32px]"
+                >
+                  <RotateCcw size={12} />
+                  Restore
+                </button>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                onClick={() => handleDownload(snap)}
-                // Deliberately disabled across every row, not just this one:
-                // each download spawns a tar over the whole snapshot on the
-                // same external drive, so two at once only thrash the disk.
-                disabled={downloadingId !== null || snap.incomplete || snap.interrupted}
-                aria-label={`Download snapshot ${snap.id} from ${snapshotSourceLabel(snap)}`}
-                className="flex items-center gap-1 px-2 py-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[32px]"
-              >
-                {downloadingId === snapshotIdentity(snap) ? <BrailleSpinner /> : <Download size={12} />}
-                Download
-              </button>
-              <button
-                onClick={() => setSelectedId(selectedId === snapshotIdentity(snap) ? null : snapshotIdentity(snap))}
-                disabled={snap.incomplete || snap.failed || snap.interrupted || restoringSnapshotId !== null}
-                title={snap.deletionPending
-                  ? 'A snapshot pending deletion cannot be restored'
-                  : snap.interrupted ? 'An interrupted backup snapshot cannot be restored'
-                  : snap.failed ? 'Failed backup snapshots can only be downloaded for salvage' : undefined}
-                className="flex items-center gap-1 px-2 py-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[32px]"
-              >
-                <RotateCcw size={12} />
-                Restore
-              </button>
-            </div>
+            {selectedId === snapshotIdentity(snap) && !snap.incomplete && !snap.failed && !snap.interrupted && (
+              <RestorePanel
+                snapshot={snap}
+                onClose={() => setSelectedId(null)}
+                restoring={restoringSnapshotId === snapshotIdentity(snap)}
+                onRestoreStateChange={onRestoreStateChange}
+              />
+            )}
           </div>
-          {selectedId === snapshotIdentity(snap) && !snap.incomplete && !snap.failed && !snap.interrupted && (
-            <RestorePanel
-              snapshot={snap}
-              onClose={() => setSelectedId(null)}
-              restoring={restoringSnapshotId === snapshotIdentity(snap)}
-              onRestoreStateChange={onRestoreStateChange}
-            />
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

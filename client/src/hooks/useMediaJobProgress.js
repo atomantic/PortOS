@@ -14,7 +14,7 @@ import useMounted from './useMounted';
 // keeps them greppable for the socket event inventory's client-listener check
 // (server/lib/socketEventInventory.js scans client source for literal names).
 export const MEDIA_JOB_EVENT_NAMES = {
-  audio: ['audio-gen:started', 'audio-gen:progress', 'audio-gen:completed', 'audio-gen:failed'],
+  audio: ['audio-gen:started', 'audio-gen:progress', 'audio-gen:completed', 'audio-gen:failed', 'audio-gen:canceled'],
 };
 
 /**
@@ -180,24 +180,8 @@ export default function useMediaJobProgress(jobId, { kind = 'image' } = {}) {
     const onFailed = (data) => {
       if (data.generationId !== jobId) return;
       revision += 1;
-      // The mediaJobQueue collapses a RUNNING job's cancellation into a *:failed
-      // socket event (SIGTERM looks like a failure to the underlying gen
-      // module) while the persisted job.status is actually 'canceled'.
-      // Re-fetch the authoritative state so MediaJobThumb's canceled UI
-      // is reachable in live sessions, not just on reload.
       setState((prev) => ({ ...prev, status: 'failed', error: data.error || 'failed' }));
-      getMediaJob(jobId).then((job) => {
-        if (canceled || !mountedRef.current) return;
-        if (job?.status === 'canceled') {
-          setState((prev) => ({ ...prev, status: 'canceled', error: job.error || prev.error }));
-        }
-      }).catch(() => {});
     };
-    // A job canceled while still QUEUED never starts a gen run, so it emits no
-    // *:failed — only `*-gen:canceled` (bridged from mediaJobEvents, #1791).
-    // Settle straight to 'canceled' so the spinner clears live without the
-    // re-fetch the *:failed path needs. Also fires (harmlessly, idempotently)
-    // alongside *:failed when a running job is canceled.
     const onCanceled = (data) => {
       if (data.generationId !== jobId) return;
       revision += 1;

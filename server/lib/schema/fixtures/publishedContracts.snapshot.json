@@ -2999,6 +2999,648 @@
   }
  },
  "sockets": {
+  "image-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "image-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "image-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "image-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "image-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "video-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "video-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "video-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "video-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "video-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "audio-gen:started": {
+   "direction": "server-to-client",
+   "summary": "The media job started.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "audio-gen:progress": {
+   "direction": "server-to-client",
+   "summary": "Runner progress or timing metadata.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "totalSteps": {
+      "type": "number"
+     },
+     "etaMs": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "audio-gen:completed": {
+   "direction": "server-to-client",
+   "summary": "Final media result. Queue jobs include the SSE complete result fields.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "finishedVariant": {
+      "type": "object"
+     },
+     "verification": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  "audio-gen:failed": {
+   "direction": "server-to-client",
+   "summary": "The media job failed.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId",
+     "error"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "audio-gen:canceled": {
+   "direction": "server-to-client",
+   "summary": "The media job was canceled.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "generationId"
+    ],
+    "properties": {
+     "generationId": {
+      "type": "string"
+     },
+     "results": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  },
+  "software:blender": {
+   "direction": "server-to-client",
+   "summary": "Managed Blender installation output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence",
+     "step",
+     "status",
+     "version"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "software:homebrew": {
+   "direction": "server-to-client",
+   "summary": "Homebrew upgrade and repair output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence",
+     "step",
+     "status",
+     "name"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "ytdlp:update": {
+   "direction": "server-to-client",
+   "summary": "yt-dlp installation and update output.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "event",
+     "kind",
+     "message",
+     "jobId",
+     "startedAt",
+     "sequence"
+    ],
+    "properties": {
+     "event": {
+      "type": "string",
+      "enum": [
+       "start",
+       "progress",
+       "complete",
+       "error"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "jobId": {
+      "type": "string"
+     },
+     "startedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "sequence": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "code": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "portos:update:step": {
+   "direction": "server-to-client",
+   "summary": "PortOS self-update, Node.js and pm2 progress. Node.js and pm2 jobs include job identity and a terminal outcome.",
+   "payloadSchema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "required": [
+       "event",
+       "kind",
+       "message",
+       "jobId",
+       "startedAt",
+       "sequence",
+       "step",
+       "status",
+       "timestamp"
+      ],
+      "properties": {
+       "event": {
+        "type": "string",
+        "enum": [
+         "start",
+         "progress",
+         "complete",
+         "error"
+        ]
+       },
+       "kind": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "jobId": {
+        "type": "string"
+       },
+       "startedAt": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "sequence": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "code": {
+        "type": "string"
+       },
+       "step": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "timestamp": {
+        "type": "integer"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "step",
+       "status",
+       "message",
+       "timestamp"
+      ],
+      "properties": {
+       "step": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "timestamp": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    ]
+   }
+  },
+  "localLlm:progress": {
+   "direction": "server-to-client",
+   "summary": "Local LLM operation output. Background Ollama upgrades include job identity and a terminal outcome.",
+   "payloadSchema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "required": [
+       "event",
+       "kind",
+       "message",
+       "jobId",
+       "startedAt",
+       "sequence"
+      ],
+      "properties": {
+       "event": {
+        "type": "string",
+        "enum": [
+         "start",
+         "progress",
+         "complete",
+         "error"
+        ]
+       },
+       "kind": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "jobId": {
+        "type": "string"
+       },
+       "startedAt": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "sequence": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "code": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "properties": {
+       "event": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       }
+      },
+      "not": {
+       "required": [
+        "jobId"
+       ]
+      }
+     }
+    ]
+   }
+  },
   "continuity:report": {
    "direction": "server-to-client",
    "summary": "Continuity findings for a completed clip.",
@@ -4769,6 +5411,35 @@
     "additionalProperties": false
    }
   },
+  "cos:jobs:changed": {
+   "direction": "server-to-client",
+   "summary": "Invalidate the autonomous jobs list after a job changes or its execution is recorded.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "jobId",
+     "reason"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "jobId": {
+      "type": "string"
+     },
+     "reason": {
+      "enum": [
+       "created",
+       "updated",
+       "deleted",
+       "toggled",
+       "ran"
+      ]
+     },
+     "origin": {
+      "type": "string"
+     }
+    }
+   }
+  },
   "cos:jobs:incidents-changed": {
    "direction": "server-to-client",
    "summary": "A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.",
@@ -5740,6 +6411,22 @@
   "commission:changed": {
    "direction": "server-to-client",
    "summary": "A creative commission changed after persistence.",
+   "payloadSchema": {
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "pipeline-audio:attached": {
+   "direction": "server-to-client",
+   "summary": "A queued music render was attached to a Pipeline issue after persistence.",
    "payloadSchema": {
     "type": "object",
     "required": [

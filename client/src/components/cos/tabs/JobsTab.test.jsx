@@ -49,6 +49,7 @@ const mockJob = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  socket.id = undefined;
   api.getCosJobs.mockResolvedValue({ jobs: [mockJob] });
   api.getJobHistory.mockResolvedValue({ runs: [] });
   api.triggerCosJob.mockResolvedValue({ success: true });
@@ -67,6 +68,27 @@ it('refetches jobs when a job incident changes and detaches on unmount', async (
   await waitFor(() => expect(api.getCosJobs).toHaveBeenCalledTimes(2));
   unmount();
   expect(socket.off).toHaveBeenCalledWith('cos:jobs:incidents-changed', handler);
+});
+
+it('refreshes a burst of remote changes and renders a newly recorded run', async () => {
+  render(<JobsTab />);
+  await screen.findByText('Last: Never');
+  const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+  api.getCosJobs.mockResolvedValue({ jobs: [
+    { ...mockJob, runCount: 1, lastRun: new Date().toISOString(), nextRunAt: new Date(Date.now() + 60_000).toISOString() },
+    { ...mockJob, id: 'job-new', name: 'Created via API' }
+  ] });
+
+  act(() => {
+    onChange({ jobId: 'job-1', reason: 'ran' });
+    onChange({ jobId: 'job-new', reason: 'created' });
+  });
+
+  expect(await screen.findByText('Created via API')).toBeInTheDocument();
+  expect(screen.getByText('Runs: 1')).toBeInTheDocument();
+  expect(screen.getByText('Last: just now')).toBeInTheDocument();
+  expect(screen.queryByText('Next: Now')).not.toBeInTheDocument();
+  expect(api.getCosJobs).toHaveBeenCalledTimes(2);
 });
 
 it('shows a retryable error when the provider read fails instead of hiding the provider pickers', async () => {
@@ -192,14 +214,71 @@ describe('JobsTab / JobCard Run Now disable behavior (#4036)', () => {
 
   it('applies a toggle response in place without re-reading the job list', async () => {
     api.getCosJobs.mockResolvedValue({ jobs: [mockJob], stats: { enabled: 1, total: 1, totalRuns: 0 } });
-    api.toggleCosJob.mockResolvedValue({ success: true, job: { ...mockJob, enabled: false } });
+    socket.id = 'this-tab';
+    api.toggleCosJob.mockImplementationOnce(async () => {
+      const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+      onChange({ jobId: 'job-1', reason: 'toggled', origin: socket.id });
+      return { success: true, job: { ...mockJob, enabled: false } };
+    });
     render(<JobsTab apps={[]} providers={[]} />);
     await screen.findByText('Test Job');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Enable job Test Job', pressed: true }));
-    expect(await screen.findByRole('button', { name: 'Enable job Test Job', pressed: false })).toBeInTheDocument();
+    vi.useFakeTimers();
+    try {
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Enable job Test Job', pressed: true })));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(api.getCosJobs).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole('button', { name: 'Enable job Test Job', pressed: false })).toBeInTheDocument();
     expect(screen.getByText('0 enabled / 1 total')).toBeInTheDocument();
-    expect(api.getCosJobs).toHaveBeenCalledTimes(1);
+    expect(api.toggleCosJob).toHaveBeenCalledWith('job-1', { silent: true, headers: { 'X-PortOS-Origin': 'this-tab' } });
+    const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+    api.getCosJobs.mockResolvedValue({ jobs: [{ ...mockJob, name: 'Renamed in another tab', enabled: false }] });
+    act(() => onChange({ jobId: 'job-1', reason: 'updated', origin: 'other-tab' }));
+    expect(await screen.findByText('Renamed in another tab')).toBeInTheDocument();
+    expect(api.getCosJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles a remote job change when a local toggle supersedes an in-flight read', async () => {
+    render(<JobsTab />);
+    await screen.findByText('Test Job');
+    const read = Promise.withResolvers();
+    const remote = { ...mockJob, id: 'job-2', name: 'Remote job' };
+    api.getCosJobs.mockReturnValueOnce(read.promise)
+      .mockResolvedValueOnce({ jobs: [{ ...mockJob, enabled: false }, remote] });
+    const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+
+    act(() => onChange({ jobId: remote.id, reason: 'created' }));
+    await waitFor(() => expect(api.getCosJobs).toHaveBeenCalledTimes(2));
+    api.toggleCosJob.mockResolvedValueOnce({ job: { ...mockJob, enabled: false } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable job Test Job', pressed: true }));
+    await screen.findByRole('button', { name: 'Enable job Test Job', pressed: false });
+
+    await act(async () => read.resolve({ jobs: [mockJob, remote] }));
+
+    expect(screen.getByText('Remote job')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enable job Test Job', pressed: false })).toBeInTheDocument();
+    expect(api.getCosJobs).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps current counts when a refresh sees the local toggle before its response', async () => {
+    const other = { ...mockJob, id: 'job-2', name: 'Other job' };
+    api.getCosJobs.mockResolvedValue({ jobs: [mockJob, other], stats: { enabled: 2, total: 2 } });
+    const toggle = Promise.withResolvers();
+    api.toggleCosJob.mockReturnValueOnce(toggle.promise);
+    render(<JobsTab />);
+    await screen.findByText('2 enabled / 2 total');
+    fireEvent.click(screen.getByRole('button', { name: 'Enable job Test Job', pressed: true }));
+
+    api.getCosJobs.mockResolvedValue({ jobs: [{ ...mockJob, enabled: false }, other], stats: { enabled: 1, total: 2 } });
+    const onChange = socket.on.mock.calls.find(([event]) => event === 'cos:jobs:changed')[1];
+    act(() => onChange({ jobId: other.id, reason: 'updated' }));
+    await screen.findByText('1 enabled / 2 total');
+    await act(async () => toggle.resolve({ job: { ...mockJob, enabled: false } }));
+
+    expect(screen.getByText('1 enabled / 2 total')).toBeInTheDocument();
   });
 
   it('offers no Trigger action control for shell jobs in the create or edit form (#17575)', async () => {

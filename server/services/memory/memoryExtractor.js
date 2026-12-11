@@ -422,6 +422,7 @@ export async function extractAndStoreMemories(agentId, taskId, output, task = nu
   // cold classifier must not hold agent finalization, and `measure` owns its
   // own failures.
   if (llmSucceeded) void gate.measure(created.length + pendingMemories.length > 0);
+  else if (task) await gate.noChatAnswer(llmResult?.skipped);
 
   return {
     created: created.length,

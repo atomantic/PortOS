@@ -21,7 +21,10 @@ vi.mock('../../services/apiMusic.js', () => ({
 vi.mock('../../services/apiTracks.js', () => ({
   saveSuperColliderTake: vi.fn(),
 }));
-vi.mock('../../hooks/useSseProgress', () => ({ useSseProgress: vi.fn() }));
+vi.mock('../../hooks/useSseProgress', () => ({
+  useSseProgress: vi.fn(),
+  isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled', 'cancelled'].includes(frame?.type),
+}));
 // The deck's own behavior (decode, transport, seek) is covered in studio/AudioDeck.test.jsx.
 vi.mock('./studio/AudioDeck', () => ({
   default: ({ url, label }) => <div role="group" aria-label={label} data-url={url} />,
@@ -41,7 +44,7 @@ const mount = (props = {}) => render(
 describe('<SuperColliderStage>', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useSseProgress.mockReturnValue({ latest: null });
+    useSseProgress.mockReturnValue({ latest: null, closed: false });
     getSuperColliderStatus.mockResolvedValue(READY);
     renderSuperCollider.mockResolvedValue({ jobId: 'job-12345678', position: 1, seed: 7 });
     saveSuperColliderTake.mockResolvedValue({ track: { id: 'track-1' }, durationSec: 8 });
@@ -99,6 +102,20 @@ describe('<SuperColliderStage>', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('parse error at line 2');
     expect(screen.queryByText('Save as take')).toBeNull();
     expect(saveSuperColliderTake).not.toHaveBeenCalled();
+  });
+
+  it('recovers when the event stream closes before a terminal frame', async () => {
+    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" />;
+    const { rerender } = render(ui());
+    fireEvent.click(await screen.findByText('Render preview'));
+    await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledTimes(1));
+
+    useSseProgress.mockReturnValue({ latest: null, closed: true });
+    rerender(ui());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The render stopped before it finished. Render again.');
+    expect(screen.getByText('Render preview').closest('button').disabled).toBe(false);
+    expect(screen.queryByText('Cancel')).toBeNull();
   });
 });
 

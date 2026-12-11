@@ -434,7 +434,7 @@ const PRODUCERS = [
     // Approve (not send) — clears it from the awaiting-review queue without an
     // outward side effect; the user still triggers the actual send from /messages.
     actionLabel: 'Approve',
-    actionFor: (draft) => draft.status === 'pending_review',
+    actionFor: (draft) => draft.status === 'pending_review' && draft.sendVia !== 'bridge',
     async resolve(id) {
       return messageDrafts.approveDraft(id);
     },
@@ -451,7 +451,8 @@ const PRODUCERS = [
       // Show who/where the draft is headed so the user can triage without
       // opening it: the first recipient, plus the channel it'd send through.
       // Each is omitted when absent rather than rendered as an empty string.
-      const recipient = Array.isArray(draft.to) && typeof draft.to[0] === 'string' && draft.to[0].trim()
+      const isBridge = draft.sendVia === 'bridge';
+      const recipient = !isBridge && Array.isArray(draft.to) && typeof draft.to[0] === 'string' && draft.to[0].trim()
         ? draft.to[0].trim()
         : null;
       const channel = typeof draft.sendVia === 'string' && draft.sendVia.trim()
@@ -465,13 +466,13 @@ const PRODUCERS = [
         // split-on-first-colon dispatch lands on this producer.
         id: `drafts:${draft.id}`,
         title: draft.status === 'pending_review' ? 'Draft awaiting review' : 'Unsent message draft',
-        summary: draft.subject || (draft.body || '').slice(0, 120) || '(no subject)',
+        summary: (!isBridge && draft.subject) || (draft.body || '').slice(0, 120) || '(no subject)',
         timestamp: draft.updatedAt || draft.createdAt || null,
         severity: 'normal',
         required: draft.status === 'pending_review',
         isRecommendation: draft.status !== 'pending_review',
         drillTo: '/messages/drafts',
-        nextAction: draft.status === 'pending_review' ? 'Approve' : 'Open draft',
+        nextAction: draft.status === 'pending_review' && !isBridge ? 'Approve' : 'Open draft',
         ...(Object.keys(meta).length ? { meta } : {})
       };
     }

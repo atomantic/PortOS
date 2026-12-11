@@ -15,7 +15,7 @@
 import { formatShellCommandLine } from '../../lib/shellCd.js';
 import { resolveInteractiveShell } from '../../lib/interactiveShellResolver.js';
 import { buildCodexAgentThreadArgs, isClaudeCommand, applyLeanClaudeArgs } from '../../lib/provider/providerModels.js';
-import { isCodexCommand } from '../../lib/codex.js';
+import { buildCodexTaskSpeedDefaults, isCodexCommand } from '../../lib/codex.js';
 import { applyCredentialBootstrap } from '../../lib/credentialBootstrap.js';
 import { buildVendorSpawnConfig, injectTuiModelAndEffort, supportsTuiPublicReviewPosture } from '../../lib/provider/providerVendors.js';
 import { publicReviewPostureForProfile } from '../../lib/agent/agentExecutionProfiles.js';
@@ -43,6 +43,7 @@ export function buildTuiSpawnConfig(provider, model, {
       throw new Error(`Provider '${provider?.id || provider?.command || 'unknown'}' cannot run an attachable ${posture} session`);
     }
     const recipe = buildVendorSpawnConfig(provider, {
+      managedTask: true,
       effectiveModel: model,
       effort,
       maxConcurrentThreads,
@@ -74,7 +75,7 @@ export function buildTuiSpawnConfig(provider, model, {
   // drift — they already had once, on cursor, before #3618.
   let args = injectTuiModelAndEffort(command, baseArgs, provider, model, effort);
   if (isCodexCommand(command)) {
-    args = [...args, ...buildCodexAgentThreadArgs(maxConcurrentThreads)];
+    args = [...buildCodexTaskSpeedDefaults(provider, baseArgs), ...args, ...buildCodexAgentThreadArgs(maxConcurrentThreads)];
   }
   // Lean mode for Ollama-backed claude sessions (no-op otherwise) — must come
   // before the system-prompt flag so `--bare` is present when the contract

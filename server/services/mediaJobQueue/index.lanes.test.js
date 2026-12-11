@@ -64,7 +64,8 @@ it('runs a post-render continuity audit between local GPU renders without sharin
   expect(mediaJobQueue.getJob(render.jobId).status).toBe('completed');
   expect(mediaJobQueue.getJob(audit.jobId).result.continuityReport.status).toBe('warn');
   await waitFor(() => stubs.generateImage.mock.calls.length === 1);
-  imageGenEvents.emit('completed', { jobId: image.jobId, filename: `${image.jobId}.png` });
+  imageGenEvents.emit('completed', { generationId: image.jobId, filename: `${image.jobId}.png` });
+  await waitFor(() => mediaJobQueue.getJob(image.jobId)?.status === 'completed');
 });
 
 describe('Audio kind (#1928)', () => {
@@ -85,6 +86,23 @@ describe('Audio kind (#1928)', () => {
       await waitFor(() => !maintenance.status().blockers.some(blocker => blocker.resource === active.jobId));
       expect(mediaJobQueue.getJob(queued.jobId).status).toBe('queued');
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
+  });
+
+  it('keeps a Pipeline music job queued behind a local image render', async () => {
+    const image = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'Test image' } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    const audio = await mediaJobQueue.enqueueJob({
+      kind: 'audio',
+      owner: 'pipeline:iss-example:audio',
+      params: { prompt: 'Warm pads', engine: 'musicgen', pipelineAudio: { issueId: 'iss-example', cue: null } },
+    });
+    expect(mediaJobQueue.getJob(audio.jobId).status).toBe('queued');
+    expect(stubs.generateAudio).not.toHaveBeenCalled();
+    imageGenEvents.emit('completed', { generationId: image.jobId, filename: `${image.jobId}.png` });
+    await waitFor(() => stubs.generateAudio.mock.calls.length === 1);
+    expect(stubs.generateAudio).toHaveBeenCalledWith(expect.objectContaining({ jobId: audio.jobId }));
+    audioGenEvents.emit('completed', { generationId: audio.jobId, filename: `${audio.jobId}.wav` });
+    await waitFor(() => mediaJobQueue.getJob(audio.jobId)?.status === 'completed');
   });
 
   it('dispatches an audio job to audioGen/local.js#generateAudio and completes', async () => {

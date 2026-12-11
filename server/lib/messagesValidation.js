@@ -117,6 +117,16 @@ export const updateDraftSchema = z.object({
   status: z.enum(['draft', 'pending_review', 'approved']).optional()
 });
 
+export const bridgeDraftAddressingSchema = z.object({
+  to: z.never().optional(),
+  cc: z.never().optional(),
+  subject: z.never().optional()
+});
+
+export const approveDraftSchema = z.object({
+  chatId: z.string().min(1).optional()
+});
+
 export const reconcileDraftSchema = z.object({
   attemptId: z.string().guid(),
   outcome: z.enum(['sent', 'not_sent'])

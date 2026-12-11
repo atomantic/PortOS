@@ -223,11 +223,12 @@ Unified communication channels, local voice assistant, community stewardship, an
 
 | Surface / Page | Route(s) | Key Capabilities & Workflows | Related Guides |
 |---|---|---|---|
-| **Comms Inbox & Drafts** | `/messages/inbox`, `/messages/drafts`, `/messages/sync` | Inbox for connected Gmail, Outlook, and Teams accounts, with AI triage for Outlook and Teams and email drafts held for review before sending. | [Messages Security](./messages-security.md), [Google Workspace access](./google-workspace-access.md) |
+| **Comms Inbox & Drafts** | `/messages/inbox`, `/messages/drafts`, `/messages/sync` | Inbox for Gmail, Outlook, Teams, Telegram, Slack, Signal, WhatsApp and iMessage accounts. AI triage currently covers Outlook and Teams; email and supported bridge replies remain drafts until reviewed. WhatsApp is receive-only. | [Messages Security](./messages-security.md), [Google Workspace access](./google-workspace-access.md) |
 | **iMessage Sync & Contacts** | `/messages/imessage`, `/messages/imessage?settings=1`, `/messages/contacts` | Local macOS `chat.db` SQLite ingestion, sender identity resolution, spam filtering, and address book contact merging. | [Messages Security](./messages-security.md) |
-| **Messages Setup** | `/messages/config` | Connect email accounts, complete Gmail authorization, and configure how messages sync. | [Messages Security](./messages-security.md) |
+| **Messages Setup** | `/messages/config` | Connect email and chat accounts, pair supported chat bridges, complete Gmail authorization, and configure how messages sync. | [Messages Security](./messages-security.md) |
 | **Signal Integration** | `/messages/signal` | Read-only SQLCipher snapshot of the local Signal Desktop database, including committed WAL messages, into Tribe and the activity timeline. Fails setup instead of ingesting a partial copy when the bundled driver cannot capture a consistent view. | [Messages Security](./messages-security.md) |
-| **Telegram & X (Twitter)** | `/settings/telegram`, `/x` | Social channel monitoring, outreach staging, engagement diagnostics, and shadowban checks. | — |
+| **Telegram notifications** | `/settings/telegram` | Configure the Telegram notification bot and forwarded notifications. | — |
+| **X (Twitter)** | `/x` | Social channel monitoring, outreach staging, engagement diagnostics, and shadowban checks. | — |
 | **Stacker News Stewardship** | `/stacker-news` | Community territory moderation, Bitcoin Lightning tipping, post review, and encrypted credential storage. | [Stacker News](./stacker-news.md) |
 | **OpenClaw Operator Chat** | `/openclaw` | Optional. Disabled by default. Real-time interactive operator agent runtime with streaming sessions and persistent execution. | [OpenClaw Operator Chat](./openclaw-operator-chat.md) |
 | **Evergreen Personal Wiki** | `/wiki/*` | Curated personal knowledge base with markdown editing, link graphs, and full-text search. | — |

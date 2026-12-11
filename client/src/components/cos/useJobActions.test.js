@@ -12,24 +12,22 @@ import toast from '../ui/Toast';
 import { toggleCosJob, triggerCosJob, deleteCosJob } from '../../services/apiAgents.js';
 import { useJobActions } from './useJobActions';
 
-const setup = (jobs = [{ id: 'j1', enabled: true }]) => {
-  const setJobs = vi.fn();
+const setup = () => {
+  const applyMutation = vi.fn();
   const refresh = vi.fn();
-  const onStats = vi.fn();
-  const hook = renderHook(() => useJobActions({ jobs, setJobs, refresh, onStats }));
-  return { ...hook, setJobs, refresh, onStats };
+  const hook = renderHook(() => useJobActions({ applyMutation, refresh }));
+  return { ...hook, applyMutation, refresh };
 };
 
 describe('useJobActions', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('toggle merges the response and reports the enabled delta', async () => {
+  it('passes the saved job to the list after a toggle', async () => {
     toggleCosJob.mockResolvedValue({ job: { id: 'j1', enabled: false } });
-    const { result, setJobs, onStats } = setup();
+    const { result, applyMutation } = setup();
     await act(() => result.current.toggle('j1'));
     expect(toast.success).toHaveBeenCalledWith('Job disabled');
-    expect(setJobs).toHaveBeenCalled();
-    expect(onStats).toHaveBeenCalledWith({ total: 0, enabled: -1 });
+    expect(applyMutation).toHaveBeenCalledWith('j1', { id: 'j1', enabled: false });
   });
 
   it('a failed trigger reports the HTTP error once and clears the pending id', async () => {
@@ -54,12 +52,11 @@ describe('useJobActions', () => {
     expect(result.current.triggering.has('j1')).toBe(false);
   });
 
-  it('delete removes the row and counts it out', async () => {
+  it('passes the deleted job ID to the list', async () => {
     deleteCosJob.mockResolvedValue({ success: true });
-    const { result, setJobs, onStats } = setup();
+    const { result, applyMutation } = setup();
     await act(() => result.current.remove('j1'));
     expect(toast.success).toHaveBeenCalledWith('Job deleted');
-    expect(setJobs).toHaveBeenCalled();
-    expect(onStats).toHaveBeenCalledWith({ total: -1, enabled: -1 });
+    expect(applyMutation).toHaveBeenCalledWith('j1', null);
   });
 });

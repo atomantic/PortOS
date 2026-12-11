@@ -1,4 +1,5 @@
 import { Link } from '../../lib/router/index.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { useState } from 'react';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
@@ -56,7 +57,39 @@ const OWN_TEXT_DECISIONS = [
     } },
 ];
 
-export default function JevIntegrations({ registry, status }) {
+const SKIP_LABELS = {
+  'feature-off': 'automated integrations were off',
+  'integration-off': 'this integration was disabled',
+  'no-chat-answer': 'no chat answer',
+  'input-over-limit': 'input exceeded the limit',
+  'engine-unavailable': 'no engine was available',
+};
+
+function DecisionActivity({ id, source, row, policy, enabled }) {
+  const last = row?.lastAskedAt;
+  const sourceMode = policy?.sources?.[source]?.jevMode;
+  const active = enabled && policy && (source ? sourceMode && sourceMode !== 'disabled'
+    : id === 'scope-adherence' ? policy.scopeAdherenceEnabled !== false : policy.decisionModes?.[id] !== 'disabled');
+  const stale = !last || Date.now() - Date.parse(last) >= 48 * 60 * 60 * 1000;
+  const top = active && stale && Object.entries(row?.notAsked ?? {}).sort((a, b) => b[1] - a[1])[0];
+  return (
+    <p className="text-xs text-gray-300">
+      Last asked: {last ? formatDateTime(last) : row?.observed ? 'time unknown' : 'never'}
+      {top && (
+        <span className="block text-port-warning">
+          Most common skip: {SKIP_LABELS[top[0]] ?? top[0]} ({formatCount(top[1])}).
+          {top[0] === 'no-chat-answer' && row.lastChatSkip === 'classifier-unassigned' && (
+            <> No memory classifier was assigned at the last missed comparison.{' '}
+              <Link className="text-port-accent underline" to="/settings/ai-assignments?q=Memory+extraction+model">Choose an extraction model</Link>
+            </>
+          )}
+        </span>
+      )}
+    </p>
+  );
+}
+
+export default function JevIntegrations({ registry, decisions, status }) {
   const { features, error: featureError } = useInstanceFeatures();
   const feature = features?.find(item => item.id === DECISION_CLASSIFIERS_FEATURE_ID);
   const { data: policy, updateData: setPolicy, error, refetch } = useSocketResource(loadPolicy, { events: POLICY_EVENTS });
@@ -124,13 +157,15 @@ export default function JevIntegrations({ registry, status }) {
       <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. Jev does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>
       <Link to="/models/llms/abuse" className="text-xs text-port-accent underline">Advanced source policies and margin overrides</Link>
       <details className="text-xs text-gray-300 border border-port-border rounded p-3">
-        <summary className="cursor-pointer text-port-accent">Questions, answer options, and decision formula</summary>
+        <summary className="cursor-pointer text-port-accent">Questions, answer options, and decision formula · Last asked and skips</summary>
         <p className="my-3">Each option receives an entailment probability. Winner = highest entailment; margin = winner minus runner-up. Accept only when margin ≥ max(decision floor, winning option floor, source override); otherwise abstain. Agreement with chat measures consistency, not correctness. Scope adherence has no chat comparison.</p>
         <p className="my-3">Laya-MLX reads one question and a short choice per option instead of a sentence per option. Its margin is the gap between the top two choice probabilities, and its floor is never below 0.5. On the decisions below it is compared with the chat model and never answers in its place.</p>
         {!registry && <p>Decision definitions unavailable. Refresh the page to retry.</p>}
         {Object.entries(registry || {}).map(([id, definition]) => (
           <div key={id} className="border-t border-port-border py-3 space-y-2">
             <h4 className="font-medium text-white">{definition.label}</h4>
+            <DecisionActivity id={id} source={definition.source} row={decisions?.find(row => row.decisionId === id)}
+              policy={error ? null : policy} enabled={!featureError && feature?.enabled} />
             <p>Decision margin floor: {definition.minMargin}</p>
             {definition.question && <p>Laya-MLX question: {definition.question}</p>}
             {definition.question && definition.profile !== 'fast' && <p className="text-gray-400">Laya-MLX is measured on this decision and does not answer it.</p>}

@@ -1,5 +1,6 @@
 // Adapts a linked Signal account to the Messages bridge contract over the local signal-cli daemon.
 import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { SIGNAL_RPC_CLOSED_BEFORE_WRITE } from './signalRpc.js';
 import { connectSignalRpc } from './signalDaemon.js';
 
 const PHONE = /^\+[1-9]\d{6,14}$/;
@@ -127,10 +128,16 @@ export function createSignalBridge({ onMessage, onDisconnect }) {
     },
     async sendText({ chatId, text }) {
       const target = destination(chatId);
-      if (!rpc || !account || !target) throw new Error('The Signal destination is unavailable.');
-      const result = await rpc.call('send', { account, ...target, message: text }, 30_000);
-      if (!Number.isSafeInteger(result?.timestamp)) throw new Error('Signal did not confirm the send timestamp.');
-      return { externalId: `signal:${chatId}:${result.timestamp}` };
+      const refusal = { success: false, status: 503, code: 'SIGNAL_SEND_UNAVAILABLE', error: 'The Signal connection or destination was unavailable before sending. Nothing was sent.' };
+      if (!rpc || !account || !target) return refusal;
+      try {
+        const result = await rpc.call('send', { account, ...target, message: text }, 30_000);
+        if (!Number.isSafeInteger(result?.timestamp)) throw new Error('Signal did not confirm the send timestamp.');
+        return { externalId: `signal:${chatId}:${result.timestamp}` };
+      } catch (error) {
+        if (error?.code === SIGNAL_RPC_CLOSED_BEFORE_WRITE) return refusal;
+        throw error;
+      }
     },
     async logOut(session) {
       account = session ?? account;

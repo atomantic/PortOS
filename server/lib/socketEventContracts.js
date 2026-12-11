@@ -55,7 +55,86 @@ const loomRunSnapshot = (production) => Object.freeze({
   },
 });
 
+const softwareJobProperties = {
+  event: { type: 'string', enum: ['start', 'progress', 'complete', 'error'] },
+  kind: { type: 'string' },
+  message: { type: 'string' },
+  jobId: { type: 'string' },
+  startedAt: { type: 'string', format: 'date-time' },
+  sequence: { type: 'integer', minimum: 1 },
+  code: { type: 'string' },
+};
+const softwareJobRequired = ['event', 'kind', 'message', 'jobId', 'startedAt', 'sequence'];
+const softwareStepProperties = {
+  step: { type: 'string' },
+  status: { type: 'string' },
+};
+const softwareProgress = (summary, properties = {}, required = []) => ({
+  direction: 'server-to-client',
+  summary,
+  payloadSchema: {
+    type: 'object',
+    required: [...softwareJobRequired, ...required],
+    properties: { ...softwareJobProperties, ...properties },
+  },
+});
+const runtimeUpdateProperties = {
+  ...softwareStepProperties,
+  message: { type: 'string' },
+  timestamp: { type: 'integer' },
+};
+const runtimeJobProgress = softwareProgress('Node.js and pm2 job output.', runtimeUpdateProperties, ['step', 'status', 'timestamp']);
+
+const genLifecycleContract = (summary, properties = {}, required = ['generationId']) => ({
+  direction: 'server-to-client',
+  summary,
+  payloadSchema: { type: 'object', required, properties: { generationId: { type: 'string' }, ...properties } },
+});
+const batchOutputs = { results: { type: 'array', items: { type: 'object' } } };
+const genLifecycleContracts = Object.fromEntries(['image-gen', 'video-gen', 'audio-gen'].flatMap(prefix => [
+  [`${prefix}:started`, genLifecycleContract('The media job started.')],
+  [`${prefix}:progress`, genLifecycleContract('Runner progress or timing metadata.', {
+    totalSteps: { type: 'number' }, etaMs: { type: ['number', 'null'] },
+  })],
+  [`${prefix}:completed`, genLifecycleContract('Final media result. Queue jobs include the SSE complete result fields.', {
+    filename: { type: 'string' }, finishedVariant: { type: 'object' }, verification: { type: 'object' },
+  }, prefix === 'image-gen' ? [] : ['generationId'])],
+  [`${prefix}:failed`, genLifecycleContract('The media job failed.', { error: { type: 'string' }, ...batchOutputs }, ['generationId', 'error'])],
+  [`${prefix}:canceled`, genLifecycleContract('The media job was canceled.', batchOutputs)],
+]));
+
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  ...genLifecycleContracts,
+  'software:blender': softwareProgress('Managed Blender installation output.', {
+    ...softwareStepProperties, version: { type: 'string' },
+  }, ['step', 'status', 'version']),
+  'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {
+    ...softwareStepProperties, name: { type: ['string', 'null'] },
+  }, ['step', 'status', 'name']),
+  'ytdlp:update': softwareProgress('yt-dlp installation and update output.'),
+  'portos:update:step': {
+    direction: 'server-to-client',
+    summary: 'PortOS self-update, Node.js and pm2 progress. Node.js and pm2 jobs include job identity and a terminal outcome.',
+    payloadSchema: {
+      anyOf: [runtimeJobProgress.payloadSchema, {
+        type: 'object',
+        required: ['step', 'status', 'message', 'timestamp'],
+        properties: runtimeUpdateProperties,
+        additionalProperties: false,
+      }],
+    },
+  },
+  'localLlm:progress': {
+    direction: 'server-to-client',
+    summary: 'Local LLM operation output. Background Ollama upgrades include job identity and a terminal outcome.',
+    payloadSchema: {
+      anyOf: [softwareProgress('Ollama upgrade output.').payloadSchema, {
+        type: 'object',
+        properties: { event: { type: 'string' }, message: { type: 'string' } },
+        not: { required: ['jobId'] },
+      }],
+    },
+  },
   'continuity:report': {
     direction: 'server-to-client',
     summary: 'Continuity findings for a completed clip.',
@@ -527,6 +606,20 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate actionable insights after leftover-branch findings change.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'cos:jobs:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate the autonomous jobs list after a job changes or its execution is recorded.',
+    payloadSchema: {
+      type: 'object',
+      required: ['jobId', 'reason'],
+      additionalProperties: false,
+      properties: {
+        jobId: { type: 'string' },
+        reason: { enum: ['created', 'updated', 'deleted', 'toggled', 'ran'] },
+        origin: { type: 'string' },
+      },
+    },
+  },
   'cos:jobs:incidents-changed': {
     direction: 'server-to-client',
     summary: 'A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.',
@@ -907,6 +1000,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'commission:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A creative commission changed after persistence.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'pipeline-audio:attached': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A queued music render was attached to a Pipeline issue after persistence.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
   'pipeline-series:changed': Object.freeze({

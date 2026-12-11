@@ -24,9 +24,10 @@ import {
   X_SAVED_ACTIONS,
   deriveXSavedSignals,
   isOpenXSavedStudy,
+  isOpenXSavedTaskAction,
   isXSavedWatchDue,
   normalizeXSavedWatch,
-  settleXSavedStudyEntry,
+  settleXSavedTaskEntry,
   suggestXSavedActions,
 } from '../lib/xSavedPosts.js';
 import { executeXBrowserRead } from '../integrations/x/index.js';
@@ -34,7 +35,9 @@ import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../integrations/
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 const MAX_POSTS_PER_ACCOUNT = 1_000;
+const SAVED_POST_PAGE_SIZE = 200;
 const MAX_ENRICH_PER_CHECK = 25;
+const MAX_SYNDICATION_ATTEMPTS = 5;
 const MAX_ACTIONS_PER_POST = 20;
 const MAX_TRIAGE_BATCH = 30;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -135,27 +138,73 @@ const IGNORE_ANY_REPLY = `CASE
 END`;
 const OWN_REPLY = `(lower(p.signals#>>'{replyParent,authorHandle}') = lower(a.username)) IS TRUE`;
 const HAS_REPLY_PARENT = `(p.signals#>>'{replyParent,statusId}' ~ '^[0-9]+$') IS TRUE`;
-// Hold likes awaiting inspection, but never infer a reply from an unreadable post
-// or from a quote. Explicit bookmarks and manually saved links always pass.
+// A like is not triage-ready until it is readable and the reply filters pass.
+// Explicit bookmarks and manually saved links always pass.
 const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
   ((${IGNORE_ANY_REPLY}) AND ${HAS_REPLY_PARENT})
   OR ((${IGNORE_OWN_REPLIES}) AND ${OWN_REPLY})
-  OR (((${IGNORE_ANY_REPLY}) OR (${IGNORE_OWN_REPLIES})) AND p.signals = '{}'::jsonb)
+  OR p.signals->>'readable' IS DISTINCT FROM 'true'
 ))`;
 
-export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
-  await requireAccountRow(accountId);
+const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
+  OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
+const PENDING_SAVED_STATES = ['new', 'triaging'];
+
+async function readSavedPostRows(accountId, { state, remoteId, before, limit }) {
   const params = [accountId];
   const filters = ['p.account_id = $1'];
-  if (state) { params.push(state); filters.push(`p.state = $${params.length}`); }
-  if (remoteId) { params.push(remoteId); filters.push(`p.remote_id = $${params.length}`); }
-  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY})`);
-  params.push(limit);
+  if (state) {
+    filters.push(`p.state = ANY($${params.push(state === 'pending' ? PENDING_SAVED_STATES : [state])}::text[])`);
+  }
+  if (remoteId) filters.push(`p.remote_id = $${params.push(remoteId)}`);
+  else filters.push(SAVED_POST_VISIBLE);
+  if (before) {
+    params.push(before.at, before.id);
+    filters.push(`(p.first_seen_at, p.remote_id) < ($${params.length - 1}::timestamptz, $${params.length})`);
+  }
+  // Build the cursor in SQL so JavaScript's millisecond precision cannot skip rows.
   const { rows } = await query(
-    `SELECT p.* ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')} ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.length}`,
+    `SELECT p.*, to_char(p.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+       ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')}
+       ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.push(limit)}`,
     params,
   );
+  return rows;
+}
+
+export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, ...filters } = {}) {
+  await requireAccountRow(accountId);
+  const rows = await readSavedPostRows(accountId, { ...filters, limit });
   return (await reconcileListedRows(rows)).map(postView);
+}
+
+async function countSavedPostTabs(accountId) {
+  const { rows } = await query(
+    `SELECT p.state, COUNT(*)::int AS count ${ACCOUNT_SAVED_POSTS}
+      WHERE p.account_id = $1 AND ${SAVED_POST_VISIBLE} GROUP BY p.state`,
+    [accountId],
+  );
+  const states = Object.fromEntries(rows.map(({ state, count }) => [state, count]));
+  return {
+    pending: PENDING_SAVED_STATES.reduce((sum, state) => sum + (states[state] ?? 0), 0),
+    baseline: states.baseline ?? 0,
+    done: states.done ?? 0,
+    all: rows.reduce((sum, { count }) => sum + count, 0),
+  };
+}
+
+export async function listSavedPostPage(accountId, filters) {
+  const [rows, counts] = await Promise.all([
+    readSavedPostRows(accountId, { ...filters, limit: SAVED_POST_PAGE_SIZE + 1 }),
+    countSavedPostTabs(accountId),
+  ]);
+  const page = rows.slice(0, SAVED_POST_PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    posts: (await reconcileListedRows(page)).map(postView),
+    counts,
+    nextBefore: rows.length > SAVED_POST_PAGE_SIZE ? `${last.cursor_at}/${last.remote_id}` : null,
+  };
 }
 
 /** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
@@ -173,20 +222,40 @@ async function requirePostRow(accountId, remoteId) {
 }
 
 async function readSyndication(remoteId) {
-  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), { timeoutMs: FETCH_TIMEOUT_MS, headers: JSON_HEADERS }).catch(() => null);
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  let status = null;
+  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), {
+    timeoutMs: FETCH_TIMEOUT_MS,
+    headers: JSON_HEADERS,
+    acceptResponse: (response) => { status = response.status; return true; },
+  }).catch(() => null);
+  if (status === 403 || status === 404) return { ok: false, definite: true };
+  if (raw === null) return { ok: false, definite: false };
+  if (!raw.trim()) return { ok: false, definite: true };
+  try {
+    const json = JSON.parse(raw);
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return { ok: false, definite: false };
+    const tombstone = json && typeof json === 'object'
+      && (json.tombstone || /tombstone/i.test(json.__typename || '') || Array.isArray(json.errors));
+    return tombstone ? { ok: false, definite: true } : { ok: true, json };
+  } catch {
+    return { ok: false, definite: false };
+  }
 }
 
 /** Fetch the post's public details and store its signals and suggested checklist. */
 async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
-  const json = await readSyndication(remoteId);
-  if (refresh && (json?.id_str !== remoteId || typeof json.text !== 'string')) {
+  const read = await readSyndication(remoteId);
+  const json = read.ok ? read.json : null;
+  if (refresh && (!read.ok || json?.id_str !== remoteId || typeof json.text !== 'string')) {
     throw new ServerError('Could not refresh the saved post preview. Check whether the post is still public on X and try again.', {
       status: 502, code: 'X_SAVED_REFRESH_FAILED',
     });
   }
-  const signals = deriveXSavedSignals(json);
+  const signals = read.ok
+    ? deriveXSavedSignals(json)
+    : read.definite
+      ? { readable: false, reason: 'unavailable' }
+      : { readable: false };
   const suggestions = suggestXSavedActions(signals);
   const handle = typeof json?.user?.screen_name === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(json.user.screen_name)
     ? json.user.screen_name.toLowerCase() : null;
@@ -195,7 +264,13 @@ async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
     ? new Date(json.created_at).toISOString() : null;
   // Keep a successful preview if a concurrent check or manual add cannot read the post.
   const { rows } = await query(
-    `UPDATE x_saved_posts SET signals = $3, suggestions = $4,
+    `UPDATE x_saved_posts SET signals = CASE
+         WHEN $8::boolean OR $9::boolean THEN $3::jsonb
+         WHEN syndication_attempts + 1 >= $10::integer THEN '{"readable":false,"reason":"unreachable"}'::jsonb
+         ELSE '{}'::jsonb
+       END,
+       suggestions = CASE WHEN $8::boolean OR $9::boolean OR syndication_attempts + 1 >= $10::integer THEN $4::jsonb ELSE '[]'::jsonb END,
+       syndication_attempts = CASE WHEN $8::boolean OR $9::boolean THEN 0 ELSE syndication_attempts + 1 END,
        author_handle = COALESCE(NULLIF(author_handle, ''), $5, ''),
        body = CASE WHEN body = '' THEN COALESCE($6, '') ELSE body END,
        remote_created_at = COALESCE(remote_created_at, $7),
@@ -203,7 +278,7 @@ async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
      WHERE account_id = $1 AND remote_id = $2
        AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true')
      RETURNING *`,
-    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable],
+    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable, read.definite, MAX_SYNDICATION_ATTEMPTS],
   );
   return rows[0];
 }
@@ -224,14 +299,15 @@ async function upsertSaved(accountId, post, source, state) {
     `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
      VALUES ($1, $2, ARRAY[$3::text], $4, $5, $6, $7, $8)
      ON CONFLICT (account_id, remote_id) DO UPDATE SET
-       sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources ELSE array_append(x_saved_posts.sources, $3::text) END,
+       sources = array_append(x_saved_posts.sources, $3::text),
+       state = CASE WHEN $3 <> 'manual' AND x_saved_posts.state = 'baseline' AND $8 = 'new' THEN 'new' ELSE x_saved_posts.state END,
        updated_at = NOW()
      WHERE NOT ($3::text = ANY(x_saved_posts.sources))
-     RETURNING (xmax = 0) AS inserted`,
+     RETURNING (xmax = 0) AS inserted, state`,
     [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
       (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
   );
-  return rows[0]?.inserted === true;
+  return rows[0];
 }
 
 async function prune(accountId) {
@@ -284,21 +360,37 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     // Each source baselines on its own first successful read, so a source that
     // failed earlier or was enabled later never floods triage with old saves.
     const baseline = !baselines[source];
+    const postIds = result.posts.map(post => post.remoteId);
+    const { rows: knownRows } = !baseline && postIds.length ? await query(
+      'SELECT remote_id, sources, state FROM x_saved_posts WHERE account_id = $1 AND remote_id = ANY($2::text[])',
+      [accountId, postIds],
+    ) : { rows: [] };
+    const known = new Map(knownRows.map(row => [row.remote_id, row]));
     if (source === 'bookmark' && !baseline && filtersReplyLikes && result.posts.length) {
       const { rows } = await query(
         `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
            AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
-        [accountId, result.posts.map(post => post.remoteId)],
+        [accountId, postIds],
       );
       promoted.push(...rows.map(post => post.remote_id));
     }
+    // The feed is ordered by save time. Only an overlap in this source marks
+    // the point after which deeper reads can uncover older saves.
+    let recordingBaseline = baseline;
     for (const post of result.posts) {
-      if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
+      const previous = known.get(post.remoteId);
+      if (previous?.sources.includes(source)) {
+        recordingBaseline = true;
+        continue;
+      }
+      const saved = await upsertSaved(accountId, post, source, recordingBaseline ? 'baseline' : 'new');
+      if (recordingBaseline && saved?.inserted) recorded.push(post.remoteId);
+      if (!recordingBaseline && saved?.state === 'new' && (saved.inserted || previous?.state === 'baseline')) added.push(post.remoteId);
     }
     if (baseline) baselines[source] = new Date().toISOString();
     // Commit only after the browser identity check and this source's successful writes.
     // An empty or partial top view does not suppress the next full scan.
-    const ids = normalizeXSavedFrontier(result.posts.map(({ remoteId }) => remoteId));
+    const ids = normalizeXSavedFrontier(postIds);
     checkpoints[source] = {
       ids,
       shortReads: ids.length === X_SAVED_FRONTIER_SIZE
@@ -312,13 +404,14 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   );
   // Inspect posts not yet inspected (a large batch spreads over later checks).
   const { rows: uninspected } = await query(
-    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
+    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new'
+       AND (signals = '{}'::jsonb OR (signals->>'readable' = 'false' AND signals->>'reason' IS NULL))
      ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
     [accountId, MAX_ENRICH_PER_CHECK],
   );
   for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
   await releaseFinishedTriage(accountId);
-  await settleOpenStudies(accountId);
+  await settleOpenTaskActions(accountId);
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
   // next quiet check; only the Mind wake waits for freshly saved posts.
@@ -345,8 +438,8 @@ export async function addSavedPost(accountId, url) {
   const { statusId } = parseXPostUrl(url);
   const handle = new URL(url).pathname.split('/').filter(Boolean)[0];
   const post = { remoteId: statusId, authorHandle: /^[A-Za-z0-9_]{1,15}$/.test(handle || '') && handle !== 'i' ? handle.toLowerCase() : '' };
-  const inserted = await upsertSaved(accountId, post, 'manual', 'new');
-  if (!inserted) {
+  const saved = await upsertSaved(accountId, post, 'manual', 'new');
+  if (!saved?.inserted) {
     await query(
       `UPDATE x_saved_posts SET state = 'new', triage_task_id = NULL, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 AND state = 'baseline'`,
       [accountId, statusId],
@@ -469,9 +562,10 @@ async function queuePostTask(accountId, remoteId, action, description, app, meta
 
 // A download is accepted long before its video exists: its entry stays
 // `pending` until the downloader reports the terminal outcome (or a later read
-// finds the job gone), and only `done` means the library holds the video. A
-// style study likewise stays `pending` until its CoS task settles.
-const SETTLED_LATER = new Set(['download-video', 'study-video-style']);
+// finds the job gone), and only `done` means the library holds the video.
+// Investigations also stay pending until their CoS task reports an outcome.
+const investigationActions = new Set(['study-video-style', 'research-software']);
+const SETTLED_LATER = new Set(['download-video', ...investigationActions]);
 const DOWNLOAD_CANCELED = 'The download was canceled before its video reached the library. Run Download video again to retry.';
 const DOWNLOAD_LOST = 'The download stopped before its video reached the library (PortOS restarted or lost the job). Run Download video again to retry.';
 const STILL_RUNNING = Object.freeze({ outcome: 'running' });
@@ -537,12 +631,10 @@ const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
   return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
 }));
 
-const investigationActions = new Set(['study-video-style', 'research-software']);
-
 function automaticInvestigationSkip(row, action, actor) {
   if (actor === 'operator' || !investigationActions.has(action)) return null;
-  // A running style study already occupies the slot. Blocked or failed attempts
-  // can still be retried, and a successful legacy receipt counts as queued.
+  // Running investigations and legacy done receipts occupy the same slot.
+  // Blocked or failed attempts can be retried.
   const existing = (row.actions || []).findLast(entry =>
     investigationActions.has(entry.action) && ['pending', 'done'].includes(entry.status) && entry.ref?.taskId);
   if (existing) return {
@@ -605,10 +697,15 @@ const ACTION_RUNNERS = {
   'research-software': async ({ row, accountId, note }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
     const quotedPost = row.signals?.quotedPost;
+    // CoS deduplicates blocked tasks by description title. Derive a new title
+    // from the last failed task so a retry queues and repeats still deduplicate.
+    const retryOfTaskId = (row.actions || []).findLast(entry =>
+      entry.action === 'research-software' && entry.status === 'failed' && entry.ref?.taskId)?.ref.taskId;
     return queuePostTask(accountId, row.remote_id, 'research-software',
       buildXSavedResearchPrompt({
         accountId,
         remoteId: row.remote_id,
+        retryOfTaskId,
         sourceUrl: row.source_url,
         note,
         repos: (row.signals?.repos || []).map((repo) => repo.slug),
@@ -627,7 +724,7 @@ const ACTION_RUNNERS = {
 /**
  * Run one approved action for a saved post and record its outcome on the
  * post. A failure is recorded and rethrown so the caller sees the reason. A
- * download is recorded `pending` and settled later on the same entry.
+ * download or CoS handoff is recorded `pending` and settled on the same entry.
  */
 export async function runSavedPostAction(accountId, remoteId, input, { actor = 'operator' } = {}) {
   if (!X_SAVED_ACTIONS.includes(input.action)) throw new ServerError('Unknown action', { status: 400, code: 'VALIDATION_ERROR' });
@@ -710,30 +807,30 @@ export async function reportStyleStudyResult(accountId, remoteId, studyId, { pro
 }
 
 /**
- * Settle a post's open style-study entries for one CoS task from that task's
- * current record (`null` when it no longer exists). Scoped to the task id and
- * the study id the task carries, so it cannot touch another attempt.
+ * Settle a post's open actions from their CoS task's current record.
+ * Match the action and task id, plus the attempt id for style studies.
  */
-async function settleStudyTask({ accountId, remoteId, taskId, studyId }, task) {
+async function settleTaskActions({ accountId, remoteId, action, taskId, studyId }, task) {
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await getPostRow(accountId, remoteId);
     if (!row) return;
     let changed = false;
     const actions = [];
     for (const entry of row.actions || []) {
-      if (!isOpenXSavedStudy(entry) || entry.ref?.taskId !== taskId || entry.ref?.studyId !== studyId) {
+      if (!isOpenXSavedTaskAction(entry) || entry.action !== action || entry.ref?.taskId !== taskId
+          || (action === 'study-video-style' && entry.ref?.studyId !== studyId)) {
         actions.push(entry);
         continue;
       }
       let renderExists = false;
-      if (task?.status === 'completed' && entry.study) {
+      if (action === 'study-video-style' && task?.status === 'completed' && entry.study) {
         const { getHistoryItem } = await import('./videoGen/history.js');
         const item = await getHistoryItem(entry.study.videoHistoryId).catch(() => undefined);
         // An unreadable history leaves the study open for the next check rather than failing it.
         if (item === undefined) { actions.push(entry); continue; }
         renderExists = Boolean(item);
       }
-      const next = settleXSavedStudyEntry(entry, task, { renderExists });
+      const next = settleXSavedTaskEntry(entry, task, { renderExists });
       if (next !== entry) changed = true;
       actions.push(next);
     }
@@ -741,34 +838,37 @@ async function settleStudyTask({ accountId, remoteId, taskId, studyId }, task) {
   });
 }
 
-/** Settle the style study a changed CoS task belongs to. Listens to `tasks:changed`. */
+/** Settle investigation actions from the `tasks:changed` listener. */
 export function settleXSavedTaskChange(change) {
   const task = change?.task;
   const meta = task?.metadata?.xSaved;
-  if (change?.action === 'added' || meta?.action !== 'study-video-style' || typeof meta.studyId !== 'string') return null;
+  if (change?.action === 'added' || !investigationActions.has(meta?.action) || typeof task?.id !== 'string') return null;
+  const { accountId, action, studyId } = meta;
   const remoteId = Array.isArray(meta.remoteIds) ? meta.remoteIds[0] : null;
-  if (typeof meta.accountId !== 'string' || typeof remoteId !== 'string') return null;
-  return settleStudyTask({ accountId: meta.accountId, remoteId, taskId: task.id, studyId: meta.studyId }, task);
+  if (typeof accountId !== 'string' || typeof remoteId !== 'string'
+      || (action === 'study-video-style' && typeof studyId !== 'string')) return null;
+  return settleTaskActions({ accountId, remoteId, action, taskId: task.id, studyId }, task);
 }
 
-/** Settle open studies whose task changed while no listener saw it (a restart, a deleted task). */
-async function settleOpenStudies(accountId) {
+/** Reconcile open investigations whose task changed or vanished while nothing was listening. */
+async function settleOpenTaskActions(accountId) {
   const { rows } = await query(
     `SELECT remote_id, actions FROM x_saved_posts WHERE account_id = $1
        AND (actions @> '[{"action":"study-video-style","status":"pending"}]'::jsonb
-         OR actions @> '[{"action":"study-video-style","status":"blocked"}]'::jsonb)`,
+         OR actions @> '[{"action":"study-video-style","status":"blocked"}]'::jsonb
+         OR actions @> '[{"action":"research-software","status":"pending"}]'::jsonb)`,
     [accountId],
   );
   if (!rows.length) return;
   const { getTaskById } = await import('./cos/cosTaskStore.js');
   for (const row of rows) {
-    for (const entry of (row.actions || []).filter(isOpenXSavedStudy)) {
-      const { taskId, studyId } = entry.ref || {};
-      if (typeof taskId !== 'string' || typeof studyId !== 'string') continue;
-      // A failed lookup is not a missing task: leave the study for the next check.
+    for (const entry of (row.actions || []).filter(isOpenXSavedTaskAction)) {
+      const { action, ref: { taskId, studyId } = {} } = entry;
+      if (typeof taskId !== 'string' || (action === 'study-video-style' && typeof studyId !== 'string')) continue;
+      // Leave lookup failures open for the next check; only null means the task vanished.
       const task = await getTaskById(taskId).catch(() => undefined);
       if (task === undefined) continue;
-      await settleStudyTask({ accountId, remoteId: row.remote_id, taskId, studyId }, task);
+      await settleTaskActions({ accountId, remoteId: row.remote_id, action, taskId, studyId }, task);
     }
   }
 }
@@ -823,7 +923,7 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
     }
     const { queueMindMediaDraft } = await import('./persistent/mindMediaDrafts.js');
     const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review });
-    const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind };
+    const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind, backend: receipt.backend };
     const entry = { action: `${receipt.proposalId ? 'propose' : 'render'}-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
     await query(
       'UPDATE x_saved_posts SET actions = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2',

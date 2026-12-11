@@ -994,6 +994,28 @@ describe('strudelFrame controller', () => {
     await act(async () => { toast.dismiss(); });
   });
 
+  it('remixes a saved take and restores the earlier draft and its language with Undo', async () => {
+    const oldCode = 's("bd")';
+    const newCode = 'const synth = new Tone.Synth()';
+    const storageKey = 'test-remix-draft';
+    localStorage.setItem(storageKey, JSON.stringify({ trackId: 'studio', language: 'strudel', code: oldCode }));
+    const onSongLoaded = vi.fn();
+    const onRemixLoaded = vi.fn();
+    render(<Toaster />);
+    renderPanel({
+      layout: 'studio', draftKey: 'studio', storageKey, onSongLoaded, onRemixLoaded,
+      remixSong: { title: 'Saved take', trackId: 'track-1', language: 'tonejs', code: newCode },
+    });
+
+    expect(screen.getByLabelText(/Tone\.js code/i)).toHaveValue(newCode);
+    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Saved take', trackId: 'track-1' });
+    expect(onRemixLoaded).toHaveBeenCalledWith('tonejs');
+    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(screen.getByLabelText(/Strudel code/i)).toHaveValue(oldCode));
+    expect(onSongLoaded).toHaveBeenLastCalledWith(null);
+    await act(async () => { toast.dismiss(); });
+  });
+
   it('opens a song saved from the retired Walzer language in PortOS Synth, on its own track', async () => {
     const source = 'import { song, sound } from "walzerjs";\nexport default song({ bpm: 100, bars: 2 }, { kick: sound("bd*4") });';
     listCodeSongs.mockResolvedValueOnce({ items: [{ trackId: 'track-7', renderId: 'render-7', title: 'Old waltz', language: 'walzer' }], total: 1 });

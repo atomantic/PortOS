@@ -76,6 +76,7 @@ const renderAt = (id) => render(
     <Routes>
       <Route path="/music/tracks" element={<LocationDisplay />} />
       <Route path="/music/tracks/:id" element={<TracksManager />} />
+      <Route path="/music/code/:language?" element={<LocationDisplay />} />
       <Route path="/music/generate/:step" element={<LocationDisplay />} />
       <Route path="/media/video" element={<LocationDisplay />} />
     </Routes>
@@ -304,6 +305,23 @@ describe('<TracksManager> generative workflow hand-off', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remix render-legacy' }));
     await waitFor(() => expect(musicGenProps.current?.remix?.nonce).toBe(2));
     expect(musicGenProps.current.remix).not.toHaveProperty('instrumentalOnly');
+  });
+
+  it.each([
+    ['tonejs', '/music/code/tonejs'],
+    ['synth', '/music/code/synth'],
+    [undefined, '/music/code'],
+  ])('opens a %s code take in the Code studio', async (language, path) => {
+    listTracks.mockResolvedValue([{
+      ...TRACK,
+      renders: [{
+        id: 'render-code', audioFilename: 'code.wav', engine: 'code',
+        ...(language && { codeProvenance: { language } }),
+      }],
+    }]);
+    renderAt('track-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remix render-code' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent(`${path}?trackId=track-1&renderId=render-code`);
   });
 
   it('remixes a drawn take on the track\'s stored sketch, seeded with the take\'s description', async () => {

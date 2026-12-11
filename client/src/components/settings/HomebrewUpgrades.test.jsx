@@ -40,7 +40,7 @@ describe('Settings › Software › Homebrew', () => {
 
   it('leaves a breaking upgrade unticked and asks before upgrading it', async () => {
     upgradeHomebrewPackages.mockRejectedValueOnce(Object.assign(new Error('pgvector: drops postgresql@17'), { code: 'HOMEBREW_UPGRADE_RISK' }));
-    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, kind: 'upgrade', names: ['pgvector', 'ffmpeg', 'wget'] });
+    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, jobId: 'brew-job', kind: 'upgrade', names: ['pgvector', 'ffmpeg', 'wget'] });
     render(<HomebrewUpgrades />);
     expect(await screen.findByLabelText('pgvector')).not.toBeChecked();
     expect(screen.getByLabelText('ffmpeg')).toBeChecked();
@@ -50,7 +50,7 @@ describe('Settings › Software › Homebrew', () => {
     expect(await screen.findByText('pgvector: drops postgresql@17')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Go ahead anyway' }));
     await waitFor(() => expect(upgradeHomebrewPackages).toHaveBeenLastCalledWith(['pgvector', 'ffmpeg', 'wget'], expect.objectContaining({ acknowledgeRisk: true })));
-    act(() => fire('software:homebrew', { step: 'complete', status: 'done', message: 'Upgraded 3; all checks pass' }));
+    act(() => fire('software:homebrew', { jobId: 'brew-job', kind: 'upgrade', event: 'complete', step: 'complete', status: 'done', message: 'Upgraded 3; all checks pass' }));
     expect(toast.success).toHaveBeenCalledWith('Upgraded 3; all checks pass');
     expect(screen.getByText('Upgraded 3; all checks pass')).toBeInTheDocument();
   });
@@ -63,7 +63,7 @@ describe('Settings › Software › Homebrew', () => {
         results: [{ id: 'postgres-checkpoint', label: 'Pre-upgrade PostgreSQL checkpoint', ok: false, detail: 'Dump failed.' }],
       },
     });
-    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, kind: 'upgrade', names: ['ffmpeg', 'wget'] });
+    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, jobId: 'brew-job', kind: 'upgrade', names: ['ffmpeg', 'wget'] });
     render(<HomebrewUpgrades />);
     const name = 'Allow upgrade if checkpoint fails';
     expect(await screen.findByRole('button', { name })).toBeInTheDocument();

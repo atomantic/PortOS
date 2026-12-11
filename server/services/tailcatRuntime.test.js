@@ -233,12 +233,21 @@ describe('Tailcat CLI runtime', () => {
     bufferedSpawn
       .mockResolvedValueOnce({ success: true, code: 0, stdout: '', stderr: '', timedOut: false })
       .mockResolvedValueOnce({ success: true, code: 0, stdout: '', stderr: '', timedOut: false });
-    const [installer] = listTailcatInstallers({ brewBin: '/example/brew', goBin: null });
-    await expect(installer.run()).resolves.toBeUndefined();
-    expect(bufferedSpawn).toHaveBeenCalledWith('/example/brew', ['install', 'tailcat'],
-      expect.objectContaining({ env: expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1' }) }));
-    expect(bufferedSpawn).toHaveBeenCalledWith('/example/brew', ['upgrade', 'tailcat'],
-      expect.objectContaining({ env: expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1' }) }));
+    vi.stubEnv('PORTOS_API_TOKEN', 'example-secret');
+    try {
+      const [installer] = listTailcatInstallers({ brewBin: '/example/brew', goBin: null });
+      await expect(installer.run()).resolves.toBeUndefined();
+      expect(bufferedSpawn.mock.calls.map(([command, args]) => [command, args])).toEqual([
+        ['/example/brew', ['install', 'tailcat']],
+        ['/example/brew', ['upgrade', 'tailcat']],
+      ]);
+      for (const [, , { env }] of bufferedSpawn.mock.calls) {
+        expect(env).toMatchObject({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' });
+        expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('looks for tailcat in the GOBIN and Homebrew prefixes a server may not have on PATH', () => {

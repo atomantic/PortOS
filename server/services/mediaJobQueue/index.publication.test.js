@@ -440,6 +440,71 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
       expect(mediaJobQueue.getJob(jobId).statusMsg).toBe(`${verb} step 2/4`);
     });
 
+    it('publishes each queue verdict once, with runner metadata and the final SSE result', async () => {
+      await importFresh();
+      const { setupMediaGenBridge } = await import('../socket/mediaGenBridge.js');
+      const { setIo } = await import('../socketIo.js');
+      const emit = vi.fn();
+      setIo({ except: () => ({ emit }) });
+      setupMediaGenBridge({ broadcast: vi.fn() });
+      const busEvents = busFor(bus);
+      const wire = (jobId) => emit.mock.calls.filter(([, data]) => data?.generationId === jobId);
+      const enqueue = (extra = {}) => mediaJobQueue.enqueueJob({ kind, params: { ...params, ...extra } });
+      const check = (jobId, events) => expect(wire(jobId).map(([name]) => name))
+        .toEqual(events.map(event => `${bus}-gen:${event}`));
+
+      stubs[entry].mockImplementation(({ jobId }) => {
+        busEvents.emit('started', { generationId: jobId, totalSteps: 4, etaMs: 200 });
+        busEvents.emit('progress', { generationId: jobId, progress: 0.5 });
+        busEvents.emit('completed', { generationId: jobId, filename: 'example.png' });
+      });
+      stubs.finishVisualProfile.mockImplementation(async ({ result }) => ({
+        ...result, finishedVariant: { filename: 'example-finished.png' },
+      }));
+      stubs.verifyImage.mockResolvedValue({ verdict: 'pass' });
+      const { jobId } = await enqueue(kind === 'image' ? { visualProfile: { version: 1 }, verifyImage: true } : {});
+      await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+      await flush();
+      check(jobId, ['started', 'progress', 'progress', 'completed']);
+      expect(wire(jobId)[1][1]).toMatchObject({ totalSteps: 4, etaMs: 200 });
+      const write = vi.fn();
+      mediaJobQueue.attachSseClient(jobId, { write, writeHead: vi.fn(), end: vi.fn(), on: vi.fn() });
+      const frame = JSON.parse(write.mock.calls.at(-1)[0].slice('data: '.length));
+      expect(frame.type).toBe('complete');
+      expect(wire(jobId).at(-1)[1]).toEqual(frame.result);
+      if (kind === 'image') expect(frame.result).toMatchObject({
+        finishedVariant: { filename: 'example-finished.png' }, verification: { verdict: 'pass' },
+      });
+
+      stubs[entry].mockImplementationOnce(() => { throw new Error('example refusal'); });
+      const thrown = await enqueue();
+      await waitFor(() => mediaJobQueue.getJob(thrown.jobId).status === 'failed');
+      await flush();
+      check(thrown.jobId, ['started', 'failed']);
+      expect(wire(thrown.jobId).at(-1)[1].error).toBe('example refusal');
+
+      stubs[entry].mockImplementationOnce(() => {});
+      stubs.cancelVideoVertical.mockReturnValue(true);
+      const running = await enqueue();
+      await waitFor(() => stubs[entry].mock.calls.some(([request]) => request.jobId === running.jobId));
+      expect(await mediaJobQueue.cancelJob(running.jobId)).toMatchObject({ ok: true });
+      const partial = kind === 'video' ? { results: [{ filename: 'partial.mp4' }] } : {};
+      busEvents.emit('failed', { generationId: running.jobId, error: 'runner stopped', ...partial });
+      await flush();
+      check(running.jobId, ['started', 'canceled']);
+      expect(wire(running.jobId).at(-1)[1]).toEqual({ generationId: running.jobId, ...partial });
+
+      const { hold } = currentAdmission.begin({ owner: 'Operator', reason: 'Queued cancellation fixture' });
+      try {
+        const queued = await enqueue();
+        await mediaJobQueue.cancelJob(queued.jobId);
+        check(queued.jobId, ['canceled']);
+      } finally {
+        currentAdmission.resume({ id: hold.id, revision: hold.revision });
+        setIo(null);
+      }
+    });
+
     it('trips the idle watchdog at its own window', async () => {
       vi.useFakeTimers();
       process.env.MEDIA_JOB_WATCHDOG_VIDEO_MS = String(WINDOWS.VIDEO);

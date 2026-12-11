@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { tl } from '@mtcute/core';
 import { DatabaseSync } from 'node:sqlite';
 import express from '../lib/http/index.js';
 import { pinPlatform, request } from '../lib/testHelper.js';
@@ -91,16 +92,33 @@ vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
   }) };
 });
 
-const signal = vi.hoisted(() => ({ channels: [], accounts: [], pending: [], calls: [] }));
+const signal = vi.hoisted(() => ({ channels: [], accounts: [], pending: [], calls: [], send: vi.fn() }));
 const SIGNAL_URI = 'sgnl://linkdevice?uuid=example&pub_key=example';
-vi.mock('../services/messageBridges/signalDaemon.js', () => ({
-  stopSignalDaemon: vi.fn(async () => {}),
-  connectSignalRpc: vi.fn(async ({ onReceive, onClose } = {}) => {
-    const channel = {
-      onReceive, onClose,
-      close: vi.fn(),
-      call: vi.fn(async (method, params) => {
-        signal.calls.push({ method, params });
+vi.mock('../services/messageBridges/signalDaemon.js', async () => {
+  const { openSignalRpc } = await import('../services/messageBridges/signalRpc.js');
+  return {
+    stopSignalDaemon: vi.fn(async () => {}),
+    connectSignalRpc: vi.fn(options => openSignalRpc('/example-signal-rpc.sock', options)),
+  };
+});
+vi.mock('node:net', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { EventEmitter } = await import('node:events');
+  return {
+    ...actual,
+    createConnection(options) {
+      if (options.path !== '/example-signal-rpc.sock') return actual.createConnection(options);
+      const socket = new EventEmitter();
+      socket.destroyed = false;
+      socket.writable = true;
+      socket.setEncoding = vi.fn();
+      socket.destroy = () => {
+        if (socket.destroyed) return;
+        socket.destroyed = true;
+        setImmediate(() => socket.emit('close'));
+      };
+      const frame = data => socket.emit('data', JSON.stringify(data) + '\n');
+      const handle = (method, params) => {
         switch (method) {
           case 'startLink': return { deviceLinkUri: SIGNAL_URI };
           case 'finishLink': {
@@ -110,53 +128,73 @@ vi.mock('../services/messageBridges/signalDaemon.js', () => ({
           }
           case 'listAccounts': return signal.accounts;
           case 'subscribeReceive': return 0;
-          case 'send': return { timestamp: 1796122800000 };
+          case 'send': return signal.send(socket);
           case 'unregister':
             signal.accounts = signal.accounts.filter(item => item.number !== params.account);
             return {};
           case 'deleteLocalAccountData': return {};
           default: throw new Error('Unexpected Signal RPC');
         }
-      }),
-    };
-    signal.channels.push(channel);
-    return channel;
-  }),
-}));
-
-const fake = vi.hoisted(() => ({ bridges: [], sent: [] }));
-vi.mock('../services/messageBridges/telegram.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    createTelegramBridge: vi.fn(({ apiId, apiHash, onMessage }) => {
-      const bridge = {
-        apiId, apiHash, onMessage, importedSession: undefined,
-        beginPairing: vi.fn(async () => ({ step: 'code' })),
-        submitCode: vi.fn(async ({ code }) => {
-          if (code !== '12345') throw Object.assign(new Error('rpc'), { text: 'PHONE_CODE_INVALID' });
-          return { step: 'password' };
-        }),
-        submitPassword: vi.fn(async ({ password }) => {
-          if (password !== PASSWORD) throw Object.assign(new Error('rpc'), { text: 'PASSWORD_HASH_INVALID' });
-          return { step: 'done', identity: { name: 'Example Person', handle: '@example' } };
-        }),
-        exportSession: vi.fn(async () => SESSION),
-        connect: vi.fn(async (session) => { bridge.importedSession = session; return { name: 'Example Person' }; }),
-        fetchRecent: vi.fn(async () => ({
-          inbox: [actual.telegramMessageRow({ id: 7, chat: { id: 42, type: 'user', displayName: 'Friend' }, sender: { displayName: 'Friend' }, text: 'hello there', date: new Date('2026-12-01T10:00:00Z') })],
-          sent: [actual.telegramMessageRow({ id: 8, isOutgoing: true, chat: { id: 42, type: 'user', displayName: 'Friend' }, sender: { displayName: 'Example Person' }, text: 'hi', date: new Date('2026-12-01T10:01:00Z') })],
-        })),
-        resolveChat: vi.fn(async chatId => chatId === '42'),
-        sendText: vi.fn(async (args) => { fake.sent.push(args); return { externalId: 'telegram:42:9' }; }),
-        logOut: vi.fn(async () => {}),
-        destroy: vi.fn(async () => {}),
       };
-      fake.bridges.push(bridge);
-      return bridge;
-    }),
+      socket.write = (line) => {
+        const { id, method, params } = JSON.parse(line);
+        signal.calls.push({ method, params });
+        const result = handle(method, params);
+        if (result !== undefined) setImmediate(() => frame({ id, result }));
+      };
+      signal.channels.push({ socket, onReceive: result => frame({ method: 'receive', params: { result } }) });
+      setImmediate(() => socket.emit('connect'));
+      return socket;
+    },
   };
 });
+
+const fake = vi.hoisted(() => ({ clients: [], send: vi.fn() }));
+vi.mock('@mtcute/core/client.js', () => ({
+  TelegramClient: function (options) {
+    const peer = { id: 42, type: 'user', displayName: 'Friend' };
+    const makeMessage = (id, text, date, isOutgoing = false) => ({
+      id, chat: peer, sender: isOutgoing ? { displayName: 'Example Person' } : peer, text, date: new Date(date), isOutgoing,
+    });
+    const me = { id: 123, displayName: 'Example Person', username: 'example' };
+    const client = {
+      ...options,
+      connect: vi.fn(async () => {}),
+      sendCode: vi.fn(async () => ({ phoneCodeHash: 'example-phone-code-hash' })),
+      signIn: vi.fn(async ({ phoneCode }) => {
+        if (phoneCode !== '12345') throw new tl.RpcError(400, 'PHONE_CODE_INVALID');
+        throw new tl.RpcError(401, 'SESSION_PASSWORD_NEEDED');
+      }),
+      checkPassword: vi.fn(async (password) => {
+        if (password !== PASSWORD) throw new tl.RpcError(400, 'PASSWORD_HASH_INVALID');
+        return me;
+      }),
+      exportSession: vi.fn(async () => SESSION),
+      importSession: vi.fn(async (session) => { client.importedSession = session; }),
+      getMe: vi.fn(async () => ({ displayName: 'Example Person' })),
+      onNewMessage: {
+        add: handler => { client.onMessage = handler; },
+        remove: vi.fn(),
+      },
+      startUpdatesLoop: vi.fn(async () => {}),
+      async *iterDialogs() { yield { peer }; },
+      getHistory: vi.fn(async () => [
+        makeMessage(7, 'hello there', '2026-12-01T10:00:00Z'),
+        makeMessage(8, 'hi', '2026-12-01T10:01:00Z', true),
+      ]),
+      resolvePeer: vi.fn(async (chatId) => {
+        if (chatId === 43) return { ...peer, id: 43, displayName: 'New chat' };
+        if (chatId !== peer.id) throw new Error('Unexpected Telegram peer');
+        return peer;
+      }),
+      sendText: fake.send,
+      logOut: vi.fn(async () => {}),
+      destroy: vi.fn(async () => {}),
+    };
+    fake.clients.push(client);
+    return client;
+  },
+}));
 
 const { errorMiddleware, errorEvents } = await import('../lib/errorHandler.js');
 // Refused requests publish on errorEvents; an `error` event with no listener would throw.
@@ -166,7 +204,6 @@ const { authGate } = await import('../services/authGate.js');
 const { isAuthEnabled } = await import('../services/auth.js');
 const { default: messagesRoutes } = await import('./messages.js');
 const { __resetBridgeManager, __setBridgeIo, startMessageBridges, stopMessageBridges } = await import('../services/messageBridges/bridgeManager.js');
-const { telegramMessageRow } = await import('../services/messageBridges/telegram.js');
 
 // Operator broadcasts and error events both land here; the suite asserts state through HTTP, not events.
 const permissiveIo = () => {
@@ -184,6 +221,43 @@ const createApp = (io = permissiveIo()) => {
   return { app, io };
 };
 
+async function approvedDraft(app, payload) {
+  const created = await request(app).post('/api/messages/drafts').send({ body: 'Example reply', ...payload });
+  expect(created.status).toBe(201);
+  const path = `/api/messages/drafts/${created.body.id}`;
+  expect((await request(app).post(`${path}/approve`).send({ chatId: created.body.destination.chatId })).status).toBe(200);
+  return { id: created.body.id, path, chatId: created.body.destination.chatId };
+}
+
+async function expectEditableRefusal(app, path, response, { status, code, error }) {
+  expect(response.status).toBe(status);
+  expect(response.body).toMatchObject({ code, error });
+  expect((await request(app).post(`${path}/send`)).status).toBe(409);
+  const edited = await request(app).put(path).send({ body: 'Edited reply' });
+  expect(edited.body.status).toBe('failed');
+  expect((await request(app).post(`${path}/approve`).send({ chatId: edited.body.destination.chatId })).body.status).toBe('approved');
+}
+
+async function expectUnknownDelivery(app, accountId, path, response, transport) {
+  expect(response.status).toBe(502);
+  expect(response.body).toMatchObject({ code: 'DELIVERY_UNKNOWN', error: expect.stringContaining(`Open the chat in ${transport}`) });
+  expect((await request(app).put(path).send({ body: 'Edited reply' })).status).toBe(409);
+  expect((await request(app).post(`${path}/approve`)).status).toBe(409);
+  expect((await request(app).post(`${path}/send`)).status).toBe(409);
+  const drafts = await request(app).get(`/api/messages/drafts?accountId=${accountId}`);
+  const draft = drafts.body.find(item => path.endsWith(item.id));
+  expect(draft.status).toBe('delivery_unknown');
+  expect((await request(app).post(`${path}/reconcile`).send({ attemptId: draft.sendAttemptId, outcome: 'not_sent' })).status).toBe(200);
+}
+
+async function expectLengthRefusal(app, { accountId, id, path, limit, count }) {
+  const response = await request(app).post(`${path}/send`);
+  expect(response.status).toBe(400);
+  expect(response.body).toMatchObject({ code: 'BRIDGE_TEXT_TOO_LONG', error: expect.stringContaining(`allows up to ${limit} characters. This draft has ${count}.`) });
+  const drafts = await request(app).get(`/api/messages/drafts?accountId=${accountId}`);
+  expect(drafts.body.find(draft => draft.id === id)).toMatchObject({ status: 'approved', sendAttempts: [] });
+}
+
 const sessionsDir = join(TEST_DATA_ROOT, 'messages', 'sessions');
 const accountsFile = () => readFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), 'utf8');
 
@@ -195,8 +269,9 @@ afterAll(() => {
 describe('Messages chat bridge routes', () => {
   beforeEach(() => {
     __resetBridgeManager();
-    fake.bridges.length = 0;
-    fake.sent.length = 0;
+    fake.clients.length = 0;
+    fake.send.mockReset().mockResolvedValue({ id: 9 });
+    signal.send.mockReset().mockReturnValue({ timestamp: 1796122800000 });
     signal.channels.length = 0;
     signal.accounts = [];
     signal.pending = [];
@@ -212,7 +287,7 @@ describe('Messages chat bridge routes', () => {
     const response = await request(app).post(`/api/messages/accounts/${created.body.id}/bridge/pair`).send({ step: 'start', phone: '+15551234567' });
     expect(response.status).toBe(401);
     expect(response.body.code).toBe('AUTH_REQUIRED');
-    expect(fake.bridges).toHaveLength(0);
+    expect(fake.clients).toHaveLength(0);
   });
 
   it('pairs two accounts, keeps sessions encrypted and separate, syncs, sends a reply and deletes the login', async () => {
@@ -236,8 +311,8 @@ describe('Messages chat bridge routes', () => {
     const work = await pair('Work Telegram');
     const home = await pair('Home Telegram');
 
-    expect(fake.bridges.at(-1).beginPairing).toHaveBeenCalledWith({ phone: '+15551234567' });
-    expect(fake.bridges.at(-1)).toMatchObject({ apiId: 12345, apiHash: API_HASH });
+    expect(fake.clients.at(-1).sendCode).toHaveBeenCalledWith({ phone: '+15551234567' });
+    expect(fake.clients.at(-1)).toMatchObject({ apiId: 12345, apiHash: API_HASH });
     const files = readdirSync(sessionsDir).sort();
     expect(files).toEqual([`${home}.enc`, `${work}.enc`].sort());
     for (const file of files) {
@@ -258,8 +333,8 @@ describe('Messages chat bridge routes', () => {
     });
 
     // Live message lands in its own account only.
-    const liveRow = telegramMessageRow({ id: 10, chat: { id: 42, type: 'user', displayName: 'Friend' }, sender: { displayName: 'Friend' }, text: 'live', date: new Date('2026-12-01T11:00:00Z') });
-    fake.bridges[0].onMessage(liveRow, { sent: false });
+    const liveMessage = { id: 10, chat: { id: 42, type: 'user', displayName: 'Friend' }, sender: { displayName: 'Friend' }, text: 'live', date: new Date('2026-12-01T11:00:00Z') };
+    fake.clients[0].onMessage(liveMessage);
     await vi.waitFor(async () => {
       const ids = (await request(app).get(`/api/messages/inbox?accountId=${work}`)).body.messages.map(m => m.externalId);
       expect(ids).toContain('telegram:42:10');
@@ -267,20 +342,124 @@ describe('Messages chat bridge routes', () => {
     const homeIds = (await request(app).get(`/api/messages/inbox?accountId=${home}`)).body.messages.map(m => m.externalId);
     expect(homeIds).not.toContain('telegram:42:10');
 
-    // Reply through the draft approval flow.
+    // Approval must name the same cached chat that delivery uses.
     const original = (await request(app).get(`/api/messages/inbox?accountId=${work}`)).body.messages.find(m => m.externalId === 'telegram:42:7');
-    const draft = (await request(app).post('/api/messages/drafts').send({ accountId: work, replyToMessageId: original.id, threadId: 'telegram:42', body: 'see you soon' })).body;
+    const data = { accountId: work, replyToMessageId: original.id, threadId: 'telegram:999', body: 'see you soon' };
+    const draftsPath = '/api/messages/drafts';
+    for (const addressing of [{ to: ['different@example.com'] }, { cc: [] }, { subject: '' }]) {
+      const refused = await request(app).post(draftsPath).send({ ...data, ...addressing });
+      expect(refused.status).toBe(400);
+      expect(refused.body.code).toBe('BRIDGE_DRAFT_ADDRESSING_FORBIDDEN');
+    }
+    const created = await request(app).post(draftsPath).send(data);
+    expect(created.status).toBe(201);
+    const draft = created.body;
     expect(draft.sendVia).toBe('bridge');
-    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`)).status).toBe(200);
-    const sent = await request(app).post(`/api/messages/drafts/${draft.id}/send`);
+    const path = `${draftsPath}/${draft.id}`;
+    const listedDrafts = await request(app).get(`${draftsPath}?accountId=${work}`);
+    expect(listedDrafts.body[0].destination).toEqual({
+      accountLabel: 'Work Telegram', transport: 'Telegram', chatId: '42', chatName: 'Friend', chatType: 'direct',
+    });
+    expect((await request(app).put(path).send({ subject: 'Other destination' })).body.code).toBe('BRIDGE_DRAFT_ADDRESSING_FORBIDDEN');
+    expect((await request(app).put(path).send({ status: 'approved' })).body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+
+    // A thread-only Telegram draft needs a cached chat too.
+    const other = await request(app).post(draftsPath).send({ accountId: work, threadId: 'telegram:999', body: 'hello' });
+    expect(other.body.destination).toEqual({ unresolved: true });
+    const unresolved = await request(app).post(`${draftsPath}/${other.body.id}/approve`).send({ chatId: '999' });
+    expect(unresolved.status).toBe(409);
+    expect(unresolved.body.code).toBe('BRIDGE_DESTINATION_UNRESOLVED');
+    const cachedThread = await request(app).post(draftsPath).send({ accountId: work, threadId: 'telegram:42', body: 'hello' });
+    expect(cachedThread.body.destination.chatId).toBe('42');
+
+    isAuthEnabled.mockResolvedValue(true);
+    const operator = 'Bearer example-operator-session';
+    expect((await request(app).post(`${path}/approve`).send({ chatId: '42' })).status).toBe(401);
+    expect((await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '42' })).status).toBe(200);
+
+    // Model a reply target whose chat identity changes when the local cache is refreshed.
+    const cachePath = join(TEST_DATA_ROOT, 'messages', 'cache', `${work}.json`);
+    const cache = JSON.parse(readFileSync(cachePath, 'utf8'));
+    const reply = cache.messages.find(row => row.id === original.id);
+    Object.assign(reply, { chatId: '43', threadId: 'telegram:43', subject: 'New chat' });
+    writeFileSync(cachePath, JSON.stringify(cache));
+
+    expect((await request(app).post(`${path}/send`)).status).toBe(401);
+    const refused = await request(app).post(`${path}/send`).set('Authorization', operator);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+    expect(fake.send).not.toHaveBeenCalled();
+    const stale = await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '42' });
+    expect(stale.body.code).toBe('BRIDGE_DESTINATION_NOT_APPROVED');
+
+    const refreshed = await request(app).get(`${draftsPath}?accountId=${work}`).set('Authorization', operator);
+    expect(refreshed.body.find(row => row.id === draft.id)).toMatchObject({
+      needsDestinationApproval: true, destination: { chatId: '43', chatName: 'New chat' }
+    });
+    expect((await request(app).post(`${path}/approve`).set('Authorization', operator).send({ chatId: '43' })).status).toBe(200);
+    const sent = await request(app).post(`${path}/send`).set('Authorization', operator);
     expect(sent.status).toBe(200);
-    expect(fake.sent).toEqual([{ chatId: '42', text: 'see you soon', replyToId: '7' }]);
+    expect(fake.send).toHaveBeenCalledExactlyOnceWith(43, 'see you soon', { replyTo: 7 });
+    isAuthEnabled.mockResolvedValue(false);
 
     // Deleting the account signs the login out and removes only its session.
     expect((await request(app).delete(`/api/messages/accounts/${work}`)).status).toBe(204);
-    expect(fake.bridges[0].logOut).toHaveBeenCalled();
+    expect(fake.clients[0].logOut).toHaveBeenCalled();
     expect(existsSync(join(sessionsDir, `${work}.enc`))).toBe(false);
     expect(existsSync(join(sessionsDir, `${home}.enc`))).toBe(true);
+  });
+
+  it('keeps Telegram RPC refusals editable and blocks repeat sends after a timeout', async () => {
+    const { app } = createApp();
+    const account = await request(app).post('/api/messages/accounts').send({ name: 'Example Telegram', type: 'telegram' });
+    const accountId = account.body.id;
+    const pairing = `/api/messages/accounts/${accountId}/bridge/pair`;
+    await request(app).post(pairing).send({ step: 'start', phone: '+15551234567' });
+    await request(app).post(pairing).send({ step: 'code', code: '12345' });
+    expect((await request(app).post(pairing).send({ step: 'password', password: PASSWORD })).body.step).toBe('done');
+
+    await vi.waitFor(async () => {
+      const inbox = await request(app).get(`/api/messages/inbox?accountId=${accountId}`);
+      expect(inbox.body.messages).toHaveLength(1);
+    });
+    const payload = { accountId, threadId: 'telegram:42' };
+    const oversized = await approvedDraft(app, { ...payload, body: 'x'.repeat(5_000) });
+    await expectLengthRefusal(app, { accountId, ...oversized, limit: '4,096', count: '5,000' });
+    expect(fake.send).not.toHaveBeenCalled();
+
+    const revised = await approvedDraft(app, payload);
+    const resolving = Promise.withResolvers();
+    const resolved = Promise.withResolvers();
+    fake.clients[0].resolvePeer.mockImplementationOnce(() => {
+      resolving.resolve();
+      return resolved.promise;
+    });
+    const send = request(app).post(`${revised.path}/send`).then(response => response);
+    await resolving.promise;
+    try {
+      const updated = await request(app).put(revised.path).send({ body: 'x'.repeat(5_000) });
+      expect(updated.body.status).toBe('draft');
+      expect((await request(app).post(`${revised.path}/approve`).send({ chatId: revised.chatId })).status).toBe(200);
+    } finally {
+      resolved.resolve({ id: 42 });
+    }
+    const changed = await send;
+    expect(changed.status).toBe(400);
+    expect(changed.body.code).toBe('BRIDGE_TEXT_TOO_LONG');
+    const drafts = await request(app).get(`/api/messages/drafts?accountId=${accountId}`);
+    expect(drafts.body.find(draft => draft.id === revised.id)).toMatchObject({ status: 'approved', sendAttempts: [] });
+    expect(fake.send).not.toHaveBeenCalled();
+
+    const { path } = await approvedDraft(app, payload);
+    fake.send.mockRejectedValueOnce(tl.RpcError.fromTl({ errorCode: 420, errorMessage: 'FLOOD_WAIT_12' }));
+    await expectEditableRefusal(app, path, await request(app).post(`${path}/send`), {
+      status: 429, code: 'TELEGRAM_RATE_LIMITED', error: 'Telegram asked PortOS to wait 12 seconds before trying again.',
+    });
+
+    fake.send.mockRejectedValueOnce(tl.RpcError.fromTl({ errorCode: 500, errorMessage: 'TIMEOUT' }));
+    await expectUnknownDelivery(app, accountId, path, await request(app).post(`${path}/send`), 'Telegram');
+    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect((await request(app).delete(`/api/messages/accounts/${accountId}`)).status).toBe(204);
   });
 
   describe('local iMessage account', () => {
@@ -365,7 +544,7 @@ describe('Messages chat bridge routes', () => {
         const path = `/api/messages/drafts/${draft}`;
         expect((await request(app).post(`${path}/send`)).status).toBe(409);
         expect(osascript).toHaveBeenCalledTimes(index);
-        expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+        expect((await request(app).post(`${path}/approve`).send({ chatId: chatGuid })).status).toBe(200);
         isAuthEnabled.mockResolvedValue(true);
         expect((await request(app).post(`${path}/send`)).status).toBe(401);
         expect(osascript).toHaveBeenCalledTimes(index);
@@ -384,7 +563,7 @@ describe('Messages chat bridge routes', () => {
 
       const unconfirmed = await createDraft(1);
       const path = `/api/messages/drafts/${unconfirmed}`;
-      await request(app).post(`${path}/approve`);
+      await request(app).post(`${path}/approve`).send({ chatId: chatGuids[1] });
       osascript.mockImplementationOnce((_file, args, _options, callback) => {
         insertMessage({ guid: 'wrong-chat', text: args[4], chatId: 1, sent: true });
         insertMessage({ guid: 'unjoined-sms', text: '', sent: true, service: 'SMS' });
@@ -392,11 +571,11 @@ describe('Messages chat bridge routes', () => {
       });
       const unknown = await request(app).post(`${path}/send`);
       expect(unknown.status).toBe(502);
-      expect(unknown.body.code).toBe('DELIVERY_UNKNOWN');
+      expect(unknown.body).toMatchObject({ code: 'DELIVERY_UNKNOWN', error: expect.stringContaining('Open the chat in Messages') });
       expect((await request(app).post(`${path}/send`)).status).toBe(409);
 
       const scriptError = await createDraft(0);
-      await request(app).post(`/api/messages/drafts/${scriptError}/approve`);
+      await request(app).post(`/api/messages/drafts/${scriptError}/approve`).send({ chatId: chatGuids[0] });
       osascript.mockImplementationOnce((_file, _args, _options, callback) => callback(new Error('fixture script error')));
       expect((await request(app).post(`/api/messages/drafts/${scriptError}/send`)).body.code).toBe('DELIVERY_UNKNOWN');
       expect(osascript).toHaveBeenCalledTimes(4);
@@ -411,12 +590,12 @@ describe('Messages chat bridge routes', () => {
     await request(app).post(`/api/messages/accounts/${account.id}/bridge/pair`).send({ step: 'password', password: PASSWORD });
 
     __resetBridgeManager();
-    fake.bridges.length = 0;
+    fake.clients.length = 0;
     expect((await request(app).get('/api/messages/accounts')).body.find(a => a.id === account.id).bridgeStatus).toEqual({ status: 'disconnected' });
     const reconnected = await request(app).post(`/api/messages/accounts/${account.id}/bridge/connect`);
     expect(reconnected.body.bridgeStatus).toEqual({ status: 'connected' });
-    expect(fake.bridges[0].importedSession).toBe(SESSION);
-    expect(fake.bridges[0]).toMatchObject({ apiId: 12345, apiHash: API_HASH });
+    expect(fake.clients[0].importedSession).toBe(SESSION);
+    expect(fake.clients[0]).toMatchObject({ apiId: 12345, apiHash: API_HASH });
 
     const unpaired = await request(app).post(`/api/messages/accounts/${account.id}/bridge/unpair`);
     expect(unpaired.body).toMatchObject({ bridge: { paired: false }, bridgeStatus: { status: 'unpaired' } });
@@ -477,7 +656,7 @@ describe('Messages chat bridge routes', () => {
     const draft = await request(app).post('/api/messages/drafts').send({ accountId: work.id, replyToMessageId: row.id, body: 'Example reply' });
     expect(draft.status).toBe(201);
     const path = `/api/messages/drafts/${draft.body.id}`;
-    expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+    expect((await request(app).post(`${path}/approve`).send({ chatId: draft.body.destination.chatId })).status).toBe(200);
     const refused = await request(app).post(`${path}/send`);
     expect(refused.status).toBe(501);
     expect(refused.body.code).toBe('SEND_NOT_SUPPORTED');
@@ -549,11 +728,24 @@ describe('Messages chat bridge routes', () => {
     const draftPath = `/api/messages/drafts/${draft.id}`;
     expect((await request(app).post(`${draftPath}/send`)).status).toBe(409);
     expect(signal.calls.some(call => call.method === 'send')).toBe(false);
-    expect((await request(app).post(`${draftPath}/approve`)).status).toBe(200);
+    expect((await request(app).post(`${draftPath}/approve`).send({ chatId: draft.destination.chatId })).status).toBe(200);
     expect((await request(app).post(`${draftPath}/send`)).status).toBe(200);
     expect(signal.calls.filter(call => call.method === 'send')).toEqual([
       { method: 'send', params: { account: workNumber, recipient: [peer], message: 'Example reply' } },
     ]);
+
+    const { path } = await approvedDraft(app, { accountId: work, replyToMessageId: row.id });
+    const [{ socket }] = signal.channels;
+    socket.writable = false;
+    await expectEditableRefusal(app, path, await request(app).post(`${path}/send`), {
+      status: 503, code: 'SIGNAL_SEND_UNAVAILABLE', error: expect.stringContaining('Nothing was sent'),
+    });
+    expect(signal.calls.filter(call => call.method === 'send')).toHaveLength(1);
+
+    socket.writable = true;
+    signal.send.mockImplementationOnce((connection) => { connection.destroy(); });
+    await expectUnknownDelivery(app, work, path, await request(app).post(`${path}/send`), 'Signal');
+    expect(signal.calls.filter(call => call.method === 'send')).toHaveLength(2);
 
     __resetBridgeManager();
     expect((await request(app).post(`/api/messages/accounts/${home}/bridge/connect`)).body.bridgeStatus).toEqual({ status: 'connected' });
@@ -575,12 +767,12 @@ describe('Messages chat bridge routes', () => {
     const response = await request(app).post(`/api/messages/accounts/${account.id}/bridge/pair`).send({ step: 'start', phone: '+15551234567' });
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('TELEGRAM_API_CREDENTIAL_MISSING');
-    expect(fake.bridges).toHaveLength(0);
+    expect(fake.clients).toHaveLength(0);
   });
 });
 
 describe('Slack workspace bridge routes', () => {
-  const setupSlack = ({ socketAppId = 'AAPP' } = {}) => {
+  const setupSlack = ({ socketAppId = 'AAPP', postMessage } = {}) => {
     const sockets = [];
     const posts = [];
     const revoked = [];
@@ -663,7 +855,7 @@ describe('Slack workspace bridge routes', () => {
       }
       if (method === 'chat.postMessage') {
         posts.push({ workspace: key, ...JSON.parse(options.body) });
-        return ok({ ts: '1720000002.000001' });
+        return postMessage ? postMessage() : ok({ ts: '1720000002.000001' });
       }
       if (method === 'auth.revoke') {
         revoked.push(key);
@@ -744,6 +936,46 @@ describe('Slack workspace bridge routes', () => {
     expect((await request(app).delete(`/api/messages/accounts/${id}`)).status).toBe(204);
   });
 
+  it('keeps Slack refusals editable and parks sends with an uncertain outcome', async () => {
+    const postMessage = vi.fn();
+    setupSlack({ postMessage });
+    const { app } = createApp();
+    const accountId = await makeAccount(app, 'Slack send failures');
+    const state = stateFrom(await start(app, accountId));
+    expect((await bridgeRequest(app, accountId, { step: 'slack-callback', code: 'work', state })).body.step).toBe('done');
+    await vi.waitFor(async () => expect(await inbox(app, accountId)).toHaveLength(2));
+    const original = (await inbox(app, accountId)).find(row => row.chatId === 'DDM');
+    const payload = { accountId, replyToMessageId: original.id };
+
+    const oversized = await approvedDraft(app, { ...payload, body: 'x'.repeat(40_001) });
+    await expectLengthRefusal(app, { accountId, ...oversized, limit: '40,000', count: '40,001' });
+    expect(postMessage).not.toHaveBeenCalled();
+
+    const { path } = await approvedDraft(app, payload);
+    postMessage.mockResolvedValueOnce(Response.json({ ok: false, error: 'channel_not_found' }));
+    await expectEditableRefusal(app, path, await request(app).post(`${path}/send`), {
+      status: 422, code: 'SLACK_SEND_REFUSED', error: 'Slack could not find that conversation.',
+    });
+    postMessage.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expectEditableRefusal(app, path, await request(app).post(`${path}/send`), {
+      status: 429, code: 'SLACK_RATE_LIMITED', error: expect.stringContaining('Try again later'),
+    });
+
+    postMessage.mockRejectedValueOnce(new DOMException('Example timeout', 'TimeoutError'));
+    await expectUnknownDelivery(app, accountId, path, await request(app).post(`${path}/send`), 'Slack');
+
+    for (const failure of [
+      Response.json({ ok: false, error: 'internal_error' }),
+      Response.json({ ok: false, error: 'channel_not_found' }, { status: 503 }),
+    ]) {
+      const next = await approvedDraft(app, payload);
+      postMessage.mockResolvedValueOnce(failure);
+      await expectUnknownDelivery(app, accountId, next.path, await request(app).post(`${next.path}/send`), 'Slack');
+    }
+    expect(postMessage).toHaveBeenCalledTimes(5);
+    expect((await request(app).delete(`/api/messages/accounts/${accountId}`)).status).toBe(204);
+  });
+
   it('pairs two workspaces, isolates history and live events, sends an approved reply, then reconnects and deletes one login', async () => {
     const { slack, sockets, posts, revoked, workspaces } = setupSlack();
     const { app, io } = createApp();
@@ -803,7 +1035,7 @@ describe('Slack workspace bridge routes', () => {
     const sendPath = `/api/messages/drafts/${draft.id}/send`;
     expect((await request(app).post(sendPath)).status).toBe(409);
     expect(posts).toHaveLength(0);
-    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`)).status).toBe(200);
+    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`).send({ chatId: draft.destination.chatId })).status).toBe(200);
     expect((await request(app).post(sendPath)).status).toBe(200);
     expect(posts).toEqual([expect.objectContaining({ workspace: 'work', channel: 'DDM', thread_ts: '1720000000.000001', text: 'Test reply' })]);
 

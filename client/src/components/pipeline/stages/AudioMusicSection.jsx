@@ -10,9 +10,10 @@ import DraftNumber from '../../ui/DraftNumber';
 import FilePickerButton from '../../ui/FilePickerButton';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
+import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
 
-export default function AudioMusicSection({ issueId, music, generatorStatus, onStageUpdate }) {
+export default function AudioMusicSection({ issueId, music, generatorStatus, job, registerJobs, onStageUpdate }) {
   const { generators, generatorsError, genEngines, loadGenerators } = generatorStatus;
   const [musicLibrary, setMusicLibrary] = useState(null);
   const [musicLibraryLoading, setMusicLibraryLoading] = useState(false);
@@ -29,6 +30,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, onS
   // when the panel opens or the stage shows generated cues.
   const [genPanelOpen, setGenPanelOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const rendering = isAudioRenderActive(job?.status);
   const [genPrompt, setGenPrompt] = useState('');
   const [durationOverride, setGenDuration] = useState(null);
   const [genModelId, setGenModelId] = useState('');
@@ -74,9 +76,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, onS
     });
     setGenerating(false);
     if (!result) return;
-    onStageUpdate?.('audio', result.stage, result.issue);
-    setGenPanelOpen(false);
-    toast.success(`Generated ${result.durationSec ?? genDuration}s track (${result.modelId})`);
+    registerJobs([result]);
   };
 
   const loadMusicLibrary = async () => {
@@ -277,11 +277,11 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, onS
                     <button
                       type="button"
                       onClick={handleGenerateMusic}
-                      disabled={generating || !!activeEngineReason || !genPrompt.trim()}
+                      disabled={generating || rendering || !!activeEngineReason || !genPrompt.trim()}
                       className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50"
                     >
                       {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                      {generating ? 'Generating…' : 'Generate'}
+                      {generating ? 'Queueing…' : 'Generate'}
                     </button>
                   </div>
                   <p className="text-[11px] text-gray-600">
@@ -293,6 +293,8 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, onS
           )}
         </div>
       ) : null}
+
+      <AudioRenderProgress key={job?.id} job={job} />
 
       {music ? (
         <div className="p-3 bg-port-card border border-port-border rounded-lg">

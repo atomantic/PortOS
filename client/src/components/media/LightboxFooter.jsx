@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useInRouterContext, useNavigate } from '../../lib/router/index.js';
+import { useExploreHref } from '../explorer/ExploreLink';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
   Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck, Telescope,
@@ -149,9 +150,10 @@ function QuickEditAction({ item, onClose, quickEditParams, onQuickEditQueued, qu
 // The lightbox also mounts on surfaces with no router, where this action has nowhere to go.
 function ExploreAction({ filename, onClose }) {
   const navigate = useNavigate();
+  const href = useExploreHref(filename);
   return (
     <FooterAction
-      onClick={() => { onClose?.(); navigate(`/explorer/${encodeURIComponent(filename)}`); }}
+      onClick={() => { onClose?.(); navigate(href); }}
       title="Open this image in the Explorer to generate varied options from it and keep diving deeper"
     >
       <Telescope className="w-3.5 h-3.5" /> Explore

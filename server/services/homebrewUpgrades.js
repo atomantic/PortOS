@@ -21,7 +21,8 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { syncDirectory } from '../lib/fileCore.js';
-import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { homebrewPackageFor } from '../lib/homebrewPackage.js';
 import { classifyHomebrewOutdated, postgresFormulaFor } from '../lib/homebrewUpgradeRisk.js';
 import { PATHS } from '../lib/paths.js';
@@ -29,7 +30,6 @@ import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
-import { recordSoftwareMaintenance } from './softwareHistory.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
@@ -49,12 +49,21 @@ const VECTOR_PROBE_SQL = "SELECT '[1]'::vector AS v";
 const PYTHON_PROBE = 'import ssl, ctypes, sqlite3';
 
 let statusCache = null; // { at, value }
-let currentJob = null;
 const homebrewJob = { label: 'A Homebrew job', usesHomebrew: true };
-const getJob = () => currentJob ? {
-  ...currentJob.log.snapshot(currentJob.current), names: [...currentJob.names],
-} : null;
-let lastRun = null;
+const jobOptions = {
+  reserve: () => acquireSoftwareJob('homebrew', homebrewJob),
+  recordMaintenance: recordSoftwareMaintenance,
+};
+let jobs = createSoftwareJobRunner(jobOptions);
+let activePackages = null;
+let lastResult = null;
+const getJobs = () => {
+  const { job, lastJob } = jobs.status();
+  return {
+    job: job ? { ...job, names: [...activePackages.names], current: activePackages.current } : null,
+    lastRun: lastJob ? { ...lastJob, ...lastResult } : null,
+  };
+};
 
 // The database setup authenticates as PortOS does, so it keeps the connection settings.
 const DB_ENV_KEYS = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGMODE', 'PORTOS_NATIVE_PGPORT'];
@@ -199,7 +208,7 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   if (platform !== 'darwin') return { supported: false, reason: 'The Homebrew upgrade manager runs on macOS.', job: null, lastRun: null };
   if (!brew) return { supported: false, reason: 'Homebrew is not installed.', job: null, lastRun: null };
-  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, job: getJob(), lastRun };
+  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, ...getJobs() };
 
   if (fresh) {
     const { release } = acquireSoftwareJob('homebrew', homebrewJob);
@@ -221,7 +230,7 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const problems = await readProblems({ query, pythons, postgres });
   const value = { supported: true, packages, problems, postgresFormula: uses.postgresFormula, checkedAt: new Date(now()).toISOString() };
   statusCache = { at: now(), value };
-  return { ...value, job: getJob(), lastRun };
+  return { ...value, ...getJobs() };
 }
 
 /** Wait until the database answers again after a restart. */
@@ -349,7 +358,7 @@ function assertSupported(platform, brew) {
 
 /**
  * Start a background job: `upgrade` upgrades `names` and then checks and repairs,
- * `repair` only checks and repairs. Answers `{ started: true }`; progress streams on
+ * `repair` only checks and repairs. Answers with the job ID; progress streams on
  * `software:homebrew` and `software:changed { reason: 'homebrew' }` ends it.
  */
 export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = false, acknowledgeBusy = false, io, deps = {} }) {
@@ -383,116 +392,128 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
   }
   await assertIdle({ acknowledgeBusy, action: 'Homebrew upgrades and repairs can restart the database and tools PortOS is using' });
 
-  const log = createSoftwareJobLog(kind);
-  const emit = (step, status, message, name = null) => emitToOperatorsOn(
-    io, HOMEBREW_PROGRESS_EVENT, log.append({ step, status, message, name, kind }),
-  );
-  const run = async (cmd, args, label, timeoutMs, options = {}) => {
-    if (label) emit('run', 'running', label);
-    let last = '';
-    const result = await stream(cmd, args, (line) => {
-      const text = String(line).trim();
-      if (!text || text === last) return;
-      last = text;
-      emit('run', 'running', text.slice(0, 200));
-    }, { timeoutMs, env: brewEnv(), inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true, ...options });
-    if (!result.success && label) emit('run', 'error', `${label.replace(/…$/, '')} failed: ${result.error || 'unknown error'}`);
-    return result;
-  };
-
-  const { release } = acquireSoftwareJob('homebrew', homebrewJob);
-  currentJob = { log, names: selected.map((pkg) => pkg.name), current: null };
-  Promise.resolve().then(async () => {
-    const upgraded = [];
-    const failed = [];
-    let results = [];
-    let failure = null;
-    let checkpointRetry = null;
-    let postgresReady = true;
-    let restartFailure = null;
-    try {
-      if (selected.some((pkg) => isPostgresExtension(pkg) || (pkg.kind === 'formula' && /^postgresql(?:@\d+)?$/.test(pkg.name)))) {
-        emit('checkpoint', 'running', 'Creating a pre-upgrade PostgreSQL checkpoint…');
-        const checkpointError = await createPostgresCheckpoint(dataDir, dumpPostgres).then(() => null, (error) => error);
-        if (checkpointError) {
-          const detail = `PostgreSQL checkpoint failed (${checkpointError.code || checkpointError.message}).`;
-          if (!acknowledgeRisk) {
-            checkpointRetry = selected.map((pkg) => pkg.name);
-            results.push({ id: 'postgres-checkpoint', label: 'Pre-upgrade PostgreSQL checkpoint', ok: false, detail, repaired: false });
-            throw new Error(`${detail} Homebrew upgrades stopped before changing any packages.`);
-          }
-          emit('checkpoint', 'error', `${detail} Continuing with acknowledged risk.`);
-        } else {
-          emit('checkpoint', 'done', `Saved PostgreSQL checkpoint to data/${CHECKPOINT_DIR}/${CHECKPOINT_FILE}.`);
-        }
-      }
-      for (const pkg of selected) {
-        const isRuntime = pkg.kind === 'formula' && pkg.name === postgresFormula;
-        if (!isRuntime && isPostgresExtension(pkg) && !postgresReady) {
-          failed.push(pkg.name);
-          emit('upgrade', 'error', `Skipped ${pkg.name} because ${postgresFormula} did not upgrade and restart successfully.`, pkg.name);
-          continue;
-        }
-        currentJob.current = pkg.name;
-        emit('upgrade', 'running', `Upgrading ${pkg.name} ${pkg.installed} → ${pkg.current}…`, pkg.name);
-        const args = pkg.kind === 'cask' ? ['upgrade', '--cask', pkg.name] : ['upgrade', '--formula', pkg.name];
-        const result = await run(brew, args, null, UPGRADE_TIMEOUT_MS);
-        if (isRuntime) {
-          postgresReady = result.success;
-          if (postgresReady) {
-            const restart = await run(brew, ['services', 'restart', postgresFormula], `Restarting ${postgresFormula}…`, UPGRADE_TIMEOUT_MS);
-            postgresReady = restart.success && await waitForDatabase(query);
-            if (!postgresReady) {
-              restartFailure = restart.success
-                ? `${postgresFormula} did not come back within ${DB_WAIT_MS / 1000}s.` : `Could not restart ${postgresFormula}.`;
-            }
-          }
-        }
-        if (result.success) { upgraded.push(pkg.name); emit('upgrade', 'done', `${pkg.name} upgraded to ${pkg.current}`, pkg.name); }
-        else { failed.push(pkg.name); emit('upgrade', 'error', `${pkg.name} did not upgrade: ${result.error}`, pkg.name); }
-      }
-      currentJob.current = null;
-      emit('check', 'running', 'Checking what PortOS runs on…');
-      if (restartFailure) results.push({ id: 'postgres', label: 'Database restart', ok: false, detail: restartFailure, repaired: false });
-      results.push(...await checkAndRepair({ emit, brew, query, run, listPythons, checkHealth, probe, findCommand, repairDatabase: postgresReady, pyenv: deps.pyenv }));
-      const broken = results.filter((result) => !result.ok);
-      const summary = [
-        upgraded.length && `Upgraded ${upgraded.length}`,
-        failed.length && `${failed.length} failed (${failed.join(', ')})`,
-        broken.length ? `still broken: ${broken.map((result) => result.label).join(', ')}` : 'all checks pass',
-      ].filter(Boolean).join('; ');
-      emit(broken.length || failed.length ? 'error' : 'complete', broken.length || failed.length ? 'error' : 'done', summary);
-      console.log(`🍺 Homebrew ${kind}: ${summary}`);
-    } catch (error) {
-      failure = error;
-      console.error(`❌ Homebrew ${kind} failed: ${error.message}`);
-      emit('error', 'error', error.message);
-    } finally {
-      lastRun = {
-        ...log.snapshot(), finishedAt: new Date().toISOString(), upgraded, failed, results,
-        ...(checkpointRetry ? { checkpointRetry } : {}),
+  const packages = { names: selected.map((pkg) => pkg.name), current: null };
+  const job = jobs.start({
+    kind,
+    current: 'Homebrew',
+    completeMessage: ({ summary }) => summary,
+    failureMessage: 'Homebrew maintenance failed',
+    record: (result, terminal) => ({
+      area: 'homebrew',
+      component: 'Homebrew',
+      packages: packages.names,
+      before: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.installed || '?'}`).join(', ') : null,
+      after: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.current || '?'}`).join(', ') : null,
+      checks: result?.results,
+      error: result?.historyError ?? (terminal.event === 'error' ? terminal.message : null),
+    }),
+    mapFrame: (frame) => ({
+      ...frame,
+      step: frame.step ?? frame.event,
+      status: frame.status ?? (frame.event === 'complete' ? 'done' : 'error'),
+      name: frame.name ?? null,
+    }),
+    emit: (frame) => emitToOperatorsOn(io, HOMEBREW_PROGRESS_EVENT, frame),
+    onSettled: (_terminal, result) => {
+      lastResult = result && {
+        finishedAt: new Date().toISOString(),
+        upgraded: result.upgraded, failed: result.failed, results: result.results,
+        ...(result.checkpointRetry ? { checkpointRetry: result.checkpointRetry } : {}),
       };
-      const broken = results.filter((result) => !result.ok);
-      await recordSoftwareMaintenance({
-        area: 'homebrew',
-        component: 'Homebrew',
-        packages: selected.map((pkg) => pkg.name),
-        kind,
-        before: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.installed || '?'}`).join(', ') : null,
-        after: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.current || '?'}`).join(', ') : null,
-        checks: results.map(({ id, label, ok }) => ({ id, label, ok })),
-        error: failure?.message || (failed.length || broken.length
-          ? [failed.length ? `${failed.length} failed (${failed.join(', ')})` : null, broken.map((result) => result.label).join(', ') || null].filter(Boolean).join('; ')
-          : null),
-      });
       statusCache = null;
-      currentJob = null;
-      release();
+      if (activePackages === packages) activePackages = null;
       emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
       runtimeUpdateEvents.emit('changed');
-    }
+    },
+    work: async (progress) => {
+      const emit = (step, status, message, name = null) => progress({ event: 'progress', step, status, message, name });
+      const run = async (cmd, args, label, timeoutMs, options = {}) => {
+        if (label) emit('run', 'running', label);
+        let last = '';
+        const result = await stream(cmd, args, (line) => {
+          const text = String(line).trim();
+          if (!text || text === last) return;
+          last = text;
+          emit('run', 'running', text.slice(0, 200));
+        }, { timeoutMs, env: brewEnv(), inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true, ...options });
+        if (!result.success && label) emit('run', 'error', `${label.replace(/…$/, '')} failed: ${result.error || 'unknown error'}`);
+        return result;
+      };
+
+      const upgraded = [];
+      const failed = [];
+      const results = [];
+      let checkpointRetry = null;
+      let postgresReady = true;
+      let restartFailure = null;
+      try {
+        if (selected.some((pkg) => isPostgresExtension(pkg) || (pkg.kind === 'formula' && /^postgresql(?:@\d+)?$/.test(pkg.name)))) {
+          emit('checkpoint', 'running', 'Creating a pre-upgrade PostgreSQL checkpoint…');
+          const checkpointError = await createPostgresCheckpoint(dataDir, dumpPostgres).then(() => null, (error) => error);
+          if (checkpointError) {
+            const detail = `PostgreSQL checkpoint failed (${checkpointError.code || checkpointError.message}).`;
+            if (!acknowledgeRisk) {
+              checkpointRetry = selected.map((pkg) => pkg.name);
+              results.push({ id: 'postgres-checkpoint', label: 'Pre-upgrade PostgreSQL checkpoint', ok: false, detail, repaired: false });
+              throw new Error(`${detail} Homebrew upgrades stopped before changing any packages.`);
+            }
+            emit('checkpoint', 'error', `${detail} Continuing with acknowledged risk.`);
+          } else {
+            emit('checkpoint', 'done', `Saved PostgreSQL checkpoint to data/${CHECKPOINT_DIR}/${CHECKPOINT_FILE}.`);
+          }
+        }
+        for (const pkg of selected) {
+          const isRuntime = pkg.kind === 'formula' && pkg.name === postgresFormula;
+          if (!isRuntime && isPostgresExtension(pkg) && !postgresReady) {
+            failed.push(pkg.name);
+            emit('upgrade', 'error', `Skipped ${pkg.name} because ${postgresFormula} did not upgrade and restart successfully.`, pkg.name);
+            continue;
+          }
+          packages.current = pkg.name;
+          emit('upgrade', 'running', `Upgrading ${pkg.name} ${pkg.installed} → ${pkg.current}…`, pkg.name);
+          const args = pkg.kind === 'cask' ? ['upgrade', '--cask', pkg.name] : ['upgrade', '--formula', pkg.name];
+          const result = await run(brew, args, null, UPGRADE_TIMEOUT_MS);
+          if (isRuntime) {
+            postgresReady = result.success;
+            if (postgresReady) {
+              const restart = await run(brew, ['services', 'restart', postgresFormula], `Restarting ${postgresFormula}…`, UPGRADE_TIMEOUT_MS);
+              postgresReady = restart.success && await waitForDatabase(query);
+              if (!postgresReady) {
+                restartFailure = restart.success
+                  ? `${postgresFormula} did not come back within ${DB_WAIT_MS / 1000}s.` : `Could not restart ${postgresFormula}.`;
+              }
+            }
+          }
+          if (result.success) { upgraded.push(pkg.name); emit('upgrade', 'done', `${pkg.name} upgraded to ${pkg.current}`, pkg.name); }
+          else { failed.push(pkg.name); emit('upgrade', 'error', `${pkg.name} did not upgrade: ${result.error}`, pkg.name); }
+        }
+        packages.current = null;
+        emit('check', 'running', 'Checking what PortOS runs on…');
+        if (restartFailure) results.push({ id: 'postgres', label: 'Database restart', ok: false, detail: restartFailure, repaired: false });
+        results.push(...await checkAndRepair({ emit, brew, query, run, listPythons, checkHealth, probe, findCommand, repairDatabase: postgresReady, pyenv: deps.pyenv }));
+        const broken = results.filter((result) => !result.ok);
+        const summary = [
+          upgraded.length && `Upgraded ${upgraded.length}`,
+          failed.length && `${failed.length} failed (${failed.join(', ')})`,
+          broken.length ? `still broken: ${broken.map((result) => result.label).join(', ')}` : 'all checks pass',
+        ].filter(Boolean).join('; ');
+        console.log(`🍺 Homebrew ${kind}: ${summary}`);
+        const historyError = [
+          failed.length ? `${failed.length} failed (${failed.join(', ')})` : null,
+          broken.map((result) => result.label).join(', ') || null,
+        ].filter(Boolean).join('; ');
+        return {
+          success: !historyError, summary, error: historyError ? summary : null, historyError: historyError || null,
+          upgraded, failed, results, checkpointRetry,
+        };
+      } catch (error) {
+        console.error(`❌ Homebrew ${kind} failed: ${error.message}`);
+        return { success: false, error: error.message, upgraded, failed, results, checkpointRetry };
+      }
+    },
   });
-  return { started: true, jobId: log.id, kind, names: selected.map((pkg) => pkg.name) };
+  activePackages = packages;
+  return { ...job, kind, names: packages.names };
 }
 
 /**
@@ -519,7 +540,12 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
 }
 
 export const __testing = {
-  reset: () => { statusCache = null; currentJob = null; lastRun = null; },
-  getJob,
+  reset: () => {
+    statusCache = null;
+    activePackages = null;
+    lastResult = null;
+    jobs = createSoftwareJobRunner(jobOptions);
+  },
+  getJob: () => getJobs().job,
   linkedFormulae,
 };

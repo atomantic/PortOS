@@ -69,6 +69,62 @@ describe('DraftsTab Teams recipients', () => {
   });
 });
 
+describe('DraftsTab bridge destinations', () => {
+  const draft = {
+    id: 'bridge-draft', accountId: 'telegram', sendVia: 'bridge', status: 'draft',
+    to: ['legacy@example.com'], cc: ['legacy-cc@example.com'], subject: 'Legacy subject',
+    body: 'Original body', replyToMessageId: 'message',
+  };
+  const accounts = [{ id: 'telegram', name: 'Work account', type: 'telegram', canSend: true }];
+
+  it.each([
+    ['approved', true, 'draft'],
+    ['failed', false, 'failed'],
+  ])('edits only the body and approves the displayed chat for a %s draft', async (status, needsDestinationApproval, savedStatus) => {
+    const destination = { chatId: '42', chatName: 'Example group', transport: 'Telegram', accountLabel: 'Work account', chatType: 'group' };
+    const addressed = { ...draft, destination, status, needsDestinationApproval };
+    const edited = { ...addressed, status: savedStatus, body: 'Edited body', needsDestinationApproval: false };
+    getMessageDrafts.mockResolvedValueOnce([addressed]);
+    render(<DraftsTab accounts={accounts} />);
+
+    expect(await screen.findByText('Example group')).toBeInTheDocument();
+    expect(screen.getByText(/Telegram/)).toBeInTheDocument();
+    expect(screen.getByText('Work account', { selector: 'bdi' })).toBeInTheDocument();
+    expect(screen.queryByText(/Legacy subject|legacy@example.com|legacy-cc@example.com/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    for (const name of ['To', 'Cc', 'Subject']) {
+      expect(screen.queryByRole('textbox', { name })).not.toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByRole('textbox', { name: 'Body' }), { target: { value: 'Edited body' } });
+    updateMessageDraft.mockResolvedValueOnce(edited);
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(updateMessageDraft).toHaveBeenCalledWith('bridge-draft', { body: 'Edited body' });
+
+    expect(await screen.findByText(savedStatus)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(approveMessageDraft).not.toHaveBeenCalled();
+    approveMessageDraft.mockResolvedValueOnce({ ...edited, status: 'approved' });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(approveMessageDraft).toHaveBeenCalledWith('bridge-draft', { chatId: '42' });
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it.each(['draft', 'failed'])('disables approval for a %s draft when its cached destination is unavailable', async (status) => {
+    getMessageDrafts.mockResolvedValueOnce([{ ...draft, status, destination: { unresolved: true } }]);
+    render(<DraftsTab accounts={accounts} />);
+
+    expect(await screen.findByText(/Destination chat unavailable/)).toBeInTheDocument();
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
+    expect(approveMessageDraft).not.toHaveBeenCalled();
+  });
+});
+
 // jsdom doesn't do layout, so domIndex's isVisible() geometry checks would
 // drop every element — same stub domIndex.test.jsx uses.
 const makeVisible = () => {

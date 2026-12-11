@@ -74,6 +74,7 @@ export function buildCliSpawnConfig(provider, model, settingsEnv = {}, {
   // the CLI uses its own default without a --model flag.
   const effectiveModel = resolveCliModel(model);
   return buildVendorSpawnConfig(provider, {
+    managedTask: true,
     effectiveModel,
     effort,
     maxConcurrentThreads,

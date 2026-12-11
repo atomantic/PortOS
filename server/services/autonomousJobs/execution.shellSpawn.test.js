@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js'
 import { saveJobs } from './store.js'
+import { cosEvents } from '../cos/cosEvents.js'
 
 const spawnMock = vi.fn()
 
@@ -33,6 +34,7 @@ vi.mock('./store.js', () => ({
   loadJobs: vi.fn(async () => ({ jobs: [{ id: 'job-1', name: 'System Health Check' }] })),
   saveJobs: vi.fn(async () => {}),
 }))
+vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }))
 vi.mock('./crud.js', () => ({ recordJobExecution: vi.fn(async () => {}) }))
 
 const { executeShellJob } = await import('./execution.js')
@@ -94,6 +96,8 @@ describe('executeShellJob — Windows CLI shim resolution', () => {
     expect(saveJobs).toHaveBeenCalledExactlyOnceWith({ jobs: [expect.objectContaining({
       id: 'job-1', lastExitCode: -1, lastResult: 'timeout',
     })] })
+    expect(cosEvents.emit).toHaveBeenCalledExactlyOnceWith('jobs:ran', { id: 'job-1', origin: null })
+    expect(saveJobs.mock.invocationCallOrder[0]).toBeLessThan(cosEvents.emit.mock.invocationCallOrder[0])
   })
 
   it('preserves a nonzero exit code on the job execution failure', async () => {
