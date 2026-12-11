@@ -36,6 +36,8 @@
  * bootstrap serve both Strudel and Tone.js without change.
  */
 
+import acornSource from '../../../node_modules/acorn/dist/acorn.js?raw';
+import acornLicense from '../../../node_modules/acorn/LICENSE?raw';
 import { CODE_PALETTE_SCHEME } from './codePalette';
 
 export const STRUDEL_VERSION = '1.3.0';
@@ -187,159 +189,8 @@ const STRUDEL_PALETTE_BOOTSTRAP = `
 })();
 `;
 
-// Runs after the bundle: boots Strudel and answers the panel's messages.
+// Runs after either bundle and owns the panel protocol and audio lifecycle.
 const FRAME_CONTROLLER = `
-(() => {
-  'use strict';
-  const { post, start, cancel, finish } = window.__portosCapture;
-  const statusEl = document.getElementById('status');
-  const unlockEl = document.getElementById('unlock');
-  const show = (text) => { statusEl.textContent = text; };
-  const messageOf = (err) => {
-    const text = String((err && err.message) || err || 'Unknown error');
-    const locLine = err && typeof err === 'object' ? (err.loc?.line ?? err.lineNumber) : null;
-    const withLine = Number.isInteger(locLine) && locLine > 0 && !/\\bline\\s*:?\\s*\\d+\\b|\\(\\d+:\\d+\\)|:\\d+:\\d+\\b/i.test(text)
-      ? text + ' (line ' + locLine + ')'
-      : text;
-    return withLine.slice(0, 600);
-  };
-  let failed = false;
-  const fail = (err) => {
-    failed = true;
-    const message = messageOf(err);
-    show('Error: ' + message);
-    post({ type: 'error', message });
-  };
-  const setState = (state) => { post({ type: 'state', state }); };
-
-  window.addEventListener('error', (event) => fail(event.error || event.message));
-  window.addEventListener('unhandledrejection', (event) => fail(event.reason));
-  // Strudel reports scheduler and sound errors through its logger, not by throwing.
-  document.addEventListener('strudel.log', (event) => {
-    const detail = event.detail || {};
-    if (detail.type === 'error' || /\\berror\\b/i.test(String(detail.message || ''))) fail(detail.message);
-  });
-
-  const lib = window.strudel;
-  if (!lib || typeof lib.initStrudel !== 'function') {
-    fail('Could not load the Strudel engine from cdn.jsdelivr.net. Check the network connection and reload.');
-    return;
-  }
-
-  let playing = false;
-  let recording = null;
-  let evalSeq = 0;
-  const ready = lib.initStrudel({
-    onEvalError: fail,
-    onToggle: (started) => {
-      playing = !recording && !!started;
-      if (!recording) setState(started ? 'playing' : 'stopped');
-    },
-  });
-
-  // Browsers only start audio after a gesture INSIDE this frame (the parent's
-  // click doesn't count everywhere). When the context stays suspended, ask for
-  // one click here and replay the pending action.
-  let pending = null;
-  const audioRunning = async () => {
-    const ctx = lib.getAudioContext();
-    if (ctx.state !== 'running') {
-      await Promise.race([ctx.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 800))]);
-    }
-    return ctx.state === 'running';
-  };
-  const whenAudible = async (action) => {
-    await ready;
-    if (await audioRunning()) return action();
-    pending = action;
-    unlockEl.hidden = false;
-    show('Click here to allow audio');
-    setState('blocked');
-    return undefined;
-  };
-  unlockEl.addEventListener('click', () => {
-    lib.getAudioContext().resume().then(() => {
-      unlockEl.hidden = true;
-      const action = pending;
-      pending = null;
-      if (action) action();
-    }, fail);
-  });
-
-  const palette = window.__portosPalette;
-  let paletteRegistered = false;
-  const ensurePaletteRegistered = async () => {
-    if (paletteRegistered || !palette || !palette.hasAny()) return;
-    if (typeof lib.samples !== 'function') return;
-    const map = {};
-    for (const name of palette.names()) {
-      const url = palette.scheme + name;
-      map[name] = name === 'pluck' ? { c3: url } : url;
-    }
-    try {
-      await lib.samples(map);
-      paletteRegistered = true;
-    } catch {
-      paletteRegistered = true;
-      post({ type: 'warning', message: 'Local drum and pluck sounds could not be loaded; built-in synths still work.' });
-    }
-  };
-
-  const evaluate = async (code) => {
-    failed = false;
-    await ensurePaletteRegistered();
-    try {
-      await lib.evaluate(code, true);
-    } catch (err) {
-      if (!failed) fail(err);
-    }
-    return !failed;
-  };
-
-  const stopRecording = () => {
-    if (!recording) return;
-    clearInterval(recording.timer);
-    recording = null;
-    cancel();
-  };
-
-  const play = (code) => whenAudible(async () => {
-    const wasPlaying = playing;
-    evalSeq += 1;
-    stopRecording();
-    show('Playing');
-    if (await evaluate(code)) {
-      playing = true;
-      setState('playing');
-    } else if (!wasPlaying) {
-      playing = false;
-      lib.hush();
-      setState('stopped');
-    }
-  });
-
-  const update = async (code) => {
-    if (!playing || recording) return;
-    if (!code.trim()) { fail('There is no code to run.'); return; }
-    const seq = ++evalSeq;
-    if (await evaluate(code)) {
-      if (seq !== evalSeq || !playing || recording) return;
-      show('Playing');
-      setState('playing');
-    }
-  };
-
-  const stop = () => {
-    pending = null;
-    unlockEl.hidden = true;
-    evalSeq += 1;
-    playing = false;
-    stopRecording();
-    lib.hush();
-    show('Stopped');
-    setState('stopped');
-  };
-
   const encodeWav = (take) => {
     const frames = take.frames;
     const buffer = new ArrayBuffer(44 + frames * 4);
@@ -367,94 +218,19 @@ const FRAME_CONTROLLER = `
     return { buffer, peak };
   };
 
-  const record = (code, seconds, recordingId) => whenAudible(async () => {
-    evalSeq += 1;
-    playing = false;
-    stopRecording();
-    lib.hush();
-    const ctx = lib.getAudioContext();
-    const take = start(ctx, seconds);
-    const startedAt = Date.now();
-    recording = { timer: 0 };
-    setState('recording');
-    show('Recording');
-    if (!(await evaluate(code))) { stopRecording(); lib.hush(); setState('stopped'); return; }
-    if (!recording) return;
-    recording.timer = setInterval(() => {
-      post({ type: 'progress', seconds: take.frames / ctx.sampleRate });
-      const stalled = Date.now() - startedAt > (seconds + 15) * 1000;
-      if (take.frames < take.limit && !stalled) return;
-      clearInterval(recording.timer);
-      recording = null;
-      lib.hush();
-      const done = finish();
-      if (stalled || !done || done.frames === 0) { fail('The recording stalled before it finished. Try again.'); setState('stopped'); return; }
-      const { buffer, peak } = encodeWav(done);
-      if (peak < 0.0005) { fail('The code played only silence, so there is nothing to save.'); setState('stopped'); return; }
-      show('Recorded');
-      post({ type: 'recorded', wav: buffer, durationSec: done.frames / ctx.sampleRate, recordingId }, [buffer]);
-      setState('stopped');
-    }, 250);
-  });
-
-  window.addEventListener('message', (event) => {
-    if (event.source !== parent) return;
-    const msg = event.data || {};
-    if (msg.type === 'palette') {
-      if (palette) {
-        palette.set(msg.sounds);
-        paletteRegistered = false;
-      }
-      return;
-    }
-    if (msg.type === 'stop') { stop(); return; }
-    const code = typeof msg.code === 'string' ? msg.code : '';
-    if (msg.type === 'update') { update(code).catch(fail); return; }
-    if (!code.trim()) { fail('There is no code to run.'); return; }
-    if (msg.type === 'play') play(code).catch(fail);
-    else if (msg.type === 'record') record(code, Math.max(1, Math.min(600, Number(msg.seconds) || 30)), msg.recordingId).catch(fail);
-  });
-
-  ready.then(() => { show('Ready'); post({ type: 'ready' }); }, fail);
-})();
-`;
-
-/** The complete `srcdoc` for the sandboxed Strudel player frame. */
-export function buildStrudelFrameDoc() {
-  return `<!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">
-<style>
-  html, body { margin: 0; height: 100%; background: transparent; color: #9ca3af; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; }
-  body { display: flex; align-items: center; gap: 8px; padding: 0 8px; overflow: hidden; }
-  #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #unlock { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #6b7280; background: #1f2937; color: #fff; cursor: pointer; }
-</style></head>
-<body>
-<button id="unlock" type="button" hidden>Enable audio</button>
-<span id="status">Loading Strudel ${STRUDEL_VERSION}…</span>
-<script>${FRAME_BOOTSTRAP}</script>
-<script>${STRUDEL_PALETTE_BOOTSTRAP}</script>
-<script src="${STRUDEL_BUNDLE_URL}" integrity="${STRUDEL_BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>
-<script>${FRAME_CONTROLLER}</script>
-</body></html>`;
-}
-
-// Runs after the Tone.js bundle: boots the LLM's code and answers the panel's
-// messages the same way FRAME_CONTROLLER does for Strudel. Tone has no
-// built-in "reset everything" call, so each run re-evaluates against a fresh
-// `Tone.Transport` state and disposes every node the PREVIOUS run created —
-// tracked by wrapping constructor access on `Tone` in a Proxy, never by
-// recreating the AudioContext (that would orphan the one `Tone.Transport`
-// singleton the LLM's code is told to use).
-const TONE_FRAME_CONTROLLER = `
-(() => {
-  'use strict';
+const mount = (createEngine) => {
   const { post, start, cancel, finish } = window.__portosCapture;
   const statusEl = document.getElementById('status');
   const unlockEl = document.getElementById('unlock');
   const show = (text) => { statusEl.textContent = text; };
-  const messageOf = (err) => String((err && err.message) || err || 'Unknown error').slice(0, 600);
+  const messageOf = (err) => {
+    const text = String((err && err.message) || err || 'Unknown error');
+    const locLine = err && typeof err === 'object' ? (err.loc?.line ?? err.lineNumber) : null;
+    const withLine = Number.isInteger(locLine) && locLine > 0 && !/\\bline\\s*:?\\s*\\d+\\b|\\(\\d+:\\d+\\)|:\\d+:\\d+\\b/i.test(text)
+      ? text + ' (line ' + locLine + ')'
+      : text;
+    return withLine.slice(0, 600);
+  };
   const fail = (err) => {
     const message = messageOf(err);
     show('Error: ' + message);
@@ -465,6 +241,247 @@ const TONE_FRAME_CONTROLLER = `
   window.addEventListener('error', (event) => fail(event.error || event.message));
   window.addEventListener('unhandledrejection', (event) => fail(event.reason));
 
+  let recording = null;
+  const engine = createEngine({ post, show, fail, setState, isRecording: () => recording !== null });
+  if (!engine) return;
+
+  // Some browsers require a gesture in the frame itself. Keep the latest
+  // pending action for the unlock button and discard it on Stop.
+  let pending = null;
+  const whenAudible = async (action) => {
+    await engine.ready;
+    const ctx = engine.context();
+    if (ctx.state !== 'running') {
+      await Promise.race([engine.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 800))]);
+    }
+    if (ctx.state === 'running') return action();
+    pending = action;
+    unlockEl.hidden = false;
+    show('Click here to allow audio');
+    setState('blocked');
+  };
+  unlockEl.addEventListener('click', async () => {
+    try {
+      await engine.resume();
+      unlockEl.hidden = true;
+      const action = pending;
+      pending = null;
+      await action?.();
+    } catch (err) { fail(err); }
+  });
+
+  const stopRecording = () => {
+    if (!recording) return;
+    clearInterval(recording.timer);
+    recording = null;
+    cancel();
+  };
+
+  const play = (code) => whenAudible(async () => {
+    stopRecording();
+    show('Playing');
+    await engine.play(code);
+  });
+
+  const stop = () => {
+    pending = null;
+    unlockEl.hidden = true;
+    stopRecording();
+    engine.stop();
+    show('Stopped');
+    setState('stopped');
+  };
+
+  const record = (code, seconds, recordingId) => whenAudible(async () => {
+    stopRecording();
+    engine.stop();
+    const ctx = engine.context();
+    const take = start(ctx, seconds);
+    const startedAt = Date.now();
+    const current = { timer: 0 };
+    recording = current;
+    setState('recording');
+    show('Recording');
+    let played;
+    try {
+      played = await engine.evaluate(code);
+    } catch (err) {
+      if (recording === current) fail(err);
+    }
+    if (recording !== current) return;
+    if (!played) {
+      stopRecording();
+      engine.stop();
+      setState('stopped');
+      return;
+    }
+    current.timer = setInterval(() => {
+      post({ type: 'progress', seconds: take.frames / ctx.sampleRate });
+      const stalled = Date.now() - startedAt > (seconds + 15) * 1000;
+      if (take.frames < take.limit && !stalled) return;
+      clearInterval(current.timer);
+      recording = null;
+      engine.stop();
+      const done = finish();
+      if (stalled || !done || done.frames === 0) { fail('The recording stalled before it finished. Try again.'); setState('stopped'); return; }
+      const { buffer, peak } = encodeWav(done);
+      if (peak < 0.0005) { fail('The code played only silence, so there is nothing to save.'); setState('stopped'); return; }
+      show('Recorded');
+      post({ type: 'recorded', wav: buffer, durationSec: done.frames / ctx.sampleRate, recordingId }, [buffer]);
+      setState('stopped');
+    }, 250);
+  });
+
+  window.addEventListener('message', async (event) => {
+    if (event.source !== parent) return;
+    const msg = event.data || {};
+    const code = typeof msg.code === 'string' ? msg.code : '';
+    try {
+      switch (msg.type) {
+        case 'palette': engine.palette?.(msg.sounds); return;
+        case 'stop': stop(); return;
+        case 'update': await engine.update?.(code); return;
+        case 'play':
+        case 'record':
+          if (!code.trim()) { fail('There is no code to run.'); return; }
+          if (msg.type === 'play') await play(code);
+          else await record(code, Math.max(1, Math.min(600, Number(msg.seconds) || 30)), msg.recordingId);
+          return;
+      }
+    } catch (err) { fail(err); }
+  });
+
+  Promise.resolve(engine.ready).then(() => { show('Ready'); post({ type: 'ready' }); }, fail);
+};
+`;
+
+const STRUDEL_ENGINE = `
+mount(({ post, show, fail, setState, isRecording }) => {
+  let failed = false;
+  const onEvalError = (err) => {
+    failed = true;
+    fail(err);
+  };
+  // Strudel reports scheduler and sound errors through its logger, not by throwing.
+  document.addEventListener('strudel.log', (event) => {
+    const detail = event.detail || {};
+    if (detail.type === 'error' || /\\berror\\b/i.test(String(detail.message || ''))) onEvalError(detail.message);
+  });
+
+  const lib = window.strudel;
+  if (!lib || typeof lib.initStrudel !== 'function') {
+    fail('Could not load the Strudel engine from cdn.jsdelivr.net. Check the network connection and reload.');
+    return;
+  }
+
+  let playing = false;
+  let evalSeq = 0;
+  const ready = lib.initStrudel({
+    onEvalError,
+    onToggle: (started) => {
+      playing = !isRecording() && !!started;
+      if (!isRecording()) setState(started ? 'playing' : 'stopped');
+    },
+  });
+
+  const localPalette = window.__portosPalette;
+  let paletteRegistered = false;
+  const ensurePaletteRegistered = async () => {
+    if (paletteRegistered || !localPalette || !localPalette.hasAny()) return;
+    if (typeof lib.samples !== 'function') return;
+    const map = {};
+    for (const name of localPalette.names()) {
+      const url = localPalette.scheme + name;
+      map[name] = name === 'pluck' ? { c3: url } : url;
+    }
+    try {
+      await lib.samples(map);
+      paletteRegistered = true;
+    } catch {
+      paletteRegistered = true;
+      post({ type: 'warning', message: 'Local drum and pluck sounds could not be loaded; built-in synths still work.' });
+    }
+  };
+
+  const evaluate = async (code) => {
+    failed = false;
+    await ensurePaletteRegistered();
+    try {
+      await lib.evaluate(code, true);
+    } catch (err) {
+      if (!failed) onEvalError(err);
+    }
+    return !failed;
+  };
+
+  return {
+    ready,
+    context: () => lib.getAudioContext(),
+    resume: () => lib.getAudioContext().resume(),
+    evaluate,
+    async play(code) {
+      const wasPlaying = playing;
+      evalSeq += 1;
+      if (await evaluate(code)) {
+        playing = true;
+        setState('playing');
+      } else if (!wasPlaying) {
+        playing = false;
+        lib.hush();
+        setState('stopped');
+      }
+    },
+    async update(code) {
+      if (!playing || isRecording()) return;
+      if (!code.trim()) { fail('There is no code to run.'); return; }
+      const seq = ++evalSeq;
+      if (await evaluate(code)) {
+        if (seq !== evalSeq || !playing || isRecording()) return;
+        show('Playing');
+        setState('playing');
+      }
+    },
+    stop() {
+      evalSeq += 1;
+      playing = false;
+      lib.hush();
+    },
+    palette(sounds) {
+      if (!localPalette) return;
+      localPalette.set(sounds);
+      paletteRegistered = false;
+    },
+  };
+});
+`;
+
+const controllerScript = (engine) => `<script>(() => {
+  'use strict';
+  ${FRAME_CONTROLLER}
+  ${engine}
+})();</script>`;
+
+const buildFrameDoc = ({ csp, status, bootstrap = '', bundle, integrity, engine }) => `<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: #9ca3af; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  body { display: flex; align-items: center; gap: 8px; padding: 0 8px; overflow: hidden; }
+  #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #unlock { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #6b7280; background: #1f2937; color: #fff; cursor: pointer; }
+</style></head>
+<body>
+<button id="unlock" type="button" hidden>Enable audio</button>
+<span id="status">${status}</span>
+<script>${FRAME_BOOTSTRAP}</script>${bootstrap}
+<script src="${bundle}" integrity="${integrity}" crossorigin="anonymous"></script>
+${controllerScript(engine)}
+</body></html>`;
+
+// Tone has no built-in reset. Reuse its AudioContext and Transport and
+// dispose the nodes tracked through the constructor proxy before each run.
+const TONE_ENGINE = `
+mount(({ fail, setState }) => {
   const Tone = window.Tone;
   if (!Tone || typeof Tone.getTransport !== 'function') {
     fail('Could not load the Tone.js engine from cdn.jsdelivr.net. Check the network connection and reload.');
@@ -507,48 +524,40 @@ const TONE_FRAME_CONTROLLER = `
     transport.position = 0;
   };
 
-  // Browsers only start audio after a gesture INSIDE this frame (the parent's
-  // click doesn't count everywhere). When the context stays suspended, ask for
-  // one click here and replay the pending action.
-  let pending = null;
-  const audioRunning = async () => {
-    const ctx = Tone.getContext().rawContext;
-    if (ctx.state !== 'running') {
-      await Promise.race([Tone.start().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 800))]);
+  // The native Function constructor is authoritative for what can run, but
+  // some browsers omit the song location on syntax errors. Parse the same
+  // function shape only on a compile failure, inside the same opaque frame.
+  const syntaxLocation = (code) => {
+    const exports = {};
+    const module = { exports };
+    const define = undefined;
+    /* ${acornLicense} */
+    ${acornSource}
+    const firstSongLine = 3;
+    const source = 'function anonymous(Tone\\n) {\\n' + code + '\\n}';
+    try {
+      const song = exports.parseExpressionAt(source, 0, { ecmaVersion: 'latest', locations: true });
+      // A stray brace in the song can close the diagnostic wrapper early.
+      if (song.end !== source.length) return { line: song.loc.end.line - firstSongLine + 1 };
+    } catch (err) {
+      const lastSongLine = code.split(/\\r\\n?|\\n|[\\u2028\\u2029]/).length;
+      if (err.loc) return { line: Math.min(err.loc.line - firstSongLine + 1, lastSongLine) };
     }
-    return Tone.getContext().rawContext.state === 'running';
-  };
-  const whenAudible = async (action) => {
-    if (await audioRunning()) return action();
-    pending = action;
-    unlockEl.hidden = false;
-    show('Click here to allow audio');
-    setState('blocked');
     return undefined;
-  };
-  unlockEl.addEventListener('click', () => {
-    Tone.start().then(() => {
-      unlockEl.hidden = true;
-      const action = pending;
-      pending = null;
-      if (action) action();
-    }, fail);
-  });
-
-  let recording = null;
-  const stopRecording = () => {
-    if (!recording) return;
-    clearInterval(recording.timer);
-    recording = null;
-    cancel();
   };
 
   const evaluate = (code) => {
     disposePrevious();
     resetTransport();
+    let song;
     try {
-      // runs the LLM's code against the Tone global only.
-      new Function('Tone', code)(trackedTone);
+      song = new Function('Tone', code);
+    } catch (err) {
+      fail({ message: err.message, loc: syntaxLocation(code), lineNumber: err.lineNumber });
+      return false;
+    }
+    try {
+      song(trackedTone);
       return true;
     } catch (err) {
       fail(err);
@@ -556,115 +565,39 @@ const TONE_FRAME_CONTROLLER = `
     }
   };
 
-  const play = (code) => whenAudible(async () => {
-    stopRecording();
-    show('Playing');
-    if (!evaluate(code)) { resetTransport(); setState('stopped'); return; }
-    setState('playing');
-  });
-
-  const stop = () => {
-    pending = null;
-    unlockEl.hidden = true;
-    stopRecording();
-    resetTransport();
-    show('Stopped');
-    setState('stopped');
+  return {
+    context: () => Tone.getContext().rawContext,
+    resume: () => Tone.start(),
+    evaluate,
+    play(code) {
+      const played = evaluate(code);
+      if (!played) resetTransport();
+      setState(played ? 'playing' : 'stopped');
+    },
+    stop: resetTransport,
   };
-
-  const encodeWav = (take) => {
-    const frames = take.frames;
-    const buffer = new ArrayBuffer(44 + frames * 4);
-    const view = new DataView(buffer);
-    const text = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
-    const rate = take.ctx.sampleRate;
-    text(0, 'RIFF'); view.setUint32(4, 36 + frames * 4, true); text(8, 'WAVE');
-    text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
-    view.setUint32(24, rate, true); view.setUint32(28, rate * 4, true); view.setUint16(32, 4, true); view.setUint16(34, 16, true);
-    text(36, 'data'); view.setUint32(40, frames * 4, true);
-    let offset = 44;
-    let peak = 0;
-    for (let c = 0; c < take.left.length; c += 1) {
-      const left = take.left[c];
-      const right = take.right[c];
-      for (let i = 0; i < left.length; i += 1) {
-        const l = Math.max(-1, Math.min(1, left[i]));
-        const r = Math.max(-1, Math.min(1, right[i]));
-        peak = Math.max(peak, Math.abs(l), Math.abs(r));
-        view.setInt16(offset, l < 0 ? l * 0x8000 : l * 0x7fff, true);
-        view.setInt16(offset + 2, r < 0 ? r * 0x8000 : r * 0x7fff, true);
-        offset += 4;
-      }
-    }
-    return { buffer, peak };
-  };
-
-  const record = (code, seconds, recordingId) => whenAudible(async () => {
-    stopRecording();
-    resetTransport();
-    const ctx = Tone.getContext().rawContext;
-    const take = start(ctx, seconds);
-    const startedAt = Date.now();
-    recording = { timer: 0 };
-    setState('recording');
-    show('Recording');
-    if (!evaluate(code)) { stopRecording(); resetTransport(); setState('stopped'); return; }
-    if (!recording) return;
-    recording.timer = setInterval(() => {
-      post({ type: 'progress', seconds: take.frames / ctx.sampleRate });
-      const stalled = Date.now() - startedAt > (seconds + 15) * 1000;
-      if (take.frames < take.limit && !stalled) return;
-      clearInterval(recording.timer);
-      recording = null;
-      resetTransport();
-      const done = finish();
-      if (stalled || !done || done.frames === 0) { fail('The recording stalled before it finished. Try again.'); setState('stopped'); return; }
-      const { buffer, peak } = encodeWav(done);
-      if (peak < 0.0005) { fail('The code played only silence, so there is nothing to save.'); setState('stopped'); return; }
-      show('Recorded');
-      post({ type: 'recorded', wav: buffer, durationSec: done.frames / ctx.sampleRate, recordingId }, [buffer]);
-      setState('stopped');
-    }, 250);
-  });
-
-  window.addEventListener('message', (event) => {
-    if (event.source !== parent) return;
-    const msg = event.data || {};
-    if (msg.type === 'palette') {
-      if (palette) {
-        palette.set(msg.sounds);
-        paletteRegistered = false;
-      }
-      return;
-    }
-    if (msg.type === 'stop') { stop(); return; }
-    const code = typeof msg.code === 'string' ? msg.code : '';
-    if (!code.trim()) { fail('There is no code to run.'); return; }
-    if (msg.type === 'play') play(code).catch(fail);
-    else if (msg.type === 'record') record(code, Math.max(1, Math.min(600, Number(msg.seconds) || 30)), msg.recordingId).catch(fail);
-  });
-
-  show('Ready');
-  post({ type: 'ready' });
-})();
+});
 `;
+
+/** The complete `srcdoc` for the sandboxed Strudel player frame. */
+export function buildStrudelFrameDoc() {
+  return buildFrameDoc({
+    csp: FRAME_CSP,
+    status: `Loading Strudel ${STRUDEL_VERSION}…`,
+    bootstrap: `\n<script>${STRUDEL_PALETTE_BOOTSTRAP}</script>`,
+    bundle: STRUDEL_BUNDLE_URL,
+    integrity: STRUDEL_BUNDLE_INTEGRITY,
+    engine: STRUDEL_ENGINE,
+  });
+}
 
 /** The complete `srcdoc` for the sandboxed Tone.js player frame. */
 export function buildToneFrameDoc() {
-  return `<!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${TONE_FRAME_CSP}">
-<style>
-  html, body { margin: 0; height: 100%; background: transparent; color: #9ca3af; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; }
-  body { display: flex; align-items: center; gap: 8px; padding: 0 8px; overflow: hidden; }
-  #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #unlock { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #6b7280; background: #1f2937; color: #fff; cursor: pointer; }
-</style></head>
-<body>
-<button id="unlock" type="button" hidden>Enable audio</button>
-<span id="status">Loading Tone.js ${TONE_VERSION}…</span>
-<script>${FRAME_BOOTSTRAP}</script>
-<script src="${TONE_BUNDLE_URL}" integrity="${TONE_BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>
-<script>${TONE_FRAME_CONTROLLER}</script>
-</body></html>`;
+  return buildFrameDoc({
+    csp: TONE_FRAME_CSP,
+    status: `Loading Tone.js ${TONE_VERSION}…`,
+    bundle: TONE_BUNDLE_URL,
+    integrity: TONE_BUNDLE_INTEGRITY,
+    engine: TONE_ENGINE,
+  });
 }
