@@ -35,6 +35,7 @@ export function SpotifyTab() {
 
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState(null);
+  const [connectNotice, setConnectNotice] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [playlists, setPlaylists] = useState(null);
   const [playlistsLoading, setPlaylistsLoading] = useState(false);
@@ -57,22 +58,31 @@ export function SpotifyTab() {
     if (!loading && auth?.hasTokens) loadPlaylists();
   }, [loading, auth?.hasTokens]);
 
-  // Surface the OAuth callback outcome (the browser redirect lands back here).
+  // The redirect reports an attempt, not the status of a previously saved grant.
   useEffect(() => {
-    if (searchParams.get('oauthConnected')) {
-      setConnectError(null);
+    if (loading) return;
+    const connected = searchParams.get('oauthConnected');
+    const callbackError = searchParams.get('oauthError');
+    if (!connected && !callbackError) return;
+    setConnectError(null);
+    setConnectNotice(null);
+    if (connected) {
       toast.success('Spotify connected');
       loadStatus();
-      searchParams.delete('oauthConnected');
-      setSearchParams(searchParams, { replace: true });
-    } else if (searchParams.get('oauthError')) {
-      const message = `Spotify connect failed: ${searchParams.get('oauthError')}`;
+    } else if (searchParams.get('oauthErrorCode') === 'invalid-state' && auth?.hasTokens && !statusError) {
+      const message = 'That Spotify sign-in link was already used or expired. Your saved connection was not changed.';
+      setConnectNotice(message);
+    } else {
+      const message = `Spotify connect failed: ${callbackError}`;
       setConnectError(message);
       toast.error(message);
-      searchParams.delete('oauthError');
-      setSearchParams(searchParams, { replace: true });
     }
-  }, [searchParams, setSearchParams, loadStatus]);
+    const next = new URLSearchParams(searchParams);
+    next.delete('oauthConnected');
+    next.delete('oauthError');
+    next.delete('oauthErrorCode');
+    setSearchParams(next, { replace: true });
+  }, [loading, auth?.hasTokens, statusError, searchParams, setSearchParams, loadStatus]);
 
   const handleSave = async () => {
     if (!await save()) return;
@@ -99,6 +109,7 @@ export function SpotifyTab() {
   const handleConnect = async () => {
     setConnecting(true);
     setConnectError(null);
+    setConnectNotice(null);
     try {
       const result = await getSpotifyAuthUrl({ silent: true });
       if (!result?.url) throw new Error('PortOS did not receive a Spotify authorization URL. Try connecting again.');
@@ -116,6 +127,7 @@ export function SpotifyTab() {
     setConfirmDisconnect(false);
     const result = await clearSpotifyAuth({ silent: true }).catch(() => null);
     if (result?.cleared) {
+      setConnectNotice(null);
       toast.success('Spotify disconnected');
       loadStatus();
     } else {
@@ -132,6 +144,7 @@ export function SpotifyTab() {
     }));
     setSyncing(false);
     if (result?.ok) {
+      setConnectNotice(null);
       toast.success(`Synced: ${result.recorded} listen(s)${result.hasMore ? ' — more history remains, run again' : ''}`);
       setStatus((prev) => ({ ...(prev || {}), state: { ...(prev?.state || {}), cursorAfter: result.cursorAfter, lastResult: result, lastRunAt: new Date().toISOString() } }));
     } else {
@@ -275,6 +288,7 @@ export function SpotifyTab() {
               </button>
             )}
           </div>
+          {connectNotice && <p role="status" className="break-words text-sm text-gray-400">{connectNotice}</p>}
           {connectError && <p role="status" className="break-words text-sm text-port-error">{connectError}</p>}
           {!auth?.hasCredentials && <p className="text-xs text-gray-500">Save your client ID and secret above to enable Connect Spotify.</p>}
           {confirmDisconnect && (

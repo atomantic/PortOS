@@ -220,6 +220,21 @@ describe('SpotifyTab load errors and disconnect (#17971)', () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
   });
 
+  it('keeps an existing connection visible without a false failed-connect toast for an expired callback', async () => {
+    api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true, hasCredentials: true } });
+    render(<MemoryRouter initialEntries={['/brain/spotify?oauthError=Invalid+or+expired+OAuth+state&oauthErrorCode=invalid-state']}><SpotifyTab /></MemoryRouter>);
+    expect(await screen.findByText(/Your saved connection was not changed/)).toBeInTheDocument();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(api.getSpotifyAuthUrl).not.toHaveBeenCalled();
+  });
+
+  it('still treats an expired callback as a connect failure when there is no saved connection', async () => {
+    render(<MemoryRouter initialEntries={['/brain/spotify?oauthError=Invalid+or+expired+OAuth+state&oauthErrorCode=invalid-state']}><SpotifyTab /></MemoryRouter>);
+    expect(await screen.findByText('Spotify connect failed: Invalid or expired OAuth state')).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Spotify connect failed: Invalid or expired OAuth state');
+  });
+
   it('requires confirmation before clearing Spotify auth', async () => {
     api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true, hasCredentials: true } });
     api.clearSpotifyAuth.mockResolvedValue({ cleared: true });
