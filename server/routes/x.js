@@ -90,8 +90,8 @@ const requireSaved = (req) => {
 router.get('/accounts/:id/saved', asyncHandler(async (req, res) => {
   requireSaved(req);
   const filters = validateRequest(xSavedListQuerySchema, req.query);
-  const [watch, posts] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPosts(req.params.id, filters)]);
-  res.json({ watch, posts });
+  const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters)]);
+  res.json({ watch, ...page });
 }));
 
 router.put('/accounts/:id/saved/watch', asyncHandler(async (req, res) => {

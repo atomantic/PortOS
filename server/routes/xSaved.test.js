@@ -5,7 +5,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 vi.mock('../services/x.js', () => ({}));
 const xSaved = vi.hoisted(() => ({
-  getSavedWatch: vi.fn(), listSavedPosts: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
+  getSavedWatch: vi.fn(), listSavedPostPage: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
   addSavedPost: vi.fn(), updateSavedPost: vi.fn(), refreshSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
 }));
 vi.mock('../services/xSaved.js', () => xSaved);
@@ -77,12 +77,19 @@ describe('saved X post routes', () => {
         suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
       },
     ];
-    xSaved.listSavedPosts.mockResolvedValue(posts);
-    const ok = await request(app).get(`${base}?state=new`);
+    const counts = { pending: 250, baseline: 20, done: 10, all: 280 };
+    const nextBefore = '2026-01-01T00:00:00.123456Z/2';
+    xSaved.listSavedPostPage.mockResolvedValue({ posts, counts, nextBefore });
+    const ok = await request(app).get(`${base}?state=pending&before=${encodeURIComponent(nextBefore)}`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ watch: { enabled: true }, posts });
-    expect(xSaved.listSavedPosts).toHaveBeenCalledWith(ACCOUNT, { state: 'new' });
+    expect(ok.body).toEqual({ watch: { enabled: true }, posts, counts, nextBefore });
+    expect(xSaved.listSavedPostPage).toHaveBeenCalledExactlyOnceWith(ACCOUNT, {
+      state: 'pending', before: { at: '2026-01-01T00:00:00.123456Z', id: '2' },
+    });
     expect((await request(app).get(`${base}?state=bogus`)).status).toBe(400);
+    expect((await request(app).get(`${base}?before=bad%2F2`)).status).toBe(400);
+    expect((await request(app).get(`${base}?before=2026-01-01T00:00:00Z%2Fbad`)).status).toBe(400);
+    expect((await request(app).patch(`${base}/2`).send({ state: 'pending' })).status).toBe(400);
     expect((await request(app).get('/api/x/accounts/not-a-uuid/saved')).status).toBe(400);
   });
 
