@@ -14,19 +14,17 @@ import * as tracks from './tracks/index.js';
  * on the freshest persisted renders, not the caller's stale array.
  */
 export async function attachAudioAsRender(trackId, filename, take = {}) {
-  const track = await tracks.getTrack(trackId);
-  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
-  const existing = (track.renders || []).find((r) => r.audioFilename === filename);
-  if (existing) {
-    const patch = tracks.selectRenderPatch(track, existing.id) || { audioFilename: filename };
-    return tracks.updateTrack(trackId, patch);
-  }
-  const { renders } = tracks.buildRenderAppend(track, { ...take, audioFilename: filename });
-  return tracks.updateTrack(trackId, {
-    audioFilename: filename,
-    engine: '',
-    modelId: '',
-    durationSec: take.durationSec ?? null,
-    renders,
+  const updated = await tracks.mutateTrackRenders(trackId, (track) => {
+    const existing = (track.renders || []).find((r) => r.audioFilename === filename);
+    if (existing) {
+      return { patch: tracks.selectRenderPatch(track, existing.id) || { audioFilename: filename } };
+    }
+    const { renders } = tracks.buildRenderAppend(track, { ...take, audioFilename: filename });
+    return {
+      renders,
+      patch: { audioFilename: filename, engine: '', modelId: '', durationSec: take.durationSec ?? null },
+    };
   });
+  if (!updated) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
+  return updated;
 }

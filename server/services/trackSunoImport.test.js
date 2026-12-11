@@ -12,6 +12,12 @@ vi.mock('./pipeline/musicLibrary.js', () => ({
 vi.mock('./tracks/index.js', () => ({
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   listTracks: vi.fn(async () => []),
+  mutateTrackRenders: async (id, change) => {
+    const current = (await listTracks()).find((track) => track.id === id);
+    if (!current) return null;
+    const mutation = change(current);
+    return mutation ? updateTrack(id, mutation.patch) : current;
+  },
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
 }));
 vi.mock('../lib/sseUtils.js', () => ({ broadcastSse: vi.fn(), attachSseClient: vi.fn(() => true), closeJobAfterDelay: vi.fn() }));

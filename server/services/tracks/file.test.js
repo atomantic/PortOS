@@ -18,7 +18,15 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   return { ...actual, PATHS: { ...actual.PATHS, data: TEST_DATA_ROOT } };
 });
 
+vi.mock('../sharing/recordEvents.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  emitRecordUpdated: () => {},
+  autoSubscribeRecordToAllPeers: async () => {},
+}));
+
 const file = await import('./file.js');
+const { appendActiveTake, createTrack, getTrack } = await import('./index.js');
+const { attachAudioAsRender } = await import('../trackAudioAttach.js');
 const cj = await import('../../lib/conflictJournal.js');
 
 function reset() {
@@ -46,6 +54,17 @@ beforeEach(reset);
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
 describe('tracks file backend — CRUD', () => {
+  it('retains all 20 takes when offline renders and library attaches overlap', async () => {
+    const track = await createTrack({ title: 'Fictional draft' });
+    const filenames = Array.from({ length: 10 }, (_, i) => [`render-${i}.wav`, `upload-${i}.wav`]);
+    await Promise.all(filenames.flatMap(([render, upload]) => [
+      appendActiveTake(track.id, { audioFilename: render, engine: 'waveform' }),
+      attachAudioAsRender(track.id, upload),
+    ]));
+    const updated = await getTrack(track.id);
+    expect(updated.renders.map((take) => take.audioFilename).sort()).toEqual(filenames.flat().sort());
+  });
+
   it('preserves authored concept, description and lyrics across draft save/read', async () => {
     const authored = { concept: '  Paper moons\n ', prompt: ' \nSoft piano\t ', lyrics: '  [verse]\nKeep the spaces\n  ' };
     const created = await file.createTrack({ title: 'Fictional draft', ...authored });

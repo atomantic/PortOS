@@ -16,7 +16,15 @@ const trackStore = vi.hoisted(() => ({ getTrack: vi.fn(), buildRenderAppend: vi.
 const albumStore = vi.hoisted(() => ({ getAlbum: vi.fn(), updateAlbum: vi.fn() }));
 
 vi.mock('./mediaJobQueue/index.js', () => ({ mediaJobEvents: queue.events, updateJobResult: queue.updateJobResult }));
-vi.mock('./tracks/index.js', () => trackStore);
+vi.mock('./tracks/index.js', () => ({
+  ...trackStore,
+  mutateTrackRenders: async (id, change) => {
+    const current = await trackStore.getTrack(id);
+    if (!current) return null;
+    const { renders, patch } = change(current);
+    return trackStore.updateTrack(id, { ...patch, renders });
+  },
+}));
 vi.mock('./albums/index.js', () => albumStore);
 
 const { initMusicStudioHook, __testing } = await import('./musicStudioHook.js');

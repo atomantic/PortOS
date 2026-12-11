@@ -25,7 +25,7 @@ import {
 } from '../lib/sunoSong.js';
 import { fetchSunoSongPage, resolveSunoSongId, SUNO_FETCH_HEADERS as HEADERS } from './sunoShareLink.js';
 import { importUploadedTrack, MUSIC_UPLOAD_MAX_BYTES } from './pipeline/musicLibrary.js';
-import { createTrack, listTracks, updateTrack } from './tracks/index.js';
+import { createTrack, listTracks, mutateTrackRenders } from './tracks/index.js';
 import { RENDER_SOURCES, selectRenderPatch } from './tracks/logic.js';
 import { trackedRenderMap } from './renderActivity.js';
 
@@ -218,12 +218,13 @@ function acquireSunoSongImport(songId) {
 
 // Hand back the track with the matching take playing. Selecting it is a write
 // only when the track is currently on a different file.
-async function trackReadyForSunoSong(track, songId) {
-  const render = matchingSunoRender(track, songId);
-  if (!render || render.audioFilename === track.audioFilename) return track;
-  const patch = selectRenderPatch(track, render.id);
-  if (!patch) return track;
-  return updateTrack(track.id, patch);
+function trackReadyForSunoSong(trackId, songId) {
+  return mutateTrackRenders(trackId, (track) => {
+    const render = matchingSunoRender(track, songId);
+    if (!render || render.audioFilename === track.audioFilename) return null;
+    const patch = selectRenderPatch(track, render.id);
+    return patch ? { patch } : null;
+  });
 }
 
 // jobId -> { clients, lastPayload, status, canceled }
@@ -273,11 +274,11 @@ export async function startSunoImport(url) {
         // Match before any download. Takes imported before the id was recorded carry none.
         const existing = liveTrackForSunoSong(await listTracks(), songId);
         if (abortIfCanceled()) return;
-        if (existing) {
-          const track = await trackReadyForSunoSong(existing, songId);
-          if (abortIfCanceled()) return;
-          console.log(`⏭️ Suno import ${shortId(jobId)} already in the library — track=${shortId(track.id)}`);
-          broadcastSse(job, { type: 'complete', trackId: track.id, track, source: 'suno', reused: true });
+        const trackToReuse = existing ? await trackReadyForSunoSong(existing.id, songId) : null;
+        if (abortIfCanceled()) return;
+        if (trackToReuse && matchingSunoRender(trackToReuse, songId)) {
+          console.log(`⏭️ Suno import ${shortId(jobId)} already in the library — track=${shortId(trackToReuse.id)}`);
+          broadcastSse(job, { type: 'complete', trackId: trackToReuse.id, track: trackToReuse, source: 'suno', reused: true });
           return;
         }
         // The page only adds metadata; a page Suno won't serve still imports the audio.

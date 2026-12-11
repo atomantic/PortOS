@@ -259,24 +259,23 @@ router.post('/:id/supercollider/take', asyncHandler(async (req, res) => {
   res.json(await saveSuperColliderTakeToTrack({ trackId: req.params.id, ...body }));
 }));
 
-// Make a past render the active one (re-point the player + gen-metadata badges
-// at it). The user-authored prompt/lyrics are left untouched — they drive the
-// NEXT generation, independent of which take is selected for playback.
-router.post('/:id/renders/:renderId/select', asyncHandler(async (req, res) => {
-  const track = await requireTrack(req.params.id);
-  const patch = tracks.selectRenderPatch(track, req.params.renderId);
-  if (!patch) throw new ServerError('Render not found', { status: 404, code: 'TRACK_RENDER_NOT_FOUND' });
-  res.json({ track: await tracks.updateTrack(req.params.id, patch) });
-}));
+function mutateRender(buildPatch) {
+  return asyncHandler(async (req, res) => {
+    const track = await tracks.mutateTrackRenders(req.params.id, (current) => {
+      const patch = buildPatch(current, req.params.renderId);
+      if (!patch) throw new ServerError('Render not found', { status: 404, code: 'TRACK_RENDER_NOT_FOUND' });
+      const { renders, ...fields } = patch;
+      return { renders, patch: fields };
+    });
+    if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
+    res.json({ track });
+  });
+}
 
-// Remove a render from the history. When it was the active take, the active
-// pointer re-points at the newest remaining render (or clears). The audio bytes
-// stay in the shared library (they may be shared with another track).
-router.delete('/:id/renders/:renderId', asyncHandler(async (req, res) => {
-  const track = await requireTrack(req.params.id);
-  const patch = tracks.deleteRenderPatch(track, req.params.renderId);
-  if (!patch) throw new ServerError('Render not found', { status: 404, code: 'TRACK_RENDER_NOT_FOUND' });
-  res.json({ track: await tracks.updateTrack(req.params.id, patch) });
-}));
+// Re-point playback and generation badges without changing authoring text.
+router.post('/:id/renders/:renderId/select', mutateRender(tracks.selectRenderPatch));
+
+// Re-point playback if needed and leave the audio bytes in the shared library.
+router.delete('/:id/renders/:renderId', mutateRender(tracks.deleteRenderPatch));
 
 export default router;

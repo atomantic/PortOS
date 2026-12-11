@@ -60,28 +60,27 @@ export function buildRenderAppend(track, renderInput) {
   return { render, renders: [...(track?.renders || []), render] };
 }
 
-// Per-track tail of in-flight take appends (see appendActiveTake).
-const takeTails = new Map();
-
 /**
- * Record a freshly rendered audio file as the track's ACTIVE take: re-read the
- * track (so the append lands on the freshest history), append the render, and
- * point the top-level audio fields at it. `patch` carries any extra fields the
- * engine updates alongside (e.g. a title). Resolves to the updated track, or
- * null when the track is gone. Shared by the offline LLM-music renderers.
+ * Read and change take history or the active take under the music mutation
+ * lock. A null change skips the write and returns the current track.
  */
-export function appendActiveTake(trackId, { audioFilename, engine, prompt, durationSec, codeProvenance }, patch = {}) {
-  // Serialized per track: two renders finishing together would otherwise both
-  // read the same history and the later write would drop the other's take.
-  const run = (takeTails.get(trackId) || Promise.resolve()).catch(() => null).then(async () => {
+export function mutateTrackRenders(trackId, change) {
+  return withMusicMutation(async () => {
     const current = await getTrack(trackId);
     if (!current) return null;
-    const { renders } = buildRenderAppend(current, { audioFilename, prompt, engine, durationSec, codeProvenance });
-    return updateTrack(trackId, { ...patch, audioFilename, engine, modelId: '', durationSec, renders });
+    const mutation = change(current);
+    if (!mutation) return current;
+    const { renders, patch } = mutation;
+    return updateTrack(trackId, renders === undefined ? patch : { ...patch, renders });
   });
-  takeTails.set(trackId, run);
-  run.finally(() => { if (takeTails.get(trackId) === run) takeTails.delete(trackId); }).catch(() => {});
-  return run;
+}
+
+/** Record a freshly rendered file as the active take, with any engine-specific fields. */
+export function appendActiveTake(trackId, { audioFilename, engine, prompt, durationSec, codeProvenance }, patch = {}) {
+  return mutateTrackRenders(trackId, (current) => {
+    const { renders } = buildRenderAppend(current, { audioFilename, prompt, engine, durationSec, codeProvenance });
+    return { renders, patch: { ...patch, audioFilename, engine, modelId: '', durationSec } };
+  });
 }
 
 // The shared mutation boundary prepares both stores before reserving a client.

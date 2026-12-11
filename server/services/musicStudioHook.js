@@ -46,10 +46,7 @@ const hook = createMediaJobImageHook({
     };
   },
   attach: async ({ job, trackId, filename, durationSec, engine, modelId, executionProfile, prompt, authoredPrompt, sentPrompt, promptAdditions, sentLyrics, lyricAdditions, lyrics, authoredLyrics, lyricsEnabled, lyricsProvided, instrumentalOnly, title, artistId, artist, albumId }) => {
-    const current = trackId ? await tracks.getTrack(trackId) : null;
-    // A deleted target is a successful render but no longer an attach target.
-    if (trackId && !current) return null;
-    const { renders } = tracks.buildRenderAppend(current, {
+    const renderInput = {
       audioFilename: filename,
       prompt,
       authoredPrompt,
@@ -63,16 +60,14 @@ const hook = createMediaJobImageHook({
       modelId,
       executionProfile,
       durationSec,
-    });
-    const meta = {
-      audioFilename: filename,
-      engine,
-      modelId,
-      durationSec,
-      renders,
+    };
+    const patch = { audioFilename: filename, engine, modelId, durationSec };
+    const append = (current) => {
+      const { renders } = tracks.buildRenderAppend(current, renderInput);
+      return { renders, patch };
     };
     const { track, albumAssignmentError } = trackId
-      ? { track: await tracks.updateTrack(trackId, meta) }
+      ? { track: await tracks.mutateTrackRenders(trackId, append) }
       : await createTrackWithAlbum({
         title: title || authoredPrompt.slice(0, 60),
         artistId,
@@ -80,8 +75,11 @@ const hook = createMediaJobImageHook({
         albumId,
         prompt: authoredPrompt,
         ...(lyricsEnabled && lyricsProvided ? { lyrics: authoredLyrics } : {}),
-        ...meta,
+        ...patch,
+        renders: append(null).renders,
       }, { preserveUnassigned: true });
+    // A deleted target is a successful render but no longer an attach target.
+    if (!track) return null;
     await updateJobResult(job.id, { trackId: track.id, ...(albumAssignmentError ? { albumAssignmentError } : {}) });
     if (albumAssignmentError) console.warn(`⚠️ Music Studio saved completed audio as a single: ${albumAssignmentError.message}`);
     return track;
