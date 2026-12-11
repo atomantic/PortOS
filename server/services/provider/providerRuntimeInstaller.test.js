@@ -199,6 +199,7 @@ describe('provider runtime installer', () => {
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: !IS_WIN,
+      env: expect.objectContaining({ HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' }),
     }));
   });
 

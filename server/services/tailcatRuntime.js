@@ -121,6 +121,7 @@ export function listTailcatInstallers({
       // Auto-update pulls the whole formula index before installing a ~10MB
       // bottle; the operator asked to add a peer, not to refresh Homebrew.
       HOMEBREW_NO_AUTO_UPDATE: '1',
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
       HOMEBREW_NO_INSTALL_CLEANUP: '1',
     };
     installers.push({

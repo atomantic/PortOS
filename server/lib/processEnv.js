@@ -219,10 +219,11 @@ export function withoutServerSecretsEnv(env = process.env, { keep = [] } = {}) {
   );
 }
 
-/** Child environment for software tools that may invoke Homebrew. */
+/** Child environment for software tools that may invoke Homebrew. Keep each upgrade limited to the formula PortOS selected. */
 export const softwareInstallerEnv = (env = process.env) => ({
   ...withoutServerSecretsEnv(env),
   HOMEBREW_NO_AUTO_UPDATE: '1',
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
 });
 
 // Resolve the first PATH hit for a binary via `which` (POSIX) / `where`

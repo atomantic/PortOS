@@ -2,7 +2,17 @@ import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, delimiter, dirname, join } from 'path';
-import { adoptPathDirs, buildSafeCliBaseEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
+import { adoptPathDirs, buildSafeCliBaseEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
+
+describe('softwareInstallerEnv', () => {
+  it('disables Homebrew auto-updates and implicit dependent upgrades', () => {
+    expect(softwareInstallerEnv({ PATH: '/usr/bin' })).toMatchObject({
+      PATH: '/usr/bin',
+      HOMEBREW_NO_AUTO_UPDATE: '1',
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
+    });
+  });
+});
 
 describe('stripDebugMallocEnv', () => {
   it('drops every key that starts with "Malloc"', () => {
