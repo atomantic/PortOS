@@ -16,7 +16,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Music, Plus, Search } from '../../icons';
 import useCancelableDebounce from '../../../hooks/useCancelableDebounce';
-import { getTrack, listCodeSongs } from '../../../services/apiTracks.js';
+import { listCodeSongs } from '../../../services/apiTracks.js';
+import { loadSavedCodeSong } from './savedCodeSong.js';
 import { formatDate, formatDurationSec } from '../../../lib/formatters';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 
@@ -97,13 +98,10 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
 
   const openSaved = async (row) => {
     setOpening(row.trackId);
-    const track = await getTrack(row.trackId).catch(() => null);
+    const song = await loadSavedCodeSong(row.trackId, row.renderId).catch(() => null);
     setOpening(null);
-    if (!track) return;
-    const take = (track.renders || []).find((render) => render.id === row.renderId);
-    const code = take?.codeProvenance?.source;
-    if (!code) return;
-    onPick?.({ title: track.title || row.title, language: row.language, code, trackId: row.trackId });
+    if (!song) return;
+    onPick?.({ ...song, title: song.title || row.title });
     close();
   };
 

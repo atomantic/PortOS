@@ -41,7 +41,7 @@ describe('<CodeSongLibrary>', () => {
 
     fireEvent.click(saved);
     await waitFor(() => expect(onPick).toHaveBeenCalledWith({ title: 'Saved song 1', language: 'synth', code: 'saved code', trackId: 'track-1' }));
-    expect(getTrack).toHaveBeenCalledWith('track-1');
+    expect(getTrack).toHaveBeenCalledWith('track-1', undefined);
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
   });
 

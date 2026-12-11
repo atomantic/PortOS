@@ -31,6 +31,7 @@ import ChiptunePanel from './ChiptunePanel';
 import TrackWaveformHost from './TrackWaveformHost';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
+import { currentCodeLanguage } from './studio/savedCodeSong.js';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
 import { listMusicVideoMidiSources } from '../../services/apiMusicVideo.js';
 import {
@@ -442,9 +443,12 @@ export default function TracksManager() {
       navigate(`/music/generate/render?trackId=${encodeURIComponent(persisted.id)}&engine=drawn`);
       return;
     }
-    // Same for a code take: its Strudel code lives in the designer's code engine.
+    // Reopen the exact saved take in the Code studio's matching editor.
     if (render.engine === 'code' && persisted) {
-      navigate(`/music/generate/render?trackId=${encodeURIComponent(persisted.id)}&engine=code`);
+      const language = currentCodeLanguage(render.codeProvenance?.language);
+      const path = language ? `/music/code/${encodeURIComponent(language)}` : '/music/code';
+      const params = new URLSearchParams({ trackId: persisted.id, renderId: render.id });
+      navigate(`${path}?${params}`);
       return;
     }
     setGenMode('audio');

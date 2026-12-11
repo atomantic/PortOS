@@ -10,14 +10,15 @@
  * The language lives in the URL's `:id` slot so each one is linkable.
  */
 
-import { useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
 import CodePanel from './CodePanel';
 import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { FIELD_CLASS } from './designerStyles';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { createTrack } from '../../services/apiTracks.js';
+import { loadSavedCodeSong } from './studio/savedCodeSong.js';
 
 const DRAFT_KEY = 'music-code-studio';
 // The tab's own record, so trying an idea here never replaces the code a
@@ -36,12 +37,29 @@ export const codeSongTitle = (brief) => {
 export default function MusicCodeStudio() {
   const { id: language } = useParams();
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [brief, setBrief] = useState('');
   const [trackId, setTrackId] = useState(null);
   const [songTitle, setSongTitle] = useState('');
   const creationRef = useRef(null);
   const selection = defaultModelSelection(useDefaultModel());
+  const remixTrackId = searchParams.get('trackId');
+  const remixRenderId = searchParams.get('renderId');
+  const remixRequested = Boolean(remixTrackId && remixRenderId);
+  const [remix, setRemix] = useState(null);
+  const currentRemix = remixRequested && remix?.locationKey === locationKey ? remix : null;
+
+  useEffect(() => {
+    if (!remixTrackId || !remixRenderId) return undefined;
+    let active = true;
+    loadSavedCodeSong(remixTrackId, remixRenderId, { silent: true }).then((song) => {
+      if (active) setRemix({ locationKey, song, notice: song ? '' : 'This take has no stored code.' });
+    }).catch(() => {
+      if (active) setRemix({ locationKey, notice: 'Could not load this take.' });
+    });
+    return () => { active = false; };
+  }, [locationKey, remixTrackId, remixRenderId]);
 
   const ensureTrack = () => {
     creationRef.current ??= createTrack({ title: newTrackTitle }, { silent: true })
@@ -73,6 +91,8 @@ export default function MusicCodeStudio() {
 
   return (
     <section className="w-full p-2">
+      {remixRequested && !currentRemix && <p role="status" className="mb-2 text-sm">Loading take…</p>}
+      {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}</p>}
       <CodePanel
         layout="studio"
         briefField={(
@@ -98,10 +118,12 @@ export default function MusicCodeStudio() {
         effort={selection.effort}
         providerPicker={<DefaultModelRunsOn />}
         onRendered={(track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`)}
-        initialLanguage={language || null}
+        initialLanguage={remixRequested ? null : language || null}
         defaultLanguage="synth"
         onLanguageChange={(next) => navigate(`/music/code/${next}`, { replace: true })}
-        loadDemo={searchParams.get('demo') === '1'}
+        remixSong={currentRemix?.song}
+        onRemixLoaded={(next) => navigate(`/music/code/${next}`, { replace: true })}
+        loadDemo={!remixRequested && searchParams.get('demo') === '1'}
         onDemoLoaded={clearDemoParam}
         onSongLoaded={onSongLoaded}
       />
