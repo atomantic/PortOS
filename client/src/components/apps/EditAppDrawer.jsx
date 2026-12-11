@@ -22,7 +22,8 @@ import ListLoadError from '../ui/ListLoadError';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useListResource from '../../hooks/useListResource';
 import { copyToClipboard } from '../../lib/clipboard';
-import AppAuditPrioritiesEditor, { fromPriorityRows, priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
+import AppAuditPrioritiesEditor, { priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
+import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
 import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate } from './LayeredIntelligenceTab';
 import { PROVIDER_TYPES } from '../../lib/providers/providerTypes';
 import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../cos/constants';
@@ -103,9 +104,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     autoApprovePR: resolveAutoApprovePR(app),
     adminMerge: resolveAdminMerge(app),
     prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
-    prReviewerAuthorsTouched: false,
     defaultUseWorktree: useWorktree,
-    taskDefaultsTouched: false,
     // Unset means ON server-side, so an app that has never been saved shows checked.
     verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
     // Opt-in: publishing writes to the app's own repo, so an app that has never
@@ -115,16 +114,13 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     skillDiscovery: app.skillDiscovery === true,
     deploymentModel: typeof app.deploymentModel === 'string' ? app.deploymentModel : '',
     featurePriorities: toPriorityRows(app.featurePriorities),
-    featurePrioritiesTouched: false,
     featureOverrides: Object.fromEntries(
       APP_FEATURE_IDS.map(featureId => [featureId, getAppFeatureOverride(app, featureId)])
     ),
-    featureOverridesTouched: false,
     datadogEnabled: app.datadog?.enabled || false,
     datadogInstanceId: app.datadog?.instanceId || '',
     datadogServiceName: app.datadog?.serviceName || '',
     datadogEnvironment: app.datadog?.environment || '',
-    datadogConfigTouched: false,
   }));
   const [formData, setFormData] = useState(initialForm);
   const { features: instanceFeatures, error: instanceFeaturesError } = useInstanceFeatures();
@@ -240,11 +236,9 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
   const updateLiConfig = (patch) => setLiConfig(prev => ({ ...(prev || {}), ...patch }));
 
-  // The *Touched flags control PATCH inclusion. Compare the editable values so
-  // reverting a field clears its dirty state without changing that save contract.
-  const isDirty = Object.keys(initialForm).some(key =>
-    !key.endsWith('Touched') && JSON.stringify(formData[key]) !== JSON.stringify(initialForm[key])
-  ) || JSON.stringify(liConfig) !== JSON.stringify(liBaseline);
+  // The same comparison builds the save payload, so a reverted field is neither dirty nor sent.
+  const isDirty = changedFormKeys(initialForm, formData).length > 0
+    || JSON.stringify(liConfig) !== JSON.stringify(liBaseline);
   const jiraPath = `/apps/${app.id}/jira`;
 
   const closeEditor = (exit) => {
@@ -327,7 +321,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       }
     }
 
-    if (formData.featurePrioritiesTouched) {
+    if (changedFormKeys(initialForm, formData).includes('featurePriorities')) {
       const prioritiesError = priorityRowsError(formData.featurePriorities);
       if (prioritiesError) {
         setActiveTab('workflow');
@@ -338,71 +332,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
     setSaving(true);
 
-    const data = {
-      name: formData.name,
-      icon: formData.icon,
-      repoPath: formData.repoPath,
-      uiPort: formData.uiPort ? parseInt(formData.uiPort, 10) : null,
-      devUiPort: formData.devUiPort ? parseInt(formData.devUiPort, 10) : null,
-      apiPort: formData.apiPort ? parseInt(formData.apiPort, 10) : null,
-      tlsPort: formData.tlsPort ? parseInt(formData.tlsPort, 10) : null,
-      // Sent blank, not omitted: the server merges the patch, so an absent key keeps the old value.
-      buildCommand: formData.buildCommand.trim(),
-      updateCommand: formData.updateCommand.trim(),
-      ...(formData.lifecycleEnabled ? { lifecycle: {
-        start: formData.lifecycleStart.trim(),
-        stop: formData.lifecycleStop.trim(),
-        restart: formData.lifecycleRestart.trim(),
-        statusPort: Number(formData.lifecyclePort),
-        ...(formData.lifecycleUrl.trim() ? { launchUrl: formData.lifecycleUrl.trim() } : {})
-      } } : app.lifecycle ? { lifecycle: null } : {}),
-      startCommands: formData.startCommands.split('\n').filter(Boolean),
-      pm2ProcessNames: formData.pm2ProcessNames.split(',').map(s => s.trim()).filter(Boolean),
-      nativeLaunch: formData.nativeLaunchEnabled ? {
-        label: formData.nativeLaunchLabel.trim(),
-        command: formData.nativeLaunchCommand.trim(),
-        processName: formData.nativeLaunchProcessName.trim()
-      } : null,
-      editorCommand: formData.editorCommand.trim(),
-      workTracker: formData.workTracker || 'auto',
-      forgeAccount: formData.forgeAccount.trim(),
-      defaultPrCompletion: formData.defaultPrCompletion,
-      useAutoMerge: formData.useAutoMerge,
-      autoApprovePR: formData.autoApprovePR,
-      adminMerge: formData.adminMerge,
-      ...(formData.prReviewerAuthorsTouched ? { prReviewerAuthors: formData.prReviewerAuthors.split(/[,\s]+/).filter(Boolean) } : {}),
-      verifyRepoStateOnCompletion: formData.verifyRepoStateOnCompletion,
-      publishQualitySnapshot: formData.publishQualitySnapshot,
-      skillDiscovery: formData.skillDiscovery,
-      // Empty string clears it, so audits fall back to the repository's docs.
-      deploymentModel: formData.deploymentModel.trim(),
-    };
-
-    if (formData.taskDefaultsTouched) {
-      data.defaultUseWorktree = formData.defaultUseWorktree;
-      data.defaultOpenPR = formData.defaultOpenPR;
-    }
-
-    // Do not stamp an all-null map during an unrelated edit. Leaving the map
-    // absent preserves the legacy JIRA-work-tracker bootstrap and keeps future
-    // global changes flowing to apps whose feature controls were never touched.
-    if (formData.featureOverridesTouched) data.featureOverrides = formData.featureOverrides;
-
-    // Sent only once edited, so an app saved before audit priorities existed round-trips unchanged. PortOS itself
-    // scopes audits from its feature catalog, so the editor is not offered for it.
-    if (formData.featurePrioritiesTouched) data.featurePriorities = fromPriorityRows(formData.featurePriorities);
-
-    // Keep the integration slice out of unrelated saves. The new feature map
-    // handles tab visibility, while this legacy slice holds DataDog's runtime
-    // connection details; omitting it preserves an existing configuration.
-    if (formData.datadogConfigTouched) {
-      data.datadog = formData.datadogEnabled ? {
-        enabled: true,
-        instanceId: formData.datadogInstanceId || undefined,
-        serviceName: formData.datadogServiceName || undefined,
-        environment: formData.datadogEnvironment || undefined
-      } : { enabled: false };
-    }
+    const data = buildAppSavePayload(initialForm, formData, app);
 
     // Only send layeredIntelligence when the user actually changed a BEHAVIOR
     // field (sources/scopes/rules/handoff) — the server merges the PATCH over the
@@ -416,7 +346,8 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       setSaving(false);
       return null;
     };
-    if (!await updateApp(app.id, data, { silent: true }).catch(failSave)) return;
+    // A save that changed only the scheduling override has nothing for the app record.
+    if (Object.keys(data).length > 0 && !await updateApp(app.id, data, { silent: true }).catch(failSave)) return;
 
     // Scheduling (enabled/interval/provider/model) is stored on the per-app task
     // override (#2322), NOT app.layeredIntelligence — PUT it separately when the
@@ -831,7 +762,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   checked={formData.defaultUseWorktree}
                   disabled={app.isGitRepo === false}
                   onChange={e => {
-                    const updates = { defaultUseWorktree: e.target.checked, taskDefaultsTouched: true };
+                    const updates = { defaultUseWorktree: e.target.checked };
                     if (!e.target.checked) updates.defaultOpenPR = false;
                     setFormData(prev => ({ ...prev, ...updates }));
                   }}
@@ -845,7 +776,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   type="checkbox"
                   checked={formData.defaultOpenPR}
                   disabled={!formData.defaultUseWorktree}
-                  onChange={e => setFormData(prev => ({ ...prev, defaultOpenPR: e.target.checked, taskDefaultsTouched: true }))}
+                  onChange={e => setFormData(prev => ({ ...prev, defaultOpenPR: e.target.checked }))}
                   className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent disabled:opacity-40"
                 />
                 <GitPullRequest size={14} className="text-blue-400" />
@@ -918,7 +849,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   id="edit-app-pr-reviewer-authors"
                   type="text"
                   value={formData.prReviewerAuthors}
-                  onChange={e => setFormData(prev => ({ ...prev, prReviewerAuthors: e.target.value, prReviewerAuthorsTouched: true }))}
+                  onChange={e => setFormData(prev => ({ ...prev, prReviewerAuthors: e.target.value }))}
                   placeholder="octocat, another-user"
                   aria-describedby="edit-app-pr-reviewer-authors-help"
                   className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
@@ -987,7 +918,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               {app.id !== PORTOS_APP_ID && (
                 <AppAuditPrioritiesEditor
                   rows={formData.featurePriorities}
-                  onChange={rows => setFormData(prev => ({ ...prev, featurePriorities: rows, featurePrioritiesTouched: true }))}
+                  onChange={rows => setFormData(prev => ({ ...prev, featurePriorities: rows }))}
                 />
               )}
             </div>
@@ -1048,7 +979,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                           value={override === true ? 'enabled' : override === false ? 'disabled' : 'inherit'}
                           onChange={e => setFormData(prev => ({
                             ...prev,
-                            featureOverridesTouched: true,
                             featureOverrides: {
                               ...prev.featureOverrides,
                               [feature.id]: e.target.value === 'inherit' ? null : e.target.value === 'enabled',
@@ -1073,7 +1003,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                           <input
                             type="checkbox"
                             checked={formData.datadogEnabled}
-                            onChange={e => setFormData(prev => ({ ...prev, datadogEnabled: e.target.checked, datadogConfigTouched: true }))}
+                            onChange={e => setFormData(prev => ({ ...prev, datadogEnabled: e.target.checked }))}
                             className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
                           />
                           <span className="text-sm text-white">Enable DataDog Monitoring</span>
@@ -1096,7 +1026,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                                   <select
                                     id="edit-app-datadog-instance"
                                     value={formData.datadogInstanceId}
-                                    onChange={e => setFormData(prev => ({ ...prev, datadogInstanceId: e.target.value, datadogConfigTouched: true }))}
+                                    onChange={e => setFormData(prev => ({ ...prev, datadogInstanceId: e.target.value }))}
                                     className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
                                   >
                                     <option value="">Select instance...</option>
@@ -1112,7 +1042,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                                     id="edit-app-datadog-service"
                                     type="text"
                                     value={formData.datadogServiceName}
-                                    onChange={e => setFormData(prev => ({ ...prev, datadogServiceName: e.target.value, datadogConfigTouched: true }))}
+                                    onChange={e => setFormData(prev => ({ ...prev, datadogServiceName: e.target.value }))}
                                     className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
                                     placeholder="e.g., my-app-service"
                                   />
@@ -1125,7 +1055,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                                     id="edit-app-datadog-env"
                                     type="text"
                                     value={formData.datadogEnvironment}
-                                    onChange={e => setFormData(prev => ({ ...prev, datadogEnvironment: e.target.value, datadogConfigTouched: true }))}
+                                    onChange={e => setFormData(prev => ({ ...prev, datadogEnvironment: e.target.value }))}
                                     className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
                                     placeholder="e.g., production"
                                   />

@@ -329,7 +329,7 @@ describe('EditAppDrawer work tracker selector', () => {
     // did when its checkbox was unmounted) would silently disable an app's JIRA
     // integration on an unrelated save.
     renderDrawer({ app: { ...APP, jira: { enabled: true, instanceId: 'inst-1', projectKey: 'PROJ' } } });
-    await screen.findByLabelText('Name');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
@@ -355,9 +355,10 @@ describe('EditAppDrawer work tracker selector', () => {
     await openTab('Workflow');
     expect(await screen.findByLabelText('Default PR completion')).toHaveValue('draft');
     expect(screen.getByText(/Per-run choices override this default/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Work Tracker'), { target: { value: 'gitlab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
-    expect(updateApp.mock.calls[0][1].defaultPrCompletion).toBe('draft');
+    expect(updateApp.mock.calls[0][1]).not.toHaveProperty('defaultPrCompletion');
   });
 
   it('defaults Use auto-merge off for a managed app and on for PortOS, and saves the choice', async () => {
@@ -455,6 +456,7 @@ describe('EditAppDrawer work tracker selector', () => {
 
     it('leaves the field out of an unrelated save', async () => {
       renderDrawer({ app: { ...APP, featurePriorities: [{ id: 'a', label: 'A', paths: ['a/**'], priority: 'P3' }] } });
+      fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
       await save();
       expect(saved()).not.toHaveProperty('featurePriorities');
     });
@@ -595,8 +597,8 @@ describe('EditAppDrawer native launch target', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
-    expect(updateApp.mock.calls[0][1]).toMatchObject({
-      uiPort: 3000,
+    // The whole native group travels together; the untouched web port does not.
+    expect(updateApp.mock.calls[0][1]).toEqual({
       nativeLaunch: {
         label: 'Play Game',
         command: './scripts/game run',
@@ -641,6 +643,7 @@ describe('EditAppDrawer cleared fields', () => {
     updateApp.mockRejectedValueOnce(new Error('Port in use'));
     const onSave = vi.fn();
     renderDrawer({ onSave });
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
     await openTab('Workflow');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
@@ -744,4 +747,43 @@ it('adds and clears an app’s watched external PR authors from Workflow', async
   fireEvent.change(input, { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
   await waitFor(() => expect(updateApp).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ prReviewerAuthors: [] }), { silent: true }));
+});
+
+describe('EditAppDrawer save payload sends only changed fields', () => {
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalledOnce());
+    return updateApp.mock.calls[0][1];
+  };
+
+  it('sends only the name after a name-only edit, writing no inherited default', async () => {
+    renderDrawer({ app: { ...APP, uiPort: 3000, buildCommand: 'npm run build' } });
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
+    expect(await save()).toEqual({ name: 'Renamed' });
+  });
+
+  it('sends a field cleared to blank so the server drops the stored value', async () => {
+    renderDrawer({ app: { ...APP, editorCommand: 'cursor .', deploymentModel: 'self-hosted' } });
+    await openTab('Commands');
+    fireEvent.change(screen.getByLabelText('Editor Command'), { target: { value: '' } });
+    expect(await save()).toEqual({ editorCommand: '' });
+  });
+
+  it('sends an explicitly changed default but not the untouched ones beside it', async () => {
+    renderDrawer({ app: APP });
+    await openTab('Workflow');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Use auto-merge/ }));
+    expect(await save()).toEqual({ useAutoMerge: true });
+  });
+
+  it('sends the whole DataDog group when one of its fields changes', async () => {
+    getDatadogInstances.mockResolvedValue({ instances: { 'dd-1': { id: 'dd-1', name: 'Prod', site: 'datadoghq.com' } } });
+    renderDrawer({ app: { ...APP, datadog: { enabled: true, instanceId: 'dd-1', serviceName: 'svc', environment: 'prod' } } });
+    await openTab('Features');
+    await screen.findByLabelText('DataDog Instance');
+    fireEvent.change(screen.getByLabelText('Service Name'), { target: { value: 'svc-2' } });
+    expect(await save()).toEqual({
+      datadog: { enabled: true, instanceId: 'dd-1', serviceName: 'svc-2', environment: 'prod' },
+    });
+  });
 });
