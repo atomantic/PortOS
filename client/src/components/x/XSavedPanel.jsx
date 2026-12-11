@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
+import { taskPath } from '../cos/crossLinks.js';
 import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
 import { addXSaved, checkXSaved, getXSaved, refreshXSavedPost, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
@@ -51,7 +52,7 @@ function ActionResult({ entry, busy, onRetry }) {
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
-        : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
+        : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{ref.mediaJobId && entry.status === 'done' ? 'Queued' : status.label}</span>
