@@ -24,6 +24,7 @@ import {
 } from './agentTuiSpawning.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { join } from 'path';
+import { tmpdir } from 'node:os';
 import { readFile } from 'fs/promises';
 import { execFile } from '../../lib/childProcess.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -38,6 +39,7 @@ import * as shellService from '../shell.js';
 import * as agentLifecycle from './agentFinalization.js';
 import { beginOllamaAgentWork, ensureOllamaAgentContext } from '../ollamaAgentContext.js';
 import * as cosAgentLifecycle from '../cos/cosAgentLifecycle.js';
+import { emitLog } from '../cos/cosEvents.js';
 import * as gitStatusService from '../git/status.js';
 import * as forgeAuthService from '../forgeAuth.js';
 import { PASTE_TO_ENTER_FALLBACK_MS, STALL_NUDGE_MAX_ATTEMPTS, UNSUBMITTED_PROMPT_ENTER_MAX_ATTEMPTS } from '../../lib/tuiHandshake.js';
@@ -884,6 +886,76 @@ describe('spawnTuiAgent runtime', () => {
 
     physicalExit();
     expect(maintenance.finishResource).toHaveBeenCalledExactlyOnceWith('agent', 'agent-1');
+  });
+
+  it.each([
+    { cleaned: false, state: 'while running' },
+    { cleaned: true, state: 'after synthetic exit cleanup' },
+  ])('reports journal unavailability once per agent $state', async ({ cleaned }) => {
+    const fs = await vi.importActual('node:fs');
+    const { createMaintenanceAdmission } = await vi.importActual('../../lib/maintenanceAdmission.js');
+    const root = fs.mkdtempSync(join(tmpdir(), 'tui-maintenance-'));
+    const renameSync = vi.fn(fs.renameSync);
+    const admission = createMaintenanceAdmission(root, {
+      io: { ...fs, renameSync, statfsSync: () => ({ bsize: 4096, bavail: 262144 }) },
+    });
+    const withResource = vi.spyOn(maintenance, 'withResource').mockImplementation(admission.withResource);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const physicalExit = { exitCode: 0, killed: false };
+    let spawnPromise;
+    try {
+      admission.admit('agent', 'agent-1');
+      spawnPromise = runSpawn();
+      await flushMicrotasks();
+      if (cleaned) {
+        await sessionCallbacks.onExit({ exitCode: 0, killed: true });
+        await spawnPromise;
+        vi.mocked(maintenance.finishResource).mockImplementationOnce(admission.finishResource);
+      }
+
+      renameSync.mockImplementationOnce(() => {
+        throw Object.assign(new Error('fixture disk full'), { code: 'ENOSPC' });
+      });
+      expect(() => admission.begin({ reason: 'Fixture maintenance', owner: 'operator' }))
+        .toThrow(expect.objectContaining({ code: 'MAINTENANCE_UNAVAILABLE' }));
+      expect(errors).toHaveBeenCalledExactlyOnceWith('❌ Maintenance transaction failed (ENOSPC): fixture disk full');
+      errors.mockClear();
+
+      for (let chunk = 0; chunk < 50; chunk++) {
+        expect(() => sessionCallbacks.onData('agent output')).not.toThrow();
+      }
+      expect(() => sessionCallbacks.onExit(physicalExit)).not.toThrow();
+      expect(errors).toHaveBeenCalledExactlyOnceWith('❌ Agent agent-1 TUI events could not be processed: maintenance state needs recovery.');
+      expect(agentLifecycle.finalizeAgent).toHaveBeenCalledTimes(cleaned ? 1 : 0);
+      if (cleaned) expect(maintenance.finishResource).toHaveBeenCalledExactlyOnceWith('agent', 'agent-1');
+      else expect(maintenance.finishResource).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      withResource.mockRestore();
+      if (cleaned) vi.mocked(maintenance.finishResource).mockReset();
+      else if (spawnPromise && sessionCallbacks.onExit) {
+        await sessionCallbacks.onExit(physicalExit);
+        await spawnPromise;
+      }
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps ordinary controller output error reporting', async () => {
+    const spawnPromise = runSpawn();
+    await flushMicrotasks();
+    const output = { toString() { throw new Error('fixture output error'); } };
+    try {
+      await sessionCallbacks.onData(output);
+      expect(emitLog).toHaveBeenCalledWith(
+        'error',
+        'TUI agent agent-1 handleData failed: fixture output error',
+        { agentId: 'agent-1' },
+      );
+    } finally {
+      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
+      await spawnPromise;
+    }
   });
 
   // ── CoS agents stay alive while provider output is silent ────────────────────

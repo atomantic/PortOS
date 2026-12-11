@@ -387,10 +387,25 @@ export async function spawnTuiAgent({
   // makes the state machine drivable without a live PTY in a test.
   let maintenanceExited = false;
   let maintenanceCleaned = false;
+  let maintenanceFailureReported = false;
   // Replaced by the in-flight Ollama registration once the daemon is prepared.
   let releaseOllamaWork = () => {};
+  // Journal lookups can throw before the controller sees an event. Preserve the
+  // hold and report once per agent instead of throwing through every PTY callback.
+  const observeMaintenance = (observe) => {
+    try {
+      return observe();
+    } catch (err) {
+      if (typeof err?.code !== 'string' || !err.code.startsWith('MAINTENANCE_')) throw err;
+      if (!maintenanceFailureReported) {
+        maintenanceFailureReported = true;
+        console.error(`❌ Agent ${agentId} TUI events could not be processed: maintenance state needs recovery.`);
+      }
+    }
+  };
+  const observePtyEvent = (handle) => observeMaintenance(() => maintenance.withResource('agent', agentId, handle));
   const settleMaintenance = () => {
-    if (maintenanceExited && maintenanceCleaned) maintenance.finishResource('agent', agentId);
+    if (maintenanceExited && maintenanceCleaned) observeMaintenance(() => maintenance.finishResource('agent', agentId));
   };
   const controller = createTuiSessionController({
     agentId,
@@ -530,11 +545,11 @@ export async function spawnTuiAgent({
       securityScanGrant,
       launchShape,
       safetyProfile,
-      onData: (...args) => maintenance.withResource('agent', agentId, () => controller.handleData(...args)),
+      onData: (...args) => observePtyEvent(() => controller.handleData(...args)),
       onExit: (...args) => {
         releaseOllamaWork();
         if (args[0]?.killed !== true) maintenanceExited = true;
-        const result = maintenance.withResource('agent', agentId, () => controller.handleExit(...args));
+        const result = observePtyEvent(() => controller.handleExit(...args));
         settleMaintenance();
         return result;
       },
