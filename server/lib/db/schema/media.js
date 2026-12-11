@@ -363,6 +363,8 @@ export const mediaDdl = [
     `CREATE INDEX IF NOT EXISTS idx_media_assets_visible_images_created ON media_assets (created_at DESC, media_key ASC) WHERE kind = 'image' AND NOT is_hidden`,
     `CREATE INDEX IF NOT EXISTS idx_media_assets_visible_image_facets ON media_assets (universe_id, universe_name, entry_category, entry_kind) WHERE kind = 'image' AND NOT is_hidden`,
     `CREATE INDEX IF NOT EXISTS idx_media_assets_kind_ref ON media_assets (kind, ref)`,
+    // Concept Explorer lineage: an explored image's children, and the starting points (NULL parent).
+    `CREATE INDEX IF NOT EXISTS idx_media_assets_explore_parent ON media_assets ((data->'explore'->>'parent'), created_at DESC) WHERE kind = 'image' AND data ? 'explore'`,
 
     // Code Animation jobs. The searchable gallery fields are mirrored into
     // columns; the full brief/provider/status record lives in JSONB, while the

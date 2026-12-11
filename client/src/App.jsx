@@ -100,6 +100,7 @@ const MoodBoardDetail = lazyWithReload(() => import('./pages/MoodBoardDetail'));
 const Storyboards = lazyWithReload(() => import('./pages/Storyboards'));
 const StoryboardDetail = lazyWithReload(() => import('./pages/StoryboardDetail'));
 const Decks = lazyWithReload(() => import('./pages/Decks'));
+const Explorer = lazyWithReload(() => import('./pages/Explorer'));
 const DeckDetail = lazyWithReload(() => import('./pages/DeckDetail'));
 const CreateApp = lazyWithReload(() => import('./pages/CreateApp'));
 const Templates = lazyWithReload(() => import('./pages/Templates'));
@@ -504,6 +505,8 @@ const routeContent = (
           <Route path="storyboards/:id" element={<StoryboardDetail />} />
           <Route path="storyboards/:id/panel/:panelId" element={<StoryboardDetail />} />
           <Route path="decks" element={<Decks />} />
+          <Route path="explorer" element={<Explorer />} />
+          <Route path="explorer/:filename" element={<Explorer />} />
           <Route path="universes" element={<Universes />} />
           <Route path="universes/new" element={<UniverseBuilder create />} />
           <Route path="universes/:universeId" element={<UniverseBuilder />} />

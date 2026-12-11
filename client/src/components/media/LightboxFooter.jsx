@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { useNavigate } from '../../lib/router/index.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
-  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck,
+  Sparkles, Film, Image as ImageIcon, Download, Eraser, Wand2, Box, ScanEye, Aperture, Pencil, Trash2, Eye, EyeOff, ShieldCheck, Telescope,
 } from '../icons';
 import VideoTrimControl from './VideoTrimControl';
 import QuickImageEdit from './QuickImageEdit';
@@ -158,6 +159,7 @@ export default function LightboxFooter({
   };
   const isImage = !isVideo;
   const hasPrompt = Boolean(item.prompt) && item.prompt !== '(no prompt)';
+  const navigate = useNavigate();
   return (
     <footer className="shrink-0 flex flex-wrap gap-1.5 p-3 border-t border-port-border">
       {isImage && item.filename && (
@@ -203,6 +205,14 @@ export default function LightboxFooter({
       {isImage && onSendTo3d && (
         <FooterAction tone="accent2" onClick={() => closeThenRun(onSendTo3d)}>
           <Box className="w-3.5 h-3.5" /> Send to 3D
+        </FooterAction>
+      )}
+      {isImage && item.filename && (
+        <FooterAction
+          onClick={() => { onClose?.(); navigate(`/explorer/${encodeURIComponent(item.filename)}`); }}
+          title="Open this image in the Explorer to generate varied options from it and keep diving deeper"
+        >
+          <Telescope className="w-3.5 h-3.5" /> Explore
         </FooterAction>
       )}
       {onFilmLook && (
