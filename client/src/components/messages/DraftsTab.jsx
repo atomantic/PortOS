@@ -27,8 +27,8 @@ const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages
 // updateDraft refuses sending, delivery_unknown, and sent. These four are the
 // statuses a person can still change before or after a failed send.
 const EDITABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'approved', 'failed'];
-// pending_review is a pre-approval status on the server; Approve must reach it.
-const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review'];
+// A definite send failure requires explicit reapproval before another attempt.
+const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'failed'];
 
 const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
 
