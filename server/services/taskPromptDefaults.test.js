@@ -328,20 +328,11 @@ describe('taskPromptDefaults integrity snapshot', () => {
     });
   });
 
-  // #12405 swapped the load-time `PORTOS_API_URL` interpolation for the spawn-time
-  // `{portosApiUrl}` token. The outgoing body is the new one with the token turned
-  // back into the default origin it was rendered with, so an uncustomized stored
-  // copy must still read as shipped (and so upgrade). Hashing folds every origin
-  // into one placeholder (see the custom-origin case above).
-  it('recognizes shipped Jira reports saved before the bearer header and URL token', () => {
+  it('upgrades the historical Jira report prompt to the verified POST command', () => {
     const key = 'jira-status-report';
-    const current = DEFAULT_TASK_PROMPTS[key];
-    const header = ' -H "Authorization: Bearer ${PORTOS_API_TOKEN:-}"';
-    expect(current).toContain(header);
-    expect(current).toContain('{portosApiUrl}');
-    expect(current).not.toContain('localhost:5555');
-    const retired = current.replace(header, '').replaceAll('{portosApiUrl}', 'http://localhost:5555');
-    expect(promptMatchesShippedDefault(retired, key)).toBe(true);
+    const fixture = new URL('../test/fixtures/jira-status-report-pre-token.txt', import.meta.url);
+    expect(promptMatchesShippedDefault(readFileSync(fixture, 'utf8'), key)).toBe(true);
+    expect(DEFAULT_TASK_PROMPTS[key]).toContain('node "{portosRoot}/scripts/jira-status-report.js" "{portosApiUrl}" "{appId}"');
   });
 
   it('recognizes shipped user action reviews saved before the URL token', () => {

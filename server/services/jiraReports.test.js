@@ -2,6 +2,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import express from '../lib/http/index.js';
+import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'jira-reports-test-'));
@@ -11,17 +17,19 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 
 const search = vi.hoisted(() => vi.fn());
 const getActiveApps = vi.hoisted(() => vi.fn());
+const getAppById = vi.hoisted(() => vi.fn());
 vi.mock('./jira.js', () => ({
   getInstances: vi.fn(async () => ({ instances: { jira: { baseUrl: 'https://jira.example.com' } } })),
   createJiraClient: () => ({ search }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_1' }),
 }));
-vi.mock('./apps.js', () => ({ getActiveApps }));
+vi.mock('./apps.js', () => ({ getActiveApps, getAppById }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn() }));
 vi.mock('./provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null), getAllProviders: vi.fn(async () => ({ providers: [] })) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
 
-const { generateAllReports, generateReport, listReports } = await import('./jiraReports.js');
+const { generateAllReports, generateReport, getReport, listReports } = await import('./jiraReports.js');
+const { default: jiraRoutes } = await import('../routes/jira.js');
 
 const app = (id) => ({ id, name: `App ${id}`, jira: { enabled: true, instanceId: 'jira', projectKey: 'EX' } });
 const storeReport = (appId, date) => {
@@ -37,6 +45,68 @@ beforeEach(() => {
   search.mockReset().mockResolvedValue({ data: { issues: [] } });
 });
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
+
+describe('scheduled Jira report receipt', () => {
+  const appId = 'example-app';
+  const script = fileURLToPath(new URL('../../scripts/jira-status-report.js', import.meta.url));
+  const run = promisify(execFile);
+
+  async function requestReceipt(router) {
+    const api = express();
+    api.use(express.json());
+    api.use('/api/jira', router);
+    api.use(errorMiddleware);
+    const server = await startLoopbackServer(api);
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      const { stdout } = await run(process.execPath, [script, origin, appId], {
+        env: { ...process.env, PORTOS_API_TOKEN: 'example-token' },
+      });
+      return JSON.parse(stdout);
+    } finally {
+      await closeLoopbackServer(server);
+    }
+  }
+
+  it('accepts the current POST receipt and matches it to the saved report', async () => {
+    getAppById.mockResolvedValueOnce(app(appId));
+    const receipt = await requestReceipt(jiraRoutes);
+    const [saved] = await listReports(appId);
+    expect(getAppById).toHaveBeenCalledWith(appId);
+    expect(receipt).toEqual({ appId, generatedAt: saved.generatedAt });
+    await expect(getReport(appId, saved.date)).resolves.toMatchObject(receipt);
+  });
+
+  it('surfaces the report route error when generation is refused', async () => {
+    getAppById.mockResolvedValueOnce(null);
+    await expect(requestReceipt(jiraRoutes)).rejects.toMatchObject({
+      code: 1, stdout: '', stderr: expect.stringMatching(/HTTP 404.*App not found/),
+    });
+  });
+
+  it.each([
+    ['status only', 204, () => '', 'valid JSON'],
+    ['malformed JSON', 200, () => '{', 'valid JSON'],
+    ['wrong target', 200, () => ({ appId: 'other-app', generatedAt: new Date().toISOString() }), 'appId did not match'],
+    ['stale timestamp', 200, () => ({ appId, generatedAt: '2020-01-01T00:00:00.000Z' }), 'outside this request'],
+    ['invalid timestamp', 200, () => ({ appId, generatedAt: 'yesterday' }), 'generatedAt was invalid'],
+  ])('rejects a %s receipt', async (_kind, status, response, message) => {
+    const router = express.Router();
+    const post = vi.fn((req, res) => {
+      expect(req.body).toEqual({ appId });
+      expect(req.get('Authorization')).toBe('Bearer example-token');
+      res.status(status).send(response());
+    });
+    router.post('/reports/generate', post);
+    const get = vi.fn((_req, res) => res.sendStatus(500));
+    router.get('/reports', get);
+    await expect(requestReceipt(router)).rejects.toMatchObject({
+      code: 1, stdout: '', stderr: expect.stringContaining(message),
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+  });
+});
 
 describe('report dates', () => {
   it('files an evening report under the user\'s local day, not the next UTC day', async () => {
