@@ -209,10 +209,12 @@ export default function MediaHistory({ galleryRoute = false }) {
     const onReconnect = () => { for (const id of stitchJobsRef.current) void recheckStitch(id); };
     const stopGenCompleted = subscribeSocketEvent('video-gen:completed', onCompleted);
     const stopGenFailed = subscribeSocketEvent('video-gen:failed', onFailed);
+    const stopGenCanceled = subscribeSocketEvent('video-gen:canceled', (event) => settleStitch(event?.generationId, 'Stitch canceled'));
     const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       stopGenCompleted();
       stopGenFailed();
+      stopGenCanceled();
       stopReconcile();
     };
   }, [recheckStitch, settleStitch]);
