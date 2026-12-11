@@ -106,7 +106,11 @@ export async function getSavedWatch(accountId) {
 
 export async function updateSavedWatch(accountId, updates) {
   const row = await requireAccountRow(accountId);
-  const next = normalizeXSavedWatch({ ...normalizeXSavedWatch(row.saved_watch), ...updates });
+  const legacyOwnFilterOnly = typeof updates.ignoreOwnReplyLikes === 'boolean' && updates.ignoreReplyLikes === undefined;
+  const next = normalizeXSavedWatch({
+    ...normalizeXSavedWatch(row.saved_watch), ...updates,
+    ...(legacyOwnFilterOnly ? { ignoreReplyLikes: false } : {}),
+  });
   const { rows } = await query(
     'UPDATE x_accounts SET saved_watch = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
     [accountId, toPgJson(next)],
@@ -118,12 +122,23 @@ export async function updateSavedWatch(accountId, updates) {
 // These predicates share aliases across list and triage queries. Keep stored
 // likes reversible; a bookmark or manual save always overrides the filter.
 const ACCOUNT_SAVED_POSTS = 'FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id';
-const FILTER_LIKE_ONLY = `a.saved_watch->'ignoreOwnReplyLikes' IS DISTINCT FROM 'false'::jsonb
-  AND p.sources = ARRAY['like']::text[]`;
+// Match normalizeXSavedWatch: the new default is source posts. A previous
+// explicit opt-out stays opted out until the operator chooses another policy.
+const IGNORE_OWN_REPLIES = `a.saved_watch->'ignoreOwnReplyLikes' IS DISTINCT FROM 'false'::jsonb`;
+const IGNORE_ANY_REPLY = `CASE
+  WHEN a.saved_watch->'ignoreReplyLikes' = 'true'::jsonb THEN true
+  WHEN a.saved_watch->'ignoreReplyLikes' = 'false'::jsonb THEN false
+  ELSE ${IGNORE_OWN_REPLIES}
+END`;
 const OWN_REPLY = `(lower(p.signals#>>'{replyParent,authorHandle}') = lower(a.username)) IS TRUE`;
-// An uninspected like must not reach a worker before the parent is known.
-// After one inspection, missing/unreadable reply metadata is not a reason to hide it.
-const SAVED_POST_READY = `NOT (${FILTER_LIKE_ONLY} AND (${OWN_REPLY} OR p.signals = '{}'::jsonb))`;
+const HAS_REPLY_PARENT = `(p.signals#>>'{replyParent,statusId}' ~ '^[0-9]+$') IS TRUE`;
+// Hold likes awaiting inspection, but never infer a reply from an unreadable post
+// or from a quote. Explicit bookmarks and manually saved links always pass.
+const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
+  ((${IGNORE_ANY_REPLY}) AND ${HAS_REPLY_PARENT})
+  OR ((${IGNORE_OWN_REPLIES}) AND ${OWN_REPLY})
+  OR (((${IGNORE_ANY_REPLY}) OR (${IGNORE_OWN_REPLIES})) AND p.signals = '{}'::jsonb)
+))`;
 
 export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
   await requireAccountRow(accountId);
@@ -241,6 +256,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   const account = await requireAccountRow(accountId);
   const watch = normalizeXSavedWatch(account.saved_watch);
   const baselines = { ...(account.saved_baselines || {}) };
+  const filtersReplyLikes = watch.ignoreReplyLikes || watch.ignoreOwnReplyLikes;
   const added = [];
   const recorded = [];
   const promoted = [];
@@ -252,7 +268,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     // Each source baselines on its own first successful read, so a source that
     // failed earlier or was enabled later never floods triage with old saves.
     const baseline = !baselines[source];
-    if (source === 'bookmark' && !baseline && watch.ignoreOwnReplyLikes && result.posts.length) {
+    if (source === 'bookmark' && !baseline && filtersReplyLikes && result.posts.length) {
       const { rows } = await query(
         `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
            AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
@@ -282,7 +298,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
   // next quiet check; only the Mind wake waits for freshly saved posts.
-  const newlyInspectedLikes = watch.ignoreOwnReplyLikes
+  const newlyInspectedLikes = filtersReplyLikes
     ? uninspected.filter(post => post.sources?.length === 1 && post.sources[0] === 'like').map(post => post.remote_id)
     : [];
   const candidates = [...new Set([...added, ...promoted, ...newlyInspectedLikes])];

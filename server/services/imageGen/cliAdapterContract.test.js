@@ -69,6 +69,16 @@ vi.mock('../grokMediaUsage.js', () => ({ recordGrokImageUsage: vi.fn(async () =>
 vi.mock('../agyMediaUsage.js', () => ({ recordAgyImageUsage: vi.fn(async () => {}) }));
 // No local CLI probes: the tool catalog and model catalog are fixed.
 const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
+      success: true, stderr: '',
+      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+    }) : actual.bufferedSpawn(bin, args, options)),
+  };
+});
 vi.mock('./grokCatalog.js', async importOriginal => ({ ...await importOriginal(), detectGrokCatalog: catalogProbe.detect }));
 vi.mock('../provider/providers.js', () => ({
   getProviderById: async id => (id === 'antigravity-cli' ? { id, models: [] } : null),
@@ -98,6 +108,7 @@ beforeEach(async () => {
   imageGenEvents.removeAllListeners();
   for (const { adapter } of ADAPTERS) adapter._internals.setHarvestTimeoutForTests(10);
   vi.stubEnv('CODEX_HOME', join(FAKE_TMP_DIR, '.codex'));
+  vi.stubEnv('GROK_HOME', FAKE_TMP_DIR);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
   await mkdir(FAKE_DATA_DIR, { recursive: true });
   await mkdir(FAKE_TMP_DIR, { recursive: true });
@@ -183,7 +194,7 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       expect(spawnCalls).toHaveLength(0);
       expect(failed).toHaveBeenCalledTimes(1);
       expect(failed.mock.calls[0][0]).toMatchObject({ mode: name, generationId: job.jobId, error: expect.stringMatching(reason) });
-      // Windows grok stages the prompt in a temp file; it must not outlive the refusal.
+      // The staged Grok prompt must not outlive the refusal.
       const promptFile = promptFileIn(seen.args);
       if (promptFile) expect(existsSync(promptFile)).toBe(false);
       expect(adapter.getActiveJob()).toBeNull();

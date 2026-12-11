@@ -8,13 +8,14 @@ import { continuityFields } from '../../lib/continuityHandoff.js';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
-import { stylePromptAdditions } from '../../lib/composeStyledPrompt';
+import { composeStyledPrompt, stylePromptAdditions } from '../../lib/composeStyledPrompt';
 import {
   IMAGE_GEN_MODE,
   isCloudCliMode,
   modeLabel,
 } from '../../lib/imageGenBackends';
 import { clampImageEdge } from '../../lib/imageGenResolutions';
+import { randomSeed } from '../../lib/genUtils';
 import { uuidv4 } from '../../lib/uuid.js';
 import { useImageGenForm } from './useImageGenForm';
 import { useImageGenGallery } from './useImageGenGallery';
@@ -289,8 +290,7 @@ export function useImageGenPageRuntime() {
       ? previous : [...(previous || []), { id, status: ack.status || 'queued' }]);
   };
 
-  const buildGenerationPayload = () => {
-    const composed = derived.composedPrompt;
+  const buildGenerationPayload = (composed = derived.composedPrompt, presets = derived.activeStylePresets) => {
     const width = clampImageEdge(fields.width);
     const height = clampImageEdge(fields.height);
     const payload = remoteTargetActive ? {
@@ -328,7 +328,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(derived.activeStylePresets));
+    Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(presets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {
@@ -373,6 +373,33 @@ export function useImageGenPageRuntime() {
       && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs,
   });
 
+  const submitImage = async (payload) => {
+    const data = await generateImage(payload, { silent: true });
+    rememberQueuedJob(data);
+    return data;
+  };
+
+  const buildStyleComparison = (presets) => {
+    const seed = Number(fields.seed === '' ? randomSeed() : fields.seed);
+    const model = derived.currentModel;
+    const variants = presets.map((preset) => {
+      const styles = [derived.universePreset, preset].filter(Boolean);
+      const composed = composeStyledPrompt(fields.prompt, fields.negativePrompt, styles);
+      const { payload } = buildGenerationPayload(composed, styles);
+      return {
+        id: preset.id,
+        label: preset.label,
+        payload: {
+          ...payload,
+          seed,
+          steps: model.samplerLocked === true ? undefined : payload.steps ?? model.steps,
+          guidance: model.cfgDisabled === true ? undefined : payload.guidance ?? model.guidance,
+        },
+      };
+    });
+    return { prompt: fields.prompt, modelName: model.name, seed, variants };
+  };
+
   const submitGenerationPayload = async () => {
     const { payload, initFields, referenceFields, hasInputImages } = buildGenerationPayload();
     if (hasInputImages) {
@@ -381,8 +408,7 @@ export function useImageGenPageRuntime() {
       rememberQueuedJob(data);
       return { payload, data };
     }
-    const data = await generateImage(payload, { silent: true });
-    rememberQueuedJob(data);
+    const data = await submitImage(payload);
     return { payload, data };
   };
 
@@ -605,6 +631,8 @@ export function useImageGenPageRuntime() {
       needsFlux2Token: derived.isFlux2Model && !!flux2Status && flux2Status.venvInstalled && !flux2Status.hfTokenPresent,
       handleRegenerate,
       modelInputPreview,
+      buildStyleComparison,
+      submitImage,
     },
     gallery: {
       view: gallery.view,

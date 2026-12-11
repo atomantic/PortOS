@@ -58,6 +58,18 @@ const ADAPTERS = {
     pairingError: (error) => error.message,
     connectionError: (error) => error.message,
   },
+  whatsapp: {
+    label: 'WhatsApp',
+    async credentials() { return {}; },
+    async create(account, _creds, _onMessage, live) {
+      const { createWhatsappBridge } = await import('./whatsapp.js');
+      return createWhatsappBridge({ accountId: account.id, ...live });
+    },
+    persistLogin: bridge => bridge.persistLogin(),
+    credsFromSession: () => ({}),
+    pairingError: () => 'WhatsApp linking failed. Start again and scan the new code.',
+    connectionError: () => 'WhatsApp could not connect to its linked device.',
+  },
   signal: {
     label: 'Signal',
     async credentials() { return {}; },
@@ -128,6 +140,11 @@ async function createBridge(account, adapter, creds) {
   let bridge;
   const isCurrent = () => runtime.get(account.id)?.bridge === bridge;
   bridge = await adapter.create(account, creds, liveMessageHandler(account.id), {
+    onBatch(batch) {
+      if (!isCurrent()) return;
+      import('../messageSync.js').then(({ ingestLiveMessages }) => ingestLiveMessages(account.id, batch, io))
+        .catch(() => console.error('📧 WhatsApp message batch could not be stored'));
+    },
     onStatus(error) {
       if (isCurrent() && runtime.get(account.id)?.status === 'connected') setStatus(account.id, { status: 'connected', error });
     },
@@ -146,17 +163,20 @@ async function createBridge(account, adapter, creds) {
 
 async function finishPairing(account, adapter, entry, creds, result) {
   try {
-    const stored = await adapter.sessionFromLogin(entry.bridge, creds);
-    await writeBridgeSession(account.id, { type: account.type, ...stored });
+    if (adapter.persistLogin) await adapter.persistLogin(entry.bridge);
+    else {
+      const stored = await adapter.sessionFromLogin(entry.bridge, creds);
+      await writeBridgeSession(account.id, { type: account.type, ...stored });
+    }
     if (!(await updateBridgeState(account.id, { paired: true, identity: result.identity, loginKey: result.loginKey }))) {
       throw new ServerError('Account not found', { status: 404 });
     }
   } catch (error) {
-    if (account.type === 'signal') {
-      await entry.bridge.logOut().catch(() => console.error('❌ Signal could not remove an unfinished linked device'));
+    if (['signal', 'whatsapp'].includes(account.type)) {
+      await entry.bridge.logOut().catch(() => console.error('❌ Could not remove an unfinished linked device'));
     }
-    await deleteBridgeSession(account.id);
     await dropBridge(account.id);
+    await deleteBridgeSession(account.id);
     throw error;
   }
   if (entry.pairing?.timer) clearTimeout(entry.pairing.timer);
@@ -197,8 +217,8 @@ export function pairBridgeAccount(accountId, body) {
   return queueLifecycle(accountId, async () => {
     const account = await requireBridgeAccount(accountId);
     const adapter = adapterFor(account.type);
-    const pairingType = body.step.startsWith('slack-') ? 'slack' : ['qr', 'finish'].includes(body.step) ? 'signal' : 'telegram';
-    if (pairingType !== account.type) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
+    const pairingTypes = body.step.startsWith('slack-') ? ['slack'] : ['qr', 'finish'].includes(body.step) ? ['signal', 'whatsapp'] : ['telegram'];
+    if (!pairingTypes.includes(account.type)) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
     if (account.enabled === false) throw new ServerError('Enable the account before pairing.', { status: 400 });
     let entry = runtime.get(accountId);
     const starting = ['start', 'qr', 'slack-start'].includes(body.step);
@@ -248,7 +268,19 @@ export function cancelBridgePairing(accountId) {
 
 async function unpair(accountId, account) {
   const entry = runtime.get(accountId);
-  if (account?.type === 'signal' && account.bridge?.paired) {
+  if (account?.type === 'whatsapp' && account.bridge?.paired) {
+    const connected = entry?.status === 'connected' && entry.bridge;
+    if (!connected) await dropBridge(accountId);
+    const stored = connected ? null : await readBridgeSession(accountId);
+    const bridge = connected || await adapterFor(account.type).create(account, {}, null);
+    try {
+      await bridge.logOut(stored?.session);
+    } catch {
+      throw new ServerError('WhatsApp could not unlink this device. Reconnect and retry.', { status: 503, code: 'WHATSAPP_UNPAIR_FAILED' });
+    } finally {
+      if (!connected) await bridge.destroy();
+    }
+  } else if (account?.type === 'signal' && account.bridge?.paired) {
     const stored = await readBridgeSession(accountId);
     const adapter = adapterFor(account.type);
     const bridge = await adapter.create(account, {}, () => {});

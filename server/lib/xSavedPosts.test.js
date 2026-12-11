@@ -418,13 +418,20 @@ describe('saved X post triage signals', () => {
 
 describe('saved X post watch settings', () => {
   it('fills defaults and drops unsupported values', () => {
-    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, allowMindHostedRenders: false, ignoreOwnReplyLikes: true });
+    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, allowMindHostedRenders: false, ignoreReplyLikes: true, ignoreOwnReplyLikes: true });
     expect(normalizeXSavedWatch({ enabled: true, sources: ['bookmark', 'other'], intervalMinutes: 7, triage: 'mind' }))
-      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, allowMindHostedRenders: false, ignoreOwnReplyLikes: true });
+      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, allowMindHostedRenders: false, ignoreReplyLikes: true, ignoreOwnReplyLikes: true });
   });
 
   it('preserves the explicit reply-like opt-out', () => {
-    expect(normalizeXSavedWatch({ ignoreOwnReplyLikes: false }).ignoreOwnReplyLikes).toBe(false);
+    expect(normalizeXSavedWatch({ ignoreOwnReplyLikes: false })).toMatchObject({ ignoreReplyLikes: false, ignoreOwnReplyLikes: false });
+    expect(normalizeXSavedWatch({ ignoreReplyLikes: false })).toMatchObject({ ignoreReplyLikes: false, ignoreOwnReplyLikes: true });
+  });
+
+  it('normalizes the hosted render opt-in independently of the reply filter', () => {
+    expect(normalizeXSavedWatch({ allowMindHostedRenders: true, ignoreReplyLikes: false })).toMatchObject({
+      allowMindHostedRenders: true, allowMindRenders: false, ignoreReplyLikes: false,
+    });
   });
 
   it('is due only when enabled and the interval has passed', () => {

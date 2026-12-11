@@ -21,6 +21,10 @@ const L = CODE_ANIMATION_LIMITS;
 const uploadFilenameSchema = z.string().trim().min(1).max(256)
   .regex(/^[^/\\]+$/, 'filename must be an upload basename');
 
+export const asciiImageLoopSchema = z.object({
+  filename: uploadFilenameSchema.regex(/^[^:\0]+$/, 'filename must be an upload basename'),
+}).strict();
+
 const optionalId = z.preprocess(emptyToNull, z.string().trim().min(1).max(128).nullable().optional());
 
 // Optional film style grammar (#10253): kebab-case id that must exist in the catalog.

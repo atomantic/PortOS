@@ -38,6 +38,12 @@ export const startCodeAnimationTask = (input, options) => request('/code-animati
   ...options,
 });
 
+export const renderAsciiImageLoop = (filename, options) => request('/code-animation/presets/ascii-image-loop', {
+  method: 'POST',
+  body: JSON.stringify({ filename }),
+  ...options,
+});
+
 // The vendored three.js modules (path + source) a three-renderer preview inlines.
 export const getCodeAnimationThreeVendor = (options) => request('/code-animation/vendor/three', options);
 

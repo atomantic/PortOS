@@ -29,7 +29,7 @@ import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
  */
 
 import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
-import { planGrokClipDurations } from '../../lib/grokVideoClip.js';
+import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { nearestReactorAspect } from '../../lib/reactorVideoClip.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
@@ -136,13 +136,11 @@ export function resolveVideoBackendPin(project, settings, { target = RENDER_TARG
  */
 export function grokVideoJobParams(settings, { sourceImagePath = null, durationSeconds } = {}) {
   const grok = settings?.imageGen?.grok || {};
-  const chainDurations = planGrokClipDurations(durationSeconds);
   return {
     mode: VIDEO_GEN_MODE.GROK,
     videoMode: sourceImagePath ? 'image' : 'text',
     grokPath: grok.grokPath,
-    duration: chainDurations[0],
-    ...(chainDurations.length > 1 ? { chainDurations } : {}),
+    ...grokVideoClipParams(durationSeconds),
     ...(grok.aspectRatio ? { aspectRatio: grok.aspectRatio } : {}),
   };
 }

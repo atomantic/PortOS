@@ -132,7 +132,7 @@ export async function startCodeAnimationExport(id, deps = {}) {
 
 async function startAdmittedExport(id, deps) {
   const {
-    enqueueJob = (await import('../mediaJobQueue/index.js')).enqueueJob,
+    enqueueJob,
     beatGrid = async (track, source = 'music') => {
       const [{ resolveMusicTrackPath }, { getBeatGrid }] = await Promise.all([import('../pipeline/audioMux.js'), import('../../lib/beatGrid.js')]);
       const path = source === 'upload' ? resolveAudioUpload(track) : await resolveMusicTrackPath(track);
@@ -161,28 +161,37 @@ async function startAdmittedExport(id, deps) {
   if (durationSeconds > EXPORT_MAX_DURATION_SEC) notes.push(`The export is capped at ${EXPORT_MAX_DURATION_SEC}s; this animation runs ${durationSeconds}s.`);
   const song = audio.musicTrack ? await beatGrid(audio.musicTrack)
     : audio.audioUpload ? await beatGrid(audio.audioUpload, 'upload') : null;
-  // One staging directory per export: a queued render snapshots its directory
-  // only when it starts, so a later export must never rewrite an earlier one's.
-  const directory = `${EXPORT_DIRECTORY_ROOT}/${id}/${randomUUID()}`;
+  // A three.js film imports `three` by bare name; the host's import map plus the
+  // hashed vendored modules beside it are the only code the render may load.
+  const three = importsThree(html);
+  const page = three ? injectThreeImportMap(html) : html;
+  const queued = await queueCodeAnimationComposition({
+    group: id,
+    html: injectExportShim(page, buildExportShim({ song })),
+    stagedFiles: three ? threeStagedFiles : undefined,
+    audio,
+    enqueueJob,
+  });
+  console.log(`🎬 Code animation ${id.slice(0, 8)} frame-exact export queued as ${queued.jobId}`);
+  return { ...queued, notes };
+}
+
+/** Stage one immutable composition per job, since the renderer snapshots on start. */
+export async function queueCodeAnimationComposition({ group, html, stagedFiles, audio, enqueueJob }) {
+  const enqueue = enqueueJob ?? (await import('../mediaJobQueue/index.js')).enqueueJob;
+  const directory = `${EXPORT_DIRECTORY_ROOT}/${group}/${randomUUID()}`;
   const dir = join(PATHS.data, directory);
-  await sweepStaleStagings(join(PATHS.data, EXPORT_DIRECTORY_ROOT, id));
-  let queued;
+  await sweepStaleStagings(join(PATHS.data, EXPORT_DIRECTORY_ROOT, group));
   try {
     await mkdir(dir, { recursive: true });
-    // A three.js film imports `three` by bare name; the host's import map plus the
-    // hashed vendored modules beside it are the only code the render may load.
-    const three = importsThree(html);
-    const page = three ? injectThreeImportMap(html) : html;
-    await atomicWrite(join(dir, 'index.html'), injectExportShim(page, buildExportShim({ song })));
-    if (three) {
-      for (const { rel, data } of await threeStagedFiles()) await atomicWrite(join(dir, rel), data);
+    await atomicWrite(join(dir, 'index.html'), html);
+    if (stagedFiles) {
+      for (const { rel, data } of await stagedFiles()) await atomicWrite(join(dir, rel), data);
     }
-    queued = await enqueueJob({ kind: 'html-composition', params: { directory, ...audio } });
+    return await enqueue({ kind: 'html-composition', params: { directory, ...audio } });
   } catch (error) {
-    // Nothing references this staging yet (the enqueue failed or never ran), so it is litter.
+    // Nothing references this staging yet (the enqueue failed or never ran).
     await rm(dir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
-  console.log(`🎬 Code animation ${id.slice(0, 8)} frame-exact export queued as ${queued.jobId}`);
-  return { ...queued, notes };
 }

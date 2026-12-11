@@ -6,6 +6,7 @@ import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { createHash } from 'crypto';
+import sharp from 'sharp';
 import { canonicalStringify } from '../lib/objects.js';
 import { codeAnimationPackageSchema, createCodeAnimationPackage, summarizeCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../lib/codeAnimationPackage.js';
 import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
@@ -120,6 +121,34 @@ const makeApp = () => {
   app.use(errorMiddleware);
   return app;
 };
+
+describe('ASCII image-loop preset', () => {
+  it('uses the composition queue without contacting a model for a valid upload', async () => {
+    const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#27b4c1' } }).png().toBuffer();
+    writeFileSync(join(PATHS.uploads, 'texture.png'), png);
+    const response = await request(makeApp()).post('/api/code-animation/presets/ascii-image-loop').send({ filename: 'texture.png' });
+    expect(response.status).toBe(202);
+    expect(enqueueJob).toHaveBeenCalledWith({
+      kind: 'html-composition',
+      params: { directory: expect.stringMatching(/^code-animation-exports\/ascii-image-loop\//) },
+    });
+    expect(resolveProviderAndModel).not.toHaveBeenCalled();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https://example.com/image.png', 400],
+    ['../image.png', 400],
+    ['missing-image.png', 404],
+    ['abc12345-theme.mp3', 400],
+    ['abc12345-hero.png', 400],
+  ])('rejects invalid input %s before queueing', async (filename, status) => {
+    const response = await request(makeApp()).post('/api/code-animation/presets/ascii-image-loop').send({ filename });
+    expect(response.status).toBe(status);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+});
 
 const UNIVERSE = {
   id: 'universe-1',

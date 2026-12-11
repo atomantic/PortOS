@@ -384,7 +384,19 @@ describe('videoGen routes', () => {
     it('rejects an unsupported grokDuration', async () => {
       const r = await request(app).post('/api/video-gen/').send({ backend: 'grok', prompt: 'a fox', grokDuration: 7 });
       expect(r.status).toBe(400);
+      const tooLong = await request(app).post('/api/video-gen/').send({ backend: 'grok', prompt: 'a fox', grokDuration: 45 });
+      expect(tooLong.status).toBe(400);
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('queues a 30-second grok video as two chained 15-second clips', async () => {
+      const { getSettings } = await import('../services/settings.js');
+      getSettings.mockResolvedValueOnce({ imageGen: { grok: { enabled: true, grokPath: '/opt/grok' } } });
+      const r = await request(app).post('/api/video-gen/').send({ backend: 'grok', prompt: 'a fox', grokDuration: '30' });
+      expect(r.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({
+        mode: 'grok', duration: 15, chainDurations: [15, 15],
+      });
     });
 
     it('does not touch the grok path for default local renders', async () => {

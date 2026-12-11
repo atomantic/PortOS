@@ -29,6 +29,7 @@ export const xSavedWatchSchema = z.object({
   triage: z.enum(X_SAVED_TRIAGE_MODES).optional(),
   allowMindRenders: z.boolean().optional(),
   allowMindHostedRenders: z.boolean().optional(),
+  ignoreReplyLikes: z.boolean().optional(),
   ignoreOwnReplyLikes: z.boolean().optional(),
 }).strict();
 export const xSavedListQuerySchema = z.object({

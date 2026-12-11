@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const getVideoHistoryItem = vi.fn();
 const extendVideoHistoryItem = vi.fn();
@@ -56,5 +57,33 @@ describe('TakeExtend', () => {
     await screen.findByText(/7s at 720p, about an unknown price/);
     expect(screen.getByRole('button', { name: 'Send for unknown price' })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\$0\.00/);
+  });
+
+  it('discards a deferred preview after prompt or source changes and sends only a newly reviewed input', async () => {
+    const user = userEvent.setup();
+    getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });
+    let resolvePreview;
+    const stalePreview = new Promise((resolve) => { resolvePreview = resolve; });
+    extendVideoHistoryItem.mockImplementation((_id, body) => body.dryRun ? stalePreview : Promise.resolve({ jobId: 'job' }));
+    const { rerender } = render(<TakeExtend projectId="p1" scene={scene} take={take('veo4')} />);
+    await user.click(await screen.findByRole('button', { name: /Extend this clip/ }));
+    await user.type(screen.getByLabelText(/What happens next/), 'First prompt');
+    await user.click(screen.getByRole('button', { name: 'Preview price' }));
+    expect(extendVideoHistoryItem).toHaveBeenLastCalledWith('veo4', expect.objectContaining({ prompt: 'First prompt', dryRun: true }), { silent: true });
+    await user.clear(screen.getByLabelText(/What happens next/));
+    await user.type(screen.getByLabelText(/What happens next/), 'Edited prompt');
+    await act(async () => resolvePreview({ seconds: 7, resolution: '720p', estimatedCostUsd: 1.05, body: { prompt: 'First prompt' } }));
+    expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
+
+    extendVideoHistoryItem.mockImplementation((_id, body) => body.dryRun
+      ? Promise.resolve({ seconds: 7, resolution: '720p', estimatedCostUsd: 2, body })
+      : Promise.resolve({ jobId: 'job' }));
+    await user.click(screen.getByRole('button', { name: 'Preview price' }));
+    expect(extendVideoHistoryItem).toHaveBeenLastCalledWith('veo4', expect.objectContaining({ prompt: 'Edited prompt', dryRun: true }), { silent: true });
+    await screen.findByText(/7s at 720p/);
+    expect(screen.getByRole('button', { name: 'Send for $2.00' }).disabled).toBe(false);
+
+    rerender(<TakeExtend projectId="p1" scene={{ sceneId: 's2' }} take={take('veo4')} />);
+    expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
   });
 });

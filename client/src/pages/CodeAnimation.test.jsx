@@ -51,6 +51,7 @@ vi.mock('../services/apiCodeAnimation.js', () => ({
     providerPolicy: 'local-free',
   }),
   startCodeAnimationTask: vi.fn(),
+  renderAsciiImageLoop: vi.fn(),
 }));
 vi.mock('../services/apiSystem.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -111,6 +112,7 @@ import {
   getCodeAnimationJob,
   listCodeAnimationJobPage,
   requestCodeAnimationPoster,
+  renderAsciiImageLoop,
   getCodeAnimationOptions,
   getFilmStyle,
   listFilmStyles,
@@ -119,6 +121,7 @@ import {
 } from '../services/apiCodeAnimation.js';
 import { listMoodBoardNames } from '../services/apiMoodBoard.js';
 import { listTracks } from '../services/apiTracks.js';
+import { uploadFile } from '../services/apiMedia.js';
 import { listUniverseNames, listUniverseStyles } from '../services/apiUniverseBuilder.js';
 
 const OPTIONS = {
@@ -209,6 +212,35 @@ describe('Code Animation page', () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it('reuses an uploaded reference to render and play an ASCII loop without a model selection', async () => {
+    const user = userEvent.setup();
+    const events = { close: vi.fn() };
+    const EventSourceMock = vi.fn(function () { return events; });
+    vi.stubGlobal('EventSource', EventSourceMock);
+    onTestFinished(() => vi.unstubAllGlobals());
+    uploadFile.mockResolvedValue({ filename: 'abcdef12-texture.png', path: '/api/uploads/abcdef12-texture.png' });
+    renderAsciiImageLoop.mockResolvedValue({ jobId: 'ascii-1' });
+    await renderPage();
+    const button = screen.getByRole('button', { name: 'Render ASCII loop' });
+    expect(button).toBeDisabled();
+
+    const file = new File(['example'], 'texture.png', { type: 'image/png' });
+    await user.upload(screen.getByLabelText(/reference images/i), file);
+    await user.selectOptions(await screen.findByLabelText('Source image'), 'abcdef12-texture.png');
+    await user.click(button);
+    expect(uploadFile).toHaveBeenCalledOnce();
+    expect(renderAsciiImageLoop).toHaveBeenCalledWith('abcdef12-texture.png', { silent: true });
+    expect(startCodeAnimationGeneration).not.toHaveBeenCalled();
+    expect(button).toBeDisabled();
+    expect(EventSourceMock).toHaveBeenCalledWith('/api/html-composition/ascii-1/events');
+
+    await act(async () => events.onmessage({ data: JSON.stringify({ type: 'complete', result: { path: '/data/videos/ascii-1.mp4' } }) }));
+    expect(screen.getByLabelText('Rendered ASCII image loop')).toHaveAttribute('src', '/data/videos/ascii-1.mp4');
+    expect(screen.getByLabelText('Rendered ASCII image loop')).toHaveAttribute('loop');
+    expect(screen.getByRole('link', { name: 'Saved to Media History' })).toHaveAttribute('href', '/media/history');
+    expect(button).toBeEnabled();
+  });
 
   it('creates distinct UUID draft routes and restores each brief independently', async () => {
     const user = userEvent.setup();

@@ -39,6 +39,7 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
   triage: 'mind',
   allowMindRenders: false,
   allowMindHostedRenders: false,
+  ignoreReplyLikes: true,
   ignoreOwnReplyLikes: true,
 });
 
@@ -327,6 +328,7 @@ export function normalizeXSavedWatch(raw) {
     triage: X_SAVED_TRIAGE_MODES.includes(value.triage) ? value.triage : DEFAULT_X_SAVED_WATCH.triage,
     allowMindRenders: value.allowMindRenders === true,
     allowMindHostedRenders: value.allowMindHostedRenders === true,
+    ignoreReplyLikes: typeof value.ignoreReplyLikes === 'boolean' ? value.ignoreReplyLikes : value.ignoreOwnReplyLikes !== false,
     ignoreOwnReplyLikes: value.ignoreOwnReplyLikes !== false,
   };
 }

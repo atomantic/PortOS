@@ -526,7 +526,11 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
       const { withSignalBridgeActivity } = await import('./messageBridges/signalActivity.js');
       return withSignalBridgeActivity(accountId, messages, sentMessages, store);
     }
-    return store(messages, sentMessages, (added, sent) => recordMessageActivity(account, [...added, ...sent]));
+    return store(messages, sentMessages, async (added, sent) => {
+      const rows = [...added, ...sent];
+      await recordMessageActivity(account, rows);
+      if (account.type === 'whatsapp') await logMessageTouchpoints(account, rows);
+    });
   });
 }
 
@@ -648,7 +652,7 @@ export async function updateMessageEvaluations(evaluations, messages) {
 function toIdentity(participant) {
   if (!participant) return null;
   if (typeof participant === 'string') return { email: participant };
-  return { email: participant.email || '', name: participant.name || '' };
+  return { email: participant.email || '', name: participant.name || '', ...(participant.phone ? { phone: participant.phone } : {}) };
 }
 
 // Auto-log Tribe touchpoints for synced messages (#2033). Deterministic: the
@@ -670,7 +674,8 @@ export async function logMessageTouchpoints(account, messages = []) {
   };
   const candidates = [];
   for (const message of messages) {
-    const participants = [message.from, ...(message.to || []), ...(message.cc || [])];
+    const participants = account.type === 'whatsapp' && message.labels?.includes('SENT')
+      ? message.to || [] : [message.from, ...(message.to || []), ...(message.cc || [])];
     const identities = participants
       .map(toIdentity)
       .filter((identity) => {
@@ -679,7 +684,7 @@ export async function logMessageTouchpoints(account, messages = []) {
         if (email && email === selfEmail) return false; // exclude the account owner
         // Keep name-only participants too so the matcher's unique-name fallback
         // still applies (mirrors the calendar path, which passes every identity).
-        return Boolean(email || identity.name);
+        return Boolean(email || identity.name || identity.phone);
       });
     if (identities.length === 0) continue;
     const when = message.date || new Date().toISOString();
@@ -711,7 +716,9 @@ export async function logMessageTouchpoints(account, messages = []) {
 // auto-log path) and off the module graph for callers that never sync.
 export async function recordMessageActivity(account, messages = []) {
   const { messageActivityCandidates, recordEvents } = await import('./humanActivity.js');
-  const candidates = messageActivityCandidates(account, messages);
+  const candidates = account.type === 'whatsapp'
+    ? (await import('./messageBridges/whatsappMessages.js')).whatsappActivityCandidates(account, messages)
+    : messageActivityCandidates(account, messages);
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
   return recordEvents(candidates);
 }

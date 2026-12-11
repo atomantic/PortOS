@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Clapperboard, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
@@ -29,6 +29,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
   const [plan, setPlan] = useState(null);
   const [working, setWorking] = useState(false);
   const promptId = useId();
+  const previewRequest = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -38,17 +39,25 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
 
   if (!model) return null;
   const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId };
-  const call = async (dryRun) => {
+  const inputKey = JSON.stringify([take.assetId, projectId, scene.sceneId, take.takeId, prompt]);
+  const currentPlan = plan?.inputKey === inputKey ? plan : null;
+  const call = async (dryRun, requestId = null, input = { assetId: take.assetId, prompt, target }) => {
     setWorking(true);
-    const result = await extendVideoHistoryItem(take.assetId, { prompt, dryRun, musicVideo: target }, { silent: true }).catch((err) => {
+    const result = await extendVideoHistoryItem(input.assetId, { prompt: input.prompt, dryRun, musicVideo: input.target }, { silent: true }).catch((err) => {
       toast.error(err?.message || 'Could not extend this clip');
       return null;
     });
-    setWorking(false);
+    if (requestId === null || previewRequest.current === requestId) setWorking(false);
     return result;
   };
-  const preview = async () => { const result = await call(true); if (result) setPlan(result); };
+  const preview = async (input) => {
+    const requestId = ++previewRequest.current;
+    const result = await call(true, requestId, input);
+    const responseInputKey = JSON.stringify([input.assetId, input.target.projectId, input.target.sceneId, input.target.takeId, input.prompt]);
+    if (result && previewRequest.current === requestId) setPlan({ ...result, inputKey: responseInputKey });
+  };
   const send = async () => {
+    if (!currentPlan || working) return;
     const result = await call(false);
     if (!result) return;
     toast.success('Extending the clip. It arrives here as a new take.');
@@ -70,25 +79,25 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
     <div className="space-y-1 rounded border border-port-border bg-port-bg p-1 text-[10px]">
       <label htmlFor={promptId} className="block text-port-text-muted">What happens next ({model.label})</label>
       <textarea id={promptId} value={prompt} rows={3} maxLength={20000}
-        onChange={(e) => { setPrompt(e.target.value); setPlan(null); }}
+        onChange={(e) => { ++previewRequest.current; setWorking(false); setPrompt(e.target.value); setPlan(null); }}
         className="w-full rounded border border-port-border bg-port-card px-1 py-0.5 text-[11px]" />
-      {plan && (
+      {currentPlan && (
         <div className="space-y-1">
-          <p>{plan.seconds}s at {plan.resolution}, about {plan.estimatedCostUsd == null ? 'an unknown price' : formatUsd(plan.estimatedCostUsd)}</p>
+          <p>{currentPlan.seconds}s at {currentPlan.resolution}, about {currentPlan.estimatedCostUsd == null ? 'an unknown price' : formatUsd(currentPlan.estimatedCostUsd)}</p>
           <details>
             <summary className="cursor-pointer">Show full request</summary>
-            <pre className="whitespace-pre-wrap break-words">{JSON.stringify(plan.body, null, 2)}</pre>
+            <pre className="whitespace-pre-wrap break-words">{JSON.stringify(currentPlan.body, null, 2)}</pre>
           </details>
         </div>
       )}
       <div className="flex flex-wrap gap-1">
-        <button type="button" disabled={working || !prompt.trim()} onClick={preview}
+        <button type="button" disabled={working || !prompt.trim()} onClick={() => preview({ assetId: take.assetId, prompt, target })}
           className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />} Preview price
         </button>
-        <button type="button" disabled={working || !plan} onClick={send}
+        <button type="button" disabled={working || !currentPlan} onClick={send}
           className="rounded bg-port-accent/20 px-1.5 py-0.5 text-port-accent pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
-          Send for {plan ? (plan.estimatedCostUsd == null ? 'unknown price' : formatUsd(plan.estimatedCostUsd)) : 'preview first'}
+          Send for {currentPlan ? (currentPlan.estimatedCostUsd == null ? 'unknown price' : formatUsd(currentPlan.estimatedCostUsd)) : 'preview first'}
         </button>
         <button type="button" onClick={() => { setOpen(false); setPlan(null); }}
           className="rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0">Cancel</button>

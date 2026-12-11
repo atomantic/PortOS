@@ -9,7 +9,7 @@ import { SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS } fro
 
 import { RENDER_TARGET_BACKEND_AUTO, RECORD_RENDER_MODEL_MAX } from './renderTargets.js';
 import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';
-import { GROK_VIDEO_DURATIONS } from './grokVideoClip.js';
+import { GROK_VIDEO_DURATIONS, GROK_VIDEO_LENGTHS } from './grokVideoClip.js';
 import { PM2_PROCESS_NAME_MAX, PM2_PROCESS_NAME_RE } from '../../lib/pm2ProcessName.js';
 import { providerRefSchema } from './zodCompat.js';
 
@@ -48,6 +48,10 @@ export const seriesDesignSchema = z.object({
 // Clip lengths grok's image_to_video delivers, as a union from the shared list (grokVideoClip.js). `z.literal` per value keeps the "expected 6 | 10" message; shared by routes/videoGen.js and the sprite animation schemas.
 export const grokVideoDurationSchema = z.union(
   GROK_VIDEO_DURATIONS.map((d) => z.literal(d)),
+);
+// A Grok video request's length, including the chained lengths past one clip (grokVideoClip.js).
+export const grokVideoLengthSchema = z.union(
+  GROK_VIDEO_LENGTHS.map((d) => z.literal(d)),
 );
 
 // Shared "valid model id" base (bounds + charset) for cloud-CLI model ids, derived per consumer so a tweak lands everywhere (settings schemas, universe render override, sprite pins).

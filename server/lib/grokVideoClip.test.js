@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   GROK_VIDEO_DURATIONS, GROK_VIDEO_DEFAULT_DURATION, resolveGrokDuration, nearestGrokDuration,
-  planGrokClipDurations, grokVideoBillableUnits,
+  planGrokClipDurations, grokVideoBillableUnits, GROK_VIDEO_LENGTHS, grokVideoClipParams,
 } from './grokVideoClip.js';
 
 describe('grokVideoClip', () => {
@@ -64,6 +64,18 @@ describe('nearestGrokDuration — translating another backend\'s continuous leng
     expect(planGrokClipDurations(30)).toEqual([15, 15]);
     expect(planGrokClipDurations(45)).toEqual([15, 15, 15]);
     expect(planGrokClipDurations(90)).toEqual([15, 15, 15, 15]);
+  });
+
+  it('chains the fewest clips with the least overshoot for each offered length', () => {
+    expect(GROK_VIDEO_LENGTHS).toEqual([6, 10, 15, 20, 25, 30]);
+    expect(GROK_VIDEO_LENGTHS.map(planGrokClipDurations)).toEqual([[6], [10], [15], [10, 10], [15, 10], [15, 15]]);
+    expect(planGrokClipDurations(17)).toEqual([10, 10]);
+    expect(planGrokClipDurations(31)).toEqual([15, 10, 6]);
+  });
+
+  it('builds job params with a chain only past one clip', () => {
+    expect(grokVideoClipParams(10)).toEqual({ duration: 10 });
+    expect(grokVideoClipParams('30')).toEqual({ duration: 15, chainDurations: [15, 15] });
   });
 
   it('accepts a numeric string', () => {

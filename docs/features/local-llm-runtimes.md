@@ -5,7 +5,7 @@ Manage servers in **Models → Runtimes** and enable presets in **AI Providers**
 | Host | Runtime | Default API |
 | --- | --- | --- |
 | Apple Silicon, macOS 14+ | [MTPLX](#mtplx-on-apple-silicon) native MTP | `http://127.0.0.1:8000/v1` |
-| NVIDIA RTX 3090 (24 GB), Linux or WSL2 | [vLLM](#vllm-on-rtx-3090) with DFlash 2 | `http://127.0.0.1:18020/v1` |
+| NVIDIA RTX 3090 (24 GB), Windows or Linux | llama.cpp on demand; [existing vLLM](#vllm-on-rtx-3090) remains supported | `http://127.0.0.1:5568/v1` (llama.cpp) |
 | NVIDIA H200 or Blackwell, Linux or WSL2 | [SGLang](#sglang-on-hopper-or-blackwell) | `http://127.0.0.1:18021/v1` |
 | Hardware supported by llama.cpp | [llama-server](#speculative-decoding-in-llama-server) with compatible base and draft GGUFs | Use the configured runtime port |
 
@@ -52,10 +52,16 @@ benchmarked Apple Silicon trial path.
 
 **Start with PortOS** (llama.cpp, in the Voice Brain picker) replays the last launch line PortOS started when PortOS boots, independent of the PM2 dump. Each explicit start or alias relaunch saves that line to `settings.localLlm.llama.launch`; tuning sweeps do not. Switching it on while the server is stopped starts it immediately, and switching it off leaves a running server alone. One-click Conversational Gemma setup turns it on.
 
+## llama.cpp on demand on Windows
+
+In **Models → Runtimes → llama-server**, choose a compatible GGUF and start it when needed. On an RTX 3090, Inkling 2 Mini Q4 is the default local recommendation when fleet hosting is off. Use the existing WinGet installation if PortOS detects it. Stop the standalone runtime when you need the GPU back for other work. This does not require Docker or WSL2.
+
 ## vLLM on RTX 3090
 
-1. Use Compose 2.24.4+ and the NVIDIA Container Toolkit (driver 580+). On Windows, enable Docker Desktop integration and keep the project and weights in a Linux WSL2 distro.
-2. Open the vLLM provider readiness checklist and use **Clone, build & prepare**. The guided install prepares the pinned Compose checkout, image, checkpoint and key. For an operator-prepared checkout, use `~/qwen-serving` or set `VLLM_QWEN_PROJECT_DIR`. PortOS can discover the WSL location. For an override from Windows use a readable UNC path under `\\wsl.localhost\<distro>`.
+PortOS no longer ships or provisions the legacy HyperQwen build. For new single-machine setups, use [llama.cpp](#llamacpp-on-demand-on-windows) on demand. Existing Compose projects, images, weights, and provider settings are not removed. This change does not patch an image already installed on a machine.
+
+1. For an already-prepared runtime, use the existing Compose and NVIDIA container environment. On Windows the project and weights should remain in WSL2.
+2. PortOS discovers existing projects at `~/qwen-serving` or via `VLLM_QWEN_PROJECT_DIR` (use a readable WSL UNC path on Windows).
 3. In a manual checkout, set the following in the project's `.env` so Qwen tool calls return as structured events.
 
    ```ini
@@ -63,7 +69,7 @@ benchmarked Apple Silicon trial path.
    ```
 
 4. Use the checklist **Start** after preparing a complete checkpoint. Start uses the serving service without building, pulling or starting Compose dependencies. Stop other GPU workloads first. If WSL2 startup fails on the GPU memory gate, try `GPU_UTIL=0.93` in the project `.env`.
-5. Verify model discovery with `curl -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:18020/v1/models`. Enable **OpenCode vLLM TUI (Qwen3.8-27B)**. Supply the key from the project if setup did not fill it, refresh models, and use the served ID (seeded as `qwen3.8-27b`). In **Generation Defaults**, set thinking off and temperature near 0.7 for coding.
+5. Verify model discovery with `curl -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:18020/v1/models`. Enable **OpenCode vLLM TUI (Qwen3.8-27B)**. Supply the key from the project, refresh models, and use the served ID (seeded as `qwen3.8-27b`). In **Generation Defaults**, set thinking off and temperature near 0.7 for coding.
 
 PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEIGHTS_DIR` points readiness checks at an alternate host-visible path. The Compose bind mount must also match. If `MODEL` names a Hub repo, mount its cache, set `HF_HUB_OFFLINE=1` and `VERIFY=0`, and keep the selected snapshot under `refs/main`. Leave `DFLASH_TOKENS` at the default for long agent contexts.
 

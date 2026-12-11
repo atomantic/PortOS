@@ -26,8 +26,8 @@ import { useSlackOAuthReturn } from './slackOAuth.js';
 import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
 import BridgePairingPanel from './BridgePairingPanel';
 
-const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare, imessage: MessageSquare };
-const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal', imessage: 'iMessage' };
+const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare, whatsapp: MessageSquare, imessage: MessageSquare };
+const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal', whatsapp: 'WhatsApp', imessage: 'iMessage' };
 const BRIDGE_TYPES = new Set(BRIDGE_ACCOUNT_TYPES);
 
 const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
@@ -402,6 +402,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 <option value="telegram">Telegram (pair on this computer)</option>
                 <option value="slack">Slack (workspace OAuth)</option>
                 <option value="signal">Signal (link a device)</option>
+                <option value="whatsapp">WhatsApp (receive only)</option>
                 {supportsImessage && !hasImessage && <option value="imessage">iMessage (Messages on this Mac)</option>}
               </select>
             </FormField>

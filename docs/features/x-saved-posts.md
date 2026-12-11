@@ -8,7 +8,7 @@ PortOS reads `x.com/<you>/likes` and `x.com/i/bookmarks` in its own managed brow
 
 The watch is off until you turn on **Watch automatically**. Pick likes, bookmarks or both, and how often to check (15 minutes to daily). **Check now** runs a check at any time. The first successful read of each source (likes, bookmarks) records what you had already saved there as **Saved before watching**, so turning the watch on, or adding a source later, does not act on years of old saves. Every read first confirms the PortOS browser is signed in as this account and stops with a hint if it is not, so another account's bookmarks never land here. Paste any post URL into **Add post** to run it through the checklist by hand.
 
-**Ignore likes on replies to your posts** is on by default per X account. A like alone does not queue a reply whose parent belongs to that account. Bookmark the reply or add its URL manually to include it. Turning the filter off restores eligible likes on the next check. Existing tasks and completed history stay intact. Replies whose parent author could not be verified are kept.
+**Which liked posts to watch** defaults to source posts: a like on a confirmed reply to any post stays out of pending triage. Quote posts still count as source posts unless they are themselves replies. Existing explicit settings to include all replies are preserved. You can instead skip only replies to your own posts or include all replies. Bookmarks and manual saves override the filter. Existing tasks and completed history stay intact. An unreadable post is not assumed to be a reply.
 
 ## The checklist
 
