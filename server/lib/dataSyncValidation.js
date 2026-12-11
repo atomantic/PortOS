@@ -4,7 +4,7 @@
 
 import { z } from './schema/index.js';
 import { TOMBSTONE_GRACE_MS } from './tombstones.js';
-import { MAX_MANIFEST_SLOTS } from './syncManifest.js';
+import { HELD_RECEIPT_PAIR, MAX_HELD_QUERY_LENGTH, MAX_MANIFEST_SLOTS } from './syncManifest.js';
 
 // MUST stay in sync with dataSync.getSupportedCategories() — a category
 // registered in the service but absent here 400s before its snapshot/checksum
@@ -44,6 +44,9 @@ export const syncChecksumQuerySchema = z.object({
 export const syncSnapshotQuerySchema = z.object({
   forPeer: forPeerQueryField,
   slots: slotsQueryField,
+  held: z.string().max(MAX_HELD_QUERY_LENGTH).transform(value => new Map(
+    value.split(',').filter(pair => HELD_RECEIPT_PAIR.test(pair)).map(pair => pair.split(':')),
+  )).optional().catch(undefined),
 });
 
 // Legacy image libraries enumerated only PNG. A malformed declaration provides

@@ -115,13 +115,13 @@ const checksumSource = (cat, exclude) => (cat.getManifest ? cat.getManifest() : 
  * serve one. Served at `/api/sync/:category/manifest` and read locally by the
  * orchestrator as "what do we already hold?" — see `lib/syncManifest.js`.
  */
-export async function getManifest(category) {
+export async function getManifest(category, options) {
   const cat = CATEGORIES[category];
   if (!cat?.getManifest) return null;
   // Same envelope a snapshot carries, so the receiver's schema-version gate
   // still fires on the path where a manifest with no stale slots stands in for
   // a snapshot fetch (a tombstone-only cycle).
-  return { ...(await cat.getManifest()), portosMeta: await buildPortosMeta() };
+  return { ...(await cat.getManifest(options)), portosMeta: await buildPortosMeta() };
 }
 
 /**
@@ -139,14 +139,14 @@ export async function getManifest(category) {
  * per-instance slots the caller diffed as stale. Absent — every non-manifest
  * category, and any older peer — serves the whole payload.
  */
-export async function getSnapshot(category, { forPeerId, slots } = {}) {
+export async function getSnapshot(category, { forPeerId, slots, held } = {}) {
   const cat = CATEGORIES[category];
   if (!cat) return null;
   const exclude = await resolveExcludeSet(category, forPeerId);
   // `slots` narrows a manifest-serving category to the entries the caller says
   // it is missing. Every other category ignores the option and serves the whole
   // payload, exactly as before.
-  const snap = await cat.getSnapshot({ exclude, slots });
+  const snap = await cat.getSnapshot({ exclude, slots, held });
   // Stamp the sender's PortOS version + schema versions on every outbound
   // snapshot. Receivers compare against their own PORTOS_SCHEMA_VERSIONS in
   // `applyRemote` and reject ahead-mismatches before any data is merged.

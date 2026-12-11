@@ -4,7 +4,7 @@
  */
 
 import { logFailureWithStack } from '../../lib/failureLogging.js';
-import { isManifestEnvelope, diffManifestSlots, MAX_MANIFEST_SLOTS } from '../../lib/syncManifest.js';
+import { isManifestEnvelope, diffManifestSlots, HELD_RECEIPT_PAIR, MAX_HELD_QUERY_LENGTH, MAX_MANIFEST_SLOTS } from '../../lib/syncManifest.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import * as dataSync from '../dataSync.js';
 import {
@@ -23,17 +23,29 @@ const lastLibraryFetchMs = new Map();
 
 // `?slots=` for the narrowed snapshot fetch — empty (whole payload) whenever no
 // manifest resolved. Joined with `&` when `?forPeer=` already opened the query.
-const slotsQsOf = (manifest, forPeerQs) => (manifest
-  ? `${forPeerQs ? '&' : '?'}slots=${manifest.slots.map(encodeURIComponent).join(',')}`
-  : '');
+function slotsQsOf(manifest, forPeerQs) {
+  if (!manifest) return '';
+  const slots = `${forPeerQs ? '&' : '?'}slots=${manifest.slots.map(encodeURIComponent).join(',')}`;
+  if (!manifest.held) return slots;
+  // Leave oversized legacy slot queries unchanged; optional hints share one query budget.
+  const budget = MAX_HELD_QUERY_LENGTH - forPeerQs.length - slots.length - '&held='.length;
+  let held = '';
+  for (const id of manifest.slots) {
+    const pair = `${id}:${manifest.held[id]}`;
+    if (!HELD_RECEIPT_PAIR.test(pair)) continue;
+    if (held.length + pair.length + 1 > budget) break;
+    held += (held ? ',' : '') + pair;
+  }
+  return held ? `${slots}&held=${held}` : slots;
+}
 
 /**
  * Ask a peer for a manifest-serving category's per-slot version map and diff it
  * against ours so the snapshot fetch carries only slots that moved.
  * Returns `null` (fall back to full snapshot) on unsupported/older/malformed peers.
  */
-async function resolveStaleSlots(peer, category, forPeerQs) {
-  const local = await dataSync.getManifest(category).catch(() => null);
+async function resolveStaleSlots(peer, category, forPeerQs, includeHeld) {
+  const local = await dataSync.getManifest(category, { includeHeld }).catch(() => null);
   if (!local) return null;
   const remote = await fetchPeer(peer, `/api/sync/${category}/manifest${forPeerQs}`);
   if (!isManifestEnvelope(remote)) return null;
@@ -41,6 +53,7 @@ async function resolveStaleSlots(peer, category, forPeerQs) {
   return {
     // Do not cache checksum on a truncated diff so remaining slots pull next cycle.
     checksum: stale.length > MAX_MANIFEST_SLOTS ? null : remote.checksum,
+    held: includeHeld ? local.held : null,
     slots: stale.slice(0, MAX_MANIFEST_SLOTS),
     // Tombstones ride the manifest so retirements propagate even when no slot moved.
     tombstones: Array.isArray(remote.data.tombstones) ? remote.data.tombstones : [],
@@ -96,7 +109,10 @@ export async function syncDataCategoryFromPeer(peer, peerId, category, cachedChe
     return { totalApplied: 0, checksum: checksumRes.checksum };
   }
 
-  const manifest = await resolveStaleSlots(peer, category, forPeerQs);
+  // A rejected omission clears this peer's cursor to null. Its next successful
+  // pull must carry full stale slots even if another writer restores the old fingerprint.
+  const includeHeld = category === 'usage' && cachedChecksums?.usage !== null;
+  const manifest = await resolveStaleSlots(peer, category, forPeerQs, includeHeld);
   // If no slot moved yet the checksum did (retirement tombstones or our own
   // digest), synthesize the empty payload rather than spending a round trip.
   const snapshot = manifest?.slots.length === 0
@@ -122,6 +138,7 @@ export async function syncDataCategoryFromPeer(peer, peerId, category, cachedChe
   await clearPeerSchemaGap(peerId, category)
     .catch((err) => logFailureWithStack('⚠️ syncOrchestrator: clear schema gap failed', err));
 
+  if (result.retryFullSnapshot) return { totalApplied: result.count, checksum: null, retryFullSnapshot: true };
   // Cache the manifest's checksum on the per-slot path (null when truncated).
   return { totalApplied: result.applied ? result.count : 0, checksum: manifest ? manifest.checksum : snapshot.checksum };
 }

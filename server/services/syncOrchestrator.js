@@ -225,7 +225,7 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
       }
       if (!cursors[peerId].checksums) cursors[peerId].checksums = {};
       for (const [cat, result] of Object.entries(dataCategoryResults)) {
-        if (result.checksum) cursors[peerId].checksums[cat] = result.checksum;
+        if (result.checksum || result.retryFullSnapshot) cursors[peerId].checksums[cat] = result.checksum;
       }
       applySyncOutcome(cursors[peerId], cycleFailure());
     });

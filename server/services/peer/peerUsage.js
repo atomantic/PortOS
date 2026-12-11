@@ -190,6 +190,8 @@ async function readSelfIdentity() {
   return { instanceId, name: isNonBlankStr(self?.name) ? self.name : null };
 }
 
+const writeStore = (store) => atomicWrite(PEER_USAGE_FILE, JSON.stringify(store));
+
 async function readStore() {
   // Retirements are durable tombstones: peers cannot rebuild a deletion that
   // has not propagated yet. Never replace an unreadable store with a new digest.
@@ -261,10 +263,11 @@ async function readImageProjection(directoryStat) {
   if (imageProjectionMemo?.stamp === stamp) return imageProjectionMemo.projection;
   // Rows come from the derived per-day aggregates; a damaged receipt makes the projection partial.
   const { receipts, complete } = await readRenderProjectionRows({ directory: IMAGE_RECEIPTS_DIR, limit: MAX_IMAGE_RECEIPTS });
-  const projection = { complete, receipts: receipts.map((receipt) => ({
+  const imageReceipts = { complete, receipts: receipts.map((receipt) => ({
     id: receipt.id, renderKey: receipt.renderKey, occurredAt: receipt.occurredAt, identitySource: receipt.identitySource,
     driverTotal: receipt.driverTokens?.reportedTotal ?? null,
   })) };
+  const projection = { imageReceipts, imageReceiptsFingerprint: canonicalSnapshotChecksum(imageReceipts) };
   imageProjectionMemo = { stamp, projection };
   return projection;
 }
@@ -310,7 +313,7 @@ async function versionSelfProjection(projection, componentTimes) {
     const latest = Math.max(Date.now(), parseTsMs(previous?.capturedAt) ?? 0, ...componentTimes.map((time) => parseTsMs(time) ?? 0));
     const capturedAt = new Date(latest + 1).toISOString();
     store.selfVersion = { instanceId: projection.instanceId, fingerprint, capturedAt };
-    await atomicWrite(PEER_USAGE_FILE, store);
+    await writeStore(store);
     return capturedAt;
   });
 }
@@ -320,13 +323,17 @@ async function versionSelfProjection(projection, componentTimes) {
  * Pins identity (the entry must belong to the map key it arrived under),
  * orderability (a parseable stamp), and shape (`sanitizeDigest`).
  */
-function sanitizeEntry(entry, expectedId) {
+function sanitizeEntry(entry, expectedId, held) {
   if (!isPlainObject(entry) || !isPlainObject(entry.usage)) return null;
   // A digest may omit its own id (the key is authoritative), but it may never
   // claim a DIFFERENT one — that would let a peer smuggle a digest in under our
   // id, or overwrite a third instance's slot.
   if (isNonBlankStr(entry.instanceId) && entry.instanceId !== expectedId) return null;
   if (parseTsMs(entry.capturedAt) === null) return null;
+  // Full snapshots (including older peers) are normalized before fingerprinting.
+  // A negotiated omission reuses only the local projection verified under the write lock.
+  const imageReceipts = held ? held.imageReceipts : sanitizeImageReceipts(entry.imageReceipts);
+  const imageReceiptsFingerprint = held ? held.imageReceiptsFingerprint : imageReceipts && canonicalSnapshotChecksum(imageReceipts);
   return {
     instanceId: expectedId,
     name: isNonBlankStr(entry.name) ? entry.name.slice(0, 120) : expectedId,
@@ -340,7 +347,8 @@ function sanitizeEntry(entry, expectedId) {
     // no Claude Code token history and simply contributes nothing to that report.
     claudeCode: sanitizeClaudeCode(entry.claudeCode),
     providerClasses: sanitizeProviderClasses(entry.providerClasses),
-    imageReceipts: sanitizeImageReceipts(entry.imageReceipts),
+    imageReceipts,
+    ...(imageReceiptsFingerprint && { imageReceiptsFingerprint }),
     blockEvents: sanitizeBlocks(entry.blockEvents),
   };
 }
@@ -379,16 +387,23 @@ async function buildSelfEntry() {
       stableProjection(IMAGE_RECEIPTS_DIR, readImageProjection).catch(() => ({ value: null, info: null })),
     ]);
     const { value: providerClasses, info: providerStat } = providerResult;
-    const { value: imageReceipts, info: imageStat } = imageResult;
+    const { value: imageProjection, info: imageStat } = imageResult;
     // An unreadable store publishes no history rather than failing every sync read.
     const local = await readLocalTranscriptUsage().catch(() => null);
     const claudeCode = local?.updatedAt ? local : null;
     // capturedAt is the LWW stamp AND manifest fingerprint: the newest of every
     // component, so a transcript-store refresh alone still gets pulled by peers.
     const blockEvents = sanitizeBlocks(getUsage()?.blockEvents);
-    const projection = { instanceId, name: name || instanceId, usage, quotas, quotaReported, ...(claudeCode && { claudeCode }), ...(providerClasses && { providerClasses }), ...(imageReceipts && { imageReceipts }), ...(blockEvents && { blockEvents }) };
+    // The memoized receipt fingerprint already covers the full projection, so an
+    // unrelated counter update need not hash the entire receipt list again.
+    const projection = {
+      instanceId, name: name || instanceId, usage, quotas, quotaReported,
+      ...(claudeCode && { claudeCode }), ...(providerClasses && { providerClasses }),
+      ...(imageProjection && { imageReceiptsFingerprint: imageProjection.imageReceiptsFingerprint }),
+      ...(blockEvents && { blockEvents }),
+    };
     const capturedAt = await versionSelfProjection(projection, [usage.lastUpdated, quotasAt, claudeCode?.updatedAt, providerStat?.mtime?.toISOString(), imageStat?.mtime?.toISOString()]);
-    return { ...projection, capturedAt };
+    return { ...projection, ...imageProjection, capturedAt };
   });
 }
 
@@ -441,10 +456,15 @@ const usageChecksum = (manifest) => canonicalSnapshotChecksum(manifest);
  * and read locally (same function, no arguments) as "what do we already hold?"
  * for that diff.
  */
-export async function getUsageManifest() {
+export async function getUsageManifest({ includeHeld = false } = {}) {
   const { self, peers, tombstones } = await entriesWithSelf();
   const data = manifestOf(self, peers, tombstones);
-  return { data, checksum: usageChecksum(data) };
+  const manifest = { data, checksum: usageChecksum(data) };
+  if (includeHeld) {
+    manifest.held = Object.fromEntries(peers.filter(e => e.imageReceipts && e.imageReceiptsFingerprint)
+      .map(e => [e.instanceId, e.imageReceiptsFingerprint]));
+  }
+  return manifest;
 }
 
 /**
@@ -459,12 +479,19 @@ export async function getUsageManifest() {
  * either way: it describes the category's state, not the slice we happened to
  * serve, so the two endpoints can never disagree.
  */
-export async function getUsageSnapshot({ slots = null } = {}) {
+export async function getUsageSnapshot({ slots = null, held } = {}) {
   const { self, peers, tombstones } = await entriesWithSelf();
   const wanted = slots instanceof Set ? slots : (Array.isArray(slots) && slots.length > 0 ? new Set(slots) : null);
   const keep = (id) => !wanted || wanted.has(id);
   const instances = Object.fromEntries(peers.filter((e) => keep(e.instanceId)).map((e) => [e.instanceId, e]));
   if (self && keep(self.instanceId)) instances[self.instanceId] = self;
+  for (const [id, fingerprint] of held || []) {
+    const entry = instances[id];
+    if (wanted?.has(id) && entry?.imageReceipts && entry.imageReceiptsFingerprint === fingerprint) {
+      const { imageReceipts, ...rest } = entry;
+      instances[id] = { ...rest, imageReceiptsOmitted: true };
+    }
+  }
   // Tombstones ride EVERY response (slot-scoped included) so a retirement
   // propagates: an add-only merge alone would let any peer that still holds the
   // digest hand it straight back, and a retirement moves no slot's capturedAt.
@@ -494,17 +521,25 @@ export async function applyUsageRemote(remoteData) {
     const { merged, changed: tombstonesChanged } = mergeTombstones(store.tombstones, remoteData?.tombstones, { keyField: 'instanceId' });
     store.tombstones = merged;
     let changed = 0;
+    let retryFullSnapshot = false;
 
     for (const [key, rawEntry] of Object.entries(incoming)) {
       // A peer-chosen key of `__proto__` would replace this map's prototype on assignment.
       if (!isNonBlankStr(key) || key === selfId || POLLUTING_KEYS.has(key)) continue;
-      const entry = sanitizeEntry(rawEntry, key);
-      if (!entry) continue;
       // A digest CAPTURED after the deletion is a machine that came back, and
       // supersedes the tombstone. An older one is the retired machine echoing
       // back via a peer that hasn't seen the removal yet.
-      if (isTombstoned(store.tombstones, key, entry.capturedAt, 'instanceId')) continue;
-      if (!compareNewerWins(entry.capturedAt, store.instances[key]?.capturedAt)) continue;
+      if (isTombstoned(store.tombstones, key, rawEntry?.capturedAt, 'instanceId')) continue;
+      const previous = store.instances[key];
+      if (!compareNewerWins(rawEntry?.capturedAt, previous?.capturedAt)) continue;
+      const omitted = rawEntry.imageReceiptsOmitted === true;
+      if (omitted && (!previous?.imageReceipts || !previous.imageReceiptsFingerprint
+        || previous.imageReceiptsFingerprint !== rawEntry.imageReceiptsFingerprint)) {
+        retryFullSnapshot = true;
+        continue;
+      }
+      const entry = sanitizeEntry(rawEntry, key, omitted ? previous : null);
+      if (!entry) continue;
       store.instances[key] = entry;
       changed++;
     }
@@ -516,11 +551,12 @@ export async function applyUsageRemote(remoteData) {
       changed++;
     }
 
+    const result = { applied: changed > 0, count: changed, ...(retryFullSnapshot && { retryFullSnapshot }) };
     if (changed === 0) {
       // A tombstone learned from a peer is still state worth persisting, even
       // when it retired nothing here — otherwise we re-learn it every cycle.
-      if (tombstonesChanged) await atomicWrite(PEER_USAGE_FILE, store);
-      return { applied: false, count: 0 };
+      if (tombstonesChanged) await writeStore(store);
+      return result;
     }
 
     const ids = Object.keys(store.instances);
@@ -529,9 +565,9 @@ export async function applyUsageRemote(remoteData) {
       for (const id of oldestFirst.slice(0, ids.length - MAX_INSTANCES)) delete store.instances[id];
     }
 
-    await atomicWrite(PEER_USAGE_FILE, store);
+    await writeStore(store);
     console.log(`🔄 Usage sync: updated ${changed} instance digest${changed === 1 ? '' : 's'}`);
-    return { applied: true, count: changed };
+    return result;
   });
 }
 
@@ -743,7 +779,7 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
   const report = reportFor(sources);
   const hourly = fleetHourlyActivity(sources, { from, to });
   const localImage = self ? sanitizeImageReceipts(self.imageReceipts) : await stat(IMAGE_RECEIPTS_DIR).catch(() => null)
-    .then(readImageProjection).then(sanitizeImageReceipts).catch(() => null);
+    .then(readImageProjection).then(({ imageReceipts }) => sanitizeImageReceipts(imageReceipts)).catch(() => null);
   const imageSources = [localImage, ...peers.map((peer) => peer.imageReceipts)];
   const imageRenders = summarizeRenderReceipts(imageSources.flatMap((source) => (source?.receipts || []).map((receipt) => ({
     ...receipt, driverTokens: receipt.driverTotal === null ? null : { reportedTotal: receipt.driverTotal, source: 'codex-cli-footer' },
@@ -1230,7 +1266,7 @@ export async function forgetInstanceUsage(instanceId) {
     store.tombstones = recordTombstone(store.tombstones, instanceId, { keyField: 'instanceId' });
     const removed = Object.hasOwn(store.instances, instanceId);
     delete store.instances[instanceId];
-    await atomicWrite(PEER_USAGE_FILE, store);
+    await writeStore(store);
     console.log(`🔄 Usage sync: retired digest for instance ${instanceId}`);
     return { removed };
   });

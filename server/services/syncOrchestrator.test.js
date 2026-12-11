@@ -1570,6 +1570,23 @@ describe('syncOrchestrator', () => {
       expect(urlFor('snapshot')).toContain('forPeer=our-inst-id&slots=');
     });
 
+    it('requests held receipts only for stale slots and retries with full slots after a mismatch', async () => {
+      const fingerprint = 'a'.repeat(32);
+      dataSync.getManifest.mockResolvedValue({ ...localManifest, held: { 'inst-a': fingerprint, 'inst-b': fingerprint } });
+      const cursors = { [mockPeer.instanceId]: { checksums: { usage: 'previous' } } };
+      readJSONFile.mockResolvedValue(cursors);
+      dataSync.applyRemote.mockResolvedValueOnce({ applied: false, count: 0, retryFullSnapshot: true });
+      const peer = { ...mockPeer, syncCategories: { usage: true } };
+      const rejected = await syncWithPeer(peer);
+      expect(new URL(urlFor('snapshot')).searchParams.get('held')).toBe(`inst-b:${fingerprint}`);
+      expect(rejected.usage.checksum).toBeNull();
+      expect(cursors[mockPeer.instanceId].checksums.usage).toBeNull();
+      mockFetch.mockClear();
+      const recovered = await syncWithPeer(peer);
+      expect(new URL(urlFor('snapshot')).searchParams.has('held')).toBe(false);
+      expect(recovered.usage.checksum).toBe('remote-manifest');
+    });
+
     it('caches the manifest checksum, not the snapshot response checksum', async () => {
       // A digest landing between the two fetches would make the snapshot
       // describe state we did not pull; caching that would skip it forever.

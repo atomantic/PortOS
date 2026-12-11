@@ -127,9 +127,9 @@ router.get('/:category/checksum', asyncHandler(async (req, res) => {
 // GET /api/sync/:category/snapshot — return category data + checksum
 router.get('/:category/snapshot', asyncHandler(async (req, res) => {
   const category = validateRequest(syncCategoryParamSchema, req.params.category);
-  const { forPeer, slots } = validateRequest(syncSnapshotQuerySchema, req.query);
+  const { forPeer, slots, held } = validateRequest(syncSnapshotQuerySchema, req.query);
   await authorizeSyncPull(req, category);
-  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeer, slots });
+  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeer, slots, held });
   if (!snapshot) throw new ServerError('Category not found', { status: 404 });
   res.json(snapshot);
 }));

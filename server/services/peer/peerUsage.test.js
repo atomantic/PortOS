@@ -299,6 +299,45 @@ describe('usage sync manifest (#5759)', () => {
     expect((await getUsageManifest()).checksum).toBe(withPeer);
   });
 
+  it('reuses matching receipts, preserves fleet totals, and sends changed receipts in full', async () => {
+    const receipts = Array.from({ length: 1000 }, (_, i) => ({
+      id: i.toString(16).padStart(64, '0'), renderKey: 'a'.repeat(64),
+      occurredAt: '2026-08-30T12:00:00.000Z', identitySource: 'portos-job', driverTotal: null,
+    }));
+    const slots = ['inst-peer'];
+    const imageReceipts = { complete: true, receipts };
+    const first = peerEntry({ imageReceipts, imageReceiptsFingerprint: 'untrusted' });
+    const apply = entry => applyUsageRemote({ instances: { 'inst-peer': entry } });
+    await apply(first);
+    const stored = (await readStoreFile()).instances['inst-peer'];
+    const held = new Map(Object.entries((await getUsageManifest({ includeHeld: true })).held));
+    expect(held.get('inst-peer')).toMatch(/^[a-f0-9]{32}$/);
+    const full = (await getUsageSnapshot({ slots })).data.instances['inst-peer'];
+    expect(full.imageReceipts).toEqual(imageReceipts);
+    const before = (await getFleetUsage()).imageRenders;
+
+    const omitted = (await getUsageSnapshot({ slots, held })).data.instances['inst-peer'];
+    expect(omitted.imageReceiptsOmitted).toBe(true);
+    expect(omitted).not.toHaveProperty('imageReceipts');
+    expect(JSON.stringify(full).length - JSON.stringify(omitted).length).toBeGreaterThan(200000);
+    const update = { ...omitted, capturedAt: '2026-08-31T12:00:00.000Z', usage: { ...omitted.usage, totalSessions: 42 } };
+    expect(await apply(update)).toMatchObject({ applied: true, count: 1 });
+    const updated = (await readStoreFile()).instances['inst-peer'];
+    expect(updated.imageReceipts).toEqual(stored.imageReceipts);
+    expect(updated.usage.totalSessions).toBe(42);
+    expect((await getFleetUsage()).imageRenders).toEqual(before);
+    expect(await readFile(PEER_USAGE_FILE, 'utf8')).toBe(JSON.stringify(await readStoreFile()));
+
+    // Another sync replaces the receipt list while an omitted snapshot is in flight.
+    await apply({ ...first, capturedAt: '2026-09-01T12:00:00.000Z', imageReceipts: { complete: true, receipts: [] } });
+    const changed = (await getUsageSnapshot({ slots, held })).data.instances['inst-peer'];
+    expect(changed.imageReceipts).toEqual({ complete: true, receipts: [] });
+    expect(changed.imageReceiptsFingerprint).not.toBe(stored.imageReceiptsFingerprint);
+    expect(await apply({ ...update, capturedAt: '2026-09-02T12:00:00.000Z' }))
+      .toEqual({ applied: false, count: 0, retryFullSnapshot: true });
+    expect((await readStoreFile()).instances['inst-peer']).toEqual(changed);
+  });
+
   it('serves only the requested slots, so one instance advancing moves one digest', async () => {
     await applyUsageRemote({ instances: { 'inst-peer': peerEntry(), 'inst-other': otherEntry() } });
 
