@@ -189,9 +189,11 @@ jobs:
           # and notes over 100 KB, so the published body is always complete
           # (GitHub's limit is 125,000 chars; there is no file to link to for a
           # truncated remainder).
+          SOURCE_FILE="$RUNNER_TEMP/release-source.md"
           BODY_FILE="$RUNNER_TEMP/release-body.md"
-          printf '%s\n' "$CHANGELOG" > "$BODY_FILE"
-          RELEASE_TITLE=$(node scripts/release-title.js "$VERSION" "$BODY_FILE")
+          printf '%s\n' "$CHANGELOG" > "$SOURCE_FILE"
+          # GitHub displays the title above the body; don't repeat the source H1.
+          RELEASE_TITLE=$(node scripts/release-title.js "$VERSION" "$SOURCE_FILE" "$BODY_FILE")
           if [ "$RELEASE_TITLE" = "Release v${VERSION}" ]; then
             echo "::warning::release notes have no named first heading; using the fallback title '$RELEASE_TITLE'"
           fi

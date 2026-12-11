@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'fs';
-import { releaseNotesProblem, releaseTitleFromChangelog } from './lib/releaseTitle.js';
+import { readFileSync, writeFileSync } from 'fs';
+import { prepareGitHubReleaseNotes } from './lib/releaseTitle.js';
 
-const [version, changelogPath] = process.argv.slice(2);
+const [version, changelogPath, bodyPath] = process.argv.slice(2);
 
 if (!version || !changelogPath) {
-  console.error('Usage: node scripts/release-title.js <version> <changelog-path>');
+  console.error('Usage: node scripts/release-title.js <version> <changelog-path> [body-output-path]');
   process.exit(2);
 }
 
-const changelog = readFileSync(changelogPath, 'utf8');
-const problem = releaseNotesProblem(changelog, version);
-if (problem) {
-  console.error(`::error::${problem}`);
+try {
+  const changelog = readFileSync(changelogPath, 'utf8');
+  const { title, body } = prepareGitHubReleaseNotes(changelog, version);
+  if (bodyPath) writeFileSync(bodyPath, body, 'utf8');
+  console.log(title);
+} catch (error) {
+  console.error(`::error::${error.message}`);
   process.exit(1);
 }
-
-console.log(releaseTitleFromChangelog(changelog, version));

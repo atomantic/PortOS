@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { RELEASE_NOTES_MAX_BYTES, releaseNotesProblem, releaseTitleFromChangelog } from './releaseTitle.js';
+import { prepareGitHubReleaseNotes, RELEASE_NOTES_MAX_BYTES, releaseNotesProblem, releaseTitleFromChangelog } from './releaseTitle.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -37,6 +37,25 @@ describe('releaseNotesProblem', () => {
   it('refuses notes over the size limit rather than truncating them', () => {
     const big = `# Release v1.0.0 - Big Bear\n${'x'.repeat(RELEASE_NOTES_MAX_BYTES)}`;
     expect(releaseNotesProblem(big, '1.0.0')).toMatch(/over the \d+-byte limit/);
+  });
+});
+
+describe('prepareGitHubReleaseNotes', () => {
+  it('puts the named heading in the title only and keeps upgrade warnings', () => {
+    const body = 'Released: 2026-12-11\n\n## Before you update\n\nImportant upgrade notice.\n';
+    expect(prepareGitHubReleaseNotes(`# Release v5.0.0 - Switchboard Sessions\n\n${body}`, '5.0.0'))
+      .toEqual({ title: 'Release v5.0.0 - Switchboard Sessions', body });
+  });
+
+  it('removes the fallback heading while preserving Windows line endings and other headings', () => {
+    const body = '## Changes\r\n\r\n# Another heading\r\n';
+    expect(prepareGitHubReleaseNotes(`# Release v1.2.3\r\n\r\n${body}`, '1.2.3'))
+      .toEqual({ title: 'Release v1.2.3', body });
+  });
+
+  it('rejects stale source notes before preparing a GitHub body', () => {
+    expect(() => prepareGitHubReleaseNotes('# Release v1.2.2\n\nOld notes', '1.2.3'))
+      .toThrow(/does not name v1\.2\.3/);
   });
 });
 
