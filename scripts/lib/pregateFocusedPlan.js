@@ -97,16 +97,18 @@ const FACTORY_MOCK_RE = /\bvi\.(?:mock|doMock)\(\s*(['"`])([^'"`]+)\1\s*,/g;
 const specifierKey = spec => spec.startsWith('.') ? baseName(spec.split(/[?#]/)[0]) : spec;
 
 // A factory that spreads the real module (`importOriginal`/`importActual`) keeps every export, so a
-// new import name cannot break it. The factory body is read as the text up to the next mock call.
+// new import name cannot break it. The factory body is read as the text up to the next mock call
+// of any shape (`vi.mock(import(...))` and template specifiers included).
 const PASSTHROUGH_RE = /\bimport(?:Original|Actual)\b/;
+const ANY_MOCK_RE = /\bvi\.(?:mock|doMock)\(/g;
 
 function factoryMockKeys(text) {
-  const calls = [...text.matchAll(FACTORY_MOCK_RE)];
+  const starts = [...text.matchAll(ANY_MOCK_RE)].map(match => match.index);
   const keys = new Set();
-  calls.forEach((call, index) => {
-    const body = text.slice(call.index, calls[index + 1]?.index);
+  for (const call of text.matchAll(FACTORY_MOCK_RE)) {
+    const body = text.slice(call.index, starts.find(start => start > call.index));
     if (!PASSTHROUGH_RE.test(body)) keys.add(specifierKey(call[2]));
-  });
+  }
   return keys;
 }
 

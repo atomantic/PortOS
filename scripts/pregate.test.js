@@ -2177,6 +2177,17 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(local.server.files).not.toContain('server/routes/s29.test.js');
   });
 
+  it('bounds a sealed factory at the next mock call of any shape, so a later passthrough does not hide it', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+    };
+    files['server/routes/s29.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nvi.mock(import('../lib/other.js'), async (importOriginal) => ({ ...(await importOriginal()) }));";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toContain('server/routes/s29.test.js');
+  });
+
   it('ranks same-directory suites after factory mocks and before the rest', async () => {
     const files = {
       'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
