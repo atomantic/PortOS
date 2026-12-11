@@ -232,6 +232,18 @@ describe('Feature Agent lifecycle', () => {
     expect(await buildFeatureAgentPrompt(legacy)).toContain(legacy.git.branchName);
   });
 
+  it.each([
+    ['backend-only work', /backend-only changes.*affected API, CLI, or other public entry point.*Browser verification is optional/],
+    ['UI work with browser tests and no MCP', /UI changes.*Playwright MCP or the repository's browser tests.*provide evidence without MCP/],
+    ['UI work with neither browser option', /neither browser option is available.*run focused checks.*report what remains visually unverified/],
+  ])('provides verification guidance for %s', async (_scenario, guidance) => {
+    const prompt = await buildFeatureAgentPrompt(agent, { taskWorkspace: true });
+    expect(prompt).toContain('Verify the changed behavior at its public entry point');
+    expect(prompt).toMatch(guidance);
+    expect(prompt).not.toContain('Use the Playwright MCP to visually verify your changes');
+    expect(prompt).not.toContain('check Playwright URLs');
+  });
+
   it.each(['draft', 'active', 'error'])('resumes only paused agents, preserving %s', async (status) => {
     seedAgent({ ...agent, status });
     expect(await resumeFeatureAgent(agent.id)).toMatchObject({ status });
