@@ -15,8 +15,8 @@ describe('xSavedPrompts', () => {
       repos: [],
     });
     expect(prompt).toContain('Do not post, reply, like, follow or message anyone on X');
-    expect(prompt).toContain('filing the generic PortOS issues requested below in atomantic/PortOS, even though that repo is public');
-    expect(prompt).toContain('if your configured tools and permissions allow it');
+    expect(prompt).toContain('filing the generic PortOS issues requested below on this repository, even if it is public');
+    expect(prompt).toContain('when your configured tools and permissions allow it');
     expect(prompt).toContain('Do not publish source post text or URLs');
     expect(prompt).toContain('Do not write to linked repositories');
     expect(prompt).toContain('Keep the deduplicated drafts in the private task summary');
