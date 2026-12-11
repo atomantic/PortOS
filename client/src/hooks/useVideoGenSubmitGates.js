@@ -112,9 +112,8 @@ export function useVideoGenSubmitGates({
   const submittedPromptLength = useMemo(() => {
     if (promptCap == null) return prompt.length;
     const styled = styledVideoPrompt(prompt, { negativePrompt, stylePreset, selectedUniverse });
-    // fal's submission carries no negativePrompt field, so nothing is folded client-side; the
-    // server's fold applies the same function to whatever it is sent.
-    return (isFal ? falFoldedPrompt(falModel, styled.trim(), '') : styled).length;
+    // Match the catalog's folded request text so the counter and server refusal agree.
+    return (isFal ? falFoldedPrompt(falModel, styled.trim(), negativePrompt.trim()) : styled).length;
   }, [promptCap, prompt, negativePrompt, stylePreset, selectedUniverse, isFal, falModel]);
   const promptOverLimit = !runwayPerformance && promptCap != null && submittedPromptLength > promptCap;
 
@@ -131,13 +130,14 @@ export function useVideoGenSubmitGates({
     return budget > 0 ? budget : undefined;
   }, [promptCap, submittedPromptLength, prompt]);
 
-  // Only grok folds a negative prompt into its request (as an "Avoid:" line);
-  // fal's queue body, reactor's enqueue command and Gemini's composer have no such field, and a
+  // Grok and fal fold or send a negative prompt according to the selected model;
+  // reactor's enqueue command and Gemini's composer have no such field, and a
   // CFG-distilled local model ignores one. Hide the box rather than showing a
   // dead field that quietly does nothing. A federated render is the PEER's
   // model to judge, so the local selection's gate must not take away a field
   // that lane does submit.
-  const negativePromptSupported = isGrok || isRunway || isHiggsfield || isGoogle || remoteTarget.isRemote
+  const negativePromptSupported = isGrok || (isFal && ['fold', 'native'].includes(falModel?.negativePrompt))
+    || isRunway || isHiggsfield || isGoogle || remoteTarget.isRemote
     || (!isFal && !isReactor && !isGemini && currentModel?.supportsNegativePrompt !== false);
 
   // A federated render answers to the PEER’s readiness, not to this machine’s

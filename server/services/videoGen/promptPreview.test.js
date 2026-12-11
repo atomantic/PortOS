@@ -80,6 +80,14 @@ describe('previewVideoPrompt', () => {
     expect(result.promptAdditions).toContainEqual(expect.objectContaining({ id: 'storyboard-guidance' }));
   });
 
+  it('previews the exact folded fal prompt through the render builder', async () => {
+    const modelId = 'fal-ai/minimax/hailuo-02/standard/text-to-video';
+    const result = await previewVideoPrompt({ backend: 'fal', prompt, negativePrompt, falModelId: modelId });
+    const { record } = falVideoSentPrompt({ modelId, prompt, negativePrompt });
+    expect(result).toEqual({ backend: 'fal', ...record });
+    expect(result.sentPrompt).toBe(`${prompt}\nAvoid: ${negativePrompt}`);
+  });
+
   it('refuses a storyboard guidance panel alongside a held start frame', async () => {
     await expect(previewVideoPrompt({ backend: 'grok', prompt, ...guidance, previewUploads: ['sourceImage'] }))
       .rejects.toMatchObject({ status: 400, code: 'STORYBOARD_GUIDANCE_INVALID' });
