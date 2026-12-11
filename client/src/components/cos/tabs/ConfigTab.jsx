@@ -83,6 +83,7 @@ const getDefaultFormData = (config, avatarStyle) => ({
   idleReviewPriority: config?.idleReviewPriority ?? 'MEDIUM',
   autonomousJobsEnabled: config?.autonomousJobsEnabled ?? true,
   autoApproveInvestigations: config?.autoApproveInvestigations ?? false,
+  archiveCompletedCodexChats: config?.archiveCompletedCodexChats ?? false,
   appReviewCooldownMs: config?.appReviewCooldownMs ?? 1_800_000,
   avatarStyle: config?.avatarStyle || avatarStyle || 'svg',
   dynamicAvatar: config?.dynamicAvatar ?? true,
@@ -507,6 +508,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Process count alert" description="Flags an unexpectedly large PM2 process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
           <ConfigRow label="Health check interval" description="How often CoS checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
           <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent TUI agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
+          <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by CoS after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
           <ConfigRow label="Start on server boot" description="Start the CoS daemon when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
         </div>
       </section>

@@ -66,16 +66,23 @@ export function createCompletionRetirement({
   function resumeAgentCompletionRetirement(agentId) {
     // The owner-release callback can inherit the finished spawn's closed Git
     // lifetime. Its fresh verification still uses the usual retirement gates.
-    return releasedCompletionRuns.run(agentId, () => outsideGitMutationLifetime(() => resumeReleasedCompletion(agentId)));
+    return releasedCompletionRuns.run(agentId, () => outsideGitMutationLifetime(async () => {
+      // Wait out any pre-release audit that saw the old execution owner.
+      await verificationRuns.get(agentId)?.catch(() => {});
+      const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
+      const agent = await getAgentRecord(agentId);
+      if (agent?.status !== 'completed') return;
+      const result = await resumeReleasedCompletion(agentId, agent, getAgentRecord);
+      // Native archive is optional and never changes the delivery verdict.
+      if (agent.metadata?.codexArchiveBinding && !agent.metadata.codexArchivedAt) {
+        await import('./codexCompletedChat.js').then(({ archiveCompletedCodexAgent }) => archiveCompletedCodexAgent(agent, result))
+          .catch(() => emitLog('info', `Codex chat archive deferred for ${agentId}`, { agentId }));
+      }
+      return result;
+    }));
   }
 
-  async function resumeReleasedCompletion(agentId) {
-    // A pre-release audit may still be settling an owner-active observation.
-    // Wait for it, then start a fresh verification instead of joining its stale result.
-    await verificationRuns.get(agentId)?.catch(() => {});
-    const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
-    let agent = await getAgentRecord(agentId);
-    if (agent?.status !== 'completed') return;
+  async function resumeReleasedCompletion(agentId, agent, getAgentRecord) {
     const reopened = completionAuditDormant(agent.metadata);
     if (reopened) {
       agent = await reopenUnresolvedAudit(agent);

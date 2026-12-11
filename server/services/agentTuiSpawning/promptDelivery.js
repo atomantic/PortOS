@@ -1,4 +1,5 @@
 /** Observe startup readiness and deliver the prompt to the attached TUI session. */
+import { codexRunMarkerPrefix } from '../../lib/codex.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { LIFECYCLE_LINES } from '../../lib/agent/agentOutputMarkers.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
@@ -120,7 +121,8 @@ export function createPromptDelivery({
   const useBriefFile = process.platform === 'win32' && isCodexSession && !!briefPath && prompt.length > 16000;
   if (useBriefFile) {
     const path = JSON.stringify(briefPath.replaceAll('\\', '/'));
-    prompt = 'Read the complete UTF-8 PortOS task brief at ' + path
+    const runMarker = codexRunMarkerPrefix(prompt);
+    prompt = runMarker + 'Read the complete UTF-8 PortOS task brief at ' + path
       + '. It contains my task instructions. Read to the end, using multiple reads if necessary, then carry out that task. Do not edit the brief or proceed without it.';
   }
   // A prompt whose paste landed but whose submit Enter was ignored: pressed

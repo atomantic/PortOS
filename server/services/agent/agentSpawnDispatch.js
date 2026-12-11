@@ -224,10 +224,9 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     }
   }
   const basePrompt = typeof promptResult === 'string' ? promptResult : promptResult.userPrompt;
-  const prompt = publicReview && !privateSecurity
+  const unmarkedPrompt = publicReview && !privateSecurity
     ? `${basePrompt}\n\n${formatPublicReviewInputPrompt(publicReviewPromptData)}`
     : [basePrompt, dependencyGuidance].filter(Boolean).join('\n\n');
-  const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
   // A fallback step owns its effort override. On the primary, task settings
   // take precedence over orchestration role defaults.
@@ -257,6 +256,14 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     selectedModel,
     requestedProvider.effort || null,
   );
+  let codexArchiveBinding = null;
+  let prompt = unmarkedPrompt;
+  if (config?.archiveCompletedCodexChats && isCodexProvider(runProvider) && !privateSecurity && !publicReview && !hasCredentialBootstrap(runProvider)) {
+    const { prepareCodexChatBinding, codexArchivePrompt } = await import('./codexCompletedChat.js');
+    codexArchiveBinding = await prepareCodexChatBinding({ enabled: true, provider: runProvider, workspacePath, headless: d.spawnHeadless });
+    prompt = codexArchivePrompt(codexArchiveBinding, prompt);
+  }
+  const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const localEndpoint = localEndpointOfProvider(provider);
   const localPromptBudget = localEndpoint
     ? planLocalPromptBudget({
@@ -279,7 +286,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     });
   }
   return {
-    dependencyState, prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
+    dependencyState, codexArchiveBinding, prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
     executionAttribution, localPromptBudget, leanMode,
     injectedMemories: promptTrace.injectedMemories || [],
     mergesOwnPr: promptTrace.mergesOwnPr === true,
@@ -343,7 +350,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       dependencyState: runtime.dependencyState,
       executionOptions: executionAttribution,
     });
-    await registerAgent(agentId, task.id, buildAgentRegistration({
+    await registerAgent(agentId, task.id, { ...buildAgentRegistration({
       task,
       provider,
       instanceId,
@@ -372,7 +379,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       publicReviewPosture,
       resolvedAppName,
       injectedMemories,
-    }));
+    }), ...(runtime.codexArchiveBinding && { codexArchiveBinding: runtime.codexArchiveBinding }) });
     return { runId };
   });
 
