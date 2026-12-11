@@ -10,7 +10,6 @@
 
 import { nextPersistentMindWakeAt } from './persistentMind.js';
 import { normalizePersistentMindThinkingSelection } from './persistentMindThinkingPresets.js';
-import { MIND_MAINTAINER_API_REQUIRED } from './persistentMindMaintainer.js';
 import { isUsageLimitPauseReason } from './persistentMindUsageLimit.js';
 import {
   isContextBudgetPauseReason,
@@ -26,10 +25,6 @@ const MIND_RESPONSE_FAILURES = new Set([MIND_RESPONSE_INVALID, MIND_OUTPUT_EXHAU
 
 const responseFailureReason = (value) => MIND_RESPONSE_FAILURES.has(value) ? value
   : value === 'AI response did not match the declared schema and could not be coerced' ? MIND_RESPONSE_INVALID : null;
-
-const maintainerProviderReason = (value) => value === MIND_MAINTAINER_API_REQUIRED
-  || value === 'Maintainer inference requires an API provider so output and duration limits can be enforced.'
-  ? MIND_MAINTAINER_API_REQUIRED : null;
 
 const USER_PAUSE_REASON = /^paused (?:by user|from (?:the )?mind page)\b/i;
 
@@ -51,8 +46,6 @@ const publicReason = (state) => {
   const contextBudget = publicContextBudgetReason(state.pauseReason)
     || publicContextBudgetReason(state.lastError);
   if (contextBudget) return contextBudget;
-  const maintainerReason = maintainerProviderReason(state.pauseReason);
-  if (maintainerReason) return maintainerReason;
   if (!state.pauseReason) return null;
   if (state.status === 'paused') {
     if (isUserPersistentMindPauseReason(state.pauseReason)) return 'Paused by user';
@@ -86,8 +79,6 @@ const publicLastError = (state) => {
   // failure, so don't render it as one.
   if (state.status === 'paused' && state.lastError === state.pauseReason
     && !isUsageLimitPauseReason(state.pauseReason)) return null;
-  const maintainerReason = maintainerProviderReason(state.lastError);
-  if (maintainerReason) return maintainerReason;
   const match = WAKE_FAILURE_LABELS.find(([pattern]) => pattern.test(state.lastError));
   return match ? match[1] : 'The last wake did not complete; local diagnostics have details';
 };

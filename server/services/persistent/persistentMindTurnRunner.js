@@ -1,7 +1,7 @@
 /** Admit, execute and settle a single Persistent Mind turn against its configured provider and budgets. */
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { normalizePersistentMindMaintainer, persistentMindMaintainerTransportRefusal } from '../../lib/persistent/persistentMindMaintainer.js';
+import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { canonicalStringify as maintainerCanonicalStringify } from '../../lib/objects.js';
 import { randomUUID } from 'crypto';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
@@ -761,11 +761,6 @@ export function createPersistentMindTurnRunner({
       const config = (await loadState()).config;
       profile = await resolveTurnProfile({ ...thinking, config });
       if (!await alive()) return;
-      const transportRefusal = profile.ok
-        && persistentMindMaintainerTransportRefusal(config?.persistentMindMaintainer?.enabled === true, profile.provider);
-      if (transportRefusal) {
-        return await parkActiveTurn(turn.id, transportRefusal, profile.temporary ? 'degraded' : 'paused', { retireWake: profile.temporary });
-      }
       const route = await resolveTurnRoute({ turn, thinking, profile, signal: controller.signal, alive });
       if (!route.ok) return await settleStoppedTurn(turn.id, route);
       const admission = await admitTurn({ turn, route, globalSlot, alive, holdSlot: (fn) => { release = fn; } });

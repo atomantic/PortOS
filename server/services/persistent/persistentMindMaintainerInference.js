@@ -11,7 +11,7 @@ import { z } from '../../lib/schema/index.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { normalizePersistentMindMaintainer, persistentMindMaintainerTransportRefusal } from '../../lib/persistent/persistentMindMaintainer.js';
+import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { knownContextWindow } from '../../lib/aiToolkit/providerStatus.js';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
@@ -25,7 +25,7 @@ const ledgerSchema = z.object({ schemaVersion: z.literal(1),
   day: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value),
     calls: z.number().int().nonnegative(), paidCalls: z.number().int().nonnegative(), reservedMs: z.number().int().nonnegative() }),
   turn: z.object({ id: z.string().min(1).max(200), calls: z.number().int().nonnegative() }),
-  lastReservation: z.object({ lane: z.enum(['local-curation', 'authorized-escalation']), turnId: z.string(),
+  lastReservation: z.object({ lane: z.enum(['local-curation', 'selected-route', 'authorized-escalation']), turnId: z.string(),
     at: z.string().datetime(), timeoutMs: z.number().int().positive(), costUsd: z.null(), usage: z.literal('unknown'),
     dayCall: z.number().int().positive(), turnCall: z.number().int().positive() }),
 });
@@ -42,22 +42,25 @@ export async function inspectMaintainerInferenceRoute({ role: rawRole, provider,
   if (!role.enabled) return { ok: true, enforced: false };
   const policy = role.inference;
   if (!provider || provider.enabled === false) return { ok: false, reason: 'Maintainer inference provider is unavailable.' };
-  const transportRefusal = persistentMindMaintainerTransportRefusal(role.enabled, provider);
-  if (transportRefusal) return { ok: false, reason: transportRefusal };
+  // Any provider type may run the role: the human's own profile or a preset a
+  // human message chose is their call. Only the mind asking for a remote
+  // route on its own is refused, and a preset listed in paidPresetIds is
+  // counted against the separate paid-escalation allowance.
   const runtime = localRuntimeForProvider(provider);
   const paid = !runtime;
-  if (paid && (selfThinkingRequest || !thinkingPresetId || !thinkingSelection
-      || !policy.paidPresetIds.includes(thinkingPresetId) || policy.maxPaidCallsPerDay === 0)) {
-    return { ok: false, reason: 'Maintainer curation requires a local API model. Select an explicitly permitted paid preset in a human message to escalate.' };
+  if (paid && selfThinkingRequest) {
+    return { ok: false, reason: 'Maintainer self-escalation to a remote route is not allowed; a human message can choose that preset.' };
   }
+  const escalation = paid && Boolean(thinkingPresetId && thinkingSelection)
+    && policy.paidPresetIds.includes(thinkingPresetId) && policy.maxPaidCallsPerDay > 0;
   if (!Number.isInteger(promptChars) || promptChars < 0
       || !Number.isSafeInteger(promptBytes) || promptBytes < promptChars) {
     return { ok: false, reason: 'Maintainer prompt size is unknown; the call was not measured.' };
   }
-  // The fixed character cap bounds PAID escalation only. A local route is
+  // The fixed character cap bounds paid ESCALATION only. Every other route is
   // bounded by the model's real window below, so a large-window model is not
   // held to a size picked for small ones.
-  if (paid && promptChars > policy.maxPromptChars) {
+  if (escalation && promptChars > policy.maxPromptChars) {
     return { ok: false, reason: `Maintainer prompt exceeds the ${policy.maxPromptChars} character limit; reduce context or report batch size.` };
   }
   let contextTokens = knownContextWindow(provider, model);
@@ -75,11 +78,11 @@ export async function inspectMaintainerInferenceRoute({ role: rawRole, provider,
     const limit = localPromptCharLimit(contextTokens);
     if (!limit || promptChars > limit) return { ok: false, reason: `Maintainer prompt (${promptChars} chars) does not fit the ${contextTokens}-token local window; shrink context or choose a larger local window.` };
   } else if (contextTokens && promptBytes + 9216 > contextTokens) {
-    // Paid lane: UTF-8 bytes are a deliberately conservative token bound;
+    // Remote lane: UTF-8 bytes are a deliberately conservative token bound;
     // reserve room for output and transport framing.
-    return { ok: false, reason: 'Maintainer context does not fit the configured model; shrink context or choose a larger local window.' };
+    return { ok: false, reason: 'Maintainer context does not fit the configured model; shrink context or choose a model with a larger window.' };
   }
-  return { ok: true, enforced: true, lane: paid ? 'authorized-escalation' : 'local-curation', contextTokens, policy };
+  return { ok: true, enforced: true, lane: escalation ? 'authorized-escalation' : paid ? 'selected-route' : 'local-curation', contextTokens, policy };
 }
 
 /** Reserve atomically BEFORE invoking a provider; no refunds for uncertain calls. */

@@ -5,7 +5,6 @@ import { createDefaultPersistentMindState, normalizePersistentMindState, PERSIST
 import { buildPersistentMindCallDenial } from '../../lib/persistent/persistentMindTrajectory.js';
 import { PROVIDER_USAGE_LIMIT_PAUSE_REASON } from '../../lib/persistent/persistentMindUsageLimit.js';
 import { contextBudgetPauseReasonFrom } from '../../lib/persistent/persistentMindContextBudget.js';
-import { MIND_MAINTAINER_API_REQUIRED } from '../../lib/persistent/persistentMindMaintainer.js';
 import {
   __resetCosAdmissionReservations,
   acquireCosActionReservation,
@@ -1611,7 +1610,7 @@ describe('persistent mind supervisor', () => {
       });
     });
 
-    it('parks a Codex wake before context preparation while the maintainer role is enabled', async () => {
+    it('runs a CLI wake while the maintainer role is enabled instead of pausing', async () => {
       mock.profile.provider = { id: 'example-cloud', type: 'cli', command: 'codex' };
       mock.profile.allowSandboxedProviderTools = true;
       mock.root.config.persistentMindMaintainer = { enabled: true };
@@ -1621,14 +1620,7 @@ describe('persistent mind supervisor', () => {
       await supervisor.startPersistentMind();
       await supervisor.drainPersistentMind();
 
-      expect(mock.root.persistentMind).toMatchObject({ status: 'paused', pauseReason: MIND_MAINTAINER_API_REQUIRED });
-      expect(prepare).not.toHaveBeenCalled();
-      expect(run).not.toHaveBeenCalled();
-      expect(mindCallReceipts()).toEqual([]);
-
-      mock.root.config.persistentMindMaintainer.enabled = false;
-      await supervisor.resumePersistentMind();
-      await supervisor.drainPersistentMind();
+      expect(prepare).toHaveBeenCalled();
       expect(run).toHaveBeenCalledWith(expect.objectContaining({
         provider: mock.profile.provider, allowSandboxedProviderTools: true,
       }));

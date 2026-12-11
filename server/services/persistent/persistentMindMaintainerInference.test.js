@@ -24,15 +24,22 @@ it('validates the installed local route and fails closed for missing catalog, mo
   await expect(inspect({ probe: smallWindow, promptChars: 30000, promptBytes: 30000 })).resolves.toMatchObject({ ok: false });
 });
 
-it('permits remote escalation only for an explicitly allowed human preset and never self-thinking', async () => {
+it('runs any human-chosen route, counts listed paid presets as escalation and refuses remote self-thinking', async () => {
   const remote = { ...provider, endpoint: 'https://example.com/v1' };
-  await expect(inspect({ provider: remote })).resolves.toMatchObject({ ok: false });
+  await expect(inspect({ provider: remote })).resolves.toMatchObject({ ok: true, lane: 'selected-route' });
+  for (const transport of [{ id: 'example-cli', type: 'cli', command: 'claude', enabled: true },
+    { id: 'example-tui', type: 'tui', command: 'claude', enabled: true },
+    { id: 'example-moa', type: 'moa', enabled: true }]) {
+    await expect(inspect({ provider: transport })).resolves.toMatchObject({ ok: true, lane: 'selected-route' });
+  }
   const authorized = { provider: remote, role: { ...role, inference: { paidPresetIds: ['deep'], maxPaidCallsPerDay: 1 } }, thinkingPresetId: 'deep', thinkingSelection: { id: 'deep' } };
   await expect(inspect(authorized)).resolves.toMatchObject({ ok: true, lane: 'authorized-escalation' });
   const overCap = role.inference.maxPromptChars + 1;
   await expect(inspect({ ...authorized, promptChars: overCap, promptBytes: overCap })).resolves.toMatchObject({ ok: false, reason: expect.stringContaining('character limit') });
+  await expect(inspect({ provider: remote, promptChars: overCap, promptBytes: overCap })).resolves.toMatchObject({ ok: true, lane: 'selected-route' });
   await expect(inspect({ ...authorized, promptBytes: 131072 })).resolves.toMatchObject({ ok: false });
   await expect(inspect({ ...authorized, selfThinkingRequest: {} })).resolves.toMatchObject({ ok: false });
+  await expect(inspect({ provider: remote, selfThinkingRequest: {} })).resolves.toMatchObject({ ok: false });
   await expect(inspect({ role: { enabled: false }, provider: remote })).resolves.toMatchObject({ ok: true, enforced: false });
   expect(mergePersistentMindMaintainer({ inference: { maxCallsPerDay: 3 } }, { inference: { maxCallsPerTurn: 2 } }).inference).toMatchObject({ maxCallsPerDay: 3, maxCallsPerTurn: 2 });
 });

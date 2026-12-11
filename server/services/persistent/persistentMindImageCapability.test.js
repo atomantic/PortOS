@@ -5,12 +5,19 @@ import {
 } from './persistentMindImageCapability.js';
 
 describe('Persistent Mind image capability', () => {
-  it('refuses every CLI and TUI provider, since the tool-free mind cannot open a staged image', async () => {
-    await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'codex' }, model: 'gpt-5' })).resolves.toMatchObject({ status: 'unsupported' });
-    await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'claude' }, model: 'claude-opus' })).resolves.toMatchObject({ status: 'unsupported' });
+  it('accepts the image-reading CLIs and refuses other CLI and TUI transports', async () => {
+    await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'codex' }, model: 'gpt-5' })).resolves.toMatchObject({ status: 'supported' });
+    await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'claude' }, model: 'claude-opus' })).resolves.toMatchObject({ status: 'supported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'cli', command: 'opencode' }, model: 'example' })).resolves.toMatchObject({ status: 'unsupported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui', command: '/opt/bin/codex' }, model: 'gpt-6-astra' })).resolves.toMatchObject({ status: 'unsupported' });
     await expect(resolvePersistentMindImageCapability({ provider: { type: 'tui' }, model: 'example' })).resolves.toMatchObject({ status: 'unsupported' });
+  });
+
+  it('does not claim vision for a CLI pointed at a local runtime model it cannot verify', async () => {
+    const provider = { id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true };
+    const capability = await resolvePersistentMindImageCapability({ provider, model: 'example-text-model' });
+    expect(capability.status).toBe('unknown');
+    expect(imageCapabilityAllowsAttempt(capability, provider)).toBe(true);
   });
 
   it('prefers authoritative local inventory and capability metadata', async () => {
