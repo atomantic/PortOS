@@ -1,5 +1,5 @@
 import MaintenancePanel from './MaintenancePanel.jsx';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { Clock3, MapPin, Palette, Save } from '../icons';
 import FormField from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -8,6 +8,7 @@ import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { resolveInstanceAppIcon } from '../../../../server/lib/http/instanceAppIcons.js';
+import InstanceAppIconContext from '../InstanceAppIconContext.js';
 import { InstanceAppIconCard, refreshAppIconLinks } from './InstanceAppIconCard.jsx';
 
 // Coordinate inputs are free text so a partially-typed "-" or "37." isn't
@@ -56,6 +57,7 @@ function validateTimezone(timezone, allTimezones) {
 }
 
 export function GeneralTab() {
+  const { setIcon } = useContext(InstanceAppIconContext);
   // Each section saves independently (`fields` moves one section's values to the saved
   // snapshot), so an unsaved edit in the other section stays dirty. A failed read keeps the form
   // unsaveable rather than showing an empty baseline.
@@ -84,7 +86,11 @@ export function GeneralTab() {
     scope: 'instanceAppIcon',
     fields: ['instanceAppIcon'],
     patch: ({ instanceAppIcon }) => ({ instanceAppIcon }),
-    onSaved: (result) => refreshAppIconLinks(result?.instanceAppIcon),
+    onSaved: (result) => {
+      const persisted = resolveInstanceAppIcon(result?.instanceAppIcon);
+      refreshAppIconLinks(persisted);
+      setIcon(persisted);
+    },
     successMessage: 'App icon saved',
     failureLabel: 'Could not save app icon',
   });

@@ -17,7 +17,7 @@ export function InstanceAppIconCard({ value, onChange, onSave, dirty, saving, er
     <section aria-labelledby="instance-app-icon-heading" className="bg-port-card border border-port-border rounded-xl p-4 sm:p-5">
       <h3 id="instance-app-icon-heading" className="text-base font-semibold text-white mb-2">App icon</h3>
       <p className="text-sm text-gray-400 mb-4">
-        Choose an icon for this instance’s browser tabs and Home Screen shortcuts. To update an existing iPhone or iPad shortcut, remove it and add it again after saving.
+        Choose an icon for this instance’s header, sidebar, browser tabs, and Home Screen shortcuts. To update an existing iPhone or iPad shortcut, remove it and add it again after saving.
       </p>
       <fieldset disabled={saving} className="min-w-0 grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-xl">
         <legend className="sr-only">App icon choices</legend>
