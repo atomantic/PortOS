@@ -17,6 +17,7 @@ import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.j
 import { appendJobFormValues } from '../../lib/jobFormFields.js'
 import { FILE_ISSUES_DELIVERY_SETTINGS, isExplicitFileIssuesRequest } from '../../lib/auditCatalog.js'
 import { ServerError } from '../../lib/errorHandler.js'
+import { PR_COMPLETION_VALUES } from '../../lib/prDisposition.js'
 
 const KNOWN_SKILL_NAMES = new Set(Object.values(LEGACY_JOB_SKILL_OVERRIDES))
 
@@ -215,6 +216,7 @@ async function generateTaskFromJob(job) {
       // worktree and open a PR (same metadata flags the built-in task types use).
       ...(meta.useWorktree != null ? { useWorktree: meta.useWorktree } : {}),
       ...(meta.openPR != null ? { openPR: meta.openPR } : {}),
+      ...(PR_COMPLETION_VALUES.includes(meta.prCompletion) ? { prCompletion: meta.prCompletion } : {}),
       ...(meta.simplify != null ? { simplify: meta.simplify } : {}),
       // Some PortOS-owned audits can legitimately conclude that no change is
       // needed. This is only a completion marker; agentFinalization still
