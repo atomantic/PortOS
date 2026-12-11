@@ -329,7 +329,10 @@ describe('codex provider — generateImage', () => {
     expect(args).toContain('--');
     expect(args[args.length - 1]).toMatch(/edit the FIRST attached image/i);
     expect(args[args.length - 1]).toMatch(/other 2 attached images as visual references/i);
-    expect(args[args.length - 1]).toMatch(/pass the 3 attached images as image inputs, in attachment order, using their local paths in referenced_image_paths/i);
+    // codex-cli's image_gen rejects cwd-relative referenced_image_paths, so the
+    // prompt names the staged scratch files by absolute path (never the gallery).
+    const stagedAbsolute = ['input-1.png', 'input-2.png', 'input-3.png'].map((name) => join(options.cwd, name));
+    expect(args[args.length - 1]).toContain(`pass the 3 attached images as image inputs, in attachment order, using these absolute local paths in referenced_image_paths: ${stagedAbsolute.join(', ')}.`);
     expect(args[args.length - 1]).toMatch(/describing the images in the prompt alone does not include them/i);
     spawnCalls[0].child.exitCode = 1;
     spawnCalls[0].child.emit('close', 1, null);
@@ -344,7 +347,7 @@ describe('codex provider — generateImage', () => {
     expect(args.slice(args.indexOf('-i') + 1, args.indexOf('-i') + 2))
       .toEqual(['input-1.png']);
     expect(args[args.length - 1]).toMatch(/conditioned on the attached image/i);
-    expect(args[args.length - 1]).toMatch(/pass the 1 attached image as image inputs, in attachment order, using their local paths in referenced_image_paths/i);
+    expect(args[args.length - 1]).toContain(`using this absolute local path in referenced_image_paths: ${join(spawnCalls[0].options.cwd, 'input-1.png')}.`);
     expect(args[args.length - 1]).not.toMatch(/^\$imagegen Edit /);
     spawnCalls[0].child.exitCode = 1;
     spawnCalls[0].child.emit('close', 1, null);
@@ -360,7 +363,14 @@ describe('codex provider — generateImage', () => {
       settings: { imageGen: { codex: { enabled: true } } },
     });
     expect(preview.referenceInputProvenance).toBe('cli-attachments');
-    expect(preview.sentPrompt).toContain('referenced_image_paths');
+    expect(preview.sentPrompt).toContain('referenced_image_paths: <render folder>/input-1.png.');
+  });
+
+  it('keeps the scratch root (whose paths reach OpenAI) out of the home directory', () => {
+    expect(codex.codexScratchRoot({ temp: '/var/folders/ab/T', home: '/Users/someone', programData: undefined })).toBe('/var/folders/ab/T');
+    expect(codex.codexScratchRoot({ temp: '/Users/someone/AppData/Local/Temp', home: '/Users/someone', programData: '/ProgramData' }))
+      .toBe(join('/ProgramData', 'PortOS', 'codex-image'));
+    expect(codex.codexScratchRoot({ temp: '/Users/someone-else/tmp', home: '/Users/someone', programData: '/ProgramData' })).toBe('/Users/someone-else/tmp');
   });
 
   it('rejects when prompt is empty and there is no init image', async () => {
@@ -438,8 +448,10 @@ describe('codex provider — generateImage', () => {
     const iIdx = args.indexOf('-i');
     expect(args[iIdx + 1]).toBe('input-1.png');
     expect(args.join(' ')).not.toContain(TEST_HOME);
-    expect(args.join(' ')).not.toContain(tmpdir());
+    expect(args.join(' ')).not.toContain(FAKE_IMAGES_DIR);
     expect(args.join(' ')).not.toContain(snapshot.filename);
+    // The only absolute path sent is the staged scratch copy image_gen must read.
+    expect(args[args.length - 1]).toContain(`referenced_image_paths: ${join(options.cwd, 'input-1.png')}.`);
     const stagedPath = join(options.cwd, 'input-1.png');
     if (process.platform !== 'win32') {
       expect((await stat(stagedPath)).mode & 0o777).toBe(0o600);

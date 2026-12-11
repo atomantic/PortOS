@@ -28,8 +28,8 @@
 
 import { access, readFile, readdir, stat, mkdtemp } from 'fs/promises';
 import { constants as fsConstants, existsSync } from 'fs';
-import { basename, join, resolve } from 'path';
-import { tmpdir } from 'os';
+import { basename, isAbsolute, join, relative, resolve } from 'path';
+import { homedir, tmpdir } from 'os';
 import { codexHomeDir } from '../../lib/codexUserConfig.js';
 import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
@@ -150,6 +150,22 @@ export async function checkConnection({ codexPath } = {}) {
 
 const SESSION_ID_RE = /^session id:\s*([0-9a-f-]{36})/im;
 
+const CODEX_SCRATCH_PLACEHOLDER = '<render folder>';
+
+/**
+ * Where per-render scratch folders live. Their absolute paths reach OpenAI in
+ * referenced_image_paths, so the root must not sit under the home directory
+ * (which names the OS user, #22006). The OS temp dir qualifies on macOS and
+ * Linux; on Windows it is under the profile, so the shared ProgramData folder
+ * is used instead when it exists (Windows env names are case-insensitive).
+ */
+export function codexScratchRoot({ temp = tmpdir(), home = homedir(), programData = process.env.ProgramData } = {}) {
+  const rel = relative(resolve(home), resolve(temp));
+  const underHome = rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  if (!underHome || !programData) return temp;
+  return join(programData, 'PortOS', 'codex-image');
+}
+
 const SINGLE_IMAGE_CALL = 'Call image_gen exactly once. Do not call it again after it returns an image: no summary, progress or completion image, and no extra variation.';
 
 /**
@@ -184,7 +200,7 @@ export function buildCodexAttachmentPrefix({ initPath, referenceCount, initImage
  * The exact message `codex exec` receives and the record of what PortOS added
  * to the user's prompt (#11317). Shared by the render and the compose preview.
  */
-export function codexSentPrompt({ prompt = '', negativePrompt, width, height, inputImages, initImageStrength, promptAdditions = [] }) {
+export function codexSentPrompt({ prompt = '', negativePrompt, width, height, inputImages, initImageStrength, promptAdditions = [], toolPaths = null }) {
   // Width/height/negative aren't first-class args for Codex's built-in
   // image_gen tool — pass them as natural-language hints inside the prompt.
   // Codex's imagegen skill is prompt-driven; the model decides resolution.
@@ -204,10 +220,16 @@ export function codexSentPrompt({ prompt = '', negativePrompt, width, height, in
     initImageStrength,
   });
   // CLI attachments reach the Codex conversation, but image_gen does not
-  // automatically receive them just because its prompt describes them.
+  // automatically receive them just because its prompt describes them. Its
+  // referenced_image_paths must be ABSOLUTE: codex-cli 0.175 rejects the
+  // cwd-relative `input-N` names ("AbsolutePathBuf deserialized without a base
+  // path") and every reference render fails. So the staged scratch paths are
+  // spelled out; the scratch root carries no home directory (codexScratchRoot).
+  // A preview has no scratch folder yet and names a placeholder.
   const inputCount = inputImages.paths.length;
+  const absolutePaths = toolPaths || cliPromptImageNames(inputImages).paths.map((name) => `${CODEX_SCRATCH_PLACEHOLDER}/${name}`);
   const toolInputs = inputCount
-    ? `When calling image_gen, pass the ${inputCount} attached image${inputCount === 1 ? '' : 's'} as image inputs, in attachment order, using their local paths in referenced_image_paths. Describing the images in the prompt alone does not include them.\n`
+    ? `When calling image_gen, pass the ${inputCount} attached image${inputCount === 1 ? '' : 's'} as image inputs, in attachment order, using ${inputCount === 1 ? 'this absolute local path' : 'these absolute local paths'} in referenced_image_paths: ${absolutePaths.join(', ')}. Describing the images in the prompt alone does not include them.\n`
     : '';
   const buildWith = (text) => `$imagegen ${toolInputs}${editPrefix}${text}${sizeHint}${qualityHint}${avoidHint}`;
   const withInstructions = (text) => `${buildWith(text)}\n${noFabricationClause('image_gen')}\n${SINGLE_IMAGE_CALL}`;
@@ -276,11 +298,8 @@ async function generateImagePrepared({
   const jobId = providedJobId || randomUUID();
   const filename = `${jobId}.png`;
 
-  const { fullPrompt, record: sentRecord } = codexSentPrompt({
-    prompt, negativePrompt, width, height, inputImages, initImageStrength, promptAdditions,
-  });
 
-  // Per-render scratch cwd for the child (#11734). Rooted at the OS temp dir —
+  // Per-render scratch cwd for the child (#11734). Rooted at codexScratchRoot (the OS temp dir unless that sits under home) —
   // the same pattern every other ephemeral PortOS workspace uses, including the
   // sibling Codex text turn in `services/codexAppServer.js`. Deliberately NOT a
   // `PATHS` entry: `PATHS` names durable, documented directories under the
@@ -288,9 +307,14 @@ async function generateImagePrepared({
   // created per render and removed when the job settles. An earlier revision
   // read `PATHS.tmp`, which has never existed on the object — `ensureDir`
   // received `undefined` and every Codex render died here before spawning.
-  const scratchDir = await mkdtemp(join(tmpdir(), 'portos-codex-image-'));
+  const scratchRoot = codexScratchRoot();
+  await ensureDir(scratchRoot);
+  const scratchDir = await mkdtemp(join(scratchRoot, 'portos-codex-image-'));
   const cliInputImages = cliPromptImageNames(inputImages);
   const stagedInputPaths = cliInputImages.paths.map((name) => join(scratchDir, name));
+  const { fullPrompt, record: sentRecord } = codexSentPrompt({
+    prompt, negativePrompt, width, height, inputImages, initImageStrength, promptAdditions, toolPaths: stagedInputPaths,
+  });
   try {
     const reviewedReferenceBytes = await assertSnapshotForAdapter(reviewedReferenceSnapshot, jobId, inputImages.initPath, inputImages.referencePaths);
     await assertReadableInputImages(inputImages.paths);
