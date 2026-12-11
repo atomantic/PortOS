@@ -117,6 +117,12 @@ vi.mock('../services/tracks/index.js', () => ({
   getTrack: vi.fn(),
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
+  mutateTrackRenders: async (id, change) => {
+    const current = await tracks.getTrack(id);
+    if (!current) return null;
+    const { renders, patch } = change(current);
+    return tracks.updateTrack(id, renders === undefined ? patch : { ...patch, renders });
+  },
   buildRenderAppend: vi.fn((track, input) => {
     const render = { id: 'render-x', ...input };
     return { render, renders: [...(track?.renders || []), render] };
