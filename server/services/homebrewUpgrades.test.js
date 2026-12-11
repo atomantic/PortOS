@@ -81,6 +81,7 @@ describe('startHomebrewJob', () => {
     await settled(frames);
     const upgrades = okStream.mock.calls.filter(([, args]) => args[0] === 'upgrade').map(([, args]) => args);
     expect(upgrades).toEqual([['upgrade', '--formula', 'pgvector'], ['upgrade', '--formula', 'wget']]);
+    expect(okStream.mock.calls.find(([, args]) => args[0] === 'upgrade')?.[3].env.HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK).toBe('1');
     expect(frames.find(([, frame]) => frame?.step === 'complete')?.[1].message).toMatch(/Upgraded 2; all checks pass/);
     expect(__testing.getJob()).toBeNull();
   });

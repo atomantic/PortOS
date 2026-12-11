@@ -209,9 +209,9 @@ describe('Tailcat CLI runtime', () => {
     const [brew] = listTailcatInstallers({ brewBin: '/opt/homebrew/bin/brew', goBin: null, runInstall });
     await brew.run();
     expect(runInstall).toHaveBeenCalledWith('/opt/homebrew/bin/brew', ['install', 'tailcat'],
-      expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1' }));
+      expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' }));
     expect(runInstall).toHaveBeenCalledWith('/opt/homebrew/bin/brew', ['upgrade', 'tailcat'],
-      expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1' }));
+      expect.objectContaining({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' }));
   });
 
   // The default runner maps a bufferedSpawn result onto the message the operator

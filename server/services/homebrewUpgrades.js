@@ -436,10 +436,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
         currentJob.current = pkg.name;
         emit('upgrade', 'running', `Upgrading ${pkg.name} ${pkg.installed} → ${pkg.current}…`, pkg.name);
         const args = pkg.kind === 'cask' ? ['upgrade', '--cask', pkg.name] : ['upgrade', '--formula', pkg.name];
-        // Defer Homebrew's automatic upgrades of installed dependents until
-        // this job has explicitly restarted the database and can upgrade them.
-        const options = isRuntime ? { env: { ...brewEnv(), HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' } } : {};
-        const result = await run(brew, args, null, UPGRADE_TIMEOUT_MS, options);
+        const result = await run(brew, args, null, UPGRADE_TIMEOUT_MS);
         if (isRuntime) {
           postgresReady = result.success;
           if (postgresReady) {
