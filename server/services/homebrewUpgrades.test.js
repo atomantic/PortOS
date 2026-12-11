@@ -77,12 +77,14 @@ describe('startHomebrewJob', () => {
     await expect(startHomebrewJob({ kind: 'upgrade', names: ['pgvector'], deps })).rejects.toMatchObject({ code: 'HOMEBREW_UPGRADE_RISK', status: 409 });
     const { io, frames } = makeIo();
     const started = await startHomebrewJob({ kind: 'upgrade', names: ['pgvector', 'wget'], acknowledgeRisk: true, io, deps });
-    expect(started).toMatchObject({ started: true, names: ['pgvector', 'wget'] });
+    expect(started).toMatchObject({ started: true, names: ['pgvector', 'wget'], jobId: expect.any(String) });
     await settled(frames);
     const upgrades = okStream.mock.calls.filter(([, args]) => args[0] === 'upgrade').map(([, args]) => args);
     expect(upgrades).toEqual([['upgrade', '--formula', 'pgvector'], ['upgrade', '--formula', 'wget']]);
     expect(okStream.mock.calls.find(([, args]) => args[0] === 'upgrade')?.[3].env.HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK).toBe('1');
     expect(frames.find(([, frame]) => frame?.step === 'complete')?.[1].message).toMatch(/Upgraded 2; all checks pass/);
+    const terminals = frames.filter(([name, frame]) => name === 'software:homebrew' && ['complete', 'error'].includes(frame.event));
+    expect(terminals).toEqual([['software:homebrew', expect.objectContaining({ event: 'complete', jobId: started.jobId })]]);
     expect(__testing.getJob()).toBeNull();
   });
 
@@ -191,6 +193,7 @@ describe('startHomebrewJob', () => {
     const slow = vi.fn(() => new Promise((resolve) => { release = resolve; }));
     const { io, frames } = makeIo();
     const { jobId } = await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled());
     const status = await getHomebrewStatus({ deps });
     expect(status.job).toMatchObject({
       id: jobId, kind: 'repair', lines: [expect.objectContaining({ jobId, message: 'Checking what PortOS runs on…' })],

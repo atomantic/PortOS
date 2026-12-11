@@ -61,50 +61,28 @@ const ACTIONS = {
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
 
-// Actions whose request answers `started` while the work continues on the server,
-// and the socket events that end it (`error` before `finish` when it failed).
+// Jobs accepted by the server share one frame contract and are correlated by jobId.
+const backgroundJob = (event, kind, rowId) => ({ event, kind, rowId });
 const BACKGROUND_JOBS = {
-  'pm2-sync': {
-    error: ['portos:update:error', (frame) => frame.step === 'pm2-update'],
-    finish: ['portos:node-runtime:changed', (frame) => frame.reason === 'job-finished' && frame.kind === 'pm2-update'],
-  },
-  'ollama-upgrade': upgradeJob('localLlm:progress', 'ollama-upgrade'),
-  'ytdlp-update': upgradeJob('ytdlp:update'),
-  'ytdlp-install': upgradeJob('ytdlp:update'),
-  'blender-install': {
-    error: ['software:blender', (frame) => frame.step === 'error'],
-    finish: ['software:blender', (frame) => frame.step === 'complete'],
-    progress: 'software:blender',
-  },
+  'node-update': backgroundJob('portos:update:step', 'node-update', 'node'),
+  'pm2-sync': backgroundJob('portos:update:step', 'pm2-update', 'pm2'),
+  'ollama-upgrade': backgroundJob('localLlm:progress', 'ollama-upgrade', 'ollama'),
+  'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
+  'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
+  'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };
-function localRuntimeJob(runtime) {
-  const event = 'localLlm:progress';
-  const matches = (frame, kind) => frame.runtime === runtime && frame.event === kind;
-  return {
-    error: [event, (frame) => matches(frame, 'error') || matches(frame, 'cancelled')],
-    finish: [event, (frame) => matches(frame, 'complete')],
-    progress: event,
-    isProgress: (frame) => matches(frame, 'progress'),
-  };
-}
-function upgradeJob(event, kind) {
-  const matches = (frame, value) => frame.event === value && (!kind || frame.kind === kind);
-  return {
-    error: [event, (frame) => matches(frame, 'error')],
-    finish: [event, (frame) => matches(frame, 'complete')],
-  };
-}
+const JOB_SPECS = Object.values(BACKGROUND_JOBS);
+const JOB_EVENTS = [...new Set(JOB_SPECS.map(({ event }) => event))];
 
-const LOG_ROWS = {
-  'portos:update:step': (frame) => frame.kind === 'pm2-update' && 'pm2',
-  'software:blender': () => 'blender',
-  'localLlm:progress': (frame) => frame.kind === 'ollama-upgrade' && 'ollama',
-  'ytdlp:update': () => 'yt-dlp',
-};
-const JOB_EVENTS = [...new Set([
-  ...Object.keys(LOG_ROWS),
-  ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0]]),
-])];
+function applyTerminal(job, frame) {
+  if (frame?.event === 'complete') {
+    job.finished = true;
+    if (frame.jobId && frame.message) job.success = frame.message;
+  } else if (frame?.event === 'error' || frame?.event === 'cancelled') {
+    job.error = frame.message || '';
+    job.errorCode = frame.code;
+  }
+}
 
 function rowJobLines(row, live = []) {
   if (!row.activeJobId) return mergeSoftwareJobLines(row.activeJobLines?.length ? row.activeJobLines : row.recentJobLines, live);
@@ -260,7 +238,8 @@ export default function SoftwareTab() {
   settleRef.current = settleJob;
   useEffect(() => {
     const handlers = JOB_EVENTS.map((event) => [event, (frame = {}) => {
-      const rowId = LOG_ROWS[event]?.(frame);
+      const spec = JOB_SPECS.find((spec) => spec.event === event && spec.kind === frame.kind);
+      const rowId = spec?.rowId;
       if (rowId && frame.message && frame.jobId) {
         setLiveLines((current) => ({
           ...current, [rowId]: appendSoftwareJobLine(current[rowId], frame),
@@ -268,18 +247,18 @@ export default function SoftwareTab() {
       }
       const job = jobRef.current;
       if (!job || (job.jobId && job.jobId !== frame.jobId)) return;
-      const { error, finish, progress: progressEvent } = job.spec;
-      if (event === error[0] && error[1](frame) && job.error === undefined) {
-        job.terminalId = frame.jobId;
-        job.error = frame.message || '';
-        job.errorCode = frame.code;
-        if (job.started) settleRef.current(job);
-      } else if (event === finish[0] && finish[1](frame)) {
-        job.terminalId = frame.jobId;
-        job.finished = true;
-        if (frame.jobId) job.success = frame.message;
-        if (job.started) settleRef.current(job);
-      } else if (event === progressEvent && frame.message && (!job.spec.isProgress || job.spec.isProgress(frame))) {
+      const matches = job.runtime
+        ? event === 'localLlm:progress' && frame.runtime === job.runtime
+        : spec && job.spec === spec && frame.jobId;
+      if (!matches) return;
+      if (frame.event === 'complete' || frame.event === 'error' || (job.runtime && frame.event === 'cancelled')) {
+        if (!job.started) {
+          job.terminals.set(frame.jobId, frame);
+          return;
+        }
+        applyTerminal(job, frame);
+        settleRef.current(job);
+      } else if (job.runtime && frame.event === 'progress' && frame.message) {
         setProgress({ id: job.id, message: frame.message });
       }
     }]);
@@ -295,15 +274,7 @@ export default function SoftwareTab() {
     const row = data?.components?.find((component) => component.id === job.id);
     if (!row || row.busy) return;
     const terminal = row.recentJobLines?.at(-1);
-    if (job.jobId && terminal?.jobId === job.jobId) {
-      const terminalKind = terminal.event ?? terminal.step;
-      job.finished = terminalKind === 'complete';
-      if (job.finished) job.success = terminal.message;
-      if (terminalKind === 'error') {
-        job.error = terminal.message;
-        job.errorCode = terminal.code;
-      }
-    }
+    if (job.jobId && terminal?.jobId === job.jobId) applyTerminal(job, terminal);
     settleRef.current(job, { quiet: !job.finished && job.error === undefined });
   }, [data]);
   const { captureBaseline } = usePortosRestartWatch({
@@ -345,9 +316,12 @@ export default function SoftwareTab() {
     }
     const runtimeAction = row.action.kind === 'managed-local-runtime';
     const harnessUpdate = row.action.kind === 'harness-update';
-    const spec = runtimeAction ? localRuntimeJob(row.action.runtime) : BACKGROUND_JOBS[row.action.kind];
+    const spec = BACKGROUND_JOBS[row.action.kind];
     const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
-    const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec, success, quiet: fromBatch } : null;
+    const job = spec || runtimeAction ? {
+      id: row.id, name: row.name, spec, success, quiet: fromBatch,
+      runtime: runtimeAction ? row.action.runtime : null, terminals: new Map(),
+    } : null;
     jobRef.current = job;
     const result = await launch(row.action, actionOptions({
       acknowledgeBusy,
@@ -371,11 +345,8 @@ export default function SoftwareTab() {
     if (job && (result?.started || (runtimeAction && result?.operation)) && result.restart !== true) {
       job.started = true;
       job.jobId = result.jobId;
-      if (job.jobId && job.terminalId !== job.jobId) {
-        job.finished = false;
-        job.error = undefined;
-        job.errorCode = undefined;
-      }
+      applyTerminal(job, job.terminals.get(job.jobId));
+      job.terminals.clear();
       if (job.finished || job.error !== undefined) {
         settleJob(job);
         outcome = job.error !== undefined ? 'error' : 'ok';
