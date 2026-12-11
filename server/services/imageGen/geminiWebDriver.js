@@ -69,7 +69,7 @@ async function chooseAspectIfOffered(page, aspectChoice) {
   const button = page.getByRole('button', { name: ASPECT_RATIO_BUTTON }).first();
   if (!(await button.count().catch(() => 0))) return;
   const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
-  const currentText = await button.innerText?.().catch(() => '') ?? '';
+  const currentText = await button.innerText?.({ timeout: STEP_TIMEOUT_MS }).catch(() => '') ?? '';
   if (current?.includes(aspectChoice) || currentText.includes(aspectChoice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
   const option = page.getByRole('menuitemradio', { name: new RegExp(aspectChoice.replace(':', '\\s*:\\s*'), 'i') }).first();
@@ -262,7 +262,6 @@ export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }
     ...request,
     tool: GEMINI_WEB_TOOLS.image,
     enableTool: enableImageTool,
-    chooseOptions: () => {},
     // On the React island composer, Aspect ratio only mounts after prompt text is entered.
     chooseOptionsAfterPrompt: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
     readLatestResponse,

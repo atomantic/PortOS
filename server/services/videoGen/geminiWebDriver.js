@@ -93,13 +93,13 @@ async function enableTool(page, tool) {
 async function chooseOption(page, { button: name, choice }) {
   const button = page.getByRole('button', { name: new RegExp(escapeRegExp(name), 'i') }).first();
   const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
-  const currentText = await button.innerText?.().catch(() => '') ?? '';
+  const currentText = await button.innerText?.({ timeout: STEP_TIMEOUT_MS }).catch(() => '') ?? '';
   if (current?.includes(choice) || currentText.includes(choice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
   const radio = page.getByRole('menuitemradio', { name: choice });
   await radio.click({ timeout: STEP_TIMEOUT_MS });
   const updated = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
-  const updatedText = await button.innerText?.().catch(() => '') ?? '';
+  const updatedText = await button.innerText?.({ timeout: STEP_TIMEOUT_MS }).catch(() => '') ?? '';
   if (updated?.includes(choice) || updatedText.includes(choice)) return;
   const checked = await radio.getAttribute('aria-checked').catch(() => null);
   if (checked === 'true') return;

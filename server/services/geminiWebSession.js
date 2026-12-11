@@ -193,7 +193,7 @@ async function assertToolOn(page, tool, enableTool) {
 
 /** Run one Gemini composer submission or in-chat retry, with media-specific adapters. */
 export async function runGeminiWebChat({
-  tool, enableTool, chooseOptions, chooseOptionsAfterPrompt = null, readLatestResponse, waitForResult, download,
+  tool, enableTool, chooseOptions = null, chooseOptionsAfterPrompt = null, readLatestResponse, waitForResult, download,
   prompt, files = [], sourceClip = false, deadline, signal, onPhase, session = null,
   keepTabOnSuccess = false, stopOnStuck = false, connect = connectPortosBrowser,
 }) {
@@ -224,7 +224,7 @@ export async function runGeminiWebChat({
       onPhase?.('open');
       const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
       await step(LABEL, `turn on ${tool.menuItem}`, () => ensureToolOn(tab, tool, enableTool));
-      await chooseOptions(tab);
+      if (chooseOptions) await chooseOptions(tab);
       if (files.length) {
         onPhase?.('attach');
         await step(LABEL, sourceClip ? 'attach the source clip and references' : 'attach the images', () => attachFiles(tab, files, sourceClip));

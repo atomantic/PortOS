@@ -87,7 +87,6 @@ function fakeGemini({
         if (name.test('Create music')) return control('Create music');
         if (name.test('Upload files')) return control('uploader');
       }
-      if (role === 'menuitem' && /Upload files/.test(String(name))) return control('uploader');
       if (role === 'button' && /Deselect/i.test(String(name))) return control('tool-chip', { matcher: name });
       if (role === 'button' && name instanceof RegExp) {
         const optionButton = ['Aspect ratio', 'Length', 'Vocals'].find((label) => name.test(label));
