@@ -7,6 +7,11 @@ import { escapeRegExp } from './textUtils.js';
 
 // Persisted pipeline stages, grouped by artifact shape and execution behavior.
 export const TEXT_STAGE_IDS = Object.freeze(['idea', 'prose', 'comicScript', 'teleplay']);
+// Reader-facing manuscript formats (the text stages that carry a draft). The one
+// source for every "is this a manuscript stage" check; the order is the prose-first
+// pick order the judge and the editorial analysis use to choose which draft to read.
+export const MANUSCRIPT_STAGE_IDS = Object.freeze(['prose', 'comicScript', 'teleplay']);
+export const MANUSCRIPT_PICK_ORDER = MANUSCRIPT_STAGE_IDS;
 export const VISUAL_STAGE_IDS = Object.freeze(['comicPages', 'storyboards', 'episodeVideo']);
 export const AUDIO_STAGE_IDS = Object.freeze(['audio']);
 export const PIPELINE_STAGE_IDS = Object.freeze([

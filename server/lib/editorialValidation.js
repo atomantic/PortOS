@@ -2,6 +2,7 @@
 
 import { z } from './schema/index.js';
 import { CHECK_SCOPES, CHECK_SEVERITIES } from './editorial/checkInfra/taxonomy.js';
+import { MANUSCRIPT_STAGE_IDS } from './pipelineStages.js';
 import { READINESS_GATES } from './editorial/severityConfig.js';
 
 // Per-check enable/config. `config` is a free-form blob validated a second time
@@ -199,7 +200,7 @@ export const editorialAnalyzeSchema = z.object({
 // default); `stageId` forces a particular drafted stage; `force` re-judges
 // unchanged content. Runs ONLY from this explicit action (AI-provider policy).
 export const judgeIssueSchema = z.object({
-  stageId: z.enum(['prose', 'comicScript', 'teleplay']).optional(),
+  stageId: z.enum(MANUSCRIPT_STAGE_IDS).optional(),
   providerId: z.string().trim().max(80).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
