@@ -855,6 +855,22 @@ describe('ChiefOfStaff tab switches', () => {
     expect(api.getCosLearningDurations).toHaveBeenLastCalledWith({ silent: true });
   });
 
+  it('retries a failed durations read on the next tab that shows estimates, and only then', async () => {
+    withFakeTimers();
+    api.getCosLearningDurations.mockRejectedValueOnce(new Error('offline'));
+    await renderWithProbe('config');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
+
+    await goTo('briefing');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
+
+    api.getCosLearningDurations.mockResolvedValue({ 'example-task': { avgDurationMs: 60000 } });
+    await goTo('tasks');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(2);
+    await goTo('agents');
+    expect(api.getCosLearningDurations).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the last good learning summary when a completion refresh fails', async () => {
     withFakeTimers();
     api.getCosLearningSummary.mockResolvedValue({ overallSuccessRate: 40, totalCompleted: 5, status: 'ok' });
