@@ -78,3 +78,23 @@ describe('pipeline local model selection', () => {
     });
   });
 });
+
+describe('pipeline prompt length and scene additions', () => {
+  const render = (extra) => enqueueImageJob({
+    world: null, settings, options: {}, mode: IMAGE_GEN_MODE.LOCAL,
+    owner: 'pipeline-test', logLine: 'pipeline test', selectedModel, ...extra,
+  });
+
+  it('refuses a prompt over the image-gen ceiling with a count and enqueues nothing', async () => {
+    await expect(render({ prompt: 'x'.repeat(32001) })).rejects.toMatchObject({ status: 400, code: 'IMAGE_PROMPT_TOO_LONG' });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('sends a long prompt whole and carries the scene additions as chips', async () => {
+    const prompt = `Setting block. ${'y'.repeat(5000)}`;
+    await render({ prompt, sceneAdditions: [{ id: 'scene-setting', label: 'Setting', text: 'Setting block.' }] });
+    const { params } = mocks.enqueueJob.mock.calls[0][0];
+    expect(params.prompt).toBe(prompt);
+    expect(params.promptAdditions).toEqual([{ id: 'scene-setting', label: 'Setting', text: 'Setting block.' }]);
+  });
+});

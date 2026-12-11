@@ -18,7 +18,7 @@ export { filmLookBakeSchema };
 
 // Shared validation limits. MAX_REFERENCE_IMAGES must stay in sync with the
 // number of `referenceImageN` upload field names below.
-const MAX_PROMPT_LENGTH = 32000;
+export const MAX_PROMPT_LENGTH = 32000;
 const MAX_LORAS = 8;
 export const MAX_REFERENCE_IMAGES = IMAGE_REFERENCE_REQUEST_LIMIT;
 export const REFERENCE_IMAGE_FIELDS = Array.from({ length: MAX_REFERENCE_IMAGES }, (_, i) => `referenceImage${i + 1}`);
