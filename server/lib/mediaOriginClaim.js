@@ -31,3 +31,11 @@ export function localOriginMayBeReplaced({ mtimeMs, createdAt, skewMs = ORIGIN_C
   if (!Number.isFinite(createdMs)) return true;
   return validMs(mtimeMs) && mtimeMs - createdMs > skewMs;
 }
+
+/** Whether a complete inventory provides absence evidence for this filename. */
+export function completeReportCovers(report, filename) {
+  if (report.complete !== true) return false;
+  if (!Array.isArray(report.extensions)) return true;
+  const lower = filename.toLowerCase();
+  return report.extensions.some((extension) => lower.endsWith(extension));
+}

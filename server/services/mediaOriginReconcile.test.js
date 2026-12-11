@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, rmSync, utimesSync } from 'fs';
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { GALLERY_IMAGE_EXTENSIONS } from '../lib/pathSafety.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-origin-reconcile-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
@@ -289,6 +290,48 @@ describe('earliest holder of a pre-upgrade collection image', () => {
     expect(JSON.parse(await readFile(join(PATHS.images, 'i1.metadata.json'), 'utf8')).originInstanceId).toBe('me');
     await editImageSidecar('i1.png', (m) => { delete m.originInstanceId; m.suppliedByInstanceId = 'a'; return true; });
     expect(await reconcileMediaOrigins('image')).toBe(0);
+  });
+
+  it('lists gallery images and the extensions the library checked', async () => {
+    for (const filename of ['cover.JPG', 'still.webp', 'art.png', 'notes.txt']) {
+      const path = join(PATHS.images, filename);
+      writeFileSync(path, 'bytes');
+      touch(path, T);
+    }
+    mkdirSync(join(PATHS.images, 'directory.jpg'));
+
+    const filenames = ['art.png', 'cover.JPG', 'still.webp'];
+    expect(await dataSync.getImageLibraryInventory()).toMatchObject({
+      filenames, checked: filenames, complete: true, extensions: GALLERY_IMAGE_EXTENSIONS,
+      mtimes: { 'art.png': T, 'cover.JPG': T, 'still.webp': T },
+    });
+  });
+
+  it('uses saved collection evidence for a JPEG omitted by a newer legacy PNG library report', async () => {
+    const filename = 'cover.JPG';
+    const sidecar = join(PATHS.images, 'cover.metadata.json');
+    writeFileSync(join(PATHS.images, filename), 'bytes');
+    writeFileSync(sidecar, JSON.stringify({ prompt: 'p' }));
+    touch(join(PATHS.images, filename), T + DAY);
+    const at = new Date().toISOString();
+    const collection = { at, mtimes: { [filename]: T }, checked: [filename] };
+    const runtime = (peerId, payload) => dataSync.applyRemote('mediaCollections', {
+      version: 1, complete: true, filenames: [], checked: [], mtimes: {}, ...payload,
+    }, { peerId, inventory: true, inventoryKind: 'image', inventoryScope: 'library' });
+    // A persisted pre-upgrade library report has no extensions field.
+    writeFileSync(join(PATHS.data, 'media-holders.json'), JSON.stringify({
+      reports: { a: { image: {
+        mediaCollections: collection,
+        imageLibrary: { at: new Date(Date.parse(at) + 1).toISOString(), mtimes: {}, checked: [], complete: true },
+      } } },
+    }));
+    const origin = async () => JSON.parse(await readFile(sidecar, 'utf8')).originInstanceId;
+    await runtime('b', {});
+    expect(await origin()).toBeUndefined();
+    await runtime('b', { extensions: [''] });
+    expect(await origin()).toBeUndefined();
+    await runtime('b', { extensions: ['.jpg'] });
+    expect(await origin()).toBe('a');
   });
 
   it('settles a gallery image no collection references from the library inventory', async () => {

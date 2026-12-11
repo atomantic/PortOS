@@ -30,6 +30,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { PATHS, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
+import { imageLibraryExtensionsSchema } from '../lib/dataSyncValidation.js';
+import { completeReportCovers } from '../lib/mediaOriginClaim.js';
 import { isNonBlankStr } from '../lib/textUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trashFiles } from '../lib/trashFiles.js';
@@ -78,6 +80,7 @@ const isRelease = (e) => isPlainObject(e) && KINDS.includes(e.kind) && validName
   && (e.sha256 === undefined || validHash(e.sha256));
 
 // STRICT: an unreadable store rejects rather than being rewritten as empty.
+const isImageLibraryScope = (kind, scope) => kind === 'image' && scope === 'imageLibrary';
 const isReport = (r) => isPlainObject(r) && isPlainObject(r.mtimes) && Array.isArray(r.checked) && Number.isFinite(Date.parse(r.at));
 
 async function readStore() {
@@ -87,7 +90,11 @@ async function readStore() {
     if (!isNonBlankStr(instanceId) || !isPlainObject(kinds)) continue;
     for (const kind of KINDS) {
       if (!isPlainObject(kinds[kind])) continue;
-      const scopes = Object.fromEntries(Object.entries(kinds[kind]).filter(([scope, r]) => isNonBlankStr(scope) && isReport(r)));
+      const scopes = Object.fromEntries(Object.entries(kinds[kind])
+        .filter(([scope, report]) => isNonBlankStr(scope) && isReport(report))
+        .map(([scope, report]) => [scope, isImageLibraryScope(kind, scope)
+          ? { ...report, extensions: imageLibraryExtensionsSchema.parse(report.extensions) }
+          : report]));
       if (Object.keys(scopes).length > 0) reports[instanceId] = { ...reports[instanceId], [kind]: scopes };
     }
   }
@@ -105,7 +112,7 @@ async function readStore() {
 }
 const readStoreOrEmpty = () => readStore().catch(() => ({ holdings: {}, reports: {}, releases: [] }));
 
-/** Each peer's last inventory reports with file times: `{ instanceId: { kind: { scope: { at, mtimes, checked, complete? } } } }`. */
+/** Each peer's last inventory reports with file times: `{ instanceId: { kind: { scope: { at, mtimes, checked, complete?, extensions? } } } }`. */
 export async function readPeerReports() {
   return (await readStore()).reports;
 }
@@ -117,9 +124,9 @@ function hasNewerConflictingReport(existing, reports) {
     if (Date.parse(other.at) <= at) return false;
     const otherChecked = new Set(other.checked);
     return Object.entries(existing.mtimes).some(([name, ms]) =>
-      other.mtimes[name] !== ms && (other.complete === true || otherChecked.has(name) || Object.hasOwn(other.mtimes, name)))
+      other.mtimes[name] !== ms && (otherChecked.has(name) || Object.hasOwn(other.mtimes, name) || completeReportCovers(other, name)))
       || Object.entries(other.mtimes).some(([name]) =>
-        !Object.hasOwn(existing.mtimes, name) && (existing.complete === true || checked.has(name)));
+        !Object.hasOwn(existing.mtimes, name) && (checked.has(name) || completeReportCovers(existing, name)));
   });
 }
 
@@ -127,16 +134,17 @@ function hasNewerConflictingReport(existing, reports) {
  * Remember what `instanceId` reported for one inventory scope (`scope`): the
  * modify times of the files it holds (`{ filename: mtimeMs }`) and the names it
  * examined. Scopes differ (history rows vs collection assets), so a report
- * speaks only for the names it `checked`, never for the whole kind, unless it is
- * `complete` (a full listing of the folder: absence means not held).
+ * speaks for the names it `checked`. A `complete` listing also covers absent
+ * names within its declared `extensions`.
  */
-export function recordPeerReport(instanceId, kind, scope, { mtimes, checked, complete = false }) {
+export function recordPeerReport(instanceId, kind, scope, { mtimes, checked, complete = false, extensions }) {
   if (!KINDS.includes(kind) || !isNonBlankStr(instanceId) || !isNonBlankStr(scope) || !isPlainObject(mtimes) || !Array.isArray(checked)) return Promise.resolve(false);
   const clean = {};
   for (const [name, ms] of Object.entries(mtimes)) {
     if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && validName(name)) clean[name] = ms;
   }
   const cleanChecked = checked.filter(validName);
+  const cleanExtensions = isImageLibraryScope(kind, scope) ? imageLibraryExtensionsSchema.parse(extensions) : undefined;
   return updateStore((store) => {
     const entry = store.reports[instanceId] ?? {};
     const existing = entry[kind]?.[scope];
@@ -145,10 +153,17 @@ export function recordPeerReport(instanceId, kind, scope, { mtimes, checked, com
       const age = now - Date.parse(existing.at);
       // Origin reconciliation uses the newest scope that covers each file.
       if (age >= 0 && age < REPORT_REFRESH_MS && (existing.complete === true) === (complete === true)
+        && isDeepStrictEqual(existing.extensions, cleanExtensions)
         && isDeepStrictEqual(existing.mtimes, clean) && isDeepStrictEqual(existing.checked, cleanChecked)
         && !hasNewerConflictingReport(existing, entry[kind])) return false;
     }
-    const report = { at: new Date(now).toISOString(), mtimes: clean, checked: cleanChecked, ...(complete === true && { complete: true }) };
+    const report = {
+      at: new Date(now).toISOString(),
+      mtimes: clean,
+      checked: cleanChecked,
+      ...(complete === true && { complete: true }),
+      ...(cleanExtensions && { extensions: cleanExtensions }),
+    };
     store.reports[instanceId] = { ...entry, [kind]: { ...entry[kind], [scope]: report } };
     return true;
   });
@@ -203,9 +218,11 @@ export async function recordPeerInventory(instanceId, kind, filenames, checked, 
       }
       if (!direct) continue;
       for (const name of present) {
-        if (examined.has(name) && report.mtimes[name] === undefined && (report.complete === true || report.checked.includes(name))) {
+        if (!examined.has(name) || report.mtimes[name] !== undefined) continue;
+        const completeCoversName = completeReportCovers(report, name);
+        if (completeCoversName || report.checked.includes(name)) {
           report.checked = report.checked.filter((n) => n !== name);
-          delete report.complete;
+          if (completeCoversName) delete report.complete;
           changed = true;
         }
       }

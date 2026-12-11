@@ -3,6 +3,7 @@
 import { stat, readdir } from 'fs/promises';
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
+import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../../lib/pathSafety.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { buildPortosMeta } from '../../lib/schemaVersions.js';
@@ -111,15 +112,15 @@ async function scopeMediaInventory(category, kind, filenames, checked) {
 }
 
 // Unlike the collection inventory, this lists every gallery image on disk, so a name
-// absent from it is genuinely not held (`complete`). Older peers 404 it.
+// with a covered extension absent from it is genuinely not held (`complete`).
 export async function getImageLibraryInventory() {
   const entries = await readdir(PATHS.images, { withFileTypes: true }).catch((err) => {
     if (err.code === 'ENOENT') return [];
     throw err;
   });
-  const filenames = entries.filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.png') && sanitizeAssetFilename(e.name) === e.name).map((e) => e.name).sort();
+  const filenames = entries.filter((e) => e.isFile() && isSafeFilename(e.name, GALLERY_IMAGE_EXTENSIONS)).map((e) => e.name).sort();
   const mtimes = await inventoryFileMtimes(PATHS.images, filenames);
-  return { version: 1, filenames, checked: filenames, complete: true, mtimes, portosMeta: await buildPortosMeta() };
+  return { version: 1, filenames, checked: filenames, complete: true, extensions: GALLERY_IMAGE_EXTENSIONS, mtimes, portosMeta: await buildPortosMeta() };
 }
 
 export async function applyMediaInventory(category, remoteData, source, options) {
@@ -138,7 +139,9 @@ export async function applyMediaInventory(category, remoteData, source, options)
       // File times only: a whole-library listing must not drive host-mode reconciliation.
       if (kind === 'image' && category === 'mediaCollections' && isPlainObject(remoteData.mtimes)) {
         const { recordPeerHoldings, hasMediaOriginCandidates, reconcileMediaOrigins } = await import('../mediaOriginReconcile.js');
-        const changed = await recordPeerHoldings(peer.instanceId, kind, 'imageLibrary', { mtimes: remoteData.mtimes, checked, complete: remoteData.complete === true });
+        const changed = await recordPeerHoldings(peer.instanceId, kind, 'imageLibrary', {
+          mtimes: remoteData.mtimes, checked, complete: remoteData.complete === true, extensions: remoteData.extensions,
+        });
         if (changed || await hasMediaOriginCandidates(kind)) await reconcileMediaOrigins(kind);
       }
     } else if (kind === 'video' || category === 'mediaCollections') {
