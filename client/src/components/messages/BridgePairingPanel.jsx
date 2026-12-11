@@ -4,8 +4,9 @@ import { RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { FormField } from '../ui/FormField';
-import { failureMessage } from './failureMessage';
+import { generateQrCodeSvg } from '../../lib/qrCode.js';
 import { SlackAuthorization, SlackChannelSelection } from './SlackBridgeControls.jsx';
+import { failureMessage } from './failureMessage';
 import { pairBridgeAccount, cancelBridgePairing, connectBridgeAccount, unpairBridgeAccount } from '../../services/apiMessages.js';
 
 // One chat bridge account's pairing and connection controls, shown in place under its account row.
@@ -39,6 +40,9 @@ const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opa
 
 export default function BridgePairingPanel({ account, onAccountChange }) {
   const slack = account.type === 'slack';
+  const signal = account.type === 'signal';
+  const [qr, setQr] = useState(null);
+  const accountError = signal ? 'Signal could not complete that action' : slack ? 'Slack could not complete that action' : 'Telegram did not accept that';
   const status = account.bridgeStatus?.status ?? 'unpaired';
   // The pairing step is local UI state; a reload mid-pairing starts over from the phone step.
   const [step, setStep] = useState(status === 'pairing' ? 'code' : 'start');
@@ -55,7 +59,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
     setBusy(false);
     if (!result) {
       if (failure?.code === 'TELEGRAM_API_CREDENTIAL_MISSING') setMissingCredential(true);
-      else toast.error(failureMessage(slack ? 'Slack could not complete that action' : 'Telegram did not accept that', failure));
+      else toast.error(failureMessage(accountError, failure));
       return;
     }
     onDone(result);
@@ -78,9 +82,23 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
     });
   };
 
+  const startSignal = () => run(() => pairBridgeAccount(account.id, { step: 'qr' }, { silent: true }), (result) => {
+    if (result.account) onAccountChange(result.account);
+    setQr(result.uri);
+  });
+
+  const finishSignal = () => {
+    setQr(null);
+    run(() => pairBridgeAccount(account.id, { step: 'finish' }, { silent: true }), (result) => {
+      if (result.account) onAccountChange(result.account);
+      toast.success('Signal linked');
+    });
+  };
+
   const cancel = () => run(() => cancelBridgePairing(account.id, { silent: true }), (updated) => {
     setStep('start');
     setValue('');
+    setQr(null);
     onAccountChange(updated);
   });
 
@@ -111,8 +129,29 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       </div>
       {account.bridgeStatus?.error && <p role="status" className="text-xs text-port-warning break-words">{account.bridgeStatus.error}</p>}
 
+      {showPairing && signal && (
+        <div className="space-y-2">
+          {qr && (
+            <>
+              <p className="text-xs text-gray-400">On your phone, open Signal → Settings → Linked devices. Scan this code, then choose Finish linking.</p>
+              <img
+                className="w-48 max-w-full"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(generateQrCodeSvg(qr))}`}
+                alt="Signal linked-device QR code"
+              />
+            </>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={qr ? finishSignal : startSignal} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
+              {busy ? 'Working…' : qr ? 'Finish linking' : 'Link Signal'}
+            </button>
+            {qr && <button type="button" disabled={busy} onClick={cancel} className={`${buttonClass} bg-port-border text-gray-300`}>Cancel</button>}
+          </div>
+        </div>
+      )}
+
       {showPairing && slack && <SlackAuthorization account={account} />}
-      {showPairing && !slack && (
+      {showPairing && !signal && !slack && (
         <form onSubmit={submitStep} className="space-y-2">
           {missingCredential && (
             <p className="text-xs text-port-warning">

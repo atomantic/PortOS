@@ -702,9 +702,11 @@ const MESSAGE_THREAD_CONVERSATION_SQL = `CASE
   WHEN ${MESSAGE_THREAD_RAW_ID_SQL} = '' THEN ''
   WHEN NULLIF(account_id, '') IS NOT NULL THEN jsonb_build_array(account_id, ${MESSAGE_THREAD_RAW_ID_SQL})::text
   ELSE ${MESSAGE_THREAD_RAW_ID_SQL} END`;
+// Signal shares conversation identifiers with its existing Desktop import and privacy routes.
+const MESSAGE_THREAD_SOURCES = MESSAGE_ACCOUNT_TYPES.filter(type => type !== 'signal');
 const CONVERSATION_ID_SQL = `CASE WHEN source = 'whatsapp' THEN ${WHATSAPP_CONVERSATION_SQL}
   WHEN source = 'discord' THEN ${DISCORD_CONVERSATION_SQL}
-  WHEN source IN (${MESSAGE_ACCOUNT_TYPES.map((s) => `'${s}'`).join(', ')}) THEN ${MESSAGE_THREAD_CONVERSATION_SQL}
+  WHEN source IN (${MESSAGE_THREAD_SOURCES.map((s) => `'${s}'`).join(', ')}) THEN ${MESSAGE_THREAD_CONVERSATION_SQL}
   ELSE COALESCE(NULLIF(metadata->>'chatGuid', ''), metadata->>'conversationId', '') END`;
 
 function conversationFilter(field, source, parameter) {
@@ -712,7 +714,7 @@ function conversationFilter(field, source, parameter) {
   // Message threads are keyed by [account_id, threadId] when an account is present,
   // or raw threadId for unscoped imports (e.g. mbox); MESSAGE_THREAD_CONVERSATION_SQL
   // evaluates to the exact selector for both chatGuid and conversationId.
-  if (MESSAGE_ACCOUNT_TYPES.includes(source)) return `${MESSAGE_THREAD_CONVERSATION_SQL} = $${parameter}`;
+  if (MESSAGE_THREAD_SOURCES.includes(source)) return `${MESSAGE_THREAD_CONVERSATION_SQL} = $${parameter}`;
   if (source !== 'whatsapp') return `metadata->>'${field}' = $${parameter}`;
   if (field === 'chatGuid') return `${WHATSAPP_CONVERSATION_SQL} = $${parameter}`;
   // Raw conversationId remains supported. An ambiguous scope/title label must

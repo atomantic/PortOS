@@ -68,6 +68,8 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 - **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
 - **Upgrading:** change the version constant and its SRI hash together.
 
+The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0) as an unmodified standalone Java process. [Its installer](../server/services/messageBridges/signalDaemon.js) pins the release and SHA-256 together. PortOS communicates with it over a user-private Unix socket.
+
 ## Detailed Findings — Tier 2/3 Audits
 
 ### `@vitejs/plugin-react` — REMOVED (owned Vite React plugin)

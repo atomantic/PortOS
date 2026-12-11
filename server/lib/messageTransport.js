@@ -28,7 +28,8 @@ export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
   // PortOS-owned chat bridges (#22244): a linked login on this machine, paired from Messages, with its
   // session in the encrypted bridge store. A chat reaches a conversation, never a mailbox.
   telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  slack: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
+  slack: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  signal: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
 });
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));

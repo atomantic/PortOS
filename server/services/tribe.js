@@ -599,7 +599,7 @@ export async function deleteAutoTouchpoints({
     }
   } else if (hasAccount) {
     params.push(`msg:${escapeLike(accountId)}:%`, String(accountId));
-    clauses.push(`(source = 'message' AND dedupe_key LIKE $${params.length - 1})`);
+    clauses.push(`(source IN ('message', 'signal') AND dedupe_key LIKE $${params.length - 1})`);
     clauses.push(`(source = 'calendar' AND calendar_account_id = $${params.length})`);
   }
   if (dedupePrefix != null && String(dedupePrefix).length > 0) {

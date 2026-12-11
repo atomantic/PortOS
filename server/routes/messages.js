@@ -77,7 +77,7 @@ router.put('/accounts/:id', asyncHandler(async (req, res) => {
 }));
 
 // === Bridge pairing (#22244) ===
-// Pairing values (phone, code, 2FA password) go straight to the network login and are never stored or echoed.
+// Pairing secrets go straight to the provider. A short-lived link is returned only to the requesting panel.
 const bridgeAccountId = (req) => {
   if (!UUID_RE.test(req.params.id)) throw new ServerError('Invalid account ID format', { status: 400 });
   return req.params.id;

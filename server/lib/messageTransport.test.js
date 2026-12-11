@@ -5,7 +5,8 @@ describe('message account transports', () => {
   it('declares one transport per implemented account type and none for anything else', () => {
     expect(['gmail', 'outlook', 'teams'].map(sendViaForAccountType)).toEqual(['api', 'playwright', 'playwright']);
     expect(['gmail', 'outlook', 'teams'].every(accountTypeCanSend)).toBe(true);
-    expect([sendViaForAccountType('signal'), accountTypeCanSend('signal'), accountTypeCanSend(undefined)]).toEqual([null, false, false]);
+    expect([sendViaForAccountType('signal'), accountTypeCanSend('signal')]).toEqual(['bridge', true]);
+    expect([sendViaForAccountType('unknown'), accountTypeCanSend('unknown'), accountTypeCanSend(undefined)]).toEqual([null, false, false]);
   });
 
   describe('pickEmailSenderAccount', () => {
