@@ -16,12 +16,24 @@ vi.mock('../../../services/apiPipeline.js', () => ({
   deletePipelineMusicTrack: vi.fn(),
   listPipelineMusicGenerators: vi.fn(),
   generatePipelineMusic: vi.fn(),
+  getPipelineIssue: vi.fn(),
   generatePipelineAudioCues: vi.fn(),
+  patchPipelineAudioCuePrompt: vi.fn(),
+  renderPipelineAudioCueBatch: vi.fn(),
   renderPipelineAudioCue: vi.fn(),
   updatePipelineIssue: vi.fn(),
 }));
 
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+vi.mock('../../../services/apiMediaJobs.js', () => ({
+  getMediaJob: vi.fn(async () => ({ status: 'queued' })),
+  listMediaJobs: vi.fn(async () => []),
+  cancelMediaJob: vi.fn(async () => ({})),
+}));
 
 // VoicePicker fetches voices on mount — stub it out so the component renders
 // without hitting the network.
@@ -29,11 +41,16 @@ vi.mock('../../voice/VoicePicker', () => ({ default: () => null }));
 
 import AudioStage from './AudioStage';
 import toast from '../../ui/Toast';
+import socket from '../../../services/socket';
+import { getMediaJob, listMediaJobs, cancelMediaJob } from '../../../services/apiMediaJobs.js';
 import {
+  getPipelineIssue,
   updatePipelineIssue,
   generatePipelineAudioCues,
   generatePipelineMusic,
   renderPipelineAudioCue,
+  renderPipelineAudioCueBatch,
+  patchPipelineAudioCuePrompt,
   listPipelineMusicGenerators,
   listPipelineMusicLibrary,
   patchPipelineAudioLine,
@@ -79,10 +96,11 @@ describe('AudioStage — whole-episode audio (#863)', () => {
     listPipelineMusicGenerators.mockResolvedValue(READY_ENGINE);
   });
 
-  it('renders the audio-mode selector with the persisted value', () => {
+  it('renders the audio-mode selector with the persisted value', async () => {
     render(<AudioStage issue={makeIssue({ audioMode: 'silent' })} onStageUpdate={() => {}} />);
     const select = screen.getByLabelText('Episode audio');
     expect(select).toHaveValue('silent');
+    await act(async () => {});
   });
 
   it('persists a mode switch via updatePipelineIssue and lifts the new issue', async () => {
@@ -129,7 +147,7 @@ describe('AudioStage — whole-episode audio (#863)', () => {
   it('renders one cue, awaiting an in-flight prompt save first', async () => {
     const cues = [{ id: 'cue-1', label: 'Act I', prompt: 'warm pads', startSec: 0, endSec: 10 }];
     const issue = makeIssue({ audioMode: 'generated', cues });
-    renderPipelineAudioCue.mockResolvedValue({ issue, stage: { cues }, cueIdx: 0, cue: cues[0] });
+    renderPipelineAudioCue.mockResolvedValue({ jobId: 'cue-job' });
     render(<AudioStage issue={issue} onStageUpdate={() => {}} />);
 
     // Let the lazily-fetched generators land so the engine reads as ready.
@@ -149,7 +167,7 @@ describe('AudioStage — whole-episode audio (#863)', () => {
   it("renders a cue on its OWN stamped engine, not the UI default", async () => {
     const cues = [{ id: 'cue-1', label: 'Act I', prompt: 'longform', engine: 'audioldm2', startSec: 0, endSec: 60 }];
     const issue = makeIssue({ audioMode: 'generated', cues });
-    renderPipelineAudioCue.mockResolvedValue({ issue, stage: { cues }, cueIdx: 0, cue: cues[0] });
+    renderPipelineAudioCue.mockResolvedValue({ jobId: 'cue-job' });
     render(<AudioStage issue={issue} onStageUpdate={() => {}} />);
 
     await waitFor(() => expect(listPipelineMusicGenerators).toHaveBeenCalled());
@@ -164,66 +182,63 @@ describe('AudioStage — whole-episode audio (#863)', () => {
     ));
   });
 
-  it('releases Render all cues after the stage update callback throws', async () => {
-    const cues = [{ id: 'cue-1', label: 'Act I', prompt: 'warm pads' }];
+  it('queues all ready cues in one request and restores queued progress after remount', async () => {
+    const cues = [
+      { id: 'cue-1', label: 'Act I', prompt: 'warm pads' },
+      { id: 'cue-2', label: 'Act II', prompt: 'drums', engine: 'audioldm2' },
+      { id: 'cue-3', label: 'Act III', prompt: '' },
+    ];
     const issue = makeIssue({ audioMode: 'generated', cues });
-    const onStageUpdate = vi.fn(() => { throw new Error('Synthetic update failure'); });
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let finishRender;
-    renderPipelineAudioCue.mockImplementationOnce(() => new Promise(resolve => { finishRender = resolve; }));
-    render(<AudioStage issue={issue} onStageUpdate={onStageUpdate} />);
+    renderPipelineAudioCueBatch.mockResolvedValue({
+      jobs: [{ cueIdx: 0, jobId: 'job-1' }, { cueIdx: 1, jobId: 'job-2' }],
+    });
+    const { unmount } = render(<AudioStage issue={issue} />);
     const button = screen.getByRole('button', { name: /Render all cues/i });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
-    expect(button).toBeDisabled();
-    await act(async () => { finishRender({ issue, stage: { cues } }); });
-    expect(onStageUpdate).toHaveBeenCalledOnce();
-    expect(button).toBeEnabled();
-    expect(toast.error).toHaveBeenCalledWith('Could not finish updating audio cues — reload to see the result');
-    expect(toast.success).not.toHaveBeenCalled();
-    log.mockRestore();
+    expect(renderPipelineAudioCueBatch).toHaveBeenCalledWith(
+      'iss-1', [{ cueIdx: 0, engine: 'musicgen' }, { cueIdx: 1, engine: 'audioldm2' }], { silent: true },
+    );
+    expect(renderPipelineAudioCue).not.toHaveBeenCalled();
+    unmount();
+
+    listMediaJobs.mockResolvedValueOnce([
+      { id: 'job-2', status: 'queued', params: { pipelineAudioCueIdx: 1 } },
+    ]);
+    render(<AudioStage issue={issue} />);
+    const cue = within(screen.getByText('Act II').closest('li'));
+    expect(await cue.findByText('Queued')).toBeInTheDocument();
+    await userEvent.click(cue.getByRole('button', { name: 'Cancel' }));
+    expect(cancelMediaJob).toHaveBeenCalledWith('job-2');
   });
 
-  it('serializes overlapping cue-prompt saves so neither edit clobbers the other', async () => {
+  it('saves overlapping cue-prompt edits using the per-cue route', async () => {
     const cues = [
       { id: 'cue-1', label: 'Act I', prompt: 'a0' },
       { id: 'cue-2', label: 'Act II', prompt: 'b0' },
     ];
-    const onStageUpdate = vi.fn();
-    // updatePipelineIssue returns the patched issue so the component lifts the
-    // freshest cues[] for the next queued save to merge against.
-    updatePipelineIssue.mockImplementation((_id, patch) => {
-      const next = makeIssue({ audioMode: 'generated', cues: patch.stages.audio.cues });
-      return Promise.resolve(next);
+    const nextCues = structuredClone(cues);
+    patchPipelineAudioCuePrompt.mockImplementation(async (_id, cueIdx, prompt) => {
+      nextCues[cueIdx].prompt = prompt;
+      const issue = makeIssue({ audioMode: 'generated', cues: structuredClone(nextCues) });
+      return { issue, stage: issue.stages.audio };
     });
-
-    const issue = makeIssue({ audioMode: 'generated', cues });
-    const { rerender } = render(<AudioStage issue={issue} onStageUpdate={onStageUpdate} />);
-
-    // Edit cue 0, blur; then edit cue 1, blur — both before re-render lifts.
-    const ta0 = within(screen.getByText('Act I').closest('li')).getByRole('textbox');
-    await userEvent.clear(ta0);
-    await userEvent.type(ta0, 'a1');
-    fireEvent.blur(ta0); // fireEvent wraps in act; raw ta0.blur() would not
-    const ta1 = within(screen.getByText('Act II').closest('li')).getByRole('textbox');
-    await userEvent.clear(ta1);
-    await userEvent.type(ta1, 'b1');
-    fireEvent.blur(ta1);
-
-    // Drive the lifted issue back in so the second save's tail reads it.
-    await waitFor(() => expect(updatePipelineIssue).toHaveBeenCalledTimes(2));
-    const lastPatch = updatePipelineIssue.mock.calls[1][1].stages.audio.cues;
-    // The second patch must carry cue 0's new value (a1), proving it merged
-    // against the freshest array rather than the original render-time snapshot.
-    expect(lastPatch[0].prompt).toBe('a1');
-    expect(lastPatch[1].prompt).toBe('b1');
-    rerender(<AudioStage issue={issue} onStageUpdate={onStageUpdate} />);
+    render(<AudioStage issue={makeIssue({ audioMode: 'generated', cues })} />);
+    for (const [i, text] of ['a1', 'b1'].entries()) {
+      const input = screen.getByRole('textbox', { name: `Music prompt for cue ${i + 1}` });
+      await userEvent.clear(input);
+      await userEvent.type(input, text);
+      fireEvent.blur(input);
+    }
+    await waitFor(() => expect(patchPipelineAudioCuePrompt).toHaveBeenCalledTimes(2));
+    expect(patchPipelineAudioCuePrompt).toHaveBeenNthCalledWith(1, 'iss-1', 0, 'a1', { silent: true });
+    expect(patchPipelineAudioCuePrompt).toHaveBeenNthCalledWith(2, 'iss-1', 1, 'b1', { silent: true });
   });
 
   it('aborts the render and keeps the draft when the pre-render prompt save fails', async () => {
     const cues = [{ id: 'cue-1', label: 'Act I', prompt: 'old' }];
     const issue = makeIssue({ audioMode: 'generated', cues });
-    updatePipelineIssue.mockRejectedValue(new Error('boom'));
+    patchPipelineAudioCuePrompt.mockRejectedValue(new Error('boom'));
     render(<AudioStage issue={issue} onStageUpdate={() => {}} />);
     await waitFor(() => expect(listPipelineMusicGenerators).toHaveBeenCalled());
 
@@ -234,40 +249,37 @@ describe('AudioStage — whole-episode audio (#863)', () => {
     await userEvent.click(within(cueItem).getByRole('button', { name: /Render/i }));
 
     // Render must NOT fire (save failed → stale text would otherwise render).
-    await waitFor(() => expect(updatePipelineIssue).toHaveBeenCalled());
+    await waitFor(() => expect(patchPipelineAudioCuePrompt).toHaveBeenCalled());
     expect(renderPipelineAudioCue).not.toHaveBeenCalled();
     // Draft survives so the edit isn't lost.
     expect(ta).toHaveValue('new draft');
   });
 
-  it('does not clobber a rendered cue track when a later prompt save runs', async () => {
-    const cues = [{ id: 'cue-1', label: 'Act I', prompt: 'p' }];
-    const issue = makeIssue({ audioMode: 'generated', cues });
-    // The render stamps trackFilename onto the cue and lifts it back.
-    const renderedCues = [{ ...cues[0], trackFilename: 'cue.wav', durationSec: 10 }];
-    renderPipelineAudioCue.mockResolvedValue({
-      issue: makeIssue({ audioMode: 'generated', cues: renderedCues }),
-      stage: { cues: renderedCues },
-      cueIdx: 0,
-      cue: renderedCues[0],
-    });
-    updatePipelineIssue.mockImplementation((_id, patch) =>
-      Promise.resolve(makeIssue({ audioMode: 'generated', cues: patch.stages.audio.cues })));
-    render(<AudioStage issue={issue} onStageUpdate={() => {}} />);
-    await waitFor(() => expect(listPipelineMusicGenerators).toHaveBeenCalled());
+  it('shows running progress for a reloaded background render', async () => {
+    listMediaJobs.mockResolvedValueOnce([{ id: 'bed-job', status: 'running' }]);
+    getMediaJob.mockResolvedValueOnce({ status: 'running', statusMsg: 'Synthesizing', progress: 0.4 });
+    render(<AudioStage issue={makeIssue()} />);
+    expect(await screen.findByText('Synthesizing')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Audio render progress' })).toHaveValue(0.4);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancelMediaJob).toHaveBeenCalledWith('bed-job');
+  });
 
-    const cueItem = screen.getByText('Act I').closest('li');
-    await userEvent.click(within(cueItem).getByRole('button', { name: /Render/i }));
-    await waitFor(() => expect(renderPipelineAudioCue).toHaveBeenCalled());
-
-    // Now edit the prompt — the resulting PATCH must carry the rendered
-    // trackFilename, proving the save merged against the post-render array.
-    const ta = within(cueItem).getByRole('textbox');
-    await userEvent.type(ta, ' more');
-    fireEvent.blur(ta);
-    await waitFor(() => expect(updatePipelineIssue).toHaveBeenCalled());
-    const savedCues = updatePipelineIssue.mock.calls.at(-1)[1].stages.audio.cues;
-    expect(savedCues[0].trackFilename).toBe('cue.wav');
+  it('loads attached audio only for the displayed issue', async () => {
+    const issue = { ...makeIssue(), updatedAt: '2026-01-01T00:00:00.000Z' };
+    const updated = {
+      ...makeIssue({ music: { source: 'gen', trackFilename: 'music.wav' } }),
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    };
+    getPipelineIssue.mockResolvedValueOnce(issue).mockResolvedValueOnce(updated);
+    const onStageUpdate = vi.fn();
+    render(<AudioStage issue={issue} onStageUpdate={onStageUpdate} />);
+    await act(async () => {});
+    onStageUpdate.mockClear();
+    await act(async () => { socket.emit('pipeline-audio:attached', { id: 'iss-other' }); });
+    expect(getPipelineIssue).toHaveBeenCalledTimes(1);
+    await act(async () => { socket.emit('pipeline-audio:attached', { id: issue.id }); });
+    expect(onStageUpdate).toHaveBeenCalledWith('audio', updated.stages.audio, updated);
   });
 
   it('surfaces a Retry when the generators fetch fails, instead of a perpetual "Checking" state', async () => {
@@ -346,7 +358,7 @@ describe('AudioStage generator readiness', () => {
       unavailableReasonByModelId: { m: 'model-unavailable', cached: null },
     };
     listPipelineMusicGenerators.mockResolvedValue({ defaultEngine: engine.id, engines: [engine] });
-    generatePipelineMusic.mockResolvedValue({ modelId: 'cached' });
+    generatePipelineMusic.mockResolvedValue({ jobId: 'cached' });
     render(<AudioStage issue={makeIssue()} />);
 
     await openGenerator();

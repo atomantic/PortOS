@@ -122,7 +122,10 @@ describe('boot hook registration (#17499, #18217)', () => {
     });
 
     const hooks = requireMediaJobTerminalHooks();
-    expect(hooks).toHaveLength(30);
+    expect(hooks).toHaveLength(31);
+    const pipelineAudio = { issueId: 'iss-example', cue: null };
+    expect(hooks.filter(([matches]) => matches({ kind: 'audio', params: { pipelineAudio } }))).toHaveLength(1);
+    expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { pipelineAudio } }))).toHaveLength(0);
     expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { mindResearch: true } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { mindResearch: true, collectionName: 'Research' } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { continuityAudit: {} } }))).toHaveLength(1);

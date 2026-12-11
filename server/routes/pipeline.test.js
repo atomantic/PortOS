@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -358,25 +359,39 @@ vi.mock('../services/pipeline/musicLibrary.js', () => ({
   }),
 }));
 
-// Music generation (musicGen.js) — keep the real ENGINES registry + helpers
-// (the route builds Zod enums from them at module load) but stub generateMusic
-// so cue-render tests never spawn the Python sidecar.
-const generateMusicMock = vi.fn(async ({ engine }) => ({
-  filename: `music-gen-mock-${++uuidCounter}.wav`,
-  durationSec: 18,
-  modelId: 'musicgen-medium',
-  model: 'MusicGen Medium',
-  engine: engine || 'musicgen',
+// Stage integration uses the real persistence and hook, with a controlled queue.
+const mediaJobEvents = new EventEmitter();
+const queuedAudio = [];
+const enqueueAudioMock = vi.fn(async () => ({ jobId: `audio-${++uuidCounter}` }));
+vi.mock('../services/mediaJobQueue/index.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  enqueueJob: (...args) => enqueueAudioMock(...args),
+  assertMediaQueueRoom: vi.fn(),
+  listJobs: () => queuedAudio,
+  get mediaJobEvents() { return mediaJobEvents; },
 }));
-vi.mock('../services/pipeline/musicGen.js', async () => {
-  const actual = await vi.importActual('../services/pipeline/musicGen.js');
-  return {
-    ...actual,
-    generateMusic: (...a) => generateMusicMock(...a),
-    isEngineHealthy: vi.fn(async () => true),
-    isEnginePlatformSupported: vi.fn(() => true),
+
+vi.mock('../services/pipeline/musicGen.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  isEngineHealthy: vi.fn(async () => true),
+  isEnginePlatformSupported: vi.fn(() => true),
+}));
+
+const audioHook = await import('../services/pipeline/audioMusicHook.js');
+audioHook.initPipelineAudioMusicHook();
+
+async function completeAudioJob(jobId, job) {
+  const result = {
+    filename: `music-gen-mock-${jobId}.wav`,
+    durationSec: 18,
+    modelId: 'musicgen-medium',
+    model: 'MusicGen Medium',
+    engine: job.params.engine,
   };
-});
+  mediaJobEvents.emit('completed', { ...job, id: jobId, result });
+  await audioHook.__testing.settled();
+  return result;
+}
 
 vi.mock('../lib/cudaCapability.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -2999,7 +3014,8 @@ describe('pipeline routes', () => {
         ],
         runId: 'cue-run-1', providerId: 'p', model: 'm',
       }));
-      generateMusicMock.mockClear();
+      enqueueAudioMock.mockClear();
+      queuedAudio.length = 0;
     });
 
     async function seedIssueWithBeats(app) {
@@ -3048,19 +3064,33 @@ describe('pipeline routes', () => {
       expect(r.body.cueCount).toBe(2);
     });
 
-    it('POST /audio/cues/generate carries forward a previously-rendered cue by label', async () => {
+    it('carries a cue render forward by label when it completes during re-derivation', async () => {
       const app = makeApp();
       const iss = await seedIssueWithBeats(app);
-      // First derive + render cue 0 so it has a trackFilename.
-      await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/generate`).send({});
-      await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/0/render`).send({});
-      // Re-derive (force) — the same label should keep the rendered track.
-      const r = await request(app)
-        .post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/generate`)
-        .send({ force: true });
-      expect(r.status).toBe(200);
-      const carried = r.body.stage.cues.find((c) => c.label === 'Act I — setup');
-      expect(carried.trackFilename).toMatch(/^music-gen-mock-/);
+      const stage = `/api/pipeline/issues/${iss.id}/stages/audio`;
+      await request(app).post(`${stage}/cues/generate`).send({});
+      const queued = await request(app).post(`${stage}/cues/0/render`).send({});
+      expect(queued.status).toBe(202);
+      const derived = await deriveAudioCuesSpy();
+      const deriving = Promise.withResolvers();
+      const finishDeriving = Promise.withResolvers();
+      deriveAudioCuesSpy.mockImplementationOnce(() => {
+        deriving.resolve();
+        return finishDeriving.promise;
+      });
+      const response = request(app).post(`${stage}/cues/generate`).send({ force: true }).then(value => value);
+      let result;
+      try {
+        await deriving.promise;
+        result = await completeAudioJob(queued.body.jobId, enqueueAudioMock.mock.lastCall[0]);
+      } finally {
+        finishDeriving.resolve({ ...derived, runId: 'cue-run-2' });
+        await response;
+      }
+      const completed = await response;
+      expect(completed.status).toBe(200);
+      const carried = completed.body.stage.cues.find((c) => c.label === 'Act I — setup');
+      expect(carried.trackFilename).toBe(result.filename);
     });
 
     it('POST /audio/cues/generate 400s when the issue has no idea beats', async () => {
@@ -3078,22 +3108,107 @@ describe('pipeline routes', () => {
       expect(r.body.code).toBe('PIPELINE_AUDIO_CUES_NO_SOURCE');
     });
 
-    it('POST /audio/cues/:idx/render renders one cue and stamps trackFilename + durationSec', async () => {
+    it('queues a cue and completes with the original stage fields', async () => {
+      const app = makeApp();
+      const iss = await seedIssueWithBeats(app);
+      const derived = await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/generate`).send({});
+      const r = await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/1/render`).send({});
+      expect(r.status).toBe(202);
+      expect(r.body).toEqual({ jobId: expect.any(String) });
+      const job = enqueueAudioMock.mock.lastCall[0];
+      expect(job).toMatchObject({
+        kind: 'audio',
+        owner: `pipeline:${iss.id}:audio`,
+        params: { prompt: 'driving percussion, tense', engine: 'musicgen' },
+      });
+      const result = await completeAudioJob(r.body.jobId, job);
+      const after = await request(app).get(`/api/pipeline/issues/${iss.id}`);
+      expect(after.body.stages.audio).toEqual({
+        ...derived.body.stage,
+        updatedAt: expect.any(String),
+        cues: [derived.body.stage.cues[0], {
+          ...derived.body.stage.cues[1], trackFilename: result.filename, durationSec: 18, engine: 'musicgen',
+        }],
+        errorMessage: '',
+      });
+    });
+
+    it('queues background music and attaches exactly the stage fields it owns', async () => {
+      const app = makeApp();
+      const iss = await seedIssueWithBeats(app);
+      const before = await request(app).get(`/api/pipeline/issues/${iss.id}`);
+      const r = await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/music/generate`).send({ prompt: 'warm pads' });
+      expect(r.status).toBe(202);
+      expect(r.body).toEqual({ jobId: expect.any(String) });
+      const result = await completeAudioJob(r.body.jobId, enqueueAudioMock.mock.lastCall[0]);
+      const after = await request(app).get(`/api/pipeline/issues/${iss.id}`);
+      expect(after.body.stages.audio).toEqual({
+        ...before.body.stages.audio,
+        updatedAt: expect.any(String),
+        status: 'empty',
+        audioMode: 'uploaded-track',
+        music: { source: 'gen', trackFilename: result.filename, label: 'MusicGen Medium' },
+        errorMessage: '',
+      });
+    });
+
+    it('queues every selected cue in one request and files completions in the stage', async () => {
       const app = makeApp();
       const iss = await seedIssueWithBeats(app);
       await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/generate`).send({});
-      const r = await request(app)
-        .post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/1/render`)
-        .send({});
-      expect(r.status).toBe(200);
-      expect(r.body.cueIdx).toBe(1);
-      expect(r.body.trackFilename).toMatch(/^music-gen-mock-/);
-      expect(r.body.durationSec).toBe(18);
-      // Engine resolves from the cue's own hint when no body override.
-      expect(generateMusicMock).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'driving percussion, tense', engine: 'musicgen' }));
+      const res = await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/render`)
+        .send({ cues: [{ cueIdx: 0 }, { cueIdx: 1 }] });
+      expect(res.status).toBe(202);
+      expect(res.body.jobs.map(({ cueIdx }) => cueIdx)).toEqual([0, 1]);
+      const results = await Promise.all(res.body.jobs.map(({ jobId }, index) =>
+        completeAudioJob(jobId, enqueueAudioMock.mock.calls[index][0])));
       const after = await request(app).get(`/api/pipeline/issues/${iss.id}`);
-      expect(after.body.stages.audio.cues[1].trackFilename).toMatch(/^music-gen-mock-/);
-      expect(after.body.stages.audio.cues[1].durationSec).toBe(18);
+      expect(after.body.stages.audio.cues.map(cue => cue.trackFilename)).toEqual(results.map(result => result.filename));
+    });
+
+    it.each(['music/generate', 'cues/0/render'])('rejects a missing issue before enqueue at %s', async (path) => {
+      const response = await request(makeApp()).post(`/api/pipeline/issues/iss-missing/stages/audio/${path}`).send({ prompt: 'warm pads' });
+      expect(response.status).toBe(404);
+      expect(enqueueAudioMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['music/generate', 'cues/0/render'])('returns 409 for a duplicate pending render at %s', async (target) => {
+      const app = makeApp();
+      const iss = await seedIssueWithBeats(app);
+      const path = `/api/pipeline/issues/${iss.id}/stages/audio`;
+      await request(app).post(`${path}/cues/generate`).send({});
+      enqueueAudioMock.mockImplementationOnce(async (job) => {
+        queuedAudio.push({ ...job, status: 'queued' });
+        return { jobId: 'pending-audio' };
+      });
+      const send = () => request(app).post(`${path}/${target}`).send({ prompt: 'warm pads' });
+      const responses = await Promise.all([send(), send()]);
+      expect(responses.map(response => response.status).sort()).toEqual([202, 409]);
+      expect(responses.find(response => response.status === 409).body.code).toBe('PIPELINE_AUDIO_RENDER_PENDING');
+      expect(enqueueAudioMock).toHaveBeenCalledOnce();
+    });
+
+    it.each(['deleted', 'locked', 're-derived'])('discards a queued cue result when the target is %s', async (change) => {
+      const app = makeApp();
+      const iss = await seedIssueWithBeats(app);
+      const path = `/api/pipeline/issues/${iss.id}`;
+      await request(app).post(`${path}/stages/audio/cues/generate`).send({});
+      const queued = await request(app).post(`${path}/stages/audio/cues/0/render`).send({});
+      expect(queued.status).toBe(202);
+      if (change === 'deleted') {
+        expect((await request(app).delete(path)).status).toBe(200);
+      } else {
+        const patch = change === 'locked' ? { locked: true } : { cues: [] };
+        expect((await request(app).patch(path).send({ stages: { audio: patch } })).status).toBe(200);
+      }
+      const filename = `music-gen-mock-${queued.body.jobId}.wav`;
+      musicLibraryStore.set(filename, { filename });
+      await completeAudioJob(queued.body.jobId, enqueueAudioMock.mock.lastCall[0]);
+      expect(musicLibraryStore.has(filename)).toBe(false);
+      if (change !== 'deleted') {
+        const after = await request(app).get(path);
+        expect(after.body.stages.audio.cues.every(cue => !cue.trackFilename)).toBe(true);
+      }
     });
 
     it('POST /audio/cues/:idx/render passes the placed span as durationSec', async () => {
@@ -3108,7 +3223,7 @@ describe('pipeline routes', () => {
         ] } },
       });
       await request(app).post(`/api/pipeline/issues/${iss.id}/stages/audio/cues/0/render`).send({});
-      expect(generateMusicMock).toHaveBeenCalledWith(expect.objectContaining({ durationSec: 12 }));
+      expect(enqueueAudioMock).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ durationSec: 12 }) }));
     });
 
     it('POST /audio/cues/:idx/render 404s for an out-of-range index', async () => {

@@ -256,6 +256,8 @@ const audioCueInputSchema = z.object({
   gain: z.number().nullable().optional(),
 }).strip();
 
+export const cuePromptSchema = audioCueInputSchema.pick({ prompt: true }).required();
+
 // Visual stage records also accept pages/scenes/cdProjectId/videoPath — those
 // are arbitrary structured artifacts written by the visual UI. Keep the
 // validation light here so the artifact shape can evolve without a schema
@@ -613,7 +615,16 @@ export function createPipelineMusicSchemas(engines) {
     modelId: z.enum(modelIds).optional(),
   });
 
-  return { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema };
+  const cueBatchRenderSchema = z.object({
+    cues: z.array(cueRenderSchema.extend({
+      cueIdx: z.number().int().nonnegative(),
+    })).min(1).max(AUDIO_CUES_MAX).refine(
+      (cues) => new Set(cues.map(({ cueIdx }) => cueIdx)).size === cues.length,
+      'Cue indices must be unique',
+    ),
+  });
+
+  return { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema, cueBatchRenderSchema };
 }
 
 // Render-schema factory — every cover/back-cover render route shares the

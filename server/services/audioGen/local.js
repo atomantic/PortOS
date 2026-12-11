@@ -5,13 +5,8 @@
  * through an emitter contract shared with video and image generation:
  * `<kind>Events.emit('completed' | 'failed', { generationId, ... })`, optionally
  * preceded by `'activity'`/`'progress'` events the idle watchdog listens for.
- * `generateMusic` (server/services/pipeline/musicGen.js) is a plain awaited
- * function used directly by the Pipeline Audio routes — it has no queue
- * awareness and no reason to gain any, since it's also called synchronously
- * from a request handler. This module is the thin bridge: it calls the real
- * generator and translates its outcome into the queue's expected events, so
- * adding the `'audio'` job kind required zero changes to the actual generation
- * code path.
+ * `generateMusic` is an awaited function with no queue awareness. This adapter
+ * translates its outcome into the queue's event contract.
  *
  * `onActivity` threads through to `generateMusic`'s sidecar STAGE: lines so the
  * queue's idle watchdog resets on genuine progress instead of a flat timeout —

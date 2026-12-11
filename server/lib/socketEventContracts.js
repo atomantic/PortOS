@@ -983,6 +983,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'A creative commission changed after persistence.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
+  'pipeline-audio:attached': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A queued music render was attached to a Pipeline issue after persistence.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'pipeline-series:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A pipeline series was created, changed or deleted after persistence; refetch the names list or the referenced series.',

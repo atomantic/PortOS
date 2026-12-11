@@ -1166,10 +1166,7 @@ export const deletePipelineMusicTrack = (filename, options = {}) =>
 export const listPipelineMusicGenerators = (options = {}) =>
   request('/pipeline/audio/music/generators', options);
 
-// Generate a background-music track with a local backend (`engine`: 'musicgen'
-// | 'audioldm2') and attach it to the issue (source: 'gen'). Long-running
-// (~tens of seconds); callers own a busy state. Returns
-// { issue, stage, music, durationSec, modelId, engine }.
+// Queue a background track and attach it on completion. Returns { jobId }.
 export const generatePipelineMusic = (issueId, { prompt, engine, durationSec, modelId } = {}, options = {}) =>
   request(`/pipeline/issues/${encodeURIComponent(issueId)}/stages/audio/music/generate`, {
     method: 'POST',
@@ -1191,13 +1188,24 @@ export const generatePipelineAudioCues = (issueId, { engine, providerOverride, m
     ...options,
   });
 
-// Render one cue's music via the generator-agnostic generateMusic contract,
-// stamping trackFilename + durationSec back into that cue. Long-running;
-// callers own a busy state. Returns
-// { issue, stage, cueIdx, cue, trackFilename, durationSec, engine, modelId }.
+// Queue one cue. Returns { jobId }.
 export const renderPipelineAudioCue = (issueId, cueIdx, { engine, durationSec, modelId } = {}, options = {}) =>
   request(`/pipeline/issues/${encodeURIComponent(issueId)}/stages/audio/cues/${encodeURIComponent(cueIdx)}/render`, {
     method: 'POST',
     body: JSON.stringify({ engine, durationSec, modelId }),
+    ...options,
+  });
+
+export const renderPipelineAudioCueBatch = (issueId, cues, options = {}) =>
+  request(`/pipeline/issues/${encodeURIComponent(issueId)}/stages/audio/cues/render`, {
+    method: 'POST',
+    body: JSON.stringify({ cues }),
+    ...options,
+  });
+
+export const patchPipelineAudioCuePrompt = (issueId, cueIdx, prompt, options = {}) =>
+  request(`/pipeline/issues/${encodeURIComponent(issueId)}/stages/audio/cues/${encodeURIComponent(cueIdx)}/prompt`, {
+    method: 'PATCH',
+    body: JSON.stringify({ prompt }),
     ...options,
   });

@@ -89,6 +89,9 @@ export function sanitizeJob(job) {
           : value,
       ]))
     : undefined;
+  if (safeParams && job.kind === 'audio' && Number.isInteger(job.params.pipelineAudio?.cue?.index)) {
+    safeParams.pipelineAudioCueIdx = job.params.pipelineAudio.cue.index;
+  }
   if (safeParams && ['frame', 'window'].includes(job.params?.continuityStrategy)) safeParams.continuityStrategy = job.params.continuityStrategy;
   const continuation = sanitizeContinuation(job.params?.continuation);
   if (safeParams && continuation) safeParams.continuation = continuation;

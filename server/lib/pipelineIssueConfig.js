@@ -24,6 +24,14 @@ export const AUDIO_FILENAME_MAX = 500;
 //   uploaded-track — loop the single `music` pointer under the whole episode
 export const AUDIO_MODES = Object.freeze(['per-clip', 'silent', 'generated', 'uploaded-track']);
 
+// Audio render jobs use one queue owner per issue. The owner is shared with
+// the stage view so it can recover the issue's jobs after a reload.
+export const audioMusicJobOwner = (issueId) => `pipeline:${issueId}:audio`;
+
+// The audio stage status tracks dialogue readiness independently of music.
+export const audioStatusAfterMusicChange = (stage) =>
+  (stage.lines?.length ? 'edited' : 'empty');
+
 // Per-cue field caps. Exported so the route's light Zod arm references the
 // same numbers as the issue sanitizer.
 export const AUDIO_CUE_ID_MAX = 80;
