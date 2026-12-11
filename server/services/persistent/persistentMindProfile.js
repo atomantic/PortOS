@@ -88,9 +88,14 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
 export async function resolvePersistentMindProfile(rawProfile) {
   const profile = normalizePersistentMindProfile(rawProfile);
   if (!profile.enabled) return { ok: false, error: 'Persistent mind profile is disabled' };
+  // A provider chosen without a model runs on that provider's configured
+  // default rather than stalling every wake on an incomplete pin.
+  const defaultModel = profile.providerId && !profile.model && !isMoaProviderId(profile.providerId)
+    ? (await getProviderById(profile.providerId))?.defaultModel
+    : null;
   const route = await resolveExactRoute({
     providerId: profile.providerId,
-    model: profile.model,
+    model: profile.model || (typeof defaultModel === 'string' ? defaultModel : ''),
     effort: profile.effort,
     allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
     noun: 'Pinned',

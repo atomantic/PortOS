@@ -224,9 +224,13 @@ export default function PersistentMindProfileControls({
         layout="stacked"
         label="AI provider"
         onProviderChange={(providerId) => {
+          // Pin the provider's own default so a provider pick alone is runnable;
+          // the model select still changes it.
+          const defaultModel = providers.find((provider) => provider.id === providerId)?.defaultModel;
+          const model = typeof defaultModel === 'string' ? defaultModel : '';
           setSelectedProviderId(providerId);
-          setSelectedModel('');
-          save({ providerId });
+          setSelectedModel(model);
+          save({ providerId, model });
         }}
         onModelChange={(model) => {
           setSelectedModel(model);
