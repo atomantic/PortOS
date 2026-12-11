@@ -71,9 +71,12 @@ router.post('/auth/url', asyncHandler(async (req, res) => {
 // the oauthError param) instead of the JSON envelope the middleware would send.
 router.get('/oauth/callback', asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const settingsUrl = (error) => (error
-    ? `/brain/spotify?oauthError=${encodeURIComponent(error)}`
-    : '/brain/spotify?oauthConnected=1');
+  const settingsUrl = (error) => {
+    if (!error) return '/brain/spotify?oauthConnected=1';
+    const params = new URLSearchParams({ oauthError: error });
+    if (error === INVALID_OAUTH_STATE_MESSAGE) params.set('oauthErrorCode', 'invalid-state');
+    return `/brain/spotify?${params}`;
+  };
   const parsed = oauthCallbackQuerySchema.safeParse(req.query);
   if (!parsed.success) return res.redirect(settingsUrl(INVALID_OAUTH_STATE_MESSAGE));
   const { error } = await spotifyAuth.handleCallback(parsed.data)

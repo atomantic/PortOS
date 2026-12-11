@@ -54,7 +54,7 @@ function makeApp() {
 describe('Spotify routes', () => {
   it('redirects with oauthError for a repeated callback query key', async () => {
     const res = await request(makeApp()).get(`/api/spotify/oauth/callback?code=a&code=b&state=${'a'.repeat(32)}`);
-    expect(res.body).toEqual({ oauthError: expect.stringMatching(/OAuth state/) });
+    expect(res.body).toEqual({ oauthError: expect.stringMatching(/OAuth state/), oauthErrorCode: 'invalid-state' });
     expect(mocks.handleCallback).not.toHaveBeenCalled();
   });
 
