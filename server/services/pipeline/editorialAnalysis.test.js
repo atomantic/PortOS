@@ -123,6 +123,41 @@ describe('analyzeIssue', () => {
   });
 });
 
+describe('analyzeIssue — over-window content', () => {
+  const stageRunnerMock = async () => (await import('../stageRunner.js')).resolveStageContext;
+  const budgetFrom = (message) => Number(/over the (\d+)-character budget/.exec(message)[1]);
+
+  it('refuses content over the budget: coded error, no provider call, nothing stored', async () => {
+    (await stageRunnerMock()).mockResolvedValueOnce({ provider: { id: 'mock-provider' }, model: 'mock-model', contextWindow: 20_000 });
+    const prose = `${'word '.repeat(59_999)}word`;
+    issuesFixture.set('iss-big', makeIssue('iss-big', { prose }));
+
+    const err = await svc.analyzeIssue('iss-big').catch((e) => e);
+    expect(err.code).toBe('PIPELINE_CONTENT_OVER_WINDOW');
+    expect(err.message).toContain(`${prose.length} characters`);
+    expect(err.message).toContain('mock-provider/mock-model');
+    expect(llmCalls).toHaveLength(0);
+    expect(fileStore.size).toBe(0);
+  });
+
+  it('sends content exactly at the budget whole, with no marker', async () => {
+    const resolve = await stageRunnerMock();
+    const small = { provider: { id: 'mock-provider' }, model: 'mock-model', contextWindow: 20_000 };
+    resolve.mockResolvedValueOnce(small);
+    issuesFixture.set('iss-fit', makeIssue('iss-fit', { prose: 'x'.repeat(200_000) }));
+    const probe = await svc.analyzeIssue('iss-fit').catch((e) => e);
+    const prose = 'a'.repeat(budgetFrom(probe.message));
+
+    resolve.mockResolvedValueOnce(small);
+    issuesFixture.set('iss-fit', makeIssue('iss-fit', { prose }));
+    llmQueue.push(cannedAnalysis());
+    await svc.analyzeIssue('iss-fit');
+
+    expect(llmCalls[0].ctx.content).toBe(prose);
+    expect(llmCalls[0].ctx.content).not.toMatch(/truncated/);
+  });
+});
+
 describe('getIssueAnalysis', () => {
   it('flags stale when the content hash changes after analysis', async () => {
     issuesFixture.set('iss-4', makeIssue('iss-4', { prose: 'original' }));

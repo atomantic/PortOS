@@ -34,7 +34,7 @@ import { assertValidIssueId } from '../../lib/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject, getIssueSnapshotWithStale } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stageRunner.js';
-import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
+import { manuscriptContentBudgetChars, assertContentFitsWindow, estimateTokens } from '../../lib/contextBudget.js';
 import { computeSlopPenalty } from '../../lib/editorial/slopScore.js';
 import { getStage } from '../promptService.js';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
@@ -183,8 +183,9 @@ function isSnapshotStale(snap, issue, stageId) {
 // against the SAME contract the writer received — but with the FULL canon (NO
 // reveal-gating), so the judge can catch canon/continuity/premature-reveal issues
 // the writer's horizon-filtered view would hide (#2178 flagged the judge as a
-// full-canon consumer). Content is budgeted to the judge model's window.
-function buildJudgeContext({ series, canon, world, issue, picked, contentMax }) {
+// full-canon consumer). The caller has already refused content over the judge
+// model's window, so `picked.text` is sent whole.
+function buildJudgeContext({ series, canon, world, issue, picked }) {
   const beatSheet = stageContentOf(issue.stages?.idea);
   const scopeText = [issue.title, beatSheet, picked.text].filter(Boolean).join('\n\n');
   const scopedCharacters = scopeCharactersForIssue(canon?.characters || [], scopeText);
@@ -194,9 +195,6 @@ function buildJudgeContext({ series, canon, world, issue, picked, contentMax }) 
   const worldEntitiesSummary = world
     ? (renderEntitiesSummary(world, { maxPerKind: { characters: Infinity }, excludeCharacterNames: scopedNames }) || '(none)')
     : '(no linked universe)';
-  const content = picked.text.length > contentMax
-    ? `${picked.text.slice(0, contentMax)}\n\n[content truncated for judging — ${picked.text.length} chars total]`
-    : picked.text;
   return {
     series: {
       name: series?.name || 'Untitled series',
@@ -210,7 +208,7 @@ function buildJudgeContext({ series, canon, world, issue, picked, contentMax }) 
     beatSheet: beatSheet || '(no beat sheet was recorded for this issue)',
     format: picked.sourceStage === 'comicScript' ? 'comic script'
       : picked.sourceStage === 'teleplay' ? 'teleplay' : 'prose',
-    content,
+    content: picked.text,
   };
 }
 
@@ -286,8 +284,8 @@ export async function judgeIssue(issueId, {
     modelDefault,
   });
 
-  // Budget content to the judge model's window (a small/local judge trims to fit
-  // rather than overflowing; a big-context judge gets the whole issue). #1488.
+  // Budget content to the judge model's window. Over-window content is refused,
+  // never clipped: a score from a prefix would be stored as the whole issue's.
   const { contextWindow } = await resolveStageContext(STAGE, {
     providerOverride: judgeProvider.id,
     modelOverride: judgeModel,
@@ -299,7 +297,12 @@ export async function judgeIssue(issueId, {
     outputReserveTokens: JUDGE_OUTPUT_RESERVE_TOKENS,
   });
 
-  const ctx = buildJudgeContext({ series, canon, world, issue, picked, contentMax });
+  assertContentFitsWindow(picked.text, {
+    contentMax,
+    model: `${judgeProvider.id}/${judgeModel || '(default)'}`,
+    label: `Issue ${issue.number ?? ''} ${picked.sourceStage}`.replace(/\s+/g, ' '),
+  });
+  const ctx = buildJudgeContext({ series, canon, world, issue, picked });
   const result = await runJudgeStage(ctx, {
     returnsJson: true,
     providerOverride: judgeProvider.id,

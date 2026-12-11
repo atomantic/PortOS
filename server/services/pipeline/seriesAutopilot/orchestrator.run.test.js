@@ -806,6 +806,17 @@ describe('autopilot conductor', () => {
     expect(gapKinds.some((d) => /script-craft/.test(d))).toBe(true);
   });
 
+  it('pauses with the refusal message when the comic script is over the verify model window', async () => {
+    const refusal = Object.assign(new Error('Issue 1 comic script is 90000 characters, over the 40000-character budget for p/m'), { code: 'PIPELINE_CONTENT_OVER_WINDOW' });
+    verifyComicScript.mockRejectedValueOnce(refusal);
+    const { seriesId } = await seedComplete();
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: false });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', pauseKind: 'contentOverWindow', reason: refusal.message,
+    });
+  });
+
   it('qualifies the terminal complete frame + marker with filed script-craft gap counts (#1572)', async () => {
     state.scriptVerifyFindings = [
       { severity: 'high', problem: 'page 2 panel 1 has no description' },

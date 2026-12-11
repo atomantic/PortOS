@@ -82,6 +82,22 @@ describe('runRevisionCycle (#14430)', () => {
     expect(events('revision:brief')[0].issueId).toBe(expected);
   });
 
+  it('pauses with the refusal message when an issue is over the judge window instead of scoring a prefix', async () => {
+    const refusal = Object.assign(new Error('Issue 1 prose is 900000 characters, over the 40000-character budget for judge/model'), { code: 'PIPELINE_CONTENT_OVER_WINDOW' });
+    getSeriesJudge.mockResolvedValueOnce({ scores: [{ issueId: 'issue-a-000000', judged: false }], weakest: [] });
+    judgeIssue.mockRejectedValueOnce(refusal);
+    const result = await runRevisionCycle(SERIES, record());
+    expect(result).toMatchObject({ pause: true, pauseKind: 'contentOverWindow', reason: refusal.message });
+    expect(applyCuts).not.toHaveBeenCalled();
+  });
+
+  it('halts instead of keeping a revision whose re-judge is refused as over-window', async () => {
+    const refusal = Object.assign(new Error('Issue 1 prose is too long'), { code: 'PIPELINE_CONTENT_OVER_WINDOW' });
+    judgeIssue.mockRejectedValueOnce(refusal);
+    const result = await runRevisionCycle(SERIES, record());
+    expect(result).toMatchObject({ pause: true, pauseKind: 'contentOverWindow' });
+  });
+
   it('converges with no-weakest when neither the ranking nor the judge names one', async () => {
     getSeriesJudge.mockResolvedValue({ scores: [], weakest: [] });
     const run = record();

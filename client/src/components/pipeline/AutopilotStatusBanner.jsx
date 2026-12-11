@@ -28,6 +28,10 @@ const PAUSE_BADGES = {
     label: 'nothing to fix',
     title: "The owning service had nothing it was allowed to change — no linked universe, or every target is locked. Auto-resolve can't proceed without a human edit",
   },
+  contentOverWindow: {
+    label: 'over model window',
+    title: "An issue is longer than the judge/verify model's context window, so it was refused instead of scored from a clipped prefix — pick a model with a larger window and resume",
+  },
   budget: {
     label: 'budget reached',
     title: 'The daily spend cap was reached mid-run — the run stopped where it was and resumes once the budget resets or is raised',

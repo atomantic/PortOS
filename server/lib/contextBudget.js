@@ -105,6 +105,30 @@ export function manuscriptContentBudgetChars({
   return Math.min(desiredTokens, windowCapTokens) * CHARS_PER_TOKEN;
 }
 
+export const CONTENT_OVER_WINDOW_CODE = 'PIPELINE_CONTENT_OVER_WINDOW';
+
+/**
+ * Refuse a single-block pass whose content exceeds `contentMax` (from
+ * `manuscriptContentBudgetChars`) instead of scoring a clipped prefix as if it
+ * covered the whole text. Throws a coded 422 error naming the character count, the
+ * budget and the model; returns `text` unchanged when it fits (at the budget is fine).
+ *
+ * @param {string} text
+ * @param {{ contentMax: number, model?: string|null, label?: string }} opts
+ * @returns {string}
+ */
+export function assertContentFitsWindow(text, { contentMax, model, label = 'content' } = {}) {
+  const chars = String(text ?? '').length;
+  if (chars <= contentMax) return text;
+  throw Object.assign(
+    new Error(
+      `${label} is ${chars} characters, over the ${contentMax}-character budget for ${model || 'the selected model'}'s context window; `
+      + 'choose a model with a larger context window or shorten the text',
+    ),
+    { code: CONTENT_OVER_WINDOW_CODE, status: 422 },
+  );
+}
+
 /**
  * How much of a re-sent context block (scene map, character arcs, ...) a chunked
  * manuscript pass can afford, guaranteeing the manuscript at least `floorTokens`

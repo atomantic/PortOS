@@ -17,6 +17,7 @@ import { computeHealth, openBlockers, summarizeEditorialBlockers, formatBlockerS
 import { MAX_EDITORIAL_ROUNDS } from './config.js';
 import { DIVERGENCE_PATIENCE, trackConvergence, convergencePauseReason, divergencePauseReason } from './convergence.js';
 import { broadcast, budgetPause, fileGap, providerOverrideOpts, providerIdOpts } from './session.js';
+import { contentOverWindowPause } from './contentOverWindowPause.js';
 import { scriptStructurallyReady } from './stepResolver.js';
 
 export async function runScriptVerify(sId, issueId, record) {
@@ -55,6 +56,9 @@ export async function runScriptVerify(sId, issueId, record) {
     issues = result.issues || [];
     await recordDomainUsage('cos', { actions: 1 });
   } catch (err) {
+    // An over-window script is refused rather than verified from a clipped prefix: pause, don't skip.
+    const overWindow = contentOverWindowPause(err);
+    if (overWindow) return overWindow;
     broadcast(sId, { type: 'step:skip', kind: 'scriptVerify', issueId, reason: `craft verify unavailable: ${(err?.message || err).toString().slice(0, 200)}` });
     return {};
   }
