@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.4.0';
+export const SONG_SYNTH_VERSION = '1.5.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   bars: 256,

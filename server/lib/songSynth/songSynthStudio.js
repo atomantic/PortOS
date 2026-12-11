@@ -1,4 +1,5 @@
 /** Apply a Synth studio edit line to validated notes without executing authored code on the page. */
+import { arrangeScore } from './songSynthArrangement.js';
 import { validateSongSynthScore } from './songSynthScore.js';
 
 const MARKER = '// @synth-studio ';
@@ -22,9 +23,9 @@ export function validateStudioScore(raw, source) {
   const checked = validateSongSynthScore(raw);
   if (!checked.ok) return checked;
   try {
-    const { patches = [] } = readStudio(source);
+    const { patches = [], sections } = readStudio(source);
     if (!Array.isArray(patches) || patches.length > 64) throw new Error('Expected at most 64 layer patches.');
-    if (!patches.length) return checked;
+    if (!patches.length && sections === undefined) return checked;
     for (const patch of patches) {
       const track = checked.score.tracks.find(({ name }) => name === patch.track);
       const layer = Number.isInteger(patch.layer) && track?.layers[patch.layer];
@@ -55,7 +56,9 @@ export function validateStudioScore(raw, source) {
     }
     // The edit line is user-controlled just like the iframe result. Rebuild
     // through the same bounded validator before a worker sees any overrides.
-    return validateSongSynthScore(checked.score, true);
+    const base = validateSongSynthScore(checked.score, true);
+    if (!base.ok || sections === undefined) return base;
+    return { ok: true, original: base.score, score: arrangeScore(base.score, sections) };
   } catch (error) {
     return { ok: false, error: 'Studio edits: ' + error.message };
   }

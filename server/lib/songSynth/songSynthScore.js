@@ -195,6 +195,7 @@ export function songSynthPreview(score) {
   events.sort((a, b) => a.t - b.t);
   return {
     title: score.title,
+    ...(score.barTimes ? { barTimes: score.barTimes, tempos: score.tempos, meters: score.meters, sections: score.sections } : {}),
     bpm: score.bpm,
     bars: score.bars,
     seconds: score.seconds,
