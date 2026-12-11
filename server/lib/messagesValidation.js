@@ -53,6 +53,8 @@ export const messageBridgePairBodySchema = z.discriminatedUnion('step', [
     phone: z.string().trim().regex(/^\+?[0-9 ()-]{6,24}$/, 'Enter the phone number in international format, like +15551234567')
       .transform(value => value.replace(/[ ()-]/g, '')),
   }).strict(),
+  z.object({ step: z.literal('qr') }).strict(),
+  z.object({ step: z.literal('finish') }).strict(),
   z.object({ step: z.literal('code'), code: z.string().trim().regex(/^[0-9]{4,8}$/, 'Enter the numeric login code') }).strict(),
   z.object({ step: z.literal('password'), password: z.string().min(1).max(256) }).strict(),
   z.object({

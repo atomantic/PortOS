@@ -58,6 +58,18 @@ const ADAPTERS = {
     pairingError: (error) => error.message,
     connectionError: (error) => error.message,
   },
+  signal: {
+    label: 'Signal',
+    async credentials() { return {}; },
+    async create(_account, _creds, onMessage, live) {
+      const { createSignalBridge } = await import('./signal.js');
+      return createSignalBridge({ onMessage, ...live });
+    },
+    sessionFromLogin: async (bridge) => ({ session: await bridge.exportSession() }),
+    credsFromSession: (stored) => (stored?.type === 'signal' ? {} : null),
+    pairingError: (error) => error.code === 'SIGNAL_RUNTIME_UNAVAILABLE' ? error.message : 'Signal pairing failed. Start again and scan the new code.',
+    connectionError: (error) => error.code === 'SIGNAL_RUNTIME_UNAVAILABLE' ? error.message : 'Signal could not connect to its linked device.',
+  },
 };
 
 // accountId → { status, identity, error, bridge, pairing: { timer } | null, retry: { timer, attempt } | null }
@@ -122,18 +134,27 @@ async function createBridge(account, adapter, creds) {
     onReconnect() {
       if (isCurrent() && runtime.get(account.id)?.status === 'connected') void backfill(account.id);
     },
+    onDisconnect() {
+      if (isCurrent() && runtime.get(account.id)?.status === 'connected') {
+        setStatus(account.id, { status: 'disconnected', bridge: null });
+        scheduleReconnect(account.id, 0);
+      }
+    },
   });
   return bridge;
 }
 
 async function finishPairing(account, adapter, entry, creds, result) {
-  const stored = await adapter.sessionFromLogin(entry.bridge, creds);
-  await writeBridgeSession(account.id, { type: account.type, ...stored });
   try {
+    const stored = await adapter.sessionFromLogin(entry.bridge, creds);
+    await writeBridgeSession(account.id, { type: account.type, ...stored });
     if (!(await updateBridgeState(account.id, { paired: true, identity: result.identity, loginKey: result.loginKey }))) {
       throw new ServerError('Account not found', { status: 404 });
     }
   } catch (error) {
+    if (account.type === 'signal') {
+      await entry.bridge.logOut().catch(() => console.error('❌ Signal could not remove an unfinished linked device'));
+    }
     await deleteBridgeSession(account.id);
     await dropBridge(account.id);
     throw error;
@@ -165,6 +186,8 @@ const pairingSteps = {
   start: (bridge, body) => bridge.beginPairing({ phone: body.phone }),
   code: (bridge, body) => bridge.submitCode({ code: body.code }),
   password: (bridge, body) => bridge.submitPassword({ password: body.password }),
+  qr: (bridge) => bridge.beginPairing(),
+  finish: (bridge) => bridge.finishPairing(),
   'slack-start': (bridge, body) => bridge.beginPairing(body),
   'slack-callback': (bridge, body) => bridge.completePairing(body),
 };
@@ -174,11 +197,11 @@ export function pairBridgeAccount(accountId, body) {
   return queueLifecycle(accountId, async () => {
     const account = await requireBridgeAccount(accountId);
     const adapter = adapterFor(account.type);
-    const slackStep = body.step.startsWith('slack-');
-    if (slackStep !== (account.type === 'slack')) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
+    const pairingType = body.step.startsWith('slack-') ? 'slack' : ['qr', 'finish'].includes(body.step) ? 'signal' : 'telegram';
+    if (pairingType !== account.type) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
     if (account.enabled === false) throw new ServerError('Enable the account before pairing.', { status: 400 });
     let entry = runtime.get(accountId);
-    const starting = body.step === 'start' || body.step === 'slack-start';
+    const starting = ['start', 'qr', 'slack-start'].includes(body.step);
 
     if (starting) {
       if (account.bridge?.paired) throw new ServerError('This account is already paired. Unpair it first.', { status: 409, code: 'BRIDGE_ALREADY_PAIRED' });
@@ -191,7 +214,7 @@ export function pairBridgeAccount(accountId, body) {
           if (runtime.get(accountId)?.pairing?.timer !== timer) return;
           await dropBridge(accountId);
           setStatus(accountId, { status: 'unpaired', error: 'Pairing timed out. Start again.' });
-        });
+        }).catch(() => console.error('❌ Bridge pairing timeout cleanup failed'));
       }, PAIRING_TTL_MS);
       timer.unref?.();
       entry = setStatus(accountId, { status: 'pairing', bridge, pairing: { timer, creds } });
@@ -204,11 +227,13 @@ export function pairBridgeAccount(accountId, body) {
       result = await pairingSteps[body.step](entry.bridge, body);
     } catch (error) {
       // Telegram codes and passwords can be retried with the same login.
-      if (starting) await dropBridge(accountId);
+      if (starting || body.step === 'finish') await dropBridge(accountId);
       throw new ServerError(await adapter.pairingError(error), { status: 400, code: 'BRIDGE_PAIRING_FAILED' });
     }
     if (result.step === 'done') return finishPairing(account, adapter, entry, entry.pairing.creds, result);
-    return { step: result.step, ...(result.authorizationUrl ? { authorizationUrl: result.authorizationUrl } : {}) };
+    return { step: result.step, ...(result.authorizationUrl ? { authorizationUrl: result.authorizationUrl } : {}),
+      ...(result.step === 'qr' ? { uri: result.uri } : {}),
+    };
   });
 }
 
@@ -223,7 +248,18 @@ export function cancelBridgePairing(accountId) {
 
 async function unpair(accountId, account) {
   const entry = runtime.get(accountId);
-  if (entry?.bridge && entry.status === 'connected') {
+  if (account?.type === 'signal' && account.bridge?.paired) {
+    const stored = await readBridgeSession(accountId);
+    const adapter = adapterFor(account.type);
+    const bridge = await adapter.create(account, {}, () => {});
+    try {
+      await bridge.logOut(stored?.session);
+    } catch {
+      throw new ServerError('Signal could not unlink and remove the local device. Retry when the sidecar is available.', { status: 503, code: 'SIGNAL_UNPAIR_FAILED' });
+    } finally {
+      await bridge.destroy();
+    }
+  } else if (entry?.bridge && entry.status === 'connected') {
     await entry.bridge.logOut().catch(err => console.log(`⚠️ Bridge sign-out for ${accountId} did not complete; the session file is still deleted: ${messageLogError(err)}`));
   }
   await dropBridge(accountId);
@@ -363,12 +399,12 @@ export async function prepareBridgeDelivery(account, draft, replyTarget) {
   if (!(await bridge.resolveChat(chatId, account))) return { refusal: { success: false, status: 404, code: 'BRIDGE_CHAT_NOT_FOUND', error: 'That chat is not in this account any more.' } };
   const slack = account.type === 'slack';
   const replyRoot = slack ? replyTarget?.inReplyToProviderId : null;
-  return { delivery: { chatId, replyToId: replyRoot ?? replyTarget?.providerMessageId ?? null, ...(slack ? { bridge } : {}) } };
+  return { delivery: { chatId, replyToId: replyRoot ?? replyTarget?.providerMessageId ?? null, ...(slack || account.type === 'signal' ? { bridge } : {}) } };
 }
 
 /** Send an approved draft over the account's bridge. Throws only after dispatch began (delivery unknown). */
 export async function sendBridgeDraft(account, draft, delivery) {
-  const current = account.type === 'slack' ? await getAccount(account.id) : account;
+  const current = delivery.bridge ? await getAccount(account.id) : account;
   const bridge = current && await connectedBridge(current);
   if (!bridge || (delivery.bridge && bridge !== delivery.bridge)) {
     return { success: false, status: 503, code: 'BRIDGE_NOT_CONNECTED', error: 'The bridge disconnected before sending. Nothing was sent.' };
@@ -390,6 +426,8 @@ export async function startMessageBridges(socketServer) {
 /** Shutdown: close every live connection. */
 export async function stopMessageBridges() {
   await Promise.all([...runtime.keys()].map(dropBridge));
+  const { stopSignalDaemon } = await import('./signalDaemon.js');
+  await stopSignalDaemon();
 }
 
 registerShutdownHook('messageBridges:stop', stopMessageBridges);

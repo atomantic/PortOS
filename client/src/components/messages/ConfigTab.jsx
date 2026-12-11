@@ -26,8 +26,8 @@ import { useSlackOAuthReturn } from './slackOAuth.js';
 import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
 import BridgePairingPanel from './BridgePairingPanel';
 
-const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare };
-const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack' };
+const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare };
+const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal' };
 const BRIDGE_TYPES = new Set(BRIDGE_ACCOUNT_TYPES);
 
 const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
@@ -391,6 +391,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 <option value="teams">Teams (Playwright)</option>
                 <option value="telegram">Telegram (pair on this computer)</option>
                 <option value="slack">Slack (workspace OAuth)</option>
+                <option value="signal">Signal (link a device)</option>
               </select>
             </FormField>
             {!BRIDGE_TYPES.has(form.type) && <FormField label="Email">
@@ -428,7 +429,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
           <div className="text-center py-12 text-gray-500">
             <Mail size={48} className="mx-auto mb-4 opacity-50" />
             <p>No accounts configured</p>
-            <p className="text-sm mt-1">Add a Gmail, Outlook, Teams, Telegram or Slack account to get started</p>
+            <p className="text-sm mt-1">Add an account to get started</p>
           </div>
         )}
 

@@ -398,7 +398,7 @@ export async function syncAccount(accountId, io, options = {}) {
       // adding a person's email AFTER their messages synced still backfills, and a
       // prior auto-log failure self-heals on the next sync. Deduped per thread+day
       // (partial unique index), so re-scanning already-logged messages is a no-op.
-      await logMessageTouchpoints(account, cache.messages).catch((err) =>
+      if (account.type !== 'signal') await logMessageTouchpoints(account, cache.messages).catch((err) =>
         console.error(`🤝 Tribe auto-log failed for account ${accountId}: ${messageLogError(err)}`));
 
       // Apply + persist the owner's Gmail send-as aliases (#2831) BEFORE the activity
@@ -439,7 +439,7 @@ export async function syncAccount(accountId, io, options = {}) {
       // Sent mail (activity-only, #2796) is fed IN ADDITION to the cached inbox mail
       // so it records `message.sent` events without ever entering the inbox cache.
       let activityIngestFailed = false;
-      await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
+      if (account.type !== 'signal') await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
         activityIngestFailed = true;
         console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`);
       });
@@ -497,28 +497,35 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
   return queueAccountWrite(accountId, async () => {
     const account = await getAccount(accountId);
     if (!account || account.enabled === false) return { added: 0 };
-    const cache = await loadCache(accountId);
-    // Channel opt-in applies to socket events too. Check it here against the current settings.
-    const allowsMessage = (row) => row.source !== 'slack' || row.chatType !== 'channel'
-      || account.syncConfig?.slackChannelIds?.includes(row.chatId);
-    const known = new Set(cache.messages.map(messageIngestionIdentity));
-    const added = messages.filter(message => allowsMessage(message) && !known.has(messageIngestionIdentity(message)));
-    const eligibleSent = sentMessages.filter(allowsMessage);
-    if (added.length) {
-      cache.messages.push(...added);
-      const cap = account.syncConfig?.maxMessages;
-      if (cap && cache.messages.length > cap) {
-        cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
-        cache.messages = cache.messages.slice(0, cap);
+    const store = async (inbox, sent, recordActivity) => {
+      const cache = await loadCache(accountId);
+      // Channel opt-in applies to socket events too. Check it here against the current settings.
+      const allowsMessage = (row) => row.source !== 'slack' || row.chatType !== 'channel'
+        || account.syncConfig?.slackChannelIds?.includes(row.chatId);
+      const known = new Set(cache.messages.map(messageIngestionIdentity));
+      const added = inbox.filter(message => allowsMessage(message) && !known.has(messageIngestionIdentity(message)));
+      const eligibleSent = sent.filter(allowsMessage);
+      if (added.length) {
+        cache.messages.push(...added);
+        const cap = account.syncConfig?.maxMessages;
+        if (cap && cache.messages.length > cap) {
+          cache.messages.sort((a, b) => safeDate(b.date) - safeDate(a.date));
+          cache.messages = cache.messages.slice(0, cap);
+        }
+        await saveCache(accountId, cache);
+        emitToOperatorsOn(io, 'messages:changed', {});
       }
-      await saveCache(accountId, cache);
-      emitToOperatorsOn(io, 'messages:changed', {});
+      if (added.length || eligibleSent.length) {
+        await recordActivity(added, eligibleSent).catch((err) =>
+          console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
+      }
+      return { added: added.length };
+    };
+    if (account.type === 'signal') {
+      const { withSignalBridgeActivity } = await import('./messageBridges/signalActivity.js');
+      return withSignalBridgeActivity(accountId, messages, sentMessages, store);
     }
-    if (added.length || eligibleSent.length) {
-      await recordMessageActivity(account, [...added, ...eligibleSent]).catch((err) =>
-        console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
-    }
-    return { added: added.length };
+    return store(messages, sentMessages, (added, sent) => recordMessageActivity(account, [...added, ...sent]));
   });
 }
 

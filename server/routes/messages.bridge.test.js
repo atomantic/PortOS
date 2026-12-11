@@ -22,7 +22,8 @@ const SLACK_ORIGIN = 'https://127.0.0.1:5555';
 vi.hoisted(() => { process.env.PRIVACY_VAULT_KEY = 'a'.repeat(64); });
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
-vi.mock('../services/humanActivity.js', () => ({
+vi.mock('../services/humanActivity.js', async (importOriginal) => ({
+  ...await importOriginal(),
   deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }),
   messageActivityCandidates: vi.fn().mockReturnValue([]),
   recordEvents: vi.fn().mockResolvedValue({ recorded: 0, skipped: 0 }),
@@ -55,6 +56,39 @@ vi.mock('../services/auth.js', async () => {
     verifyPassword: vi.fn(async () => false),
   };
 });
+
+const signal = vi.hoisted(() => ({ channels: [], accounts: [], pending: [], calls: [] }));
+const SIGNAL_URI = 'sgnl://linkdevice?uuid=example&pub_key=example';
+vi.mock('../services/messageBridges/signalDaemon.js', () => ({
+  stopSignalDaemon: vi.fn(async () => {}),
+  connectSignalRpc: vi.fn(async ({ onReceive, onClose } = {}) => {
+    const channel = {
+      onReceive, onClose,
+      close: vi.fn(),
+      call: vi.fn(async (method, params) => {
+        signal.calls.push({ method, params });
+        switch (method) {
+          case 'startLink': return { deviceLinkUri: SIGNAL_URI };
+          case 'finishLink': {
+            const number = signal.pending.shift();
+            signal.accounts.push({ number });
+            return { number };
+          }
+          case 'listAccounts': return signal.accounts;
+          case 'subscribeReceive': return 0;
+          case 'send': return { timestamp: 1796122800000 };
+          case 'unregister':
+            signal.accounts = signal.accounts.filter(item => item.number !== params.account);
+            return {};
+          case 'deleteLocalAccountData': return {};
+          default: throw new Error('Unexpected Signal RPC');
+        }
+      }),
+    };
+    signal.channels.push(channel);
+    return channel;
+  }),
+}));
 
 const fake = vi.hoisted(() => ({ bridges: [], sent: [] }));
 vi.mock('../services/messageBridges/telegram.js', async (importOriginal) => {
@@ -129,6 +163,10 @@ describe('Messages chat bridge routes', () => {
     __resetBridgeManager();
     fake.bridges.length = 0;
     fake.sent.length = 0;
+    signal.channels.length = 0;
+    signal.accounts = [];
+    signal.pending = [];
+    signal.calls.length = 0;
     isAuthEnabled.mockResolvedValue(false);
   });
 
@@ -229,6 +267,73 @@ describe('Messages chat bridge routes', () => {
     const unpaired = await request(app).post(`/api/messages/accounts/${account.id}/bridge/unpair`);
     expect(unpaired.body).toMatchObject({ bridge: { paired: false }, bridgeStatus: { status: 'unpaired' } });
     expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
+  });
+
+  it('links two Signal accounts, isolates socket deliveries, sends only approved drafts and deletes one login', async () => {
+    const { app } = createApp();
+    const workNumber = '+15551234567';
+    const homeNumber = '+15551234568';
+    const peer = '+15551234569';
+    signal.pending.push(workNumber, homeNumber);
+    const pair = async (name) => {
+      const account = (await request(app).post('/api/messages/accounts').send({ name, type: 'signal' })).body;
+      const path = `/api/messages/accounts/${account.id}/bridge/pair`;
+      isAuthEnabled.mockResolvedValue(true);
+      expect((await request(app).post(path).send({ step: 'qr' })).status).toBe(401);
+      isAuthEnabled.mockResolvedValue(false);
+      const qr = await request(app).post(path).send({ step: 'qr' });
+      expect(qr.body).toMatchObject({ step: 'qr', uri: SIGNAL_URI });
+      expect(qr.headers['cache-control']).toBe('no-store');
+      const linked = await request(app).post(path).send({ step: 'finish' });
+      expect(linked.body).toMatchObject({ step: 'done', account: { bridge: { paired: true }, bridgeStatus: { status: 'connected' } } });
+      expect(JSON.stringify(linked.body)).not.toContain(SIGNAL_URI);
+      expect(readFileSync(join(sessionsDir, `${account.id}.enc`), 'utf8')).toMatch(/^v1:/);
+      return account.id;
+    };
+    const work = await pair('Work Signal');
+    const home = await pair('Home Signal');
+
+    const inbox = async (id) => (await request(app).get(`/api/messages/inbox?accountId=${id}`)).body.messages;
+    const incoming = {
+      account: workNumber,
+      envelope: {
+        sourceNumber: peer, sourceName: 'Example contact',
+        dataMessage: { timestamp: 1796122790000, message: 'Example inbound' },
+      },
+    };
+    for (const channel of signal.channels) channel.onReceive(incoming);
+    await vi.waitFor(async () => expect(await inbox(work)).toHaveLength(1));
+    expect(await inbox(home)).toEqual([]);
+    const [row] = await inbox(work);
+    const { recordEvents } = await import('../services/humanActivity.js');
+    const { autoLogTouchpoints } = await import('../services/tribe.js');
+    await vi.waitFor(() => {
+      expect(recordEvents).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', accountId: work, kind: 'message.received' })]);
+      expect(autoLogTouchpoints).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', channel: 'Signal' })]);
+    });
+
+    const draft = (await request(app).post('/api/messages/drafts').send({
+      accountId: work, replyToMessageId: row.id, threadId: row.threadId, body: 'Example reply',
+    })).body;
+    const draftPath = `/api/messages/drafts/${draft.id}`;
+    expect((await request(app).post(`${draftPath}/send`)).status).toBe(409);
+    expect(signal.calls.some(call => call.method === 'send')).toBe(false);
+    expect((await request(app).post(`${draftPath}/approve`)).status).toBe(200);
+    expect((await request(app).post(`${draftPath}/send`)).status).toBe(200);
+    expect(signal.calls.filter(call => call.method === 'send')).toEqual([
+      { method: 'send', params: { account: workNumber, recipient: [peer], message: 'Example reply' } },
+    ]);
+
+    __resetBridgeManager();
+    expect((await request(app).post(`/api/messages/accounts/${home}/bridge/connect`)).body.bridgeStatus).toEqual({ status: 'connected' });
+    expect(signal.calls.at(-1)).toEqual({ method: 'subscribeReceive', params: { account: homeNumber } });
+    expect((await request(app).delete(`/api/messages/accounts/${work}`)).status).toBe(204);
+    expect(signal.calls.slice(-2)).toEqual([
+      { method: 'unregister', params: { account: workNumber } },
+      { method: 'deleteLocalAccountData', params: { account: workNumber } },
+    ]);
+    expect(existsSync(join(sessionsDir, `${work}.enc`))).toBe(false);
+    expect(existsSync(join(sessionsDir, `${home}.enc`))).toBe(true);
   });
 
   it('names the missing credential instead of starting a login', async () => {

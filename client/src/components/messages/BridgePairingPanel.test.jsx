@@ -51,6 +51,21 @@ describe('BridgePairingPanel', () => {
     expect(toast.success).toHaveBeenCalledWith('Paired as Example Person');
   });
 
+  it('renders the Signal link QR locally and finishes pairing without echoing the link', async () => {
+    const signal = account({ type: 'signal' });
+    const paired = { ...signal, bridge: { paired: true }, bridgeStatus: { status: 'connected' } };
+    api.pairBridgeAccount
+      .mockResolvedValueOnce({ step: 'qr', uri: 'sgnl://linkdevice?uuid=example&pub_key=example', account: signal })
+      .mockResolvedValueOnce({ step: 'done', account: paired });
+    const onChange = renderPanel(signal);
+    fireEvent.click(screen.getByRole('button', { name: 'Link Signal' }));
+    expect(await screen.findByRole('img', { name: 'Signal linked-device QR code' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg/));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish linking' }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(paired));
+    expect(api.pairBridgeAccount.mock.calls.map(([, step]) => step)).toEqual([{ step: 'qr' }, { step: 'finish' }]);
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
   it('points to the credential setting in place when the API ID is missing', async () => {
     api.pairBridgeAccount.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'TELEGRAM_API_CREDENTIAL_MISSING' }));
     renderPanel(account());

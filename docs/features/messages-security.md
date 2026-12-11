@@ -34,3 +34,11 @@ Message triage produces recommendations. Replies remain drafts until the existin
 5. In **Messages → Config**, add a Slack account. Enter the profile name and app-level token, then choose **Authorize workspace in Slack**. Use the same browser tab for the return to PortOS. Once paired, choose which channels to include and use **Messages → Sync** to load their recent history. DMs and group DMs are included automatically.
 
 PortOS stores both Slack tokens in the machine-local encrypted bridge session for the account. Backups exclude that session. Deleting the account removes the local login and attempts to revoke the user's token if the bridge is connected. Slack may require workspace administrator approval for app installation. PortOS fetches up to 20 direct or group DM conversations and the latest 20 messages in each synced conversation. Replies to a cached Slack message use its conversation and thread after the draft is approved.
+
+## Link Signal
+
+In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. Signal delivers new messages to linked devices. Use **Messages → Signal** for the separate Signal Desktop import when you need older history.
+
+The bridge runs on macOS and Linux hosts with a Unix-domain socket and Java 25 or newer. Make Java available to the PortOS process or set `JAVA_HOME`. On first linking, PortOS verifies and installs the pinned signal-cli release under `data/tools/signal-cli/`. The daemon's identity keys stay under `data/messages/sessions/signal/`, outside backups and federation. An update to the pinned release installs a new runtime on the next connection while retaining the same linked-device data.
+
+Signal replies use the normal Messages draft approval flow. The bridge skips disappearing and view-once messages. Unpairing unregisters the linked device and deletes its local signal-cli data. To remove a remaining device entry from Signal, use **Linked devices** on the primary phone. Signal's [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc) describes the sidecar interface.
