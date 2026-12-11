@@ -363,18 +363,28 @@ router.get('/:jobId/events', (req, res) => {
 
 router.post('/cancel', asyncHandler(async (req, res) => {
   // Cancel selection rules, in priority order:
-  //   1. body.all === true — cancel every queued/running image job. Used by
+  //   1. body.jobIds — cancel only the listed queued/running image jobs.
+  //   2. body.all === true — cancel every queued/running image job. Used by
   //      the writers-room storyboard "Cancel renders" CTA, which can have
   //      20+ scene renders in flight at once.
-  //   2. Explicit body.jobId — cancel exactly that job and NOTHING else. An id
+  //   3. Explicit body.jobId — cancel exactly that job and NOTHING else. An id
   //      that is unknown (404) or already terminal (409) never falls through
   //      to another job or a bulk cancel (#9932). A malformed id is a 400.
-  //   3. No jobId — cancel the newest queued/running local image job (most
+  //   4. No jobId — cancel the newest queued/running local image job (most
   //      recent activity wins, matching the user's last "submit" gesture).
-  //   4. No queue match — fall through to the codex-mode cancel.
-  const { jobId: requestedJobId, all } = validateRequest(imageCancelBodySchema, req.body ?? {});
+  //   5. No queue match — fall through to the codex-mode cancel.
+  const { jobId: requestedJobId, jobIds, all } = validateRequest(imageCancelBodySchema, req.body ?? {});
   const imageJobs = listJobs({ kind: 'image' });
   const cancellable = imageJobs.filter((j) => j.status === 'queued' || j.status === 'running');
+  if (jobIds !== undefined) {
+    const selected = new Set(jobIds);
+    const ordered = cancellable.filter((j) => selected.has(j.id)).sort((a, b) => {
+      if (a.status === b.status) return 0;
+      return a.status === 'queued' ? -1 : 1;
+    });
+    const results = await Promise.all(ordered.map((j) => cancelJob(j.id).catch((err) => ({ ok: false, error: err.message }))));
+    return res.json({ ok: true, canceled: results.filter((r) => r?.ok).length, attempted: results.length });
+  }
   if (all === true) {
     // Cancel queued first so the running job's slot doesn't get refilled the
     // moment we cancel it. Settle individually so one stale job doesn't

@@ -2346,6 +2346,19 @@ describe('Image Gen Routes', () => {
       expect(imageGen.cancel).toHaveBeenCalled();
     });
 
+    it('POST /cancel { jobIds } cancels only the named queued/running image jobs', async () => {
+      mediaJobQueue.listJobs.mockReturnValueOnce([
+        { id: 'other', status: 'queued' },
+        { id: 'running-owned', status: 'running' },
+        { id: 'queued-owned', status: 'queued' },
+      ]);
+      const response = await request(app).post('/api/image-gen/cancel').send({ jobIds: ['running-owned', 'queued-owned'] });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ ok: true, canceled: 2, attempted: 2 });
+      expect(mediaJobQueue.cancelJob.mock.calls).toEqual([['queued-owned'], ['running-owned']]);
+      expect(imageGen.cancel).not.toHaveBeenCalled();
+    });
+
     it('POST /cancel (no jobId) picks the most-recently-submitted job by queuedAt — NOT the listJobs() ordering', async () => {
       // listJobs() returns jobs in queue-internal order: gpuRunning first,
       // then codexRunning, then queue. Without explicit queuedAt sorting, a
