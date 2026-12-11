@@ -19,6 +19,7 @@ const DEFAULT_STT_PROMPT = 'PortOS, Chief of Staff, brain inbox, brain capture, 
  * @param {string} [opts.language='en']
  * @param {string} [opts.mimeType='audio/wav']
  * @param {string} [opts.endpoint]      override default endpoint
+ * @param {RequestRedirect} [opts.redirect] Fetch redirect policy
  * @param {AbortSignal} [opts.signal]   upstream abort (barge-in) — cancels STT mid-flight
  * @param {boolean} [opts.verbose]      word timestamps via verbose_json (lyric alignment)
  * @param {string} [opts.prompt]        decoder prompt; empty string disables the vocabulary bias
@@ -26,18 +27,19 @@ const DEFAULT_STT_PROMPT = 'PortOS, Chief of Staff, brain inbox, brain capture, 
  */
 export const transcribe = async (audio, opts = {}) => {
   if (!usesInstallSidecars()) throw new Error(ISOLATED_SIDECARS_REASON);
-  const cfg = await getVoiceConfig();
-  const endpoint = opts.endpoint || cfg.stt.endpoint;
+  // A fully specified call can use a dedicated recognizer without loading install settings.
+  const stt = opts.endpoint && opts.language && opts.prompt != null ? undefined : (await getVoiceConfig()).stt;
+  const endpoint = opts.endpoint || stt.endpoint;
   // Honor the configured STT language (opts override > settings > 'en').
   // Without this, changing voice.stt.language in Settings had no effect because
   // the pipeline calls transcribe(audio, { mimeType }) with no language arg.
-  const language = opts.language || cfg.stt.language || 'en';
+  const language = opts.language || stt.language || 'en';
   const mimeType = opts.mimeType || 'audio/wav';
   const filename = opts.filename || 'audio.wav';
   const verbose = opts.verbose === true;
   // Lyric alignment passes the director's line. An absent prompt keeps the
   // voice vocabulary; a present string, including '', replaces it.
-  const prompt = opts.prompt != null ? String(opts.prompt) : (cfg.stt.vocabularyPrompt || DEFAULT_STT_PROMPT);
+  const prompt = opts.prompt != null ? String(opts.prompt) : (stt.vocabularyPrompt || DEFAULT_STT_PROMPT);
 
   const blob = new Blob([audio], { type: mimeType });
   const form = new FormData();
@@ -62,6 +64,7 @@ export const transcribe = async (audio, opts = {}) => {
   const res = await fetchWithTimeout(`${endpoint}/inference`, {
     method: 'POST',
     body: form,
+    redirect: opts.redirect,
     signal: opts.signal,
   }, STT_TIMEOUT_MS);
 

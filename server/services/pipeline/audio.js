@@ -218,8 +218,8 @@ export { wavDurationMs };
  * down or slow yields `unverified` — never an error, never blocks a render.
  * @returns {Promise<{ status: 'matched'|'mismatch'|'unverified', similarity: number|null, heard: string }>}
  */
-async function verifyRenderedLine({ wav, text, expectedSpeech, signal } = {}) {
-  const heardResult = await transcribe(wav, { prompt: '', signal }).catch((err) => {
+export async function verifyRenderedLine({ wav, text, expectedSpeech, signal }, sttOptions) {
+  const heardResult = await transcribe(wav, { ...sttOptions, prompt: '', signal }).catch((err) => {
     console.warn(`⚠️ voice-over verification skipped: ${err?.message || err}`);
     return null;
   });
