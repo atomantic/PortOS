@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Save, Settings2, Sparkles, Square } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
-import { useSseProgress } from '../../hooks/useSseProgress';
+import { isTerminalSseFrame, useSseProgress } from '../../hooks/useSseProgress';
 import { GHOST_BTN, PRIMARY_BTN } from './designerStyles';
 import AudioDeck from './studio/AudioDeck';
 import {
@@ -60,7 +60,13 @@ export default function SuperColliderStage({
   useEffect(() => { refreshStatus(); }, []);
 
   const rendering = !!job && !preview && !renderError;
-  const { latest } = useSseProgress(job ? superColliderRenderEventsUrl(job.jobId) : null, { enabled: rendering });
+  const { latest, closed } = useSseProgress(job ? superColliderRenderEventsUrl(job.jobId) : null, { enabled: rendering });
+
+  useEffect(() => {
+    if (!job || !closed || preview || renderError || isTerminalSseFrame(latest)) return;
+    setRenderError('The render stopped before it finished. Render again.');
+    setJob(null);
+  }, [closed, job, latest, preview, renderError]);
 
   // Fold each frame into view state once. `latest` keeps its identity until the
   // next frame, so a ref of the last handled frame stops a re-render replaying it.
