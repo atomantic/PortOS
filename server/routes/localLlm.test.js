@@ -1,6 +1,8 @@
 import { cancelJevTraining, trainScopeAdherenceHead } from '../services/jevTraining.js';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import os from 'node:os';
 import { invalidateModelObservation, registerModelObservationSocket } from '../services/modelObservation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +18,7 @@ import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { runLocalLlmTest, compareLocalLlmModels } from '../services/localLlmPlayground.js';
 import { prepareBackendUpgrade } from '../services/localLlmBackendInstall.js';
 import { acquireSoftwareJob } from '../services/softwareJobLock.js';
+import { __testing as softwareHistoryTesting, listSoftwareMaintenanceHistory } from '../services/softwareHistory.js';
 
 vi.mock('../services/localLlmBackendInstall.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -1526,6 +1529,7 @@ describe('local LLM service and upgrade routes', () => {
 
   it('accepts an Ollama upgrade while it is still running and broadcasts completion', async () => {
     const app = makeApp();
+    await mkdir(dirname(softwareHistoryTesting.filePath()), { recursive: true });
     const { promise, resolve } = Promise.withResolvers();
     const run = vi.fn((progress) => {
       progress({ event: 'start', message: 'Downloading update' });
@@ -1548,10 +1552,13 @@ describe('local LLM service and upgrade routes', () => {
     const collision = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
     expect(collision.status).toBe(409);
     expect(collision.body).toMatchObject({ code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'ollama' } } });
-    resolve({ success: true, note: 'Version updated' });
+    resolve({ success: true, before: '0.10.1', after: '0.10.2', note: 'Version updated' });
     await vi.waitFor(() => expect(app.get('io').emit).toHaveBeenCalledWith('localLlm:progress', expect.objectContaining({
       jobId, kind: 'ollama-upgrade', event: 'complete', message: 'Ollama upgraded — Version updated',
     })));
+    expect((await listSoftwareMaintenanceHistory()).runs).toContainEqual(expect.objectContaining({
+      component: 'Ollama', kind: 'ollama-upgrade', before: '0.10.1', after: '0.10.2', error: null,
+    }));
     prepareBackendUpgrade.mockReset();
   });
 

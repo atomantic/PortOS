@@ -18,6 +18,7 @@ import { acquireSoftwareJob } from './softwareJobLock.js'
 import { softwareInstallerEnv, whichFirst } from '../lib/processEnv.js'
 import { runStreamingCommand } from '../lib/streamingSpawn.js'
 import { createSoftwareJobRunner } from '../lib/softwareJobLog.js'
+import { recordSoftwareMaintenance } from './softwareHistory.js'
 import { compareSemver } from '../lib/versionUtils.js'
 import * as ollamaManager from './ollamaManager.js'
 
@@ -25,7 +26,7 @@ import * as ollamaManager from './ollamaManager.js'
 // large cask; bound them so a wedged installer can't hang the request forever.
 const BACKEND_INSTALL_TIMEOUT_MS = 30 * 60 * 1000
 
-export const ollamaUpgradeJobs = createSoftwareJobRunner()
+export const ollamaUpgradeJobs = createSoftwareJobRunner({ recordMaintenance: recordSoftwareMaintenance })
 
 export const DOWNLOAD_URL = { ollama: 'https://ollama.com/download', lmstudio: 'https://lmstudio.ai/download' }
 
@@ -415,7 +416,7 @@ async function upgradeOllamaMacApp(emit, signal, assertIdle) {
   const before = await readOllamaVersion()
   const tagClean = String(release.tag_name || '').replace(/^v/, '')
   if (before && tagClean && before === tagClean) {
-    return { success: true, backend: 'ollama', note: `Ollama is already at ${before} (latest).`, alreadyLatest: true }
+    return { success: true, backend: 'ollama', before, after: before, note: `Ollama is already at ${before} (latest).`, alreadyLatest: true }
   }
 
   const tmpDir = join(tmpdir(), `portos-ollama-upgrade-${Date.now()}`)
@@ -542,7 +543,7 @@ async function upgradeOllamaMacApp(emit, signal, assertIdle) {
     }
   }
   console.log(`⬆️ Upgraded Ollama: ${before || 'unknown'} → ${after} (${release.tag_name})`)
-  return { success: true, backend: 'ollama', note: `Ollama ${before ? `${before} → ` : ''}${after}. The new binary is now serving requests.` }
+  return { success: true, backend: 'ollama', before, after, note: `Ollama ${before ? `${before} → ` : ''}${after}. The new binary is now serving requests.` }
 }
 
 /**
@@ -688,7 +689,7 @@ async function upgradeBackendRuntime(backend, label, emit, signal, assertIdle) {
         error: `Ollama ${after} is the newest Homebrew has published. Ollama ${upstreamAhead} is out, and Homebrew can install it once it is packaged. Retry then, or install the official app from ${DOWNLOAD_URL.ollama}.`
       }
     }
-    return { success: true, backend, note: `Ollama ${before ? `${before} → ` : ''}${after}. The verified binary is now serving requests.` }
+    return { success: true, backend, before, after, note: `Ollama ${before ? `${before} → ` : ''}${after}. The verified binary is now serving requests.` }
   }
   return { success: true, backend, note: 'Restart LM Studio so the new binary is loaded.' }
 }
