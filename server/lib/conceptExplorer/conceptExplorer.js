@@ -72,3 +72,42 @@ export function exploreTreeIndex(nodes, focus) {
   }
   return { byName, children, path };
 }
+
+/**
+ * Tidy top-down layout of a whole exploration: each leaf takes one column, and
+ * a parent sits centred over its children. `{ cells, edges, columns, rows }`,
+ * with `cells` as `{ node, x, y }` in column and row units.
+ */
+export function exploreTreeLayout(nodes) {
+  const { byName, children } = exploreTreeIndex(nodes, null);
+  const cells = [];
+  const edges = [];
+  let columns = 0;
+  let rows = 0;
+  const place = (node, y, seen) => {
+    const kids = (children.get(node.filename) || []).filter((kid) => !seen.has(kid.filename));
+    for (const kid of kids) seen.add(kid.filename);
+    const xs = kids.map((kid) => place(kid, y + 1, seen));
+    const x = xs.length ? (xs[0] + xs[xs.length - 1]) / 2 : columns++;
+    cells.push({ node, x, y });
+    xs.forEach((kidX, index) => edges.push({ from: node.filename, to: kids[index].filename, x1: x, y1: y, x2: kidX, y2: y + 1 }));
+    rows = Math.max(rows, y + 1);
+    return x;
+  };
+  for (const node of nodes) {
+    if (!node.parent || !byName.has(node.parent)) place(node, 0, new Set([node.filename]));
+  }
+  return { cells, edges, columns, rows };
+}
+
+/** The neighbour an arrow key moves to from `focus`: up to the parent, down to the first child, left and right across siblings. */
+export function exploreTreeNeighbor(nodes, focus, direction) {
+  const { byName, children } = exploreTreeIndex(nodes, focus);
+  const node = byName.get(focus);
+  if (!node) return null;
+  if (direction === 'up') return byName.get(node.parent) || null;
+  if (direction === 'down') return (children.get(focus) || [])[0] || null;
+  const siblings = node.parent && byName.has(node.parent) ? children.get(node.parent) : nodes.filter((n) => !n.parent || !byName.has(n.parent));
+  const index = siblings.findIndex((n) => n.filename === focus);
+  return siblings[index + (direction === 'left' ? -1 : 1)] || null;
+}
