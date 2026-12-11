@@ -25,6 +25,14 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   atomicWrite: vi.fn().mockResolvedValue(),
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw) } catch { return fallback } },
   PATHS: { cos: '/mock/data/cos', digitalTwin: '/mock/data/digital-twin', data: '/mock/data', root: '/mock/root' },
+  // github.js builds its repository cache with createCachedStore at module load; an inert store keeps this suite off real IO.
+  createCachedStore: () => ({
+    load: async () => ({ repos: {}, secrets: {} }),
+    save: async (data) => data,
+    mutate: async (fn) => { const data = { repos: {}, secrets: {} }; return (await fn(data)) ?? data; },
+    invalidateCache: () => {},
+    withLiveRestore: (restore) => restore(() => {}),
+  }),
   HOUR: 60 * 60 * 1000,
   DAY: 24 * 60 * 60 * 1000
 }))

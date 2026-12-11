@@ -7,6 +7,14 @@ vi.mock('../../lib/fileUtils.js', () => ({
   readJSONFile: vi.fn().mockResolvedValue({ repos: {}, secrets: {} }),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  // github.js builds its repository cache with createCachedStore at module load; an inert store keeps this suite off real IO.
+  createCachedStore: () => ({
+    load: async () => ({ repos: {}, secrets: {} }),
+    save: async (data) => data,
+    mutate: async (fn) => { const data = { repos: {}, secrets: {} }; return (await fn(data)) ?? data; },
+    invalidateCache: () => {},
+    withLiveRestore: (restore) => restore(() => {}),
+  }),
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } }
 }));
 
