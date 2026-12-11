@@ -24,7 +24,7 @@ import {
   resolveVariant, resolveProofInitImage, resolvePageReferenceImage,
   REFERENCE_PAGE_DEFAULT_STRENGTH, PROOF_AS_BASE_DEFAULT_STRENGTH,
   REFINE_RENDER_DEFAULT_STRENGTH, applyCharacterLorasToRender, loraRenderOptions,
-  enqueueImageJob, buildRenderSlot, composeVisualPrompt, seriesBibleCtx,
+  enqueueImageJob, buildRenderSlot, composeVisualPromptParts, seriesBibleCtx,
   issueCtx, neighborText, loadRefineContext, assertCharacterAppearancesResolve,
   persistRenderOrCancel,
 } from './visualStageHelpers.js';
@@ -526,7 +526,7 @@ export async function enqueueVisualImage(issueId, stageId, options = {}) {
     `${options.description || ''} ${options.slugline || ''}`,
     canon.characters,
   );
-  const composedPrompt = composeVisualPrompt({
+  const { prompt: composedPrompt, sceneAdditions } = composeVisualPromptParts({
     series,
     description: options.description,
     slugline: options.slugline,
@@ -556,7 +556,7 @@ export async function enqueueVisualImage(issueId, stageId, options = {}) {
   const prompt = triggerClause ? `${composedPrompt}\n\nFeaturing ${triggerClause}.` : composedPrompt;
 
   const jobId = await enqueueImageJob({
-    prompt, world, settings, mode, series,
+    prompt, world, settings, mode, series, sceneAdditions,
     options: { ...options, ...loraRenderOptions(characterLoras) },
     selectedModel,
     owner: `pipeline:${issueId}:${stageId}`,

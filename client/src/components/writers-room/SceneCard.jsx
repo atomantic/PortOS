@@ -18,7 +18,7 @@ import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import useClickOutside from '../../hooks/useClickOutside';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
 import {
-  buildScenePrompt,
+  buildScenePromptParts,
   matchSceneCharacters,
   matchScenePlace,
   normCharKey,
@@ -191,9 +191,10 @@ const SceneCard = forwardRef(function SceneCard({
     setError(null);
     setProgress(null);
     setGenerated(null);
-    const prompt = buildScenePrompt(workTitle, scene, matchedCharacters, imageStyle?.prompt || '', matchedPlace);
+    const { prompt, additions } = buildScenePromptParts(workTitle, scene, matchedCharacters, imageStyle?.prompt || '', matchedPlace);
     const res = await generateImage(buildSceneRenderPayload({
       prompt,
+      promptAdditions: additions,
       negativePrompt: imageStyle?.negativePrompt || '',
       imageCfg,
       writersRoom: workId && analysisId && scene.id

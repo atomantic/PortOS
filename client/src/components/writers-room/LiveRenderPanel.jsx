@@ -14,7 +14,7 @@ import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
 import { sceneAtCursor } from '../../lib/wrSceneCursor';
 import {
-  buildScenePrompt,
+  buildScenePromptParts,
   matchSceneCharacters,
   matchScenePlace,
 } from '../../lib/scenePrompt';
@@ -213,11 +213,12 @@ export default function LiveRenderPanel({
 
     const matchedCharacters = matchSceneCharacters(scene.characters, ctx.charByKey);
     const matchedPlace = matchScenePlace(scene.slugline, ctx.placeByKey);
-    const prompt = buildScenePrompt(workTitle, scene, matchedCharacters, ctx.imageStyle?.prompt || '', matchedPlace);
+    const { prompt, additions } = buildScenePromptParts(workTitle, scene, matchedCharacters, ctx.imageStyle?.prompt || '', matchedPlace);
 
     setGenStatus('running');
     const res = await generateImage(buildSceneRenderPayload({
       prompt,
+      promptAdditions: additions,
       negativePrompt: ctx.imageStyle?.negativePrompt || '',
       imageCfg,
       writersRoom: { workId, analysisId, sceneId: scene.id },

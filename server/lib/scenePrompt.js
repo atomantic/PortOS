@@ -6,7 +6,6 @@
 import { mapCanonDescriptorFragments, richCanonDescriptorFragments } from './canonPrompt.js';
 import { escapeRegExp } from './textUtils.js';
 
-const PROMPT_MAX = 1900;
 // Keep /i/ on the boundary class too: U+0345 case-folds to a Greek letter.
 const WORD_CHAR = /[\p{L}\p{N}_]/iu;
 const NON_ASCII = /[^\x00-\x7f]/;
@@ -139,7 +138,7 @@ export function matchObjectsInText(text, allObjects) {
 // overlay, never a substitute for the canonical body fields. The "Wearing: …"
 // label matches the existing "Palette: …" / "Era: …" fragment vocabulary, and
 // the sentence separator keeps the two clauses from running together once the
-// budget-truncation join collapses fragments with a single space.
+// prompt join collapses fragments with a single space.
 function appendWardrobe(base, wardrobeDesc) {
   if (!wardrobeDesc) return base;
   const wearing = `Wearing: ${wardrobeDesc}`;
@@ -157,17 +156,23 @@ function appendWardrobe(base, wardrobeDesc) {
  *   4. Featuring — char1: desc, char2: desc — the subjects
  *   5. scene.visualPrompt — what's NEW this beat
  *
- * Truncation priority is the inverse: visualPrompt survives unconditionally,
- * then setting baseline, then characters. Style + title are short so they're
- * always kept. Featuring drops characters one-by-one to fit; setting drops
- * trailing fragments first (recurringDetails → weather → era → palette →
- * description) so the most identity-defining field — description — survives
- * longest under budget pressure.
+ * Nothing is cut: the prompt is sent whole, in that order. The model's own
+ * limit is counted and refused by the image route (`promptPreview.js`), not
+ * guessed at here.
  *
  * Positional API kept for parity with the long-running Writers Room caller
  * (`SceneCard.jsx`) — adding new optional kwargs at the tail is fine.
  */
-export function buildScenePrompt(workTitle, scene, matchedCharacters, worldStyle = '', matchedPlace = null) {
+export function buildScenePrompt(...args) {
+  return buildScenePromptParts(...args).prompt;
+}
+
+/**
+ * Same composition as `buildScenePrompt`, plus the labelled blocks PortOS added
+ * around the scene's own text (`{ id, label, text }`, each an exact substring
+ * of `prompt`), so a render can list them as chips beside the sent prompt.
+ */
+export function buildScenePromptParts(workTitle, scene, matchedCharacters, worldStyle = '', matchedPlace = null) {
   const stylePart = worldStyle && worldStyle.trim() ? `${worldStyle.trim()}. ` : '';
   const titlePart = workTitle ? `${workTitle}. ` : '';
   const visual = scene?.visualPrompt || scene?.description || '';
@@ -189,8 +194,8 @@ export function buildScenePrompt(workTitle, scene, matchedCharacters, worldStyle
   // weight for lighting / atmosphere / period dress. UI card summaries use the
   // narrower SHORT spec via `KINDS[].descFor`; both stay coherent through the
   // shared helper but are not byte-equivalent. Per-frag trailing period
-  // preserves "Palette: X." sentence boundaries when the budget-truncation
-  // join collapses fragments with a single space.
+  // preserves "Palette: X." sentence boundaries when the prompt join
+  // collapses fragments with a single space.
   const baselineFrags = matchedPlace
     ? mapCanonDescriptorFragments(richCanonDescriptorFragments('place', matchedPlace), { trailingPeriod: true })
     : [];
@@ -225,37 +230,16 @@ export function buildScenePrompt(workTitle, scene, matchedCharacters, worldStyle
     .filter((c) => c.desc)
     .map((c) => `${c.name}: ${c.desc}`);
 
-  const PREFIX = 'Featuring — ';
-  const reserveCore = stylePart.length + titlePart.length + visual.length + 4;
-  let budget = PROMPT_MAX - reserveCore;
-
-  // Setting first claim on remaining budget (place baseline > characters
-  // for visual continuity across scenes).
-  const placeFit = [];
-  for (const frag of placeFrags) {
-    const cost = (placeFit.length === 0 ? 0 : 1) + frag.length;
-    if (cost > budget) break;
-    placeFit.push(frag);
-    budget -= cost;
-  }
-
-  // Then characters fill what's left, prefix included.
-  budget -= PREFIX.length;
-  const charFit = [];
-  for (const frag of featuringFragments) {
-    const cost = (charFit.length === 0 ? 0 : 1) + frag.length;
-    if (cost > budget) break;
-    charFit.push(frag);
-    budget -= cost;
-  }
-
-  const segs = [];
-  if (stylePart) segs.push(stylePart.trim());
-  if (titlePart) segs.push(titlePart.trim());
-  if (placeFit.length > 0) segs.push(placeFit.join(' '));
-  if (charFit.length > 0) segs.push(`${PREFIX}${charFit.join(' ')}`);
+  const blocks = [
+    ['scene-style', 'Image style', stylePart.trim()],
+    ['scene-title', 'Work title', titlePart.trim()],
+    ['scene-setting', 'Setting', placeFrags.join(' ')],
+    ['scene-featuring', 'Featuring', featuringFragments.length > 0 ? `Featuring — ${featuringFragments.join(' ')}` : ''],
+  ].filter(([, , text]) => text);
+  const segs = blocks.map(([, , text]) => text);
   if (visual) segs.push(visual);
-  return segs.filter(Boolean).join(' ').slice(0, PROMPT_MAX);
+  return {
+    prompt: segs.join(' '),
+    additions: blocks.map(([id, label, text]) => ({ id, label, text })),
+  };
 }
-
-export const __testing = { PROMPT_MAX };

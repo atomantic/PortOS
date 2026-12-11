@@ -35,6 +35,12 @@ describe('buildSceneRenderPayload', () => {
     expect(payload).not.toHaveProperty('writersRoom');
   });
 
+  it('carries the added prompt blocks as promptAdditions, omitting an empty list', () => {
+    const promptAdditions = [{ id: 'scene-style', label: 'Image style', text: 'film noir.' }];
+    expect(buildSceneRenderPayload({ prompt: 'p', promptAdditions }).promptAdditions).toEqual(promptAdditions);
+    expect(buildSceneRenderPayload({ prompt: 'p', promptAdditions: [] })).not.toHaveProperty('promptAdditions');
+  });
+
   it('parses string steps/seed to numbers', () => {
     const payload = buildSceneRenderPayload({
       prompt: 'p',

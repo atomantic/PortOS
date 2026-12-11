@@ -16,7 +16,7 @@ import { getIssue } from './issues.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { getUniverse } from '../universeBuilder.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { buildScenePrompt, buildPlaceByKey, matchScenePlace } from '../../lib/scenePrompt.js';
+import { buildScenePromptParts, buildPlaceByKey, matchScenePlace } from '../../lib/scenePrompt.js';
 import { composeStyledPrompt } from '../../lib/composeStyledPrompt.js';
 import { buildVisualStyleClause, mergeNegativePromptTokens } from '../../lib/universeVisualStyle.js';
 import { loraCompatKey } from '../../lib/runners.js';
@@ -224,7 +224,7 @@ const loadBibleContext = async (issueId) => {
   return { ...chain, settings };
 };
 
-const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, logLine, series = null, selectedModel = null }) => {
+const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, logLine, series = null, selectedModel = null, sceneAdditions = [] }) => {
   // Merge user + world negatives — mirrors composeStyledPrompt's preset
   // negative handling so the world's global negative-prompt terms stay in
   // effect even when the caller supplies their own additions. Deduplicated
@@ -240,6 +240,7 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
   // left off.
   const worldAvoid = negativeTokens.slice(mergeNegativePromptTokens([options.negativePrompt]).length).join(', ');
   const promptAdditions = [
+    ...sceneAdditions,
     promptAddition('universe-style', 'Universe style', buildStyleClause(world, series)),
     promptAddition('series-style', 'Series style notes', series?.styleNotes),
   ].filter((item) => item && prompt.includes(item.text));
@@ -316,17 +317,24 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
 // for reuse across many scenes — see episodeVideo) or pass `canon` and let
 // us build the map here. `series?.places` is no longer read — that field
 // was retired with the series-side canon teardown.
-export function composeVisualPrompt({ series, description, slugline = '', extraStyle = '', placeByKey = null, matchedCharacters = [], world = null, canon = null, characterAppearances = [] }) {
+// `sceneAdditions` are the setting and Featuring blocks the composer added,
+// for the render's sent-prompt chips; style and title ride the universe chips.
+export function composeVisualPromptParts({ series, description, slugline = '', extraStyle = '', placeByKey = null, matchedCharacters = [], world = null, canon = null, characterAppearances = [] }) {
   const map = placeByKey || buildPlaceByKey(canon?.places);
-  const scenePrompt = buildScenePrompt(
+  const { prompt: scenePrompt, additions } = buildScenePromptParts(
     series?.name || '',
     { visualPrompt: description || '', slugline, characterAppearances },
     matchedCharacters,
     stackStyle(series, extraStyle),
     matchScenePlace(slugline, map),
   );
-  return applyWorldStyle(scenePrompt, world, series);
+  return {
+    prompt: applyWorldStyle(scenePrompt, world, series),
+    sceneAdditions: additions.filter((item) => item.id === 'scene-setting' || item.id === 'scene-featuring'),
+  };
 }
+
+export const composeVisualPrompt = (args) => composeVisualPromptParts(args).prompt;
 
 // Marvel/DC scripts attach parentheticals to speakers — `ETTA (EARPIECE):`,
 // `KESSA (WHISPERED):`, `LINA (THOUGHT):`. These tell a human artist HOW to
