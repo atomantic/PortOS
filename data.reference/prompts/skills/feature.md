@@ -24,7 +24,6 @@ You are implementing a new feature. Follow this structured approach:
 - Add route/API handlers with the repository’s validation conventions
 - Add client-side service calls
 - Add UI components last
-- Follow existing code conventions exactly — match spacing, naming, patterns
 
 ### 4. Quality Checklist
 - Follow the target repository’s AGENTS.md and established conventions for request validation, configuration, navigation, error handling, and logging.
