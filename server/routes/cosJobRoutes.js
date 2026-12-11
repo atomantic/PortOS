@@ -97,28 +97,22 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
 router.post('/jobs', asyncHandler(async (req, res) => {
   const parsedJob = createCosJobSchema.safeParse(req.body);
   if (!parsedJob.success) failValidation(parsedJob);
-  const { name, description, category, type, interval, intervalMs, scheduledTime, scheduleAnchor, cronExpression, cronSchedule, enabled, weekdaysOnly, priority, autonomyLevel, promptTemplate, dataInputs, formFields, formValues, command, triggerAction, appId, taskMetadata, providerId, model, effort, executionOptions, config } = parsedJob.data;
+  const jobData = parsedJob.data;
 
-  if (type === 'shell' && !command?.trim()) {
+  if (jobData.type === 'shell' && !jobData.command?.trim()) {
     throw new ServerError('command is required for shell jobs', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  if (!type || type === 'agent') {
-    if (!promptTemplate) {
+  if (!jobData.type || jobData.type === 'agent') {
+    if (!jobData.promptTemplate) {
       throw new ServerError('promptTemplate is required for agent jobs', { status: 400, code: 'VALIDATION_ERROR' });
     }
   }
-  if (cronExpression) {
-    validateCronExpression(cronExpression);
+  if (jobData.cronExpression) {
+    validateCronExpression(jobData.cronExpression);
   }
-  if (cronSchedule) validateRecurrenceRule(cronSchedule);
+  if (jobData.cronSchedule) validateRecurrenceRule(jobData.cronSchedule);
 
-  // This hand-off is an ALLOWLIST, not a spread: a field added to the schema and
-  // missed here is silently dropped — the request still succeeds and the job is
-  // still created, just without it. Keep both lists in step.
-  const job = await autonomousJobs.createJob({
-    name, description, category, type, interval, intervalMs, scheduledTime, scheduleAnchor, cronExpression, cronSchedule,
-    enabled, weekdaysOnly, priority, autonomyLevel, promptTemplate, dataInputs, formFields, formValues, command, triggerAction, appId, taskMetadata, providerId, model, effort, executionOptions, config
-  });
+  const job = await autonomousJobs.createJob(jobData);
   res.json({ success: true, job });
 }));
 
@@ -126,19 +120,12 @@ router.post('/jobs', asyncHandler(async (req, res) => {
 router.put('/jobs/:id', asyncHandler(async (req, res) => {
   const parsedJobUpdate = updateCosJobSchema.safeParse(req.body);
   if (!parsedJobUpdate.success) failValidation(parsedJobUpdate);
-  const { name, description, category, type, interval, intervalMs, scheduledTime, scheduleAnchor, cronExpression, cronSchedule,
-    enabled, priority, autonomyLevel, promptTemplate, dataInputs, formFields, formValues, command, triggerAction, weekdaysOnly, appId, taskMetadata, providerId, model, effort, executionOptions, config } = parsedJobUpdate.data;
-  if (cronExpression) {
-    validateCronExpression(cronExpression);
+  const jobUpdates = parsedJobUpdate.data;
+  if (jobUpdates.cronExpression) {
+    validateCronExpression(jobUpdates.cronExpression);
   }
-  if (cronSchedule) validateRecurrenceRule(cronSchedule);
-  // Same allowlist hazard as the create path above — `updateJob` skips only
-  // `undefined`, so a key missing HERE reads as "preserve", and an edit that
-  // clears a field looks like it saved while the old value stays on disk.
-  const job = await autonomousJobs.updateJob(req.params.id, {
-    name, description, category, type, interval, intervalMs, scheduledTime, scheduleAnchor, cronExpression, cronSchedule,
-    enabled, priority, autonomyLevel, promptTemplate, dataInputs, formFields, formValues, command, triggerAction, weekdaysOnly, appId, taskMetadata, providerId, model, effort, executionOptions, config
-  });
+  if (jobUpdates.cronSchedule) validateRecurrenceRule(jobUpdates.cronSchedule);
+  const job = await autonomousJobs.updateJob(req.params.id, jobUpdates);
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
   }

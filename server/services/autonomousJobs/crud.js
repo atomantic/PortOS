@@ -17,6 +17,15 @@ import { getNextDueJob } from './scheduler.js'
 import { getUserTimezone } from '../userTimezone.js'
 import { deriveScheduleAnchor, isValidScheduleAnchor, needsScheduleAnchor, scheduleAnchorKind } from '../../lib/scheduleAnchor.js'
 
+export const JOB_UPDATABLE_FIELDS = [
+  'name', 'description', 'category', 'type', 'interval', 'intervalMs',
+  'scheduledTime', 'scheduleAnchor', 'cronExpression', 'cronSchedule', 'weekdaysOnly', 'enabled', 'priority', 'autonomyLevel', 'promptTemplate', 'dataInputs',
+  'command', 'triggerAction', 'config', 'appId', 'taskMetadata', 'providerId', 'model', 'effort', 'executionOptions',
+  // Separately updatable on purpose: re-aiming a job sends `formValues`
+  // alone, which must not have to restate the whole field design to do it.
+  'formFields', 'formValues'
+];
+
 /**
  * Settle `job.scheduleAnchor`: null when the job cannot carry one, the user's
  * pick when it fits the cadence, otherwise derived from the current lastRun
@@ -192,17 +201,8 @@ async function updateJob(jobId, updates) {
       updates.command = null
     }
 
-    const updatableFields = [
-      'name', 'description', 'category', 'type', 'interval', 'intervalMs',
-      'scheduledTime', 'scheduleAnchor', 'cronExpression', 'cronSchedule', 'weekdaysOnly', 'enabled', 'priority', 'autonomyLevel', 'promptTemplate', 'dataInputs',
-      'command', 'triggerAction', 'config', 'appId', 'taskMetadata', 'providerId', 'model', 'effort', 'executionOptions',
-      // Separately updatable on purpose: re-aiming a job sends `formValues`
-      // alone, which must not have to restate the whole field design to do it.
-      'formFields', 'formValues'
-    ]
-
     const previousAnchorKind = scheduleAnchorKind(job)
-    for (const field of updatableFields) {
+    for (const field of JOB_UPDATABLE_FIELDS) {
       if (updates[field] !== undefined) {
         job[field] = updates[field]
       }
