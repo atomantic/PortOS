@@ -11,6 +11,7 @@ export const updateMessageAccount = (id, data, options = {}) => request(`/messag
 export const deleteMessageAccount = (id) => request(`/messages/accounts/${id}`, { method: 'DELETE' });
 // Chat bridge pairing: one step per call (start with phone, then code, then password when asked).
 export const pairBridgeAccount = (id, step, options = {}) => request(`/messages/accounts/${id}/bridge/pair`, { method: 'POST', body: JSON.stringify(step), ...options });
+export const getSlackBridgeChannels = (id, options) => request(`/messages/accounts/${id}/bridge/slack/channels`, options);
 export const cancelBridgePairing = (id, options = {}) => request(`/messages/accounts/${id}/bridge/cancel`, { method: 'POST', ...options });
 export const connectBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/connect`, { method: 'POST', ...options });
 export const unpairBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/unpair`, { method: 'POST', ...options });

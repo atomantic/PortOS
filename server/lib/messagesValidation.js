@@ -2,7 +2,7 @@
 
 import { z } from './schema/index.js';
 import { isValidComposePattern, MESSAGE_COMPOSE_PATTERN_DEFAULTS } from './messageSelectorDefaults.js';
-import { MESSAGE_ACCOUNT_TYPES } from './messageTransport.js';
+import { MESSAGE_ACCOUNT_TYPES, SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_CHANNEL_SELECTION_LIMIT } from './messageTransport.js';
 
 // Express turns a repeated `?k=a&k=b` into an array; every field must be scalar
 // before any cache read (#13150). Value leniency (bad/absent limit) stays in parsePagination.
@@ -25,6 +25,27 @@ export const messageFetchFullBodySchema = z.object({ force: z.boolean().default(
 export const messageActionBodySchema = z.object({ action: z.enum(['archive', 'delete']) });
 export const messageTokenProviderBodySchema = z.object({ provider: z.enum(MESSAGE_TOKEN_PROVIDERS).optional() });
 
+const slackAppProfileSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{1,40}$/);
+const slackChannelsSchema = z.array(z.string().regex(SLACK_CHANNEL_ID_PATTERN)).max(SLACK_CHANNEL_SELECTION_LIMIT);
+
+const slackAppSchema = z.object({
+  name: slackAppProfileSchema,
+  clientId: z.string().regex(/^\d+\.\d+$/),
+  clientSecret: z.string().regex(/^[a-f\d]{32}$/i),
+}).strict();
+
+const slackAppsSchema = z.array(slackAppSchema).min(1).max(20).refine(apps =>
+  new Set(apps.map(app => app.name)).size === apps.length
+  && new Set(apps.map(app => app.clientId)).size === apps.length);
+
+export function parseSlackApps(value) {
+  try {
+    return slackAppsSchema.safeParse(JSON.parse(value)).data ?? [];
+  } catch {
+    return [];
+  }
+}
+
 // One step of pairing a bridge account (#22244). Values are login secrets: never logged or echoed.
 export const messageBridgePairBodySchema = z.discriminatedUnion('step', [
   z.object({
@@ -34,6 +55,18 @@ export const messageBridgePairBodySchema = z.discriminatedUnion('step', [
   }).strict(),
   z.object({ step: z.literal('code'), code: z.string().trim().regex(/^[0-9]{4,8}$/, 'Enter the numeric login code') }).strict(),
   z.object({ step: z.literal('password'), password: z.string().min(1).max(256) }).strict(),
+  z.object({
+    step: z.literal('slack-start'),
+    origin: z.string().max(512),
+    profile: slackAppProfileSchema.default('default'),
+    appToken: z.string().trim().regex(SLACK_APP_TOKEN_PATTERN, 'Enter the app-level token from Slack.'),
+  }).strict(),
+  z.object({
+    step: z.literal('slack-callback'),
+    origin: z.string().max(512),
+    code: z.string().regex(/^[a-zA-Z0-9._-]{1,512}$/),
+    state: z.string().regex(/^[a-zA-Z0-9_-]{32}$/),
+  }).strict(),
 ]);
 
 export const createAccountSchema = z.object({
@@ -56,6 +89,7 @@ export const updateAccountSchema = z.object({
   sendAsAliases: z.array(z.string()).optional(),
   syncConfig: z.object({
     maxMessages: z.number().int().positive().optional(),
+    slackChannelIds: slackChannelsSchema.optional(),
     // Per-account reply-detection ingestion (Gmail sent mail → timeline). #2796.
     ingestSent: z.boolean().optional()
   }).optional()

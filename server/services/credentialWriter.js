@@ -30,6 +30,15 @@ export const CREDENTIAL_HOOKS = Object.freeze({
       if (value.length > CIVITAI_KEY_MAX) throw invalid(`API key must be at most ${CIVITAI_KEY_MAX} characters`);
     },
   }),
+  'slack-apps': Object.freeze({
+    validate: async (value) => {
+      if (!value) return;
+      const { parseSlackApps } = await import('../lib/messagesValidation.js');
+      if (!parseSlackApps(value).length) {
+        throw invalid('Enter a JSON array of Slack profiles with unique names and client IDs, and a client secret for each app.');
+      }
+    },
+  }),
   telegram: Object.freeze({
     // The MCP bridge owns the bot token while selected; a second poller would fight it.
     validate: async () => {
