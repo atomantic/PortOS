@@ -282,6 +282,7 @@ export default function StudioDeck({
   canStop = null,
   onEditWindows = null,
   canEditWindows = null,
+  onLocate = null,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -294,6 +295,25 @@ export default function StudioDeck({
   const [clock, setClock] = useState(() => clockOf(controls));
   const [intensity, setIntensity] = useState(() => clampIntensity(controls?.intensity?.()));
   const [levels, setLevels] = useState({});
+  const [muted, setMuted] = useState([]);
+  const [solo, setSolo] = useState([]);
+  const [range, setRange] = useState(null);
+  const [spectrum, setSpectrum] = useState(true);
+  const dragStart = useRef(null);
+  const suppressClick = useRef(false);
+  const loop = range && range[1] <= preview.barCount ? range : null;
+  const canLoop = !!controls?.setLoop && preview.readable && !preview.timed;
+  const toggle = (set, name) => set((old) => old.includes(name) ? old.filter((n) => n !== name) : [...old, name]);
+  useEffect(() => {
+    if (range && !loop) setRange(null);
+    controls?.setLoop?.(loop);
+  }, [controls, loop, range]);
+  useEffect(() => {
+    if (!controls?.setSilent) return;
+    const names = preview.lanes.map((lane) => lane.name);
+    const solos = solo.filter((name) => names.includes(name));
+    controls.setSilent(names.filter((name) => muted.includes(name) || (solos.length && !solos.includes(name))));
+  }, [controls, preview, muted, solo]);
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
   const lanesRef = useRef(null);
@@ -324,10 +344,27 @@ export default function StudioDeck({
   }, [playing, paused]);
 
   const seekTo = (seconds) => {
+    if (loop && (seconds < loop[0] * preview.barSeconds || seconds >= loop[1] * preview.barSeconds)) {
+      setRange(null);
+      controlsRef.current?.setLoop?.(null);
+    }
     setClock((prev) => ({ ...prev, position: seconds }));
     controlsRef.current?.seek?.(seconds);
   };
-  const seekFromEvent = (event) => seekTo(seekSeconds(preview, seekRatio(event)));
+  const rulerBar = (event) => Math.max(0, Math.min(preview.barCount - 1, Math.floor(seekRatio(event) * preview.barCount)));
+  const selectLoop = (start, end) => {
+    setRange([start, end]);
+    setClock((prev) => ({ ...prev, position: start * preview.barSeconds }));
+    controls?.setLoop?.([start, end]);
+    controls?.seek?.(start * preview.barSeconds);
+  };
+  const seekFromEvent = (event) => {
+    if (suppressClick.current && event.currentTarget.getAttribute('aria-label') === 'Song ruler') {
+      suppressClick.current = false;
+      return;
+    }
+    seekTo(seekSeconds(preview, seekRatio(event)));
+  };
 
   const bar = preview.readable ? barAt(preview, clock.position) : 0;
   const beatsPerBar = preview.readable ? Math.max(1, Math.round((preview.barSeconds * preview.bpm) / 60)) : 4;
@@ -372,6 +409,11 @@ export default function StudioDeck({
         return true;
       }
       if (!preview.readable || !controlsRef.current?.seek) return false;
+      if (canLoop && event.key === 'l' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (loop) setRange(null);
+        else selectLoop(bar, Math.min(bar + 4, preview.barCount));
+        return true;
+      }
       if (event.key === 'Home') {
         seekTo(0);
         return true;
@@ -400,7 +442,7 @@ export default function StudioDeck({
   const hasLevels = typeof controls?.setTrackLevel === 'function';
   const rulerStep = [1, 2, 4, 8, 15, 30, 60, 120].find((step) => preview.barCount / step <= 12) ?? 300;
   const analyser = typeof controls?.analyser === 'function' ? controls.analyser() : null;
-  const laneGrid = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 @md:grid-cols-[13rem_minmax(0,1fr)]';
+  const laneGrid = 'grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-2 @md:grid-cols-[13rem_minmax(0,1fr)]';
 
   return (
     <div role="region" aria-label="Song player" className="contents" {...noPointerFocusSurfaceProps}>
@@ -485,14 +527,55 @@ export default function StudioDeck({
       </section>
 
       <section data-deck="spectrum" className={`${CARD} @container order-4 @4xl:order-none`}>
-        <Spectrum analyser={analyser} active={playing} />
+        <button type="button" className={GHOST_BTN} aria-expanded={spectrum} onClick={() => setSpectrum(!spectrum)}>
+          {spectrum ? 'Hide spectrum' : 'Show spectrum'}
+        </button>
+        {spectrum && <Spectrum analyser={analyser} active={playing} />}
       </section>
       <section data-deck="lanes" className={`${CARD} @container order-3 @4xl:order-none`}>
         {preview.readable ? (
           <div ref={lanesRef} className="space-y-1">
+            {canLoop && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" className={GHOST_BTN} aria-pressed={!!loop} onClick={() => loop ? setRange(null) : selectLoop(bar, Math.min(bar + 4, preview.barCount))}>
+                  {loop ? 'Clear loop' : 'Loop from playhead'} (L)
+                </button>
+                {loop && ['First bar', 'Last bar'].map((label, i) => (
+                  <label key={label} className="flex items-center gap-1">{label}
+                    <select aria-label={label} className="rounded border border-port-border bg-port-bg p-1" value={i ? loop[1] : loop[0] + 1}
+                      onChange={(event) => {
+                        const value = Number(event.target.value);
+                        if (i) selectLoop(Math.min(loop[0], value - 1), value);
+                        else selectLoop(value - 1, Math.max(value, loop[1]));
+                      }}>
+                      {Array.from({ length: preview.barCount }, (_, n) => <option key={n} value={n + 1}>{n + 1}</option>)}
+                    </select>
+                  </label>
+                ))}
+                <span className="text-gray-400">Drag ruler to loop · Mute, solo and loop affect preview only</span>
+              </div>
+            )}
             <div className={laneGrid}>
               <span aria-hidden="true" />
-              <div {...sliderProps} aria-label="Song ruler" className={`relative h-5 border-b border-port-border ${seekClass}`}>
+              <div {...sliderProps} aria-label="Song ruler" className={`relative h-6 border-b border-port-border ${seekClass} ${canLoop ? 'touch-none' : ''}`}
+                onPointerDown={(event) => {
+                  suppressClick.current = false;
+                  if (!canLoop || event.button > 0) return;
+                  event.currentTarget.setPointerCapture?.(event.pointerId);
+                  dragStart.current = rulerBar(event);
+                }}
+                onPointerCancel={() => { dragStart.current = null; }}
+                onPointerUp={(event) => {
+                  const start = dragStart.current;
+                  dragStart.current = null;
+                  if (start === null) return;
+                  const end = rulerBar(event);
+                  if (start === end) return;
+                  suppressClick.current = true;
+                  selectLoop(Math.min(start, end), Math.max(start, end) + 1);
+                }}
+              >
+                {loop && <span aria-hidden="true" className="absolute inset-y-0 bg-port-accent/30" style={{ left: `${100 * loop[0] / preview.barCount}%`, width: `${100 * (loop[1] - loop[0]) / preview.barCount}%` }} />}
                 {Array.from({ length: Math.ceil(preview.barCount / rulerStep) }, (_, index) => index * rulerStep).map((at) => (
                   <span
                     key={at}
@@ -508,11 +591,11 @@ export default function StudioDeck({
             </div>
             {preview.lanes.map((lane, index) => {
               const color = studioColor(index);
-              const level = levels[lane.name] ?? 1;
+              const level = Object.hasOwn(levels, lane.name) ? levels[lane.name] : 1;
               const asleep = lane.intensity !== null && lane.intensity > intensity;
               return (
                 <div key={lane.trackIndex} className={laneGrid} data-lane={lane.name}>
-                  <div className="min-w-0 @md:flex @md:items-center @md:gap-2">
+                  <div className="min-w-0 @md:flex @md:flex-wrap @md:items-center @md:gap-2">
                     <div className="flex min-w-0 items-center gap-1.5 @md:w-24 @md:shrink-0">
                       <span
                         data-meter={lane.trackIndex}
@@ -520,15 +603,28 @@ export default function StudioDeck({
                         className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: color }}
                       />
-                      <span className="truncate font-mono text-xs text-gray-200" title={lane.name}>{lane.name}</span>
+                      {onLocate ? (
+                        <button type="button" className="truncate rounded border border-port-border px-1 py-0.5 font-mono text-xs hover:text-port-accent" title={`Go to ${lane.name} in code`} onClick={() => onLocate(lane.name)}>{lane.name}</button>
+                      ) : <span className="truncate font-mono text-xs text-gray-200" title={lane.name}>{lane.name}</span>}
                       {lane.intensity !== null && (
                         <span className="shrink-0 font-mono text-[10px] text-gray-500" title="Plays from this intensity up">
                           ≥{Math.round(lane.intensity * 100)}
                         </span>
                       )}
                     </div>
+                    {controls?.setSilent && (
+                      <div className="flex gap-1">
+                        {[[muted, setMuted, 'Mute'], [solo, setSolo, 'Solo']].map(([names, set, label]) => (
+                          <button key={label} type="button" aria-label={`${label} ${lane.name}`} aria-pressed={names.includes(lane.name)}
+                            onClick={() => toggle(set, lane.name)}
+                            className="rounded border border-port-border px-1.5 py-1 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                            {label[0]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {hasLevels && (
-                      <div className="flex min-w-0 items-center gap-1.5 @md:flex-1">
+                      <div className="flex min-w-0 items-center gap-1.5 @md:basis-full">
                         <input
                           type="range"
                           min={0}

@@ -79,6 +79,19 @@ describe('createSynthSession', () => {
     expect(session.isPlaying()).toBe(false);
   });
 
+  it('keeps monitor isolation out of takes and restores the current fader', async () => {
+    const audio = fakeAudio();
+    const session = createSynthSession(audio);
+    await session.play(validateSynthScore(compiled()));
+    session.setTrackLevel('kick', 0.4);
+    const before = await session.record(0.1);
+    session.setSilent(['kick']);
+    expect(audio.ports[0].postMessage).toHaveBeenLastCalledWith({ type: 'level', name: 'kick', level: 0 });
+    expect(new Uint8Array(await session.record(0.1))).toEqual(new Uint8Array(before));
+    session.setSilent([]);
+    expect(audio.ports[0].postMessage).toHaveBeenLastCalledWith({ type: 'level', name: 'kick', level: 0.4 });
+  });
+
   it('saves a take by rendering offline, without touching playback', async () => {
     const session = createSynthSession(fakeAudio());
     await expect(session.record(1)).rejects.toThrow(/Play the song/);

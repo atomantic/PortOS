@@ -38,6 +38,7 @@ import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
+import { findStudioSections } from './studio/studioCode';
 import StudioDeck from './studio/StudioDeck';
 import { writeTrackWindows } from './studio/trackWindows';
 import StudioEditor from './studio/StudioEditor';
@@ -913,6 +914,16 @@ export default function CodePanel({
             canPlay={!!scorePlayback?.canPlay}
             controls={scorePlayback?.controls}
             engineInfo={scorePlayback?.info ?? ''}
+            onLocate={(name) => {
+              const section = findStudioSections(code, laneNames).find((item) => item.name === name);
+              const editor = editorRef.current;
+              if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
+              const lines = code.split('\n');
+              const start = lines.slice(0, section.startLine).reduce((sum, line) => sum + line.length + 1, 0);
+              editor.focus();
+              editor.setSelectionRange(start, start + lines[section.startLine].length);
+              editor.closest('[data-studio-editor]')?.scrollTo?.(0, Math.max(0, section.startLine - 2) * 20);
+            }}
             onEditWindows={editWindows}
             canEditWindows={canEditWindows}
           />

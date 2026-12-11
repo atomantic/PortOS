@@ -22,6 +22,22 @@ const lead = note("<c4 e4>").sound("supersaw").room(0.4).delay(0.3).chorus(0.4).
 export default song({ bpm: 120, bars: 2 }, { kick, bass, 0.5: { lead } });`;
 
 describe('song synth engine', () => {
+  it('loops selected bars across a partial block, bounds seeks and releases on score change', () => {
+    const score = scoreOf(SONG);
+    const engine = createSongSynthEngine(score, RATE);
+    engine.setLoop(1, 2);
+    engine.seek(0);
+    expect(engine.position()).toBe(2);
+    const left = new Float32Array(RATE * 2 + 35);
+    engine.process(left, new Float32Array(left.length), left.length);
+    expect(peak(left)).toBeGreaterThan(0.1);
+    expect(engine.position()).toBeCloseTo(2 + 35 / RATE, 6);
+    expect(engine.loops()).toBe(1);
+    engine.setScore(score);
+    engine.seek(0);
+    expect(engine.position()).toBe(0);
+  });
+
   it('renders bounded, finite, repeatable audio for every sound and effect', () => {
     const all = scoreOf(`
       const drums = sound("kick snare clap hat openhat rim tom crash ride cowbell shaker ~");
