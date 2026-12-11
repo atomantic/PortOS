@@ -23,12 +23,12 @@ export default function useExploreRound(scope) {
     if (pending.length) safeWriteJsonSession(pendingKey, pending); else safeRemoveSession(pendingKey);
   }, [pendingKey, pending]);
 
-  const recordPending = (jobs) => {
-    if (mounted.current) setPending((prev) => [...prev, ...jobs.map((job) => ({ jobId: job.jobId, variation: job.variation || '' }))]);
+  const recordPending = (jobs, aspect) => {
+    if (mounted.current) setPending((prev) => [...prev, ...jobs.map((job) => ({ jobId: job.jobId, variation: job.variation || '', aspect }))]);
   };
 
-  // `subject` is `{ kind, prompt }` or `{ kind, parent, note }`; `render` the image options.
-  const start = async (subject, render, { vary }) => {
+  // `subject` is `{ kind, prompt }` or `{ kind, parent, note }`; `render` the image options; `aspect` the placeholders' shape.
+  const start = async (subject, render, { vary, aspect }) => {
     if (inFlight.current) return false;
     inFlight.current = true; setError(''); setNotice(''); setWritten(null);
     let lines = BLANK_LINES;
@@ -51,11 +51,11 @@ export default function useExploreRound(scope) {
       if (mounted.current) setBusy('Queueing options…');
       const result = await startExploreRound({ ...subject, ...render, lines }, { silent: true });
       if (!result?.jobs?.length) throw new Error('The round queued no renders');
-      recordPending(result.jobs);
+      recordPending(result.jobs, aspect);
       return true;
     } catch (err) {
       // A partly admitted round keeps its queued options running: show them.
-      if (Array.isArray(err.context?.jobs) && err.context.jobs.length) recordPending(err.context.jobs);
+      if (Array.isArray(err.context?.jobs) && err.context.jobs.length) recordPending(err.context.jobs, aspect);
       if (mounted.current) setError(err.message || 'Could not start the round');
       return false;
     } finally {

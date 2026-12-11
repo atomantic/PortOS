@@ -2204,6 +2204,15 @@ input[type="color"],
   to { background-position: -150% 0; }
 }
 
+/* A Concept Explorer option still rendering: a soft light sweeping across the
+   pin-shaped placeholder until its image lands. */
+.explorer-rendering {
+  background-image: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.14) 50%, transparent 70%);
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  animation: portos-pending-sweep 1.6s linear infinite, pulse-soft 2.4s ease-in-out infinite;
+}
+
 .action-activity-bar {
   height: 0.125rem;
   background: transparent;
@@ -2223,6 +2232,11 @@ input[type="color"],
     animation: none;
     background-image: none;
     opacity: 0.7;
+  }
+
+  .explorer-rendering {
+    animation: none;
+    background-image: none;
   }
 
   .action-activity-bar__fill {

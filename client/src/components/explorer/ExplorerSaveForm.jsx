@@ -55,26 +55,22 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
   };
 
   return (
-    <form onSubmit={save} className="space-y-3 rounded-lg border border-port-accent/50 bg-port-card p-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
+    <form onSubmit={save} className="space-y-2 rounded-2xl border border-port-border bg-port-card p-2">
+      <div className="grid grid-cols-[1fr_8.5rem] gap-2">
         <div>
-          <label htmlFor={`${id}-name`} className="mb-1 block text-xs text-gray-400">Name</label>
-          <input id={`${id}-name`} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className={exploreFieldClass} />
+          <input id={`${id}-name`} aria-label="Name" placeholder="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className={exploreFieldClass} />
         </div>
         <div>
-          <label htmlFor={`${id}-kind`} className="mb-1 block text-xs text-gray-400">Save as</label>
-          <select id={`${id}-kind`} value={saveKind} onChange={(e) => setSaveKind(e.target.value)} className={exploreFieldClass}>
+          <select id={`${id}-kind`} aria-label="Save as" value={saveKind} onChange={(e) => setSaveKind(e.target.value)} className={exploreFieldClass}>
             {EXPLORE_KIND_IDS.map((key) => <option key={key} value={key}>{EXPLORE_KINDS[key].label}</option>)}
           </select>
         </div>
       </div>
       <div>
-        <label htmlFor={`${id}-description`} className="mb-1 block text-xs text-gray-400">Description</label>
-        <textarea id={`${id}-description`} rows={3} value={description} maxLength={4000} onChange={(e) => setDescription(e.target.value)} className={exploreFieldClass} />
+        <textarea id={`${id}-description`} aria-label="Description" placeholder="Description" rows={3} value={description} maxLength={4000} onChange={(e) => setDescription(e.target.value)} className={exploreFieldClass} />
       </div>
       <div>
-        <label htmlFor={`${id}-universe`} className="mb-1 block text-xs text-gray-400">Universe (optional)</label>
-        <select id={`${id}-universe`} value={universeId} onChange={(e) => setUniverseId(e.target.value)} className={`${exploreFieldClass} sm:max-w-sm`}>
+        <select id={`${id}-universe`} aria-label="Universe" value={universeId} onChange={(e) => setUniverseId(e.target.value)} className={`${exploreFieldClass} sm:max-w-sm`}>
           <option value="">No universe</option>
           {sortByLabel(universes.items, (u) => u.name || '').map((u) => <option key={u.id} value={u.id}>{u.name || '(untitled universe)'}</option>)}
         </select>
@@ -83,7 +79,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={saving || !name.trim()} className={explorePrimaryClass}>
-          {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save to catalog
+          {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save
         </button>
         <button type="button" onClick={onCancel} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>
       </div>

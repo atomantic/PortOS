@@ -15,9 +15,16 @@ vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-api', name: 'Example API' }),
 }));
-vi.mock('../components/pipeline/MediaJobThumb', () => ({ default: ({ jobId, onFilename, onStatus }) => <div>Option rendering
-  <button type="button" onClick={() => onFilename(`${jobId}.png`)}>land {jobId}</button>
-  <button type="button" onClick={() => onStatus('failed', 'Runtime is down')}>fail {jobId}</button></div> }));
+// Each rendering option's progress is driven from the test through `jobs.set(jobId, state)`.
+const jobs = vi.hoisted(() => ({ setters: new Map(), set(jobId, state) { this.setters.get(jobId)(state); } }));
+vi.mock('../hooks/useMediaJobProgress', async () => {
+  const { useState } = await import('react');
+  return { default: (jobId) => {
+    const [state, setState] = useState({ status: 'running', progress: 0.5 });
+    jobs.setters.set(jobId, setState);
+    return state;
+  } };
+});
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: ({ open, onSelect }) => (open
   ? <button type="button" onClick={() => onSelect({ filename: 'mood.png' })}>gallery pick</button> : null) }));
 vi.mock('../components/imageGen/RecordRenderPinRow', () => ({ default: ({ label, imageMode, onChange }) => (
@@ -64,15 +71,17 @@ describe('Explorer board', () => {
     fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'A brass key.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add reference image' }));
     fireEvent.click(screen.getByRole('button', { name: 'gallery pick' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Image service: default' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Image service and prompt writer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Images: default' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Explore 3 object options' })); });
     expect(writeExploreVariations).toHaveBeenCalledWith(expect.objectContaining({ kind: 'object', prompt: 'A brass key.', count: 3 }), { silent: true });
     expect(startExploreRound).toHaveBeenCalledWith({ kind: 'object', prompt: 'A brass key.', referenceImageFiles: ['mood.png'],
       imageMode: 'codex', imageModelId: null, lines: ['One.', 'Two.', 'Three.'] }, { silent: true });
-    fireEvent.click(await screen.findByRole('button', { name: 'land job-1' }));
+    expect(screen.getByRole('progressbar', { name: 'Rendering: One.' }).getAttribute('aria-valuenow')).toBe('50');
+    act(() => jobs.set('job-1', { status: 'completed', filename: 'job-1.png' }));
     expect(await screen.findByRole('link', { name: 'Explore: One.' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'land job-1' })).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem('explorer_pending_board'))).toEqual([{ jobId: 'job-2', variation: 'Two.' }]);
+    expect(screen.queryByRole('progressbar', { name: 'Rendering: One.' })).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('explorer_pending_board'))).toEqual([{ jobId: 'job-2', variation: 'Two.', aspect: '1024 / 1024' }]);
   });
 
   it('renders the idea as written when variations fail, and says so', async () => {
@@ -86,7 +95,8 @@ describe('Explorer board', () => {
 
   it('skips the model when variations are turned off, and remembers that choice', async () => {
     mount();
-    fireEvent.click(await screen.findByLabelText("A model writes each option's prompt"));
+    fireEvent.click(await screen.findByRole('button', { name: 'Image service and prompt writer' }));
+    fireEvent.click(screen.getByLabelText('Model writes prompts'));
     fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'A lighthouse keeper.' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Explore 3 cast options' })); });
     expect(writeExploreVariations).not.toHaveBeenCalled();
@@ -107,9 +117,9 @@ describe('Explorer picked image', () => {
     fireEvent.change(screen.getByLabelText('Steer the next options (optional)'), { target: { value: 'At night.' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '3 more, steered' })); });
     expect(startExploreRound).toHaveBeenCalledWith(expect.objectContaining({ kind: 'place', parent: 'a.png', note: 'At night.', referenceImageFiles: [] }), { silent: true });
-    fireEvent.click(await screen.findByRole('button', { name: 'fail job-1' }));
+    act(() => jobs.set('job-1', { status: 'failed', error: 'Runtime is down' }));
     expect(screen.getByRole('alert').textContent).toContain('Runtime is down');
-    fireEvent.click(screen.getByRole('button', { name: 'land job-2' }));
+    act(() => jobs.set('job-2', { status: 'completed', filename: 'job-2.png' }));
     expect(await screen.findByRole('link', { name: 'Explore: Two.' })).toBeTruthy();
   });
 
@@ -120,7 +130,7 @@ describe('Explorer picked image', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save to catalog' }));
     expect(screen.getByLabelText('Description').value).toBe('A flooded arcade.\n\nNeon still lit.');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example arcade' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to catalog' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     expect(createCatalogIngredient).toHaveBeenCalledWith({ type: 'place', name: 'Example arcade', tags: [],
       payload: { description: 'A flooded arcade.\n\nNeon still lit.' } }, { silent: true });
     expect(setCatalogIngredientPortrait).toHaveBeenCalledWith('cat-plc-1', { mediaKey: 'a.png' }, { silent: true });

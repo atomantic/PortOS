@@ -12,13 +12,13 @@ import EmptyState from '../EmptyState';
 import ListLoadError from '../ui/ListLoadError';
 import useExploreRound from './useExploreRound';
 import {
-  ExplorerMasonry, ExplorerPendingTiles, ExplorerTile, exploreButtonClass, exploreFieldClass, explorePrimaryClass, imageSrc,
+  ExplorerMasonry, ExplorerPendingTiles, ExplorerTile, exploreAspect, exploreBarClass, exploreBarFieldClass, exploreIconClass, exploreSendClass, imageSrc,
 } from './ExplorerParts';
 
 const PLACEHOLDER = {
-  character: 'Who is this? Age, build, face, hair, clothing, mood.',
-  place: 'Where is this? Space, era, light, weather, mood.',
-  object: 'What is this? Shape, materials, wear, scale.',
+  character: 'Describe a character…',
+  place: 'Describe a place…',
+  object: 'Describe an object…',
 };
 const fetchBoard = () => listExploreBoard({}, { silent: true }).then((page) => page.items);
 
@@ -38,7 +38,7 @@ export default function ExplorerStart({ kind, options }) {
   const explore = async (event) => {
     event.preventDefault();
     if (!idea || busy) return;
-    await round.start({ kind, prompt: idea }, render, { vary: options.vary });
+    await round.start({ kind, prompt: idea }, render, { vary: options.vary, aspect: exploreAspect(kind) });
   };
   const { setItems } = board;
   const { drop } = round;
@@ -50,32 +50,34 @@ export default function ExplorerStart({ kind, options }) {
   }, [setItems, drop, kind, idea]);
 
   return (
-    <div className="space-y-5">
-      <form onSubmit={explore} className="space-y-3 rounded-lg border border-port-border bg-port-card p-3">
-        <div>
-          <label htmlFor={`${id}-prompt`} className="mb-1 block text-xs text-gray-400">Idea</label>
-          <textarea id={`${id}-prompt`} rows={3} value={prompt} maxLength={EXPLORE_TEXT_MAX} disabled={busy}
-            onChange={(e) => setPrompt(e.target.value)} placeholder={PLACEHOLDER[kind]} className={exploreFieldClass} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {references.map((filename) => (
-            <span key={filename} className="relative">
-              <MediaImage thumbnail src={imageSrc(filename)} alt="Reference image" className="h-16 w-16 rounded border border-port-border object-cover" />
-              <button type="button" aria-label="Remove reference image" onClick={() => setReferences((prev) => prev.filter((f) => f !== filename))}
-                className="port-media-overlay absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full pointer-coarse:h-11 pointer-coarse:w-11">
-                <X size={12} aria-hidden="true" />
-              </button>
-            </span>
-          ))}
+    <div className="space-y-4">
+      <form onSubmit={explore} className="mx-auto max-w-2xl space-y-2">
+        <div className={exploreBarClass}>
           {references.length < EXPLORE_MAX_REFERENCES && (
-            <button type="button" onClick={() => setPicking(true)} disabled={busy} className={exploreButtonClass}>
-              <ImagePlus size={14} aria-hidden="true" /> Add reference image
+            <button type="button" aria-label="Add reference image" title="Add reference image" onClick={() => setPicking(true)} disabled={busy} className={exploreIconClass}>
+              <ImagePlus size={18} aria-hidden="true" />
             </button>
           )}
+          <textarea id={`${id}-prompt`} aria-label="Idea" rows={1} value={prompt} maxLength={EXPLORE_TEXT_MAX} disabled={busy}
+            onChange={(e) => setPrompt(e.target.value)} placeholder={PLACEHOLDER[kind]} className={`${exploreBarFieldClass} field-sizing-content max-h-40`} />
+          <button type="submit" disabled={!idea || busy || !!preview.error} data-pending={busy || undefined}
+            aria-label={`Explore ${EXPLORE_ROUND_DEFAULT} ${EXPLORE_KINDS[kind].label.toLowerCase()} options`} title={round.busy || `Explore ${EXPLORE_ROUND_DEFAULT} options`} className={exploreSendClass}>
+            <Sparkles size={18} aria-hidden="true" />
+          </button>
         </div>
-        <button type="submit" disabled={!idea || busy || !!preview.error} className={explorePrimaryClass}>
-          <Sparkles size={14} aria-hidden="true" /> {round.busy || `Explore ${EXPLORE_ROUND_DEFAULT} ${EXPLORE_KINDS[kind].label.toLowerCase()} options`}
-        </button>
+        {references.length > 0 && (
+          <div className="flex flex-wrap gap-3 px-2 pt-1">
+            {references.map((filename) => (
+              <span key={filename} className="relative">
+                <MediaImage thumbnail src={imageSrc(filename)} alt="Reference image" className="h-14 w-14 rounded-xl object-cover" />
+                <button type="button" aria-label="Remove reference image" onClick={() => setReferences((prev) => prev.filter((f) => f !== filename))}
+                  className="port-media-overlay absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full pointer-coarse:h-11 pointer-coarse:w-11">
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {idea && <ModelInputPreview preview={preview} prompt={idea} referencesIntro="Your reference images are sent with the prompt for look and feel." />}
         {round.written && <SentPromptPanel {...round.written} />}
         {round.notice && <p role="status" className="text-sm text-port-warning">{round.notice}</p>}
@@ -86,7 +88,7 @@ export default function ExplorerStart({ kind, options }) {
 
       {board.state === 'error' && <ListLoadError what="explorations" error={board.error} onRetry={board.retry} />}
       {board.state === 'ready' && !board.items.length && !round.pending.length && (
-        <EmptyState icon={Sparkles} title="Nothing explored yet" message="Describe an idea above, or open any image in Media History and choose Explore." />
+        <EmptyState icon={Sparkles} title="Nothing explored yet" />
       )}
       {(board.items.length > 0 || round.pending.length > 0) && (
         <ExplorerMasonry label="Explorations">
