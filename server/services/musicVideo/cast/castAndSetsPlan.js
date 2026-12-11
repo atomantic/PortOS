@@ -46,6 +46,7 @@ import { MUSIC_VIDEO_MAX_SUBJECTS } from '../../../lib/musicVideo/musicVideoLimi
 import { FACE_SHEET_ANGLE_TEMPLATE, FACE_SHEET_TEMPLATE_INSTRUCTION } from '../../../lib/faceSheetAngleTemplate.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { heightScaleLine, resolveHeight } from '../../../lib/characterHeight.js';
+import { RIGHT_BODY_RULER, rulerScaleLine } from '../../../lib/characterSheetLayout.js';
 import { isOutsideMusicVideoReference, MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../../lib/musicVideo/musicVideoConditioning.js';
 // A sentence naming a person or the protagonist puts someone in an empty plate.
 import { withoutPeople } from '../../../lib/musicVideo/musicVideoCreativeContext.js';
@@ -61,7 +62,8 @@ export { CAST_SETS_SUBJECT_PREFIX };
 
 // Scene plates and in-set frames carry film stock, lighting and grading.
 const PHOTO = 'photorealistic, editorial photography';
-const FLAT_GRAY_SHEET_CLOSE = 'Flat 18% neutral gray color field, uniform corner-to-corner: not a physical room, backdrop, floor or wall; no seam, gradient or vignette. Flat, shadowless frontal illumination with matched frontal fill in every panel: zero cast, contact, floor or ambient-occlusion shadow, zero light bleed outside the silhouette. Natural true skin tone and wardrobe colors, without cool-shifting; identical skin value and hue across front, rear and face panels, never darken the rear panel. Everything in sharp focus, no depth-of-field blur. Render no text, no labels, no captions, no numbering anywhere in the image';
+const FLAT_GRAY_PEOPLE = 'Flat 18% neutral gray color field, uniform corner-to-corner: not a physical room, backdrop, floor or wall; no seam, gradient or vignette. Flat, shadowless frontal illumination with matched frontal fill in every panel: zero cast, contact, floor or ambient-occlusion shadow, zero light bleed outside the silhouette. Natural true skin tone and wardrobe colors, without cool-shifting; identical skin value and hue across front, rear and face panels, never darken the rear panel. Everything in sharp focus, no depth-of-field blur.';
+const FLAT_GRAY_SHEET_CLOSE = `${FLAT_GRAY_PEOPLE} Render no text, no labels, no captions, no numbering anywhere in the image`;
 const FLAT_GRAY_SUBJECT_SHEET_CLOSE = 'Flat 18% neutral gray color field, uniform corner-to-corner: not a physical room, backdrop, floor or wall; no seam, gradient or vignette. Flat, shadowless frontal illumination with matched frontal fill in every panel: zero cast, contact, floor or ambient-occlusion shadow, zero light bleed outside the silhouette. Natural true surface, finish and material colors, without cool-shifting; identical color value and hue across all panels, never darken the rear panel. Everything in sharp focus, no depth-of-field blur. Render no text, no labels, no captions, no numbering anywhere in the image';
 const NON_HUMAN_VIEWS = 'Four orthographic turnaround views side by side on one sheet, left to right: FRONT, 3/4 FRONT, SIDE PROFILE, and REAR view of the complete subject at one consistent scale. No people, no human body, no hands, no clothing, no extra angles';
 const SQUARE_FRONT = 'FRONT views dead-on orthographic: shoulders and hips square to the lens and level, weight even across both feet, regardless of how the figure stands in the reference';
@@ -76,7 +78,10 @@ const STANDARD_VIEWS = `Three panels side by side on one sheet, left to right: (
 // A direction drafted before the standard (no `sheetLayout`) keeps the five-view
 // sheet, so revising an older check-in re-renders only what the revision changed.
 // Layouts: 'standard' | 'five-view' (musicVideoCastAndSetsDirectionEditSchema).
-const sheetViews = (direction) => (direction?.sheetLayout === 'standard' ? STANDARD_VIEWS : FIVE_VIEWS);
+const sheetViews = (direction) => direction.sheetLayout === 'standard'
+  ? (name, height, medium) => join(STANDARD_VIEWS, RIGHT_BODY_RULER, rulerScaleLine([{ name, height }]),
+    medium, FLAT_GRAY_PEOPLE, 'Render only the ruler title, its tick labels, and any specified standing height label. No other text, captions or numbering.')
+  : (_name, _height, medium) => join(FIVE_VIEWS, medium, FLAT_GRAY_SHEET_CLOSE);
 // Select only known rendering media, never rewrite or forward the mixed scene
 // look to identity sheets. Authored look text remains intact on scene frames.
 const SHEET_MEDIA = /\b(?:watercolou?r(?: illustration)?|oil painting|gouache|pencil drawing|charcoal drawing|ink drawing|hand[- ]drawn(?: animation| illustration)?|(?:2d|3d)(?: animation| animated| render(?:ing)?)|cel[- ]shaded(?: animation)?|stop[- ]motion|claymation|anime|cartoon|comic[- ]book(?: illustration)?|pixel art|digital illustration|vector illustration|animation|animated|illustration|illustrated|non[- ]photorealistic|(?:(?!(?:no|not|without|a|an|the|and|or)\b)[a-z][a-z-]*\s+)?(?:painting|drawing|illustration|animation))\b/gi;
@@ -353,7 +358,7 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
   const subjectKind = protagonistSubjectKind(p, project);
   const nonHuman = subjectKind !== 'human';
   const subjectName = p.name || `the ${subjectKind}`;
-  const views = sheetViews(direction);
+  const peopleSheet = sheetViews(direction);
   const looks = direction.looks || [];
   const firstLook = looks[0];
   const style = trimTo(direction.look, 500) || trimTo(project?.concept?.style, 500);
@@ -433,9 +438,7 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       firstLook && `Wearing ${firstLook.description}`,
       rulesLine(p),
       EMPTY_HANDS,
-      views,
-      peopleMedium,
-      FLAT_GRAY_SHEET_CLOSE,
+      peopleSheet(subjectName, protagonistHeight, peopleMedium),
       note('character'),
     ),
   };
@@ -579,9 +582,8 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
         rulesLine(p),
         EMPTY_HANDS,
         form.era && `Era: ${form.era}`,
-        views,
-        form.renderingMedium ? explicitSheetMedium(form.renderingMedium) : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium),
-        FLAT_GRAY_SHEET_CLOSE,
+        peopleSheet(subjectName, formHeight(form),
+          form.renderingMedium ? explicitSheetMedium(form.renderingMedium) : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium)),
         note(key),
       ),
     };
@@ -608,9 +610,7 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
         c.wardrobe && `Wearing ${c.wardrobe}`,
         EMPTY_HANDS,
         p.name && `A different person from ${p.name}`,
-        views,
-        peopleMedium,
-        FLAT_GRAY_SHEET_CLOSE,
+        peopleSheet(c.name, castHeight(c), peopleMedium),
         note(key),
       ),
     };
