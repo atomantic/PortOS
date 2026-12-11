@@ -30,7 +30,8 @@ import platform
 import subprocess
 import sys
 import threading
-from contextlib import contextmanager
+import wave
+from contextlib import closing, contextmanager
 from functools import wraps
 from pathlib import Path
 
@@ -60,6 +61,63 @@ def register_source_namespace(package_name: str, package_dir: "str | Path"):
     package = importlib.util.module_from_spec(spec)
     sys.modules[package_name] = package
     return package
+
+
+def log_stage(name: str, detail: str = "") -> None:
+    """Emit a `STAGE:` line on stderr, flushed, for `server/lib/sidecarProcess.js`."""
+    print(f"STAGE:{name}" + (f":{detail}" if detail else ""), file=sys.stderr, flush=True)
+
+
+def emit_result(payload: dict) -> None:
+    """Emit the final `RESULT:<json>` line on stdout, flushed."""
+    print("RESULT:" + json.dumps(payload), flush=True)
+
+
+def write_pcm16_wav(path, pcm, rate: int, channels: int) -> None:
+    """Write interleaved int16 PCM (a numpy array) as a 16-bit WAV."""
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(pcm.tobytes())
+
+
+def wav_duration_seconds(path) -> float:
+    """Duration of a WAV on disk, so a runner reports the TRUE rendered length."""
+    with closing(wave.open(str(path), "rb")) as wav:
+        return wav.getnframes() / float(wav.getframerate() or 1)
+
+
+def to_stereo(audio, np):
+    """Orient a decoded waveform to (2, samples) float32 whichever layout it arrives in."""
+    audio = np.squeeze(np.asarray(audio)).astype(np.float32)
+    if audio.size == 0:
+        raise RuntimeError("decoder returned empty audio")
+    if audio.ndim == 1:
+        return np.stack([audio, audio])
+    if audio.ndim != 2:
+        raise RuntimeError(f"unexpected audio shape {audio.shape}")
+    if audio.shape[0] == 2:
+        return audio
+    if audio.shape[0] == 1:
+        return np.repeat(audio, 2, axis=0)
+    if audio.shape[1] == 2:
+        return audio.T
+    if audio.shape[1] == 1:
+        return np.repeat(audio.T, 2, axis=0)
+    raise RuntimeError(f"could not orient audio shape {audio.shape} to stereo")
+
+
+def resample_linear(audio, src: int, dst: int, np):
+    """Linearly resample (channels, samples) audio from `src` to `dst` Hz."""
+    if src == dst:
+        return audio
+    if src <= 0:
+        raise RuntimeError(f"invalid sample rate {src}")
+    target_length = max(1, round(audio.shape[1] * dst / src))
+    source_x = np.arange(audio.shape[1], dtype=np.float64)
+    target_x = np.linspace(0, audio.shape[1] - 1, target_length)
+    return np.stack([np.interp(target_x, source_x, channel) for channel in audio])
 
 
 def decode_with_finite_retry(decode, retry_decode, isfinite):

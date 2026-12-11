@@ -28,23 +28,15 @@ sidecar so the runtime's dependency surface stays small.
 """
 
 import argparse
-import json
 import os
 import sys
-import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _runner_common import heartbeat  # noqa: E402
+from _runner_common import emit_result, heartbeat, log_stage, pick_device, write_pcm16_wav  # noqa: E402
 
 
 # AudioLDM2 decodes audio at 16 kHz (fixed by the model's VAE / vocoder).
 SAMPLE_RATE = 16000
-
-
-def log_stage(name, detail=""):
-    """Emit a STAGE: line the JS sidecar tails for phase/progress display."""
-    line = f"STAGE:{name}" + (f":{detail}" if detail else "")
-    print(line, file=sys.stderr, flush=True)
 
 
 def _import_pipeline(runtime_dir):
@@ -68,22 +60,6 @@ def _import_pipeline(runtime_dir):
             "`INSTALL_AUDIOLDM2=1 bash scripts/setup-image-video.sh` to build "
             f"the venv (torch + diffusers + transformers; looked in: {runtime_dir})."
         ) from exc
-
-
-def _pick_device():
-    """Prefer Apple-Silicon MPS, then CUDA, else CPU.
-
-    Returns the torch device string. AudioLDM2 runs on all three; MPS is the
-    common case on PortOS's target hardware (Apple Silicon), CUDA covers Linux
-    GPU boxes, CPU is the slow fallback so generation still completes.
-    """
-    import torch
-
-    if torch.backends.mps.is_available():
-        return "mps"
-    if torch.cuda.is_available():
-        return "cuda"
-    return "cpu"
 
 
 def _patch_language_model_generation(pipe):
@@ -135,14 +111,6 @@ def _to_int16_pcm(audio):
     return (arr * 32767.0).astype(np.int16)
 
 
-def _write_wav(path, pcm_int16):
-    with wave.open(path, "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)  # 16-bit
-        wav.setframerate(SAMPLE_RATE)
-        wav.writeframes(pcm_int16.tobytes())
-
-
 def main():
     parser = argparse.ArgumentParser(description="PortOS AudioLDM2 runner (diffusers)")
     parser.add_argument("--model", default="cvssp/audioldm2",
@@ -178,7 +146,7 @@ def main():
 
     import torch
 
-    device = _pick_device()
+    device = pick_device("auto")
     # float16 on accelerators halves memory + speeds inference; CPU stays float32
     # because half-precision matmul is unsupported / slow there.
     dtype = torch.float32 if device == "cpu" else torch.float16
@@ -214,7 +182,7 @@ def main():
     out_dir = os.path.dirname(os.path.abspath(args.output))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-    _write_wav(args.output, pcm)
+    write_pcm16_wav(args.output, pcm, SAMPLE_RATE, 1)
 
     # The rendered length can differ slightly from the request (the model
     # quantizes to its latent frame rate). Report what we actually wrote so the
@@ -226,7 +194,7 @@ def main():
         "durationSec": round(actual_seconds, 3),
         "sampleRate": SAMPLE_RATE,
     }
-    print("RESULT:" + json.dumps(result), flush=True)
+    emit_result(result)
     log_stage("done")
     return 0
 

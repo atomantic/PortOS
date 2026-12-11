@@ -22,7 +22,6 @@ Progress protocol (mirrors the image/video/musicgen sidecars): STAGE:<name>
 """
 
 import argparse
-import json
 import os
 import sys
 from importlib.metadata import PackageNotFoundError, version
@@ -37,13 +36,7 @@ from pathlib import Path
 # imports only stdlib at module load (torch/huggingface_hub are lazy), so this
 # is safe from the muscriptor venv.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _runner_common import install_hf_error_handler  # noqa: E402
-
-
-def log_stage(name, detail=""):
-    """Emit a STAGE: line the JS sidecar tails for phase/progress display."""
-    line = f"STAGE:{name}" + (f":{detail}" if detail else "")
-    print(line, file=sys.stderr, flush=True)
+from _runner_common import emit_result, install_hf_error_handler, log_stage  # noqa: E402
 
 
 def _check_runtime_version():
@@ -224,7 +217,7 @@ def main():
         "model": args.model,
         "bytes": len(midi_bytes),
     }
-    print("RESULT:" + json.dumps(result), flush=True)
+    emit_result(result)
     log_stage("done")
     return 0
 

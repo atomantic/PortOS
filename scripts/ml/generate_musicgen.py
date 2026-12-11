@@ -26,27 +26,19 @@ depending on scipy/soundfile, so the runtime's dependency surface stays small.
 """
 
 import argparse
-import json
 import os
 import sys
-import wave
 from contextlib import nullcontext
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _musicgen_dependencies import pinned_dependencies  # noqa: E402
-from _runner_common import heartbeat  # noqa: E402
+from _runner_common import emit_result, heartbeat, log_stage, write_pcm16_wav  # noqa: E402
 
 
 # MusicGen decodes audio at 32 kHz; the EnCodec frame rate is 50 Hz, so one
 # second of audio is 50 decoder steps. Both are fixed by the model.
 SAMPLE_RATE = 32000
 STEPS_PER_SECOND = 50
-
-
-def log_stage(name, detail=""):
-    """Emit a STAGE: line the JS sidecar tails for phase/progress display."""
-    line = f"STAGE:{name}" + (f":{detail}" if detail else "")
-    print(line, file=sys.stderr, flush=True)
 
 
 def _import_musicgen(runtime_dir):
@@ -83,14 +75,6 @@ def _to_int16_pcm(audio):
     arr = np.array(audio, dtype=np.float32).reshape(-1)
     np.clip(arr, -1.0, 1.0, out=arr)
     return (arr * 32767.0).astype(np.int16)
-
-
-def _write_wav(path, pcm_int16):
-    with wave.open(path, "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)  # 16-bit
-        wav.setframerate(SAMPLE_RATE)
-        wav.writeframes(pcm_int16.tobytes())
 
 
 def main():
@@ -146,7 +130,7 @@ def main():
     out_dir = os.path.dirname(os.path.abspath(args.output))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-    _write_wav(args.output, pcm)
+    write_pcm16_wav(args.output, pcm, SAMPLE_RATE, 1)
 
     # The actual rendered length can differ slightly from the request (integer
     # step count). Report what we actually wrote so the JS side persists truth.
@@ -157,7 +141,7 @@ def main():
         "durationSec": round(actual_seconds, 3),
         "sampleRate": SAMPLE_RATE,
     }
-    print("RESULT:" + json.dumps(result), flush=True)
+    emit_result(result)
     log_stage("done")
     return 0
 

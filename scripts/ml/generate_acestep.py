@@ -31,23 +31,14 @@ single produced file to --output, so the JS side's deterministic
 """
 
 import argparse
-import contextlib
 import glob
-import json
 import os
 import shutil
 import sys
 import tempfile
-import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _runner_common import heartbeat  # noqa: E402
-
-
-def log_stage(name, detail=""):
-    """Emit a STAGE: line the JS sidecar tails for phase/progress display."""
-    line = f"STAGE:{name}" + (f":{detail}" if detail else "")
-    print(line, file=sys.stderr, flush=True)
+from _runner_common import emit_result, heartbeat, log_stage, wav_duration_seconds  # noqa: E402
 
 
 def _import_pipeline(runtime_dir):
@@ -83,15 +74,6 @@ def _pick_device_id():
     if torch.cuda.is_available():
         return 0, False
     return 0, True
-
-
-def _wav_duration_seconds(path):
-    """Read a WAV's duration via the stdlib so we report the TRUE rendered
-    length (the model quantizes duration to its latent frame rate)."""
-    with contextlib.closing(wave.open(path, "rb")) as wav:
-        frames = wav.getnframes()
-        rate = wav.getframerate() or 1
-        return frames / float(rate)
 
 
 def main():
@@ -180,13 +162,14 @@ def main():
         # batch_size default (1).
         shutil.move(produced[0], args.output)
 
-    actual_seconds = _wav_duration_seconds(args.output)
+    # The model quantizes duration to its latent frame rate; report the TRUE length.
+    actual_seconds = wav_duration_seconds(args.output)
     result = {
         "output": args.output,
         "model": args.model,
         "durationSec": round(actual_seconds, 3),
     }
-    print("RESULT:" + json.dumps(result), flush=True)
+    emit_result(result)
     log_stage("done")
     return 0
 

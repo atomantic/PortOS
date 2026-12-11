@@ -214,7 +214,7 @@ describe.skipIf(!pyBin)('generate_minimax_music3 offline loading', () => {
       'from pathlib import Path',
       'calls = []',
       'class FakeArray:',
-      '    def __init__(self): self.shape = (2, 16)',
+      '    def __init__(self): self.shape = (2, 16); self.size = 32',
       '    def astype(self, _): return self',
       '    @property',
       '    def ndim(self): return 2',

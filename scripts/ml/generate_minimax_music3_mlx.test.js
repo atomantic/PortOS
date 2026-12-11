@@ -39,7 +39,7 @@ describe.skipIf(!hasNumpy)('generate_minimax_music3_mlx sidecar helpers', () => 
   it('resamples the MLX 44.1 kHz output to the shared 32 kHz library rate', () => {
     const output = runPython([
       'audio = np.zeros((2, 441), dtype=np.float32)',
-      'resampled = mod.resample_to_target(audio, 44100, np)',
+      'resampled = mod.resample_linear(audio, 44100, mod.TARGET_SAMPLE_RATE, np)',
       'print(json.dumps(list(resampled.shape)))',
     ].join('\n'));
     expect(JSON.parse(output)).toEqual([2, 320]);
