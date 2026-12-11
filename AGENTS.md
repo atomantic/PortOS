@@ -4,10 +4,10 @@
 
 Fix and verify each discovered problem or file it in the owning tracker.
 
-- Fix bounded issues in scope. Preserve unrelated work and keep test assertions aligned with the contract.
-- Route shared slashdo defects to `atomantic/slashdo`, PortOS defects here and managed-app or fork defects to their configured remote. Use the run's assigned forge identity only.
-- Search before filing and reuse existing issues. Follow [portos-file-issue](.claude/skills/portos-file-issue/SKILL.md) for redacted evidence, dispatch labels and batching.
-- Report fixes and tracker links. If filing fails, report the blocker and supply a ready-to-file body.
+- Fix bounded in-scope issues. Preserve unrelated work and keep test assertions aligned with the contract.
+- Route shared slashdo defects to `atomantic/slashdo`, PortOS defects here and managed-app or fork defects to their configured remote, using the run's assigned forge identity only.
+- Search before filing and reuse existing issues. Follow [portos-file-issue](.claude/skills/portos-file-issue/SKILL.md) for redaction, dispatch labels and batching.
+- Report fixes and tracker links; if filing fails, report the blocker with a ready body.
 
 ## Platform support and issue triage
 
@@ -15,11 +15,11 @@ macOS is the primary browser target and Windows is secondary. Linux browser-only
 
 ## Resolve every accepted finding
 
-Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Before proposing a structural change, check `docs/AUDIT_LEDGER.md`; add a row when you measure and reject one. Retained lint rules are errors.
+Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Check `docs/AUDIT_LEDGER.md` before proposing structural changes; log measured rejections there. Retained lint rules are errors.
 
-Reassess rules before retirement and give rationale. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, an owner and a tracked next step.
+Reassess rules before retirement and give rationale. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, owner and next step.
 
-Reject speculative durability or concurrency findings on regenerable state. Avoid receipt ledgers and quarantine archives for them.
+Reject speculative durability or concurrency findings on regenerable state; add no receipt ledgers or quarantine archives.
 
 ## Commands
 
@@ -121,11 +121,11 @@ Treat every branch artifact and shared log as public. Keep live data and identif
 - **PII**: real names, addresses, phone numbers, birthdays, government IDs, payment details, GPS coordinates, biometrics, of the user or anyone in their data.
 - **Personal app data**: real universe/series/catalog records, brain/journal entries, MeatSpace/POST data, media project names, task payloads, chat/voice transcripts, any record from `data/`, the live DB or a running screen.
 
-Use obviously fake placeholders (`example.com`, `192.0.2.10`, `<hostname>`, `<record-id>`) and redact repro logs. Read `hostname`, `whoami`, `ifconfig`, `tailscale status`, `env` or `git config user.*` only for in-session logic, never into an artifact. Scan your diff before committing; if real data was committed, rewrite the branch before pushing. Prefer repo-relative paths. **Never link AI conversation sessions** (`claude.ai`, `chatgpt.com` or any chat share URL). Cite issue numbers, commit SHAs or file paths instead.
+Use obviously fake placeholders (`example.com`, `192.0.2.10`, `<hostname>`, `<record-id>`) and redact repro logs. Read `hostname`, `whoami`, `ifconfig`, `tailscale status`, `env` or `git config user.*` only for in-session logic, never into an artifact. Scan your diff before committing; if real data was committed, rewrite the branch before pushing. Prefer repo-relative paths. **Never link AI chat sessions** (`claude.ai`, `chatgpt.com` or any share URL); cite issues, SHAs or paths.
 
 ## Code comments
 
-Document invariants, safety rationale, external contracts and workarounds in comments. Remove stale or redundant comments and dead code. Retain licenses and directives.
+Comment invariants, safety rationale, external contracts and workarounds. Remove stale or redundant comments and dead code; keep licenses and directives.
 
 ## Code Conventions
 
