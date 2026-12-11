@@ -18,6 +18,7 @@ import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
 import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
 import { grokVideoSentPrompt } from './grok.js';
+import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
 import { resolveStoryboardGuidanceInputs, storyboardGuidanceRequestError } from './storyboardGuidance.js';
@@ -123,7 +124,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     return { backend, ...grokVideoSentPrompt({ startFrameLayout, catalog,
       prompt, negativePrompt: body.negativePrompt,
       aspectRatio: settings.imageGen?.grok?.aspectRatio, ...grokSize,
-      duration: body.grokDuration, sourceImagePath, promptAdditions, castReferences, ...guidance,
+      // A chained length previews its first clip, the one this prompt starts.
+      duration: body.grokDuration == null ? undefined : grokVideoClipParams(body.grokDuration).duration, sourceImagePath, promptAdditions, castReferences, ...guidance,
     }).record };
   }
   body = applyContinuity(body);

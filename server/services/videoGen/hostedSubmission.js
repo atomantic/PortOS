@@ -22,6 +22,7 @@ import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, buildGoogleVideoReques
 import { resolveGoogleConfig, googleExpressModeRefusal } from '../googleCloudApi.js';
 import { getSettings } from '../settings.js';
 import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
+import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 
 // Every hosted backend anchors a reference image as frame one, so a loose
 // reference mode is a local-runtime promise it can never keep. Submission
@@ -312,6 +313,10 @@ function clipJobParams(backend, body) {
   };
 }
 
+// A requested Grok length: the first clip's duration (absent leaves Grok's
+// default), plus the chain when the length takes more than one clip.
+const grokLengthParams = (seconds) => (seconds == null ? { duration: undefined } : grokVideoClipParams(seconds));
+
 export const HOSTED_VIDEO_SUBMISSIONS = {
   [VIDEO_GEN_MODE.GROK]: {
     prepare: (settings) => {
@@ -323,11 +328,11 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     errorCode: 'GROK_IMAGEGEN_DISABLED',
     errorMessage: 'Grok Imagegen is disabled — enable it in Media Gen Settings first',
     buildParams: (body, prepared) => ({
+      ...grokLengthParams(body.grokDuration),
       grokPath: prepared.grok.grokPath,
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio || prepared.grok.aspectRatio,
       width: body.width,
       height: body.height,
-      duration: body.grokDuration,
       ...(prepared.uploadedTempPaths?.length ? { uploadedTempPaths: prepared.uploadedTempPaths } : {}),
       ...storyboardGuidanceJobParams(prepared),
     }),

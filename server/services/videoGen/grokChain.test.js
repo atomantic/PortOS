@@ -3,19 +3,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const extractLastFrame = vi.fn();
 const stitchVideos = vi.fn();
 const resolveGalleryImage = vi.fn((filename) => `/images/${filename}`);
+const unlinkGuarded = vi.fn(async () => {});
 
 vi.mock('./frameExtraction.js', () => ({ extractLastFrame: (...args) => extractLastFrame(...args) }));
 vi.mock('./stitchVideos.js', () => ({ stitchVideos: (...args) => stitchVideos(...args) }));
-vi.mock('../../lib/fileUtils.js', () => ({ resolveGalleryImage: (...args) => resolveGalleryImage(...args) }));
+vi.mock('../../lib/fileUtils.js', () => ({
+  resolveGalleryImage: (...args) => resolveGalleryImage(...args),
+  unlinkGuarded: (...args) => unlinkGuarded(...args),
+}));
+vi.mock('./generateVideoHelpers.js', () => ({ CLOUD_RENDER_PHASE: { SUBMIT: 'submit', RENDER: 'render', FETCH: 'fetch' } }));
 
 const { videoGenEvents } = await import('./events.js');
-const { runGrokDurationChain } = await import('./grokChain.js');
+const { cancelGrokChain, runGrokDurationChain } = await import('./grokChain.js');
+
+const collect = (name, generationId) => {
+  const events = [];
+  const listener = (event) => { if (event.generationId === generationId) events.push(event); };
+  videoGenEvents.on(name, listener);
+  return { events, stop: () => videoGenEvents.off(name, listener) };
+};
 
 describe('Grok duration chain', () => {
   beforeEach(() => {
     extractLastFrame.mockReset();
     stitchVideos.mockReset();
     resolveGalleryImage.mockClear();
+    unlinkGuarded.mockClear();
     extractLastFrame.mockResolvedValue({ filename: 'anchor.png' });
     stitchVideos.mockImplementation(async (_ids, opts) => ({
       id: opts.id, filename: `${opts.id}.mp4`, thumbnail: 'thumb.png',
@@ -79,5 +92,63 @@ describe('Grok duration chain', () => {
     expect(result).toBeNull();
     expect(stitchVideos).not.toHaveBeenCalled();
     await expect(failed).resolves.toMatchObject({ generationId: 'parent-job' });
+  });
+
+  it('reports each clip on the parent job, keeps cast references and rebuilds no first frame after clip 1', async () => {
+    const status = collect('status', 'parent-job');
+    const progress = collect('progress', 'parent-job');
+    const clips = [];
+    const renderClip = vi.fn(async (clip) => {
+      clips.push(clip);
+      videoGenEvents.emit('status', { generationId: clip.jobId, message: 'Rendering…', phase: 'render' });
+      videoGenEvents.emit('completed', { generationId: clip.jobId });
+    });
+    await runGrokDurationChain({
+      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
+      sourceImagePath: '/uploads/start.png', uploadedTempPath: '/uploads/start.png',
+      uploadedTempPaths: ['/uploads/ref.png'], castReferences: [{ path: '/uploads/ref.png', label: 'ref' }],
+      guidanceImagePath: '/uploads/panel.png', referenceImagePaths: ['/uploads/look.png'], startFrameLayout: true,
+    }, renderClip);
+    status.stop();
+    progress.stop();
+
+    expect(clips[0]).toMatchObject({ guidanceImagePath: '/uploads/panel.png', startFrameLayout: true });
+    expect(clips[1].guidanceImagePath).toBeUndefined();
+    expect(clips[1].referenceImagePaths).toBeUndefined();
+    expect(clips[1].startFrameLayout).toBeUndefined();
+    expect(clips[1].castReferences).toEqual([{ path: '/uploads/ref.png', label: 'ref' }]);
+    // The chain owns staged uploads: no clip deletes them, the chain does once at the end.
+    for (const clip of clips) {
+      expect(clip.uploadedTempPath).toBeUndefined();
+      expect(clip.uploadedTempPaths).toBeUndefined();
+    }
+    expect(unlinkGuarded.mock.calls.map(([path]) => path)).toEqual(['/uploads/start.png', '/uploads/ref.png']);
+    expect(status.events.map((event) => event.message)).toEqual([
+      'Clip 1 of 2', 'Clip 1 of 2 · Rendering…', 'Clip 2 of 2', 'Clip 2 of 2 · Rendering…', 'Joining 2 clips',
+    ]);
+    expect(progress.events.map((event) => event.progress)).toEqual([0, 0.5, 0.97]);
+  });
+
+  it('cancels the clip in flight and starts no more', async () => {
+    const failed = collect('failed', 'parent-job');
+    const clips = [];
+    const cancelClip = vi.fn((clipId) => {
+      videoGenEvents.emit('failed', { generationId: clipId, error: 'Render canceled' });
+    });
+    const renderClip = vi.fn(async (clip) => {
+      clips.push(clip);
+      expect(cancelGrokChain('parent-job', cancelClip)).toBe(true);
+    });
+    const result = await runGrokDurationChain({
+      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
+    }, renderClip);
+    failed.stop();
+
+    expect(result).toBeNull();
+    expect(clips).toHaveLength(1);
+    expect(cancelClip).toHaveBeenCalledWith(clips[0].jobId);
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
+    expect(cancelGrokChain('parent-job', cancelClip)).toBeNull();
+    expect(stitchVideos).not.toHaveBeenCalled();
   });
 });

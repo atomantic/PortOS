@@ -1,6 +1,5 @@
 /**
- * Re-export of `server/lib/grokVideoClip.js` — `GROK_VIDEO_DURATIONS` (`[6, 10, 15]`) +
- * `GROK_VIDEO_DEFAULT_DURATION`, the clip lengths grok's `image_to_video` actually delivers.
+ * Re-export of `server/lib/grokVideoClip.js` — Grok clip lengths, plus the chained video lengths up to 30s.
  */
 
 /**
@@ -10,4 +9,4 @@
  * imported rather than copied so the two runtimes cannot drift. The file stays
  * so every `lib/grokVideoClip` import path in the client is unchanged.
  */
-export { GROK_VIDEO_DEFAULT_DURATION, GROK_VIDEO_DURATIONS } from '../../../server/lib/grokVideoClip.js';
+export { GROK_VIDEO_DEFAULT_DURATION, GROK_VIDEO_DURATIONS, GROK_VIDEO_LENGTHS, planGrokClipDurations } from '../../../server/lib/grokVideoClip.js';

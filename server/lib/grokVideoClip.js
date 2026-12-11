@@ -41,9 +41,17 @@ export const nearestGrokDuration = (requested) => {
 export const GROK_CHAIN_MAX_CLIPS = 4;
 
 /**
+ * Lengths a Grok video request offers. Up to 15s is one clip; a longer length is
+ * back-to-back clips, each starting from the previous clip's last frame, joined
+ * into one video (videoGen/grokChain.js). 30s is two 15s clips.
+ */
+export const GROK_VIDEO_LENGTHS = Object.freeze([...GROK_VIDEO_DURATIONS, 20, 25, 30]);
+
+/**
  * Lengths that cover `requested` seconds. One clip when it fits in 15s.
- * A longer ask, such as a 30s video commission, is back-to-back 15s clips.
- * The last clip rounds up to a length Grok delivers.
+ * A longer ask uses the fewest clips that cover it, then the least overshoot,
+ * longest clip first: 20s is 10+10, 25s is 15+10, 30s is 15+15. Past four
+ * 15s clips the chain stops at 60s.
  * @param {number|string} requested
  * @returns {number[]}
  */
@@ -51,14 +59,30 @@ export function planGrokClipDurations(requested) {
   const longest = GROK_VIDEO_DURATIONS[GROK_VIDEO_DURATIONS.length - 1];
   const n = typeof requested === 'number' || typeof requested === 'string' ? Number(requested) : NaN;
   if (!Number.isFinite(n) || n <= longest) return [nearestGrokDuration(requested)];
-  const clips = [];
-  let remaining = n;
-  while (remaining > longest && clips.length < GROK_CHAIN_MAX_CLIPS - 1) {
-    clips.push(longest);
-    remaining -= longest;
-  }
-  if (clips.length < GROK_CHAIN_MAX_CLIPS) clips.push(nearestGrokDuration(remaining));
-  return clips;
+  const count = Math.ceil(n / longest);
+  if (count > GROK_CHAIN_MAX_CLIPS) return Array(GROK_CHAIN_MAX_CLIPS).fill(longest);
+  let best = null;
+  const descending = [...GROK_VIDEO_DURATIONS].reverse();
+  const search = (clips, sum) => {
+    if (clips.length === count) {
+      if (sum >= n && (!best || sum < best.sum)) best = { clips, sum };
+      return;
+    }
+    for (const d of descending) if (!clips.length || d <= clips[clips.length - 1]) search([...clips, d], sum + d);
+  };
+  search([], 0);
+  return best.clips;
+}
+
+/**
+ * Grok job params for a requested length: `duration` is the first clip, and
+ * `chainDurations` is present only when the length takes more than one clip.
+ * @param {number|string} [requested]
+ * @returns {{ duration: number, chainDurations?: number[] }}
+ */
+export function grokVideoClipParams(requested) {
+  const clips = planGrokClipDurations(requested);
+  return { duration: clips[0], ...(clips.length > 1 ? { chainDurations: clips } : {}) };
 }
 
 /**
