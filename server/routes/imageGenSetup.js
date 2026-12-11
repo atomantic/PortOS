@@ -11,7 +11,6 @@
  */
 
 import {
-  hfTokenSchema,
   checkSchema,
   venvSchema,
   installSchema,
@@ -24,7 +23,6 @@ import { Router } from '../lib/http/index.js';
 import { join } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { saveCredential } from '../services/credentialWriter.js';
 import { getHfToken, getHfTokenInfo } from '../services/hfToken.js';
 import { getImageModels, isFlux2 } from '../lib/mediaModels.js';
 import { createInstallLogger } from '../lib/installLogger.js';
@@ -218,23 +216,6 @@ router.get('/flux2-status', asyncHandler(sendFlux2Status));
 router.get('/hf-token-status', asyncHandler(async (_req, res) => {
   const { token, source } = await getHfTokenInfo();
   res.json({ hfTokenPresent: !!token, source });
-}));
-
-// Legacy endpoint (#21638): the UI now writes `PUT /api/settings/credentials/huggingface`.
-// Kept for one release by calling the same server function; remove in the next release.
-router.post('/hf-token', asyncHandler(async (req, res) => {
-  const { token } = validateRequest(hfTokenSchema, req.body || {});
-  await saveCredential('huggingface', token.trim());
-  res.json({ ok: true, hfTokenPresent: true, source: 'stored' });
-}));
-
-// Clear the stored HF token. Falls back to env / CLI tokens if present —
-// callers should re-fetch /setup/hf-token-status to see the post-clear state.
-// Legacy endpoint (#21638), removed next release with POST above.
-router.delete('/hf-token', asyncHandler(async (_req, res) => {
-  await saveCredential('huggingface', '');
-  const { token, source } = await getHfTokenInfo();
-  res.json({ ok: true, hfTokenPresent: !!token, source });
 }));
 
 const sendSetupCheck = async (req, res) => {

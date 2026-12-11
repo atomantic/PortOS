@@ -12,7 +12,6 @@ import {
   suggestionsQuerySchema,
   searchQuerySchema,
   videoSearchQuerySchema,
-  authPostSchema,
   installSchema,
   installPreflightSchema,
   hfInstallStreamSchema,
@@ -22,7 +21,6 @@ import {
 import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray, parsePagination } from '../lib/queryValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
-import { saveCredential } from '../services/credentialWriter.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   deleteLora,
@@ -109,24 +107,6 @@ router.get('/auth/civitai', asyncHandler(async (_req, res) => {
     hasKey: fromSettings || fromEnv,
     source: fromSettings ? 'settings' : (fromEnv ? 'env' : 'none'),
   });
-}));
-
-// POST/DELETE below are legacy (#21638): the UI now writes
-// `PUT /api/settings/credentials/civitai`. Kept for one release by calling the same
-// server function; remove in the next release.
-router.post('/auth/civitai', asyncHandler(async (req, res) => {
-  const { apiKey } = validateRequest(authPostSchema, req.body);
-  await saveCredential('civitai', apiKey.trim());
-  res.json({ hasKey: true, source: 'settings' });
-}));
-
-router.delete('/auth/civitai', asyncHandler(async (_req, res) => {
-  await saveCredential('civitai', '');
-  // The env var (if set) still wins after a delete — surface that so the
-  // UI can explain "you cleared the saved key but CIVITAI_API_KEY is still
-  // active in the shell environment."
-  const envActive = !!(process.env.CIVITAI_API_KEY || '').trim();
-  res.json({ hasKey: envActive, source: envActive ? 'env' : 'none' });
 }));
 
 router.post('/install', asyncHandler(async (req, res) => {

@@ -1,7 +1,7 @@
 // The one write path for private integration credentials (#21638).
 //
-// `PUT /api/settings/credentials/:id` and the legacy per-integration endpoints
-// (`/image-gen/setup/hf-token`, `/loras/auth/civitai`, `PUT /telegram/config`) all
+// `PUT /api/settings/credentials/:id` and the remaining integration endpoint
+// (`PUT /telegram/config`) all
 // store through `saveCredential`, so a credential obeys the same rules wherever it is
 // entered. Per-credential rules live in `CREDENTIAL_HOOKS`: `validate(value)` runs
 // before the write, `afterSave(value)` after it. Values are write-only: never log or

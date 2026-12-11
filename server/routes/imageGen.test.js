@@ -271,6 +271,17 @@ describe('Image Gen Routes', () => {
     vi.clearAllMocks();
   });
 
+  it('keeps Hugging Face token status and removes legacy write methods', async () => {
+    const status = await request(app).get('/api/image-gen/setup/hf-token-status');
+    expect(status.status).toBe(200);
+    expect(status.body).toHaveProperty('hfTokenPresent');
+
+    const post = await request(app).post('/api/image-gen/setup/hf-token').send({ token: 'hf_example' });
+    const del = await request(app).delete('/api/image-gen/setup/hf-token');
+    expect(post.status).toBe(404);
+    expect(del.status).toBe(404);
+  });
+
   describe('pinned Hugging Face snapshots', () => {
     const modelsPath = '/api/image-gen/models';
     const revision = 'a'.repeat(40);
