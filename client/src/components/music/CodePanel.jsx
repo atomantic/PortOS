@@ -274,6 +274,7 @@ export default function CodePanel({
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const busy = !!writing || !!savePhase || !!variation;
+  const originalError = variation ? variation.originalError : scorePlayback?.error;
   const scope = variation?.scope ?? { ...direction, range: direction.scopeLoop ? loop : null };
   const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
@@ -508,7 +509,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: instructions || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
-      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && originalError ? { compileError: originalError } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -520,7 +521,7 @@ export default function CodePanel({
     if (synthStudio && code.trim()) {
       const alternates = [...(variation?.alternates ?? []), res.code];
       setVariation({
-        ...scope, scope, mode, alternates, index: alternates.length - 1,
+        ...scope, scope, mode, originalError, alternates, index: alternates.length - 1,
         code: res.code, original: variation ? variation.original : scorePlayback?.source === code ? scorePlayback.engineScore : null, active: true,
       });
       refreshScore();
@@ -729,7 +730,7 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
     ...(separateInputs ? { current: code } : {}),
-    ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+    ...(lang.scoreEngine && code.trim() && originalError ? { compileError: originalError } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
   const languagePicker = studio ? (

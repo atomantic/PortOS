@@ -810,6 +810,17 @@ describe('strudelFrame controller', () => {
     expect(accept).toBeDisabled();
     fireEvent.click(screen.getByText('B · Variation'));
     await compiled();
+    const second = '// second proposal\n' + original;
+    writeMusicCode.mockResolvedValueOnce({ code: second });
+    fireEvent.click(screen.getByText('Another variation'));
+    const pick = await screen.findByLabelText('Choose variation');
+    expect(writeMusicCode.mock.calls.at(-1)[0].current).toBe(original);
+    expect(editor.value).toBe(second);
+    expect(draft()).toBe(original);
+    await compiled();
+    fireEvent.change(pick, { target: { value: '0' } });
+    await compiled();
+    expect(editor.value).toBe(variation);
     fireEvent.click(accept);
     expect(draft()).toBe(variation);
     fireEvent.click(screen.getByText(/Undo revision/));
