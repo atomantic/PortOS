@@ -23,17 +23,18 @@ hosted, peer, conditioned, and chained renders may omit `canvas`.
 
 ## Grok image and video jobs
 
-Media Gen uses the signed-in Grok Build CLI with a media-tool allowlist, not
-the coding harness. It runs in a per-job workspace with a fail-closed sandbox;
-shell, general file tools, web and MCP tools are not required. Reference images
-are staged into the workspace and PortOS collects only this run's local output.
-These settings do not change your interactive Grok coding sessions.
+When you start a Grok image or video render from Media Gen or the shot editor,
+PortOS uses your signed-in Grok Build CLI in a per-job workspace. The coding
+runner can run shell commands and edit local files to deliver the result, so
+only submit prompts and references you trust. This is not a filesystem sandbox.
+PortOS admits this mode only from an operator-authorized render request, not
+from a prompt, peer, scheduled commission, or Mind/X draft. The background
+provider rules do not enable it.
 
-Use a Grok CLI that supports the enforced sandbox and config inspection, and a
-signed-in profile that doesn't load custom hooks, plugins, MCP servers, or
-language servers for the render. PortOS refuses a render when it cannot verify
-this scope and does not retry with wider permissions. It does not inherit an
-xAI API key from the PortOS process.
+The job uses the Grok plan, not an xAI API key from the PortOS process. PortOS
+checks that the workspace does not load custom hooks, plugins, MCP servers, or
+language servers. There is no automatic fallback from the restricted runner to
+coding access, and your interactive Grok sessions are unchanged.
 
 ## Local model downloads
 

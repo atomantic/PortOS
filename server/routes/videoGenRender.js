@@ -1,5 +1,6 @@
 /** Submit, monitor and cancel Video Gen renders and derived clips. */
 
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { sanitizeContinuation } from '../lib/videoContinuationProvenance.js';
 import { Router } from '../lib/http/index.js';
@@ -84,7 +85,7 @@ router.post('/', frameImageUpload, asyncHandler(async (req, res) => {
     await cleanupMultipartTemp(uploads);
     failValidation(parsed);
   }
-  const queued = await submitVideoGenJob(parsed.data, uploads);
+  const queued = await submitVideoGenJob(parsed.data, uploads, { grokOperatorRender: requestHasOperatorHostControl(req) });
   try {
     const happenedAt = new Date().toISOString();
     await recordUserAction({

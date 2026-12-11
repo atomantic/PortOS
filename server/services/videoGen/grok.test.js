@@ -194,6 +194,18 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
 });
 
 describe('videoGen/grok — generateVideo', () => {
+  it('uses coding tools only on the operator video runner', async () => {
+    await grok.generateVideo({ prompt: 'a fox', grokOperatorRender: true });
+    const { args } = spawnCalls[0];
+    expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
+    const tools = args[args.indexOf('--tools') + 1].split(',');
+    expect(tools).toContain('run_terminal_command');
+    expect(tools).not.toContain('use_tool');
+    expect(tools).not.toContain('task');
+    await closeChild();
+  });
+
   it('spawns grok headlessly and prompts the image-first flow for text mode', async () => {
     const job = await grok.generateVideo({ prompt: 'a fox running' });
     expect(job.mode).toBe('grok');

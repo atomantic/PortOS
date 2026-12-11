@@ -190,7 +190,9 @@ describe('media generation behind the default-deny gate (#9667, #11418, #16114)'
     await expectAuthorizedWorkflows({ auth, mounts, workflows: operations.map(([method, path, body, effect, status]) => [method, path, body, effect, status]) });
     expect(effects.create).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'example-api' }));
     expect(effects.refine).toHaveBeenLastCalledWith('example-model', expect.objectContaining({ providerId: 'example-api' }));
-    expect(effects.enqueue).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ mode: 'grok' }) }));
+    const grokCalls = effects.enqueue.mock.calls.filter(([job]) => job.params?.mode === 'grok');
+    expect(grokCalls.map(([, options]) => options)).toEqual([{ grokOperatorRender: true }, undefined]);
+    expect(effects.video.mock.calls.map(([, , options]) => options?.grokOperatorRender)).toEqual([true, false]);
     expect(effects.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ mode: 'local', regenOf: 'example.png' }) }));
   });
 

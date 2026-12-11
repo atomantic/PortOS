@@ -22,6 +22,19 @@ describe('mediaJobQueue', () => {
     ]);
   });
 
+  it.each(['image', 'video'])('accepts a Grok coding grant only from trusted submission options for %s', async (kind) => {
+    mediaJobQueue.quiesceMediaJobQueue();
+    const params = { mode: 'grok', prompt: 'A landscape', grokOperatorRender: true };
+    const grant = { grokOperatorRender: true };
+    const spoofed = await mediaJobQueue.enqueueJob({ kind, params });
+    const manual = await mediaJobQueue.enqueueJob({ kind, params }, grant);
+    const mind = await mediaJobQueue.enqueueJob({ kind, params: { ...params, mindResearch: true } }, grant);
+    const persisted = new Map(persistedJobs().map(job => [job.id, job.params]));
+    expect(persisted.get(spoofed.jobId)).not.toHaveProperty('grokOperatorRender');
+    expect(persisted.get(manual.jobId)).toMatchObject(grant);
+    expect(persisted.get(mind.jobId)).not.toHaveProperty('grokOperatorRender');
+  });
+
   it.each(['unchanged', 'replaced', 'removed'])('dispatches the admitted reviewed bytes after the source is %s', async (change) => {
     const source = join(tempDataDir, 'images', 'reviewed.png');
     mkdirSync(join(tempDataDir, 'images'), { recursive: true });

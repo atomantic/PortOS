@@ -46,7 +46,7 @@ export const queuedImageResponse = ({ jobId, position, status, mode, model, medi
 });
 
 // Event-only pointer: job id in `target`, never the generation prompt (#5596).
-export async function enqueueLoggedImage(job, { source = null } = {}) {
+export async function enqueueLoggedImage(job, { source = null, grokOperatorRender = false } = {}) {
   // Selective section revision (#9011): checked as the LAST step before the
   // actual queue write — every branch that reaches this helper has already
   // done its own staging/provider resolution, so this is as close to the
@@ -57,7 +57,7 @@ export async function enqueueLoggedImage(job, { source = null } = {}) {
     const { assertRevisionOpen } = await import('../musicVideo/revisionService.js');
     await assertRevisionOpen(job.params.musicVideo.projectId, job.params.musicVideo.revisionId, { sceneId: job.params.musicVideo.sceneId, kind: 'image' });
   }
-  const queued = await enqueueJob(job);
+  const queued = grokOperatorRender ? await enqueueJob(job, { grokOperatorRender: true }) : await enqueueJob(job);
   try {
     const happenedAt = new Date().toISOString();
     await recordUserAction({
@@ -81,7 +81,7 @@ export async function enqueueLoggedImage(job, { source = null } = {}) {
 // `data` is already validated. Uploaded temp paths are returned for callers that own cleanup;
 // the HTTP route cleans every upload after dispatch settles. A caller with no uploads
 // gets an empty list.
-export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false, mindMediaOrigin = null } = {}) {
+export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false, mindMediaOrigin = null, grokOperatorRender = false } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
@@ -95,7 +95,7 @@ export async function executeImageGenerate({ correlationId, ...data }, files = {
   }
   let dispatched;
   try {
-    dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId });
+    dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId, grokOperatorRender: grokOperatorRender === true && !mindResearch });
   } catch (error) {
     await Promise.allSettled([...stagedRefPaths, ...uploadedTempPaths].map(path => unlinkGuarded(path)));
     throw error;
@@ -104,7 +104,7 @@ export async function executeImageGenerate({ correlationId, ...data }, files = {
   return { body, uploadedTempPaths, params };
 }
 
-async function dispatchPreparedImage({ data, params, mode, settings, source, correlationId }) {
+async function dispatchPreparedImage({ data, params, mode, settings, source, correlationId, grokOperatorRender }) {
   await prepareFableLoomImageParams({ params, mode, settings });
 
   if (data.quickEdit && (!data.reviewedReferenceDigest || data.reviewedPromptDigest !== await quickEditCompositionDigest({ params, mode, settings }))) {
@@ -253,7 +253,7 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, cor
     // dispatches to the matching imageGen provider module when it sees it.
     // `cloud.modelId` is the *effective* model so the response metadata reports
     // what actually renders (gpt-6-luna by default) instead of "codex"/null.
-    const queued = await enqueueLoggedImage({ kind: 'image', params: { ...cloud.jobParams, ...params } }, { source });
+    const queued = await enqueueLoggedImage({ kind: 'image', params: { ...cloud.jobParams, ...params } }, { source, grokOperatorRender: mode === IMAGE_GEN_MODE.GROK && grokOperatorRender });
     return { body: queuedImageResponse({ ...queued, mode, model: cloud.modelId }) };
   }
   if (mode === IMAGE_GEN_MODE.LOCAL) {

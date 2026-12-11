@@ -1,4 +1,5 @@
 import { assertCancelResult } from '../lib/cancelResponse.js';
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { getRunwayModelCatalog } from '../services/runwayModelCatalog.js';
 import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
 /**
@@ -212,7 +213,7 @@ router.post('/generate', imageGenUploads, asyncHandler(async (req, res) => {
   try {
     if (typeof req.body?.fableLoom === 'string' && uploadedTempPaths.length) throw fableLoomMultipartUnsupported();
     const data = validateRequest(generateSchema, coerceFormFields(req.body));
-    const rendered = await executeImageGenerate(data, req.files, { source: routeSource(req) });
+    const rendered = await executeImageGenerate(data, req.files, { source: routeSource(req), grokOperatorRender: requestHasOperatorHostControl(req) });
     res.json(rendered.body);
   } finally {
     // Keep uploads alive until preparation/dispatch settles, even if the client
