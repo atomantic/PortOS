@@ -48,7 +48,7 @@ describe('Telegram bridge adapter', () => {
     expect(await bridge.beginPairing({ phone: '+15551234567' })).toEqual({ step: 'code' });
     expect(await bridge.submitCode({ code: '12345' })).toEqual({ step: 'password' });
     expect(client.signIn).toHaveBeenCalledWith({ phone: '+15551234567', phoneCodeHash: 'hash', phoneCode: '12345' });
-    expect(await bridge.submitPassword({ password: 'pw' })).toEqual({ step: 'done', identity: { name: 'Example Person', handle: '@example' } });
+    expect(await bridge.submitPassword({ password: 'pw' })).toEqual({ step: 'done', loginKey: '1', identity: { name: 'Example Person', handle: '@example' } });
     expect(await bridge.exportSession()).toBe('session');
 
     await bridge.connect('stored');
