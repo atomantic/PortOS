@@ -33,11 +33,17 @@ beforeEach(() => {
 // auto-retries a non-idempotent command (#7513).
 
 describe('syncBranch', () => {
+  const withSyncGit = (overrides = {}) => {
+    const table = { 'branch --show-current': ok('feature/work\n'), ...overrides };
+    execGitMock.mockImplementation(async args => table[key(args)] ?? ok());
+  };
+  const pull = 'pull --rebase --autostash origin feature/work';
+  const push = 'push origin feature/work';
+
   it('pulls with rebase then pushes', async () => {
-    execGitMock.mockImplementation((args) => {
-      if (args[0] === 'pull') return Promise.resolve(ok('Already up to date.\n'));
-      if (args[0] === 'push') return Promise.resolve(ok('everything up-to-date\n'));
-      return Promise.resolve(ok());
+    withSyncGit({
+      [pull]: ok('Already up to date.\n'),
+      [push]: ok('everything up-to-date\n')
     });
 
     const result = await syncBranch('/repo', 'feature/work');
@@ -53,8 +59,9 @@ describe('syncBranch', () => {
     { ...fail(), stdout: 'pull hook declined' },
     { stdout: '', stderr: '', exitCode: null, signal: 'SIGTERM', terminated: true }
   ])('stops before push for an unsuccessful pull result: %j', async pullResult => {
-    execGitMock.mockImplementation(async args => args[0] === 'pull' ? pullResult : ok());
+    withSyncGit({ [pull]: pullResult });
     expect(await syncBranch('/repo', 'feature/work')).toMatchObject({ success: false, pulled: false, pushed: false });
+    expect(commands()).toContain(pull);
     expect(commands().some(command => /^(push|rebase --abort)/.test(command))).toBe(false);
   });
 
@@ -63,35 +70,29 @@ describe('syncBranch', () => {
     { ...fail(), stdout: 'push hook declined' },
     { stdout: '', stderr: '', exitCode: null, signal: 'SIGTERM', terminated: true }
   ])('reports an unsuccessful push result: %j', async pushResult => {
-    execGitMock.mockImplementation(async args => args[0] === 'push' ? pushResult : ok());
+    withSyncGit({ [push]: pushResult });
     expect(await syncBranch('/repo', 'feature/work')).toMatchObject({ success: false, pulled: true, pushed: false, error: expect.any(String) });
   });
 
   it('does not push when the post-pull conflict check fails', async () => {
-    execGitMock.mockImplementation(async args => args[0] === 'diff' ? fail('error: index unavailable') : ok());
+    withSyncGit({ 'diff --name-only --diff-filter=U': fail('error: index unavailable') });
     expect(await syncBranch('/repo', 'feature/work')).toMatchObject({ success: false, pulled: false, pushed: false, error: 'error: index unavailable' });
-    expect(commands()).not.toContain('push origin feature/work');
+    expect(commands()).not.toContain(push);
   });
 
   it('clears an abandoned pull lock without retrying, and does not push', async () => {
-    execGitMock.mockImplementation((args) => {
-      if (args[0] === 'pull') return Promise.resolve(fail("fatal: Unable to create '/repo/.git/index.lock': File exists"));
-      return Promise.resolve(ok());
-    });
+    withSyncGit({ [pull]: fail("fatal: Unable to create '/repo/.git/index.lock': File exists") });
     clearStaleGitLock.mockReturnValue('/repo/.git/index.lock');
 
     const result = await syncBranch('/repo', 'feature/work');
 
     expect(result).toMatchObject({ success: false, pulled: false, pushed: false });
     expect(result.error).toContain('/repo/.git/index.lock');
-    expect(commands()).not.toContain('push origin feature/work');
+    expect(commands()).not.toContain(push);
   });
 
   it('surfaces the raw pull failure unchanged when the lock is too young to clear', async () => {
-    execGitMock.mockImplementation((args) => {
-      if (args[0] === 'pull') return Promise.resolve(fail("fatal: Unable to create '/repo/.git/index.lock': File exists"));
-      return Promise.resolve(ok());
-    });
+    withSyncGit({ [pull]: fail("fatal: Unable to create '/repo/.git/index.lock': File exists") });
 
     const result = await syncBranch('/repo', 'feature/work');
 
