@@ -2999,6 +2999,139 @@
   }
  },
  "sockets": {
+  "sync:progress": {
+   "direction": "server-to-client",
+   "summary": "Peer sync lifecycle in the operator-only instances room. Completion reports persisted cursor metadata, or a null cursor if persistence failed.",
+   "payloadSchema": {
+    "oneOf": [
+     {
+      "type": "object",
+      "required": [
+       "phase",
+       "peerId"
+      ],
+      "properties": {
+       "phase": {
+        "const": "start"
+       },
+       "peerId": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "phase",
+       "peerId",
+       "category",
+       "applied"
+      ],
+      "properties": {
+       "phase": {
+        "const": "applied"
+       },
+       "peerId": {
+        "type": "string"
+       },
+       "category": {
+        "type": "string"
+       },
+       "applied": {
+        "type": "integer"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "phase",
+       "peerId",
+       "totalApplied",
+       "error",
+       "cursor"
+      ],
+      "properties": {
+       "phase": {
+        "const": "complete"
+       },
+       "peerId": {
+        "type": "string"
+       },
+       "totalApplied": {
+        "type": "integer"
+       },
+       "error": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "cursor": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "required": [
+         "lastSyncAt",
+         "lastSyncError",
+         "lastSyncSucceeded"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "lastSyncAt": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "lastSyncError": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "lastSyncSucceeded": {
+          "type": "boolean"
+         },
+         "brainSeq": {
+          "type": "integer"
+         },
+         "brainChecksum": {
+          "type": "string"
+         },
+         "brainChecksumTypes": {
+          "type": "string"
+         },
+         "memorySeq": {
+          "type": "string"
+         },
+         "memoryIncludesDeletions": {
+          "type": "boolean"
+         },
+         "catalogSeqs": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          }
+         },
+         "checksums": {
+          "type": "object",
+          "additionalProperties": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
   "image-gen:started": {
    "direction": "server-to-client",
    "summary": "The media job started.",

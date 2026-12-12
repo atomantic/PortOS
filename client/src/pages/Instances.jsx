@@ -57,13 +57,17 @@ function InstancesContent() {
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const snapshotRequest = useRef(0);
   const peerEventRevision = useRef(0);
+  const pendingCursorUpdates = useRef(null);
 
   const fetchData = useCallback(async () => {
     const request = ++snapshotRequest.current;
     const peerRevision = peerEventRevision.current;
+    const cursorUpdates = new Map();
+    pendingCursorUpdates.current = cursorUpdates;
     setSnapshotLoading(true);
     const data = await getInstances({ silent: true }).catch(() => null);
     if (request !== snapshotRequest.current) return;
+    pendingCursorUpdates.current = null;
     setSnapshotLoading(false);
     setSnapshotError(!data);
     if (data) {
@@ -71,7 +75,12 @@ function InstancesContent() {
       // Peer events can be newer than this read; the other snapshot fields
       // still belong to the latest request and must settle independently.
       if (peerRevision === peerEventRevision.current) setPeers(data.peers);
-      setSyncStatus(data.syncStatus ?? null);
+      // A completion delivered during this request is newer than its cursor snapshot.
+      const status = data.syncStatus ?? null;
+      setSyncStatus(cursorUpdates.size ? {
+        ...status,
+        cursors: { ...status?.cursors, ...Object.fromEntries(cursorUpdates) },
+      } : status);
       setSnapshotLoaded(true);
     }
   }, []);
@@ -97,6 +106,15 @@ function InstancesContent() {
       setPeers(updatedPeers);
     };
     const stopPeersUpdated = subscribeSocketEvent('instances:peers:updated', handlePeersUpdated);
+    const stopSyncProgress = subscribeSocketEvent('sync:progress', (payload) => {
+      if (payload?.phase !== 'complete' || !payload.peerId || !payload.cursor) return;
+      const { peerId, cursor } = payload;
+      pendingCursorUpdates.current?.set(peerId, cursor);
+      setSyncStatus((status) => ({
+        ...status,
+        cursors: { ...status?.cursors, [peerId]: cursor },
+      }));
+    });
     // NOTE: `peerSync:subscription-blocked/unblocked` is intentionally NOT
     // handled here. Those events only mutate per-record subscription state
     // (`blockedBySchema`), which each PeerCard refetches for its own peer via
@@ -106,7 +124,9 @@ function InstancesContent() {
     return () => {
       active = false;
       snapshotRequest.current += 1;
+      pendingCursorUpdates.current = null;
       stopPeersUpdated();
+      stopSyncProgress();
     };
   }, [fetchData]);
 
