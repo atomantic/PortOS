@@ -296,6 +296,7 @@ export default function CreativeDirectorModelsDrawer({ open, onClose, project, o
                       compact
                       label={`${stage.label} provider`}
                       providers={providerOptions}
+                      knownProviders={providers}
                       selectedProviderId={draft.providerId}
                       disabled={visionUnknown}
                       onProviderChange={(providerId) => {

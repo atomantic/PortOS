@@ -3,6 +3,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { execFile, spawn } from '../../childProcess.js';
+import { cliProbeEnv } from '../../processEnv.js';
 import { isToolUseModel } from '../../localModelHeuristics.js';
 import { promisify } from 'util';
 import { assertSecretEndpoint, evaluateSecretEndpoint } from '../endpointGuard.js';
@@ -121,8 +122,8 @@ async function killOwnedProbe(child, killSignal, directExited = false) {
 
 // execFile does not forward `detached` to spawn. A bounded probe must own
 // a real POSIX group, including descendants that retain its output pipes.
-function spawnProbe(file, args, { detached }, callback) {
-  const child = spawn(file, args, { detached, timeout: 0 });
+function spawnProbe(file, args, { detached, env }, callback) {
+  const child = spawn(file, args, { detached, env, timeout: 0 });
   const output = { stdout: '', stderr: '' };
   const sizes = { stdout: 0, stderr: 0 };
   let completed = false;
@@ -148,7 +149,7 @@ function spawnProbe(file, args, { detached }, callback) {
   return child;
 }
 
-function execFileBounded(file, args, { timeout, killSignal = 'SIGTERM' }) {
+function execFileBounded(file, args, { timeout, env, killSignal = 'SIGTERM' }) {
   return new Promise((resolve) => {
     let child = null;
     let spawned = false;
@@ -178,6 +179,7 @@ function execFileBounded(file, args, { timeout, killSignal = 'SIGTERM' }) {
     try {
       child = spawnProbe(file, args, {
         timeout: 0,
+        env,
         ...(process.platform === 'win32' ? {} : { detached: true }),
       }, (error, stdout, stderr) => {
         // Defer stream/error completion until child assignment is visible.
@@ -233,8 +235,10 @@ export function createProviderCatalogService({
         const isWin32 = process.platform === 'win32';
         const lookup = isWin32 ? 'where' : 'which';
         const probeCommand = composeBootstrapSpawn(provider, provider.command, []).command;
+        const env = cliProbeEnv(provider);
         const lookupResult = await execFileBounded(lookup, [probeCommand], {
           timeout: lookupTimeoutMs,
+          env,
           killSignal: 'SIGKILL',
         });
         if (lookupResult.timedOut) {
@@ -254,15 +258,15 @@ export function createProviderCatalogService({
 
         if (!commandPath) return { success: false, error: `Command '${probeCommand}' not found in PATH` };
 
-        const searchEnv = { ...process.env, ...provider.envVars };
         const { prepareWindowsSafeSpawn, resolveWindowsExecutable } = await import('./windowsSafeSpawn.js');
-        const invokePath = (isWin32 && resolveWindowsExecutable(provider.command, isWin32, searchEnv)) || commandPath;
+        const invokePath = (isWin32 && resolveWindowsExecutable(provider.command, isWin32, env)) || commandPath;
         let everSpawned = false;
         const tryVersion = async (flag) => {
           try {
-            const { command: execCommand, args: execArgs } = prepareWindowsSafeSpawn(invokePath, [flag]);
+            const { command: execCommand, args: execArgs } = prepareWindowsSafeSpawn(invokePath, [flag], isWin32, env);
             const out = await execFileBounded(execCommand, execArgs, {
               timeout: versionTimeoutMs,
+              env,
               killSignal: 'SIGKILL',
             });
             if (out.timedOut) {
@@ -556,11 +560,14 @@ export function createProviderCatalogService({
     async _execCliModelList(provider, defaultBin, parse, listArgs = ['models'], isEmptyCatalog = () => false) {
       const spawned = resolveProbeSpawn(provider, defaultBin, listArgs);
       const probe = spawned.label;
-      const { prepareWindowsSafeSpawn } = await import('./windowsSafeSpawn.js');
-      const { command, args } = prepareWindowsSafeSpawn(spawned.command, spawned.args);
+      const env = cliProbeEnv(provider);
+      const { prepareWindowsSafeSpawn, resolveWindowsExecutable } = await import('./windowsSafeSpawn.js');
+      const isWin32 = process.platform === 'win32';
+      const resolved = resolveWindowsExecutable(spawned.command, isWin32, env) || spawned.command;
+      const { command, args } = prepareWindowsSafeSpawn(resolved, spawned.args, isWin32, env);
       const pending = execFileAsync(command, args, {
         timeout: 15000,
-        env: { ...process.env, ...provider?.envVars },
+        env,
       });
       pending.child?.stdin?.end();
       const { stdout } = await pending.catch((err) => {
@@ -591,11 +598,10 @@ export function createProviderCatalogService({
         import('./codexModelListProbe.js'),
       ]);
       const spawned = resolveProbeSpawn(provider, 'codex', ['app-server']);
-      // Only needed here for the Windows shim search — `probeCodexModelsViaAppServer`
-      // rebuilds the same merge itself from `provider.envVars` before spawning.
-      const childEnv = { ...process.env, ...provider?.envVars };
-      const resolvedBin = resolveWindowsExecutable(spawned.command, process.platform === 'win32', childEnv) || spawned.command;
-      const { command, args } = prepareWindowsSafeSpawn(resolvedBin, spawned.args);
+      const env = cliProbeEnv(provider);
+      const isWin32 = process.platform === 'win32';
+      const resolvedBin = resolveWindowsExecutable(spawned.command, isWin32, env) || spawned.command;
+      const { command, args } = prepareWindowsSafeSpawn(resolvedBin, spawned.args, isWin32, env);
       // `probeCodexModelsViaAppServer` is the shared leaf (`codexModelListProbe.js`)
       // — the Harnesses page refresh (`services/harnesses.js`) drives the same
       // probe from a resolved command/args with no toolkit `provider` shape (#8497).
@@ -661,7 +667,7 @@ export function createProviderCatalogService({
       const { command, args } = prepareWindowsSafeSpawn(spawned.command, spawned.args);
       const pending = execFileAsync(command, args, {
         timeout: 10000,
-        env: { ...process.env, ...provider?.envVars },
+        env: cliProbeEnv(provider),
       });
       pending.child?.stdin?.end();
       const { stdout } = await pending.catch(() => ({ stdout: '' }));

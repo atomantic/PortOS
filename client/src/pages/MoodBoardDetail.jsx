@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useState, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams, useLocation, Link } from '../lib/router/index.js';
@@ -26,6 +27,8 @@ import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 import { moodBoardItemPrompt, isMoodBoardItemAnalyzed } from '../lib/moodBoardAnalysis';
 import { formatCount } from '../lib/formatters';
+
+const DESCRIPTION_LIMIT = 5000;
 
 const NO_ITEMS = [];
 // Board tools share one panel: a side rail on wide boards, a sheet on phones.
@@ -285,7 +288,7 @@ function MoodBoardEditor({ id }) {
           <button
             type="button"
             onClick={handleSaveMeta}
-            disabled={savingMeta}
+            disabled={savingMeta || isTextOverLimit(description, DESCRIPTION_LIMIT)}
             className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
           >
             <Save className="w-4 h-4" aria-hidden="true" /> Save
@@ -352,10 +355,10 @@ function MoodBoardEditor({ id }) {
             <details className="bg-port-card border border-port-border rounded-md p-3 space-y-2">
               <summary className="cursor-pointer rounded border border-port-border px-3 py-2 text-sm text-gray-300 hover:bg-port-bg focus-visible:outline focus-visible:outline-port-accent">Board prompt</summary>
               <label htmlFor="board-description" className="block text-xs text-gray-400">Board prompt</label>
-              <textarea
+              <LimitedTextarea
                 id="board-description"
                 value={description}
-                maxLength={5000}
+                limit={DESCRIPTION_LIMIT}
                 rows={5}
                 placeholder="Describe the board’s story, mood and look…"
                 onChange={(e) => setDescription(e.target.value)}
@@ -387,7 +390,7 @@ function MoodBoardEditor({ id }) {
                   <button
                     type="button"
                     onClick={handleSaveMeta}
-                    disabled={savingMeta}
+                    disabled={savingMeta || isTextOverLimit(description, DESCRIPTION_LIMIT)}
                     className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
                   >
                     <Save className="w-4 h-4" aria-hidden="true" /> Save prompt

@@ -71,6 +71,7 @@ export function useArcCanvasSync({
   setIssues,
   flushFields,
   payloadDefaults = {},
+  canFlush = true,
   silent = false,
   onFlushError,
 }) {
@@ -131,6 +132,7 @@ export function useArcCanvasSync({
   }, [setIssues]);
 
   const flushPending = useCallback(async () => {
+    if (!canFlush) return null;
     if (!series) return false;
     const saved = lastSavedRef.current || series;
     let didSave = false;
@@ -159,7 +161,7 @@ export function useArcCanvasSync({
       if (draftSaved) didSave = true;
     }
     return didSave;
-  }, [series, flushFields, payloadDefaults, silent, onFlushError, applyServerRecord]);
+  }, [series, flushFields, payloadDefaults, canFlush, silent, onFlushError, applyServerRecord]);
 
   // Unsaved bible edits, for a host's navigation guard. Only meaningful once the
   // baseline belongs to the rendered series — right after a series switch the

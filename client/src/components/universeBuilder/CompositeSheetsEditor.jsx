@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useState } from 'react';
 import { Plus, Play, Lock, Unlock, Edit3, X } from '../icons';
 import { COMPOSITE_PROMPT_MAX } from '../../services/apiUniverseBuilder.js';
@@ -37,12 +38,12 @@ export default function CompositeSheetsEditor({
   const addSheet = () => {
     const label = newLabel.trim();
     const prompt = newPrompt.trim();
-    if (!label || !prompt) return;
+    if (!label || !prompt || isTextOverLimit(newPrompt, COMPOSITE_PROMPT_MAX)) return;
     // Stamp `locked: true` up front so the in-draft row matches the
     // lock-by-default contract before the next save round-trips through
     // sanitizeCompositeSheet — otherwise the bulk-toggle's locked-count
     // gate would treat freshly-added boards as unlocked.
-    onChange([...sheets, { kind: newKind, label: label.slice(0, 120), prompt: prompt.slice(0, COMPOSITE_PROMPT_MAX), locked: true }]);
+    onChange([...sheets, { kind: newKind, label: label.slice(0, 120), prompt, locked: true }]);
     setNewKind('reference_sheet');
     setNewLabel('');
     setNewPrompt('');
@@ -68,7 +69,7 @@ export default function CompositeSheetsEditor({
   const saveEdit = () => {
     const label = editLabel.trim();
     const prompt = editPrompt.trim();
-    if (!label || !prompt) return;
+    if (!label || !prompt || isTextOverLimit(editPrompt, COMPOSITE_PROMPT_MAX)) return;
     const next = [...sheets];
     // Preserve `id`, `locked`, `imageRefs` — see VariationCard.saveEdit for
     // the rationale. The editor only owns kind/label/prompt.
@@ -76,7 +77,7 @@ export default function CompositeSheetsEditor({
       ...next[editIdx],
       kind: editKind,
       label: label.slice(0, 120),
-      prompt: prompt.slice(0, COMPOSITE_PROMPT_MAX),
+      prompt,
     };
     onChange(next);
     setEditIdx(null);
@@ -140,7 +141,7 @@ export default function CompositeSheetsEditor({
             className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
             maxLength={120}
           />
-          <textarea
+          <LimitedTextarea
             aria-label="Sheet prompt"
             value={newPrompt}
             onChange={(e) => setNewPrompt(e.target.value)}
@@ -149,12 +150,12 @@ export default function CompositeSheetsEditor({
               : 'Create a clean illustrated costume reference sheet...'}
             className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
             rows={6}
-            maxLength={COMPOSITE_PROMPT_MAX}
+            limit={COMPOSITE_PROMPT_MAX}
           />
           <div className="flex items-center gap-2">
             <button
               onClick={addSheet}
-              disabled={!newLabel.trim() || !newPrompt.trim()}
+              disabled={!newLabel.trim() || !newPrompt.trim() || isTextOverLimit(newPrompt, COMPOSITE_PROMPT_MAX)}
               className="text-xs px-2 py-1 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded min-h-[40px] sm:min-h-0"
             >
               Save
@@ -201,16 +202,16 @@ export default function CompositeSheetsEditor({
                       className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
                       maxLength={120}
                     />
-                    <textarea
+                    <LimitedTextarea
                       aria-label="Sheet prompt"
                       value={editPrompt}
                       onChange={(e) => setEditPrompt(e.target.value)}
                       rows={8}
                       className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-                      maxLength={COMPOSITE_PROMPT_MAX}
+                      limit={COMPOSITE_PROMPT_MAX}
                     />
                     <div className="flex gap-2">
-                      <button onClick={saveEdit} className="text-xs px-2 py-1 bg-port-accent text-white rounded min-h-[40px] sm:min-h-0">Save</button>
+                      <button onClick={saveEdit} disabled={isTextOverLimit(editPrompt, COMPOSITE_PROMPT_MAX)} className="text-xs px-2 py-1 bg-port-accent text-white rounded min-h-[40px] sm:min-h-0">Save</button>
                       <button onClick={() => setEditIdx(null)} className="text-xs px-2 py-1 bg-port-bg text-gray-300 rounded min-h-[40px] sm:min-h-0">Cancel</button>
                     </div>
                   </div>

@@ -86,7 +86,7 @@ function resolveMeta(toolMap, name) {
  *
  * @param {Array<object>} steps      plan.steps[]
  * @param {Array<object>} runs       project.runs[] (kind:'plan-step' carry timing)
- * @param {Map|object} toolMap       toolName → { costClass, longRunning, destructive }
+ * @param {Map|object|null} toolMap  toolName → { costClass, longRunning, destructive }; null until catalog is ready
  * @param {{withinBudget?: boolean}} [ctx]
  */
 export function annotatePlanSteps(steps, runs, toolMap, { withinBudget } = {}) {
@@ -110,7 +110,7 @@ export function annotatePlanSteps(steps, runs, toolMap, { withinBudget } = {}) {
       costClass: meta?.costClass || null,
       longRunning: Boolean(meta?.longRunning),
       destructive: Boolean(meta?.destructive),
-      unknownTool: !meta,
+      unknownTool: toolMap != null && !meta,
       requiresApproval: stepRequiresApproval(meta, { withinBudget }),
       startedAt: run?.startedAt || null,
       completedAt: run?.completedAt || null,

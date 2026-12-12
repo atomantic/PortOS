@@ -25,6 +25,14 @@ describe('StagePromptModelPicker', () => {
     cleanup();
   });
 
+  it('shows a retryable error when the prompt read fails', async () => {
+    getPrompt.mockRejectedValueOnce(new Error('prompt 503'));
+    getProviders.mockResolvedValue({ providers: [] });
+    render(<StagePromptModelPicker stageName="adapt" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('prompt 503');
+    expect(screen.queryByText(/not found/)).not.toBeInTheDocument();
+  });
+
   it('a11y: Tier and Specific mode toggle buttons meet the 44px touch-target floor', async () => {
     getPrompt.mockResolvedValue({ provider: null, model: 'default', timeout: null });
     getProviders.mockResolvedValue({

@@ -221,9 +221,8 @@ export default function useBrainLinksState({ onRefresh } = {}) {
       const r = byId.get(l.id);
       return r ? { ...l, bucketId: r.bucketId, bucketOrder: r.bucketOrder } : l;
     }));
-    const ok = await reorderBrainLinks(changed, { silent: true }).catch(() => null);
+    const ok = await reorderBrainLinks(changed).catch(() => null);
     if (!ok) {
-      toast.error('Failed to reorder links');
       fetchLinks(); // revert optimistic change on failure
     }
   }, [fetchLinks, links]);

@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Compass, Loader2 } from '../icons';
@@ -8,6 +9,8 @@ import LookAroundFramePicker from './LookAroundFramePicker';
 import { getCatalogLookAround, startCatalogLookAround } from '../../services/apiCatalog';
 import { useMediaCompletionRefresh } from '../../hooks/useMediaCompletionRefresh';
 import { formatDateTime, formatUsd } from '../../lib/formatters';
+
+const PROMPT_LIMIT = 20000;
 
 const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white min-h-[44px] pointer-fine:sm:min-h-0';
 const BUTTON = 'inline-flex items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
@@ -71,6 +74,7 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
     setWorking(false);
     return result;
   };
+  const overLimit = isTextOverLimit(prompt ?? plan?.prompt, PROMPT_LIMIT);
   const preview = async () => { const result = await call(true); if (result) setPlan(result); };
   const render = async () => {
     const result = await call(false);
@@ -137,7 +141,7 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
               <p className="text-white">{plan.modelLabel}: {plan.seconds}s{plan.resolution ? ` at ${plan.resolution}` : ''}, about {priceText(plan.estimatedCostUsd)}</p>
               {!plan.configured && <p className="text-port-warning">Add a fal.ai API key in Settings → Credentials to render.</p>}
               <label htmlFor={ids.prompt} className="block text-gray-400">Prompt {plan.promptIsDefault ? '(written by PortOS for this move; edit to send your own)' : '(your words, sent as written)'}</label>
-              <textarea id={ids.prompt} rows={5} maxLength={20000} className={`${FIELD} text-xs`} value={prompt ?? plan.prompt}
+              <LimitedTextarea id={ids.prompt} rows={5} limit={PROMPT_LIMIT} className={`${FIELD} text-xs`} value={prompt ?? plan.prompt}
                 onChange={(e) => { setPrompt(e.target.value); setPlan((prev) => (prev ? { ...prev, stale: true } : prev)); }} />
               <details>
                 <summary className="cursor-pointer text-gray-400">Show full request</summary>
@@ -146,10 +150,10 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={BUTTON} disabled={working || !images.length} onClick={preview}>
+            <button type="button" className={BUTTON} disabled={working || !images.length || overLimit} onClick={preview}>
               {working && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Preview prompt and price
             </button>
-            <button type="button" className={`${BUTTON} bg-port-accent/20 text-port-accent`} disabled={working || !plan || plan.stale || !plan.configured} onClick={render}
+            <button type="button" className={`${BUTTON} bg-port-accent/20 text-port-accent`} disabled={working || overLimit || !plan || plan.stale || !plan.configured} onClick={render}
               title={plan?.stale ? 'Preview again after editing the prompt' : undefined}>
               {plan && !plan.stale ? `Render for ${priceText(plan.estimatedCostUsd)}` : 'Preview first'}
             </button>

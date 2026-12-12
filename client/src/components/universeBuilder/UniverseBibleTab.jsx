@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import {
   Images, Loader2, Lock, MessageSquarePlus, Unlock, Wand2, X,
@@ -375,28 +376,28 @@ export default function BibleTab({
             <FieldLabel htmlFor="world-premise" field="premise" locked={draft.locked} onToggleLock={toggleLock}>
               Premise
             </FieldLabel>
-            <textarea
+            <LimitedTextarea
               id="world-premise"
               value={draft.premise || ''}
               onChange={(e) => updateDraft({ premise: e.target.value })}
               placeholder="Elevator pitch — 1-3 short paragraphs about the setting, central conflict, stakes, and tone."
               className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
               rows={6}
-              maxLength={WORLD_PREMISE_MAX}
+              limit={WORLD_PREMISE_MAX}
             />
           </div>
           <div>
             <FieldLabel htmlFor="world-style-notes" field="styleNotes" locked={draft.locked} onToggleLock={toggleLock}>
               Style notes
             </FieldLabel>
-            <textarea
+            <LimitedTextarea
               id="world-style-notes"
               value={draft.styleNotes || ''}
               onChange={(e) => updateDraft({ styleNotes: e.target.value })}
               placeholder="Narrative style: references (artists / films / comics), mood, palette, pacing, voice. Prose, not tokens."
               className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
               rows={6}
-              maxLength={WORLD_STYLE_NOTES_MAX}
+              limit={WORLD_STYLE_NOTES_MAX}
             />
           </div>
         </div>

@@ -300,7 +300,7 @@ export default function SoftwareTab() {
   const refresh = async () => {
     setRefreshing(true);
     setBrewNonce((nonce) => nonce + 1);
-    const fresh = await getSoftwareInventory({ fresh: true, silent: true }).catch(() => null);
+    const fresh = await getSoftwareInventory({ fresh: true }).catch(() => null);
     if (fresh) updateData(fresh);
     setRefreshing(false);
   };

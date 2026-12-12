@@ -1,7 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { getLayaStatus, installLaya, scoreLaya } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatPercent } from '../../lib/formatters';
+
+const PREMISE_LIMIT = 12000;
 
 const STATUS_EVENTS = ['laya:status'];
 const readStatus = () => getLayaStatus({ silent: true });
@@ -38,7 +41,7 @@ export default function LayaMlxPanel() {
     : !status.supported ? 'unsupported platform' : status.installing ? `installing (${status.stage || 'starting'})`
       : needsRepair ? 'needs repair' : status.ready ? 'installed' : 'not installed';
   const options = optionsText.split('\n').map(value => value.trim()).filter(Boolean);
-  const valid = premise.trim() && instructions.trim() && options.length >= 2 && options.length <= 12
+  const valid = !isTextOverLimit(premise, PREMISE_LIMIT) && premise.trim() && instructions.trim() && options.length >= 2 && options.length <= 12
     && new Set(options).size === options.length && options.every(option => option.length <= 200)
     && margin !== '' && Number(margin) >= 0 && Number(margin) <= 1;
   const run = (action) => {
@@ -105,7 +108,7 @@ export default function LayaMlxPanel() {
           <div><label htmlFor="laya-question" className="block text-sm text-gray-300 mb-1">Question</label>
             <input id="laya-question" value={instructions} maxLength={1000} onChange={edit(setInstructions)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
           <div><label htmlFor="laya-premise" className="block text-sm text-gray-300 mb-1">Premise</label>
-            <textarea id="laya-premise" value={premise} maxLength={12000} rows={5} onChange={edit(setPremise)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
+            <LimitedTextarea id="laya-premise" value={premise} limit={PREMISE_LIMIT} rows={5} onChange={edit(setPremise)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
           <div><label htmlFor="laya-options" className="block text-sm text-gray-300 mb-1">Options (2–12 unique answers, one per line)</label>
             <textarea id="laya-options" value={optionsText} rows={4} onChange={edit(setOptionsText)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
           <details>

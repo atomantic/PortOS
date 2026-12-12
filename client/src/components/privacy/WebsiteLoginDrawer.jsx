@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect } from 'react';
 import Drawer from '../Drawer';
 import FormField from '../ui/FormField';
@@ -5,6 +6,8 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { createWebsiteLogin, updateWebsiteLogin } from '../../services/apiPrivacy.js';
 import toast from '../ui/Toast';
 import { INPUT_CLS } from './constants';
+
+const NOTES_LIMIT = 5000;
 
 // Create/edit one origin-bound website login (#17397). Secrets are write-only:
 // the server never returns the username, password or TOTP setup key, so edit
@@ -67,7 +70,7 @@ export default function WebsiteLoginDrawer({ open, login, subjectId, onClose, on
       closeOnEsc={false}
       closeOnBackdrop={false}
     >
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); save(); }}>
+      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!isTextOverLimit(form.notes, NOTES_LIMIT)) save(); }}>
         <FormField label="Label">
           <input
             type="text"
@@ -147,12 +150,12 @@ export default function WebsiteLoginDrawer({ open, login, subjectId, onClose, on
         )}
 
         <FormField label="Notes">
-          <textarea
+          <LimitedTextarea
             value={form.notes}
             onChange={(event) => set('notes', event.target.value)}
             rows={2}
             className={INPUT_CLS}
-            maxLength={5000}
+            limit={NOTES_LIMIT}
           />
         </FormField>
 
@@ -165,7 +168,7 @@ export default function WebsiteLoginDrawer({ open, login, subjectId, onClose, on
           <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded border border-port-border text-gray-300 hover:text-white">Cancel</button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || isTextOverLimit(form.notes, NOTES_LIMIT)}
             className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
           >
             {saving ? 'Saving…' : (editing ? 'Save changes' : 'Save login')}

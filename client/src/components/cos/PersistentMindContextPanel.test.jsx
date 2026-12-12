@@ -208,6 +208,6 @@ it('retains over-limit identity and disables saving', () => {
   const input = screen.getByLabelText('Identity');
   fireEvent.change(input, { target: { value: '12345' } });
   expect(input).toHaveValue('12345');
-  expect(screen.getByText('5 / 4 — over limit')).toBeInTheDocument();
+  expect(screen.getByText('5 / 4 · 1 character over the limit')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save prompt' })).toBeDisabled();
 });

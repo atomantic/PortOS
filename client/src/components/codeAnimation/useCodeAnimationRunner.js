@@ -1,8 +1,10 @@
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { buildCodeAnimationPrompt, cancelCodeAnimationGeneration, generateCodeAnimationBrief, getCodeAnimationJob, getCodeAnimationOptions, startCodeAnimationGeneration } from '../../services/apiCodeAnimation.js';
+import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
 import { listTracks } from '../../services/apiTracks.js';
 import { uploadFile } from '../../services/apiMedia.js';
@@ -13,6 +15,11 @@ import { validateImageFile } from '../../lib/fileUpload';
 import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFromJob } from './codeAnimationDraft';
 
 const JOB_EVENTS = ['code-animation:changed'];
+
+const fetchTracks = async () => {
+  const data = await listTracks({ silent: true });
+  return Array.isArray(data) ? data : data?.tracks;
+};
 
 const readAudioDuration = (file) => new Promise((resolve) => {
   const url = URL.createObjectURL(file);
@@ -32,14 +39,8 @@ async function uploadOrToast(file) {
 }
 
 function useReferenceAssets({ draft, setDraft, update, options, limits }) {
-  const [libraryTracks, setLibraryTracks] = useState([]);
+  const trackResource = useListResource(fetchTracks);
   const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    listTracks({ silent: true })
-      .then((rows) => setLibraryTracks(Array.isArray(rows) ? rows : rows?.tracks || []))
-      .catch(() => {});
-  }, []);
 
   // A reference video is studied as a contact sheet plus keyframes, which
   // occupy reference-image slots.
@@ -73,7 +74,8 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
     referenceImages: prev.referenceImages.map((ref) => (ref.filename === filename ? { ...ref, ...patch } : ref)),
   }));
 
-  const playableTracks = useMemo(() => libraryTracks.filter((t) => Boolean(t.audioFilename)), [libraryTracks]);
+  const { items } = trackResource;
+  const playableTracks = useMemo(() => items.filter((track) => track.audioFilename), [items]);
 
   const handlePickTrack = (track) => {
     if (!track) return;
@@ -101,18 +103,18 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
 
   return {
     maxRefs, handleImages, uploading, updateReference, videoRoom, audioAccept, handleAudio,
-    playableTracks, handlePickTrack,
+    playableTracks, trackResource, handlePickTrack,
   };
 }
 
 // The brief writer uses the page's one provider selection (the picker at the top of Run).
-function useBriefWriter({ draft, setDraft, selection }) {
+function useBriefWriter({ draft, setDraft, selection, overLimit }) {
   const [writingBrief, setWritingBrief] = useState(false);
 
   // The writer needs a world or some words to be faithful to — it is not a
   // blank-slate idea generator.
   const briefSeeds = !!(draft.universeId || draft.seedIdea.trim() || draft.concept.trim() || draft.title.trim());
-  const canWriteBrief = briefSeeds && !writingBrief;
+  const canWriteBrief = briefSeeds && !writingBrief && !overLimit;
 
   // Ask a model to write the brief from the universe's bible and canon cast,
   // the way a series or story is generated from a universe. The result lands in
@@ -200,10 +202,15 @@ export default function useCodeAnimationRunner({ jobId, draftId, selection }) {
   const promptStale = !!built && built.briefKey !== briefKey;
   const limits = options?.limits;
   const assets = useReferenceAssets({ draft, setDraft, update, options, limits });
-  const writer = useBriefWriter({ draft, setDraft, selection });
+  const briefOverLimit = isTextOverLimit(draft.styleNotes, limits?.styleNotesMax)
+    || isTextOverLimit(draft.seedIdea, limits?.seedIdeaMax)
+    || isTextOverLimit(draft.concept, limits?.conceptMax)
+    || isTextOverLimit(draft.cast, limits?.castMax)
+    || isTextOverLimit(draft.onScreenText, limits?.textMax);
+  const writer = useBriefWriter({ draft, setDraft, selection, overLimit: briefOverLimit });
   const generating = job?.id === jobId && job.status === 'running';
   const canceling = !!jobId && cancelingJobId === jobId;
-  const canBuild = draft.concept.trim().length > 0 && !building && !assets.uploading;
+  const canBuild = !briefOverLimit && !isTextOverLimit(draft.audio?.notes, limits?.audioNotesMax) && draft.concept.trim().length > 0 && !building && !assets.uploading;
 
   // Clear route-specific output before applying the newly selected resource.
   useEffect(() => {

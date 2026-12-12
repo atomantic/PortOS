@@ -1,3 +1,9 @@
+import { evolutionTextOverLimit } from '../components/character/CharacterEvolutionLens.jsx';
+import { TITLE_LOGO_MAX } from '../../../server/lib/storyArcLimits.js';
+import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../server/lib/universeBibleLimits.js';
+import { FACT_REFERENCE_LIMIT } from '../components/pipeline/series/FactReferenceSection.jsx';
+import { STYLE_GUIDE_LIMITS } from '../../../server/lib/styleGuide.js';
+import { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { compareIssuesInSeries } from '../../../server/lib/pipelineIssueOrder.js';
 /**
  * Pipeline — Series detail page.
@@ -24,7 +30,7 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
-import BibleSidebar, { STYLE_OVERRIDE_MODE_DEFAULT } from '../components/pipeline/series/BibleSidebar';
+import BibleSidebar, { STYLE_OVERRIDE_MODE_DEFAULT, STYLE_OVERRIDE_LIMIT } from '../components/pipeline/series/BibleSidebar';
 import TabPills from '../components/ui/TabPills';
 import { getPipelineSeries, listPipelineIssues } from '../services/apiPipeline.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
@@ -143,11 +149,20 @@ export default function PipelineSeries() {
   // setters). Flushes the full bible field-set; the API helper's auto-toast is
   // suppressed (silent) so `onFlushError` emits the single failure toast that
   // tells the user their edits didn't persist.
+  const overLimit = isTextOverLimit(series?.premise, PREMISE_MAX)
+    || isTextOverLimit(series?.styleNotes, STYLE_NOTES_MAX)
+    || isTextOverLimit(series?.titleLogo, TITLE_LOGO_MAX)
+    || isTextOverLimit(series?.stylePromptOverride, STYLE_OVERRIDE_LIMIT)
+    || isTextOverLimit(series?.factReference, FACT_REFERENCE_LIMIT)
+    || (series?.characterArcs || []).some(({ evolution }) => evolutionTextOverLimit(evolution))
+    || [...(series?.styleGuide?.voiceExemplars || []), ...(series?.styleGuide?.voiceAntiExemplars || [])]
+      .some(({ passage }) => isTextOverLimit(passage, STYLE_GUIDE_LIMITS.EXEMPLAR_PASSAGE_MAX));
   const { updateSeriesFromServer, handleIssuesUpdate, flushPending, registerDraftFlush, isDirty } = useArcCanvasSync({
     series,
     setSeries,
     setIssues,
     flushFields: ARC_FLUSH_FIELDS,
+    canFlush: !overLimit,
     payloadDefaults: ARC_PAYLOAD_DEFAULTS,
     silent: true,
     onFlushError: (err) => toast.error(`Pre-flush save failed: ${err.message}`),
@@ -164,7 +179,7 @@ export default function PipelineSeries() {
   const routeGuard = useUnsavedChangesGuard(isDirty);
 
   const handleSave = async () => {
-    if (!series) return;
+    if (!series || overLimit) return;
     setSaving(true);
     const didSave = await flushPending();
     setSaving(false);
@@ -266,7 +281,7 @@ export default function PipelineSeries() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || overLimit}
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

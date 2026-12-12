@@ -66,6 +66,18 @@ beforeEach(() => {
 });
 
 describe('Explorer board', () => {
+  it('retains an over-limit idea without starting a preview or round', async () => {
+    mount();
+    const idea = await screen.findByLabelText('Idea');
+    const text = 'x'.repeat(2001);
+    fireEvent.change(idea, { target: { value: text } });
+    expect(idea).toHaveValue(text);
+    expect(idea).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /Explore 3 cast options/ })).toBeDisabled();
+    expect(previewInput.mock.lastCall[2]).toMatchObject({ enabled: false });
+    expect(startExploreRound).not.toHaveBeenCalled();
+  });
+
   it('starts a round of the picked kind with model-written variations, and a landed option joins the board', async () => {
     mount();
     expect(await screen.findByRole('link', { name: 'Explore: A flooded arcade.' })).toBeTruthy();

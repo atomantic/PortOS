@@ -150,6 +150,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     handleCreateNamed,
     handleDelete,
     handleSave,
+    textOverLimit,
     draftReady,
     draftReadError,
     retryDraft,
@@ -557,7 +558,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
           />
           <button
             onClick={handleSave}
-            disabled={saving || !draft.name?.trim()}
+            disabled={saving || textOverLimit || !draft.name?.trim()}
             className="px-3 py-2 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded flex items-center gap-2 min-h-[40px]"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}

@@ -1,5 +1,6 @@
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { Loader2, Save } from '../icons';
-import VoiceExemplarEditor, { VOICE_EXEMPLARS_MAX } from '../VoiceExemplarEditor';
+import VoiceExemplarEditor, { VOICE_EXEMPLARS_MAX, VOICE_EXEMPLAR_PASSAGE_MAX } from '../VoiceExemplarEditor';
 
 // WorkEditorVoicePanel — the Voice exemplars drawer body for WorkEditor (#2179).
 // Extracted from WorkEditor (#3387).
@@ -40,7 +41,7 @@ export default function WorkEditorVoicePanel({
         <button
           type="button"
           onClick={onSave}
-          disabled={saving}
+          disabled={saving || [...(exemplars || []), ...(antiExemplars || [])].some(({ passage }) => isTextOverLimit(passage, VOICE_EXEMPLAR_PASSAGE_MAX))}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

@@ -63,8 +63,15 @@ describe('<ArtistsManager> press & submission profile', () => {
     expect(screen.getByText('Bios').closest('summary')).toHaveTextContent('1/3 filled');
     expect(screen.getByLabelText('Full bio')).toHaveValue('Long bio.');
 
-    fireEvent.change(screen.getByLabelText('Short bio'), { target: { value: 'Writes folk songs.' } });
-    expect(screen.getByText('3 words · 18/1500 characters')).toBeTruthy();
+    const shortBio = screen.getByLabelText('Short bio');
+    const overLimit = 'x'.repeat(1501);
+    fireEvent.change(shortBio, { target: { value: overLimit } });
+    expect(shortBio).toHaveValue(overLimit);
+    expect(shortBio).toHaveAccessibleDescription('About 50–100 words, for most festival forms. 1,501 / 1,500 · 1 character over the limit');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.change(shortBio, { target: { value: 'Writes folk songs.' } });
+    expect(screen.getByText('3 words')).toBeTruthy();
     const copy = screen.getByRole('button', { name: /Copy profile/ });
     expect(copy).toBeDisabled();
 

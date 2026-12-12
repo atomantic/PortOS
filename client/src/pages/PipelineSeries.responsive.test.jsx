@@ -89,14 +89,24 @@ describe('Pipeline series detail — responsive layout', () => {
     expect(canvasPane).not.toContainElement(screen.getByRole('button', { name: 'Save series' }));
   });
 
-  it('caps premise, logline and style notes at the server limits (#9140)', async () => {
+  it('preserves over-limit premise and style drafts and blocks series saves (#9140)', async () => {
     getPipelineSeries.mockResolvedValue({ id: 'series-1', name: 'Example Series', premise: 'x'.repeat(12_000) });
     renderPage();
     await screen.findByRole('heading', { name: 'Example Series' });
     const premise = screen.getByPlaceholderText(/Longer free-form premise/);
-    expect(premise).toHaveAttribute('maxlength', String(PREMISE_MAX));
+    expect(premise).not.toHaveAttribute('maxlength');
     expect(premise.value).toHaveLength(12_000);
-    expect(screen.getByPlaceholderText(/moebius linework/)).toHaveAttribute('maxlength', String(STYLE_NOTES_MAX));
+    const save = screen.getByRole('button', { name: 'Save series' });
+    const style = screen.getByPlaceholderText(/moebius linework/);
+    for (const [field, limit] of [[premise, PREMISE_MAX], [style, STYLE_NOTES_MAX]]) {
+      const text = 'x'.repeat(limit + 1);
+      fireEvent.change(field, { target: { value: text } });
+      expect(field).toHaveValue(text);
+      expect(field).toHaveAccessibleDescription(/1 character over the limit/);
+      expect(save).toBeDisabled();
+      fireEvent.change(field, { target: { value: 'A short draft' } });
+      expect(save).toBeEnabled();
+    }
     expect(document.querySelector(`[maxlength="${LOGLINE_MAX}"]`)).not.toBeNull();
   });
 

@@ -55,10 +55,14 @@ export function parseContextBudgetTokens(errorOrMessage) {
 }
 
 /**
- * Human-actionable pause copy. Includes both token counts when present and
+ * Human-actionable pause copy. Includes token or rendered character counts and
  * points at provider numCtx / mind context controls — never prompts or secrets.
  */
-export function formatContextBudgetPauseReason({ known = null, required = null } = {}) {
+export function formatContextBudgetPauseReason({ known = null, required = null, inputOverflows = [] } = {}) {
+  if (inputOverflows.length > 0) {
+    const sizes = inputOverflows.map(({ section, required, limit }) => `${section} needs ${required} characters (${limit} available)`).join(', ');
+    return `${CONTEXT_BUDGET_PAUSE_REASON_PREFIX}: ${sizes}. Raise provider numCtx (${PROVIDERS_PAGE_BREADCRUMB}) or shorten the indicated text, then resume.`;
+  }
   const counts = Number.isFinite(known) && Number.isFinite(required) && known > 0 && required > 0
     ? `known ${known}-token context is below the ${required}-token request budget`
     : 'known context is below the request token budget';

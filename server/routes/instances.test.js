@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
 import { verifySession } from '../services/auth.js';
-import { hostControlRouteGate } from '../services/authGate.js';
+import { authGate, hostControlRouteGate } from '../services/authGate.js';
 vi.mock('../services/auth.js', () => {
   const verifySession = vi.fn().mockResolvedValue(true);
   return {
@@ -12,6 +12,8 @@ vi.mock('../services/auth.js', () => {
     isAuthEnabled: vi.fn().mockResolvedValue(false),
   };
 });
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { loadData, withData } from '../services/instanceIdentity.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -23,7 +25,8 @@ vi.mock('../services/syncOrchestrator.js', () => ({
 }));
 vi.mock('../services/instances.js', async (importOriginal) => ({
   DEFAULT_SYNC_CATEGORIES: (await importOriginal()).DEFAULT_SYNC_CATEGORIES,
-  applyReciprocalSync: vi.fn(),
+  applyReciprocalSync: vi.fn((await importOriginal()).applyReciprocalSync),
+  wakePeerProbe: vi.fn(),
   pairPeerSyncSecret: vi.fn(),
   acceptPeerSyncSecretFromPeer: vi.fn(),
   updatePeer: vi.fn(),
@@ -40,6 +43,8 @@ vi.mock('../services/instances.js', async (importOriginal) => ({
 vi.mock('../services/instanceIdentity.js', () => ({
   getSelf: vi.fn(),
   updateSelf: vi.fn(),
+  loadData: vi.fn(),
+  withData: vi.fn(),
 }));
 vi.mock('../services/sharing/peerSync.js', () => ({
   getFullSyncCoverageForPeer: vi.fn(),
@@ -135,13 +140,13 @@ describe('POST /api/instances/peers/:id/reciprocate', () => {
     expect(res.body).toMatchObject({ code: 'PEER_RECIPROCATE_FAILED', context: { reason: 'no-result' } });
   });
 
-  it('passes successful reciprocation through as 200 JSON', async () => {
-    instances.enqueueReciprocalSync.mockResolvedValueOnce({ ok: true });
+  it.each([true, false])('passes applied=%s through as 200 JSON', async (applied) => {
+    instances.enqueueReciprocalSync.mockResolvedValueOnce({ ok: true, applied });
 
     const res = await request(buildApp()).post('/api/instances/peers/peer-1/reciprocate');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({ ok: true, applied });
   });
 });
 
@@ -663,34 +668,80 @@ describe('local peer admission configuration', () => {
 
   describe('reciprocal sync callback', () => {
     const instanceId = '191aaece-a492-41ee-a66d-d4661eadc132';
-    const body = { instanceId, syncCategories: { universe: true } };
-    const peerAuth = (enabled) => ({ enabled, authenticated: true, method: 'peer', peerId: 'peer-a' });
+    const path = '/api/instances/peers/sync-categories';
+    const syncSecret = 'synthetic-pair-secret-32-characters-long';
+    const body = { instanceId, syncCategories: { goals: true } };
+    let data;
+    let app;
+    let peer;
 
-    it('accepts a paired peer credential acting for its own instance id', async () => {
-      instances.applyReciprocalSync.mockResolvedValue({ changed: true });
-      for (const enabled of [true, false]) {
-        const res = await request(remoteRequestHandler(buildAppWithAuth(peerAuth(enabled))))
-          .post('/api/instances/peers/sync-categories').set('X-PortOS-Instance-Id', instanceId).send(body);
-        expect(res.status).toBe(200);
-        expect(res.body).toEqual({ applied: true });
-      }
+    beforeEach(() => {
+      instances.applyReciprocalSync.mockReset();
+      peer = { id: 'peer-a', instanceId, syncSecret, syncCategories: {}, syncEnabled: false };
+      data = { peers: [peer] };
+      loadData.mockResolvedValue(data);
+      withData.mockImplementation(async (mutate) => mutate(data, vi.fn()));
+
+      const authenticatedApp = express();
+      authenticatedApp.use(express.json());
+      authenticatedApp.use(authGate);
+      authenticatedApp.use('/api/instances', instancesRoutes);
+      authenticatedApp.use(errorMiddleware);
+      app = remoteRequestHandler(authenticatedApp);
+    });
+
+    const pairedCallback = () => request(app).post(path)
+      .set(PEER_INSTANCE_HEADER, instanceId)
+      .set(PEER_AUTH_HEADER, derivePeerAuthToken(syncSecret, instanceId));
+
+    it('applies a paired peer’s requested categories to its own record', async () => {
+      const res = await pairedCallback().send(body);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ applied: true });
+      expect(peer).toMatchObject({ syncCategories: { goals: true }, syncEnabled: true });
+
+      const repeat = await pairedCallback().send(body);
+      expect(repeat.status).toBe(200);
+      expect(repeat.body).toEqual({ applied: false });
     });
 
     it('refuses a peer credential reciprocating for a different instance id', async () => {
-      const res = await request(remoteRequestHandler(buildAppWithAuth(peerAuth(true))))
-        .post('/api/instances/peers/sync-categories')
-        .set('X-PortOS-Instance-Id', '291aaece-a492-41ee-a66d-d4661eadc132').send(body);
+      const otherInstance = '291aaece-a492-41ee-a66d-d4661eadc132';
+      const other = { id: 'peer-b', instanceId: otherInstance, syncCategories: {}, syncEnabled: false };
+      data.peers.push(other);
+      const res = await pairedCallback().send({ ...body, instanceId: otherInstance });
+
+      expect(res.status).toBe(403);
+      expect(other.syncCategories).toEqual({});
+      expect(instances.applyReciprocalSync).not.toHaveBeenCalled();
+    });
+
+    it('refuses an anonymous remote caller with the same instance header', async () => {
+      const res = await request(app).post(path).set(PEER_INSTANCE_HEADER, instanceId).send(body);
+
+      expect(res.status).toBe(403);
+      expect(peer).toMatchObject({ syncCategories: {}, syncEnabled: false });
+      expect(instances.applyReciprocalSync).not.toHaveBeenCalled();
+    });
+
+    it('refuses Basic callers', async () => {
+      const res = await request(remoteRequestHandler(buildAppWithAuth({ enabled: true, authenticated: true, method: 'basic' })))
+        .post(path).set(PEER_INSTANCE_HEADER, instanceId).send(body);
+
       expect(res.status).toBe(403);
       expect(instances.applyReciprocalSync).not.toHaveBeenCalled();
     });
 
-    it('refuses Basic and anonymous remote callers', async () => {
-      for (const auth of [{ enabled: true, authenticated: true, method: 'basic' }, passwordFree]) {
-        const res = await request(remoteRequestHandler(buildAppWithAuth(auth)))
-          .post('/api/instances/peers/sync-categories').set('X-PortOS-Instance-Id', instanceId).send(body);
-        expect(res.status).toBe(403);
-      }
-      expect(instances.applyReciprocalSync).not.toHaveBeenCalled();
+    it('applies an operator session’s categories to an unpaired record', async () => {
+      delete peer.syncSecret;
+      vi.mocked(verifySession).mockResolvedValue(true);
+
+      const res = await request(app).post(path).set('Authorization', 'Bearer synthetic-operator-token').send(body);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ applied: true });
+      expect(peer).toMatchObject({ syncCategories: { goals: true }, syncEnabled: true });
     });
   });
   it('refuses anonymous reciprocal admission of discovery peers', async () => {

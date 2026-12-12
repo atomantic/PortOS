@@ -71,6 +71,7 @@ describe('testProvider — cli command resolution (cross-platform PATH)', () => 
 
   afterEach(async () => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     restorePlatform();
     process.env.PATH = originalPath;
@@ -168,6 +169,8 @@ describe('testProvider — cli command resolution (cross-platform PATH)', () => 
     await writeFile(join(fakePathDir, 'opencode.cmd'), '@echo off\n');
     stubExec({ lookup: `${join(fakePathDir, 'opencode')}\r\n`, version: 'opencode 1.0.0\n' });
     const p = await makeCliProvider('opencode');
+    vi.stubEnv('PGPASSWORD', 'example-db');
+    vi.stubEnv('PATHEXT', '.EXE;.CMD');
 
     const result = await providerService.testProvider(p.id);
 
@@ -178,6 +181,10 @@ describe('testProvider — cli command resolution (cross-platform PATH)', () => 
     // shell:false even with the explicit extension (Node refuses it
     // outright post-CVE-2024-27980) — it's wrapped through cmd.exe /c,
     // Node's documented safe pattern (no shell:true, no DEP0190 hazard).
+    expect(result.version).toBe('opencode 1.0.0');
+    const env = versionCall?.[2].env;
+    expect(env).toMatchObject({ PATH: fakePathDir, PATHEXT: '.EXE;.CMD' });
+    expect(env).not.toHaveProperty('PGPASSWORD');
     expect(versionCall?.[0]).toBe('cmd.exe');
     expect(versionCall?.[1]).toEqual(['/c', join(fakePathDir, 'opencode.cmd'), '--version']);
     // (file, args, options, callback) — the options slot carries windowsHide so

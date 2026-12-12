@@ -1,7 +1,7 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Clapperboard, ExternalLink, Film, GalleryHorizontal, ImageIcon, Paintbrush, Play, ScanEye, Sparkles, Trash2, Wand2 } from '../icons';
-import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import DraftNumber from '../ui/DraftNumber';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import MediaImage from '../MediaImage';
@@ -16,12 +16,12 @@ function MoodBoardItemTextField({ item, displayText, isAnalyzed, hasPrompt, onUp
   const [draft, setDraft] = useState(displayText);
 
   return (
-    <AutoSizeTextarea
+    <LimitedTextarea autoSize
       aria-label={isAnalyzed ? 'Analyzed prompt' : hasPrompt ? 'Item prompt' : 'Item caption'}
       value={draft}
       title={displayText}
       placeholder={hasPrompt ? 'Add a prompt…' : 'Add a caption…'}
-      maxLength={isAnalyzed ? 8000 : item.prompt ? 16000 : 10000}
+      limit={isAnalyzed ? 8000 : item.prompt ? 16000 : 10000}
       rows={1}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={(event) => {

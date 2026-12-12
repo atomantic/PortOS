@@ -9,6 +9,7 @@
  * master-detail pattern.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -135,6 +136,7 @@ export default function AlbumsManager() {
   );
   const notFound = !isCreate && !!id && !loading && !loadError && !selected;
   const tracksById = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
+  const overLimit = isTextOverLimit(form.description, ALBUM_DESCRIPTION_MAX);
   const canGenerate = !!(form.title.trim() || form.genre.trim() || form.description.trim());
 
   const selectAlbum = (a) => navigate(`/music/albums/${encodeURIComponent(a.id)}`);
@@ -351,7 +353,7 @@ export default function AlbumsManager() {
                     <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="Album title" maxLength={ALBUM_TITLE_MAX} className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white" autoFocus />
                   </Field>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button type="button" onClick={handleGenerateCover} disabled={isGenerating || !canGenerate} title={canGenerate ? 'Generate a cover' : 'Add a title, genre, or description first'} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
+                    <button type="button" onClick={handleGenerateCover} disabled={isGenerating || !canGenerate || overLimit} title={canGenerate ? 'Generate a cover' : 'Add a title, genre, or description first'} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
                       {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Generate cover
                     </button>
                     <button type="button" onClick={() => setGalleryOpen(true)} disabled={isGenerating} title="Pick a gallery image, or upload one from this device" className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
@@ -373,7 +375,7 @@ export default function AlbumsManager() {
                 </Field>
               </div>
               <Field compact label="Description" hint="Liner notes / blurb.">
-                <textarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} rows={3} maxLength={ALBUM_DESCRIPTION_MAX} className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm" />
+                <LimitedTextarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} rows={3} limit={ALBUM_DESCRIPTION_MAX} className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm" />
               </Field>
 
               <Field compact label="Tracks" hint="Ordered — reorder with the arrows. Add from your existing tracks.">
@@ -406,7 +408,7 @@ export default function AlbumsManager() {
               </Field>
 
               <div className="flex items-center gap-2 pt-1 flex-wrap">
-                <button type="button" onClick={handleSave} disabled={saving || !form.title.trim()} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50">
+                <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || overLimit} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50">
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                   {isCreate ? 'Create' : 'Save'}
                 </button>

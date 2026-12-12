@@ -30,6 +30,12 @@ const NO_CHANGE_LABELS = {
   'no-edits-returned': 'it proposed no edits at all',
 };
 
+const TEASER_SOURCE_LABELS = {
+  prose: 'prose draft',
+  comicScript: 'comic script',
+  idea: 'beat sheet',
+};
+
 // Turn an SSE frame into a one-line status string. Null means "nothing to say" —
 // the frame is state for another surface, not activity worth a status line.
 function frameLabel(f) {
@@ -44,6 +50,10 @@ function frameLabel(f) {
     case 'step:start': return `${stepLabel(f.kind)}…`;
     case 'step:complete': return `${stepLabel(f.kind)} done`;
     case 'step:skip': return `Skipped ${stepLabel(f.kind)}${f.reason ? ` — ${f.reason}` : ''}`;
+    case 'teaser:produced': {
+      const sourceLabel = TEASER_SOURCE_LABELS[f.sourceStage];
+      return sourceLabel ? `Teaser started from the ${sourceLabel}` : 'Teaser started';
+    }
     // Same formatter the milestone row uses — the two render the SAME telemetry
     // in one card, so a second phrasing of it here is drift waiting to happen.
     case 'verify:round': return `${f.scope} check — ${describeAutopilotVerification(f.scope, f)}`;
@@ -150,9 +160,13 @@ export default function AutopilotFrameFeed({
   // full pass per frame batch stays cheap: the newest `progress` frame is the
   // milestone map's cursor; the last few labelled frames are the activity log,
   // whose last line is also the status line.
-  const { snapshot, activityLines } = useMemo(() => ({
+  const { snapshot, activityLines, teaserLines } = useMemo(() => ({
     snapshot: frames.findLast((f) => f?.type === 'progress') ?? null,
     activityLines: frames.map(frameLabel).filter(Boolean).slice(-ACTIVITY_LINES),
+    teaserLines: frames
+      .filter(f => f?.type === 'teaser:produced' || (f?.type === 'step:skip' && f.kind === 'produceTeaser'))
+      .slice(-ACTIVITY_LINES)
+      .map(frameLabel),
   }), [frames]);
   // Fall back to the status route's snapshot until this stream emits one of its
   // own — a panel attaching mid-run has no frames yet.
@@ -210,7 +224,11 @@ export default function AutopilotFrameFeed({
             </div>
           ) : null}
         </div>
-      ) : null}
+      ) : teaserLines.length > 0 && (
+        <div className="px-3 pb-3 text-xs text-gray-300 space-y-0.5">
+          {teaserLines.map((line, index) => <div key={index}>{line}</div>)}
+        </div>
+      )}
 
       {/* Milestone map — the run's whole job (the plan its `start` frame
           projected) measured against where it actually is. Rendered whenever a

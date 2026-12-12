@@ -38,6 +38,7 @@ import useListResource from '../../hooks/useListResource';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
 import { MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 
 // Module-level so useListResource sees a stable fetcher. silent: the pickers
 // render their own inline error + Retry, so the default toast would duplicate it.
@@ -54,6 +55,7 @@ const fetchSubcalendars = async () => {
 };
 
 export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) {
+  const selection = defaultModelSelection(useDefaultModel());
   const [savedGoal, setSavedGoal] = useState(null);
   // The mutation response leads until a tree read reaches the same revision.
   // Keep tree-only readings (velocity, feasibility, etc.) until they are recomputed.
@@ -204,7 +206,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setGeneratingPhases(true);
     setProposedPhases(null);
     try {
-      const phases = await generateGoalPhases(goal.id);
+      const phases = await generateGoalPhases(goal.id, selection);
       // Stable client key so reorder/delete doesn't mis-associate controlled inputs by index.
       setProposedPhases(phases.map((p, i) => ({ ...p, _key: `phase-${i}` })));
     } catch {
@@ -226,7 +228,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setDecomposing(true);
     setProposedDecomposition(null);
     try {
-      const milestones = await decomposeGoal(goal.id);
+      const milestones = await decomposeGoal(goal.id, selection);
       // Stamp a stable client key so the reorderable/editable proposal list keys
       // on identity, not array index (index keys mis-associate controlled-input
       // state across a swap). `_key` is stripped by the accept Zod schema.
@@ -276,7 +278,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setCheckingIn(true);
     let checkIn = null;
     try {
-      checkIn = await checkInGoal(goal.id);
+      checkIn = await checkInGoal(goal.id, selection);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {

@@ -14,6 +14,7 @@
  * stripes and washes of the sections that are sounding light up.
  */
 
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef } from 'react';
 import { findStudioSections, studioLineSections, studioSectionColors, tokenizeStudioCode } from './studioCode';
 
@@ -153,7 +154,7 @@ export default function StudioEditor({
             })}
           </div>
         </div>
-        <textarea
+        <LimitedTextarea
           ref={editorRef}
           id={id}
           value={value}
@@ -161,7 +162,7 @@ export default function StudioEditor({
           onKeyDown={onKeyDown}
           onBlur={onBlur}
           disabled={disabled}
-          maxLength={maxLength}
+          limit={maxLength}
           placeholder={placeholder}
           spellCheck={false}
           autoCapitalize="off"

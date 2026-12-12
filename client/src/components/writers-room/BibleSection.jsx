@@ -282,7 +282,9 @@ function BibleEditor({ workId, item, items = [], config, customProps = null, onS
 
   const set = (field) => (e) => setDraft((d) => ({ ...d, [field]: e.target.value }));
 
+  const overLimit = fields.some(field => field.overLimit?.(draft[field.key]));
   const save = async () => {
+    if (overLimit) return;
     const error = config.validate(draft);
     if (error) {
       toast.error(error);
@@ -396,7 +398,7 @@ function BibleEditor({ workId, item, items = [], config, customProps = null, onS
         ) : <span />}
         <button
           onClick={save}
-          disabled={saving}
+          disabled={saving || overLimit}
           className="min-w-[44px] min-h-[44px] flex items-center justify-center gap-1 px-2 py-1 bg-port-accent text-white rounded text-[10px] hover:bg-port-accent/80 disabled:opacity-50 -my-2 -mr-2"
         >
           {saving ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Save

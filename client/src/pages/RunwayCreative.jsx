@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
@@ -5,6 +6,8 @@ import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
   runwayCreativeModels, runwayCreativeGenerate, runwayCreativeTask, runwayCreativeImport,
 } from '../services/apiRunwayCreative.js';
+
+const PROMPT_LIMIT = 1000;
 
 const OPTIONS = { silent: true };
 const TASK_KEY = 'portos-runway-creative-task';
@@ -108,9 +111,9 @@ export default function RunwayCreative() {
                 </select>
               </label>
               <label className="space-y-1" htmlFor="runway-creative-prompt">Prompt
-                <textarea id="runway-creative-prompt" rows={4} maxLength={1000} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+                <LimitedTextarea id="runway-creative-prompt" rows={4} limit={PROMPT_LIMIT} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
-              <div><button type="submit" className={button} disabled={busy || task?.status === 'running' || !selected || !prompt.trim()}>Generate with Runway credits</button></div>
+              <div><button type="submit" className={button} disabled={busy || task?.status === 'running' || !selected || !prompt.trim() || isTextOverLimit(prompt, PROMPT_LIMIT)}>Generate with Runway credits</button></div>
             </form>
           )}
           {task && (

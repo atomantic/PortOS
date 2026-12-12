@@ -39,15 +39,19 @@ export default function useCollectionBulkActions({
     setBulkBusy(true);
     let lastOk = null;
     let failed = 0;
+    const errors = new Set();
     for (const it of selectedItems) {
-      const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch(() => null);
+      const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch((error) => {
+        if (!error.toasted) errors.add(error.message);
+        return null;
+      });
       if (r) lastOk = r; else failed++;
     }
     if (lastOk) { setCollection(lastOk); refreshPage(); }
     setBulkBusy(false);
     exitSelectMode();
-    if (failed) toast.error(`Removed ${selectedItems.length - failed}; ${failed} failed`);
-    else toast.success(`Removed ${selectedItems.length} item${selectedItems.length === 1 ? '' : 's'} from "${collection.name}"`);
+    if (failed && errors.size) toast.error(`Removed ${selectedItems.length - failed}; ${failed} failed: ${[...errors].join('; ')}`);
+    if (!failed) toast.success(`Removed ${selectedItems.length} item${selectedItems.length === 1 ? '' : 's'} from "${collection.name}"`);
   };
 
   const bulkVerify = () => {
@@ -67,12 +71,14 @@ export default function useCollectionBulkActions({
     setPickerMode(null);
     setBulkBusy(true);
     const placedKeys = new Set();
+    const errors = new Set();
     let added = 0;
     let dupes = 0;
     for (const it of selectedItems) {
       const ref = it.kind === 'video' ? it.id : it.filename;
       const r = await addMediaCollectionItem(targetId, { kind: it.kind, ref }, { silent: true }).catch((err) => {
         if (err?.code === 'DUPLICATE') { dupes++; placedKeys.add(it.key); return 'dupe'; }
+        if (!err.toasted) errors.add(err.message);
         return null;
       });
       if (r && r !== 'dupe') { added++; placedKeys.add(it.key); }
@@ -91,7 +97,10 @@ export default function useCollectionBulkActions({
         let lastOk = null;
         for (const it of selectedItems) {
           if (!placedKeys.has(it.key)) continue;
-          const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch(() => null);
+          const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch((error) => {
+            if (!error.toasted) errors.add(error.message);
+            return null;
+          });
           if (r) lastOk = r; else removeFailedKeys.add(it.key);
         }
         // The last successful removal carries the authoritative server state,
@@ -114,9 +123,9 @@ export default function useCollectionBulkActions({
     if (removeFailedKeys.size > 0) {
       // Deliberately says "Copied" — calling a half-completed move a "Move"
       // is the false success this branch exists to prevent.
-      toast.error(`Copied ${added} to "${targetName}"${note}, but ${removeFailedKeys.size} could not be removed from "${collection.name}"${addNote}`);
+      if (errors.size) toast.error(`Copied ${added} to "${targetName}"${note}, but ${removeFailedKeys.size} could not be removed from "${collection.name}"${addNote}: ${[...errors].join('; ')}`);
     } else if (stranded > 0) {
-      toast.error(`${verb} ${added} to "${targetName}"${note}; ${stranded} failed`);
+      if (errors.size) toast.error(`${verb} ${added} to "${targetName}"${note}; ${stranded} failed: ${[...errors].join('; ')}`);
     } else {
       toast.success(`${verb} ${added} to "${targetName}"${note}`);
     }

@@ -1,0 +1,105 @@
+/** Match PM2 message heads to static stderr call sites in this checkout. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runWorktreeGit } from '../../lib/gitWorktree.js';
+import { findConsoleCalls } from '../lib/consoleCallScan.js';
+import { parseGuardSource, REPO_ROOT } from '../lib/guardCorpus.js';
+
+const STDERR_CALL = /\bconsole\s*\.\s*(?:warn|error)\s*\(/;
+const STATIC_ARGUMENT = /^['"`]/;
+const FIRST_LINE = /[\r\n]/;
+const SOURCE_PATHS = ['server', 'scripts', 'lib'].flatMap(dir =>
+  ['js', 'mjs', 'cjs'].map(ext => `:(glob)${dir}/**/*.${ext}`));
+
+function sourceCandidates() {
+  const result = runWorktreeGit(REPO_ROOT, [
+    'grep', '-F', '-l', '-z', '--no-textconv', '-e', 'console', '--',
+    ...SOURCE_PATHS, ':(exclude)server/test', ':(exclude,glob)**/*.test.*',
+  ], { encoding: 'utf8', windowsHide: true });
+  if (result.status === 1 && !result.stderr) return [];
+  if (result.status !== 0) throw new Error('Could not scan stderr call sites.');
+  return result.stdout.split('\0').filter(Boolean);
+}
+
+function staticParts(arg) {
+  if (!STATIC_ARGUMENT.test(arg ?? '')) return [];
+  try {
+    const ast = parseGuardSource(`(${arg})`);
+    if (ast.errors.length) return [];
+    const { expression } = ast.program.body[0];
+    if (expression.type === 'StringLiteral') return [expression.value];
+    if (expression.type === 'TemplateLiteral') return expression.quasis.map(({ value }) => value.cooked);
+  } catch {
+    // Context-dependent expressions can be valid at the call site only.
+  }
+  return [];
+}
+
+function followsHead(message, head, tail) {
+  let at = head.length;
+  for (const part of tail) {
+    at = message.indexOf(part, at);
+    if (at === -1) return false;
+    at += part.length;
+  }
+  return true;
+}
+
+function singleLineParts(parts) {
+  const [start = '', ...tail] = parts;
+  const initial = start.trimStart();
+  const head = initial.split(FIRST_LINE, 1)[0];
+  const later = [];
+  if (head.length === initial.length) {
+    for (const part of tail) {
+      const firstLine = part.split(FIRST_LINE, 1)[0];
+      if (firstLine) later.push(firstLine);
+      if (firstLine.length !== part.length) break;
+    }
+  }
+  return { head, tail: later };
+}
+
+export function indexStderrSources() {
+  const heads = new Map();
+  for (const file of sourceCandidates()) {
+    const source = readFileSync(join(REPO_ROOT, file), 'utf8');
+    if (!STDERR_CALL.test(source)) continue;
+    for (const { method, line, args } of findConsoleCalls(source)) {
+      if (method !== 'error' && method !== 'warn') continue;
+      const { head, tail } = singleLineParts(staticParts(args[0]));
+      if (!head.trim()) continue;
+      const sites = heads.get(head) ?? [];
+      sites.push({ location: `${file}:${line}`, tail });
+      heads.set(head, sites);
+    }
+  }
+
+  const prefixes = new Map();
+  for (const head of [...heads.keys()].sort((a, b) => b.length - a.length)) {
+    const bag = prefixes.get(head[0]) ?? [];
+    bag.push(head);
+    prefixes.set(head[0], bag);
+  }
+  return (body) => {
+    const message = body.trimStart();
+    const head = prefixes.get(message[0])?.find(candidate => message.startsWith(candidate));
+    if (!head) return null;
+    const sites = heads.get(head);
+    if (sites.length === 1) return { head, locations: [sites[0].location] };
+    // A shared prefix is common before a job ID. Static text later in the
+    // template can narrow the candidates without ever printing interpolations.
+    const matching = sites.filter(({ tail }) => followsHead(message, head, tail));
+    const specificity = ({ tail }) => tail.reduce((length, part) => length + part.length, 0);
+    const max = Math.max(...matching.map(specificity));
+    const locations = (matching.length ? matching.filter(site => specificity(site) === max) : sites)
+      .map(({ location }) => location);
+    return { head, locations };
+  };
+}
+
+/** Only names checked in with PortOS are safe to repeat in a shared report. */
+export function publicPm2Names() {
+  const config = readFileSync(join(REPO_ROOT, 'ecosystem.config.cjs'), 'utf8');
+  return new Set([...config.matchAll(/^\s*name: ['"]([\w-]+)['"],/gm)].map(([, name]) => name));
+}

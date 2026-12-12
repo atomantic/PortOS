@@ -229,8 +229,12 @@ export default function DraftsTab({ accounts }) {
 
   const handleRestoreSubject = () => runEditAction('restore', async draft => {
     const { accountId, replyToMessageId, status } = draft;
-    const original = await getMessageDetail(accountId, replyToMessageId, { silent: true }).catch(() => null);
-    if (original?.id !== replyToMessageId || original.accountId !== accountId || typeof original.subject !== 'string') {
+    const original = await getMessageDetail(accountId, replyToMessageId, { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Could not restore the original subject: ${error.message}`);
+      return null;
+    });
+    if (!original) return null;
+    if (original.id !== replyToMessageId || original.accountId !== accountId || typeof original.subject !== 'string') {
       toast.error('The original subject is unavailable. Sync this account and try again.');
       return null;
     }

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { Check, CornerUpLeft, GitBranch, ImageIcon, LayoutPanelLeft, Loader2 } from '../icons';
 import MediaImage from '../MediaImage';
+import ListLoadError from '../ui/ListLoadError';
+import useListResource from '../../hooks/useListResource';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../../services/apiStoryboards.js';
 import { aspectClass } from '../storyboards/storyboardArt';
 import { formatCount, formatTimecode } from '../../lib/formatters';
@@ -14,6 +16,20 @@ const END_LABELS = {
 };
 const thumb = (image) => `/data/images/${encodeURIComponent(image)}`;
 
+const fetchBoards = () => listStoryboards({ silent: true });
+
+function StoryboardLinks({ loomId, episodeId }) {
+  const { items, state, error, retry } = useListResource(fetchBoards);
+  if (state === 'loading') return <span role="status" className="text-sm text-port-text-muted">Loading storyboards…</span>;
+  if (state === 'error') return <ListLoadError what="storyboards" error={error} onRetry={retry} />;
+  return items.filter((board) => board.source?.loomId === loomId && board.source?.episodeId === episodeId).map((board) => (
+    <Link key={board.id} to={`/storyboards/${encodeURIComponent(board.id)}`}
+      className="min-h-[44px] inline-flex items-center rounded px-2 text-sm text-port-accent hover:underline">
+      {board.name}
+    </Link>
+  ));
+}
+
 /**
  * One path through an episode as storyboard panels, grouped by dramatic scene.
  * A fork's other choices sit under its panel; picking one moves the path
@@ -24,17 +40,7 @@ const thumb = (image) => `/data/images/${encodeURIComponent(image)}`;
 export default function LoomBoard({ loomId, episode, aspectRatio, via, onPick, onOpenNode }) {
   const navigate = useNavigate();
   const path = useMemo(() => fableLoomBoardPath(episode, via), [episode, via]);
-  const [boardList, setBoardList] = useState(null);
-  const boards = boardList?.loomId === loomId && boardList?.episodeId === episode.id ? boardList.rows : [];
   const [making, setMaking] = useState(false);
-  useEffect(() => {
-    let active = true;
-    listStoryboards({ silent: true })
-      .then((rows) => { if (active) setBoardList({ loomId, episodeId: episode.id,
-        rows: (rows || []).filter((b) => b.source?.loomId === loomId && b.source?.episodeId === episode.id) }); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [loomId, episode.id]);
   const makeBoard = async () => {
     setMaking(true);
     const board = await makeStoryboardFromFableLoom(loomId, episode.id, via).catch(() => null);
@@ -52,12 +58,7 @@ export default function LoomBoard({ loomId, episode, aspectRatio, via, onPick, o
           className="min-h-[44px] inline-flex items-center gap-1.5 rounded border border-port-border px-3 text-sm text-port-text hover:border-port-accent/60 disabled:opacity-50">
           {making ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <LayoutPanelLeft size={16} aria-hidden="true" />} Make storyboard from this path
         </button>
-        {boards.map((board) => (
-          <Link key={board.id} to={`/storyboards/${encodeURIComponent(board.id)}`}
-            className="min-h-[44px] inline-flex items-center rounded px-2 text-sm text-port-accent hover:underline">
-            {board.name}
-          </Link>
-        ))}
+        <StoryboardLinks key={JSON.stringify([loomId, episode.id])} loomId={loomId} episodeId={episode.id} />
       </div>
       <p className="text-xs text-port-text-muted">
         {formatCount(scenes)} scene{scenes === 1 ? '' : 's'} on this path

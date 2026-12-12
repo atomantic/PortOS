@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Box, ImagePlus, LoaderCircle, Sparkles } from '../components/icons';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -15,6 +16,8 @@ import useThreejsModelFamilies, { GENERAL_FAMILY_ID } from '../hooks/useThreejsM
 import { createThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
 import toast from '../components/ui/Toast';
 import { timeAgo, nameFromImageFilename } from '../lib/formatters';
+
+const DIRECTION_LIMIT = 2_000;
 
 // Shared with the image-to-3D page — see lib/formatters. Aliased to keep the
 // existing call sites below unchanged.
@@ -62,8 +65,8 @@ export default function ThreejsModels() {
   }, [imageFromRoute, selectedImage?.filename]);
 
   const canCreate = useMemo(
-    () => selectedImage?.filename && name.trim() && !creating,
-    [selectedImage, name, creating],
+    () => selectedImage?.filename && name.trim() && !creating && !isTextOverLimit(prompt, DIRECTION_LIMIT),
+    [selectedImage, name, creating, prompt],
   );
 
   const handlePick = (item) => {
@@ -158,11 +161,11 @@ export default function ThreejsModels() {
             <label htmlFor="threejs-model-direction" className="mb-1 block text-xs text-gray-400">
               Modeling direction <span className="text-gray-600">(optional)</span>
             </label>
-            <textarea
+            <LimitedTextarea
               id="threejs-model-direction"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              maxLength={2_000}
+              limit={DIRECTION_LIMIT}
               rows={3}
               placeholder="Prioritize the silhouette, articulated shoulder joints, and worn brass trim."
               className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none"

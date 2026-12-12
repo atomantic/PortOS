@@ -10,6 +10,7 @@
 // Room work voice drawer (WorkEditor) so a freeform work anchors its voice the
 // same way a series does — one component, no drift between the two surfaces.
 
+import LimitedTextarea from './ui/LimitedTextarea.jsx';
 import { STYLE_GUIDE_LIMITS } from '../../../server/lib/styleGuide.js';
 
 export const {
@@ -32,12 +33,12 @@ export default function VoiceExemplarEditor({ idPrefix, title, hint, notePlaceho
         {list.map((entry, i) => (
           <div key={i} className="border border-port-border rounded p-2 bg-port-bg/50">
             <label htmlFor={`${idPrefix}-passage-${i}`} className="block text-[11px] text-gray-500 mb-1">Passage {i + 1}</label>
-            <textarea
+            <LimitedTextarea
               id={`${idPrefix}-passage-${i}`}
               value={entry.passage || ''}
               onChange={(e) => setEntry(i, { passage: e.target.value })}
               rows={4}
-              maxLength={VOICE_EXEMPLAR_PASSAGE_MAX}
+              limit={VOICE_EXEMPLAR_PASSAGE_MAX}
               placeholder="Paste a short prose passage that captures the voice."
               className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm font-mono"
             />

@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { Loader2, ImageIcon, Layers } from '../../icons';
 import VolumeCoverThumb from './VolumeCoverThumb.jsx';
 
@@ -37,7 +38,7 @@ export default function VolumeCoverEditorBox({
           </button>
         </div>
       </div>
-      <textarea
+      <LimitedTextarea
         aria-label="Cover script"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -47,7 +48,7 @@ export default function VolumeCoverEditorBox({
         placeholder={placeholder}
         rows={3}
         className="w-full px-2 py-1 bg-port-card border border-port-border rounded text-white text-xs"
-        maxLength={8000}
+        limit={8000}
       />
       <div className="grid grid-cols-2 gap-2">
         <VolumeCoverThumb slot={record.proofImage} label="Proof" emptyHint="No proof yet." />

@@ -179,6 +179,12 @@ export function buildSafeCliBaseEnv(env = process.env, provider = null, model = 
   );
 }
 
+/** Vendor CLI probes share the agent base and retain explicitly configured overrides. */
+export const cliProbeEnv = (provider, model = null, env = process.env) => ({
+  ...buildSafeCliBaseEnv(env, provider, model),
+  ...provider?.envVars,
+});
+
 // Server-held secrets a non-agent child (managed app, deploy.sh, third-party
 // install script) must not inherit: the vault key, database credentials, PortOS
 // session tokens and AI provider credentials. Managed apps receive their own

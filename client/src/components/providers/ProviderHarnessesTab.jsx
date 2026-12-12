@@ -385,12 +385,12 @@ export default function ProviderHarnessesTab({ selectedHarnessId = null, runtime
 
   const handleToggle = async (harness, enabled) => {
     setPending((prev) => ({ ...prev, [harness.id]: true }));
-    const result = await setProviderHarnessEnabled(harness.id, enabled, { silent: true }).catch(() => null);
+    const result = await setProviderHarnessEnabled(harness.id, enabled, { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Could not ${enabled ? 'enable' : 'disable'} ${harness.label}: ${error.message}`);
+      return null;
+    });
     setPending((prev) => ({ ...prev, [harness.id]: false }));
-    if (!result) {
-      toast.error(`Could not ${enabled ? 'enable' : 'disable'} ${harness.label}`);
-      return;
-    }
+    if (!result) return;
     invalidateProviderCatalog();
     toast.success(`${harness.label} ${enabled ? 'enabled' : 'disabled'} — compose offers it ${enabled ? 'now' : 'no longer'}`);
   };

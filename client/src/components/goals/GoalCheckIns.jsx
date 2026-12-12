@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, ClipboardCheck, Wand2 } from '../icons';
 import Pill from '../ui/Pill';
 import { CHECK_IN_STATUS_CONFIG, CHECK_IN_DOT_COLORS } from './goalConstants';
 import { formatDateNumeric } from '../../lib/formatters';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 export default function GoalCheckIns({
   goal, checkInsOpen, setCheckInsOpen, checkingIn, handleCheckIn
@@ -38,6 +39,7 @@ export default function GoalCheckIns({
             {checkingIn ? 'Checking in...' : 'Run Check-In'}
           </button>
         )}
+        {goal.status === 'active' && <DefaultModelRunsOn />}
       </div>
       {checkInsOpen && goal.checkIns?.length > 0 && (
         <div className="space-y-2 max-h-48 overflow-y-auto">

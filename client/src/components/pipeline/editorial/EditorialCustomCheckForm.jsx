@@ -11,11 +11,14 @@
  * renders sample findings inline — so the author can judge noise/scope before
  * committing the check to the catalog.
  */
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { CHECK_SEVERITIES as SEVERITIES } from '../../../../../server/lib/editorial/checkInfra/taxonomy.js';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../../hooks/useMounted';
 import { FlaskConical, Loader2, Save, X } from '../../icons';
 import { CHECK_SCOPE_ORDER, scopeLabel, SEVERITY_BADGE_CLASSES } from '../../../lib/editorialChecks';
+
+const PROMPT_LIMIT = 8000;
 
 const SCOPES = CHECK_SCOPE_ORDER;
 
@@ -71,7 +74,8 @@ export default function EditorialCustomCheckForm({ check = null, saving = false,
   useEffect(() => { invalidatePreview(); }, [previewTarget]);
 
   const hasRequiredFields = draft.label.trim().length > 0 && draft.prompt.trim().length > 0;
-  const canSave = hasRequiredFields && !saving;
+  const overLimit = isTextOverLimit(draft.prompt, PROMPT_LIMIT);
+  const canSave = hasRequiredFields && !overLimit && !saving;
 
   // Shared payload so submit and preview send the IDENTICAL draft shape — a
   // preview that diverged from what gets saved would mislead the author.
@@ -84,7 +88,7 @@ export default function EditorialCustomCheckForm({ check = null, saving = false,
     severityDefault: draft.severityDefault,
   });
 
-  const canPreviewNow = !!onPreview && canPreview && hasRequiredFields && !previewing && !saving;
+  const canPreviewNow = !!onPreview && canPreview && hasRequiredFields && !overLimit && !previewing && !saving;
 
   const runPreview = () => {
     if (!canPreviewNow) return;
@@ -143,11 +147,11 @@ export default function EditorialCustomCheckForm({ check = null, saving = false,
 
       <div className="flex flex-col gap-1">
         <label htmlFor="cc-prompt" className="text-xs text-gray-300">What to look for</label>
-        <textarea
+        <LimitedTextarea
           id="cc-prompt"
           value={draft.prompt}
           rows={5}
-          maxLength={8000}
+          limit={PROMPT_LIMIT}
           onChange={(e) => set('prompt', e.target.value)}
           placeholder="Describe what the LLM should flag in the manuscript. The JSON output format is added automatically."
           className={`${fieldClass} resize-y font-mono text-xs`}

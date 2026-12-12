@@ -1,6 +1,9 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ScenePreview from './ScenePreview.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { getCreativeDirectorVideoReview, submitCreativeDirectorVideoReview } from '../../services/apiCreativeDirector.js';
+
+const REVIEW_NOTE_LIMIT = 5000;
 
 export default function VideoReviewPanel({ project, onChange }) {
   const [review, setReview] = useState(null);
@@ -68,7 +71,7 @@ export default function VideoReviewPanel({ project, onChange }) {
           {feedback.length > 0 && <p className="text-xs text-port-text-muted">Saved feedback: {feedback.at(-1).rating === 'up' ? 'thumbs up' : 'thumbs down'}{feedback.at(-1).note ? ` — ${feedback.at(-1).note}` : ''}</p>}
           {checkpoint.ready && <>
             <label htmlFor={`video-review-${checkpoint.stage}-note`} className="block text-xs">Revision notes for {checkpoint.label}
-              <textarea id={`video-review-${checkpoint.stage}-note`} value={notes[checkpoint.stage] || ''} maxLength={5000} onChange={event => setNotes(prev => ({ ...prev, [checkpoint.stage]: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg p-2" />
+              <LimitedTextarea id={`video-review-${checkpoint.stage}-note`} value={notes[checkpoint.stage] || ''} limit={REVIEW_NOTE_LIMIT} onChange={event => setNotes(prev => ({ ...prev, [checkpoint.stage]: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg p-2" />
             </label>
             <label htmlFor={`video-review-${checkpoint.stage}-target`} className="block text-xs">Revision target for {checkpoint.label}
               <select id={`video-review-${checkpoint.stage}-target`} value={targets[checkpoint.stage] || ''} onChange={event => setTargets(prev => ({ ...prev, [checkpoint.stage]: event.target.value }))} className="mt-1 w-full rounded border border-port-border bg-port-bg p-2">
@@ -79,10 +82,10 @@ export default function VideoReviewPanel({ project, onChange }) {
             </label>
           </>}
           <div className="flex flex-wrap gap-2 text-xs">
-            <button disabled={disabled || checkpoint.status !== 'awaiting-review'} onClick={() => act(checkpoint, 'approve')} className="rounded bg-port-accent px-2 py-1 text-white disabled:opacity-40">Approve {checkpoint.label}</button>
-            <button disabled={disabled || !notes[checkpoint.stage]?.trim()} onClick={() => act(checkpoint, 'request-revision')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">Request revision</button>
-            <button disabled={disabled} aria-label={`Thumbs up ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'up')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👍</button>
-            <button disabled={disabled} aria-label={`Thumbs down ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'down')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👎</button>
+            <button disabled={disabled || checkpoint.status !== 'awaiting-review' || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} onClick={() => act(checkpoint, 'approve')} className="rounded bg-port-accent px-2 py-1 text-white disabled:opacity-40">Approve {checkpoint.label}</button>
+            <button disabled={disabled || !notes[checkpoint.stage]?.trim() || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} onClick={() => act(checkpoint, 'request-revision')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">Request revision</button>
+            <button disabled={disabled || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} aria-label={`Thumbs up ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'up')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👍</button>
+            <button disabled={disabled || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} aria-label={`Thumbs down ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'down')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👎</button>
           </div>
         </div>;
       })}

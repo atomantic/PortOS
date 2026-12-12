@@ -6,6 +6,7 @@
  */
 
 import { commandOutput } from './commandExists.js';
+import { cliProbeEnv } from './processEnv.js';
 import { parseHarnessModels } from './harnessOutput.js';
 
 /**
@@ -27,9 +28,10 @@ function parseGrokModelCatalog(stdout) {
  * @returns {Promise<{ ids: string[], defaultModel: string|null }|null>}
  */
 export async function probeGrokModelCatalog(provider, { cwd, timeoutMs = 15_000 } = {}) {
-  const stdout = await commandOutput(provider?.command || 'grok', ['models'], {
+  const command = provider?.command || 'grok';
+  const stdout = await commandOutput(command, ['models'], {
     timeoutMs,
-    env: { ...process.env, ...(provider?.envVars || {}) },
+    env: cliProbeEnv(provider?.command ? provider : { ...provider, command }),
     cwd,
   });
   if (stdout == null) return null;

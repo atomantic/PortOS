@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { grokUnifiedTarget } from '../../lib/grokUnifiedRuntime.js';
 import { PROVIDER_VENDORS } from '../../lib/provider/providerVendors.js';
 
@@ -30,6 +30,8 @@ describe('provider runtime installer', () => {
     __resetRuntimeStatusCache();
     npmGlobalBin.adoptNpmGlobalBinDir.mockClear();
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it('reports runnable availability as booleans without returning local paths', async () => {
     const findCommand = vi.fn(async (command) => command === 'opencode' ? '/example/opencode' : '/example/npm');
@@ -65,10 +67,16 @@ describe('provider runtime installer', () => {
   // A cold agentic CLI can take seconds to answer; commandExists's 5s default
   // clocked these as uninstalled, which here would offer a redundant install.
   it('probes with the longer agentic-CLI timeout', async () => {
-    const probeCommand = vi.fn(async () => null);
-    await getProviderRuntimeStatus('codex', { findCommand: async () => '/example/codex', probeCommand });
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault');
+    vi.stubEnv('OPENAI_API_KEY', 'example-openai');
+    const probeCommand = vi.fn(async () => 'codex-cli 0.50.0');
+    const status = await getProviderRuntimeStatus('codex', { findCommand: async () => '/example/codex', probeCommand });
 
-    expect(probeCommand).toHaveBeenCalledWith('/example/codex', ['--version'], { timeoutMs: 15_000 });
+    expect(status.version).toBe('0.50.0');
+    expect(probeCommand).toHaveBeenCalledWith('/example/codex', ['--version'], {
+      timeoutMs: 15_000, env: expect.objectContaining({ OPENAI_API_KEY: 'example-openai' }),
+    });
+    expect(probeCommand.mock.lastCall[2].env).not.toHaveProperty('PRIVACY_VAULT_KEY');
   });
 
   it('distinguishes an absent executable from one whose version probe failed', async () => {

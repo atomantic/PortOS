@@ -23,7 +23,7 @@ import {
 } from '../services/usage/usageBackfill.js';
 import {
   usageQuerySchema, providerUsageQuerySchema, subscriptionsUpdateSchema,
-  subscriptionEnabledSchema, usageFleetBillingSchema, usageProviderClassSchema, usageRollingCostQuerySchema, usageTipParamsSchema
+  subscriptionEnabledSchema, usageFleetBillingSchema, usageProviderClassSchema, usageRollingCostQuerySchema, usageTipParamsSchema, usageHarnessBackupPreviewSchema
 } from '../lib/usageValidation.js';
 
 const router = Router();
@@ -209,6 +209,22 @@ router.get('/claude-code/models', asyncHandler(async (req, res) => {
     .catch((err) => console.error(`❌ Claude Code transcript refresh failed: ${err.message}`));
   const apiBilledInstanceIds = await getApiBilledInstanceIds();
   res.json({ from, to, transcriptRefreshed: false, transcriptUpdatedAt: stored?.updatedAt ?? null, ...(await getFleetClaudeCodeModels({ from, to, apiBilledInstanceIds })) });
+}));
+
+// Scans operator-selected local files. Never write into either source or the usage ledger.
+router.post('/harness-backup/preview', asyncHandler(async (req, res) => {
+  assertHostControl(req);
+  const options = validateRequest(usageHarnessBackupPreviewSchema, req.body);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.once('close', abort);
+  try {
+    const { previewHarnessBackupUsage } = await import('../services/usage/harnessBackupPreview.js');
+    const result = await previewHarnessBackupUsage({ ...options, signal: controller.signal });
+    if (!controller.signal.aborted) res.json(result);
+  } finally {
+    res.off('close', abort);
+  }
 }));
 
 // Historical transcript correction is deliberately user-triggered. Starting it

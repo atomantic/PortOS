@@ -16,6 +16,7 @@
  * extractor against the corresponding text stage and replace the list.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { Plus, Trash2, Sparkles, Loader2, Wand2, Film, WandSparkles, Shirt, Layers, Pencil, LayoutPanelLeft } from '../../icons';
@@ -47,6 +48,9 @@ import MediaJobThumb from '../MediaJobThumb';
 import ImagePromptCandidates, { PromptCountInput } from '../ImagePromptCandidates';
 import { genConfigToImageOptions, genConfigToRefineOptions, IMAGE_PROMPT_COUNT_DEFAULT } from './VisualGenSettings';
 import DraftNumber from '../../ui/DraftNumber';
+
+const SCENE_DESCRIPTION_LIMIT = 8000;
+const SHOT_DESCRIPTION_LIMIT = 4000;
 
 const STORYBOARD_CHANGE_EVENTS = ['storyboard:changed'];
 
@@ -128,6 +132,8 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
   const extractInFlight = !!extractingFrom;
 
   const persist = async (nextScenes) => {
+    if (nextScenes.some(scene => isTextOverLimit(scene.description, SCENE_DESCRIPTION_LIMIT)
+      || scene.shots?.some(shot => isTextOverLimit(shot.description, SHOT_DESCRIPTION_LIMIT)))) return false;
     if (boardUpdateRef.current?.scope === requestScope.current) return false;
     setScenes(nextScenes);
     // Keep the ref coherent for every write path (not just the ones that set it
@@ -409,7 +415,7 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
     // (the server builds the prompt from the persisted text). Same guard the
     // shot-render path uses against the blur-save race.
     const gen = candidateGenRef.current;
-    await persist(scenesRef.current);
+    if (!await persist(scenesRef.current)) { setPromptingIdx(null); return; }
     const result = await generatePipelineSceneImagePrompts(
       issue.id, i, { count: promptCount, ...genConfigToRefineOptions(genConfig) }, { silent: true },
     ).catch((err) => {
@@ -622,7 +628,7 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
                 </button>
               </div>
               <div className="flex items-start gap-2">
-                <textarea
+                <LimitedTextarea
                   aria-label="Shot description"
                   value={scene.description || ''}
                   onChange={(e) => updateScene(i, { description: e.target.value })}
@@ -630,7 +636,7 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
                   placeholder="Subject + framing + mood. The series style notes are prepended automatically."
                   rows={3}
                   className="flex-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
-                  maxLength={8000}
+                  limit={SCENE_DESCRIPTION_LIMIT}
                 />
                 <div className="flex flex-col gap-1 w-32">
                   <button
@@ -805,7 +811,7 @@ function ShotList({
               <li key={shot.id || j} className="flex items-start gap-2 p-2 bg-port-bg/40 border border-port-border/60 rounded">
                 <span className="text-[10px] text-gray-500 font-mono pt-1.5 w-6">{j + 1}</span>
                 <div className="flex-1 flex flex-col gap-1">
-                  <textarea
+                  <LimitedTextarea
                     aria-label="Shot description"
                     value={shot.description || ''}
                     onChange={(e) => onUpdateShot(j, { description: e.target.value })}
@@ -813,7 +819,7 @@ function ShotList({
                     placeholder="One camera setup. Subject + framing + motion + mood."
                     rows={2}
                     className="px-2 py-1 bg-port-bg border border-port-border rounded text-white text-xs"
-                    maxLength={4000}
+                    limit={SHOT_DESCRIPTION_LIMIT}
                   />
                   {change ? (
                     <div className="flex items-center gap-2 text-[11px] text-port-warning">

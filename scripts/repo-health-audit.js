@@ -19,7 +19,8 @@ const COMPONENTS = 'client/src/components';
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage']);
 const TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests|fixtures)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
 const LIMIT = 10;
-const TEST_SUPPORT_PATH = /(?:^|\/)__fixtures__\/|\.test\.fixture\.|\.testFixtures\.|\.memory-check\./;
+const TEST_SUPPORT_PATH = /(?:^|\/)(?:__fixtures__|fixtures)\/|\.test\.fixture\.|\.testFixtures\.|\.memory-check\.|__\w+Fixture\.|\w+Fixtures\.js$|_\w+Mocks\.js$|\w+TestUtil\.js$/;
+const MODULE_TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
 const isTestSource = (path) => TEST_PATH.test(path) || TEST_SUPPORT_PATH.test(path);
 
 // Files consumed by an export, HTML entry, shell wrapper or explicit build input.
@@ -196,19 +197,47 @@ function declaredReferences(root, sources, production, declarations) {
 
 function hygiene(root, sources, scans, declarations) {
   const production = new Set(scans.flatMap((scan) => [...scan.production]));
+  const referencedPaths = new Map();
+  for (const target of sources) {
+    for (const key of new Set([target, posix.basename(target)])) {
+      if (!referencedPaths.has(key)) referencedPaths.set(key, []);
+      referencedPaths.get(key).push(target);
+    }
+  }
+  for (const path of sources) {
+    if (MODULE_TEST_PATH.test(path)) continue;
+    const source = readOptional(root, path) ?? '';
+    const references = new Set();
+    for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
+      const literal = doubleQuoted ?? singleQuoted;
+      references.add(literal);
+      if (!literal.includes('/')) references.add(posix.basename(literal));
+    }
+    for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
+      for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
+        const reference = rawReference.replace(/[,;)]$/, '');
+        references.add(reference);
+        if (!reference.includes('/')) references.add(posix.basename(reference));
+      }
+    }
+    for (const reference of references) {
+      for (const target of referencedPaths.get(reference) ?? []) if (target !== path) production.add(target);
+    }
+  }
   const staleDeclarations = declaredReferences(root, sources, production, declarations);
   const tests = new Set(scans.flatMap((scan) => [...scan.tests]));
   const unreadable = new Set(scans.flatMap((scan) => scan.unreadable));
   const roots = [...SPRAWL_ROOTS, COMPONENTS];
   const testOnly = [];
+  const testSupport = [];
   const unreferenced = [];
   for (const path of sources) {
-    if (!MODULE_SOURCE_RE.test(path) || TEST_PATH.test(path) || production.has(path) || unreadable.has(path)) continue;
+    if (!MODULE_SOURCE_RE.test(path) || (MODULE_TEST_PATH.test(path) && !TEST_SUPPORT_PATH.test(path)) || production.has(path) || unreadable.has(path)) continue;
     if (roots.some((dir) => path.startsWith(`${dir}/`))) {
-      (tests.has(path) ? testOnly : unreferenced).push(path);
+      (TEST_SUPPORT_PATH.test(path) ? testSupport : tests.has(path) ? testOnly : unreferenced).push(path);
     }
   }
-  return { status: unreadable.size || staleDeclarations.length ? 'partial' : 'complete', testOnly, unreferenced,
+  return { status: unreadable.size || staleDeclarations.length ? 'partial' : 'complete', testSupport, testOnly, unreferenced,
     unreadable: [...unreadable].sort(), staleDeclarations };
 }
 
@@ -237,6 +266,7 @@ function docs(root, flat) {
   for (const parent of ['server/lib', 'server/services']) {
     const readme = read(`${parent}/README.md`);
     undocumented[parent] = [...flat.keys()].filter((path) => posix.dirname(path) === parent
+      && !['__snapshots__', '__fixtures__', 'fixtures'].includes(posix.basename(path))
       && !readme.includes(`\`${posix.basename(path)}/\``)
       && !readme.includes(`](${posix.basename(path)}/`)).sort();
   }
@@ -286,7 +316,7 @@ function markdown(report) {
       case 'hygiene':
         lines.push('Targets: server routes, services and lib, plus client pages, services, hooks, lib and components.', '');
         lines.push(`- Import scan: ${value.status}`);
-        for (const label of ['testOnly', 'unreferenced', 'unreadable', 'staleDeclarations']) lines.push(...pathSummary(label, value[label]));
+        for (const label of ['testSupport', 'testOnly', 'unreferenced', 'unreadable', 'staleDeclarations']) lines.push(...pathSummary(label, value[label]));
         break;
       case 'bundle':
         lines.push(`- Build assets: ${value.status}`, `- Initial/preload JS and CSS: ${value.initialBytes ?? 'unavailable'} bytes`,
@@ -338,6 +368,10 @@ if (!isMainThread && parentPort && workerData?.paths) {
   parentPort.postMessage(scanSources(workerData));
 } else if (isDirectlyInvoked(import.meta.url)) {
   try {
+    if (process.argv.slice(2).some((arg) => arg === '--help' || arg === '-h')) {
+      console.log('Usage: repo-health-audit.js [--json] [--section <oversized|sprawl|boot|hygiene|bundle|docs>] [--fail-on unreferenced]\nSections: oversized (large files), sprawl (directory clusters), boot (startup imports), hygiene (unused modules), bundle (build assets), docs (documentation index).');
+      process.exit(0);
+    }
     const { values } = parseArgs({ options: {
       json: { type: 'boolean' }, section: { type: 'string' }, 'fail-on': { type: 'string' },
     } });

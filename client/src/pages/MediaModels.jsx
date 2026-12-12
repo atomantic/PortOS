@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { Link } from '../lib/router/index.js';
 /**
  * Media Models — manage the model catalog + clean up cached weights.
@@ -42,6 +43,8 @@ import {
   patchCustomMediaModel,
   removeCustomMediaModel,
 } from '../services/apiImageVideo.js';
+
+const REQUEST_LIMIT = 4000;
 
 const DESTRUCTIVE_BTN = 'px-3 py-1.5 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1';
 
@@ -591,8 +594,8 @@ export default function MediaModels() {
           <option value="image">Image</option><option value="video">Video</option>
         </select>
         <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
-        <textarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} maxLength={4000} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
-        <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3} className="px-4 py-2 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
+        <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
+        <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="px-4 py-2 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
         {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View CoS tasks</Link></p>}
       </form>
 

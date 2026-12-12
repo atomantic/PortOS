@@ -222,9 +222,8 @@ export default function EnrichTab({ onRefresh }) {
       payload.answer = answer.trim();
     }
 
-    const result = await submitSoulEnrichAnswer(payload, { silent: true }).catch(() => null);
+    const result = await submitSoulEnrichAnswer(payload).catch(() => null);
     if (!result) {
-      toast.error('Failed to save response. Please try again.');
       setSubmitting(false);
       return;
     }

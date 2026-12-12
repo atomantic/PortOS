@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useId } from 'react';
 import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/storyArcLimits.js';
 
@@ -28,8 +29,8 @@ export default function SeriesDesignEditor({ value, onChange, readOnly = false }
           <div key={field}>
             <label htmlFor={`${id}-${field}`} className="block text-xs text-gray-400">{label}</label>
             <p id={`${id}-${field}-help`} className="text-xs text-gray-500">{HELP[field]}</p>
-            <textarea id={`${id}-${field}`} aria-describedby={`${id}-${field}-help`} rows={2}
-              value={value[field] || ''} maxLength={SERIES_DESIGN_TEXT_MAX}
+            <LimitedTextarea id={`${id}-${field}`} aria-describedby={`${id}-${field}-help`} rows={2}
+              value={value[field] || ''} limit={SERIES_DESIGN_TEXT_MAX}
               onChange={(event) => onChange({ ...value, [field]: event.target.value })}
               className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white" />
           </div>

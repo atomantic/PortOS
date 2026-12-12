@@ -1328,16 +1328,25 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
   });
 
   it('materializes a scoped graph when unembedded rows put the active count above the byte budget', async () => {
-    const count = Math.floor(64 * 1024 ** 2 / (DIM * Float32Array.BYTES_PER_ELEMENT)) + 1;
-    // The six embedded nodes and two unembedded nodes are in scope.
+    const embeddedCount = 6;
+    const scopeCount = 8;
+    const activeCount = 9;
+    const rowBudget = Math.floor(64 * 1024 ** 2 / (DIM * Float32Array.BYTES_PER_ELEMENT));
+    const countOffset = rowBudget - embeddedCount;
+    // Six embedded and two unembedded nodes are in scope. One unembedded node is outside it.
     await query(`INSERT INTO memories (id, type, content, summary, embedding)
       SELECT md5(i::text)::uuid, 'fact', 'Boundary fixture', 'Boundary fixture',
-        CASE WHEN i <= 6 THEN $2::vector ELSE NULL END
-      FROM generate_series(1, $1::int) i`, [count, JSON.stringify(VEC_A)]);
-    const scopeIds = (await query('SELECT md5(i::text)::uuid::text AS id FROM generate_series(1, 8) i')).rows.map(r => r.id);
-    const probe = observeGraph();
+        CASE WHEN i <= $2::int THEN $3::vector ELSE NULL END
+      FROM generate_series(1, $1::int) i`, [activeCount, embeddedCount, JSON.stringify(VEC_A)]);
+    const scopeIds = (await query('SELECT md5(i::text)::uuid::text AS id FROM generate_series(1, $1::int) i', [scopeCount])).rows.map(r => r.id);
+    const probe = observeGraph({ countOffset });
     try {
       const graph = await memoryDB.getGraphData({ sourceIds: scopeIds });
+      const { active_count, embedded_count } = probe.observation.snapshot;
+      expect(Number(active_count)).toBe(activeCount);
+      expect(Number(embedded_count)).toBe(embeddedCount);
+      expect(Number(active_count) + countOffset).toBeGreaterThan(rowBudget);
+      expect(Number(embedded_count) + countOffset).toBe(rowBudget);
       expect(graph.nodes.map(n => n.id).sort()).toEqual([...scopeIds].sort());
       expect(probe.observation.statements.some(sql => sql.includes('AS MATERIALIZED'))).toBe(true);
       expect(probe.observation.settings.work_mem).toBe('64MB');

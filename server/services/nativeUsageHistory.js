@@ -165,9 +165,13 @@ async function loadCodexSessions(sources, wanted = null) {
   return sessions;
 }
 
-async function scanCodex({ from, home = homedir() }) {
+export async function scanCodexUsageDays({ from = null, home = homedir(), roots, signal } = {}) {
   const modifiedSince = from ? dayStartMs(from) : null;
-  const { inventory, incomplete } = await readCodexInventory(home, modifiedSince);
+  const { inventory, incomplete } = roots
+    ? await readCodexAccountingSources({ roots, cache: false, signal }).then(inventory => ({
+      inventory, incomplete: Object.keys(inventory.coverage.issues).join(', '),
+    }))
+    : await readCodexInventory(home, modifiedSince);
   if (incomplete) return { incomplete, filesScanned: inventory.coverage.filesInspected };
   const sessions = await loadCodexSessions(inventory.sessions);
   // An incremental pass skips an unchanged parent while still reading its new
@@ -181,6 +185,9 @@ async function scanCodex({ from, home = homedir() }) {
     const parents = await loadCodexSessions(full.inventory.sessions, missing);
     // Parents only lend signatures: their own calls are outside this pass.
     for (const parent of parents) sessions.push({ ...parent, signaturesOnly: true });
+  }
+  if (roots && [...missing].some(id => !known.has(id))) {
+    return { incomplete: 'missing_fork_parent', filesScanned: inventory.coverage.filesInspected };
   }
   // Some older forks replay the parent's events under new timestamps; those
   // calls are the parent's and are already counted there.
@@ -372,7 +379,7 @@ export const NATIVE_USAGE_STORES = Object.freeze({
   claude: claudeNativeUsageStore,
   codex: createNativeUsageStore({
     // 2: Fast/Ultrafast subsets. A stored day without them is rescanned once.
-    family: 'codex', file: join(PATHS.data, 'codex-native-usage.json'), fields: [...BASE_FIELDS, ...SPEED_FIELDS], scan: scanCodex, scanVersion: 2,
+    family: 'codex', file: join(PATHS.data, 'codex-native-usage.json'), fields: [...BASE_FIELDS, ...SPEED_FIELDS], scan: scanCodexUsageDays, scanVersion: 2,
   }),
   grok: createNativeUsageStore({
     // 2: Grok 4.7 Fast subset, same rescan as Codex.

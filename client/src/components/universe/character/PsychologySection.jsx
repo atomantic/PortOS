@@ -1,8 +1,12 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { Trash2, Compass } from '../../icons';
 import { CHARACTER_PSYCHOLOGY_DRIVE_HINTS, CHARACTER_PSYCHOLOGY_DRIVE_LEAVES, CHARACTER_PSYCHOLOGY_EDITOR_FIELDS, CHARACTER_PSYCHOLOGY_NOTE_FIELD, PSYCHOLOGY_ASSESSMENTS, PSYCHOLOGY_DRIVE_AXES } from '../../../lib/characterFramework';
 import useFieldDraft from '../../../hooks/useFieldDraft';
 import { REL_INPUT_CLASS } from './editorClasses';
 import BoxedSection from './BoxedSection';
+
+export const psychologyTextOverLimit = psychology => [...CHARACTER_PSYCHOLOGY_EDITOR_FIELDS, CHARACTER_PSYCHOLOGY_NOTE_FIELD]
+  .some(field => isTextOverLimit(psychology?.[field.name], field.max));
 
 // One draft-buffered textarea inside the psychology profile. A sub-component
 // because `useFieldDraft` is a hook and cannot be called inside a `.map`.
@@ -12,9 +16,9 @@ function PsychologyField({ id, label, hint, placeholder, max, value, onCommit, d
     <div className="space-y-0.5">
       <label htmlFor={id} className="block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
       {hint ? <p className="text-[10px] leading-snug text-gray-500">{hint}</p> : null}
-      <textarea
+      <LimitedTextarea
         id={id} value={draft.value} onChange={draft.onChange} onBlur={draft.onBlur}
-        placeholder={placeholder} maxLength={max} disabled={disabled} rows={rows}
+        placeholder={placeholder} limit={max} disabled={disabled} rows={rows}
         className={REL_INPUT_CLASS}
       />
     </div>

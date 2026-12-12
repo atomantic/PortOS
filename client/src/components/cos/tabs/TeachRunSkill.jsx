@@ -1,6 +1,9 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useId, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { draftSkillFromRun, enableRunSkill, previewRunSkill } from '../../../services/apiSkills.js';
+
+const EXAMPLE_LIMIT = 2000;
 
 const BUTTON = 'rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:bg-port-border/40 disabled:opacity-50';
 const FIELD = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm';
@@ -63,8 +66,12 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
     setExcerpts((current) => current.includes(selected) ? current : [...current, selected]);
   };
 
+  const [correctionText, setCorrectionText] = useState('');
+  const correctionOverLimit = isTextOverLimit(correctionText, EXAMPLE_LIMIT);
+  const exampleOverLimit = [draft?.positiveExample, draft?.negativeExample].some(text => isTextOverLimit(text, EXAMPLE_LIMIT));
   const create = (event) => {
     event.preventDefault();
+    if (correctionOverLimit) return;
     const { name, trigger, correction } = Object.fromEntries(new FormData(event.currentTarget));
     perform(() => draftSkillFromRun({ runId, name, trigger, excerpts, correction }, SILENT), (result) => {
       setDraft(result);
@@ -79,6 +86,7 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
 
   const review = (event) => {
     event.preventDefault();
+    if (exampleOverLimit) return;
     const { content, positiveExample, negativeExample } = draft;
     const body = { runId, content, positiveExample, negativeExample };
     if (event.nativeEvent.submitter?.value === 'enable' && preview?.canEnable) {
@@ -112,13 +120,13 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
             <label className="block text-sm" htmlFor={`${id}-content`}>SKILL.md</label>
             <textarea className={`${FIELD} font-mono`} id={`${id}-content`} name="content" value={draft.content} onChange={edit} rows={10} required />
             <label className="block text-sm" htmlFor={`${id}-positive`}>Task that should match</label>
-            <textarea className={FIELD} id={`${id}-positive`} name="positiveExample" value={draft.positiveExample} onChange={edit} rows={2} maxLength={2000} required />
+            <LimitedTextarea className={FIELD} id={`${id}-positive`} name="positiveExample" value={draft.positiveExample} onChange={edit} rows={2} limit={EXAMPLE_LIMIT} required />
             <label className="block text-sm" htmlFor={`${id}-negative`}>Task that should stay outside this skill</label>
-            <textarea className={FIELD} id={`${id}-negative`} name="negativeExample" value={draft.negativeExample} onChange={edit} rows={2} maxLength={2000} required />
+            <LimitedTextarea className={FIELD} id={`${id}-negative`} name="negativeExample" value={draft.negativeExample} onChange={edit} rows={2} limit={EXAMPLE_LIMIT} required />
             <DraftChecks result={preview || draft} preview={Boolean(preview)} />
             <div className="flex flex-wrap gap-2">
-              <button className={BUTTON} type="submit">Preview applicability</button>
-              <button className={BUTTON} type="submit" value="enable" disabled={!preview?.canEnable}>Save &amp; enable</button>
+              <button className={BUTTON} type="submit" disabled={exampleOverLimit}>Preview applicability</button>
+              <button className={BUTTON} type="submit" value="enable" disabled={!preview?.canEnable || exampleOverLimit}>Save &amp; enable</button>
             </div>
           </fieldset>
         </form>
@@ -147,8 +155,8 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
             <label className="block text-sm" htmlFor={`${id}-trigger`}>Task trigger phrase</label>
             <input className={FIELD} id={`${id}-trigger`} name="trigger" maxLength={120} required />
             <label className="block text-sm" htmlFor={`${id}-correction`}>Correction or reusable note {excerpts.length > 0 ? '(optional)' : ''}</label>
-            <textarea className={FIELD} id={`${id}-correction`} name="correction" maxLength={2000} rows={3} required={excerpts.length === 0} />
-            <button className={BUTTON} type="submit">Create draft</button>
+            <LimitedTextarea className={FIELD} id={`${id}-correction`} name="correction" value={correctionText} onChange={event => setCorrectionText(event.target.value)} limit={EXAMPLE_LIMIT} rows={3} required={excerpts.length === 0} />
+            <button className={BUTTON} type="submit" disabled={correctionOverLimit}>Create draft</button>
           </fieldset>
         </form>
       )}

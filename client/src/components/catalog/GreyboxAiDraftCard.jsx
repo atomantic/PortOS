@@ -1,7 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useId } from 'react';
 import { Check, Loader2, Sparkles, X } from '../icons';
 import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';
 import SentPromptPanel from '../media/SentPromptPanel';
+
+const INSTRUCTION_LIMIT = 4000;
 
 const AUTO = 'Default — the active provider';
 
@@ -37,7 +40,7 @@ export default function GreyboxAiDraftCard({ saved, manual, blocked, busy, actio
         <label htmlFor={`${id}-instruction`} className="block text-xs text-gray-400 mb-1">
           {saved && !fromScratch ? 'What should change?' : 'Describe the layout'}
         </label>
-        <textarea id={`${id}-instruction`} value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={3} maxLength={4000}
+        <LimitedTextarea id={`${id}-instruction`} value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={3} limit={INSTRUCTION_LIMIT}
           placeholder={saved ? 'Move the DJ booth to the east wall and add a rental counter by the entrance' : 'An oval roller-skating rink, 30 by 14 meters, with a rail, a DJ booth, a snack bar and bench seating along the north wall'}
           className="w-full rounded-lg bg-port-bg border border-port-border p-2 text-sm text-white" />
       </div>
@@ -48,7 +51,7 @@ export default function GreyboxAiDraftCard({ saved, manual, blocked, busy, actio
         </label>
       )}
       {preview && <SentPromptPanel prompt={instruction} sentPrompt={preview.sentPrompt} additions={preview.promptAdditions} />}
-      <button type="button" className={actionButton} onClick={generate} disabled={blocked || !!manual || !instruction.trim()}>
+      <button type="button" className={actionButton} onClick={generate} disabled={blocked || !!manual || !instruction.trim() || isTextOverLimit(instruction, INSTRUCTION_LIMIT)}>
         {busy === 'draft' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
         {busy === 'draft' ? 'Drafting…' : saved && !fromScratch ? 'Draft the edit' : 'Draft a greybox'}
       </button>

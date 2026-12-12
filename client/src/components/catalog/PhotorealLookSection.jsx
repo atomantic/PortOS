@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, Sparkles, X } from '../icons';
 import toast from '../ui/Toast';
@@ -8,6 +9,8 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { draftCatalogPhotorealLook, previewCatalogPhotorealLookPrompt, saveCatalogPhotorealLook } from '../../services/apiCatalog';
 import { formatPercent } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils.js';
+
+const INSTRUCTION_LIMIT = 4000;
 
 const actionButton = 'min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 const EMPTY_LLM = { providerId: '', model: '', effort: '' };
@@ -149,7 +152,7 @@ export default function PhotorealLookSection({ record, scene, readOnly = false, 
             <label htmlFor="photoreal-look-instruction" className="block text-xs text-gray-400 mb-1">
               {useCurrent ? 'What should change?' : 'Describe the look'}
             </label>
-            <textarea id="photoreal-look-instruction" value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={3} maxLength={4000}
+            <LimitedTextarea id="photoreal-look-instruction" value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={3} limit={INSTRUCTION_LIMIT}
               placeholder={useCurrent ? 'Warmer floor, add pink spots on the DJ booth, a little less haze' : 'A 1985 roller rink at night: waxed maple floor, black walls with neon, fluorescent ceiling panels, light haze'}
               className="w-full rounded-lg bg-port-bg border border-port-border p-2 text-sm text-white" />
           </div>
@@ -160,7 +163,7 @@ export default function PhotorealLookSection({ record, scene, readOnly = false, 
             </label>
           )}
           {preview && <SentPromptPanel prompt={instruction} sentPrompt={preview.sentPrompt} additions={preview.promptAdditions} />}
-          <button type="button" className={actionButton} onClick={generate} disabled={blocked || !instruction.trim()}>
+          <button type="button" className={actionButton} onClick={generate} disabled={blocked || !instruction.trim() || isTextOverLimit(instruction, INSTRUCTION_LIMIT)}>
             {busy === 'draft' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
             {busy === 'draft' ? 'Drafting…' : useCurrent ? 'Draft the change' : 'Dress with AI'}
           </button>

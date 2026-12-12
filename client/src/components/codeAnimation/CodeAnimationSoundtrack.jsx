@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +13,8 @@ import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { generateCodeAnimationSoundtrack } from '../../services/apiCodeAnimation.js';
 import { listMusicEngines, previewMusicPrompt } from '../../services/apiMusic.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
+
+const PROMPT_LIMIT = 8000;
 
 // The last mode (music model or coding model) and each mode's picks, reused for
 // every animation.
@@ -102,7 +105,7 @@ export default function CodeAnimationSoundtrack({ job, jobId, soundtrack, audioU
     onReady?.();
   }, [mediaJobId, progress.status, onReady]);
 
-  const canGenerate = !!engine && !engineBlocked && !!prompt.trim() && !starting && !live && filmSec > 0;
+  const canGenerate = !!engine && !engineBlocked && !!prompt.trim() && !isTextOverLimit(prompt, PROMPT_LIMIT) && !starting && !live && filmSec > 0;
 
   const handleGenerate = async () => {
     if (!canGenerate) return;
@@ -176,7 +179,7 @@ export default function CodeAnimationSoundtrack({ job, jobId, soundtrack, audioU
       )}
       <div>
         <label htmlFor="ca-soundtrack-prompt" className={labelClass}>{mode === 'code' ? 'Describe the sound (optional)' : 'Describe the music'}</label>
-        <textarea id="ca-soundtrack-prompt" rows={3} value={prompt} maxLength={8000} disabled={live}
+        <LimitedTextarea id="ca-soundtrack-prompt" rows={3} value={prompt} limit={PROMPT_LIMIT} disabled={live}
           onChange={(event) => setPrompt(event.target.value)}
           placeholder={mode === 'code'
             ? 'Mostly sound effects: whirrs, blips and boops over a soft synth pad'

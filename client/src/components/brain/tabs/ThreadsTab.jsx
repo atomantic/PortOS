@@ -9,6 +9,7 @@
 // drawer's section (`?threadTab=`), so the dashboard widget, unified search and
 // a shared link all land on the same drawer. Full-bleed: this tab owns its own
 // scroll region like the Daily Log.
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Info, Link2, ListTodo, Pin, Plus, Search, Trash2, X } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
@@ -39,6 +40,8 @@ import {
 } from '../../../lib/brainThreads.js';
 import { tagsToArray, tagsToInput } from '../../../lib/tribe.js';
 import { formatCount, formatDateShort, localDateKey } from '../../../lib/formatters';
+
+const NOTES_LIMIT = 20000;
 
 // `?status=` views. `all` is the working set — every non-terminal thread,
 // grouped — and the only view that groups; a single status is one flat list.
@@ -482,7 +485,7 @@ export default function ThreadsTab() {
               <button
                 type="button"
                 onClick={save}
-                disabled={saving || !dirty}
+                disabled={saving || !dirty || isTextOverLimit(draft.notes, NOTES_LIMIT)}
                 className="px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save'}
@@ -583,11 +586,11 @@ export default function ThreadsTab() {
 
             {drawerTab === 'notes' && (
               <FormField label="Notes" hint="Markdown.">
-                <textarea
+                <LimitedTextarea
                   value={draft.notes}
                   onChange={(e) => patchDraft({ notes: e.target.value })}
                   className={`${inputClass} min-h-[16rem] font-mono`}
-                  maxLength={20000}
+                  limit={NOTES_LIMIT}
                 />
               </FormField>
             )}

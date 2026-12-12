@@ -219,6 +219,7 @@ export default function AiAssignmentsTab() {
     setBulkSaving(true);
     let latest = data;
     const savedIds = [];
+    const errors = new Set();
     for (const entry of bulkTargets) {
       const nextModel = entry.modelEditable === false
         ? (entry.model || '')
@@ -229,7 +230,10 @@ export default function AiAssignmentsTab() {
         providerId: toProvider,
         model: nextModel || null,
         ...(entry.effortEditable ? { effort: toEffort || null } : {}),
-      }, { silent: true }).catch(() => null);
+      }, { silent: true }).catch((error) => {
+        if (!error.toasted) errors.add(error.message);
+        return null;
+      });
       if (next) {
         latest = next;
         savedIds.push(entry.id);
@@ -241,7 +245,7 @@ export default function AiAssignmentsTab() {
     setConfirmBulk(false);
     const result = `Replaced ${savedIds.length} of ${bulkTargets.length} assignments`;
     if (savedIds.length === bulkTargets.length) toast.success(result);
-    else toast.error(`${result}. ${bulkTargets.length - savedIds.length} failed.`);
+    else if (errors.size) toast.error(`${result}. ${bulkTargets.length - savedIds.length} failed: ${[...errors].join('; ')}`);
   };
 
   if (loading) {
@@ -281,6 +285,7 @@ export default function AiAssignmentsTab() {
             compact
             label={`Provider for ${entry.label}`}
             providers={providerOptions}
+            knownProviders={data.providers}
             selectedProviderId={draft.providerId}
             disabled={visionUnknown}
             onProviderChange={(nextProviderId) => {
@@ -419,6 +424,7 @@ export default function AiAssignmentsTab() {
                 compact
                 label="Replace from provider"
                 providers={sourceProviders}
+                knownProviders={data.providers}
                 selectedProviderId={fromProvider}
                 onProviderChange={(id) => { setFromProvider(id); setFromModel(''); }}
                 emptyProviderOption="From provider"
@@ -445,6 +451,7 @@ export default function AiAssignmentsTab() {
                 compact
                 label="Replace with provider"
                 providers={data.providers}
+                knownProviders={data.providers}
                 selectedProviderId={toProvider}
                 onProviderChange={(id) => { setToProvider(id); setToModel(''); setToEffort(''); }}
                 emptyProviderOption="To provider"

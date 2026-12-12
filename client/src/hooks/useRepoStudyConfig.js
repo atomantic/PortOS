@@ -6,6 +6,7 @@
  * and the Links tab's on-demand "Update & study". Render with `components/brain/RepoStudyFields`.
  */
 
+import { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useState } from 'react';
 import useProviderModels from './useProviderModels.js';
 import { getApps } from '../services/apiApps.js';
@@ -30,6 +31,8 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
  * @param {string} [options.initialStudyContext] pre-fills the brief (the Links
  *   tab opens the form with the brief the last study was given).
  */
+export const STUDY_CONTEXT_LIMIT = 5000;
+
 export function useRepoStudyConfig({ enabled = true, resetKey = null, initialStudyContext = '' } = {}) {
   const { providers, activeProviderId } = useProviderModels({
     allowDefault: true,
@@ -71,6 +74,7 @@ export function useRepoStudyConfig({ enabled = true, resetKey = null, initialStu
     targetAppId,
     setTargetAppId,
     studyContext,
+    studyContextOverLimit: isTextOverLimit(studyContext, STUDY_CONTEXT_LIMIT),
     setStudyContext,
     providers,
     activeProviderId,

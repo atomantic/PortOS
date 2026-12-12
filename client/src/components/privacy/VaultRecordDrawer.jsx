@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect } from 'react';
 import Drawer from '../Drawer';
 import FormField from '../ui/FormField';
@@ -5,6 +6,8 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { createVaultRecord, updateVaultRecord } from '../../services/apiPrivacy.js';
 import toast from '../ui/Toast';
 import { VAULT_TYPES, VAULT_STATUSES, SENSITIVE_TYPES, INPUT_CLS } from './constants';
+
+const NOTES_LIMIT = 5000;
 
 // Create/edit a single encrypted vault record. Form state is hoisted into this
 // component (never left in uncontrolled inputs) per the drawer convention. On
@@ -87,7 +90,7 @@ export default function VaultRecordDrawer({ open, record, subjectId, onClose, on
     >
       <form
         className="space-y-4"
-        onSubmit={(e) => { e.preventDefault(); save(); }}
+        onSubmit={(e) => { e.preventDefault(); if (!isTextOverLimit(form.notes, NOTES_LIMIT)) save(); }}
       >
         <FormField label="Type">
           <select
@@ -157,12 +160,12 @@ export default function VaultRecordDrawer({ open, record, subjectId, onClose, on
         </label>
 
         <FormField label="Notes">
-          <textarea
+          <LimitedTextarea
             value={form.notes}
             onChange={(e) => set('notes', e.target.value)}
             rows={3}
             className={INPUT_CLS}
-            maxLength={5000}
+            limit={NOTES_LIMIT}
           />
         </FormField>
 
@@ -170,7 +173,7 @@ export default function VaultRecordDrawer({ open, record, subjectId, onClose, on
           <button type="button" onClick={onClose} className="px-3 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || isTextOverLimit(form.notes, NOTES_LIMIT)}
             className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
           >
             {saving ? 'Saving…' : (editing ? 'Save changes' : 'Create record')}

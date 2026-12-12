@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import toast from '../ui/Toast';
+import ListLoadError from '../ui/ListLoadError';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField';
 import useFieldDraft from '../../hooks/useFieldDraft';
@@ -28,16 +29,28 @@ export default function StagePromptModelPicker({ stageName, label = 'Stage LLM',
   const [activeProviderId, setActiveProviderId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
+    setLoadError(null);
     const controller = new AbortController();
     const { signal } = controller;
     Promise.all([
-      getPrompt(stageName, { signal, silent: true }).catch(() => null),
-      getProviders({ signal, silent: true }).catch(() => null),
-    ]).then(([s, p]) => {
+      getPrompt(stageName, { signal, silent: true }).then((value) => ({ value }), (error) => ({ error })),
+      getProviders({ signal, silent: true }).then((value) => ({ value }), (error) => ({ error })),
+    ]).then(([stageResult, providerResult]) => {
       if (cancelled) return;
+      const missing = stageResult.error?.status === 404 || stageResult.error?.statusCode === 404;
+      if ((stageResult.error && !missing) || providerResult.error) {
+        setLoadError(stageResult.error && !missing ? stageResult.error : providerResult.error);
+        setLoaded(true);
+        return;
+      }
+      const s = stageResult.value;
+      const p = providerResult.value;
       // Normalize stage.timeout through parseTimeoutMs so a legacy on-disk
       // garbage value (e.g. `'abc'` from a pre-validation install) doesn't
       // flow into the number input (where it would render blank / log
@@ -51,7 +64,7 @@ export default function StagePromptModelPicker({ stageName, label = 'Stage LLM',
       setLoaded(true);
     });
     return () => { cancelled = true; controller.abort(); };
-  }, [stageName]);
+  }, [stageName, attempt]);
 
   const persist = async (next) => {
     // Snapshot the previous stage from the current closure value BEFORE
@@ -90,6 +103,7 @@ export default function StagePromptModelPicker({ stageName, label = 'Stage LLM',
   }, [providers, stage?.provider]);
 
   if (!loaded) return null;
+  if (loadError) return <ListLoadError what="stage prompt settings" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!stage) {
     return (
       <div className="text-[11px] text-port-error">

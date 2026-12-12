@@ -81,22 +81,19 @@ export default function PrivacyVaultTab({ subjectId }) {
 
   const handleDelete = async (rec) => {
     setConfirmDelete(null);
-    const ok = await deleteVaultRecord(rec.id, { silent: true }).catch(() => null);
+    const ok = await deleteVaultRecord(rec.id).catch(() => null);
     if (ok) {
       setRecords((prev) => prev.filter((r) => r.id !== rec.id));
       toast.success('Vault record deleted');
-    } else {
-      toast.error('Failed to delete record');
     }
   };
 
   const handleToggle = async (rec, field, value) => {
     const prevVal = rec[field];
     setRecords((prev) => prev.map((r) => (r.id === rec.id ? { ...r, [field]: value } : r)));
-    const res = await updateVaultRecord(rec.id, { [field]: value }, { silent: true }).catch(() => null);
+    const res = await updateVaultRecord(rec.id, { [field]: value }).catch(() => null);
     if (!res) {
       setRecords((prev) => prev.map((r) => (r.id === rec.id ? { ...r, [field]: prevVal } : r)));
-      toast.error('Failed to update record');
     } else {
       // The server may coerce (e.g. useForScans forced false for sensitive types).
       setRecords((prev) => prev.map((r) => (r.id === rec.id ? res : r)));

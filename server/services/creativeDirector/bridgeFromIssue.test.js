@@ -95,6 +95,37 @@ describe('produceVideoFromIssue (#2185)', () => {
     expect(proposal.logline).toBe(goodProposal.logline);
   });
 
+  it('passes the first source that fits to the stage and reports the selected stage', async () => {
+    const comicScript = ' ' + 'c'.repeat(8_998) + '\n';
+    mockGetIssue.mockResolvedValue({
+      id: 'iss-1', seriesId: 'ser-1', title: 'T', stages: {
+        prose: { output: 'p'.repeat(20_000) },
+        comicScript: { output: comicScript },
+        idea: { output: 'A beat sheet' },
+      },
+    });
+    const result = await produceVideoFromIssue('iss-1');
+    expect(mockRunStagedLLM.mock.calls[0][1].before).toBe(comicScript);
+    expect(result.sourceStage).toBe('comicScript');
+  });
+
+  it('refuses with the shortest source count when none fit', async () => {
+    mockGetIssue.mockResolvedValue({
+      id: 'iss-1', seriesId: 'ser-1', title: 'T', stages: {
+        prose: { output: 'p'.repeat(20_000) },
+        comicScript: { output: 'c'.repeat(15_000) },
+        idea: { output: 'i'.repeat(12_001) },
+      },
+    });
+    await expect(produceVideoFromIssue('iss-1')).rejects.toMatchObject({
+      code: 'CD_BRIDGE_SOURCE_TOO_LONG',
+      status: 400,
+      message: expect.stringMatching(/12,001 characters \(limit 12,000\)/),
+    });
+    expect(mockRunStagedLLM).not.toHaveBeenCalled();
+    expect(mockCreateProject).not.toHaveBeenCalled();
+  });
+
   it('falls back to the comic script when there is no prose', async () => {
     mockGetIssue.mockResolvedValue({ id: 'iss-1', seriesId: 'ser-1', title: 'T', stages: { comicScript: { output: 'PAGE 1 PANEL 1 ...' } } });
     await produceVideoFromIssue('iss-1');

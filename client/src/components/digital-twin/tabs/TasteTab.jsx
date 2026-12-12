@@ -154,12 +154,10 @@ export default function TasteTab({ onRefresh }) {
       activeSection,
       currentQuestion.questionId,
       answer.trim(),
-      meta,
-      { silent: true }
+      meta
     ).catch(() => null);
 
     if (!result) {
-      toast.error('Failed to save response');
       if (questionRequestRef.current === request) setSubmitting(false);
       return;
     }

@@ -10,6 +10,7 @@
  * form and reopening it must bring the typed draft back. Only Cancel and a
  * successful Save clear it (both route through `onClose`).
  */
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { Loader2 } from '../icons';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
 
@@ -37,20 +38,20 @@ export default function CanonAddEntryForm({ kind, creating = false, draft, onDra
         autoFocus
         aria-label={`New ${kind.singular} name`}
       />
-      <textarea
+      <LimitedTextarea
         value={newDesc}
         onChange={(e) => onDraftChange({ name: newName, description: e.target.value })}
         placeholder={`Describe this ${kind.singular} (optional — image-gen-ready prose)`}
         className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
         rows={2}
-        maxLength={kind.descFieldMax}
+        limit={kind.descFieldMax}
         aria-label={`New ${kind.singular} description`}
       />
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={submitAdd}
-          disabled={!newName.trim() || creating}
+          disabled={!newName.trim() || creating || isTextOverLimit(newDesc, kind.descFieldMax)}
           className="inline-flex items-center gap-1 text-xs px-2 py-1 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded"
         >
           {creating ? <Loader2 size={12} className="animate-spin" /> : null}

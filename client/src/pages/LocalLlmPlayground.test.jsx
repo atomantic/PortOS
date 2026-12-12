@@ -42,7 +42,7 @@ const advancedToggle = () => screen.getByRole('button', { name: /Advanced option
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getLocalLlmStatus.mockResolvedValue({
+  getLocalLlmStatus.mockReset().mockResolvedValue({
     backend: 'ollama',
     ollama: {
       models: [
@@ -201,6 +201,52 @@ describe('LocalLlmPlayground task order', () => {
 });
 
 describe('LocalLlmPlayground', () => {
+  it.each([
+    ['ollama', 'Ollama'],
+    ['lmstudio', 'LM Studio'],
+  ])('keeps the %s selection when listing fails and Retry restores it', async (backend, label) => {
+    const otherBackend = backend === 'ollama' ? 'lmstudio' : 'ollama';
+    const selectedModel = { id: 'chosen-model', name: 'Chosen model' };
+    const otherInventory = { models: [{ id: 'other-model', name: 'Other model' }] };
+    getLocalLlmStatus
+      .mockResolvedValueOnce({ [backend]: { models: [selectedModel] }, [otherBackend]: otherInventory })
+      .mockResolvedValueOnce({
+        [backend]: { models: [], modelsError: 'model endpoint disconnected' },
+        [otherBackend]: otherInventory,
+      })
+      .mockResolvedValueOnce({ [backend]: { models: [selectedModel] }, [otherBackend]: otherInventory });
+    streamLocalLlmTest.mockResolvedValue({ backend, modelId: selectedModel.id, text: 'ok', timings: {} });
+
+    renderPlayground(`/local-llm/playground?backend=${backend}&model=${selectedModel.id}`);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh models' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Could not load ${label} models — model endpoint disconnected`);
+    expect(modelsToggle()).toHaveTextContent(selectedModel.id);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
+    expect(screen.getByText('Other model')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Run chat'));
+    await waitFor(() => expect(streamLocalLlmTest).toHaveBeenCalledWith(
+      expect.objectContaining({ backend, modelId: selectedModel.id }), expect.any(Object),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(modelsToggle()).toHaveTextContent(selectedModel.name);
+  });
+
+  it('shows a retryable listing error when there are no known models', async () => {
+    getLocalLlmStatus.mockResolvedValue({
+      ollama: { models: [], modelsError: 'model endpoint disconnected' },
+      lmstudio: { models: [] },
+    });
+    renderPlayground('/local-llm/playground');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Ollama models');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
+    expect(screen.queryByText('No installed local models found.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No local models installed/)).not.toBeInTheDocument();
+  });
+
   it('shows model size, memory requirements, and use-case tags in the selector', async () => {
     renderPlayground();
 

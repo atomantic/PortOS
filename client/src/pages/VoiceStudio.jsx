@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AudioLines, Plus, Loader2, ArrowLeft, Check } from '../components/icons';
@@ -14,6 +15,9 @@ import { listStudioVoices, getStudioVoice, getVoiceStudioStatus, setupVoiceStudi
   designStudioVoice, assignStudioVoice } from '../services/apiVoice';
 import { getVoiceDesign } from '../services/apiVoiceDesigns';
 import { formatCount } from '../lib/formatters';
+
+const DESCRIPTION_LIMIT = 2000;
+const PREVIEW_TEXT_LIMIT = 400;
 
 const EVENTS = ['voice-studio:changed'];
 const NO_EVENTS = [];
@@ -35,17 +39,18 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
       pitchSemitones: pitch, genSeconds: duration }, { silent: true });
     if (mounted.current) onCreated(result.profile);
   });
-  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!generating) generate(); }}>
+  const overLimit = isTextOverLimit(instructions, DESCRIPTION_LIMIT) || isTextOverLimit(text, PREVIEW_TEXT_LIMIT);
+  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!generating && !overLimit) generate(); }}>
     <h2 className="text-lg font-semibold">Design a character voice</h2>
     <p className="text-sm text-gray-400">AuK-Flash · local Apple Silicon. Describe timbre, accent, age, and delivery, then audition a short line. Each generation saves a new candidate in your library.</p>
     <fieldset disabled={generating} className="min-w-0 space-y-3">
       <div><label htmlFor="voice-label" className="block text-sm mb-1">Voice name</label>
         <input id="voice-label" required maxLength={160} value={label} onChange={event => setLabel(event.target.value)} className={fieldClass} /></div>
       <div><label htmlFor="voice-description" className="block text-sm mb-1">Timbre & character direction</label>
-        <textarea id="voice-description" required maxLength={2000} rows={3} value={instructions} onChange={event => setInstructions(event.target.value)}
+        <LimitedTextarea id="voice-description" required limit={DESCRIPTION_LIMIT} rows={3} value={instructions} onChange={event => setInstructions(event.target.value)}
           placeholder="Warm low alto, slightly raspy texture, rounded vowels, measured delivery…" className={fieldClass} /></div>
       <div><label htmlFor="voice-preview-text" className="block text-sm mb-1">Preview dialogue</label>
-        <textarea id="voice-preview-text" required maxLength={400} rows={2} value={text} onChange={event => setText(event.target.value)} className={fieldClass} /></div>
+        <LimitedTextarea id="voice-preview-text" required limit={PREVIEW_TEXT_LIMIT} rows={2} value={text} onChange={event => setText(event.target.value)} className={fieldClass} /></div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
         <div><label htmlFor="voice-pitch" className="block text-sm">Pitch edit: {pitch} semitones</label>
           <input id="voice-pitch" type="range" min={-12} max={12} step={1} value={pitch} onChange={event => setPitch(Number(event.target.value))} className="w-full" /></div>
@@ -58,7 +63,7 @@ function VoiceDesignForm({ character, source, design, ready, onCreated }) {
       </div>
       <p className="text-xs text-gray-500">Controls apply when you generate. Pace adjusts the target duration; pitch uses a second model edit. Keep the line short enough to fit. First generation also loads the model.</p>
     </fieldset>
-    <button type="submit" disabled={!ready || generating || !label.trim() || !instructions.trim() || !text.trim()} className={buttonClass}>
+    <button type="submit" disabled={overLimit || !ready || generating || !label.trim() || !instructions.trim() || !text.trim()} className={buttonClass}>
       {generating ? <Loader2 size={16} className="animate-spin" /> : <AudioLines size={16} />}
       {generating ? 'Generating voice preview…' : 'Generate & save preview'}
     </button>

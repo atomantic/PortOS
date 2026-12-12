@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { ImagePlus, Loader2, Sparkles, Trash2, X } from '../icons';
 import { analyzeUniverseStyleReference, WORLD_STYLE_REFERENCES_MAX } from '../../services/apiUniverseBuilder.js';
@@ -177,7 +178,7 @@ export default function UniverseStyleReferences({
               </div>
               <div>
                 <label htmlFor="style-reference-prompt" className="mb-1 block text-xs text-gray-400">Recreation prompt (optional before analysis)</label>
-                <textarea id="style-reference-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={PROMPT_MAX} rows={5} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none" />
+                <LimitedTextarea id="style-reference-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} limit={PROMPT_MAX} rows={5} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none" />
               </div>
               <VisionProviderPicker label="Vision model for style analysis" onChange={setVision} />
             </div>
@@ -194,10 +195,10 @@ export default function UniverseStyleReferences({
               </button>
             ) : (
               <>
-                <button type="button" onClick={() => persist(false)} disabled={persisting || !title.trim() || !prompt.trim()} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
+                <button type="button" onClick={() => persist(false)} disabled={persisting || !title.trim() || !prompt.trim() || isTextOverLimit(prompt, PROMPT_MAX)} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
                   Add reference only
                 </button>
-                <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim() || !prompt.trim()} className="inline-flex min-h-[38px] items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+                <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim() || !prompt.trim() || isTextOverLimit(prompt, PROMPT_MAX)} className="inline-flex min-h-[38px] items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
                   {persisting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                   Adopt style + add
                 </button>

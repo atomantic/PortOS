@@ -1,3 +1,5 @@
+import { STUDY_CONTEXT_LIMIT } from '../../hooks/useRepoStudyConfig.js';
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import AgentJobProviderFields from '../cos/AgentJobProviderFields';
 
@@ -54,10 +56,10 @@ export default function RepoStudyFields({
         <label htmlFor={`${idPrefix}-study-context`} className="block text-xs text-gray-400 mb-1">
           {contextLabel} <span className="text-gray-600">(optional)</span>
         </label>
-        <textarea
+        <LimitedTextarea
           id={`${idPrefix}-study-context`}
           rows={3}
-          maxLength={5000}
+          limit={STUDY_CONTEXT_LIMIT}
           value={studyContext}
           onChange={e => setStudyContext?.(e.target.value)}
           placeholder={contextPlaceholder}

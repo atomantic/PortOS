@@ -1,8 +1,11 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { MessageSquareText, Send } from '../icons';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { formatDateShort } from '../../lib/formatters.js';
+
+const FEEDBACK_LIMIT = 4000;
 
 export default function GameFeedback({ history, submitting, onSubmit }) {
   const [prompt, setPrompt] = useState('');
@@ -36,11 +39,11 @@ export default function GameFeedback({ history, submitting, onSubmit }) {
         <DefaultModelRunsOn />
         <div>
           <label htmlFor={promptId} className="mb-1 block text-xs text-gray-400">Review request</label>
-          <textarea
+          <LimitedTextarea
             id={promptId}
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
-            maxLength={4000}
+            limit={FEEDBACK_LIMIT}
             rows={3}
             placeholder="What should the reviewer focus on?"
             className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600"
@@ -49,7 +52,7 @@ export default function GameFeedback({ history, submitting, onSubmit }) {
         </div>
         <button
           type="submit"
-          disabled={submitting || !prompt.trim()}
+          disabled={submitting || !prompt.trim() || isTextOverLimit(prompt, FEEDBACK_LIMIT)}
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           <Send className="h-4 w-4" aria-hidden="true" />

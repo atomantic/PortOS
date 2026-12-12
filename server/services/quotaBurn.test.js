@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { burnBudgetRemaining, evaluateFamilies, selectBurnCandidates, windowKey } from './quotaBurn.js';
+import { parseUsageOutput } from './claudeCodeUsage.js';
 import { normalizeQuotaBurnConfig } from '../lib/quotaBurnConfig.js';
 
 const NOW = Date.parse('2026-07-26T12:00:00.000Z');
@@ -282,6 +283,14 @@ describe('reserve across every window', () => {
     const verdict = evaluateFamilies([twoWindow(100, 2)], family, { now: NOW })[0];
     expect(verdict.candidate).toBeUndefined();
     expect(verdict.skipReason).toMatch(/Weekly at 2% left is at or below the 40% reserve/);
+  });
+
+  it('honors the shared Claude reserve when the CLI includes a day counter', () => {
+    const { limits } = parseUsageOutput(`Current week (all models): 80% used · day 7 of 7 · resets Jul 26 at 1pm (America/Los_Angeles)
+Current week (Fable): 10% used · resets Jul 26 at 1pm (America/Los_Angeles)`, { now: NOW });
+    const [verdict] = evaluateFamilies([quota('claude', null, 0, { limits })], family, { now: NOW });
+    expect(verdict.candidate).toBeUndefined();
+    expect(verdict.skipReason).toContain('Current week (all models) at 20% left is at or below the 40% reserve');
   });
 
   it('burns when EVERY window on the card is above the reserve', () => {

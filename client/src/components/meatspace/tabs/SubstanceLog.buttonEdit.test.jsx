@@ -71,7 +71,7 @@ it.each([
   expect(screen.getByLabelText(buttonName)).toHaveValue(edited.name);
 
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(`Failed to update ${label} button`));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(`Failed to update ${label} button: save failed`));
   expect(update).toHaveBeenNthCalledWith(1, 0, edited, { silent: true });
   expect(screen.getByLabelText(buttonName)).toHaveValue(edited.name);
 

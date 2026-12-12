@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eraser, Loader2, Pencil, RefreshCw, Trash2, Undo2 } from '../icons';
 import AnnotationCanvas from '../media/AnnotationCanvas';
@@ -89,12 +90,12 @@ export default function PanelCorrection({ take, onCorrect, onClose }) {
       </div>
       <div>
         <label htmlFor={fieldId} className="block text-[11px] text-gray-500 mb-0.5">What to change</label>
-        <textarea id={fieldId} value={note} onChange={(event) => setNote(event.target.value)} rows={2}
-          maxLength={STORYBOARD_LIMITS.panelText} placeholder="Move her to the left third, lower angle"
+        <LimitedTextarea id={fieldId} value={note} onChange={(event) => setNote(event.target.value)} rows={2}
+          limit={STORYBOARD_LIMITS.panelText} placeholder="Move her to the left third, lower angle"
           className="w-full min-h-[2.75rem] bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white" />
       </div>
       <div className="flex gap-2">
-        <button type="button" className={actionButton} onClick={redraw} disabled={sending || !note.trim() || !dims}>
+        <button type="button" className={actionButton} onClick={redraw} disabled={sending || !note.trim() || !dims || isTextOverLimit(note, STORYBOARD_LIMITS.panelText)}>
           {sending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />} Redraw
         </button>
         <button type="button" className={actionButton} onClick={onClose} disabled={sending}>Cancel</button>

@@ -1725,9 +1725,9 @@ describe('Provider Service', () => {
     // of `cursor-agent models` — header line, blank line, `<id> - <Label>` rows,
     // trailing `Tip:` paragraph. Shell-script based, so POSIX only; CI is
     // ubuntu-latest and the assertions below are about parsing, not spawning.
-    const writeFakeCursor = async (body) => {
+    const writeFakeCursor = async (body, setup = '') => {
       const path = join(TEST_DATA_DIR, 'cursor-agent');
-      await writeFile(path, `#!/bin/sh\ncat <<'EOF'\n${body}\nEOF\n`);
+      await writeFile(path, `#!/bin/sh\n${setup}\ncat <<'EOF'\n${body}\nEOF\n`);
       await chmod(path, 0o755);
       return path;
     };
@@ -1745,7 +1745,7 @@ describe('Provider Service', () => {
     ].join('\n');
 
     it.skipIf(process.platform === 'win32')('persists the live catalog for a cursor CLI provider', async () => {
-      const command = await writeFakeCursor(SAMPLE);
+      const command = await writeFakeCursor(SAMPLE, '[ -z "$PRIVACY_VAULT_KEY" ] && [ "$CURSOR_API_KEY" = "example-cursor" ] || exit 1');
       const p = await providerService.createProvider({
         name: 'Cursor Agent CLI',
         type: 'cli',
@@ -1754,7 +1754,9 @@ describe('Provider Service', () => {
         defaultModel: 'auto',
       });
 
-      const updated = await providerService.refreshProviderModels(p.id);
+      vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault');
+      vi.stubEnv('CURSOR_API_KEY', 'example-cursor');
+      const updated = await providerService.refreshProviderModels(p.id).finally(() => vi.unstubAllEnvs());
       expect(updated).not.toBeNull();
       // The full list as reported — `-fast` priority-compute twins included, and
       // `auto` retained (cursor's real router id, not a synthetic sentinel).

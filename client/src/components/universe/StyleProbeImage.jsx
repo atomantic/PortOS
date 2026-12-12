@@ -97,7 +97,7 @@ export default function StyleProbeImage({ universe, onUniverseChange, canRender 
     const existing = Array.isArray(universe.styleImageRefs) ? universe.styleImageRefs : [];
     if (existing.includes(filename)) return;
     const next = [...existing, filename];
-    const updated = await updateUniverse(universe.id, { styleImageRefs: next }, { silent: true })
+    const updated = await updateUniverse(universe.id, { styleImageRefs: next })
       .catch(() => null);
     // Only reflect the new ref when the save actually succeeded — otherwise the
     // draft would show an image the server never persisted.

@@ -2,6 +2,7 @@
  * Board game rulebook: ordered sections, each edited in place, reordered, and curated draft → approved, plus the AI writer.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
@@ -88,9 +89,10 @@ function SectionEditor({ game, section, index, count, mutate }) {
   const idp = `tabletop-sec-${section.id}`;
   const patch = (fields, message) => mutate(() => updateTabletopSection(game.id, section.id, fields, silent), message);
 
+  const overLimit = isTextOverLimit(body, TABLETOP_LIMITS.SECTION_BODY_MAX);
   const save = async (event) => {
     event.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || overLimit) return;
     setSaving(true);
     const next = await patch({ title: title.trim(), body }, 'Section saved');
     setSaving(false);
@@ -122,18 +124,18 @@ function SectionEditor({ game, section, index, count, mutate }) {
           </button>
         </div>
         <label htmlFor={`${idp}-body`} className="sr-only">Section text</label>
-        <textarea
+        <LimitedTextarea
           id={`${idp}-body`}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          maxLength={TABLETOP_LIMITS.SECTION_BODY_MAX}
+          limit={TABLETOP_LIMITS.SECTION_BODY_MAX}
           rows={Math.min(16, Math.max(4, body.split('\n').length + 1))}
           className={INPUT}
         />
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="submit"
-            disabled={!dirty || saving || !title.trim()}
+            disabled={!dirty || saving || !title.trim() || overLimit}
             className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
           >
             {saving ? 'Saving…' : 'Save'}

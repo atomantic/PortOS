@@ -1,6 +1,9 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getProviderVisionHealth, testProviderVision, runProviderVisionSuite } from '../../services/apiProviders';
+
+const PROMPT_LIMIT = 8000;
 
 const buttonClass = 'px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-port-text rounded disabled:opacity-50';
 
@@ -53,11 +56,11 @@ export default function ProviderVisionTest({ provider }) {
         <label htmlFor={`${id}-image`} className="block text-sm text-port-text">Stored screenshot filename</label>
         <input id={`${id}-image`} className="w-full bg-port-bg border border-port-border rounded p-2 text-port-text" value={imagePath} maxLength={255} onChange={e => setImagePath(e.target.value)} placeholder="screenshot.png" />
         <label htmlFor={`${id}-prompt`} className="block text-sm text-port-text">Prompt</label>
-        <textarea id={`${id}-prompt`} className="w-full bg-port-bg border border-port-border rounded p-2 text-port-text" value={prompt} maxLength={8000} onChange={e => setPrompt(e.target.value)} />
+        <LimitedTextarea id={`${id}-prompt`} className="w-full bg-port-bg border border-port-border rounded p-2 text-port-text" value={prompt} limit={PROMPT_LIMIT} onChange={e => setPrompt(e.target.value)} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className={buttonClass} disabled={busy || !health?.available || !imagePath.trim()} onClick={() => run(false)}>Run image test</button>
-        <button className={buttonClass} disabled={busy || !health?.available} onClick={() => run(true)}>Run vision suite</button>
+        <button className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available || !imagePath.trim()} onClick={() => run(false)}>Run image test</button>
+        <button className={buttonClass} disabled={busy || isTextOverLimit(prompt, PROMPT_LIMIT) || !health?.available} onClick={() => run(true)}>Run vision suite</button>
         <button className={buttonClass} disabled={busy} onClick={checkHealth}>Check endpoint</button>
       </div>
       {error && <p role="alert" className="text-port-error text-sm">{error}</p>}

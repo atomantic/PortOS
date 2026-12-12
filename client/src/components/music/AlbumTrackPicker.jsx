@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Music2, Plus, Search, X } from '../icons';
 import Modal from '../ui/Modal';
+import ListLoadError from '../ui/ListLoadError';
 import { formatTimecode } from '../../lib/formatters';
 
 // Searchable picker for adding existing library tracks to an album or
 // picking a soundtrack for code animation. The parent owns persistence; this
 // component returns the selected record(s).
-export default function AlbumTrackPicker({ open, tracks = [], onClose, onAdd, title = 'Add tracks', single = false }) {
+export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready', loadError, onRetry, onClose, onAdd, title = 'Add tracks', single = false }) {
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState(() => new Set());
 
@@ -38,6 +39,7 @@ export default function AlbumTrackPicker({ open, tracks = [], onClose, onAdd, ti
   };
 
   const handleAdd = () => {
+    if (loadState !== 'ready') return;
     const selectedTracks = tracks.filter((track) => selectedIds.has(track.id));
     if (selectedTracks.length === 0) return;
     onAdd(selectedTracks);
@@ -72,6 +74,7 @@ export default function AlbumTrackPicker({ open, tracks = [], onClose, onAdd, ti
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search by title or artist…"
+            disabled={loadState !== 'ready'}
             autoFocus
             className="w-full pl-9 pr-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
           />
@@ -79,7 +82,11 @@ export default function AlbumTrackPicker({ open, tracks = [], onClose, onAdd, ti
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 min-h-0">
-        {filteredTracks.length === 0 ? (
+        {loadState === 'error' ? (
+          <ListLoadError what="tracks" error={loadError} onRetry={onRetry} />
+        ) : loadState === 'loading' ? (
+          <p role="status" className="text-sm text-gray-400">Loading tracks…</p>
+        ) : filteredTracks.length === 0 ? (
           <p className="text-sm text-gray-400">No matching tracks.</p>
         ) : (
           <ul className="space-y-2">
@@ -114,7 +121,7 @@ export default function AlbumTrackPicker({ open, tracks = [], onClose, onAdd, ti
         <span className="text-xs text-gray-400">{selectedIds.size} selected</span>
         <div className="flex items-center gap-2">
           <button type="button" onClick={onClose} className="px-3 py-2 rounded text-sm text-gray-400 hover:text-white">Cancel</button>
-          <button type="button" onClick={handleAdd} disabled={selectedIds.size === 0} className="inline-flex items-center gap-2 px-3 py-2 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
+          <button type="button" onClick={handleAdd} disabled={loadState !== 'ready' || selectedIds.size === 0} className="inline-flex items-center gap-2 px-3 py-2 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
             <Plus size={14} aria-hidden="true" /> {single ? 'Select track' : 'Add selected'}
           </button>
         </div>

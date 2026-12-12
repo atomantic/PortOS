@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect } from 'react';
 import { Plus, Pencil, Trash2, ShieldCheck, ShieldOff, ChevronDown, ChevronRight } from '../icons';
 import Drawer from '../Drawer';
@@ -20,6 +21,8 @@ import {
   SUBJECT_RELATIONSHIPS, CONSENT_METHODS, CONSENT_SCOPES, BROKER_CONSENT_PURPOSES,
   INPUT_CLS, labelFor,
 } from './constants';
+
+const NOTE_LIMIT = 2000;
 
 // `self` is excluded — you are always your own subject and consent is implied.
 const ADDABLE_RELATIONSHIPS = SUBJECT_RELATIONSHIPS.filter((r) => r.id !== 'self');
@@ -230,12 +233,10 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
   }, { errorMessage: 'Failed to add household member' });
 
   const handleDelete = async (subject) => {
-    const ok = await deletePrivacySubject(subject.id, { silent: true }).catch(() => null);
+    const ok = await deletePrivacySubject(subject.id).catch(() => null);
     if (ok) {
       toast.success(`${subject.displayName} removed`);
       onDeleted(subject.id);
-    } else {
-      toast.error('Failed to remove household member');
     }
   };
 
@@ -372,7 +373,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
         {adding ? (
           <form
             className="space-y-3 border border-port-border rounded-lg p-3"
-            onSubmit={(e) => { e.preventDefault(); save(); }}
+            onSubmit={(e) => { e.preventDefault(); if (!isTextOverLimit(form.consentNote, NOTE_LIMIT)) save(); }}
           >
             <FormField label="Name">
               <input
@@ -399,13 +400,13 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
             </div>
 
             <FormField label="Consent note">
-              <textarea
+              <LimitedTextarea
                 value={form.consentNote}
                 onChange={(e) => set('consentNote', e.target.value)}
                 rows={2}
                 placeholder="e.g. signed form filed 2026-08-01"
                 className={INPUT_CLS}
-                maxLength={2000}
+                limit={NOTE_LIMIT}
               />
             </FormField>
 
@@ -415,7 +416,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || isTextOverLimit(form.consentNote, NOTE_LIMIT)}
                 className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
               >
                 {saving ? 'Adding…' : 'Add member'}

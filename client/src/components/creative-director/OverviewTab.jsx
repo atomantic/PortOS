@@ -112,11 +112,15 @@ export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueue
         const added = result?.added?.length || 0;
         const composing = Boolean(result?.composing);
         const firstPassQueued = result?.firstPass?.enqueued?.length || 0;
-        const musicBedQueued = Boolean(result?.firstPassMusicBed?.enqueued);
+        const musicBed = result?.firstPassMusicBed;
+        const musicBedQueued = Boolean(musicBed?.enqueued);
+        if (musicBed?.reason === 'prompt-too-long') {
+          toast.info(`Skipped first-pass music bed. The prompt has ${musicBed.promptChars} characters (limit ${musicBed.maxPromptChars}).`);
+        }
         // The music-bed render is a single background `audio` media job — hand its
         // id up so the detail page can watch `audio-gen:*` and toast a failure the
         // user would otherwise only find by polling the Render Queue (#1933).
-        const musicBedJobId = result?.firstPassMusicBed?.jobId || null;
+        const musicBedJobId = musicBed?.jobId || null;
         // When the director starts composing, optimistically flip the status to
         // 'planning' as well — the detail page disables polling for 'draft'
         // projects, so without this the treatment + runs the agent produces stay

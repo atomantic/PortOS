@@ -121,6 +121,23 @@ describe('QuickBrainCapture', () => {
     });
   });
 
+  it('keeps an over-limit link note editable and blocks capture until it fits', async () => {
+    renderWidget();
+    type('https://example.com');
+    const note = screen.getByLabelText(/Why are you saving this link/i);
+    const capture = screen.getByLabelText('Capture');
+    fireEvent.change(note, { target: { value: 'a'.repeat(2001) } });
+    expect(note).toHaveValue('a'.repeat(2001));
+    expect(note).toHaveAttribute('aria-invalid', 'true');
+    expect(capture).toBeDisabled();
+    expect(captureBrainThought).not.toHaveBeenCalled();
+
+    fireEvent.change(note, { target: { value: 'a'.repeat(2000) } });
+    expect(capture).toBeEnabled();
+    fireEvent.click(capture);
+    await waitFor(() => expect(captureBrainThought).toHaveBeenCalledOnce());
+  });
+
   it('does not flag a URL as creative even when the sticky flag is on', async () => {
     localStorage.setItem('brain.captureCreative', 'true');
     renderWidget();

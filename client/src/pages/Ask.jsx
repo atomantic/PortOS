@@ -643,12 +643,14 @@ export default function Ask() {
       // A follow-up already has its conversation ID before the server opens
       // the stream. Only a first question uses the reserved request ID here.
       const stopConversationId = serverConvId ?? requestId;
-      const result = await stopAskTurn(stopConversationId, requestId, {
+      const outcome = await stopAskTurn(stopConversationId, requestId, {
         silent: true, signal: AbortSignal.timeout(10_000),
-      }).catch(() => null);
+      }).then((result) => ({ result }), (error) => ({ error }));
       if (!mountedRef.current || abortRef.current !== controller) return;
-      if (result) stoppedConversation = result.conversation;
-      else toast.error('Could not reload the stopped answer. Reopen the conversation to retry.');
+      if (outcome.result) stoppedConversation = outcome.result.conversation;
+      else if (outcome.error && !outcome.error.toasted) {
+        toast.error(`Could not reload the stopped answer: ${outcome.error.message}`);
+      }
     }
 
     setStreamingTurn(null);

@@ -1,6 +1,9 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
+
+const DESCRIPTION_LIMIT = 2000;
 
 export const CONTINUITY_TYPES = {
   prop: 'Prop',
@@ -43,8 +46,10 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
   const update = (field, value) => setDetails(current => ({ ...current, [field]: value }));
   const setInvariant = (invariantId, text) => update('negatives', details.negatives.map(row =>
     row.id === invariantId ? { ...row, text } : row));
+  const overLimit = isTextOverLimit(details.description, DESCRIPTION_LIMIT);
   const submit = (event) => {
     event.preventDefault();
+    if (overLimit) return;
     const input = { ...details, negatives: details.negatives.filter(row => row.text.trim()) };
     onSubmit(override ? input : { ...input, name, type }, inUniverse);
   };
@@ -67,7 +72,7 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
           onChange={event => setInUniverse(event.target.checked)} /> Save in linked Universe
       </label>}
       <label htmlFor={`${id}-description`} className="block">What must stay consistent
-        <textarea id={`${id}-description`} className={continuityInput} required rows={3} maxLength={2000}
+        <LimitedTextarea id={`${id}-description`} className={continuityInput} required rows={3} limit={DESCRIPTION_LIMIT}
           value={details.description} onChange={event => update('description', event.target.value)} />
       </label>
       <label htmlFor={`${id}-dimensions`} className="block">Dimensions
@@ -98,7 +103,7 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
           onClick={() => setPicker(true)}>Pick reference still</button>
       </div>
       <div className="flex gap-2">
-        <button type="submit" className={`${continuityButton} text-port-accent`}>Save {override ? 'shot override' : 'entity'}</button>
+        <button type="submit" disabled={overLimit} className={`${continuityButton} text-port-accent`}>Save {override ? 'shot override' : 'entity'}</button>
         <button type="button" className={continuityButton} onClick={onCancel}>Cancel</button>
       </div>
     </fieldset>

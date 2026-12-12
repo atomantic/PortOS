@@ -249,10 +249,13 @@ export default function AIProviders() {
         providersFailed = true;
         return null;
       }),
-      getProviderStatuses({ silent: true }).catch(() => ({ providers: {} })),
+      getProviderStatuses({ silent: true }).catch(() => null),
     ]);
     if (!observationMounted.current) return;
-    if (statusRevision === observationRevision.current.status) setStatuses(statusData.providers || {});
+    if (statusRevision === observationRevision.current.status) {
+      setObservationUnavailable(previous => ({ ...previous, status: !statusData?.providers }));
+      if (statusData?.providers) setStatuses(statusData.providers);
+    }
     if (readRevision !== providerListRevision.current.read) return;
     // A successful in-place mutation is newer than this snapshot. Keep its
     // immediate result and reconcile the rest of the list from a fresh read.
@@ -312,13 +315,11 @@ export default function AIProviders() {
   // next failure re-benches it — recovery is "try again now", not "fix the cause".
   const handleRecover = async (id) => {
     setRecovering(prev => ({ ...prev, [id]: true }));
-    const result = await recoverProvider(id, { silent: true }).catch(() => null);
+    const result = await recoverProvider(id).catch(() => null);
     if (result) {
       observationRevision.current.status += 1;
       setStatuses(prev => ({ ...prev, [id]: { ...prev[id], available: true, reason: 'ok', message: 'Provider available', timeUntilRecovery: null } }));
       toast.success('Provider marked available — it will be retried on the next call');
-    } else {
-      toast.error('Could not clear the provider status');
     }
     setRecovering(prev => ({ ...prev, [id]: false }));
   };
@@ -357,12 +358,9 @@ export default function AIProviders() {
   // way to splice a new mode into the list from here.
   const handleAddTuiMode = async (provider) => {
     setAddingTuiMode(prev => ({ ...prev, [provider.id]: true }));
-    const created = await addProviderTuiMode(provider.id, { silent: true }).catch(() => null);
+    const created = await addProviderTuiMode(provider.id).catch(() => null);
     setAddingTuiMode(prev => ({ ...prev, [provider.id]: false }));
-    if (!created) {
-      toast.error(`Could not add an interactive mode for ${provider.name}`);
-      return;
-    }
+    if (!created) return;
     toast.success(`${created.name} added — edit it to change its arguments`);
     loadData();
   };

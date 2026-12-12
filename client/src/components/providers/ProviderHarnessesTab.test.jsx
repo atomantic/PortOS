@@ -161,7 +161,7 @@ describe('ProviderHarnessesTab', () => {
     renderTab();
     const pi = await screen.findByRole('article', { name: /^Pi/ });
     fireEvent.click(within(pi).getByRole('switch'));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Could not enable Pi/)));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not enable Pi: boom'));
     expect(api.getProviderCatalog).toHaveBeenCalledTimes(1);
     expect(within(pi).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });

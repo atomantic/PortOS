@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect, useMemo } from 'react';
 import Drawer from '../Drawer';
 import FormField from '../ui/FormField';
@@ -5,6 +6,8 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { declarePrivacyChange } from '../../services/apiPrivacy.js';
 import toast from '../ui/Toast';
 import { VAULT_TYPES, CHANGE_KINDS, KIND_FOR_TYPE, INPUT_CLS, labelFor } from './constants';
+
+const NOTE_LIMIT = 5000;
 
 // Declare a change-of-address (or any field change): pick the OLD vault record,
 // enter the NEW value, and every org holding the old value flips to
@@ -36,6 +39,7 @@ export default function DeclareChangeDrawer({ open, vaultRecords, onClose, onDec
   const oldRecord = eligible.find((r) => r.id === oldRecordId) || null;
   const derivedKind = oldRecord ? (KIND_FOR_TYPE[oldRecord.type] ?? 'other') : 'other';
 
+  const overLimit = isTextOverLimit(note, NOTE_LIMIT);
   const [declare, declaring] = useAsyncAction(async () => {
     if (!oldRecordId) { toast.error('Pick the record that changed'); return null; }
     if (!removalOnly && !label.trim()) { toast.error('New value label is required'); return null; }
@@ -68,7 +72,7 @@ export default function DeclareChangeDrawer({ open, vaultRecords, onClose, onDec
           No current vault records yet. Add a record in the Vault tab first, then declare a change when its value updates.
         </p>
       ) : (
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); declare(); }}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!overLimit) declare(); }}>
           <FormField label="Record that changed">
             <select
               id="declare-old-record"
@@ -128,13 +132,13 @@ export default function DeclareChangeDrawer({ open, vaultRecords, onClose, onDec
           )}
 
           <FormField label="Note (optional)">
-            <textarea
+            <LimitedTextarea
               id="declare-note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={2}
               className={INPUT_CLS}
-              maxLength={5000}
+              limit={NOTE_LIMIT}
             />
           </FormField>
 
@@ -142,7 +146,7 @@ export default function DeclareChangeDrawer({ open, vaultRecords, onClose, onDec
             <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded border border-port-border text-gray-300 hover:text-white">
               Cancel
             </button>
-            <button type="submit" disabled={declaring} className="px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+            <button type="submit" disabled={declaring || overLimit} className="px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
               {declaring ? 'Declaring…' : 'Declare change'}
             </button>
           </div>

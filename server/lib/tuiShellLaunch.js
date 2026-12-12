@@ -14,7 +14,7 @@ import { resolveInteractiveShell } from './interactiveShellResolver.js';
 import { composeProviderEnv } from './cliChildEnv.js';
 import { applyCredentialBootstrap } from './credentialBootstrap.js';
 import { commandOutput } from './commandExists.js';
-import { findCommandOnPath } from './processEnv.js';
+import { cliProbeEnv, findCommandOnPath } from './processEnv.js';
 import { argvHasFlag, isOpencodeCommand, parseOpencodeConfigContent } from './provider/providerModels.js';
 
 const OPENCODE_TUI_VALUES = new Map([
@@ -99,7 +99,7 @@ export async function prepareTuiShellLaunch(provider, cwd) {
   const invocation = resolveTuiShellInvocation(provider);
   if (!invocation) return null;
   if (!isOpencodeCommand(invocation.command)) return formatTuiShellLaunch(provider, invocation);
-  const env = { ...process.env, ...invocation.env };
+  const env = { ...cliProbeEnv(provider, provider.defaultModel), ...invocation.env };
   const executable = findCommandOnPath(invocation.command, { env, cwd }) || invocation.command;
   const version = await commandOutput(executable, ['--version'], { env, cwd, timeoutMs: 2_000 });
   if (!/^(?:opencode\s+)?v?2\.\d+\.\d+\b/i.test(version || '')) return formatTuiShellLaunch(provider, invocation);

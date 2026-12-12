@@ -1,5 +1,5 @@
 import { onTestFinished, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
@@ -433,6 +433,18 @@ describe('Code Animation page', () => {
     await waitFor(() => expect(listCodeAnimationJobPage).toHaveBeenCalledTimes(3));
   });
 
+  it('keeps an over-limit animation concept and blocks building the prompt', async () => {
+    getCodeAnimationOptions.mockResolvedValueOnce({ ...OPTIONS, limits: { ...OPTIONS.limits, conceptMax: 20 } });
+    await renderPage();
+    const concept = screen.getByLabelText(/what happens/i);
+    const text = 'A paper lantern in a misty harbor';
+    fireEvent.change(concept, { target: { value: text } });
+    expect(concept).toHaveValue(text);
+    expect(concept).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /build prompt/i })).toBeDisabled();
+    expect(buildCodeAnimationPrompt).not.toHaveBeenCalled();
+  });
+
   it('builds a universe-styled prompt that follows the universe mood board by default', async () => {
     const user = userEvent.setup();
     await renderPage();
@@ -655,6 +667,20 @@ describe('Code Animation page', () => {
     await user.click(screen.getByRole('button', { name: /build prompt/i }));
     await waitFor(() => expect(buildCodeAnimationPrompt).toHaveBeenCalled());
     expect(buildCodeAnimationPrompt.mock.calls[0][0].moodBoardId).toBe('');
+  });
+
+  it('shows an error in the track picker and restores choices on retry', async () => {
+    const user = userEvent.setup();
+    listTracks.mockRejectedValueOnce(new Error('Tracks offline')).mockResolvedValueOnce({ tracks: [
+      { id: 'example-track', title: 'Example track', audioFilename: 'example.mp3' },
+    ] });
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: /pick from music library/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load tracks');
+    expect(screen.queryByText('No matching tracks.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select track' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: 'Select Example track' })).toBeEnabled();
   });
 
   it('picks a track from the music library, shows library badge, and sends track audio in brief', async () => {

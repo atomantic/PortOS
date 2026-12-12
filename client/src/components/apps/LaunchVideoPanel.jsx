@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Download, Images, Upload, X } from '../icons';
@@ -21,6 +22,9 @@ import { trackAudioUrl } from '../../services/apiTracks';
 import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
+
+const DIRECTION_LIMIT = 2000;
+const FEEDBACK_LIMIT = 4000;
 
 const LAUNCH_VIDEO_EVENTS = ['video-gen:completed'];
 
@@ -113,7 +117,7 @@ function LaunchVideoForm({ appId, onQueued }) {
   };
 
   const [submit, running] = useAsyncAction(async () => {
-    if (submitting.current) return;
+    if (submitting.current || isTextOverLimit(direction, DIRECTION_LIMIT)) return;
     submitting.current = true;
     await createAppLaunchVideo(appId, {
       // A single frame keeps the original `format` request shape.
@@ -139,7 +143,7 @@ function LaunchVideoForm({ appId, onQueued }) {
       </select>
       <p id="launch-tone-description" className="text-sm text-port-text-muted">{LAUNCH_VIDEO_TONE_OPTIONS.find(option => option.id === tone)?.description}</p>
     </div>
-    <div><label htmlFor="launch-direction">Direction (optional)</label><textarea id="launch-direction" className={inputClass} maxLength={2000} value={direction} onChange={event => setDirection(event.target.value)} /></div>
+    <div><label htmlFor="launch-direction">Direction (optional)</label><LimitedTextarea id="launch-direction" className={inputClass} limit={DIRECTION_LIMIT} value={direction} onChange={event => setDirection(event.target.value)} /></div>
     <fieldset className="space-y-2">
       <legend>Style reference (optional)</legend>
       <p className="text-sm text-port-text-muted">A frame, a short clip, or a Media History image or video. The agent studies its palette, type, shot lengths, transitions, camera and texture for the style sheet. The reference’s content, logos and characters stay out of the film.</p>
@@ -248,7 +252,7 @@ function LaunchVideoForm({ appId, onQueued }) {
       </ul>}
     </fieldset>}
     <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in CoS agents.</p>
-    <button type="submit" className={buttonClass} disabled={running || referenceUploading || !formats.length || duration === '' || (music && !generateMusic && !musicTrack)}>{running ? 'Queuing…' : 'Queue launch video'}</button>
+    <button type="submit" className={buttonClass} disabled={running || referenceUploading || !formats.length || isTextOverLimit(direction, DIRECTION_LIMIT) || duration === '' || (music && !generateMusic && !musicTrack)}>{running ? 'Queuing…' : 'Queue launch video'}</button>
   </form>;
 }
 
@@ -258,7 +262,7 @@ function ReviseLaunchVideo({ appId, videoId }) {
   const submitting = useRef(false);
   const picker = useRunWithPicker();
   const [revise, running] = useAsyncAction(async () => {
-    if (submitting.current || !feedback.trim()) return;
+    if (submitting.current || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)) return;
     submitting.current = true;
     await createAppLaunchVideo(appId, { sourceVideoId: videoId, feedback: feedback.trim(), ...picker.pin }, { silent: true })
       .then(result => setTaskId(result.taskId))
@@ -269,9 +273,9 @@ function ReviseLaunchVideo({ appId, videoId }) {
     <p className="text-sm text-port-text-muted">Give feedback on the selected video. The agent edits a copy and saves a new version, preserving this take.</p>
     {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to="/cos/agents">Follow the revision in CoS agents</Link></p> : <>
       <label htmlFor="launch-feedback">Feedback</label>
-      <textarea id="launch-feedback" className={inputClass} required maxLength={4000} value={feedback} disabled={running} onChange={event => setFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
+      <LimitedTextarea id="launch-feedback" className={inputClass} required limit={FEEDBACK_LIMIT} value={feedback} disabled={running} onChange={event => setFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
       <ProviderModelSelector {...picker.selectorProps} />
-      <button type="submit" className={buttonClass} disabled={running || !feedback.trim()}>{running ? 'Queuing revision…' : 'Revise as new version'}</button>
+      <button type="submit" className={buttonClass} disabled={running || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)}>{running ? 'Queuing revision…' : 'Revise as new version'}</button>
     </>}
   </form>;
 }

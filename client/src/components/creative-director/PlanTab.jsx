@@ -1,7 +1,10 @@
+import { CREATIVE_DIRECTOR_GOAL_MAX } from '../../lib/creativeDirectorPlan.js';
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { SkipForward, RotateCw, CheckCircle2, RefreshCw, AlertTriangle, Sparkles, ExternalLink } from '../icons';
 import toast from '../ui/Toast';
+import ListLoadError from '../ui/ListLoadError';
 import Drawer from '../Drawer';
 import DirectiveComposer from './DirectiveComposer.jsx';
 import {
@@ -28,7 +31,8 @@ const Badge = ({ tone, children, title }) => (
 const EMPTY_DIRECTIVE = { goal: '', deliverables: [], constraints: { universeId: null, seriesId: null, budgetCap: null } };
 
 export default function PlanTab({ project, onProjectUpdate }) {
-  const [catalog, setCatalog] = useState({ tools: [], mode: 'execute', budget: { withinBudget: true } });
+  const [catalogOutcome, setCatalogOutcome] = useState(null);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [busyStep, setBusyStep] = useState(null); // `${stepId}:${action}` while a triage call is in flight
   const [replanning, setReplanning] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -38,25 +42,29 @@ export default function PlanTab({ project, onProjectUpdate }) {
   const [draft, setDraft] = useState(EMPTY_DIRECTIVE);
   const [savingDirective, setSavingDirective] = useState(false);
 
-  // Tool catalog drives cost-class badges + the dry-run banner + approval gating.
-  // Scoped to project.id so a project's daily budgetCap status stays accurate.
-  // Fetched silently (the board degrades gracefully to no cost badges on failure
-  // rather than toasting on a passive tab open).
+  // Refresh mode and budget metadata when this project's plan changes.
+  const { id: projectId, status, updatedAt } = project;
+  const budgetCap = project.directive?.constraints?.budgetCap;
+  const runCount = project.runs?.length;
+  const catalogRequest = useMemo(() => ({ projectId, budgetCap, status, runCount, updatedAt, catalogAttempt }),
+    [projectId, budgetCap, status, runCount, updatedAt, catalogAttempt]);
   useEffect(() => {
-    let alive = true;
-    getCreativeToolCatalog({ projectId: project.id, silent: true })
-      .then((data) => { if (alive && data) setCatalog(data); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [project.id, project.directive?.constraints?.budgetCap, project.status, project.runs?.length, project.updatedAt]);
+    let active = true;
+    getCreativeToolCatalog({ projectId: catalogRequest.projectId, silent: true })
+      .then((data) => {
+        if (!Array.isArray(data?.tools)) throw new Error('Invalid creative tool catalog');
+        if (active) setCatalogOutcome({ catalogRequest, catalog: data });
+      })
+      .catch((error) => {
+        if (active) setCatalogOutcome({ catalogRequest, error: error instanceof Error ? error : new Error('Request failed') });
+      });
+    return () => { active = false; };
+  }, [catalogRequest]);
 
-  const toolMap = useMemo(() => {
-    const m = new Map();
-    for (const t of (catalog.tools || [])) m.set(t.id, t);
-    return m;
-  }, [catalog.tools]);
-
-  const withinBudget = catalog.budget?.withinBudget !== false;
+  const currentCatalog = catalogOutcome?.catalogRequest === catalogRequest ? catalogOutcome : null;
+  const catalog = currentCatalog?.catalog;
+  const toolMap = useMemo(() => catalog ? new Map(catalog.tools.map((tool) => [tool.id, tool])) : null, [catalog]);
+  const withinBudget = catalog?.budget?.withinBudget;
   const steps = useMemo(
     () => annotatePlanSteps(project.plan?.steps, project.runs, toolMap, { withinBudget }),
     [project.plan, project.runs, toolMap, withinBudget],
@@ -76,6 +84,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
   }, [setSearchParams]);
 
   const submitDirective = async () => {
+    if (isTextOverLimit(draft.goal, CREATIVE_DIRECTOR_GOAL_MAX)) return;
     if (!draft.goal.trim()) { toast.error('Goal is required'); return; }
     setSavingDirective(true);
     const updated = await setCreativeDirectorDirective(project.id, {
@@ -91,6 +100,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
   };
 
   const runStepAction = async (stepId, action) => {
+    if (action === 'retry' && !catalog) return;
     const key = `${stepId}:${action}`;
     setBusyStep(key);
     const updated = await updateCreativeDirectorPlanStep(project.id, stepId, action, { silent: true })
@@ -136,7 +146,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
         <button onClick={closeComposer} className="px-3 py-1.5 rounded text-sm bg-port-bg border border-port-border">Cancel</button>
         <button
           onClick={submitDirective}
-          disabled={savingDirective || !draft.goal.trim()}
+          disabled={savingDirective || !draft.goal.trim() || isTextOverLimit(draft.goal, CREATIVE_DIRECTOR_GOAL_MAX)}
           className="px-3 py-1.5 rounded text-sm bg-port-accent text-white disabled:opacity-50"
         >
           {savingDirective ? 'Saving…' : (project.directive ? 'Save & re-plan' : 'Set directive & plan')}
@@ -190,7 +200,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
             {project.directive.constraints?.budgetCap != null && (
               <div className="text-xs text-port-text-muted mt-2">
                 Budget cap: {formatCount(project.directive.constraints.budgetCap, { fallback: '0' })} actions/day
-                {catalog.budget?.project && catalog.budget.project.budgetCap === project.directive.constraints.budgetCap && (
+                {catalog?.budget?.project && catalog.budget.project.budgetCap === project.directive.constraints.budgetCap && (
                   <span className={catalog.budget.project.withinBudget === false ? 'text-port-warning ml-1.5' : 'ml-1.5'}>
                     ({formatCount(catalog.budget.project.used, { fallback: '0' })}/{formatCount(catalog.budget.project.budgetCap, { fallback: '0' })} used today
                     {catalog.budget.project.withinBudget === false ? ' — exhausted' : ''})
@@ -208,8 +218,19 @@ export default function PlanTab({ project, onProjectUpdate }) {
         </div>
       </div>
 
+      {!catalog && (
+        currentCatalog?.error ? (
+          <div className="space-y-1">
+            <ListLoadError what="the creative tool catalog" error={currentCatalog.error} onRetry={() => setCatalogAttempt((attempt) => attempt + 1)} />
+            <p className="text-xs text-port-text-muted">Approval requirements are unavailable until the tool catalog loads.</p>
+          </div>
+        ) : (
+          <p role="status" className="text-xs text-port-text-muted">Loading creative tools and approval requirements…</p>
+        )
+      )}
+
       {/* Dry-run banner */}
-      {catalog.mode === 'dry-run' && (
+      {catalog?.mode === 'dry-run' && (
         <div className="bg-port-accent/10 border border-port-accent/40 rounded p-3 text-xs text-port-accent">
           Creative autonomy is in <span className="font-semibold">dry-run</span> mode — plan steps are previewed
           (cost classes shown below) but not executed. Switch to <span className="font-mono">execute</span> in{' '}
@@ -219,7 +240,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
           to run the plan.
         </div>
       )}
-      {catalog.mode === 'off' && (
+      {catalog?.mode === 'off' && (
         <div className="bg-port-warning/10 border border-port-warning/40 rounded p-3 text-xs text-port-warning">
           Creative autonomy is <span className="font-semibold">off</span> — the plan will not execute until you
           enable it in{' '}
@@ -244,7 +265,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
               <button
                 key={s.stepId}
                 onClick={() => runStepAction(s.stepId, 'retry')}
-                disabled={busyStep === `${s.stepId}:retry`}
+                disabled={!catalog || busyStep === `${s.stepId}:retry`}
                 className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent/30 text-port-accent disabled:opacity-50"
               >
                 <RotateCw className="w-3 h-3" /> Resume &ldquo;{s.stepId}&rdquo;
@@ -264,10 +285,14 @@ export default function PlanTab({ project, onProjectUpdate }) {
           {Object.entries(statusCounts).filter(([, n]) => n > 0).map(([status, n]) => (
             <Badge key={status} tone={PLAN_STEP_STATUS_META[status]?.tone}>{n} {PLAN_STEP_STATUS_META[status]?.label || status}</Badge>
           ))}
-          <span className="text-port-text-muted ml-2">cost:</span>
-          {Object.entries(costCounts).filter(([, n]) => n > 0).map(([cls, n]) => (
-            <Badge key={cls} tone={COST_CLASS_META[cls]?.tone}>{n} {COST_CLASS_META[cls]?.label || cls}</Badge>
-          ))}
+          {catalog && (
+            <>
+              <span className="text-port-text-muted ml-2">cost:</span>
+              {Object.entries(costCounts).filter(([, n]) => n > 0).map(([cls, n]) => (
+                <Badge key={cls} tone={COST_CLASS_META[cls]?.tone}>{n} {COST_CLASS_META[cls]?.label || cls}</Badge>
+              ))}
+            </>
+          )}
         </div>
       )}
 
@@ -327,7 +352,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
                       <div className="text-xs text-port-warning mt-1">
                         {s.destructive
                           ? 'Destructive step — needs approval before it runs.'
-                          : (catalog.budget?.reason === 'project-budget' || s.result?.reason === 'project-budget'
+                          : (catalog?.budget?.reason === 'project-budget' || s.result?.reason === 'project-budget'
                             ? 'Over the action budget (project daily cap reached) — raise the directive cap, then approve.'
                             : 'Over the action budget — raise the cap, then approve.')}
                       </div>
@@ -343,7 +368,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
                         <CheckCircle2 className="w-3 h-3" /> Approve
                       </button>
                     )}
-                    {canRetry && !needsApproval && (
+                    {catalog && canRetry && !needsApproval && (
                       <button
                         onClick={() => runStepAction(s.stepId, 'retry')}
                         disabled={busyStep === `${s.stepId}:retry`}

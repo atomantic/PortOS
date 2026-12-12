@@ -9,6 +9,7 @@
  * — assigning it as that noun's style/reference image so subsequent renders
  * seed from it.
  */
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { ImagePlus, Loader2, Sparkles, X } from '../icons';
 import Modal from '../ui/Modal';
@@ -18,6 +19,8 @@ import { KIND_NOUN } from './VisionDescribeModal';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { correctEntityFromImage, applyCanonImageCorrection } from '../../services/apiUniverseBuilder';
+
+const PROPOSED_TEXT_LIMIT = 2000;
 
 export default function CorrectiveReferenceModal({
   open, kind, entryName, universeId, entryId, onApplied, onClose,
@@ -155,12 +158,12 @@ export default function CorrectiveReferenceModal({
                 <label htmlFor="corrective-reference-proposed" className="text-[11px] uppercase tracking-wide text-port-accent mb-1 block">
                   Proposed correction (edit before applying if you like)
                 </label>
-                <textarea
+                <LimitedTextarea
                   id="corrective-reference-proposed"
                   value={proposedText}
                   onChange={(e) => setProposedText(e.target.value)}
                   rows={6}
-                  maxLength={2000}
+                  limit={PROPOSED_TEXT_LIMIT}
                   className="w-full rounded border border-port-accent/30 p-2 text-xs text-gray-200 whitespace-pre-wrap bg-port-bg"
                 />
               </div>
@@ -168,7 +171,7 @@ export default function CorrectiveReferenceModal({
             <button
               type="button"
               onClick={apply}
-              disabled={applying || !proposedText.trim()}
+              disabled={applying || !proposedText.trim() || isTextOverLimit(proposedText, PROPOSED_TEXT_LIMIT)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
             >
               {applying ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}

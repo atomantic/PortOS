@@ -151,7 +151,7 @@ export default function PrivacyChangesTab({ subjectId }) {
     setExpanded(eventId);
     setDetail(null);
     setDetailLoading(true);
-    const d = await getPrivacyChange(eventId, { silent: true }).catch(() => null);
+    const d = await getPrivacyChange(eventId).catch(() => null);
     setDetailLoading(false);
     setDetail(d);
   };

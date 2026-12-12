@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Loader2, Music, Sparkles, Trash2, Upload, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
@@ -12,6 +13,8 @@ import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
 import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
+
+const MUSIC_PROMPT_LIMIT = 800;
 
 export default function AudioMusicSection({ issueId, music, generatorStatus, job, registerJobs, onStageUpdate }) {
   const { generators, generatorsError, genEngines, loadGenerators } = generatorStatus;
@@ -242,12 +245,12 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 <>
                   <div>
                     <label htmlFor="musicgen-prompt" className="block text-xs text-gray-400 mb-1">Describe the music</label>
-                    <textarea
+                    <LimitedTextarea
                       id="musicgen-prompt"
                       value={genPrompt}
                       onChange={(e) => setGenPrompt(e.target.value)}
                       rows={2}
-                      maxLength={800}
+                      limit={MUSIC_PROMPT_LIMIT}
                       placeholder="e.g. tense cinematic synth pad, slow build, minor key"
                       className="w-full px-2 py-1.5 bg-port-card border border-port-border rounded text-white text-sm"
                     />
@@ -277,7 +280,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                     <button
                       type="button"
                       onClick={handleGenerateMusic}
-                      disabled={generating || rendering || !!activeEngineReason || !genPrompt.trim()}
+                      disabled={generating || rendering || !!activeEngineReason || !genPrompt.trim() || isTextOverLimit(genPrompt, MUSIC_PROMPT_LIMIT)}
                       className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50"
                     >
                       {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}

@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { ImageIcon, Loader2, Plus, Save, Sparkles, Trash2, X } from '../icons';
@@ -21,9 +22,10 @@ export default function PersonaMasterDetail({
 }) {
   const navigate = useNavigate();
   // Collapsible groups after the portrait; their keys share one form and one save.
+  const formFields = useMemo(() => [...fields, ...sections.flatMap(section => section.fields)], [fields, sections]);
   const formKeys = useMemo(
-    () => [...fields, ...sections.flatMap((section) => section.fields)].map(({ key }) => key).concat(portrait.imageKey),
-    [fields, sections, portrait.imageKey],
+    () => formFields.map(({ key }) => key).concat(portrait.imageKey),
+    [formFields, portrait.imageKey],
   );
   const emptyForm = useMemo(() => Object.fromEntries(formKeys.map((key) => [key, ''])), [formKeys]);
   const fetchRecords = useCallback(async () => {
@@ -53,6 +55,7 @@ export default function PersonaMasterDetail({
     [records, selectedId, isCreate],
   );
   const notFound = !isCreate && !!selectedId && listState === 'ready' && !selected;
+  const overLimit = formFields.some(field => field.type === 'textarea' && isTextOverLimit(form[field.key], field.maxLength));
   const canGenerate = !!(form[portrait.descriptionKey]?.trim() || form[portrait.styleKey]?.trim());
 
   const setImage = (url) => setForm((current) => ({ ...current, [portrait.imageKey]: url }));
@@ -135,6 +138,7 @@ export default function PersonaMasterDetail({
   };
 
   const handleSave = async () => {
+    if (overLimit) return;
     const name = form.name.trim();
     if (!name) {
       toast.error(`${singular} name is required`);
@@ -277,7 +281,7 @@ export default function PersonaMasterDetail({
                   )}
                   <div className="flex-1 space-y-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <button type="button" onClick={handleGenerate} disabled={isGenerating || !canGenerate} title={canGenerate ? portrait.generateTitle : `Add a physical description or ${portrait.styleLabel.toLowerCase()} first`} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
+                      <button type="button" onClick={handleGenerate} disabled={isGenerating || !canGenerate || overLimit} title={canGenerate ? portrait.generateTitle : `Add a physical description or ${portrait.styleLabel.toLowerCase()} first`} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50">
                         {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Generate
                       </button>
                       <button type="button" onClick={() => setGalleryOpen(true)} disabled={isGenerating} title="Pick a gallery image, or upload one from this device" className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-white text-sm hover:border-port-accent disabled:opacity-50"><ImageIcon size={14} /> Choose or upload</button>
@@ -304,7 +308,7 @@ export default function PersonaMasterDetail({
               })}
 
               <div className="flex items-center gap-2 pt-1 flex-wrap">
-                <button type="button" onClick={handleSave} disabled={saving || !form.name.trim()} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50">
+                <button type="button" onClick={handleSave} disabled={saving || !form.name.trim() || overLimit} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50">
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {isCreate ? 'Create' : 'Save'}
                 </button>
                 {!isCreate && selected ? (
@@ -330,16 +334,16 @@ const NO_SECTIONS = [];
 
 function PersonaField({ field, value, onChange }) {
   const counter = field.counter
-    ? <span className="block text-[11px] text-gray-500 mt-1 tabular-nums">{countWords(value)} words · {value.length}/{field.maxLength} characters</span>
+    ? <span className="block text-[11px] text-gray-500 mt-1 tabular-nums">{countWords(value)} words{field.type === 'textarea' ? '' : ` · ${value.length}/${field.maxLength} characters`}</span>
     : null;
   return (
     <Field compact label={field.label} hint={field.hint}>
       {field.type === 'textarea' ? (
-        <textarea
+        <LimitedTextarea
           value={value}
           onChange={(event) => onChange(field.key, event.target.value)}
           rows={field.rows}
-          maxLength={field.maxLength}
+          limit={field.maxLength}
           placeholder={field.placeholder}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
         />

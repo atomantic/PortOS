@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => null }));
 import { render, screen, fireEvent } from '@testing-library/react';
 import GoalPlanSection from './GoalPlanSection';
 

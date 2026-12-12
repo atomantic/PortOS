@@ -38,7 +38,7 @@ function FastCodeAnimation() {
   const selection = { providerId: defaultModel.providerId, model: defaultModel.model, effort: defaultModel.effort };
   const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, output } =
     useCodeAnimationRunner({ jobId, draftId: routeParams.draftId, selection });
-  const { playableTracks, handlePickTrack } = assets;
+  const { playableTracks, trackResource, handlePickTrack } = assets;
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -75,6 +75,9 @@ function FastCodeAnimation() {
       <AlbumTrackPicker
         open={trackPickerOpen}
         tracks={playableTracks}
+        loadState={trackResource.state}
+        loadError={trackResource.error}
+        onRetry={trackResource.retry}
         onClose={() => setTrackPickerOpen(false)}
         onAdd={([selected]) => {
           if (selected) handlePickTrack(selected);

@@ -238,18 +238,25 @@ export default function LocalLlmPlayground() {
     return map;
   }, [loadedModels, loadedUnknown]);
 
+  const managedListingErrors = MANAGED_BACKENDS.flatMap((backend) => {
+    const message = status?.[backend]?.modelsError;
+    return message ? [{ backend, message }] : [];
+  });
+  const inventoryIncomplete = Boolean(modelLoadError || runtimeError || managedListingErrors.length
+    || offlineRuntimes.some((runtime) => runtime.error));
+
   useEffect(() => {
     if (loadingStatus || status == null || runtimeRows == null) return;
     const installedKeys = new Set(installedTargets.map(localLlmTargetKey));
     setSelectedTargets((previous) => {
-      // A runtime whose listing failed (whole request, or its own row's `error`) has an unknown inventory, not an
-      // empty one: keep its targets so a transient failure cannot swap the selected model for another backend's.
-      const inventoryUnknown = (backend) => !MANAGED_BACKENDS.includes(backend)
-        && (Boolean(runtimeError) || Boolean(runtimeRows.find((r) => r.id === backend)?.error));
+      // Keep selections from failed listings so a temporary outage cannot swap backends.
+      const inventoryUnknown = (backend) => MANAGED_BACKENDS.includes(backend)
+        ? modelLoadError || status[backend]?.modelsError
+        : runtimeError || runtimeRows.find((r) => r.id === backend)?.error;
       const next = previous.filter((target) => installedKeys.has(localLlmTargetKey(target)) || inventoryUnknown(target.backend));
       return next.length === previous.length ? previous : next;
     });
-  }, [installedTargets, loadingStatus, runtimeError, runtimeRows, status]);
+  }, [installedTargets, loadingStatus, modelLoadError, runtimeError, runtimeRows, status]);
 
   useEffect(() => {
     if (selectedTargets.length > 0 || installedTargets.length === 0) return;
@@ -418,6 +425,9 @@ export default function LocalLlmPlayground() {
             offlineRuntimes={offlineRuntimes}
             loadingStatus={loadingStatus}
             modelLoadError={modelLoadError}
+            managedListingErrors={managedListingErrors}
+            inventoryIncomplete={inventoryIncomplete}
+            onRetry={loadStatus}
             runtimeError={runtimeError}
           />
 
@@ -477,7 +487,9 @@ export default function LocalLlmPlayground() {
                       picker when the inventory is empty. */}
                   {!loadingStatus && selectedTargets.length === 0 && (
                     <span className="text-xs text-port-warning">
-                      {installedTargets.length === 0 ? (
+                      {installedTargets.length === 0 && inventoryIncomplete ? (
+                        'Model inventory is unavailable. Check Models for details.'
+                      ) : installedTargets.length === 0 ? (
                         <>
                           No local models installed —{' '}
                           <Link to="/models/llms" className="text-port-accent hover:underline">install one</Link>

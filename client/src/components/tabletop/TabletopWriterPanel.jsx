@@ -10,6 +10,7 @@
  * its issues and "Load into editor" hands it to the rules editor unsaved.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
@@ -29,6 +30,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
   const [adding, setAdding] = useState(false);
   const mountedRef = useMounted();
   const inputId = `tabletop-writer-${target}`;
+  const overLimit = isTextOverLimit(request, TABLETOP_LIMITS.WRITER_REQUEST_MAX);
   const body = () => ({ target, ...(kind ? { kind } : {}), request: request.trim() });
 
   const showPrompt = async () => {
@@ -41,7 +43,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
 
   const draft = async (event) => {
     event.preventDefault();
-    if (running || !request.trim()) return;
+    if (running || !request.trim() || overLimit) return;
     setRunning(true);
     const next = await runTabletopWriter(game.id, body(), silent).catch((err) => {
       if (mountedRef.current) toast.error(`Writer failed: ${err.message}`);
@@ -82,11 +84,11 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
         <label htmlFor={inputId} className="block text-sm font-medium text-white">
           Draft with AI{kind ? ` — ${TABLETOP_COMPONENT_KIND_LABELS[kind].toLowerCase()}s` : ''}
         </label>
-        <textarea
+        <LimitedTextarea
           id={inputId}
           value={request}
           onChange={(e) => setRequest(e.target.value)}
-          maxLength={TABLETOP_LIMITS.WRITER_REQUEST_MAX}
+          limit={TABLETOP_LIMITS.WRITER_REQUEST_MAX}
           rows={3}
           placeholder={placeholder}
           className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white"
@@ -94,7 +96,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="submit"
-            disabled={running || !request.trim()}
+            disabled={running || !request.trim() || overLimit}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -103,7 +105,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
           <button
             type="button"
             onClick={showPrompt}
-            disabled={running || !request.trim()}
+            disabled={running || !request.trim() || overLimit}
             className="inline-flex min-h-[44px] items-center rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50"
           >
             Show prompt

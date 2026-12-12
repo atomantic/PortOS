@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from '../icons';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
@@ -13,6 +14,8 @@ import { uuidv4 } from '../../lib/uuid';
 import { formatCount } from '../../lib/formatters';
 import { generateMoodBoardImages, getMoodBoardGeneration } from '../../services/apiMoodBoard.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
+
+const DIRECTION_LIMIT = 2000;
 
 const presets = RESOLUTIONS.filter((r) => !r.compatible);
 const fieldClass = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-white';
@@ -104,7 +107,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
   };
 
   const invalidSize = size.width < 64 || size.height < 64 || size.width * size.height > MAX_IMAGE_PIXELS;
-  const ready = !disabled && !loading && !busy && backends.length > 0 && !invalidSize;
+  const ready = !isTextOverLimit(direction, DIRECTION_LIMIT) && !disabled && !loading && !busy && backends.length > 0 && !invalidSize;
   const queued = job?.items.filter((it) => it.jobId).length || 0;
 
   return (
@@ -119,7 +122,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
         <DefaultModelRunsOn label="Prompt-writing LLM" />
         <p className="text-xs text-gray-500">Use terminal presets only with board text you trust. They may have access to tools.</p>
         <FormField label="Direction (optional)">
-          <textarea className={fieldClass} rows={2} maxLength={2000} value={direction} disabled={busy}
+          <LimitedTextarea className={fieldClass} rows={2} limit={DIRECTION_LIMIT} value={direction} disabled={busy}
             placeholder="Explore new scenes with the same palette and atmosphere…" onChange={(e) => setDirection(e.target.value)} />
         </FormField>
         <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),20rem))]">

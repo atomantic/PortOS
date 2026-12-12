@@ -232,6 +232,20 @@ describe('OverviewTab first-pass music bed (#1928)', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/first-pass music bed/i)));
   });
 
+  it('shows the count when an over-limit first-pass music bed is skipped', async () => {
+    applyCreativeDirectorAutoCast.mockResolvedValue({
+      project: { id: 'cd-1', cast: [] },
+      added: [],
+      firstPassMusicBed: { enqueued: false, reason: 'prompt-too-long', promptChars: 401, maxPromptChars: 400 },
+    });
+    renderTab(baseProject);
+    fireEvent.click(screen.getByLabelText(/\+ music bed/i));
+    fireEvent.click(screen.getByRole('button', { name: /^Auto-cast$/i }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith(
+      'Skipped first-pass music bed. The prompt has 401 characters (limit 400).',
+    ));
+  });
+
   it('omits the flag and music-bed suffix when the toggle is unchecked', async () => {
     applyCreativeDirectorAutoCast.mockResolvedValue({
       project: { id: 'cd-1', cast: [{ ingredientId: 'p1', name: 'The Spire' }] },
