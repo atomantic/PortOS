@@ -1,0 +1,213 @@
+/**
+ * Tabletop rules engine, bots and simulator — the contract the Play and Simulate tabs rely on.
+ *
+ * Specs are built from the starter plus targeted edits so each case states
+ * only the rule under test.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { chooseTabletopMove } from './tabletopBots.js';
+import { createTabletopEngine } from './tabletopEngine.js';
+import { checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION } from './tabletopRules.js';
+import { createTabletopSimulation } from './tabletopSimulate.js';
+import { tabletopRulesSchema } from './tabletopValidation.js';
+import { seededRandom } from '../seededRandom.js';
+
+const game = {
+  components: [
+    { id: 'cmp-gold', kind: 'card', name: 'Gold', group: 'Deck', quantity: 6 },
+    { id: 'cmp-storm', kind: 'card', name: 'Storm', group: 'Deck', quantity: 4 },
+  ],
+};
+
+const spec = (edit = (r) => r) => edit(structuredClone(starterTabletopRules(game)));
+
+// Play the first offered non-pass move until the game ends (or a step cap).
+function playOut(engine, state, cap = 500) {
+  let s = state;
+  for (let i = 0; i < cap && !s.over; i += 1) {
+    const moves = engine.legalMoves(s);
+    s = engine.applyMove(s, moves.find((m) => m.action !== TABLETOP_PASS_ACTION) || moves[0]);
+  }
+  return s;
+}
+
+describe('tabletop rules spec', () => {
+  it('the starter spec is well-formed and has no reference issues', () => {
+    const rules = spec();
+    expect(tabletopRulesSchema.safeParse(rules).success).toBe(true);
+    expect(checkTabletopRules(rules, game)).toEqual([]);
+  });
+
+  it('names dangling references, and the engine refuses them', () => {
+    const rules = spec((r) => {
+      r.turn.phases[1].actions.push('steal');
+      r.setup.push({ op: 'move', from: 'nowhere', to: 'hand', count: 1 });
+      r.cards.push({ componentId: 'cmp-missing', cost: [], requires: null, effects: [] });
+      return r;
+    });
+    const messages = checkTabletopRules(rules, game).map((i) => i.message);
+    expect(messages).toEqual(expect.arrayContaining(['Unknown action "steal"', 'Unknown zone "nowhere"', 'Unknown component "cmp-missing"']));
+    expect(() => createTabletopEngine(rules, game)).toThrow(expect.objectContaining({ code: 'TABLETOP_RULES_INVALID' }));
+  });
+
+  it('rejects an effect the grammar does not have', () => {
+    const rules = spec((r) => { r.setup.push({ op: 'teleport' }); return r; });
+    expect(tabletopRulesSchema.safeParse(rules).success).toBe(false);
+  });
+});
+
+describe('tabletop engine', () => {
+  it('sets up from the components and deals each player a hand', () => {
+    const engine = createTabletopEngine(spec(), game);
+    const state = engine.newMatch({ players: 3, seed: 5 });
+    // 10 cards: 3 players × 3 dealt, then player 1 draws 1 in the Draw phase.
+    expect(state.players.map((p) => p.zones.hand.length)).toEqual([4, 3, 3]);
+    expect(state.zones.deck).toHaveLength(0);
+    expect(engine.legalMoves(state).map((m) => m.label)).toEqual(
+      expect.arrayContaining(['Play a card: Gold', 'End Main']),
+    );
+  });
+
+  it('replays identically from the same seed and differs across seeds', () => {
+    const engine = createTabletopEngine(spec(), game);
+    const a = playOut(engine, engine.newMatch({ players: 2, seed: 42 }));
+    const b = playOut(engine, engine.newMatch({ players: 2, seed: 42 }));
+    expect(b.log).toEqual(a.log);
+    const deals = new Set([1, 2, 3, 4, 5, 6].map((seed) => engine.newMatch({ players: 2, seed }).players[0].zones.hand.map((uid) => engine.newMatch({ players: 2, seed }).cards[uid]).join()));
+    expect(deals.size).toBeGreaterThan(1);
+  });
+
+  it('never mutates the state it is given', () => {
+    const engine = createTabletopEngine(spec(), game);
+    const state = engine.newMatch({ players: 2, seed: 3 });
+    const before = structuredClone(state);
+    engine.applyMove(state, engine.legalMoves(state)[0]);
+    expect(state).toEqual(before);
+  });
+
+  it('applies card effects to the chosen players and ends on a trigger', () => {
+    const rules = spec((r) => {
+      r.cards = [
+        { componentId: 'cmp-gold', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: 4 }] },
+        { componentId: 'cmp-storm', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: -2, who: 'others' }] },
+      ];
+      r.actions[0].effects = [];
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    let state = engine.newMatch({ players: 2, seed: 9 });
+    const gold = engine.legalMoves(state).find((m) => m.componentId === 'cmp-gold');
+    state = engine.applyMove(state, gold);
+    expect(state.players[0].resources.vp).toBe(4);
+    // Phase limit 1 → the turn passed to player 2.
+    expect(state.current).toBe(1);
+    const final = playOut(engine, state);
+    expect(final.over).toBe(true);
+    expect(final.endReason).toBe('end condition met');
+    expect(final.players[final.winners[0]].resources.vp).toBeGreaterThanOrEqual(10);
+  });
+
+  it('refills an empty deck from the discard pile', () => {
+    const rules = spec((r) => {
+      r.end.triggers = [];
+      r.end.maxRounds = 30;
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    const final = playOut(engine, engine.newMatch({ players: 2, seed: 4 }));
+    expect(final.log.some((e) => e.text.includes('reshuffled into Draw deck'))).toBe(true);
+    expect(final.endReason).toBe('round limit');
+    expect(final.round).toBe(30);
+  });
+
+  it('enforces costs, per-turn limits and requirements', () => {
+    const rules = spec((r) => {
+      r.resources.push({ id: 'coin', name: 'Coins', initial: 1, min: 0, max: null });
+      r.actions.push({ id: 'buy', name: 'Buy a point', play: null, cost: [{ resource: 'coin', amount: 1 }], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: 1 }], limitPerTurn: 1 });
+      r.actions.push({ id: 'cash-in', name: 'Cash in', play: null, cost: [], requires: { left: { resource: 'vp' }, cmp: '>=', right: 5 }, effects: [{ op: 'endGame', winner: 'self' }], limitPerTurn: null });
+      r.turn.phases[1] = { id: 'main', name: 'Main', start: [], actions: ['buy', 'cash-in', TABLETOP_PASS_ACTION], limit: null };
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    let state = engine.newMatch({ players: 2, seed: 1 });
+    expect(engine.legalMoves(state).map((m) => m.action)).toEqual(['buy', TABLETOP_PASS_ACTION]);
+    state = engine.applyMove(state, { action: 'buy' });
+    expect(state.players[0].resources).toMatchObject({ coin: 0, vp: 1 });
+    // Out of coins and the per-turn limit spent: nothing left, so the turn passes on.
+    expect(state.current).toBe(1);
+    expect(() => engine.applyMove(state, { action: 'cash-in' })).toThrow(expect.objectContaining({ code: 'TABLETOP_ILLEGAL_MOVE' }));
+  });
+
+  it('ends a match whose phases never offer a move at the round limit, not in a loop', () => {
+    const rules = spec((r) => {
+      r.setup = [];
+      r.end.triggers = [];
+      r.turn.phases = [{ id: 'idle', name: 'Idle', start: [], actions: [], limit: null }];
+      return r;
+    });
+    const state = createTabletopEngine(rules, game).newMatch({ players: 2, seed: 1 });
+    expect(state.over).toBe(true);
+    expect(state.endReason).toBe('round limit');
+    expect(state.draw).toBe(true);
+  });
+
+  it('rolls dice into later effects of the same move', () => {
+    const rules = spec((r) => {
+      r.actions[0].effects = [{ op: 'roll', sides: 6, count: 2 }, { op: 'gain', resource: 'vp', amount: { var: 'roll' } }];
+      r.end.triggers = [];
+      r.resources[0].max = null;
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    const state = engine.newMatch({ players: 2, seed: 11 });
+    const next = engine.applyMove(state, engine.legalMoves(state)[0]);
+    const roll = Number(next.log.find((e) => e.text.includes('rolls 2d6')).text.split(': ')[1]);
+    expect(roll).toBeGreaterThanOrEqual(2);
+    expect(roll).toBeLessThanOrEqual(12);
+    expect(next.players[0].resources.vp).toBe(roll);
+  });
+});
+
+describe('tabletop bots and simulator', () => {
+  const rules = spec((r) => {
+    r.cards = [{ componentId: 'cmp-storm', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: -3 }] }];
+    return r;
+  });
+
+  it('the greedy bot avoids a card that costs it points', () => {
+    const engine = createTabletopEngine(rules, game);
+    let state = engine.newMatch({ players: 2, seed: 2 });
+    // Find a deal where player 1 holds both kinds.
+    for (let seed = 2; !engine.legalMoves(state).some((m) => m.componentId === 'cmp-storm') || !engine.legalMoves(state).some((m) => m.componentId === 'cmp-gold'); seed += 1) {
+      state = engine.newMatch({ players: 2, seed });
+    }
+    const move = chooseTabletopMove(engine, state, 'greedy', seededRandom(1));
+    expect(move.componentId).toBe('cmp-gold');
+  });
+
+  it('reproduces a run from its seed, in any slice size, and ranks greedy over random', () => {
+    const run = (slice) => {
+      const sim = createTabletopSimulation(rules, game, { matches: 60, players: 2, bots: ['greedy', 'random'], seed: 3 });
+      while (!sim.runBatch(slice).done);
+      return sim.result();
+    };
+    const whole = run(60);
+    expect(run(7)).toEqual(whole);
+    expect(whole.matches).toBe(60);
+    expect(whole.errors).toBe(0);
+    expect(whole.seats[0].winRate).toBeGreaterThan(whole.seats[1].winRate);
+    expect(whole.cards.find((c) => c.componentId === 'cmp-gold').perMatch).toBeGreaterThan(0);
+  });
+
+  it('flags a seat that wins far more than its share', () => {
+    // Player 1 starts with a 9-point head start.
+    const lopsided = spec((r) => {
+      r.setup.push({ op: 'gain', resource: 'vp', amount: 9 });
+      return r;
+    });
+    const sim = createTabletopSimulation(lopsided, game, { matches: 40, players: 2, bots: ['random', 'random'], seed: 1 });
+    sim.runBatch(40);
+    expect(sim.result().flags.some((f) => f.startsWith('Seat 1 wins'))).toBe(true);
+  });
+});

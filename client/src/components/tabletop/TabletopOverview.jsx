@@ -1,0 +1,131 @@
+/**
+ * Board game overview: the pitch, table facts (players, play time, age), theme and art style, plus the
+ * image backend pin for component renders and the writer's model pin.
+ *
+ * One explicit Save for the text fields so a half-typed pitch is never
+ * written; the two pins save the moment they change, like the Decks render bar.
+ */
+
+import { useMemo, useState } from 'react';
+import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
+import useImageRenderSettings from '../../hooks/useImageRenderSettings';
+import { RENDER_TARGET, modeLabel } from '../../lib/imageGenBackends';
+import { TABLETOP_LIMITS } from '../../lib/tabletop.js';
+import { updateTabletopGame } from '../../services/apiTabletop.js';
+
+const silent = { silent: true };
+const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
+const numberOrNull = (v) => (v === '' ? null : Number(v));
+
+function draftFrom(game) {
+  return {
+    name: game.name,
+    pitch: game.pitch,
+    theme: game.theme,
+    artStyle: game.artStyle,
+    minPlayers: game.players.min ?? '',
+    maxPlayers: game.players.max ?? '',
+    playTimeMinutes: game.playTimeMinutes ?? '',
+    minAge: game.minAge ?? '',
+  };
+}
+
+export default function TabletopOverview({ game, mutate }) {
+  const [draft, setDraft] = useState(() => draftFrom(game));
+  const [saving, setSaving] = useState(false);
+  const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP });
+  const baseline = useMemo(() => draftFrom(game), [game]);
+  const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
+  const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
+  const playersInvalid = draft.minPlayers !== '' && draft.maxPlayers !== '' && Number(draft.minPlayers) > Number(draft.maxPlayers);
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!draft.name.trim() || playersInvalid) return;
+    setSaving(true);
+    const next = await mutate(() => updateTabletopGame(game.id, {
+      name: draft.name.trim(),
+      pitch: draft.pitch,
+      theme: draft.theme,
+      artStyle: draft.artStyle,
+      players: { min: numberOrNull(draft.minPlayers), max: numberOrNull(draft.maxPlayers) },
+      playTimeMinutes: numberOrNull(draft.playTimeMinutes),
+      minAge: numberOrNull(draft.minAge),
+    }, silent), 'Saved');
+    setSaving(false);
+    if (next) setDraft(draftFrom(next));
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <form onSubmit={save} className="space-y-4 rounded-xl border border-port-border bg-port-card p-4">
+        <div>
+          <label htmlFor="tabletop-name" className="mb-1 block text-xs text-gray-400">Name</label>
+          <input id="tabletop-name" value={draft.name} onChange={set('name')} maxLength={TABLETOP_LIMITS.NAME_MAX} className={INPUT} />
+        </div>
+        <div>
+          <label htmlFor="tabletop-pitch" className="mb-1 block text-xs text-gray-400">Pitch — what players do and why it is fun</label>
+          <textarea id="tabletop-pitch" value={draft.pitch} onChange={set('pitch')} maxLength={TABLETOP_LIMITS.PITCH_MAX} rows={4} className={INPUT} />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label htmlFor="tabletop-min-players" className="mb-1 block text-xs text-gray-400">Min players</label>
+            <input id="tabletop-min-players" type="number" min={1} max={TABLETOP_LIMITS.PLAYERS_MAX} value={draft.minPlayers} onChange={set('minPlayers')} className={INPUT} />
+          </div>
+          <div>
+            <label htmlFor="tabletop-max-players" className="mb-1 block text-xs text-gray-400">Max players</label>
+            <input id="tabletop-max-players" type="number" min={1} max={TABLETOP_LIMITS.PLAYERS_MAX} value={draft.maxPlayers} onChange={set('maxPlayers')} className={INPUT} />
+          </div>
+          <div>
+            <label htmlFor="tabletop-play-time" className="mb-1 block text-xs text-gray-400">Play time (minutes)</label>
+            <input id="tabletop-play-time" type="number" min={1} max={TABLETOP_LIMITS.PLAY_TIME_MAX} value={draft.playTimeMinutes} onChange={set('playTimeMinutes')} className={INPUT} />
+          </div>
+          <div>
+            <label htmlFor="tabletop-min-age" className="mb-1 block text-xs text-gray-400">Minimum age</label>
+            <input id="tabletop-min-age" type="number" min={1} max={TABLETOP_LIMITS.AGE_MAX} value={draft.minAge} onChange={set('minAge')} className={INPUT} />
+          </div>
+        </div>
+        {playersInvalid ? <p className="text-xs text-port-error">Min players must not exceed max players.</p> : null}
+        <div>
+          <label htmlFor="tabletop-theme" className="mb-1 block text-xs text-gray-400">Theme and setting</label>
+          <textarea id="tabletop-theme" value={draft.theme} onChange={set('theme')} maxLength={TABLETOP_LIMITS.STYLE_MAX} rows={2} className={INPUT} />
+        </div>
+        <div>
+          <label htmlFor="tabletop-art-style" className="mb-1 block text-xs text-gray-400">Art style — added to every component render</label>
+          <textarea id="tabletop-art-style" value={draft.artStyle} onChange={set('artStyle')} maxLength={TABLETOP_LIMITS.STYLE_MAX} rows={2} placeholder="Hand-painted gouache, muted sea blues and lantern oranges, bold clean shapes" className={INPUT} />
+        </div>
+        <button
+          type="submit"
+          disabled={!dirty || saving || !draft.name.trim() || playersInvalid}
+          className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </form>
+
+      <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="Generation settings">
+        <h2 className="font-semibold text-white">Generation</h2>
+        <div>
+          <label htmlFor="tabletop-image-mode" className="mb-1 block text-xs text-gray-400">Image backend for component art</label>
+          <select
+            id="tabletop-image-mode"
+            value={game.imageMode || ''}
+            onChange={(e) => mutate(() => updateTabletopGame(game.id, { imageMode: e.target.value || null, imageModelId: null }, silent), 'Image backend saved')}
+            className={`${INPUT} sm:max-w-sm`}
+          >
+            <option value="">Install default (Media Gen Settings → Defaults)</option>
+            {backends.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+          </select>
+          {backends.length ? (
+            <p className="mt-1 text-xs text-gray-500">Renders run on {modeLabel(imageCfg.mode)}{imageCfg.cloudModel ? ` · ${imageCfg.cloudModel}` : ''}.</p>
+          ) : null}
+        </div>
+        <DeckLlmPinPicker
+          label="Writer model"
+          pin={game.writerLlm}
+          onChange={(pin) => mutate(() => updateTabletopGame(game.id, { writerLlm: pin }, silent))}
+        />
+      </section>
+    </div>
+  );
+}

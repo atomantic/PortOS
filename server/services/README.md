@@ -42,6 +42,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |
 | `games/` | Game records, generated artwork, music publishing, and feedback. |
+| `tabletop/` | Board game studio records, rules spec storage, component art renders, and the AI component/rulebook/rules writer. |
 | `generatedPreview/` | Generated preview sessions, code animation previews, and playback recording. |
 | `git/` | Git fetch and sync, checkout mutations, PR operations, and cleanup. |
 | `htmlComposition/` | HTML composition rendering, browser process ownership, and motion effects. |

@@ -108,6 +108,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music-video-cleanup', path: '/music-video/cleanup', label: 'Music Video Cleanup', section: 'Create' },
   { id: 'nav.create.decks', path: '/decks', label: 'Decks', section: 'Create' },
   { id: 'nav.create.explorer', path: '/explorer', label: 'Explorer', section: 'Create' },
+  { id: 'nav.create.tabletop', path: '/tabletop', label: 'Board Game', section: 'Create' },
   { id: 'nav.create.mood-boards', path: '/mood-boards', label: 'Mood Boards', section: 'Create' },
   { id: 'nav.create.storyboards', path: '/storyboards', label: 'Storyboards', section: 'Create', parentPath: '/media' },
   // Promoted out of the Media Gen tabs to a top-level Create page (#2930).
