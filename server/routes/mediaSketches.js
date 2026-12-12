@@ -1,4 +1,6 @@
 /**
+ *   GET    /api/media/sketches?limit=&offset=
+ *     → { items: [{ key, updatedAt, width, height }], total, limit, offset }
  *   POST   /api/media/sketches
  *     → { key: 'sketch:<uuid>' }  (mint a fresh blank-canvas sketch key)
  *   GET    /api/media/sketches/:key
@@ -18,12 +20,18 @@ import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { paginateArray, paginationQuerySchema } from '../lib/queryValidation.js';
 import * as svc from '../services/mediaSketches.js';
 import { mediaSketchSaveSchema } from '../lib/mediaValidation.js';
 
 const router = Router();
 
 const mapServiceError = createServiceErrorMapper({ [svc.ERR_VALIDATION]: 400 });
+
+router.get('/', asyncHandler(async (req, res) => {
+  const query = validateRequest(paginationQuerySchema, req.query);
+  res.json(paginateArray(await svc.listSketches(), query, { defaultLimit: 24 }));
+}));
 
 // Mint a blank-canvas sketch key. The client can't rely on crypto.randomUUID
 // (PortOS is served over plain HTTP on Tailscale, an insecure origin), so the

@@ -22,6 +22,7 @@ app.use('/api/media/sketches', router);
 app.use(errorMiddleware);
 
 const url = (key, suffix = '') => `/api/media/sketches/${encodeURIComponent(key)}${suffix}`;
+const listUrl = '/api/media/sketches';
 const strokes = [{ mode: 'draw', color: '#ef4444', size: 6, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }];
 // 1x1 transparent PNG
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -68,5 +69,50 @@ describe('mediaSketches routes', () => {
     expect(minted.body.key).toMatch(/^sketch:[a-f0-9-]{36}$/);
     await request(app).put(url(minted.body.key)).send({ width: 5, height: 5, strokes });
     expect((await request(app).get(url(minted.body.key))).body.sketch.strokes).toHaveLength(1);
+    await request(app).put(url(minted.body.key)).send({ width: 5, height: 5, strokes: [] });
+  });
+
+  it('returns a successful empty page before any canvas is saved', async () => {
+    expect((await request(app).post(listUrl)).status).toBe(201);
+    const result = await request(app).get(listUrl);
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ items: [], total: 0, limit: 24, offset: 0 });
+  });
+
+  it('pages blank-canvas metadata newest first, excluding image annotations and erased sketches', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const older = 'sketch:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+      const newer = 'sketch:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+      const erased = 'sketch:cccccccc-cccc-cccc-cccc-cccccccccccc';
+      const olderTime = '2026-01-01T00:00:00.000Z';
+      const newerTime = '2026-01-02T00:00:00.000Z';
+
+      vi.setSystemTime(new Date(olderTime));
+      expect((await request(app).put(url(older)).send({ width: 100, height: 80, strokes })).status).toBe(200);
+      vi.setSystemTime(new Date(newerTime));
+      expect((await request(app).put(url(newer)).send({
+        width: 500, height: 300, strokes, png: `data:image/png;base64,${PNG_B64}`,
+      })).status).toBe(200);
+      expect((await request(app).put(url('image:excluded.png')).send({ width: 100, height: 80, strokes })).status).toBe(200);
+      expect((await request(app).put(url(erased)).send({ width: 100, height: 80, strokes })).status).toBe(200);
+      expect((await request(app).put(url(erased)).send({ width: 100, height: 80, strokes: [] })).status).toBe(200);
+
+      const first = await request(app).get(`${listUrl}?limit=1`);
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({
+        items: [{ key: newer, updatedAt: newerTime, width: 500, height: 300 }],
+        total: 2, limit: 1, offset: 0,
+      });
+      const second = await request(app).get(`${listUrl}?limit=1&offset=1`);
+      expect(second.status).toBe(200);
+      expect(second.body).toEqual({
+        items: [{ key: older, updatedAt: olderTime, width: 100, height: 80 }],
+        total: 2, limit: 1, offset: 1,
+      });
+      expect((await request(app).get(`${listUrl}?limit=1&limit=2`)).status).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
