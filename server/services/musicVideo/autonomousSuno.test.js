@@ -272,9 +272,9 @@ describe('submitSunoSong', () => {
 });
 
 // Synthetic container signature; ffmpeg is mocked at its process boundary.
-const m4a = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 77, 52, 65, 32]);
+const wav = Buffer.from('RIFF....WAVE');
 // A fake export of one song: the signature, then the id Suno stamps in the container comment.
-const exportOf = (songId) => Buffer.concat([m4a, Buffer.from(`made with suno; id=${songId}`)]);
+const exportOf = (songId) => Buffer.concat([wav, Buffer.from(`made with suno; id=${songId}`)]);
 // Stands in for ffprobe reading that comment: the id a file names, or null.
 const readAudioSongId = async (path) => /id=([0-9a-f-]{36})/.exec((await readFile(path)).toString('latin1'))?.[1] ?? null;
 const timedOut = () => Object.assign(new Error('Timeout exceeded'), { name: 'TimeoutError' });
@@ -321,7 +321,7 @@ function workflow({
   const baseRole = page.getByRole;
   const baseLocator = page.locator;
   const baseEvaluate = page.evaluate;
-  const selected = new Set(['MP3', 'WAV', 'MP4 video asset']);
+  const selected = new Set(['MP3', 'M4A', 'MP4 video asset']);
   const actions = [];
   const openedMenus = [];
   const imported = [];
@@ -368,7 +368,7 @@ function workflow({
   page.evaluate = async (fn, arg) => (fn === sunoDownloadDialogSong ? dialogSong : baseEvaluate(fn, arg));
   page.getByRole = (role, options) => {
     const name = options.name;
-    if (typeof name === 'string' && ['M4A', 'MP3', 'WAV', 'MP4 video asset'].includes(name)) return {
+    if (typeof name === 'string' && ['WAV', 'M4A', 'MP3', 'MP4 video asset'].includes(name)) return {
       getAttribute: async (attr) => {
         if (formatState === 'legacy' && attr === 'class') return selected.has(name) ? 'bg-foreground-primary text-background-primary' : 'other-colors';
         if (attr === formatState) return formatState === 'data-state' ? (selected.has(name) ? 'on' : 'off') : String(selected.has(name));
@@ -377,13 +377,14 @@ function workflow({
       },
       click: async () => { actions.push(name); if (ignoreSelection) return; selected.has(name) ? selected.delete(name) : selected.add(name); },
     };
+    if (role === 'button' && name === 'Unlock & Download') return { isVisible: async () => true };
     if (role === 'button' && String(name) === '/^(Unlock & Download|Download)$/') return { click: async () => {
       actions.push('export');
       expect(page.listenerCount('download')).toBe(1);
       exported = bytes ?? exportOf(exportsSong ?? openedMenus.at(-1)[0]);
       if (landsInDir) {
         for (const other of alsoLands) await land(other.name, other.bytes);
-        if (stalled !== 'event') await land('Example Song.m4a', exported);
+        if (stalled !== 'event') await land('Example Song.wav', exported);
       } else if (stalled !== 'event') page.emit('download', download);
     } };
     if (role === 'menuitem') return { click: async ({ timeout }) => {
@@ -399,10 +400,10 @@ function workflow({
   const browser = { close: vi.fn(async () => {}) };
   const connect = vi.fn(async () => ({ browser, context: { newPage: async () => page } }));
   const importAudio = vi.fn(async (path, name) => {
-    expect(name).toBe('song.m4a');
+    expect(name).toBe('song.wav');
     expect(await readFile(path)).toEqual(exported);
     imported.push(await readAudioSongId(path));
-    return { filename: 'music-example.m4a', sizeBytes: m4a.length };
+    return { filename: 'music-example.wav', sizeBytes: wav.length };
   });
   return {
     page, selected, actions, download, savedPath: () => savedPath, browser, connect, importAudio, listDownloads, downloadPollMs: 5,
@@ -560,7 +561,7 @@ describe('sunoRenderPhase', () => {
   });
 });
 
-describe('generateSunoSong M4A export', () => {
+describe('generateSunoSong WAV export', () => {
   const fields = { title: 'Example Song', style: 'synthwave', lyrics: 'example', instrumental: false };
   afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
@@ -582,7 +583,7 @@ describe('generateSunoSong M4A export', () => {
     const out = await generateSunoSong(fields, {
       ...w, sleep: noSleep, now: () => (time += 1000), onProgress: (step) => steps.push(step),
     });
-    expect(out.filename).toBe('music-example.m4a');
+    expect(out.filename).toBe('music-example.wav');
     expect(phases).toEqual(['generating', 'generating', 'ready']);
     expect(w.actions.filter((action) => action === 'export')).toHaveLength(1);
     expect(steps).toEqual(['opening', 'generating', 'exporting', 'validating', 'importing']);
@@ -626,16 +627,16 @@ describe('generateSunoSong M4A export', () => {
     expect(w.importAudio).not.toHaveBeenCalled();
   });
 
-  it('submits once, selects only M4A, saves the completed download, and imports the original file', async () => {
+  it('submits once, selects only WAV, saves the completed download, and imports the original file', async () => {
     const w = workflow();
     const onSubmitted = vi.fn();
     const out = await generateSunoSong(fields, { ...w, onSubmitted, sleep: noSleep });
-    expect(out).toEqual({ songId: NEW_B, songIds: [NEW_A, NEW_B], filename: 'music-example.m4a', sizeBytes: m4a.length });
+    expect(out).toEqual({ songId: NEW_B, songIds: [NEW_A, NEW_B], filename: 'music-example.wav', sizeBytes: wav.length });
     expect(onSubmitted).toHaveBeenCalledWith([NEW_A, NEW_B]);
-    expect(w.selected).toEqual(new Set(['M4A']));
+    expect(w.selected).toEqual(new Set(['WAV']));
     expect(w.actions.filter(x => x === 'export')).toHaveLength(1);
     expect(w.importAudio).toHaveBeenCalledTimes(1);
-    expect(decode).toHaveBeenCalledWith('ffmpeg', expect.arrayContaining(['-protocol_whitelist', 'file', '-format_whitelist', 'mov', '-err_detect', 'explode']), expect.objectContaining({ timeout: 15_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, signal: expect.any(AbortSignal) }));
+    expect(decode).toHaveBeenCalledWith('ffmpeg', expect.arrayContaining(['-protocol_whitelist', 'file', '-format_whitelist', 'wav', '-err_detect', 'explode']), expect.objectContaining({ timeout: 15_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, signal: expect.any(AbortSignal) }));
     expect(w.page.listenerCount('download')).toBe(0);
     expect(w.page.close).toHaveBeenCalled();
     expect(w.browser.close).toHaveBeenCalled();
@@ -668,15 +669,15 @@ describe('generateSunoSong M4A export', () => {
     expect(resumed).toEqual(['opening', 'exporting', 'validating', 'importing']);
 
     const out = await generateSunoSong(fields, { ...workflow(), songIds: [NEW_A], onProgress: () => { throw new Error('reporter broke'); } });
-    expect(out.filename).toBe('music-example.m4a');
+    expect(out.filename).toBe('music-example.wav');
   });
 
-  it('imports an M4A the PortOS Browser saved to its download directory when Playwright emits no download event', async () => {
+  it('imports a WAV the PortOS Browser saved to its download directory when Playwright emits no download event', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'portos-suno-test-'));
     try {
       const w = workflow({ landsInDir: dir });
       const out = await generateSunoSong(fields, { ...w, songIds: [NEW_A] });
-      expect(out).toMatchObject({ filename: 'music-example.m4a' });
+      expect(out).toMatchObject({ filename: 'music-example.wav' });
       expect(w.download.saveAs).not.toHaveBeenCalled();
       expect(w.actions.filter(x => x === 'export')).toHaveLength(1);
       expect(w.page.listenerCount('download')).toBe(0);
@@ -747,7 +748,7 @@ describe('generateSunoSong M4A export', () => {
     const dir = await mkdtemp(join(tmpdir(), 'portos-suno-test-'));
     vi.useFakeTimers();
     try {
-      const w = workflow({ landsInDir: dir, stalled: 'event', alsoLands: [{ name: 'Unrelated.m4a', bytes: exportOf(OLD) }] });
+      const w = workflow({ landsInDir: dir, stalled: 'event', alsoLands: [{ name: 'Unrelated.wav', bytes: exportOf(OLD) }] });
       const judged = vi.fn();
       const settled = generateSunoSong(fields, {
         ...w, songIds: [NEW_A], timeoutMs: 10_000,
@@ -759,7 +760,7 @@ describe('generateSunoSong M4A export', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const error = await settled;
       expect(error).toMatchObject({ code: 'SUNO_AUDIO_TIMEOUT', context: { stage: 'wait-download', reason: 'deadline-exceeded' } });
-      expect(await readFile(join(dir, 'Unrelated.m4a'))).toEqual(exportOf(OLD));
+      expect(await readFile(join(dir, 'Unrelated.wav'))).toEqual(exportOf(OLD));
       expect(w.importAudio).not.toHaveBeenCalled();
       expect(w.actions.filter((action) => action === 'export')).toHaveLength(1);
       expect(vi.getTimerCount()).toBe(0);
@@ -773,10 +774,10 @@ describe('generateSunoSong M4A export', () => {
   it("leaves another song's download that lands first alone and imports the requested song's file", async () => {
     const dir = await mkdtemp(join(tmpdir(), 'portos-suno-test-'));
     try {
-      const w = workflow({ landsInDir: dir, alsoLands: [{ name: 'Another Song.m4a', bytes: exportOf(OLD) }] });
+      const w = workflow({ landsInDir: dir, alsoLands: [{ name: 'Another Song.wav', bytes: exportOf(OLD) }] });
       await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).resolves.toMatchObject({ songId: NEW_A });
       expect(w.imported).toEqual([NEW_A]);
-      expect(await readFile(join(dir, 'Another Song.m4a'))).toEqual(exportOf(OLD));
+      expect(await readFile(join(dir, 'Another Song.wav'))).toEqual(exportOf(OLD));
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -785,12 +786,12 @@ describe('generateSunoSong M4A export', () => {
   // Uniquely catches a file that arrives as a browser download event skipping the identity gate.
   it.each([
     ["another song's id", { exportsSong: OLD }, 'SUNO_AUDIO_WRONG_SONG', 'song-id-mismatch'],
-    ['no song id', { bytes: m4a }, 'SUNO_AUDIO_UNVERIFIED', 'song-id-missing'],
+    ['no song id', { bytes: wav }, 'SUNO_AUDIO_UNVERIFIED', 'song-id-missing'],
   ])('never imports a completed download that names %s', async (_label, options, code, reason) => {
     const w = workflow(options);
     const error = await generateSunoSong(fields, { ...w, songIds: [NEW_A] }).catch((err) => err);
     expect(error).toMatchObject({ code, context: { stage: 'identify-audio', reason } });
-    expect(JSON.stringify({ message: error.message, context: error.context })).not.toMatch(/song\.m4a|portos-suno/);
+    expect(JSON.stringify({ message: error.message, context: error.context })).not.toMatch(/song\.wav|portos-suno/);
     expect(w.importAudio).not.toHaveBeenCalled();
     await expect(stat(w.savedPath())).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -854,7 +855,7 @@ describe('generateSunoSong M4A export', () => {
     const result = generateSunoSong(fields, { ...w, songIds: [NEW_A] });
     await vi.waitFor(() => expect(w.actions).toContain('Download'));
     await vi.advanceTimersByTimeAsync(90_000);
-    await expect(result).resolves.toMatchObject({ filename: 'music-example.m4a' });
+    await expect(result).resolves.toMatchObject({ filename: 'music-example.wav' });
     expect(w.actions.filter(x => x === 'export')).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -898,17 +899,24 @@ describe('generateSunoSong M4A export', () => {
 
   // Each fixture exercises export, confirmation, and import with a distinct
   // external selection contract, including semantic state without color classes.
-  it.each(['aria-pressed', 'aria-checked', 'aria-selected', 'data-state', 'data-selected', 'legacy'])('exports only M4A using %s selection state', async (formatState) => {
+  it.each(['aria-pressed', 'aria-checked', 'aria-selected', 'data-state', 'data-selected', 'legacy'])('exports only WAV using %s selection state', async (formatState) => {
     const w = workflow({ formatState });
-    await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).resolves.toMatchObject({ filename: 'music-example.m4a' });
-    expect(w.selected).toEqual(new Set(['M4A']));
+    await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).resolves.toMatchObject({ filename: 'music-example.wav' });
+    expect(w.selected).toEqual(new Set(['WAV']));
     expect(w.importAudio).toHaveBeenCalledOnce();
+  });
+
+  it('stops a public WAV attempt before spending a download unlock', async () => {
+    const w = workflow();
+    await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A], allowUnlock: false })).rejects.toMatchObject({ code: 'SUNO_AUDIO_LOCKED' });
+    expect(w.actions).not.toContain('export');
+    expect(w.importAudio).not.toHaveBeenCalled();
   });
 
   it('honors semantic false over stale selected-format colors', async () => {
     const w = workflow({ staleFormatClasses: true });
     await generateSunoSong(fields, { ...w, songIds: [NEW_A] });
-    expect(w.selected).toEqual(new Set(['M4A']));
+    expect(w.selected).toEqual(new Set(['WAV']));
   });
 
   it('refuses unreadable restyled formats before toggling or downloading', async () => {
@@ -927,7 +935,7 @@ describe('generateSunoSong M4A export', () => {
 
   it('rejects truncated audio even when its container metadata remains readable', async () => {
     const w = workflow();
-    decode.mockRejectedValueOnce(new Error('private decoder output <user-home>/example.m4a'));
+    decode.mockRejectedValueOnce(new Error('private decoder output <user-home>/example.wav'));
     await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).rejects.toMatchObject({ code: 'SUNO_AUDIO_INVALID' });
     expect(w.importAudio).not.toHaveBeenCalled();
   });

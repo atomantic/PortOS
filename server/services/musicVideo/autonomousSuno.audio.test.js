@@ -41,7 +41,7 @@ function completedExport(bytes) {
   };
   page.getByRole = (_role, { name }) => {
     const button = {
-      getAttribute: async (attr) => attr === 'aria-pressed' ? String(name === 'M4A') : null,
+      getAttribute: async (attr) => attr === 'aria-pressed' ? String(name === 'WAV') : null,
       click: async () => { if (name instanceof RegExp) page.emit('download', download); },
     };
     return { ...button, first: () => button };
@@ -54,37 +54,37 @@ function completedExport(bytes) {
     listDownloads: async () => ({ files: [] }),
     importAudio: vi.fn(async (target, name) => {
       expect(await readFile(target)).toEqual(bytes);
-      expect(name).toBe('song.m4a');
-      return { filename: 'example.m4a', sizeBytes: bytes.length };
+      expect(name).toBe('song.wav');
+      return { filename: 'example.wav', sizeBytes: bytes.length };
     }),
     savedPath: () => path,
   };
 }
 
-// The bytes of a two-second M4A, stamped with `comment` when one is given.
-async function m4aFixture(dir, codec, comment = null) {
-  const fixture = join(dir, 'example.m4a');
+// The bytes of a two-second WAV, stamped with `comment` when one is given.
+async function wavFixture(dir, codec, comment = null) {
+  const fixture = join(dir, 'example.wav');
   await execFileAsync(ffmpeg, [
     '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', codec,
-    ...(comment ? ['-metadata', `comment=${comment}`] : []), '-movflags', '+faststart', '-f', 'mp4', fixture,
+    ...(comment ? ['-metadata', `comment=${comment}`] : []), '-f', 'wav', fixture,
   ], { timeout: 15_000 });
   return readFile(fixture);
 }
 
-describe.skipIf(!ffmpeg || !ffprobe)('Suno real M4A decoder', () => {
-  it.each(['aac', 'libopus'])('imports completed %s M4A unchanged and rejects a truncated faststart body', async (codec) => {
+describe.skipIf(!ffmpeg || !ffprobe)('Suno real WAV decoder', () => {
+  it.each(['pcm_s16le', 'pcm_s24le'])('imports completed %s WAV unchanged and rejects a truncated body', async (codec) => {
     const dir = await mkdtemp(join(tmpdir(), 'portos-suno-fixture-'));
     try {
-      const bytes = await m4aFixture(dir, codec, sunoComment(SONG));
+      const bytes = await wavFixture(dir, codec, sunoComment(SONG));
       const good = completedExport(bytes);
-      await expect(generateSunoSong({}, good)).resolves.toMatchObject({ filename: 'example.m4a' });
+      await expect(generateSunoSong({}, good)).resolves.toMatchObject({ filename: 'example.wav' });
       expect(good.importAudio).toHaveBeenCalledOnce();
       await expect(stat(good.savedPath())).rejects.toMatchObject({ code: 'ENOENT' });
 
       const bad = completedExport(bytes.subarray(0, Math.floor(bytes.length * 0.6)));
       const error = await generateSunoSong({}, bad).catch(err => err);
       expect(error).toMatchObject({ code: 'SUNO_AUDIO_INVALID', context: { reason: 'decode_failed' } });
-      expect(JSON.stringify({ message: error.message, context: error.context })).not.toMatch(/example\.m4a|portos-suno|Invalid|Error/);
+      expect(JSON.stringify({ message: error.message, context: error.context })).not.toMatch(/example\.wav|portos-suno|Invalid|Error/);
       expect(bad.importAudio).not.toHaveBeenCalled();
       await expect(stat(bad.savedPath())).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
@@ -94,17 +94,17 @@ describe.skipIf(!ffmpeg || !ffprobe)('Suno real M4A decoder', () => {
 
   // Uniquely catches the real container comment being misread: a decodable
   // export of another song, or one that names no song, reaching the library.
-  it("refuses a decodable M4A stamped with another song's id, or with none", async () => {
+  it("refuses a decodable WAV stamped with another song's id, or with none", async () => {
     const dir = await mkdtemp(join(tmpdir(), 'portos-suno-fixture-'));
     try {
-      const other = completedExport(await m4aFixture(dir, 'aac', sunoComment(OTHER)));
+      const other = completedExport(await wavFixture(dir, 'pcm_s16le', sunoComment(OTHER)));
       const wrong = await generateSunoSong({}, other).catch(err => err);
       expect(wrong).toMatchObject({ code: 'SUNO_AUDIO_WRONG_SONG', context: { stage: 'identify-audio', reason: 'song-id-mismatch' } });
-      expect(JSON.stringify({ message: wrong.message, context: wrong.context })).not.toMatch(/song\.m4a|portos-suno|3333/);
+      expect(JSON.stringify({ message: wrong.message, context: wrong.context })).not.toMatch(/song\.wav|portos-suno|3333/);
       expect(other.importAudio).not.toHaveBeenCalled();
       await expect(stat(other.savedPath())).rejects.toMatchObject({ code: 'ENOENT' });
 
-      const plain = completedExport(await m4aFixture(dir, 'aac'));
+      const plain = completedExport(await wavFixture(dir, 'pcm_s16le'));
       await expect(generateSunoSong({}, plain)).rejects.toMatchObject({ code: 'SUNO_AUDIO_UNVERIFIED', context: { reason: 'song-id-missing' } });
       expect(plain.importAudio).not.toHaveBeenCalled();
     } finally {
@@ -114,7 +114,7 @@ describe.skipIf(!ffmpeg || !ffprobe)('Suno real M4A decoder', () => {
 
   it.each(['html', 'malformed-container'])('rejects %s without importing and removes the staged download', async (kind) => {
     const bytes = Buffer.alloc(200 * 1024, kind === 'html' ? '<html>private-body' : 0);
-    if (kind !== 'html') bytes.write('ftyp', 4);
+    if (kind !== 'html') bytes.write('RIFF....WAVE');
     const w = completedExport(bytes);
     await expect(generateSunoSong({}, w)).rejects.toMatchObject({ code: 'SUNO_AUDIO_INVALID' });
     expect(w.importAudio).not.toHaveBeenCalled();

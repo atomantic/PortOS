@@ -1,5 +1,5 @@
 /**
- * Suno song page (suno.com/song/<id>): in-page steps for the publish recipe and the M4A export.
+ * Suno song page (suno.com/song/<id>): in-page steps for the publish recipe and the WAV export.
  *
  * Marker/inspection functions run INSIDE the page through Playwright's `page.evaluate(fn, arg)`, so it
  * reads only `document` and its argument. The same functions run against fixture documents in the

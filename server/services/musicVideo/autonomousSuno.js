@@ -1,6 +1,6 @@
 /**
  * Generate a Suno song in the signed-in PortOS Browser, wait until that render
- * has finished, export only M4A through its Download UI, validate the completed
+ * has finished, export only WAV through its Download UI, validate the completed
  * file, check that it is the requested song, and import it directly. Retries
  * reuse submitted song ids so a failed export never repeats Create.
  */
@@ -266,12 +266,12 @@ async function submitSunoSong(page, fields, { sleep = defaultSleep, now = Date.n
 
 // Container metadata cannot prove audio frames are complete and decodable.
 // Preserve the strict decoder boundary from the former CDN adapter, now using
-// the completed browser download and accepting Suno's AAC or Opus M4A output.
+// the completed browser download and accepting only Suno's WAV output.
 async function validateSunoAudio(path, { signal, timeoutMs }) {
   const file = await open(path, 'r');
   const header = Buffer.alloc(12);
   const { bytesRead } = await file.read(header, 0, header.length, 0).finally(() => file.close());
-  if (bytesRead !== 12 || header.toString('ascii', 4, 8) !== 'ftyp') return false;
+  if (bytesRead !== 12 || header.toString('latin1', 0, 4) !== 'RIFF' || header.toString('latin1', 8) !== 'WAVE') return false;
   const { findFfmpeg } = await import('../../lib/ffmpeg.js');
   const bin = await findFfmpeg();
   if (!bin) throw new ServerError('Suno: audio validation requires ffmpeg', {
@@ -283,7 +283,7 @@ async function validateSunoAudio(path, { signal, timeoutMs }) {
     // protocol and demuxer: a downloaded playlist cannot initiate network I/O.
     const { stdout } = await promisify(execFile)(bin, [
       '-nostdin', '-v', 'error', '-xerror', '-err_detect', 'explode',
-      '-protocol_whitelist', 'file', '-format_whitelist', 'mov', '-i', path,
+      '-protocol_whitelist', 'file', '-format_whitelist', 'wav', '-i', path,
       '-map', '0:a:0', '-progress', 'pipe:1', '-stats_period', '600', '-f', 'null', '-',
     ], safeChildProcessOptions({ signal, timeout: Math.min(timeoutMs, 15_000), killSignal: 'SIGKILL', maxBuffer: 64 * 1024 }));
     if (![...stdout.matchAll(/^out_time_us=(\d+)$/gm)].some((match) => Number(match[1]) > 0)) {
@@ -299,11 +299,11 @@ async function validateSunoAudio(path, { signal, timeoutMs }) {
   }
 }
 
-// Suno stamps the container comment of every M4A export with the song it holds:
+// Suno stamps the container comment of every WAV export with the song it holds:
 // "made with suno; created=<iso time>; id=<song id>", the id of its /song/<id> page.
 const SUNO_COMMENT_SONG_ID = /(?:^|[;\n])\s*id=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*(?:[;\n]|$)/i;
 
-/** The song id an exported M4A names in its container comment (lower-cased), or null when it names none. */
+/** The song id an exported WAV names in its container comment (lower-cased), or null when it names none. */
 async function readSunoAudioSongId(path, { signal, timeoutMs }) {
   const { findFfprobe } = await import('../../lib/ffmpeg.js');
   const bin = await findFfprobe();
@@ -311,10 +311,10 @@ async function readSunoAudioSongId(path, { signal, timeoutMs }) {
     status: 503, code: 'SUNO_AUDIO_VALIDATION_UNAVAILABLE', context: { platform: LABEL },
   });
   signal.throwIfAborted();
-  // The decoder's limits: file-only access and the MOV/M4A demuxer. A file it
+  // The decoder's limits: file-only access and the WAV demuxer. A file it
   // cannot read names no song; its stderr holds local paths and is dropped.
   const { stdout } = await promisify(execFile)(bin, [
-    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'mov',
+    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'wav',
     '-show_entries', 'format_tags=comment', '-of', 'default=nokey=1:noprint_wrappers=1', path,
   ], safeChildProcessOptions({ signal, timeout: Math.min(timeoutMs, 15_000), killSignal: 'SIGKILL', maxBuffer: 64 * 1024 }))
     .catch(() => ({ stdout: '' }));
@@ -332,10 +332,10 @@ async function defaultListDownloads() {
 
 // The PortOS Browser keeps Chrome's native download manager (see
 // browser/server.js), so a CDP-attached Playwright never sees a `download`
-// event: the M4A just lands in the profile's download directory. Detect it
-// there instead — a new .m4a (Chrome lists a file only after its .crdownload
+// event: the WAV just lands in the profile's download directory. Detect it
+// there instead — a new .wav (Chrome lists a file only after its .crdownload
 // rename) whose size held steady across two polls and which `songOf` says is
-// the requested song. Any other new .m4a (an unrelated download landing
+// the requested song. Any other new .wav (an unrelated download landing
 // meanwhile, or another song's export) is left where it is, never returned.
 async function watchDownloadsDir({ listDownloads, baseline, signal, pollMs, songOf }) {
   const sizes = new Map();
@@ -344,7 +344,7 @@ async function watchDownloadsDir({ listDownloads, baseline, signal, pollMs, song
     const { downloadDir, files } = await listDownloads().catch(() => ({ files: [] }));
     for (const file of files) {
       const key = downloadKey(file);
-      if (!/\.m4a$/i.test(file.name) || baseline.has(key) || strays.has(key)) continue;
+      if (!/\.wav$/i.test(file.name) || baseline.has(key) || strays.has(key)) continue;
       const steady = file.size > 0 && sizes.get(file.name) === file.size;
       sizes.set(file.name, file.size);
       if (!steady) continue;
@@ -393,7 +393,7 @@ async function openSunoSongMenu(page, songId, { remaining, signal }) {
 /** One bounded export, including waiting for the browser to finish saving. */
 async function downloadSunoAudio(page, songId, path, {
   timeoutMs = SUNO_AUDIO_TIMEOUT_MS, signal, validateAudio = validateSunoAudio, readAudioSongId = readSunoAudioSongId,
-  listDownloads = defaultListDownloads, downloadPollMs = DOWNLOAD_POLL_MS, onProgress, onSongPage,
+  listDownloads = defaultListDownloads, downloadPollMs = DOWNLOAD_POLL_MS, onProgress, onSongPage, allowUnlock = true,
 } = {}) {
   const controller = new AbortController();
   const deadline = Date.now() + timeoutMs;
@@ -406,7 +406,7 @@ async function downloadSunoAudio(page, songId, path, {
   const stopPromise = new Promise((_, reject) => { rejectStop = reject; });
   // The operation may already be cancelled before its first await.
   stopPromise.catch(() => {});
-  const error = (code, reason, status = 502, detail = `M4A export ${reason}`) => new ServerError(`Suno: ${detail}`, {
+  const error = (code, reason, status = 502, detail = `WAV export ${reason}`) => new ServerError(`Suno: ${detail}`, {
     status, code, context: { platform: LABEL, stage, reason },
   });
   const wrongSong = () => error('SUNO_AUDIO_WRONG_SONG', 'song-id-mismatch', 502,
@@ -460,15 +460,15 @@ async function downloadSunoAudio(page, songId, path, {
         "this song's options menu did not open, so nothing was exported");
     }
     await bounded('open-download', () => page.getByRole('menuitem', { name: 'Download', exact: true }).click({ timeout: remaining() }));
-    const formats = ['M4A', 'MP3', 'WAV', 'MP4 video asset'].map((name) => page.getByRole('button', { name, exact: true }));
-    const selected = await bounded('select-m4a', () => readFormatSelection(formats));
+    const formats = ['WAV', 'M4A', 'MP3', 'MP4 video asset'].map((name) => page.getByRole('button', { name, exact: true }));
+    const selected = await bounded('select-wav', () => readFormatSelection(formats));
     if (selected === null) throw error('SUNO_AUDIO_DOWNLOAD_FAILED', 'format-selection-unreadable');
     for (let index = 0; index < formats.length; index += 1) {
-      if (selected[index] !== (index === 0)) await bounded('select-m4a', () => formats[index].click({ timeout: remaining() }));
+      if (selected[index] !== (index === 0)) await bounded('select-wav', () => formats[index].click({ timeout: remaining() }));
     }
     // Fail closed if Suno changes selection behavior: never unlock an export
-    // while another format remains selected or M4A failed to become selected.
-    const verified = await bounded('verify-m4a', () => readFormatSelection(formats));
+    // while another format remains selected or WAV failed to become selected.
+    const verified = await bounded('verify-wav', () => readFormatSelection(formats));
     if (verified === null) throw error('SUNO_AUDIO_DOWNLOAD_FAILED', 'format-selection-unreadable');
     if (verified.some((state, index) => state !== (index === 0))) throw error('SUNO_AUDIO_DOWNLOAD_FAILED', 'format-selection-failed');
     // The dialog quotes its song's title: never spend a download on another song's.
@@ -484,7 +484,12 @@ async function downloadSunoAudio(page, songId, path, {
       page.once('download', onDownload);
     });
     const baseline = new Set((await bounded('snapshot-downloads', () => listDownloads().catch(() => ({ files: [] })))).files.map(downloadKey));
-    await bounded('start-download', () => page.getByRole('button', { name: /^(Unlock & Download|Download)$/ }).click({ timeout: remaining() }));
+    // A public-link import can try WAV before the free CDN without spending an unlock.
+    if (!allowUnlock && await bounded('check-unlock', () => page.getByRole('button', { name: 'Unlock & Download', exact: true }).isVisible())) {
+      throw error('SUNO_AUDIO_LOCKED', 'unlock-required');
+    }
+    const name = allowUnlock ? /^(Unlock & Download|Download)$/ : /^Download$/;
+    await bounded('start-download', () => page.getByRole('button', { name }).click({ timeout: remaining() }));
     const landed = await bounded('wait-download', () => Promise.race([
       started.then(() => null),
       watchDownloadsDir({
@@ -704,7 +709,7 @@ export async function submitSunoSongOnly(fields, deps = {}) {
 }
 
 /**
- * Generate (or resume) a song and import its completed, validated M4A.
+ * Generate (or resume) a song and import its completed, validated WAV.
  * `deps.onProgress(step)` reports the long stage's sub-steps — `opening`,
  * `generating`, `exporting`, `validating`, `importing` — so the run can show
  * where a long stage is. `generating` covers the render wait, which has its own
@@ -721,7 +726,7 @@ export async function generateSunoSong(fields, deps = {}) {
     return importUploadedTrack(path, name);
   });
   const dir = await mkdtemp(join(tmpdir(), 'portos-suno-'));
-  const path = join(dir, 'song.m4a');
+  const path = join(dir, 'song.wav');
   try {
     const songIds = await serialize(async () => {
       deps.signal?.throwIfAborted();
@@ -750,7 +755,7 @@ export async function generateSunoSong(fields, deps = {}) {
     });
     deps.signal?.throwIfAborted();
     report('importing');
-    const { filename, sizeBytes } = await importAudio(path, 'song.m4a');
+    const { filename, sizeBytes } = await importAudio(path, 'song.wav');
     return { songId: chosenRender(songIds, deps.exportSongId), songIds, filename, sizeBytes };
   } finally {
     await rm(dir, { recursive: true, force: true });

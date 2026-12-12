@@ -41,8 +41,8 @@ const exportsFile = (page) => async (_fields, deps) => {
   if (page) deps.onSongPage(page);
   const { mkdtemp, writeFile, rm } = await import('fs/promises');
   const srcDir = await mkdtemp(`${(await import('os')).tmpdir()}/suno-test-`);
-  await writeFile(`${srcDir}/song.m4a`, 'm4a');
-  await deps.importAudio(`${srcDir}/song.m4a`, 'song.m4a').finally(() => rm(srcDir, { recursive: true, force: true }));
+  await writeFile(`${srcDir}/song.wav`, 'wav');
+  await deps.importAudio(`${srcDir}/song.wav`, 'song.wav').finally(() => rm(srcDir, { recursive: true, force: true }));
   return { songId: ID };
 };
 
@@ -232,7 +232,7 @@ describe('startSunoImport', () => {
     expect(await terminal()).toMatchObject({ type: 'complete' });
     expect(generateSunoSong).toHaveBeenCalledWith({}, expect.objectContaining({ songIds: [ID], signal: expect.any(AbortSignal), timeoutMs: 90_000 }));
     expect(fetchPublicBinary.mock.calls.map(([url]) => url)).not.toContain(`https://cdn1.suno.ai/${ID}.mp4`);
-    expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.m4a$/), 'Unreleased.m4a');
+    expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.wav$/), 'Unreleased.wav');
     expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unreleased', lyrics: 'draft words', prompt: 'lo-fi' }));
   });
 
@@ -253,41 +253,40 @@ describe('startSunoImport', () => {
     expect(runFfmpegProcess).toHaveBeenCalledWith({ bin: '/usr/local/bin/ffmpeg', signal: expect.any(AbortSignal), args: expect.arrayContaining(['-vn', '-c:a', 'copy']) });
     expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.m4a$/), 'Airplane Mode.m4a');
     expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ title: 'Airplane Mode', lyrics: '[Verse]\nno signal' }));
-    // A public song takes the fast public-video route, never the browser queue.
-    expect(generateSunoSong).not.toHaveBeenCalled();
+    expect(generateSunoSong).toHaveBeenCalledWith({}, expect.objectContaining({ allowUnlock: false }));
   });
 
-  it('exports a public song through the browser when its public video is refused', async () => {
+  it('prefers an original WAV even when public compressed audio is available', async () => {
     fetchPublicText.mockResolvedValue(songPage({ id: ID, title: 'Airplane Mode', metadata: { prompt: 'words', tags: 'pop' } }));
-    fetchPublicBinary.mockResolvedValue(null); // mp3 and mp4 both refused
     generateSunoSong.mockImplementation(exportsFile(null));
     await startSunoImport(`https://suno.com/song/${ID}`);
     expect(await terminal()).toMatchObject({ type: 'complete' });
     expect(generateSunoSong).toHaveBeenCalled();
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
+    expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.wav$/), 'Airplane Mode.wav');
     expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ title: 'Airplane Mode', lyrics: 'words' }));
   });
 
   // Uniquely catches a wrong-song export being reported as a sign-in problem.
   it('says the export was a different song, creating no track, when the browser export is refused as one', async () => {
     fetchPublicText.mockResolvedValue(songPage({ id: ID, title: 'Airplane Mode', metadata: { prompt: 'words', tags: 'pop' } }));
-    fetchPublicBinary.mockResolvedValue(null); // mp3 and mp4 both refused
     generateSunoSong.mockRejectedValue(new ServerError(
       'Suno: the export produced a different song than the one requested, so it was not imported',
       { status: 502, code: 'SUNO_AUDIO_WRONG_SONG' },
     ));
     await startSunoImport(`https://suno.com/song/${ID}`);
     const frame = await terminal();
-    expect(frame).toMatchObject({ type: 'error', error: expect.stringMatching(/^Suno: the export produced a different song .* not imported \(its public video was refused too\)$/) });
+    expect(frame).toMatchObject({ type: 'error', error: expect.stringMatching(/^Suno: the export produced a different song .* not imported$/) });
     expect(frame.error).not.toMatch(/sign in/i);
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
     expect(importUploadedTrack).not.toHaveBeenCalled();
     expect(createTrack).not.toHaveBeenCalled();
   });
 
-  it('keeps progress moving forward when the browser export follows a failed extraction', async () => {
+  it('keeps progress moving forward through the public extraction fallback', async () => {
     fetchPublicText.mockResolvedValue(songPage({ id: ID, title: 'Airplane Mode' }));
     fetchPublicBinary.mockImplementation(async (url) => (url.endsWith('.mp4') ? { buffer: Buffer.from('v'), contentType: 'video/mp4' } : null));
-    runFfmpegProcess.mockResolvedValue({ ok: false, reason: 'no audio stream' });
-    generateSunoSong.mockImplementation(exportsFile(null));
+    generateSunoSong.mockRejectedValue(new Error('No browser export'));
     await startSunoImport(`https://suno.com/song/${ID}`);
     expect(await terminal()).toMatchObject({ type: 'complete' });
     const percents = broadcastSse.mock.calls.map(([, f]) => f).filter((f) => f.type === 'progress').map((f) => f.percent);

@@ -58,9 +58,14 @@ in a resume request to clear the pin and use the fallback again.
 
 Suno creation requires the signed-in PortOS Browser. Resume after sign-in if the
 run parks with `PUBLISH_LOGIN_REQUIRED`. Export waits for generation to finish,
-uses Suno's M4A Download UI, verifies the stamped song ID and fully decodes the
+uses Suno's WAV Download UI, verifies the stamped song ID and fully decodes the
 file before import. Retrying an export reuses the recorded song IDs and avoids
 another Create action or credit charge.
+
+New song-link imports also prefer a verified WAV, even for public tracks. If
+the browser cannot export one, PortOS can still import public audio or extract
+the public video's audio in its original compressed format. Existing library
+takes are reused. An unverified or mismatched song ID stops the import.
 
 See the [autonomous and production routes](../../server/routes/musicVideoRuns.js),
 [autonomous driver](../../server/services/musicVideo/autonomousService.js),

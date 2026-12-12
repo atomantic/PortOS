@@ -13,7 +13,7 @@
 import { randomUUID } from 'crypto';
 import { copyFile, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { extname, join } from 'path';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { shortId } from '../lib/fileUtils.js';
@@ -75,13 +75,13 @@ const BROWSER_EXPORT_TIMEOUT_MS = 90_000;
 // (behind an autopilot song or a publish draft), which the export's own
 // budget doesn't count. Mutable for tests.
 const limits = { browserWaitMs: 2 * 60 * 1000, styleReadMs: 60 * 1000 };
-// The browser export's refusals of audio that is not the requested song's (autonomousSuno.js).
-const EXPORT_IDENTITY_CODES = new Set(['SUNO_AUDIO_WRONG_SONG', 'SUNO_AUDIO_UNVERIFIED']);
+// Never mask a failed identity or decode check with lower-quality audio.
+const INVALID_EXPORT_CODES = new Set(['SUNO_AUDIO_INVALID', 'SUNO_AUDIO_WRONG_SONG', 'SUNO_AUDIO_UNVERIFIED']);
 
 // Export the song through the signed-in PortOS Browser, the same export the
 // autopilot uses, so a private or unpublished song in the user's own Suno
 // library imports too. Resolves the page HTML it saw (for title and lyrics).
-async function exportThroughBrowser(songId, outPath, signal) {
+async function exportThroughBrowser(songId, outPath, signal, allowUnlock) {
   const { generateSunoSong } = await import('./musicVideo/autonomousSuno.js');
   // Its own signal: a cancel or the wait budget running out stops it, and a
   // queued export sees the aborted signal when its turn comes and exits.
@@ -92,7 +92,7 @@ async function exportThroughBrowser(songId, outPath, signal) {
   let timer;
   let html = '';
   const exported = generateSunoSong({}, {
-    songIds: [songId], signal: exportAbort.signal, timeoutMs: BROWSER_EXPORT_TIMEOUT_MS,
+    songIds: [songId], allowUnlock, signal: exportAbort.signal, timeoutMs: BROWSER_EXPORT_TIMEOUT_MS,
     onSongPage: (pageHtml) => { html = pageHtml; },
     // Keep the export out of the library until it passes this import's checks,
     // and never let an export that finishes after its leg gave up overwrite
@@ -287,62 +287,47 @@ export async function startSunoImport(url) {
 
         broadcastSse(job, { type: 'progress', percent: 20, stage: 'downloading' });
         let song = parseSunoSongPage(html || '', songId);
-        const audio = await fetchSongAudio([song.audioUrl, sunoCdnAudioUrl(songId)]);
-        if (abortIfCanceled()) return;
         dir = await mkdtemp(join(tmpdir(), 'portos-sunoimport-'));
-        let tempPath;
-        if (audio) {
-          tempPath = join(dir, `song.${/mp4|m4a|aac/i.test(audio.contentType) ? 'm4a' : 'mp3'}`);
-          await writeFile(tempPath, audio.buffer);
+        let tempPath = join(dir, 'song.wav');
+        broadcastSse(job, { type: 'progress', percent: 30, stage: 'exporting' });
+        const exported = await exportThroughBrowser(songId, tempPath, job.abort.signal, !song.title)
+          .then((page) => ({ page }), (error) => ({ error }));
+        if (abortIfCanceled()) return;
+        if (!exported.error) {
+          const signedIn = parseSunoSongPage(exported.page, songId);
+          song = { ...song, title: song.title || signedIn.title, lyrics: song.lyrics || signedIn.lyrics,
+            style: mergeStyle(song, signedIn), excludedStylesKnown: song.excludedStylesKnown || Boolean(signedIn.title || signedIn.style) };
         } else {
-          // Suno withholds the audio file from anonymous requests. A public song
-          // (its anonymous page names it) takes the fast public-video route first;
-          // a private or unpublished one shows nothing anonymously, so the
-          // signed-in browser export comes first.
-          tempPath = join(dir, 'song.m4a');
-          // Progress only moves forward, even when the browser leg follows a failed extraction.
-          let percent = 20;
-          const viaVideo = () => audioFromPublicVideo(songId, dir, tempPath, job.abort.signal, () => {
-            percent = 70;
-            broadcastSse(job, { type: 'progress', percent, stage: 'extracting' });
-          });
-          const viaBrowser = async () => {
-            percent = Math.max(percent, 30);
-            broadcastSse(job, { type: 'progress', percent, stage: 'exporting' });
-            const signedIn = parseSunoSongPage(await exportThroughBrowser(songId, tempPath, job.abort.signal), songId);
-            // Fill only what the anonymous page lacked.
-            // The signed-in page is the owner's full view: nothing more to read after it.
-            song = { ...song, title: song.title || signedIn.title, lyrics: song.lyrics || signedIn.lyrics,
-              style: mergeStyle(song, signedIn), excludedStylesKnown: song.excludedStylesKnown || Boolean(signedIn.title || signedIn.style) };
-          };
-          const routes = song.title ? [viaVideo, viaBrowser] : [viaBrowser, viaVideo];
-          const failures = [];
-          for (const route of routes) {
-            const failure = await route().then(() => null, (err) => err);
+          const failure = exported.error;
+          if (INVALID_EXPORT_CODES.has(failure.code)) throw failure;
+          // Keep public-only links usable. A late browser export can only write song.wav.
+          broadcastSse(job, { type: 'progress', percent: 50, stage: 'downloading' });
+          const audio = await fetchSongAudio([song.audioUrl, sunoCdnAudioUrl(songId)]);
+          if (abortIfCanceled()) return;
+          if (audio) {
+            tempPath = join(dir, `song.${/mp4|m4a|aac/i.test(audio.contentType) ? 'm4a' : 'mp3'}`);
+            await writeFile(tempPath, audio.buffer);
+          } else {
+            tempPath = join(dir, 'song.m4a');
+            await audioFromPublicVideo(songId, dir, tempPath, job.abort.signal, () => {
+              broadcastSse(job, { type: 'progress', percent: 70, stage: 'extracting' });
+            }).catch((err) => {
+              if (!job.abort.signal.aborted) throw new Error(`Suno would not hand over this song's audio. For a private or unpublished song, sign in to Suno in the PortOS Browser and try again (${failure.message}; ${err.message})`);
+            });
             if (abortIfCanceled()) return;
-            if (!failure) break;
-            console.warn(`⚠️ Suno import ${shortId(jobId)}: ${failure.message}`);
-            failures.push(failure);
-          }
-          if (failures.length === routes.length) {
-            // Suno answered, just not with this song: say so rather than ask for a sign-in.
-            const identity = failures.find((failure) => EXPORT_IDENTITY_CODES.has(failure.code));
-            const others = failures.filter((failure) => failure !== identity).map((failure) => failure.message).join('; ');
-            if (identity) throw new Error(`${identity.message}${others ? ` (${others})` : ''}`);
-            throw new Error(`Suno would not hand over this song's audio. For a private or unpublished song, sign in to Suno in the PortOS Browser and try again (${others})`);
           }
         }
 
-        // The audio came without the signed-in page: read it for the excluded styles.
+        // Read the signed-in style only if the export left it unknown.
         song = await withSignedInStyle(song, songId, job.abort.signal);
         if (abortIfCanceled()) return;
         broadcastSse(job, { type: 'progress', percent: 90, stage: 'importing' });
         const title = song.title || 'Suno song';
-        const ext = tempPath.endsWith('.m4a') ? 'm4a' : 'mp3';
+        const ext = extname(tempPath);
         // Probe before the library import so a file ffprobe can't read never lands there.
         const durationSec = await probeVideoDuration(tempPath).catch(() => null);
         if (!durationSec) throw new Error('The file Suno sent back is not playable audio');
-        const { filename } = await importUploadedTrack(tempPath, `${title}.${ext}`);
+        const { filename } = await importUploadedTrack(tempPath, `${title}${ext}`);
         const track = await createTrack({
           title, lyrics: song.lyrics, prompt: song.style, audioFilename: filename, durationSec,
           renders: [{
