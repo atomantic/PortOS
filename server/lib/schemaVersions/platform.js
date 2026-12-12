@@ -17,6 +17,7 @@ export const PLATFORM_SCHEMA_VERSIONS = Object.freeze({
   // Eidoverse foundation offering envelope and withdrawal tombstones (receiver-pull); v3 = `tombstones`.
   eidoverseFoundations: 3,
   // Meatspace daily-log snapshot; v2 = identity-keyed blood, epigenetic and eye rows with `rowTombstones`.
+  // Legacy substance deletions use content keys in `eventTombstones`; older peers ignore those keys.
   meatspace: 2,
   // Paired-peer credential handshake (`X-PortOS-Peer-Auth`), advertised in health details.
   peerAuth: 1,

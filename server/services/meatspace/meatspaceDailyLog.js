@@ -13,12 +13,13 @@
  */
 
 import { invalidateMeatspace } from './meatspaceEvents.js';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { join } from 'path';
 import { PATHS, readJSONFile, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readDailyLogIfEnabled } from '../mortalLoomStore.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { parseTsMs, compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { canonicalStringify } from '../../lib/objects.js';
 import { recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
 
 export const DAILY_LOG_FILE = join(PATHS.meatspace, 'daily-log.json');
@@ -146,13 +147,20 @@ export function dailyLogEventLiveStamp(event) {
 /** Top-level `daily-log.json` field holding `{ id, deletedAt }` event tombstones (#8154). */
 export const DAILY_LOG_TOMBSTONES_KEY = 'eventTombstones';
 
+/** Content identity for a legacy event within its category and day. */
+export function legacyDailyLogEventKey(category, date, row) {
+  const digest = createHash('sha256').update(canonicalStringify([category, date, row])).digest('hex');
+  return `legacy-${digest.slice(0, 24)}`;
+}
+
 /**
  * Record that a drink/nicotine event was deleted so peers drop it on next sync (#8154). The
- * stamp is kept past the event's live stamp so the deletion wins under clock skew. A legacy
- * row without an `id` has no identity a peer could match, so its delete stays local.
+ * stamp beats an identified event's live stamp under clock skew. Legacy rows match the
+ * tombstone by category, date and content, leaving their live representation unchanged.
  */
-export function tombstoneDailyLogEvent(log, event, now = new Date().toISOString()) {
-  if (typeof event?.id !== 'string' || !event.id) return;
-  const deletedAt = supersedingTimestamp(dailyLogEventLiveStamp(event), now);
-  log[DAILY_LOG_TOMBSTONES_KEY] = recordTombstone(log[DAILY_LOG_TOMBSTONES_KEY], event.id, { keyField: 'id', deletedAt });
+export function tombstoneDailyLogEvent(log, category, date, event, now = new Date().toISOString()) {
+  const id = typeof event.id === 'string' && event.id;
+  const key = id || legacyDailyLogEventKey(category, date, event);
+  const deletedAt = supersedingTimestamp(id ? dailyLogEventLiveStamp(event) : null, now);
+  log[DAILY_LOG_TOMBSTONES_KEY] = recordTombstone(log[DAILY_LOG_TOMBSTONES_KEY], key, { keyField: 'id', deletedAt });
 }

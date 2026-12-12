@@ -348,6 +348,41 @@ describe('daily-log deletes and date moves (#8154)', () => {
     expect(merged.eventTombstones.map((t) => t.id).sort()).toEqual(['drink-1', 'pouch-1']);
   });
 
+  it.each([false, true])('syncs legacy substance deletions with identical drink re-logged: %s', async (relog) => {
+    const legacyDrink = { name: 'Example Lager', oz: 12, abv: 5, count: 1 };
+    const legacyNicotine = { product: 'Example Pouch', mgPerUnit: 3, count: 1 };
+    const otherDrink = { name: 'Example Stout', oz: 12, abv: 10, count: 1 };
+    const otherNicotine = { product: 'Example Gum', mgPerUnit: 2, count: 2 };
+    const dailySnapshot = async () => (await dataSync.getSnapshot('meatspace')).data['daily-log.json'];
+    await seed(path(), {
+      entries: [{
+        date,
+        alcohol: { drinks: [legacyDrink, otherDrink], standardDrinks: 3 },
+        nicotine: { items: [legacyNicotine, otherNicotine], totalMg: 7 },
+      }, {
+        date: nextDate,
+        alcohol: { drinks: [legacyDrink], standardDrinks: 1 },
+      }],
+      lastEntryDate: nextDate,
+    });
+    const stale = await dailySnapshot();
+    await alcohol.removeDrink(date, 0);
+    await nicotine.removeNicotine(date, 0);
+    const logged = relog ? await alcohol.logDrink({ ...legacyDrink, date }) : null;
+
+    const merged = await syncBothWays(await dailySnapshot(), stale);
+    expect(merged.entries).toEqual([{
+      date,
+      alcohol: {
+        drinks: relog ? expect.arrayContaining([otherDrink, logged.drink]) : [otherDrink],
+        standardDrinks: relog ? 3 : 2,
+      },
+      nicotine: { items: [otherNicotine], totalMg: 4 },
+    }, stale.entries[1]]);
+    expect(merged.entries[0].alcohol.drinks).toHaveLength(relog ? 2 : 1);
+    expect(merged.eventTombstones).toHaveLength(2);
+  });
+
   it('leaves exactly one copy of a moved drink, on the new date', async () => {
     const peerA = await actOnPeerA(() => alcohol.updateDrink(date, 0, { date: nextDate }));
     const merged = await syncBothWays(peerA, shared());

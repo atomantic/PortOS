@@ -7,7 +7,7 @@ import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/o
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 import { isTombstoned, mergeTombstones, pruneTombstones } from '../../../lib/tombstones.js';
 import { ROW_TOMBSTONES_KEY, mergeRowCopies, rowLiveStamp } from '../../../lib/meatspaceRowIdentity.js';
-import { DAILY_LOG_TOMBSTONES_KEY, dailyLogEventLiveStamp, notifyDailyLogChange, queueDailyLogWrite, snapshotDailyLogResources } from '../../meatspace/meatspaceDailyLog.js';
+import { DAILY_LOG_TOMBSTONES_KEY, dailyLogEventLiveStamp, legacyDailyLogEventKey, notifyDailyLogChange, queueDailyLogWrite, snapshotDailyLogResources } from '../../meatspace/meatspaceDailyLog.js';
 import { queueConfigWrite, queueHealthWrite } from '../../meatspace/meatspaceWriteQueues.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
 import { computeChecksum } from '../snapshotHelpers.js';
@@ -217,9 +217,11 @@ const DAILY_LOG_EVENT_LISTS = [
 //    depend on which peer is local — no per-date tombstone is needed for a move.
 //  - A tombstoned id is dropped unless its live stamp (newer of createdAt /
 //    updatedAt) is strictly newer than the deletion, i.e. edited after it.
-// Rows without an `id` are left alone: they have no identity to match.
+//  - A legacy row is dropped when its content key is tombstoned. Only an
+//    identified row has a live stamp that can supersede its tombstone.
 // Returns the surviving tombstones (pruned of ones an edit superseded).
 const reconcileDailyLogEvents = (entries, tombstones) => {
+  const deletedIds = new Set(tombstones.map(({ id }) => id));
   const liveStamps = [];
   for (const { category, listKey, totalKey, totalFor } of DAILY_LOG_EVENT_LISTS) {
     const winners = new Map();
@@ -236,7 +238,7 @@ const reconcileDailyLogEvents = (entries, tombstones) => {
       if (!Array.isArray(list)) continue;
       const kept = list.filter((record) => {
         const id = logEventId(record);
-        if (!id) return true;
+        if (!id) return deletedIds.size === 0 || !deletedIds.has(legacyDailyLogEventKey(category, entry.date, record));
         if (winners.get(id) !== record) return false;
         return !isTombstoned(tombstones, id, dailyLogEventLiveStamp(record), 'id');
       });

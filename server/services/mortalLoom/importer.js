@@ -9,7 +9,7 @@ import { atomicWrite, readJSONFile, dataPath } from '../../lib/fileUtils.js';
 import { isEvictedStats, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
 import { canonicalStringify, isPlainObject } from '../../lib/objects.js';
 import { rowIdentityKeys, ROW_TOMBSTONES_KEY } from '../../lib/meatspaceRowIdentity.js';
-import { isTombstoned } from '../../lib/tombstones.js';
+import { isTombstoned, normalizeTombstones } from '../../lib/tombstones.js';
 import { queueHealthWrite } from '../meatspace/meatspaceWriteQueues.js';
 import { getSettings } from '../settings.js';
 import { inspectMortalLoomTarget, listMortalLoomSnapshots, MORTALLOOM_MAX_BYTES, mortalLoomRevision } from '../mortalLoomCommit.js';
@@ -129,10 +129,11 @@ const IMPORT_SUBSTANCES = [
 
 /**
  * Pure merge of native alcohol/nicotine/body rows into a local daily log in place.
- * Identity is the native event id (tombstoned ids stay skipped); id-less rows
- * match id-less local items by content as a multiset; body fields are fill-only.
+ * Tombstones match event ids or the full content of legacy rows. Untombstoned
+ * id-less rows match local items by normalized content as a multiset; body fields are fill-only.
  */
-function mergeNativeDailyRecords(log, store, { tombstones, computeTotals }) {
+function mergeNativeDailyRecords(log, store, { tombstones, legacyEventKey, computeTotals }) {
+  const deletedIds = new Set(normalizeTombstones(tombstones, 'id').map(({ id }) => id));
   const report = { added: {}, skipped: {} };
   const entryFor = (date) => {
     let entry = log.entries.find(e => e.date === date);
@@ -155,18 +156,20 @@ function mergeNativeDailyRecords(log, store, { tombstones, computeTotals }) {
       if (!row.date) { skipped++; continue; }
       const { id, date, ...fields } = row;
       const item = toItem(fields);
+      // Keep native fields the local shape does not name (stamps, app-only metadata).
+      const record = { ...fields, ...item };
       if (id) {
-        if (seenIds.has(id) || isTombstoned(tombstones, id, undefined, 'id')) { skipped++; continue; }
+        if (seenIds.has(id) || deletedIds.has(id)) { skipped++; continue; }
         seenIds.add(id);
       } else {
+        if (deletedIds.size > 0 && deletedIds.has(legacyEventKey(key, date, record))) { skipped++; continue; }
         const contentKey = `${date}\u0000${canonicalStringify(item)}`;
         const available = unmatchedContent.get(contentKey) || 0;
         if (available > 0) { unmatchedContent.set(contentKey, available - 1); skipped++; continue; }
       }
       const entry = entryFor(date);
       if (!isPlainObject(entry[key]) || !Array.isArray(entry[key][itemsField])) entry[key] = { ...(isPlainObject(entry[key]) ? entry[key] : {}), [itemsField]: [] };
-      // Keep native fields the local shape does not name (stamps, app-only metadata).
-      entry[key][itemsField].push({ ...fields, ...item, ...(id ? { id } : {}) });
+      entry[key][itemsField].push(id ? { ...record, id } : record);
       touched.add(entry);
       added++;
     }
@@ -321,7 +324,7 @@ export async function importToPortOS() {
     let merged;
     await dailyLog.mutateDailyLog((log) => {
       merged = mergeNativeDailyRecords(log, store, {
-        tombstones: log[dailyLog.DAILY_LOG_TOMBSTONES_KEY], computeTotals,
+        tombstones: log[dailyLog.DAILY_LOG_TOMBSTONES_KEY], legacyEventKey: dailyLog.legacyDailyLogEventKey, computeTotals,
       });
       return Object.values(merged.added).some(n => n > 0) ? merged : null;
     }, { label: 'MortalLoom import' });

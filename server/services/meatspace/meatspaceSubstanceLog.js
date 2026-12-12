@@ -156,7 +156,7 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
       if (!target) return null;
       const { entry, index: eventIndex } = target;
       const removed = entry[key][itemsField].splice(eventIndex, 1)[0];
-      tombstoneDailyLogEvent(dailyLog, removed);
+      tombstoneDailyLogEvent(dailyLog, key, entry.date, removed);
       if (entry[key][itemsField].length === 0) delete entry[key];
       else recalc(entry);
       return removed;
