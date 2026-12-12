@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   persistedState: null,
   mindName: null,
   writes: 0,
+  afterStateWrite: null,
   worlds: new Map(),
   socketUrls: [],
   sockets: [],
@@ -65,6 +66,7 @@ vi.mock('../../lib/fileUtils.js', async (importActual) => {
       if (!isWorldStatePath(path)) return;
       mocks.persistedState = structuredClone(value);
       mocks.writes += 1;
+      mocks.afterStateWrite?.();
     }),
   };
 });
@@ -294,6 +296,7 @@ beforeEach(async () => {
   mocks.persistedState = null;
   mocks.mindName = null;
   mocks.writes = 0;
+  mocks.afterStateWrite = null;
   mocks.worlds.clear();
   mocks.socketUrls.length = 0;
   mocks.sockets.length = 0;
@@ -1049,6 +1052,71 @@ describe('Eidoverse private-world lifecycle', () => {
       success: true,
       committed: true,
       proposed: { text: 'Example message.' },
+    });
+  });
+
+  it('reports dropped local chat and say through Mind tools and reconnects on later calls', async () => {
+    const capabilities = { manageEidoverse: true, readPortos: true, toolExposureAllSchemas: true };
+    let callIndex = 0;
+    const dispatch = (name, args = {}) => executeCosToolCall({
+      call: { requestId: `world-reconnect-${++callIndex}`, name, arguments: args },
+      authority: { scope: 'mind', capabilities },
+    });
+    const { readPersistentMindOrientation } = await import('../persistent/persistentMindOrientation.js');
+    const orientation = async () => (await readPersistentMindOrientation({
+      config: { persistentMindCapabilities: capabilities },
+    })).eidoverse;
+    const disconnected = { state: 'failed', result: { ok: false, code: 'EIDOVERSE_WORLD_NOT_CONNECTED' } };
+
+    await world.ensureEidoverseWorldPresence();
+    await expect(orientation()).resolves.toMatchObject({ status: 'available', connected: true });
+    mocks.deferVerbAcks = 1;
+    const interrupted = dispatch('eidoverse.say', { text: 'Unconfirmed example' });
+    await vi.waitFor(() => expect(mocks.deferredVerbAcks).toHaveLength(1));
+    mocks.sockets.at(-1).close();
+    await expect(interrupted).resolves.toMatchObject({ ...disconnected, error: expect.stringContaining('Delivery was not confirmed') });
+
+    await expect(orientation()).resolves.toMatchObject({ status: 'available', connected: false, liveChat: { retained: 0 } });
+    await expect(dispatch('eidoverse.status')).resolves.toMatchObject({ state: 'completed', result: {
+      setup: { runtimeStatus: 'online', worldDataReady: true }, cos: { connected: false },
+    } });
+    mocks.connectionError = new Error('Example sequencer restart');
+    await expect(dispatch('eidoverse.chat')).resolves.toMatchObject(disconnected);
+    await expect(dispatch('eidoverse.say', { text: 'While offline' })).resolves.toMatchObject(disconnected);
+
+    mocks.connectionError = null;
+    await expect(dispatch('eidoverse.chat')).resolves.toMatchObject({ state: 'completed', result: { messages: [] } });
+    await expect(orientation()).resolves.toMatchObject({ connected: true });
+    mocks.sockets.at(-1).close();
+    await expect(dispatch('eidoverse.say', { text: 'After the restart' })).resolves.toMatchObject({
+      state: 'completed', result: { committed: true },
+    });
+    await expect(dispatch('eidoverse.chat')).resolves.toMatchObject({ state: 'completed', result: {
+      messages: [expect.objectContaining({ text: 'After the restart' })],
+    } });
+    expect(mocks.sent.filter(({ verb }) => verb === 'say').map(({ args }) => args.text)).toEqual([
+      'Unconfirmed example', 'After the restart',
+    ]);
+  });
+
+  it('refuses chat when the world drops during resident setup', async () => {
+    mocks.afterStateWrite = () => {
+      const resident = mocks.sockets.at(-1);
+      if (resident?.identity === 'portos-cos') resident.close();
+    };
+    await expect(world.readEidoverseWorldChat()).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_UNAVAILABLE' });
+    await expect(world.getEidoverseWorldStatus({ compact: true })).resolves.toMatchObject({ cos: { connected: false } });
+  });
+
+  it('reports the current connection when it drops during a compact status read', async () => {
+    await world.ensureEidoverseWorldPresence();
+    const { readPersistentMindName } = await import('../persistent/persistentMindContext.js');
+    vi.mocked(readPersistentMindName).mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+      mocks.sockets.at(-1).close();
+      return null;
+    });
+    await expect(world.getEidoverseWorldStatus({ compact: true })).resolves.toMatchObject({
+      setup: { runtimeStatus: 'online' }, cos: { connected: false, chat: { retained: 0 } },
     });
   });
 
