@@ -60,6 +60,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { materializeRoute } from '../server/lib/provider/providerRouteRecipes.js';
+import { DEFAULT_MANAGED_OLLAMA_BASE_URL, DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../server/lib/aiToolkit/internal/ollamaBacked.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
@@ -217,7 +218,7 @@ const TUPLES = [
   },
   {
     id: 'claude-ollama', harnessId: 'claude', method: 'cli',
-    service: { definitionId: 'ollama', credentials: { apiKey: 'ollama' }, transports: { anthropic: { baseUrl: 'http://localhost:11434' } } },
+    service: { definitionId: 'ollama', credentials: { apiKey: 'ollama' }, transports: { anthropic: { baseUrl: DEFAULT_MANAGED_OLLAMA_BASE_URL } } },
     overrides: {
       name: 'Claude Ollama (local model)', enabled: false, numCtx: 131072, temperature: 0.6, thinking: true,
       envVars: { ANTHROPIC_SMALL_FAST_MODEL: 'qwen2.5:7b' },
@@ -225,7 +226,7 @@ const TUPLES = [
   },
   {
     id: 'claude-ollama-tui', harnessId: 'claude', method: 'tui',
-    service: { definitionId: 'ollama', credentials: { apiKey: 'ollama' }, transports: { anthropic: { baseUrl: 'http://localhost:11434' } } },
+    service: { definitionId: 'ollama', credentials: { apiKey: 'ollama' }, transports: { anthropic: { baseUrl: DEFAULT_MANAGED_OLLAMA_BASE_URL } } },
     overrides: {
       name: 'Claude Ollama TUI (local model)', enabled: false, numCtx: 131072, temperature: 0.6, thinking: true,
       envVars: { ANTHROPIC_SMALL_FAST_MODEL: 'qwen2.5:7b' },
@@ -268,20 +269,20 @@ const TUPLES = [
   // --- OpenCode on local runtimes ---------------------------------------------
   {
     id: 'opencode-ollama', harnessId: 'opencode', method: 'cli',
-    service: { definitionId: 'ollama', transports: { openai: { baseUrl: 'http://localhost:11434/v1' } } },
+    service: { definitionId: 'ollama', transports: { openai: { baseUrl: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } } },
     overrides: {
       name: 'OpenCode Ollama (local model)', enabled: false, temperature: 0.6, thinking: true,
       apiKey: OMIT,
-      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('ollama', 'Ollama (local)', 'http://localhost:11434/v1') },
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('ollama', 'Ollama (local)', DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL) },
     },
   },
   {
     id: 'opencode-ollama-tui', harnessId: 'opencode', method: 'tui',
-    service: { definitionId: 'ollama', transports: { openai: { baseUrl: 'http://localhost:11434/v1' } } },
+    service: { definitionId: 'ollama', transports: { openai: { baseUrl: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } } },
     overrides: {
       name: 'OpenCode Ollama TUI (local model)', enabled: false, temperature: 0.6, thinking: true,
       apiKey: OMIT,
-      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('ollama', 'Ollama (local)', 'http://localhost:11434/v1') },
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('ollama', 'Ollama (local)', DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL) },
     },
   },
   {
@@ -667,8 +668,8 @@ const TUPLES = [
   },
   {
     id: 'codex-ollama', harnessId: 'codex', method: 'cli',
-    service: { definitionId: 'ollama', transports: { openai: { baseUrl: 'http://localhost:11434' } } },
-    overrides: { name: 'Codex Ollama (local model)', enabled: false, numCtx: 131072, endpoint: 'http://localhost:11434', apiKey: OMIT },
+    service: { definitionId: 'ollama', transports: { openai: { baseUrl: DEFAULT_MANAGED_OLLAMA_BASE_URL } } },
+    overrides: { name: 'Codex Ollama (local model)', enabled: false, numCtx: 131072, endpoint: DEFAULT_MANAGED_OLLAMA_BASE_URL, apiKey: OMIT },
   },
   {
     id: 'codex-lmstudio', harnessId: 'codex', method: 'cli',
@@ -760,8 +761,8 @@ const TUPLES = [
     overrides: { name: 'LM Studio', enabled: false, timeout: 300000, endpoint: 'http://localhost:1234/v1', apiKey: 'lm-studio', envVars: {}, lmstudioBacked: OMIT },
   },
   {
-    id: 'ollama', harnessId: 'direct', method: 'api', service: { definitionId: 'ollama', slug: 'ollama', credentials: { apiKey: '' }, transports: { openai: { baseUrl: 'http://localhost:11434/v1' } } },
-    overrides: { name: 'Ollama', enabled: false, timeout: 300000, temperature: 0.6, thinking: true, endpoint: 'http://localhost:11434/v1', apiKey: '', envVars: {}, ollamaBacked: OMIT },
+    id: 'ollama', harnessId: 'direct', method: 'api', service: { definitionId: 'ollama', slug: 'ollama', credentials: { apiKey: '' }, transports: { openai: { baseUrl: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } } },
+    overrides: { name: 'Ollama', enabled: false, timeout: 300000, temperature: 0.6, thinking: true, endpoint: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL, apiKey: '', envVars: {}, ollamaBacked: OMIT },
   },
   {
     id: 'mtplx', harnessId: 'direct', method: 'api', service: { definitionId: 'mtplx', slug: 'mtplx', credentials: { apiKey: '' }, transports: { openai: { baseUrl: 'http://127.0.0.1:8000/v1' } } },

@@ -8,6 +8,7 @@ import useListResource from '../../hooks/useListResource';
 import { FormField } from '../ui/FormField';
 import { INPUT_CLASS } from '../apps/constants';
 import { getProviderServiceDefinitions, createProviderService } from '../../services/apiProviders.js';
+import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
 import { SERVICE_SLUG_RE } from '../../../../server/lib/serviceDefinitions.js';
 import { transportsFromDraft } from '../../lib/providerManagement';
 
@@ -207,7 +208,7 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
                   required={definition.family !== 'api-key'}
                   onChange={(e) => setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: e.target.value } }))}
                   className={INPUT_CLASS}
-                  placeholder="http://localhost:11434/v1"
+                  placeholder={DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL}
                 />
               </FormField>
             ))}

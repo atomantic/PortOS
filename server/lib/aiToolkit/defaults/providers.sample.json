@@ -209,7 +209,7 @@
       "timeout": 900000,
       "enabled": false,
       "envVars": {
-        "ANTHROPIC_BASE_URL": "http://localhost:11434",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:11434",
         "ANTHROPIC_AUTH_TOKEN": "ollama",
         "ANTHROPIC_SMALL_FAST_MODEL": "qwen2.5:7b"
       },
@@ -240,7 +240,7 @@
       "timeout": 900000,
       "enabled": false,
       "envVars": {
-        "ANTHROPIC_BASE_URL": "http://localhost:11434",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:11434",
         "ANTHROPIC_AUTH_TOKEN": "ollama",
         "ANTHROPIC_SMALL_FAST_MODEL": "qwen2.5:7b"
       },
@@ -257,7 +257,7 @@
       "args": [
         "run"
       ],
-      "endpoint": "http://localhost:11434/v1",
+      "endpoint": "http://127.0.0.1:11434/v1",
       "ollamaBacked": true,
       "models": [],
       "defaultModel": null,
@@ -266,7 +266,7 @@
       "timeout": 900000,
       "enabled": false,
       "envVars": {
-        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://localhost:11434/v1\"}}}}"
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:11434/v1\"}}}}"
       },
       "secretEnvVars": [],
       "headlessArgs": []
@@ -277,7 +277,7 @@
       "type": "tui",
       "command": "opencode",
       "args": [],
-      "endpoint": "http://localhost:11434/v1",
+      "endpoint": "http://127.0.0.1:11434/v1",
       "ollamaBacked": true,
       "models": [],
       "defaultModel": null,
@@ -286,7 +286,7 @@
       "timeout": 900000,
       "enabled": false,
       "envVars": {
-        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://localhost:11434/v1\"}}}}"
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"ollama\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Ollama (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:11434/v1\"}}}}"
       },
       "secretEnvVars": [],
       "tuiPromptDelayMs": 2500
@@ -1165,7 +1165,7 @@
       "type": "cli",
       "command": "codex",
       "args": [],
-      "endpoint": "http://localhost:11434",
+      "endpoint": "http://127.0.0.1:11434",
       "ollamaBacked": true,
       "models": [],
       "defaultModel": null,
@@ -1392,7 +1392,7 @@
       "id": "ollama",
       "name": "Ollama",
       "type": "api",
-      "endpoint": "http://localhost:11434/v1",
+      "endpoint": "http://127.0.0.1:11434/v1",
       "apiKey": "",
       "models": [],
       "defaultModel": null,

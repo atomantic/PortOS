@@ -15,7 +15,11 @@
 import { withSpawnCwdEnv } from './spawnCwd.js';
 import { buildOpencodeEnvVars, isolatedOpenCodeEnv } from './opencodeConfig.js';
 import { buildPiEndpointEnvVars } from './pi.js';
+import { isCodexCommand } from './aiToolkit/internal/codex.js';
+import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from './aiToolkit/internal/ollamaBacked.js';
+import { normalizeOpenAiBaseUrl } from './localProviderRuntime.js';
 import {
+  codexOssLocalProvider,
   localRuntimeNamespace,
   isClaudeCommand,
   parseOpencodeConfigContent,
@@ -116,6 +120,18 @@ function claudeContextOverride(provider, model, splashClaudeMaxTokens) {
   };
 }
 
+// Codex's OSS flags select Ollama but leave Codex to pick the address. Supply
+// the preset's endpoint unless the caller has configured OSS routing explicitly.
+function codexOllamaEnvDefaults(provider, before, extra) {
+  if (!isCodexCommand(provider?.command) || codexOssLocalProvider(provider) !== 'ollama') return {};
+  if (provider.args?.some((arg, index, args) => arg === '--local-provider=lmstudio'
+    || (arg === '--local-provider' && args[index + 1] === 'lmstudio'))) return {};
+  if ([before, provider.envVars, extra].some((env) => env?.CODEX_OSS_BASE_URL || env?.CODEX_OSS_PORT)) return {};
+  return {
+    CODEX_OSS_BASE_URL: normalizeOpenAiBaseUrl(provider.endpoint) || DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL,
+  };
+}
+
 /**
  * The ordered provider env layers, without a base env, PWD pin, or strip.
  *
@@ -144,6 +160,7 @@ export function composeProviderEnv({ before = null, provider = null, model = nul
   return {
     ...(before || {}),
     ...claudeLocalEnvDefaults(provider),
+    ...codexOllamaEnvDefaults(provider, before, extra),
     ...(provider?.envVars || {}),
     ...claudeContextOverride(provider, model, splashClaudeMaxTokens),
     // Rebuilds OPENCODE_CONFIG_CONTENT with a declared models map so the injected
@@ -253,7 +270,13 @@ const PUBLIC_REVIEW_ACTIONS_ENV_KEYS = new Set([
 ]);
 
 export function buildPublicReviewActionsCliEnv(env = {}) {
-  return allowlistEnv(env, PUBLIC_REVIEW_ACTIONS_ENV_KEYS);
+  const result = allowlistEnv(env, PUBLIC_REVIEW_ACTIONS_ENV_KEYS);
+  // Public review may use the shipped Ollama daemon, without accepting a
+  // user-configured destination from the Codex environment.
+  if (env.CODEX_OSS_BASE_URL === DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL) {
+    result.CODEX_OSS_BASE_URL = DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL;
+  }
+  return result;
 }
 
 /**

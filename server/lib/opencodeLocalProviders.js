@@ -7,6 +7,7 @@
  */
 
 import { PROVIDER_GATEWAYS } from './provider/providerGateways.js';
+import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from './aiToolkit/internal/ollamaBacked.js';
 import { PORTS } from './ports.js';
 import { MKSERVE_ORIGIN } from './mkserveRuntime.js';
 import { SPLASH_ORIGIN } from './splashRuntime.js';
@@ -20,7 +21,7 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
   ollama: {
     npm: '@ai-sdk/openai-compatible',
     name: 'Ollama (local)',
-    options: { baseURL: 'http://localhost:11434/v1' },
+    options: { baseURL: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL },
   },
   lmstudio: {
     npm: '@ai-sdk/openai-compatible',

@@ -1,5 +1,6 @@
 import { writeFile } from 'fs/promises';
 import { join } from 'path';
+import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
 import { writeAgentInstructions } from '../lib/agent/agentInstructionsFile.js';
 import { CORS_SNIPPET, buildDevRunnerSnippet } from '../lib/scaffoldSnippets.js';
@@ -392,7 +393,7 @@ export default defineConfig({
         id: 'ollama',
         name: 'Ollama (Local)',
         type: 'api',
-        endpoint: 'http://localhost:11434/v1',
+        endpoint: DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL,
         apiKey: '',
         models: [],
         defaultModel: null,

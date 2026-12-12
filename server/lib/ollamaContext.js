@@ -7,7 +7,7 @@
  */
 
 // The `internal/` leaf on purpose: the toolkit barrel reaches `fs`/`child_process` and this is in the prompt budgeter and dispatch gate closure (import budget).
-import { isOllamaBackedProvider, ollamaBaseFromProvider, withRuntimeContextWindow } from './aiToolkit/internal/ollamaBacked.js'
+import { DEFAULT_MANAGED_OLLAMA_BASE_URL, isOllamaBackedProvider, ollamaBaseFromProvider, withRuntimeContextWindow } from './aiToolkit/internal/ollamaBacked.js'
 import { LIFECYCLE_LINES } from './agent/agentOutputMarkers.js'
 
 /** Threshold below which PortOS warns before spawning: 32K (the common VRAM auto-pick) is consumed by scaffold, tools and a few reads. */
@@ -15,10 +15,6 @@ export const OLLAMA_AGENT_MIN_CONTEXT = 65536
 
 /** Ollama's own env knob for the daemon-wide default window. */
 export const OLLAMA_CONTEXT_ENV_VAR = 'OLLAMA_CONTEXT_LENGTH'
-
-// Native Ollama binds to IPv4 loopback by default. A hostname lookup for
-// localhost can reach a different daemon published on IPv6 at the same port.
-const DEFAULT_MANAGED_OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
 
 const positiveInt = (value) => {
   const n = Number(value)

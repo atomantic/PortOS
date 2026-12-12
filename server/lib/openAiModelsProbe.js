@@ -79,8 +79,8 @@ export async function probeOpenAiModels(baseUrl, { timeoutMs = 2_000, apiKey = '
 
 /**
  * `probeOpenAiModels`, retried once under `/v1` when a base URL with no version
- * segment answers 404. Service connections can carry a bare daemon host (Ollama's
- * `http://localhost:11434` is what Codex's OSS mode is configured with), whose
+ * segment answers 404. Service connections can carry a bare daemon host (Codex's
+ * Ollama OSS mode is configured with a base URL without `/v1`), whose
  * OpenAI surface lives under `/v1`. The retry only replaces the first answer when
  * it actually lists models, so a host that 404s on both keeps its original error.
  */
