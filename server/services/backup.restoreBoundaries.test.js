@@ -746,10 +746,11 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       expect(invalidateBrainCaches).toHaveBeenCalledTimes(1);
     });
 
-    it('names the nested cause when the media index rebuild cannot reach Postgres', async () => {
-      reconcileMediaAssets.mockRejectedValueOnce(
-        new AggregateError([Object.assign(new Error(''), { code: 'ECONNREFUSED' })], ''),
-      );
+    it.each(['raw', 'translated'])('names the nested cause of a %s database outage during media index rebuild', async (form) => {
+      const cause = new AggregateError([Object.assign(new Error(''), { code: 'ECONNREFUSED' })], '');
+      reconcileMediaAssets.mockRejectedValueOnce(form === 'raw' ? cause : Object.assign(
+        new Error('PostgreSQL is not reachable', { cause }), { code: 'DATABASE_UNAVAILABLE', status: 503 },
+      ));
       const proc = fakeProc();
       spawn.mockReturnValue(proc);
       const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false });
