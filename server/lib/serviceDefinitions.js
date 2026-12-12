@@ -250,6 +250,18 @@ export const SERVICE_DEFINITIONS = Object.freeze([
     catalog: { strategy: 'probe' },
     gateway: Object.freeze({ apiKeyEnv: 'NODECODE_API_KEY' }),
   }),
+  // Atlara (https://cloud.atlara.ai/docs) - local-first, OpenAI-compatible API;
+  // one key serves open models (DeepSeek, GLM, Qwen) and Claude, GPT and Gemini.
+  definition({
+    id: 'atlara',
+    label: 'Atlara',
+    family: 'api-key',
+    transports: { openai: { defaultBaseUrl: 'https://api.atlara.ai/v1' } },
+    credential: { envVars: ['ATLARA_API_KEY'], keyUrl: 'https://cloud.atlara.ai' },
+    plans: PAID,
+    catalog: { strategy: 'probe' },
+    gateway: Object.freeze({ apiKeyEnv: 'ATLARA_API_KEY' }),
+  }),
   definition({
     id: 'opencode-zen',
     label: 'OpenCode Zen',
