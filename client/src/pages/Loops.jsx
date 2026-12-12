@@ -190,7 +190,7 @@ function CreateLoopForm({ providers, onCreated, promptRef }) {
   );
 }
 
-function LoopCard({ loop, onAction, expandedId, onToggle }) {
+function LoopCard({ loop, onAction, pending, expandedId, onToggle }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const outputRef = useRef(null);
   const [liveOutput, setLiveOutput] = useState([]);
@@ -265,15 +265,15 @@ function LoopCard({ loop, onAction, expandedId, onToggle }) {
         <div className="relative z-10 flex flex-wrap items-center gap-2 pointer-events-none [&_button]:pointer-events-auto">
           {loop.isRunning ? (
             <>
-              <button type="button" onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent" title="Run now" aria-label="Run now">
+              <button type="button" disabled={pending} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Run now" aria-label="Run now">
                 <Zap size={14} />
               </button>
-              <button type="button" onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning" title="Stop" aria-label="Stop">
+              <button type="button" disabled={pending} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
                 <Square size={14} />
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success" title="Resume" aria-label="Resume">
+            <button type="button" disabled={pending} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
               <Play size={14} />
             </button>
           )}
@@ -281,11 +281,12 @@ function LoopCard({ loop, onAction, expandedId, onToggle }) {
             <ConfirmButtonPair
               prompt="Delete loop?"
               onConfirm={() => confirmDelete(() => onAction('delete', loop.id))}
+              busy={pending}
               onCancel={cancelDelete}
               className="flex-wrap"
             />
           ) : (
-            <button type="button" onClick={() => requestDelete(loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-error" title="Delete" aria-label="Delete">
+            <button type="button" disabled={pending} onClick={() => requestDelete(loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-error disabled:opacity-50 disabled:cursor-not-allowed" title="Delete" aria-label="Delete">
               <Trash2 size={14} />
             </button>
           )}
@@ -373,6 +374,7 @@ function LoopsContent() {
   const promptRef = useRef(null);
   const [providers, setProviders] = useState([]);
   const [expandedId, setExpandedId] = useState(null);
+  const [pendingLoopIds, setPendingLoopIds] = useState(() => new Set());
   const loadLoops = useCallback(() => getLoops({ silent: true }), []);
   const { data, loading, error, refetch: fetchLoops } = useSocketResource(loadLoops, {
     namespace: 'loops', events: LOOP_EVENTS,
@@ -389,11 +391,18 @@ function LoopsContent() {
 
   const handleAction = async (action, id) => {
     const entry = ACTION_MAP[action];
-    if (!entry) return;
+    if (!entry || pendingLoopIds.has(id)) return;
+    setPendingLoopIds(prev => new Set(prev).add(id));
     try {
       await entry.fn(id);
     } catch {
       return;
+    } finally {
+      setPendingLoopIds(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
     toast.success(entry.msg);
   };
@@ -443,6 +452,7 @@ function LoopsContent() {
                   key={loop.id}
                   loop={loop}
                   onAction={handleAction}
+                  pending={pendingLoopIds.has(loop.id)}
                   expandedId={expandedId}
                   onToggle={id => setExpandedId(prev => prev === id ? null : id)}
                 />
