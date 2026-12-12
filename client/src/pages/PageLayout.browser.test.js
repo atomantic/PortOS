@@ -198,16 +198,21 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=0`);
       const main = page.locator('#fixture-main');
       await main.evaluate(element => { element.scrollTop = 300; });
-      const initial = page.getByRole('tab', { selected: true });
+      const initial = page.getByRole('tab', { name: 'Example section 0', selected: true, exact: true });
+      expect(await tabIsInsideStrip(initial)).toBe(true);
       await initial.evaluate(element => element.focus({ preventScroll: true }));
+      const strip = page.getByRole('tablist');
+      await strip.evaluate(element => {
+        window.tabScrollEnd = new Promise(resolve => element.addEventListener('scrollend', resolve, { once: true }));
+      });
       await page.keyboard.press('End');
+      await page.evaluate(() => window.tabScrollEnd);
       const selected = page.getByRole('tab', { name: 'Example section 11', selected: true, exact: true });
-      await expect.poll(() => tabIsInsideStrip(selected)).toBe(true);
+      expect(await tabIsInsideStrip(selected)).toBe(true);
       expect(await selected.textContent()).toBe('Example section 11');
       expect(await main.evaluate(element => element.scrollTop)).toBe(300);
       expect(await page.evaluate(() => window.tabScrollBehaviors)).toEqual([reducedMotion === 'reduce' ? 'instant' : 'smooth']);
 
-      const strip = page.getByRole('tablist');
       await strip.locator('..').getByRole('button', { name: 'Scroll tabs left' }).evaluate(button => button.click());
       await expect.poll(() => tabIsInsideStrip(selected)).toBe(false);
       expect(await selected.textContent()).toBe('Example section 11');
