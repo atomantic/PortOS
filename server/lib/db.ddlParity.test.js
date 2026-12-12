@@ -20,6 +20,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REQUIRED_DB_EXTENSIONS } from './db/extensions.js';
+import { RETIRED_TABLES } from './retiredFeatures.js';
 import { FTS_PAYLOAD_FIELDS } from './catalog/catalogTypes.js';
 import {
   INIT_DB_BASE_PATH, INIT_DB_SQL_PATH, SCHEMA_MODULES_MARKER, generateInitDbSql,
@@ -29,6 +30,10 @@ const INIT_SQL = readFileSync(INIT_DB_SQL_PATH, 'utf8');
 const BASE_SQL = readFileSync(INIT_DB_BASE_PATH, 'utf8');
 const DB_MIGRATIONS_DIR = fileURLToPath(new URL('../scripts/db-migrations', import.meta.url));
 const CUTOVER_DROP_SQL_PATH = join(DB_MIGRATIONS_DIR, '_cutover-drop-retired-tables.sql');
+
+// Frozen inventory: every table ever shipped in init-db.sql must remain declared,
+// explicitly retired, or covered by a forward migration.
+const KNOWN_SCHEMA_TABLES = Object.freeze(`memories memory_links brain_memory_links brain_idea_drafts memory_versions app_quality_measurements memory_tombstones schema_migrations restore_receipts tribe_people tribe_touchpoints tribe_memory_links human_activity_events post_runs post_attempts creative_commissions commission_feedback user_action_events feature_usage_days review_queue_triage autonomous_job_notepads cos_pending_agent_feedback cos_tasks cos_task_lists cos_agents cos_agent_store cos_branch_completion_policies cos_branch_policy_archive ai_connections ai_harness_bindings ai_route_bindings usage_ledger_buckets usage_ledger_markers peer_execution_operations peer_execution_generation_floors catalog_commit_receipts catalog_pending_applies catalog_voice_designs catalog_scraps catalog_ingredients catalog_ingredient_sources catalog_ingredient_refs catalog_ingredient_relations catalog_tags catalog_ingredient_merges catalog_ingredient_revisions catalog_ingredient_media catalog_identity_operations media_prompt_examinations music_video_render_spend creative_director_projects threejs_models image_to_3d_models blender_models html_page_runs music_video_projects mood_boards storyboards storyboard_recipes sprite_records games tabletop_games media_assets code_animation_jobs code_animation_projects code_animation_project_revisions code_animation_project_runs continuity_entities shot_continuity_bindings continuity_shot_settings continuity_reports catalog_user_types universes voice_profiles voice_profile_renders universe_runs authors artists albums tracks pipeline_series pipeline_issues story_builder_sessions fableloom_stories writers_room_folders writers_room_works writers_room_draft_versions writers_room_exercises lora_training_runs privacy_subjects privacy_vault_records privacy_consents privacy_orgs privacy_org_holdings privacy_brokers privacy_broker_cases privacy_change_events stacker_news_accounts stacker_news_credentials stacker_news_territories stacker_news_items stacker_news_media stacker_news_analyses stacker_news_actions stacker_news_action_events x_accounts x_posts x_drafts x_saved_posts github_notifications github_notification_sync github_notification_events github_notification_rules github_notification_mutes github_notification_audit_changes github_notification_audit_reports mind_tool_recipes mind_tool_recipe_versions decks deck_cards record_audit sync_feed deep_audit_ledgers native_usage_sources native_usage_snapshots cos_release_synchronizations cos_task_archive`.split(' '));
 
 function stripMigrationComments(source, ext) {
   const withoutBlock = source.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -163,6 +168,16 @@ describe('init-db.sql (generated from db/schema)', () => {
     const keys = new Set([...INIT_SQL.matchAll(/payload->>'([a-zA-Z0-9_]+)'/g)].map((m) => m[1]));
     expect(FTS_PAYLOAD_FIELDS.length, 'registry declares no FTS payload fields').toBeGreaterThan(0);
     for (const required of FTS_PAYLOAD_FIELDS) expect(keys.has(required), required).toBe(true);
+  });
+
+  it('tracks every shipped schema table through declaration, retirement, or migration', () => {
+    const declared = new Set([...INIT_SQL.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?(\w+)/gi)].map((m) => m[1].toLowerCase()));
+    const migrations = readdirSync(DB_MIGRATIONS_DIR).filter((name) => /\.(sql|js)$/.test(name) && !name.endsWith('.test.js') && !name.startsWith('_'));
+    const dropped = new Set(migrations.flatMap((file) => [...extractDroppedTables(readFileSync(join(DB_MIGRATIONS_DIR, file), 'utf8'), extname(file))]));
+    const known = new Set(KNOWN_SCHEMA_TABLES);
+    expect([...declared].filter((table) => !known.has(table)).sort()).toEqual([]);
+    const unaccounted = [...known].filter((table) => !declared.has(table) && !RETIRED_TABLES.includes(table) && !dropped.has(table)).sort();
+    expect(unaccounted, 'removed schema tables need a retirement entry or drop migration').toEqual([]);
   });
 
   // Cutover imports replay `_cutover-drop-retired-tables.sql` in the same
