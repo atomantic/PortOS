@@ -32,6 +32,10 @@ it.each(frames)('runs the $name document with its pinned policy and message prot
     createScriptProcessor: () => processor,
     createAnalyser: () => Object.assign(new audioNode(), { frequencyBinCount: 1 }),
   };
+  const toneContext = {
+    clockSource: 'worker',
+    rawContext: { state: ctx.state, createGain: ctx.createGain, _nativeAudioContext: ctx },
+  };
   const transport = { start: vi.fn(), stop: vi.fn(), cancel: vi.fn() };
   const evaluate = vi.fn();
   const html = build();
@@ -43,7 +47,7 @@ it.each(frames)('runs the $name document with its pinned policy and message prot
   frame.addEventListener('error', errors);
   frame.addEventListener('unhandledrejection', errors);
   Object.assign(frame, {
-    Tone: { getTransport: () => transport, getContext: () => ({ rawContext: ctx }) },
+    Tone: { getTransport: () => transport, getContext: () => toneContext },
     strudel: { initStrudel: async () => {}, getAudioContext: () => ctx, evaluate, hush: vi.fn() },
   });
   const intervals = new Map();
@@ -76,7 +80,10 @@ it.each(frames)('runs the $name document with its pinned policy and message prot
   await send({ type: 'play', code });
   expect(replies.splice(0)).toEqual([{ source, type: 'state', state: 'playing' }]);
   if (name === 'Strudel') expect(evaluate).toHaveBeenCalledWith(code, true);
-  else expect(transport.start).toHaveBeenCalledOnce();
+  else {
+    expect(transport.start).toHaveBeenCalledOnce();
+    expect(toneContext.clockSource).toBe('timeout');
+  }
 
   await send({ type: 'stop' });
   expect(replies.splice(0)).toEqual([{ source, type: 'state', state: 'stopped' }]);

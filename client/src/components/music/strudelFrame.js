@@ -581,7 +581,16 @@ mount(({ fail, setState }) => {
   };
 
   return {
-    context: () => Tone.getContext().rawContext,
+    // The pinned Tone bundle wraps Web Audio in standardized-audio-context.
+    // Capture must use the same native context as the destination tap above.
+    context: () => {
+      const context = Tone.getContext();
+      // The frame blocks blob workers. Chromium can report that asynchronously,
+      // too late for Tone's synchronous clock fallback to schedule any notes.
+      if (context.clockSource === 'worker') context.clockSource = 'timeout';
+      const raw = context.rawContext;
+      return raw._nativeAudioContext ?? raw;
+    },
     resume: () => Tone.start(),
     evaluate,
     async play(code) {
