@@ -256,7 +256,7 @@ it('prefills a loop editor and applies a saved edit without waiting for a refetc
   expect(directory).toHaveValue('/old');
   expect(provider).toHaveValue('provider-1');
   expect(timeout).toHaveValue(10);
-  expect(editor.getByLabelText('Interval')).toHaveValue('75000ms');
+  expect(editor.getByLabelText('Interval')).toHaveValue('75s');
   await user.clear(name);
   await user.type(name, patch.name);
   await user.clear(prompt);
@@ -312,4 +312,36 @@ it('submits a timeout longer than five minutes when creating a loop', async () =
   await user.type(timeout, '10');
   await user.click(screen.getByRole('button', { name: 'Start Loop' }));
   expect(createLoop.mock.lastCall?.[0].timeout).toBe(600_000);
+});
+
+it('keeps long loop names visible and formats whole-unit intervals without a zero unit', async () => {
+  const name = 'A loop name that is longer than twenty characters';
+  getLoops.mockResolvedValueOnce([
+    { id: 'loop-long', name, intervalMs: 7_200_000, isRunning: false },
+    { id: 'loop-short', name: 'Short interval', intervalMs: 600_000, isRunning: true },
+  ]);
+  render(<Loops />);
+
+  const heading = await screen.findByRole('button', { name: new RegExp(name) });
+  expect(heading).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText(name)).toHaveAttribute('title', name);
+  expect(screen.getByText('every 2h')).toBeInTheDocument();
+  expect(screen.getByText('every 10m')).toBeInTheDocument();
+});
+
+it('prefills an exact whole-unit custom interval and preserves it on an unchanged save', async () => {
+  const user = userEvent.setup();
+  const loop = {
+    id: 'loop-two-hours', name: 'Two hour loop', prompt: 'Watch deployment', intervalMs: 7_200_000,
+  };
+  getLoops.mockResolvedValueOnce([loop]);
+  updateLoop.mockClear();
+  render(<Loops />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+
+  const editor = within(screen.getByRole('form', { name: 'Edit Loop' }));
+  expect(editor.getByLabelText('Interval')).toHaveValue('2h');
+  expect(editor.getByText('e.g. 45s, 15m, 2h, 1d')).toBeInTheDocument();
+  await user.click(editor.getByRole('button', { name: 'Save' }));
+  expect(updateLoop).not.toHaveBeenCalled();
 });
