@@ -10,11 +10,12 @@
  * its issues and "Load into editor" hands it to the rules editor unsaved.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { TABLETOP_COMPONENT_KIND_LABELS, TABLETOP_LIMITS } from '../../lib/tabletop.js';
+import useMounted from '../../hooks/useMounted.js';
 import { previewTabletopWriter, runTabletopWriter } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
@@ -26,8 +27,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
   const [result, setResult] = useState(null);
   const [kept, setKept] = useState(() => new Set());
   const [adding, setAdding] = useState(false);
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  const mountedRef = useMounted();
   const inputId = `tabletop-writer-${target}`;
   const body = () => ({ target, ...(kind ? { kind } : {}), request: request.trim() });
 

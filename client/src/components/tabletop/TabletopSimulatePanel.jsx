@@ -7,9 +7,10 @@
  * Match `i` uses seed `seed + i`; the Play tab replays any of them.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertTriangle, FlaskConical, Pause } from '../icons';
 import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
+import useMounted from '../../hooks/useMounted.js';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
 const SLICE_MATCHES = 10;
@@ -30,9 +31,8 @@ export default function TabletopSimulatePanel({ game }) {
   const [previous, setPrevious] = useState(null);
   const [error, setError] = useState(null);
   const stopRef = useRef(false);
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
   const playerCount = Math.min(range.max, Math.max(range.min, players));
-  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const run = async () => {
     setError(null);
