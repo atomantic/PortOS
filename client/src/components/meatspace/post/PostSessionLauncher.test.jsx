@@ -845,6 +845,12 @@ describe('PostSessionLauncher honors the mentalMath module flag (issue #3252)', 
 });
 
 describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
+  const memoryItems = [{
+    id: 'example-memory',
+    content: { lines: [{ text: 'First line' }, { text: 'Second line' }] },
+    mastery: { overallPct: 20 },
+  }];
+
   const memoryConfig = (overrides = {}) => ({
     mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10 } } },
     llmDrills: { enabled: false, drillTypes: {} },
@@ -877,11 +883,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     vi.clearAllMocks();
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
     getPostReviewReps.mockResolvedValue({ reps: [] });
-    getMemoryItems.mockResolvedValue([{
-      id: 'example-memory',
-      content: { lines: [{ text: 'First line' }, { text: 'Second line' }] },
-      mastery: { overallPct: 20 },
-    }]);
+    getMemoryItems.mockResolvedValue(memoryItems);
   });
 
   it('adds enabled memory drill types to Full and Quick sessions', async () => {
@@ -891,11 +893,7 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     renderWith(memoryConfig(), onStart);
     await waitFor(() => expect(getMemoryItems).toHaveBeenCalledWith({ silent: true }));
     await act(async () => {
-      resolveMemoryItems([{
-        id: 'example-memory',
-        content: { lines: [{ text: 'First line' }, { text: 'Second line' }] },
-        mastery: { overallPct: 20 },
-      }]);
+      resolveMemoryItems(memoryItems);
     });
 
     fireEvent.click(screen.getByText('Full POST'));
