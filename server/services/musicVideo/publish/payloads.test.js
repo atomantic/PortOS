@@ -29,10 +29,10 @@ const evidence = () => captureMusicVideoEvidence({ scenes: [] }, { startSec: 0, 
 const project = (over = {}, excerpts = [{ status: 'complete', aspect: '9:16', filename: 'cut-a.mp4', startSec: 10, endSec: 30, dependencies: evidence() }]) => ({ scenes: [], publishKit: kit(over), excerpts });
 
 describe('buildPublishPayload (#9282)', () => {
-  it('uploads the master to YouTube with chapters appended, thumbnail and captions', () => {
+  it('uploads the master, thumbnail and captions without adding chapters by default', () => {
     const p = buildPublishPayload('youtube', project());
     expect(p.video).toEqual({ dir: 'videos', name: 'master.mp4' });
-    expect(p.description).toContain('0:00 Intro');
+    expect(p.description).not.toContain('0:00 Intro');
     expect(p.tags).toEqual(['ai music']);
     expect(p.thumbnail).toEqual({ dir: 'videoThumbnails', name: 'thumb-1.jpg' });
     expect(p.captions).toEqual({ dir: 'videos', name: 'captions.srt' });
@@ -75,8 +75,11 @@ describe('buildPublishPayload (#9282)', () => {
   });
 
   it('does not repeat chapters the description already has', () => {
-    const p = buildPublishPayload('youtube', project({ copy: { youtube: { title: 't', description: 'x\n0:00 Start\n0:30 Next' } } }));
-    expect(p.description).not.toContain('Chapters');
+    const description = 'x\n0:00 Start\n0:30 Next';
+    const manual = project({ links: {}, copy: { youtube: { title: 't', description } } });
+    for (const includeChapters of [false, true]) {
+      expect(buildPublishPayload('youtube', manual, { includeChapters }).description).toBe(description);
+    }
   });
 
   it('refuses YouTube without a built kit or a title, and a title over the limit', () => {
@@ -173,7 +176,7 @@ describe('buildPublishPayload (#9282)', () => {
       x: { url: 'https://x.com/example/status/1', postedAt: '2026-01-01T00:01:00Z' },
       stackerNews: { url: 'https://stacker.news/items/1', postedAt: '2026-01-01T00:02:00Z' },
     };
-    const yt = buildPublishPayload('youtube', project({ posts }));
+    const yt = buildPublishPayload('youtube', project({ posts }), { includeChapters: true });
     expect(yt.description).toContain('The story.\n\nMore.\n\nSong: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nX: https://x.com/example/status/1\nStacker News: https://stacker.news/items/1\n\nChapters');
     expect(yt.crossLinks).toEqual(['suno', 'x', 'stackerNews']);
     // X keeps the full video last (its link card) with the others between.
@@ -242,7 +245,8 @@ describe('buildPublishPayload (#9282)', () => {
 
   it('previews every word a post carries, including what PortOS adds (chapters, links, the Suno caption)', () => {
     const rows = (target, p = project(), options = {}) => Object.fromEntries(publishPreviewParts(target, p, buildPublishPayload(target, p, options)).map((r) => [r.label, r.text]));
-    expect(rows('youtube').Description).toContain('Chapters\n0:00 Intro');
+    expect(rows('youtube').Description).not.toContain('Chapters');
+    expect(rows('youtube', project(), { includeChapters: true }).Description).toContain('Chapters\n0:00 Intro');
     const x = rows('x');
     expect(x['Post · with X / social up to 1080p (12 Mbps) · dimensions unknown']).toBe('Watch this');
     expect(x['Reply 1']).toBe('How it was made');

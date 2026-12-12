@@ -119,6 +119,8 @@ describe('post records and cross-link toggle', () => {
     const res = await request(app).post(`${base}/publish/reddit/preview`).send({ subreddit: 'example' });
     expect(res.status).toBe(200);
     expect(sinks.previewPublishPost).toHaveBeenCalledWith(projectId, 'reddit', { subreddit: 'example' });
+    expect((await request(app).post(`${base}/publish/youtube/preview`).send({ includeChapters: true })).status).toBe(200);
+    expect(sinks.previewPublishPost).toHaveBeenCalledWith(projectId, 'youtube', { includeChapters: true });
     expect((await request(app).post(`${base}/publish/myspace/preview`).send({})).status).toBe(400);
     expect((await request(app).post(`${base}/publish/reddit/preview`).send({ bogus: 1 })).status).toBe(400);
   });
