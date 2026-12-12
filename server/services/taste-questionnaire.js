@@ -12,6 +12,8 @@ import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, readJSONFile, safeJSONParse, unreadableStoreError, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { trimContextWithUsage } from '../lib/contextBudget.js';
+import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { isPlainObject } from '../lib/objects.js';
 // `resolveTextProvider`, not `resolveAPIProvider`: every provider resolved here
 // goes straight to `callProviderAISimple`, which is the one path that can run a
@@ -886,6 +888,7 @@ export async function getSectionResponses(sectionId) {
       answer: r.answer,
       isFollowUp: r.questionId.includes('-fu-'),
       isPersonalized,
+      ...(r.identityContextUsed && { identityContextUsed: r.identityContextUsed }),
       answeredAt: r.answeredAt
     };
   });
@@ -909,23 +912,21 @@ export async function resetSection(sectionId) {
 // =============================================================================
 
 const IDENTITY_DOCS = ['BOOKS.md', 'AUDIO.md', 'CREATIVE.md', 'PREFERENCES.md', 'PERSONALITY.md'];
-const MAX_CONTEXT_CHARS = 4000;
+const CONTEXT_SEPARATOR = '\n\n---\n\n';
 
 /**
  * Aggregate identity context from digital twin documents for personalized prompting.
  */
 async function aggregateIdentityContext(sectionId) {
-  const contextParts = [];
-  const sourcesUsed = [];
+  const sources = [];
 
-  // Read identity documents (first ~2000 chars each)
+  // Read identity documents in their established priority order.
   for (const docName of IDENTITY_DOCS) {
     const docPath = join(DIGITAL_TWIN_DIR, docName);
     if (!existsSync(docPath)) continue;
     const content = await readFile(docPath, 'utf-8');
     if (content.trim().length > 0) {
-      contextParts.push(`## ${docName}\n${content.slice(0, 2000)}`);
-      sourcesUsed.push(docName);
+      sources.push({ name: docName, heading: docName, content });
     }
   }
 
@@ -940,8 +941,7 @@ async function aggregateIdentityContext(sectionId) {
         .map(([cat, count]) => `${cat}: ${count} answers`)
         .join(', ');
       if (enrichmentSummary) {
-        contextParts.push(`## Enrichment Progress\n${enrichmentSummary}`);
-        sourcesUsed.push('enrichment');
+        sources.push({ name: 'enrichment', heading: 'Enrichment Progress', content: enrichmentSummary });
       }
     }
   }
@@ -957,20 +957,21 @@ async function aggregateIdentityContext(sectionId) {
       return `Q: ${qDef?.text || r.questionId}\nA: ${r.answer.slice(0, 300)}`;
     }).join('\n\n');
     if (excerpt) {
-      contextParts.push(`## Taste: ${config.label}\n${excerpt}`);
-      sourcesUsed.push(`taste:${sid}`);
+      sources.push({ name: `taste:${sid}`, heading: `Taste: ${config.label}`, content: excerpt });
     }
   }
 
-  if (contextParts.length === 0) return { context: '', sourcesUsed: [] };
-
-  // Truncate combined context to max length
-  let combined = contextParts.join('\n\n---\n\n');
-  if (combined.length > MAX_CONTEXT_CHARS) {
-    combined = combined.slice(0, MAX_CONTEXT_CHARS) + '\n\n[...truncated]';
-  }
-
-  return { context: combined, sourcesUsed };
+  let context = '';
+  let remaining = MAX_TWIN_CONTENT_CHARS;
+  const sourcesUsed = sources.map(({ name, heading, content }) => {
+    const prefix = `${context ? CONTEXT_SEPARATOR : ''}## ${heading}\n`;
+    const { text, sentChars } = trimContextWithUsage(content, remaining - prefix.length);
+    if (text) context += prefix + text;
+    // Keep the ordered prefix of sources and report everything beyond the first cut.
+    remaining = sentChars < content.length ? 0 : MAX_TWIN_CONTENT_CHARS - context.length;
+    return { name, chars: content.length, sentChars };
+  });
+  return { context, sourcesUsed };
 }
 
 /**

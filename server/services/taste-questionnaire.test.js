@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
+import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 // taste-questionnaire binds PATHS.digitalTwin at module load; makePathsProxy
@@ -242,6 +243,50 @@ describe('generatePersonalizedTasteQuestion outcomes', () => {
       severity: 'warning',
       message: expect.stringContaining('invalid key'),
     });
+  });
+
+  it.each([false, true])('sends whole documents and accounts for overflow (%s)', async (overflow) => {
+    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
+    resolveTextProvider.mockResolvedValue(PROVIDER);
+    callProviderAISimple.mockResolvedValue({ text: 'What film reminds you of that book?' });
+    const taste = await import('./taste-questionnaire.js');
+    const dir = join(tempRoot, 'digital-twin');
+    const books = 'b'.repeat(5989) + ' End marker';
+    const audio = 'a'.repeat(MAX_TWIN_CONTENT_CHARS);
+    await mkdir(dir, { recursive: true });
+    const docs = overflow ? { 'BOOKS.md': books, 'AUDIO.md': audio, 'CREATIVE.md': 'Omitted marker' } : { 'BOOKS.md': books };
+
+    try {
+      await Promise.all(Object.entries(docs).map(([name, content]) => writeFile(join(dir, name), content)));
+      const { question } = await taste.generatePersonalizedTasteQuestion('movies');
+      const prompt = callProviderAISimple.mock.calls[0][2];
+      const context = prompt.split('## Identity Context\n')[1].split('\n\n## Previous')[0];
+
+      expect(context).toContain(`## BOOKS.md\n${books}`);
+      const [first, second, third] = question.identityContextUsed;
+      expect(first).toEqual({ name: 'BOOKS.md', chars: 6000, sentChars: 6000 });
+      if (overflow) {
+        expect(context).toHaveLength(MAX_TWIN_CONTENT_CHARS);
+        const [, sentAudio] = context.match(/## AUDIO\.md\n(a+)\n…/);
+        expect(second).toEqual({ name: 'AUDIO.md', chars: audio.length, sentChars: sentAudio.length });
+        expect(third).toEqual({ name: 'CREATIVE.md', chars: docs['CREATIVE.md'].length, sentChars: 0 });
+        expect(context).not.toContain('Omitted marker');
+      } else {
+        expect(context).not.toContain('context trimmed');
+      }
+
+      await taste.submitAnswer('movies', question.questionId, 'An example film', {
+        source: 'personalized',
+        generatedQuestion: question.text,
+        identityContextUsed: question.identityContextUsed,
+      });
+      expect(await taste.getSectionResponses('movies')).toContainEqual(expect.objectContaining({
+        questionId: question.questionId,
+        identityContextUsed: question.identityContextUsed,
+      }));
+    } finally {
+      await Promise.all(Object.keys(docs).map(name => rm(join(dir, name), { force: true })));
+    }
   });
 
   it('returns the question with reason null on success', async () => {

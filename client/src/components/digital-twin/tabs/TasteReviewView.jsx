@@ -5,6 +5,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import { iconBadgeClasses } from '../constants';
 import TasteProviderNotice, { NO_API_PROVIDER_TITLE } from './TasteProviderNotice';
+import TasteContextSources from './TasteContextSources';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteReviewView({
@@ -58,6 +59,7 @@ export default function TasteReviewView({
                 <p className="text-sm text-gray-400">{r.questionText}</p>
               </div>
               <p className="text-white whitespace-pre-wrap">{r.answer}</p>
+              <TasteContextSources sources={r.identityContextUsed} />
             </div>
           ))}
 
