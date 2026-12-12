@@ -9,7 +9,7 @@ import { pickPromptFields, BIBLE_KIND } from '../../lib/storyBible.js';
 import { STEP_IDS, isValidStepId } from '../../lib/storyBuilderSteps.js';
 import { hashUpstream, computeStaleSteps, computeSyncDrift } from '../../lib/storyBuilderIntegrity.js';
 import { getStoryBuilderStore } from '../storyBuilderStore/store.js';
-import { getUniverse, updateUniverse } from '../universeBuilder.js';
+import { ERR_NOT_FOUND as UNIVERSE_NOT_FOUND, getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries, setArcFieldLock } from '../pipeline/series.js';
 import { codedError } from '../../lib/codedError.js';
 import {
@@ -330,14 +330,16 @@ export async function setStorySessionSync(id, enabled) {
 // the wizard gate, the record lock is the enforcement at the generator.
 async function applyUnderlyingLock(session, stepId, locked) {
   if (stepId === 'universeAesthetic' && session.universeId) {
-    const universe = await getUniverse(session.universeId).catch(() => null);
-    if (!universe) return;
-    const nextLocked = { ...(universe.locked || {}) };
-    for (const f of AESTHETIC_LOCK_FIELDS) {
-      if (locked) nextLocked[f] = true;
-      else delete nextLocked[f];
-    }
-    await updateUniverse(session.universeId, { locked: nextLocked });
+    await updateUniverse(session.universeId, (latest) => {
+      const nextLocked = { ...latest.locked };
+      for (const field of AESTHETIC_LOCK_FIELDS) {
+        if (locked) nextLocked[field] = true;
+        else delete nextLocked[field];
+      }
+      return { locked: nextLocked };
+    }, { touchesCanon: false }).catch((error) => {
+      if (error.code !== UNIVERSE_NOT_FOUND) throw error;
+    });
   } else if (stepId === 'plotArc' && session.seriesId) {
     const series = await getSeries(session.seriesId).catch(() => null);
     if (!series) return;
