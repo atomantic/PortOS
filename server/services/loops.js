@@ -1,5 +1,6 @@
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { publishRuntimeFiles } from '../lib/runtimeFilePublication.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { removeLegacyLoopOutput } from '../lib/legacyLoopOutput.js';
 /**
  * Loops Service
  *
@@ -11,7 +12,7 @@ import { publishRuntimeFiles } from '../lib/runtimeFilePublication.js';
 
 import { EventEmitter } from 'events';
 import { join } from 'path';
-import { PATHS, ensureDir, atomicWrite, tryReadFile } from '../lib/fileUtils.js';
+import { PATHS, atomicWrite, tryReadFile } from '../lib/fileUtils.js';
 import { randomUUID } from 'crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { MAX_INTERVAL_MS, MIN_INTERVAL_MS, isValidLoopInterval, parseInterval } from '../lib/loopInterval.js';
@@ -22,7 +23,7 @@ import { listSelectableProviders, getActiveProvider } from './provider/providers
 export const loopEvents = new EventEmitter();
 
 const LOOPS_FILE = join(PATHS.data, 'loops.json');
-const LOOPS_OUTPUT_DIR = join(PATHS.data, 'loops');
+const MAX_HISTORY_ENTRIES = 50;
 const DEFAULT_TIMEOUT_MS = 300_000;
 
 const activeLoops = new Map();
@@ -65,12 +66,6 @@ async function loadLoops() {
 async function saveLoops(loops) {
   await atomicWrite(LOOPS_FILE, loops);
 }
-
-/**
- * Queue a mutator that does load-modify-save on the loops file. The mutator
- * receives the current loops array and should return the modified array (or
- * undefined to skip saving). Serializes all writes through one promise tail.
- */
 
 async function executeIteration(loopId) {
   const id = loopId;
@@ -137,34 +132,34 @@ async function executeIteration(loopId) {
         timestamp: Date.now()
       };
 
-      active.lastResult = iterResult;
-      active.history.push({
-        iteration: iterationNum,
-        exitCode: metadata.exitCode,
-        success: metadata.success,
-        summary: result.slice(0, 500),
-        duration: metadata.duration,
-        provider: provider.name,
-        timestamp: Date.now()
-      });
-      if (active.history.length > 50) active.history.shift();
+      try {
+        // A stopped or deleted iteration must not overwrite the next activation's history.
+        if (activeLoops.get(id) === active) {
+          active.lastResult = iterResult;
+          active.history = [...active.history, {
+            iteration: iterationNum,
+            exitCode: iterResult.exitCode,
+            success: iterResult.success,
+            summary: result.slice(0, 500),
+            duration: iterResult.duration,
+            provider: iterResult.provider,
+            timestamp: iterResult.timestamp
+          }].slice(-MAX_HISTORY_ENTRIES);
 
-      active.running = false;
-      active.runId = null;
-
-      const outputPath = join(LOOPS_OUTPUT_DIR, `${id}-${iterationNum}.txt`);
-      await publishRuntimeFiles([outputPath], async () => {
-        await atomicWrite(outputPath, result);
-        await updatePersistedLoop(id, {
-          lastRun: Date.now(),
-          iterationCount: active.iterationCount,
-          lastExitCode: metadata.exitCode
-        });
-      }).finally(() => {
+          active.running = false;
+          active.runId = null;
+          await updatePersistedLoop(id, {
+            lastRun: iterResult.timestamp,
+            iterationCount: active.iterationCount,
+            lastExitCode: iterResult.exitCode,
+            history: active.history,
+          });
+        }
+      } finally {
         // Notify after persistence settles, including failures: live execution
         // has ended either way, and consumers must leave the running state.
         loopEvents.emit('iteration:complete', { id, ...iterResult });
-      });
+      }
 
       console.log(`🔄 Loop ${id} iteration ${iterationNum} complete (${provider.name}, exit ${metadata.exitCode}, ${outputLines.length} lines)`);
     };
@@ -251,14 +246,14 @@ function runIteration(loopId) {
 }
 
 async function updatePersistedLoop(id, updates) {
-  await withLoopsTail(async () => {
+  await withLoopsTail(() => withBackupAssetPublication(async () => {
     const loops = await loadLoops();
     const idx = loops.findIndex(l => l.id === id);
     if (idx >= 0) {
       Object.assign(loops[idx], updates);
       await saveLoops(loops);
     }
-  });
+  }));
 }
 
 export async function createLoop({ prompt, interval, name, cwd, providerId, timeout, runImmediately = true }) {
@@ -270,8 +265,6 @@ export async function createLoop({ prompt, interval, name, cwd, providerId, time
   if (!trimmedPrompt) {
     throw new ServerError('Prompt is required', { status: 400, code: 'VALIDATION_ERROR' });
   }
-
-  await ensureDir(LOOPS_OUTPUT_DIR);
 
   const id = randomUUID().slice(0, 8);
   const loop = {
@@ -322,7 +315,7 @@ function startLoopTimer(loop, runImmediately = false, firstDelayMs = null) {
     running: false,
     iterationCount: loop.iterationCount || 0,
     lastResult: null,
-    history: []
+    history: loop.history ?? []
   };
   clearLoopTimer(active);
   active.iterationCount = loop.iterationCount || active.iterationCount;
@@ -376,7 +369,6 @@ export async function stopLoop(id) {
 export async function resumeLoop(id) {
   if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
 
-  await ensureDir(LOOPS_OUTPUT_DIR);
   const loopRecord = await withLoopsTail(async () => {
     if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
     const loops = await loadLoops();
@@ -398,6 +390,7 @@ export async function deleteLoop(id) {
   await withLoopsTail(async () => {
     const loops = await loadLoops();
     const filtered = loops.filter(l => l.id !== id);
+    await removeLegacyLoopOutput(PATHS.data, { loopId: id });
     await saveLoops(filtered);
 
     const active = activeLoops.get(id);
@@ -420,7 +413,7 @@ function presentLoop(loop) {
     isExecuting: active?.running || false,
     currentIteration: active?.iterationCount || loop.iterationCount || 0,
     lastResult: active?.lastResult || null,
-    history: active?.history || []
+    history: active?.history ?? loop.history ?? []
   };
 }
 
@@ -507,7 +500,6 @@ export async function getAvailableProviders() {
 }
 
 export async function restoreLoops() {
-  await ensureDir(LOOPS_OUTPUT_DIR);
   const loops = await loadLoops();
   let restored = 0;
   let overdue = 0;

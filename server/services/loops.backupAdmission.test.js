@@ -1,5 +1,5 @@
 import { afterAll, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -21,7 +21,7 @@ vi.mock('./promptRunner.js', () => ({
     onData('example result'); return { text: 'example result', model: 'example-model' };
   },
 }));
-const { createLoop, triggerLoop, stopLoop, loopEvents } = await import('./loops.js');
+const { createLoop, triggerLoop, stopLoop, getLoop, deleteLoop, loopEvents } = await import('./loops.js');
 const { acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -46,9 +46,40 @@ it('allows backup during the model run, then drains the loop result through iter
     await completed;
     const release = await cut;
     try {
-      expect(await readFile(join(state.root, 'loops', `${loop.id}-1.txt`), 'utf8')).toBe('example result');
+      expect(await readdir(state.root)).not.toContain('loops');
       const loops = JSON.parse(await readFile(join(state.root, 'loops.json'), 'utf8'));
-      expect(loops[0]).toMatchObject({ iterationCount: 1, lastExitCode: 0 });
+      expect(loops[0]).toMatchObject({
+        iterationCount: 1, lastExitCode: 0, history: [{
+          iteration: 1, exitCode: 0, success: true, summary: 'example result', provider: 'Example',
+        }],
+      });
     } finally { release(); }
   } finally { state.beforeWrite = null; await stopLoop(loop.id); }
+  expect(await getLoop(loop.id)).toMatchObject({
+    status: 'stopped', isRunning: false, history: [{ iteration: 1, summary: 'example result' }],
+  });
+  await deleteLoop(loop.id);
+});
+
+it('deletes only the selected loop’s retired output files', async () => {
+  const selected = await createLoop({ prompt: 'example', interval: '1h', runImmediately: false });
+  const other = await createLoop({ prompt: 'other example', interval: '1h', runImmediately: false });
+  const dir = join(state.root, 'loops');
+  try {
+    await mkdir(dir, { recursive: true });
+    await Promise.all([
+      writeFile(join(dir, `${selected.id}-1.txt`), 'obsolete output'),
+      writeFile(join(dir, `${selected.id}-2.txt`), 'obsolete output'),
+      writeFile(join(dir, `${other.id}-1.txt`), 'other loop output'),
+      writeFile(join(dir, `${selected.id}-notes.txt`), 'other file'),
+    ]);
+
+    await deleteLoop(selected.id);
+    expect(await getLoop(selected.id)).toBeNull();
+    expect(await getLoop(other.id)).toMatchObject({ id: other.id, isRunning: true });
+    expect((await readdir(dir)).sort()).toEqual([`${other.id}-1.txt`, `${selected.id}-notes.txt`].sort());
+  } finally {
+    await deleteLoop(other.id);
+    await deleteLoop(selected.id);
+  }
 });
