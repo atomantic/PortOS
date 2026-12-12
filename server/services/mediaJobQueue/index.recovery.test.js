@@ -630,20 +630,34 @@ describe('mediaJobQueue', () => {
     });
   });
 
-  it('failed gen events propagate to job status', async () => {
+  it.each([false, true])('logs a provider terminal event at the right level (canceled=%s)', async (canceled) => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const progressLog = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const job = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'hi' } });
-    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
-    imageGenEvents.emit('failed', { generationId: job.jobId, error: 'OOM' });
-    await waitFor(() => mediaJobQueue.getJob(job.jobId).status === 'failed');
-
-    const failed = mediaJobQueue.getJob(job.jobId);
-    expect(failed.status).toBe('failed');
-    expect(failed.error).toBe('OOM');
-    const summary = `media-job [${job.jobId.slice(0, 8)}] failed: OOM`;
-    expect(errorLog.mock.calls.filter(([message]) => String(message).includes(summary))).toHaveLength(1);
-    expect(progressLog).not.toHaveBeenCalledWith(expect.stringContaining(summary));
+    try {
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'Example' } });
+      await waitFor(() => stubs.generateImageCodex.mock.calls.length === 1);
+      if (canceled) {
+        stubs.cancelImageCodex.mockReturnValueOnce(true);
+        await expect(mediaJobQueue.cancelJob(jobId)).resolves.toMatchObject({ ok: true });
+      }
+      const error = canceled ? 'Canceled' : 'CLI exited with code 1\r\nFlag warning\nMax turns reached';
+      imageGenEvents.emit('failed', { generationId: jobId, error });
+      const shortId = jobId.slice(0, 8);
+      if (canceled) {
+        await waitFor(() => progressLog.mock.calls.some(([message]) => message === `🛑 media-job [${shortId}] canceled (was running)`));
+        expect(errorLog).not.toHaveBeenCalled();
+        expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'canceled' });
+      } else {
+        await waitFor(() => errorLog.mock.calls.length > 0);
+        expect(errorLog).toHaveBeenCalledExactlyOnceWith(
+          `❌ media-job [${shortId}] codex image failed: CLI exited with code 1 | Flag warning | Max turns reached`,
+        );
+        expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'failed', error });
+      }
+    } finally {
+      errorLog.mockRestore();
+      progressLog.mockRestore();
+    }
   });
 
   it('pre-gen sanitizer nulls uploadedTempPath that resolves outside PATHS.uploads', async () => {

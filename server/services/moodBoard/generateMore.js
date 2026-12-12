@@ -143,7 +143,11 @@ async function run(job, hasHostControl) {
 function launch(job, hasHostControl) {
   update(job, { status: 'running', phase: job.slots.length ? 'queueing' : 'writing', error: null });
   run(job, hasHostControl).catch((err) => {
-    console.error(`❌ Mood board generation failed: ${err.message}`);
+    if (err instanceof ServerError && err.status < 500) {
+      console.log(`⚠️ Mood board generation refused: ${err.message}`);
+    } else {
+      console.error(`❌ Mood board generation failed: ${err.message}`);
+    }
     update(job, { status: 'failed', phase: null, error: String(err.message).slice(0, 1000) });
   });
   return publicJob(job);

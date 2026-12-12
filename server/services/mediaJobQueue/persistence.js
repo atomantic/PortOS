@@ -341,10 +341,17 @@ export async function announceTerminalTransition(job, onDurable = () => {}) {
   // terminal event just before their kickoff promise resolves; the promise
   // retains that signal until runJob reaches the await below.
   onDurable();
-  const logPrefix = job.status === 'completed' ? '✅' : job.status === 'canceled' ? '🛑' : '❌';
-  const logSuffix = job.status === 'failed' ? `: ${job.error}` : job.status === 'canceled' ? ' (was running)' : '';
-  const log = job.status === 'failed' ? console.error : console.log;
-  log(`${logPrefix} media-job [${job.id.slice(0, 8)}] ${job.status}${logSuffix}`);
+  const shortId = job.id.slice(0, 8);
+  if (job.status === 'failed') {
+    const defaultMode = job.kind === 'image' || job.kind === 'video' ? 'local' : '';
+    const label = [job.params?.mode || defaultMode, job.kind].filter(Boolean).join(' ');
+    const summary = `${label} failed: ${job.error}`.replace(/[\r\n\u2028\u2029]+/g, ' | ');
+    console.error(`❌ media-job [${shortId}] ${summary}`);
+  } else if (job.status === 'canceled') {
+    console.log(`🛑 media-job [${shortId}] canceled (was running)`);
+  } else {
+    console.log(`✅ media-job [${shortId}] completed`);
+  }
   const ssePayload =
     job.status === 'completed' ? { type: 'complete', result: job.result }
     : job.status === 'canceled' ? { type: 'canceled', reason: job.error }

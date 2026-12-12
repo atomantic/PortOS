@@ -147,7 +147,6 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
     protocol.clearCompletionWatchdog();
     job.status = 'error';
     const reason = `Failed to spawn ${bin}: ${err.message}`;
-    console.error(`❌ Video generation spawn error [${jobId.slice(0, 8)}]: ${reason}`);
     videoJobState.activeProcess = null;
     wakeDisplay();
     // Spawn failed, so proc.on('close') will never fire — clean up every
@@ -224,7 +223,6 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
         job.status = 'error';
         const failure = diagnostics.failure({ prompts: [meta?.prompt, meta?.negativePrompt] });
         const reason = await describeChildFailure({ code, signal, failure, model, job, batch }, protocol);
-        console.error(`❌ Video generation failed [${jobId.slice(0, 8)}]: ${reason}`);
         await persistTermination(code, signal, preparation?.wasCanceled() || videoJobState.cancelEpoch !== cancelEpochAtStart ? 'canceled' : 'failed');
         broadcastSse(job, { type: 'error', error: `Generation failed: ${reason}` });
         videoGenEvents.emit('failed', { generationId: jobId, error: reason, failure: protocol.missingPyModule ? normalizeVideoFailure(reason) : failure, ...(batch ? { results: batchResults } : {}) });
@@ -266,7 +264,6 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
       // error state and emit the terminal event the client is waiting on.
       job.status = 'error';
       await persistTermination(code, signal, preparation?.wasCanceled() || videoJobState.cancelEpoch !== cancelEpochAtStart ? 'canceled' : 'failed');
-      console.error(`❌ Video close handler failed [${jobId.slice(0, 8)}]: ${err.message}`);
       broadcastSse(job, { type: 'error', error: `Generation failed: ${err.message}` });
       videoGenEvents.emit('failed', { generationId: jobId, error: err.message, failure: normalizeVideoFailure(err, { prompts: [meta?.prompt, meta?.negativePrompt] }), ...(batch ? { results: batchResults } : {}) });
     } finally {

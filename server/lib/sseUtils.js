@@ -155,9 +155,6 @@ export const createJobFailureFinalizer = ({
     if (!force && (job.status === 'error' || job.status === 'complete' || job.status === 'canceled')) return;
     clearActive(jobId, slotOwner);
     job.status = 'error';
-    // Provider errors can echo private prompts and input URLs. Keep the details
-    // on the job channel; operational logs need only the backend and job id.
-    console.error(`❌ ${label} failed [${jobId.slice(0, 8)}]`);
     const details = code ? { code } : {};
     dispatchTerminalEvent(
       jobId,
