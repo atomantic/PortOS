@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
-import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
+import { BROWSER_FIXTURE_PHASE_MS, BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voiceModelCatalog.js';
@@ -92,6 +92,46 @@ function stubApi(page, enabled = true, avatar = {}) {
 async function speakLine(page) {
   await page.getByRole('textbox', { name: 'Message to the voice assistant' }).fill('open voice call');
   await page.getByRole('button', { name: 'Send text' }).click();
+}
+
+async function voiceCallPhase(name, timeoutMs, run) {
+  const failure = new Error(`Voice Call timed out waiting for ${name}`);
+  if (timeoutMs <= 0) throw failure;
+  let timer;
+  try {
+    return await Promise.race([
+      new Promise((_, reject) => { timer = setTimeout(() => reject(failure), timeoutMs); }),
+      run(),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function preparePlaybackPage(fixture, avatar) {
+  const deadline = performance.now() + BROWSER_FIXTURE_PHASE_MS.warmup;
+  const prepare = (name, run) => voiceCallPhase(name, deadline - performance.now(), run);
+  let page;
+  let abandoned = false;
+  try {
+    await prepare('the playback page to open', async () => {
+      const opened = await fixture.browser.newPage({
+        viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference',
+      });
+      // The page may arrive after setup timed out.
+      if (abandoned) await opened.close();
+      else page = opened;
+    });
+    await prepare('the playback API routes to be installed', () => stubApi(page, true, avatar));
+    await prepare('the playback page to load', () => page.goto(`${fixture.origin}voice-console-test`));
+    await prepare('the AvatarForcing live status during playback readiness', () =>
+      page.getByText('AvatarForcing live', { exact: true }).waitFor());
+    return page;
+  } catch (error) {
+    abandoned = true;
+    await page?.close();
+    throw error;
+  }
 }
 
 describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
@@ -327,26 +367,13 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
   });
 
   it('streams continuous idle and speech frames when running, and stops on reduced motion', async () => {
-    // Keep a shared deadline so several slow steps still leave Vitest time to report the active one.
+    // Serve speech first so an idle retry cannot satisfy the speech canvas assertion.
+    const avatar = { idleJpeg: null };
+    const page = await preparePlaybackPage(fixture, avatar);
+    // Keep a shared playback deadline so slow steps still leave time to report the active one.
     const deadline = performance.now() + TEST_TIMEOUT_MS - 2500;
-    async function step(name, run) {
-      const timeoutMs = Math.min(4000, deadline - performance.now());
-      const failure = new Error(`Voice Call timed out waiting for ${name}`);
-      if (timeoutMs <= 0) throw failure;
-      let timer;
-      try {
-        return await Promise.race([
-          new Promise((_, reject) => { timer = setTimeout(() => reject(failure), timeoutMs); }),
-          run(),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    }
+    const step = (name, run) => voiceCallPhase(name, Math.min(4000, deadline - performance.now()), run);
 
-    const page = await step('a Chrome page', () => fixture.browser.newPage({
-      viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference',
-    }));
     const waitForPost = (path, phase) => step(`POST ${path} ${phase}`, () =>
       page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith(path)));
     const button = name => page.getByRole('button', { name, exact: true });
@@ -385,12 +412,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     }
     const canvas = page.locator('canvas[width="512"]');
     try {
-      // Serve speech first so an idle retry cannot satisfy the speech canvas assertion.
-      const avatar = { idleJpeg: null };
-      await step('the AvatarForcing live status', async () => {
-        await stubApi(page, true, avatar);
-        await page.goto(`${fixture.origin}voice-console-test`);
-        await status('AvatarForcing live').waitFor();
+      await step('the initially hidden avatar canvas', async () => {
         expect(await canvas.count()).toBe(1);
         expect(await canvas.isVisible()).toBe(false);
       });
@@ -448,7 +470,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     } finally {
       await page.close();
     }
-  });
+  }, BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('cancels idle rendering on hang-up without stopping the shared runtime, then resumes', async () => {
     const page = await fixture.browser.newPage({ reducedMotion: 'no-preference' });
