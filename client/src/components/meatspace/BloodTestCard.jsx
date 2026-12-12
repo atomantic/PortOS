@@ -4,7 +4,7 @@ import { getCategoryForKey, STATUS_LABELS } from '../../lib/clinicianReport';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Pill from '../ui/Pill';
 
-export default function BloodTestCard({ test, confirming = false, onRequestDelete, onConfirmDelete, onCancelDelete }) {
+export default function BloodTestCard({ test, referenceRanges, confirming = false, onRequestDelete, onConfirmDelete, onCancelDelete }) {
   if (!test) return null;
 
   const { date, ...values } = test;
@@ -13,7 +13,7 @@ export default function BloodTestCard({ test, confirming = false, onRequestDelet
   const categories = {};
   for (const [key, val] of Object.entries(values)) {
     if (val == null || typeof val !== 'number') continue;
-    const range = REFERENCE_RANGES[key];
+    const range = REFERENCE_RANGES[key] ?? referenceRanges?.[key];
     const status = getBloodValueStatus(val, range);
     const category = range ? getCategoryForKey(key) : 'Other';
     if (!categories[category]) categories[category] = [];

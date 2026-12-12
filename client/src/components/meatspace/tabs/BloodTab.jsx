@@ -64,6 +64,7 @@ export default function BloodTab() {
               >
                 <BloodTestCard
                   test={test}
+                  referenceRanges={bloodData?.referenceRanges}
                   confirming={isConfirming(test.id)}
                   onRequestDelete={() => requestDelete(test.id)}
                   onConfirmDelete={() => confirmDelete(async () => {

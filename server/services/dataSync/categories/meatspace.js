@@ -24,7 +24,7 @@ export const MEATSPACE_DIR = PATHS.meatspace;
 // the file whose rows are addressed by id (id-less rows get their content key).
 export const MEATSPACE_FILES = {
   'daily-log.json': { type: 'daily-log' }, // mergeDailyLogFile
-  'blood-tests.json': { type: 'row-union', arrayKey: 'tests' },
+  'blood-tests.json': { type: 'row-union', arrayKey: 'tests', mergeReferenceRanges: true },
   'epigenetic-tests.json': { type: 'row-union', arrayKey: 'tests' },
   'eyes.json': { type: 'row-union', arrayKey: 'exams', legacyIds: true },
   'config.json': { type: 'object-lww' }
@@ -303,7 +303,7 @@ function mergeDailyLogFile(local, remote) {
  * is tombstoned, unless it was edited after the delete; a row that outlives its
  * tombstone prunes it.
  */
-function mergeRowUnionFile(localFile, remoteFile, { arrayKey, legacyIds = false }) {
+export function mergeRowUnionFile(localFile, remoteFile, { arrayKey, legacyIds = false, mergeReferenceRanges = false }) {
   const local = isPlainObject(localFile) ? localFile : {};
   const remote = isPlainObject(remoteFile) ? remoteFile : {};
   const entries = mergeRowCopies(local[arrayKey], remote[arrayKey], {
@@ -329,7 +329,13 @@ function mergeRowUnionFile(localFile, remoteFile, { arrayKey, legacyIds = false 
   // Stable by date; same-date rows keep local-then-remote order.
   kept.sort((a, b) => (a?.date || '').localeCompare(b?.date || ''));
 
+  const ranges = mergeReferenceRanges
+    ? { ...(isPlainObject(remote.referenceRanges) ? remote.referenceRanges : {}), ...(isPlainObject(local.referenceRanges) ? local.referenceRanges : {}) }
+    : null;
   const mergedFile = { ...remote, ...local, [arrayKey]: kept };
+  if (ranges && (isPlainObject(local.referenceRanges) || isPlainObject(remote.referenceRanges))) {
+    mergedFile.referenceRanges = ranges;
+  }
   if (tombstones.length > 0) mergedFile[ROW_TOMBSTONES_KEY] = tombstones;
   else delete mergedFile[ROW_TOMBSTONES_KEY];
   return mergedFile;
