@@ -207,7 +207,7 @@ function GoalScene({ graph, bounds, selectedId, adjacentIds, onSelect, onHover, 
 
   const selNode = selectedId ? graph.idMap.get(selectedId) : null;
 
-  const fitKey = useMemo(() => graph.nodes.map(n => n.id).join('|'), [graph.nodes]);
+  const fitKey = useMemo(() => JSON.stringify(graph.nodes.map(n => n.id).sort()), [graph.nodes]);
 
   const [fitDistance, setFitDistance] = useState(null);
   const handleFit = useCallback((distance) => setFitDistance(distance), []);

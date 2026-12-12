@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useEffect, Suspense } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
 import {Target, TreePine, List} from '../components/icons';
 import { getGoalsTree } from '../services/apiGoals.js';
@@ -6,11 +6,16 @@ import MortalLoomBanner from '../components/MortalLoomBanner';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { useValidTab } from '../hooks/useValidTab';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
+
+const GOALS_EVENTS = ['goals:changed'];
+const fetchGoalsTree = ({ signal }) => getGoalsTree({ signal, silent: true });
 
 const GoalsListView = lazyWithReload(() => import('../components/goals/GoalsListView'));
 const GoalsTreeView = lazyWithReload(() => import('../components/goals/GoalsTreeView'));
@@ -30,34 +35,7 @@ export default function Goals() {
   const { tab: rawTab, goalId } = useParams();
   const tab = useValidTab(TABS, 'list');
   const navigate = useNavigate();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
-  // Children call onRefresh after every mutation, so reads can overlap; only
-  // the newest one may write.
-  const loadGeneration = useRef(0);
-
-  // A failed read is not an empty goal list. The request helper toasts the
-  // failure; a refresh that fails keeps the goals already shown, and a first
-  // read that fails renders a retry instead of "No goals yet".
-  const loadData = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    const result = await getGoalsTree().then((tree) => ({ tree }), (error) => ({ error }));
-    if (generation !== loadGeneration.current) return;
-    if (result.error) {
-      setLoadError(result.error);
-    } else {
-      setData(result.tree);
-      setLoadError(null);
-    }
-    setLoading(false);
-  }, []);
-  const retryLoad = () => {
-    setLoading(true);
-    loadData();
-  };
-
-  useEffect(() => { loadData(); }, [loadData]);
+  const { data, loading, error, refetch } = useSocketResource(fetchGoalsTree, { events: GOALS_EVENTS });
 
   useEffect(() => {
     // `tab !== rawTab` only when the param failed validation and fell back.
@@ -97,22 +75,26 @@ export default function Goals() {
         )}
       />
 
+      {data && error && (
+        <ListLoadError what="updated goals" error={error} onRetry={refetch} className="mx-3 my-2 shrink-0" />
+      )}
+
       {/* Content */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {loading ? (
           <PageSkeleton header="none" label="Loading goals" fullHeight cards={4} sidebar={false} />
-        ) : !data && loadError ? (
-          <LoadFailedState title="Could not load goals" hint={loadError.message} onRetry={retryLoad} />
+        ) : !data && error ? (
+          <LoadFailedState title="Could not load goals" hint={error.message} onRetry={refetch} />
         ) : tab === 'list' ? (
           <Suspense fallback={<PageSkeleton header="none" label="Loading goal list" cards={4} sidebar={false} />}>
-            <GoalsListView data={data} onRefresh={loadData} selectedGoalId={goalId} />
+            <GoalsListView data={data} onRefresh={refetch} selectedGoalId={goalId} />
           </Suspense>
         ) : (
           // Same reserved shape the page's own load branch uses above — the tree
           // chunk arriving late shouldn't look different from the data arriving
           // late (#4147).
           <Suspense fallback={<PageSkeleton header="none" label="Loading goal tree" fullHeight cards={4} sidebar={false} />}>
-            <GoalsTreeView data={data} onRefresh={loadData} selectedGoalId={goalId} />
+            <GoalsTreeView data={data} onRefresh={refetch} selectedGoalId={goalId} />
           </Suspense>
         )}
       </div>

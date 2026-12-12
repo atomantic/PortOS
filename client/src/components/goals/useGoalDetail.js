@@ -53,12 +53,22 @@ const fetchSubcalendars = async () => {
   return scs;
 };
 
-// State + handlers backing GoalDetailPanel. Extracted so the panel can stay a
-// thin composition shell; behavior is identical to the prior inline logic.
-export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
+export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) {
+  const [savedGoal, setSavedGoal] = useState(null);
+  // The mutation response leads until a tree read reaches the same revision.
+  // Keep tree-only readings (velocity, feasibility, etc.) until they are recomputed.
+  const goal = savedGoal && savedGoal.id === treeGoal?.id
+    && Date.parse(savedGoal.updatedAt) > (Date.parse(treeGoal.updatedAt) || 0)
+    ? { ...treeGoal, ...savedGoal }
+    : treeGoal;
+  const applyGoal = (updatedGoal) => {
+    setSavedGoal(previous => previous && Date.parse(previous.updatedAt) > Date.parse(updatedGoal.updatedAt)
+      ? previous : updatedGoal);
+  };
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({});
+  const originalFeatureAreas = useRef([]);
   const [tagInput, setTagInput] = useState('');
   const [newMilestone, setNewMilestone] = useState({ title: '', targetDate: '' });
   const [milestoneSubmitting, setMilestoneSubmitting] = useState(false);
@@ -118,7 +128,12 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
     }
   };
 
+  const runGoalUpdate = (key, mutate) => runGuarded(key, async () => {
+    applyGoal(await mutate());
+  });
+
   const startEdit = () => {
+    originalFeatureAreas.current = goal.featureAreas || [];
     setForm({
       title: goal.title,
       description: goal.description || '',
@@ -153,7 +168,7 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
     //    ids and getGoalFeatureAreas filters them at read time, so they are never
     //    dropped.
     const { featureAreas, ...rest } = form;
-    const original = goal.featureAreas || [];
+    const original = originalFeatureAreas.current;
     const current = featureAreas || [];
     const featureAreasChanged =
       current.length !== original.length ||
@@ -169,14 +184,13 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
     }
     setSaving(true);
     try {
-      await updateGoal(goal.id, payload);
+      applyGoal(await updateGoal(goal.id, payload));
     } catch {
       return;
     } finally {
       setSaving(false);
     }
     setEditing(false);
-    onRefresh();
   };
 
   // `try/catch/finally` rather than the `.catch(() => null)` used before, for the
@@ -202,10 +216,9 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
 
   const handleAcceptPhases = async () => {
     if (!proposedPhases?.length) return;
-    const ok = await runGuarded('accept-phases', () => acceptGoalPhases(goal.id, proposedPhases));
+    const ok = await runGoalUpdate('accept-phases', () => acceptGoalPhases(goal.id, proposedPhases));
     if (!ok) return;
     setProposedPhases(null);
-    onRefresh();
   };
 
   // Same single-layer error handling as handleGeneratePhases above.
@@ -227,10 +240,9 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
 
   const handleAcceptDecomposition = async () => {
     if (!proposedDecomposition?.length) return;
-    const ok = await runGuarded('accept-decomposition', () => acceptGoalDecomposition(goal.id, proposedDecomposition));
+    const ok = await runGoalUpdate('accept-decomposition', () => acceptGoalDecomposition(goal.id, proposedDecomposition));
     if (!ok) return;
     setProposedDecomposition(null);
-    onRefresh();
   };
 
   const handleCompleteMilestoneTask = async (milestoneId, taskId) => {
@@ -311,8 +323,7 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
   };
 
   const handleComplete = async () => {
-    const ok = await runGuarded('complete-goal', () => updateGoal(goal.id, { status: 'completed' }));
-    if (ok) onRefresh();
+    await runGoalUpdate('complete-goal', () => updateGoal(goal.id, { status: 'completed' }));
   };
 
   const handleAddMilestone = async () => {
@@ -354,10 +365,9 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
 
   const handleLinkActivity = async () => {
     if (!selectedActivity) return;
-    const ok = await runGuarded('link-activity', () => linkGoalActivity(goal.id, { activityName: selectedActivity }));
+    const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, { activityName: selectedActivity }));
     if (!ok) return;
     setSelectedActivity('');
-    onRefresh();
   };
 
   const handleAddProgress = async () => {
@@ -392,15 +402,14 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
   };
 
   const handleUnlinkActivity = async (activityName) => {
-    const ok = await runGuarded(`unlink-activity:${activityName}`, () => unlinkGoalActivity(goal.id, activityName));
-    if (ok) onRefresh();
+    await runGoalUpdate(`unlink-activity:${activityName}`, () => unlinkGoalActivity(goal.id, activityName));
   };
 
   const handleLinkCalendar = async () => {
     if (!selectedCalendar) return;
     const sc = subcalendars.find(s => s.calendarId === selectedCalendar);
     if (!sc) return;
-    const ok = await runGuarded('link-calendar', () => linkGoalCalendar(goal.id, {
+    const ok = await runGoalUpdate('link-calendar', () => linkGoalCalendar(goal.id, {
       subcalendarId: sc.calendarId,
       subcalendarName: sc.name,
       matchPattern: calendarMatchPattern
@@ -408,12 +417,10 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
     if (!ok) return;
     setSelectedCalendar('');
     setCalendarMatchPattern('');
-    onRefresh();
   };
 
   const handleUnlinkCalendar = async (subcalendarId) => {
-    const ok = await runGuarded(`unlink-calendar:${subcalendarId}`, () => unlinkGoalCalendar(goal.id, subcalendarId));
-    if (ok) onRefresh();
+    await runGoalUpdate(`unlink-calendar:${subcalendarId}`, () => unlinkGoalCalendar(goal.id, subcalendarId));
   };
 
   // The return value is the signal (issue #3520): ProgressSlider renders its own
@@ -425,11 +432,10 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
   // would skip the catch and report a save that never happened.
   const handleProgressChange = async (value) => {
     try {
-      await updateGoalProgress(goal.id, value);
+      applyGoal(await updateGoalProgress(goal.id, value));
     } catch {
       return false;
     }
-    onRefresh();
     return true;
   };
 
@@ -507,6 +513,7 @@ export function useGoalDetail({ goal, allGoals, onClose, onRefresh }) {
   };
 
   return {
+    goal,
     editing, setEditing, saving,
     form, setForm,
     tagInput, setTagInput,
