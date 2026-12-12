@@ -87,6 +87,27 @@ describe('music video code generation (#9076)', () => {
     expect(result.project.scenes).toEqual(base().scenes);
   });
 
+  it('sends the full song timing to the provider', async () => {
+    const beats = Array.from({ length: 480 }, (_, index) => index / 2);
+    const downbeats = beats.filter((_, index) => index % 2 === 0);
+    const lyrics = beats.map((startSec, index) => ({
+      id: `line-${index}`, text: 'Sing', startSec, endSec: startSec + 0.25,
+    }));
+    h.project = {
+      ...base(),
+      audioAnalysis: { ...base().audioAnalysis, durationSec: 240, beats, downbeats },
+      lyricCues: lyrics,
+    };
+    h.response = JSON.stringify({ sections: [{ id: 'a', source: fixtureSectionSource('#333333') }] });
+
+    await generateMusicVideoCode('mv-code');
+
+    const song = JSON.parse(h.prompts[0].match(/^SONG \(song\.json\):\n([^\n]+)/m)[1]);
+    expect(song.beats).toEqual(beats);
+    expect(song.downbeats).toEqual(downbeats);
+    expect(song.lyrics).toEqual(lyrics.map(({ id, ...line }) => ({ id, ...line, words: [line] })));
+  });
+
   it('regenerating one section keeps the other section source', async () => {
     const next = fixtureSectionSource('#00ff00');
     h.response = JSON.stringify({ sections: [

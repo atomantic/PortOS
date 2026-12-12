@@ -25,6 +25,7 @@ export const protagonistVoiceCharacter = (loom, universe) => loom.protagonistCha
   : universe?.characters?.[0] || null;
 
 const HOSTED_TRANSCRIPT_LIMIT = 50;
+const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
 
 function appendTranscriptItem(session, role, text, extra = {}) {
   const item = { id: randomUUID(), role, text, timestamp: new Date().toISOString(), ...extra };
@@ -71,10 +72,12 @@ async function playStoryTurn(session, { loom, node, message, signal, isLive }) {
     // would only produce a reply for a room that already saw `ended`.
     if (!isLive()) return null;
     console.warn(`⚠️ [HostedPlay] LLM turn error, using authored fallback: ${err?.message}`);
+    const prose = node?.prose?.trim() || '';
+    const firstSentence = sentenceSegmenter.segment(prose).containing(0)?.segment.trim();
     return {
       playResult: {
         action: 'stay',
-        narration: node?.prose?.slice(0, 200) || "I hear you. Let's see what happens next.",
+        narration: firstSentence || "I hear you. Let's see what happens next.",
         node: node ? publicNode(node, loom) : null,
         ended: false,
       },
