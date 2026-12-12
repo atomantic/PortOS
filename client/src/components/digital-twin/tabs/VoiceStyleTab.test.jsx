@@ -57,6 +57,22 @@ describe('VoiceStyleTab', () => {
     ));
   });
 
+  it('shows the shortened-context chip only when the server reports truncation', async () => {
+    compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [], writtenSource: 'documents', context: { truncated: true, chars: 31_990, limit: 32_000 } });
+    const { unmount } = render(<VoiceStyleTab />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByTestId('twin-context-chip')).toHaveTextContent('shortened');
+    unmount();
+
+    compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [], writtenSource: 'documents', context: { truncated: false, chars: 500, limit: 32_000 } });
+    render(<VoiceStyleTab />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    await screen.findByText('Compared');
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+  });
+
   it('shows the limit in the counter and disables Compare when the transcript or the written sample is over it', async () => {
     render(<VoiceStyleTab />);
     const spoken = await screen.findByLabelText('Spoken transcript');

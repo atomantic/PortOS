@@ -332,6 +332,16 @@ function parseWritingAnalysis(response, promptToStrip = '') {
  * budget is exceeded and trims via `trimContextToBudget`.
  */
 export async function getAllTwinContent(options = {}) {
+  return (await getTwinContext(options)).text;
+}
+
+/**
+ * Same assembly as `getAllTwinContent`, plus how the text relates to its
+ * budget: `{ text, truncated, chars, limit }`. `limit` is null for an
+ * unbudgeted call; `truncated` is true only when documents were shortened;
+ * `chars` is the length of the text actually returned.
+ */
+export async function getTwinContext(options = {}) {
   const maxChars = options?.maxChars;
   const meta = options?.meta ?? await loadMeta();
   const enabledDocs = enabledNonBehavioralDocs(meta)
@@ -347,14 +357,15 @@ export async function getAllTwinContent(options = {}) {
     const entries = await Promise.all(
       enabledDocs.map(doc => readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename)))
     );
-    return entries
+    const text = entries
       .map((entry, i) => entry ? `## ${enabledDocs[i].title} (${enabledDocs[i].filename})\n\n${entry.content}` : null)
       .filter(Boolean)
       .join(TWIN_CONTENT_SEPARATOR);
+    return { text, truncated: false, chars: text.length, limit: null };
   }
 
   const cap = Math.max(0, Math.floor(maxChars));
-  if (cap === 0) return '';
+  if (cap === 0) return { text: '', truncated: enabledDocs.length > 0, chars: 0, limit: 0 };
 
   const chunks = [];
   let totalLen = 0;
@@ -368,7 +379,9 @@ export async function getAllTwinContent(options = {}) {
     if (totalLen > cap) break;
   }
 
-  return trimContextToBudget(chunks.join(TWIN_CONTENT_SEPARATOR), cap);
+  const joined = chunks.join(TWIN_CONTENT_SEPARATOR);
+  const text = trimContextToBudget(joined, cap);
+  return { text, truncated: text.length < joined.length, chars: text.length, limit: cap };
 }
 
 /**
@@ -467,7 +480,7 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
     }
   }
 
-  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
+  const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS });
   if (!twinContent || twinContent.length < 100) {
     return { error: 'Not enough digital twin content to analyze. Add more documents first.' };
   }
@@ -510,7 +523,7 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
   // Recalculate confidence with updated traits
   await calculateConfidence();
 
-  return { traits, analysisNotes: parsedTraits.analysisNotes };
+  return { traits, analysisNotes: parsedTraits.analysisNotes, context };
 }
 
 export function parseTraitsResponse(response, promptToStrip = '') {
@@ -554,7 +567,7 @@ export async function calculateConfidence(providerId, model) {
     return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 
-  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
+  const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
   const prompt = await buildPrompt('twin-confidence-analyzer', {
     twinContent,
     currentTraits: JSON.stringify(currentTraits, null, 2)
@@ -579,7 +592,7 @@ export async function calculateConfidence(providerId, model) {
       await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
       if (confidence) {
         digitalTwinEvents.emit('confidence:calculated', confidence);
-        return { confidence };
+        return { confidence, context };
       }
     }
   }

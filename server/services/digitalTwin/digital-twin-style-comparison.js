@@ -20,7 +20,7 @@ import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
 import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 import { callProviderAI } from './digital-twin-helpers.js';
-import { getAllTwinContent } from './digital-twin-analysis.js';
+import { getTwinContext } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 
 const MIN_TRANSCRIPT_CHARS = 100;
@@ -46,9 +46,12 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     ? writtenSamples.filter(s => typeof s === 'string' && s.trim().length > 0)
     : [];
   let writtenSource = 'provided';
+  // null = no twin documents were involved (provided samples); never a fake "fits" context.
+  let context = null;
 
   if (written.length === 0) {
-    const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
+    const { text: twinContent, ...twinContext } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS });
+    context = twinContext;
     if (!twinContent || twinContent.trim().length < MIN_TRANSCRIPT_CHARS) {
       return {
         error: 'No written samples provided and not enough twin document content to compare against. Paste a writing sample or add documents first.'
@@ -89,7 +92,7 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     return { error: result.error || 'Failed to analyze spoken-vs-written style' };
   }
 
-  return { ...parseStyleComparison(result.text, prompt), writtenSource };
+  return { ...parseStyleComparison(result.text, prompt), writtenSource, context };
 }
 
 /**

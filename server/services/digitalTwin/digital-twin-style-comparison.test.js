@@ -6,13 +6,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../promptService.js', () => ({ buildPrompt: vi.fn() }));
 vi.mock('./digital-twin-helpers.js', () => ({ callProviderAI: vi.fn() }));
-vi.mock('./digital-twin-analysis.js', () => ({ getAllTwinContent: vi.fn() }));
+vi.mock('./digital-twin-analysis.js', () => ({ getTwinContext: vi.fn() }));
+
+const twinCtx = (text, extra = {}) => ({ text, truncated: false, chars: text.length, limit: 32_000, ...extra });
 
 import { compareSpokenWrittenStyle, parseStyleComparison } from './digital-twin-style-comparison.js';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
-import { getAllTwinContent } from './digital-twin-analysis.js';
+import { getTwinContext } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 
@@ -70,7 +72,7 @@ describe('compareSpokenWrittenStyle', () => {
     getProviderById.mockResolvedValue({ id: 'p1', enabled: true });
     buildPrompt.mockResolvedValue('PROMPT');
     callProviderAI.mockResolvedValue({ text: VALID_JSON });
-    getAllTwinContent.mockResolvedValue('A long body of the user written documents. '.repeat(5));
+    getTwinContext.mockResolvedValue(twinCtx('A long body of the user written documents. '.repeat(5)));
   });
 
   it('rejects a too-short transcript before calling the model', async () => {
@@ -87,13 +89,13 @@ describe('compareSpokenWrittenStyle', () => {
       model: 'm'
     });
     expect(r.writtenSource).toBe('provided');
-    expect(getAllTwinContent).not.toHaveBeenCalled();
+    expect(getTwinContext).not.toHaveBeenCalled();
     expect(r.summary).toContain('casually');
   });
 
   it('falls back to twin documents when no written samples are provided', async () => {
     const r = await compareSpokenWrittenStyle({ spokenTranscript: LONG_TRANSCRIPT, providerId: 'p1', model: 'm' });
-    expect(getAllTwinContent).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
+    expect(getTwinContext).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
     expect(r.writtenSource).toBe('documents');
   });
 
@@ -121,7 +123,7 @@ describe('compareSpokenWrittenStyle', () => {
   });
 
   it('errors when no written samples and document content is too thin', async () => {
-    getAllTwinContent.mockResolvedValue('tiny');
+    getTwinContext.mockResolvedValue(twinCtx('tiny'));
     const r = await compareSpokenWrittenStyle({ spokenTranscript: LONG_TRANSCRIPT, providerId: 'p1', model: 'm' });
     expect(r.error).toMatch(/not enough twin document content/);
     expect(callProviderAI).not.toHaveBeenCalled();

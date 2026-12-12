@@ -1,4 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
+import TwinContextChip from '../TwinContextChip';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
@@ -160,6 +161,7 @@ export default function InterviewTab({ onRefresh }) {
           <div className="flex items-center gap-3 mb-4">
             <BarChart3 className="w-6 h-6 text-port-success" />
             <h2 className="text-lg font-semibold text-white">Analysis Results</h2>
+            <TwinContextChip context={analysisResult.context} />
           </div>
 
           {analysisResult.summary && (

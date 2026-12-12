@@ -10,6 +10,7 @@ import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../ser
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import TwinContextChip from '../TwinContextChip';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS, MAX_WRITING_SAMPLE_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
@@ -222,6 +223,7 @@ export default function VoiceStyleTab({ onRefresh }) {
             {result.writtenSource === 'documents' && (
               <span className="text-xs text-gray-500">(written style from your documents)</span>
             )}
+            <TwinContextChip context={result.context} />
           </div>
 
           {result.summary && (
