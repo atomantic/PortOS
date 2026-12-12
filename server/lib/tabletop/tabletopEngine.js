@@ -195,9 +195,12 @@ export function createTabletopEngine(rules, game) {
         shuffle(state, zoneCards(state, e.zone, ctx.self));
         break;
       case 'fill': {
-        const wanted = e.componentIds
+        // A card back is the reverse of its group. It is never a card in play,
+        // including when a fill names its id outright.
+        const wanted = (e.componentIds
           ? list(e.componentIds).map((id) => componentById.get(id)).filter(Boolean)
-          : list(game?.components).filter((c) => c.group === e.group && !isTabletopCardBack(c));
+          : list(game?.components).filter((c) => c.group === e.group))
+          .filter((c) => !isTabletopCardBack(c));
         const cards = zoneCards(state, e.zone, ctx.self);
         for (const component of wanted) {
           for (let i = 0; i < (component.quantity || 1); i += 1) {

@@ -290,6 +290,44 @@ describe('tabletop bots and simulator', () => {
     expect(pick()).toEqual(pick());
   });
 
+  it('does not deal a card back, even when a fill names it', () => {
+    const withBack = {
+      components: [
+        ...game.components,
+        { id: 'cmp-back', kind: 'card', name: 'Back', group: 'Deck', quantity: 4, cardBack: true },
+      ],
+    };
+    const rules = spec((r) => {
+      r.setup = [
+        { op: 'fill', zone: 'deck', componentIds: ['cmp-gold', 'cmp-back'] },
+        { op: 'fill', zone: 'discard', group: 'Deck' },
+        { op: 'endGame', winner: 'score' },
+      ];
+      r.end.triggers = [];
+      return r;
+    });
+    const state = createTabletopEngine(rules, withBack).newMatch({ players: 2, seed: 1 });
+    const dealt = Object.values(state.cards);
+    expect(dealt).not.toContain('cmp-back');
+    expect(dealt.filter((id) => id === 'cmp-gold').length).toBeGreaterThan(0);
+    expect(checkTabletopRules(rules, withBack).some((issue) => issue.message.includes('never dealt'))).toBe(true);
+  });
+
+  it('finishRound gives every seat the same number of turns', () => {
+    const rules = spec((r) => {
+      r.end.triggers = [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 2 }, winner: 'score', finishRound: true }];
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    const state = playOut(engine, engine.newMatch({ players: 3, seed: 2 }));
+    const turns = [0, 0, 0];
+    for (const entry of state.log) if (entry.text.includes(': Draw')) turns[entry.player] += 1;
+    expect(state.over).toBe(true);
+    expect(state.endReason).toBe('end condition met');
+    expect(turns).toEqual([turns[0], turns[0], turns[0]]);
+    expect(turns[0]).toBeGreaterThan(0);
+  });
+
   it('a finish-the-round trigger gives every seat the same turns, so the starter is not won by turn order', () => {
     const sim = createTabletopSimulation(spec(), game, { matches: 100, players: 2, bots: ['greedy', 'greedy'], seed: 1 });
     sim.runBatch(100);

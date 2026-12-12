@@ -93,6 +93,8 @@ export function checkTabletopRules(rules, game) {
 
   const components = list(game?.components);
   const componentIds = new Set(components.map((c) => c.id));
+  const componentById = new Map(components.map((c) => [c.id, c]));
+  const isBack = (id) => isTabletopCardBack(componentById.get(id));
   const groups = new Set(components.map((c) => c.group).filter(Boolean));
   const ids = (key) => {
     const seen = new Set();
@@ -135,7 +137,10 @@ export function checkTabletopRules(rules, game) {
     if (e.op === 'fill') {
       checkZone(`${p}.zone`, e.zone);
       if (e.group && !groups.has(e.group)) error(`${p}.group`, `No component is in the group "${e.group}"`);
-      list(e.componentIds).forEach((id, j) => { if (!componentIds.has(id)) error(`${p}.componentIds[${j}]`, `Unknown component "${id}"`); });
+      list(e.componentIds).forEach((id, j) => {
+        if (!componentIds.has(id)) error(`${p}.componentIds[${j}]`, `Unknown component "${id}"`);
+        else if (isBack(id)) warning(`${p}.componentIds[${j}]`, `Card back "${id}" is never dealt`);
+      });
     }
     if (e.op === 'gain' || e.op === 'set') { checkResource(`${p}.resource`, e.resource); checkValue(`${p}.amount`, e.amount); }
     if (e.op === 'if') {
@@ -189,6 +194,7 @@ export function checkTabletopRules(rules, game) {
   list(rules.cards).forEach((c, i) => {
     const p = `cards[${i}]`;
     if (!componentIds.has(c.componentId)) error(`${p}.componentId`, `Unknown component "${c.componentId}"`);
+    else if (isBack(c.componentId)) warning(`${p}.componentId`, `Card back "${c.componentId}" is never dealt, so this rule cannot run`);
     if (cardRules.has(c.componentId)) error(`${p}.componentId`, `Component "${c.componentId}" has two card rules`);
     cardRules.add(c.componentId);
     checkCost(`${p}.cost`, c.cost);
