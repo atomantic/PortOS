@@ -27,7 +27,6 @@ Released: 2026-12-12
 - New Music Videos open and close with Classic MTV title cards by default.
 - External text and image requests, avatar and voice images, and pipeline music renders use the shared media queue.
 - Create and Story Builder show added prompt context separately and preserve drafts when input exceeds a limit.
-- An opt-in voice-over quality check evaluates the audio in shadow mode while the current delivery decision stays in place.
 - Edit saved Loops, set timeouts for each iteration, and see clearer labels for how Feature Agents are scheduled.
 - CoS can archive delivered Codex task chats, preserve job delivery settings, and queue eligible custom jobs when using spare quota.
 
@@ -48,7 +47,8 @@ Released: 2026-12-12
 - Keep broker opt-out drafts aligned with vault settings, recover interrupted cases, and recheck submitted opt-outs when due.
 - Preserve deleted clinical panels and substance entries during imports and sync, replace Apple Health metric snapshots on re-import, and improve blood test import and export compatibility.
 - Improve keyboard and screen-reader access across the app shell and media filters, and make the sidebar scroll on short screens.
-- Prevent overlapping Loops, show clearer branch update errors, and bind manual merges to the PR revision shown for review.
+- Prevent overlapping Loops and keep recent iteration history available after a restart.
+- Show clearer branch update errors and bind manual merges to the PR revision shown for review.
 
 ## Full Changelog
 
