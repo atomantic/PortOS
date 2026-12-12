@@ -95,6 +95,9 @@ export async function applyCuts(seriesId, comments, { safeTypesOnly = true, allo
     if (applicable.length === 0) continue;
 
     const newText = applyCutsToText(section.content || '', applicable);
+    // A safe quote can span the entire draft. Leave it for manual review
+    // rather than letting the re-judge fall back to the original brief.
+    if (expectedStage && !newText.trim()) continue;
     const runId = `cut-${randomUUID()}`;
 
     updates.push({

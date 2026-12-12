@@ -329,10 +329,17 @@ describe('resolveNextStep — revision cycle ordering (#2171)', () => {
 });
 
 describe('requiredScriptStages / scriptStructurallyReady', () => {
+  it.each([2, 6])('does not mistake a %i-panel layout for a page range', count => {
+    const script = `## Page 1 — ${count}-panel grid\nPanel 1\nDescription: Dawn.\n## Page 2\nPanel 1\nDescription: Dusk.`;
+    expect(scriptStructurallyReady({ stages: { comicScript: ready(script) } })).toBe(true);
+  });
+
   it.each([
     ['1', 'Panel 1', false],
     ['1-2', 'Panel 1', true],
     ['1', 'Panel 1 (DPS)', true],
+    ['1', '### Panel 1 (DPS)', true],
+    ['1 (DPS)', 'Panel 1', true],
   ])('checks numbered gaps after Page %s with %s', (first, panel, expected) => {
     const script = `## Page ${first}\n${panel}\nDescription: Dawn.\n## Page 3\nPanel 1\nDescription: Dusk.`;
     expect(scriptStructurallyReady({ stages: { comicScript: ready(script) } })).toBe(expected);

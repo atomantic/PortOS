@@ -105,13 +105,17 @@ export function comicPageProblem(pages) {
     if (!page.panels?.length) return `Page ${index + 1} has no panels.`;
     // Bare imports are sequentially numbered by the parser. Leave Roman
     // numerals and implicit pages alone and respect explicit two-page spreads.
-    const header = page.rawText?.match(/^##\s+Page\s+(\d+)\b(?:\s*[-–—]\s*(\d+)\b)?/i);
-    if (header && previousEnd !== null && Number(header[1]) !== previousEnd + 1
-      && !(previousSpread && Number(header[1]) === previousEnd + 2)) {
-      return `Expected page ${previousEnd + 1}, found page ${header[1]}.`;
+    const heading = page.rawText?.split('\n', 1)[0] || '';
+    const header = heading.match(/^##\s+Page\s+(\d+)\b(?:\s*[-–—]\s*(\d+)\b(?![- ]panels?\b))?/i);
+    const start = header ? Number(header[1]) : null;
+    if (start !== null && previousEnd !== null && start !== previousEnd + 1
+      && !(previousSpread && start === previousEnd + 2)) {
+      return `Expected page ${previousEnd + 1}, found page ${start}.`;
     }
-    previousEnd = header ? Number(header[2] || header[1]) : null;
-    previousSpread = !header?.[2] && /^(?:Panel\s+1\s*\(DPS\)|double[- ]page spread\b)/im.test(page.rawText || '');
+    const range = header && Number(header[2]) === start + 1;
+    previousEnd = range ? start + 1 : start;
+    previousSpread = !range && (/\b(?:DPS|double[- ]page spread)\b/i.test(heading)
+      || /^(?:(?:###\s+)?Panel\s+1\s*\(DPS\)|double[- ]page spread\b)/im.test(page.rawText || ''));
   }
   return null;
 }

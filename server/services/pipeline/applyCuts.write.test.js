@@ -11,6 +11,16 @@ const expectedStage = { input: 'notes', output: `Dawn.\n\n${anchorQuote}\n\nDusk
 const target = { issueId: 'issue-1', stageId: 'prose' };
 
 describe('serialized cuts', () => {
+  it('keeps the draft when an automatic cut would remove all of it', async () => {
+    updateStagesWithLatest.mockClear();
+    collectManuscriptSections.mockResolvedValueOnce([{ ...target, number: 1, content: anchorQuote }]);
+    const result = await applyCuts('series-1', [{ ...target, anchorQuote, subtype: 'REDUNDANT' }], {
+      expectedStage: { ...expectedStage, output: anchorQuote },
+    });
+    expect(result.applied).toBe(0);
+    expect(updateStagesWithLatest).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{}, 1],
     [{ lastRunId: 'newer' }, 0],
