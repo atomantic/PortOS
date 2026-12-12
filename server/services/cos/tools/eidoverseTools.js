@@ -232,16 +232,29 @@ export const eidoverseTools = [eidoverseObserveTool, ...eidoverseTravelTools, ..
 const runOperation = (operations, operation, fallback, ...params) =>
   (Object.hasOwn(operations, operation) ? operations[operation] : fallback)(...params);
 
+async function withLocalChatConnection(operation, errorMessage) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error?.code !== 'EIDOVERSE_WORLD_UNAVAILABLE') throw error;
+    return { ok: false, code: 'EIDOVERSE_WORLD_NOT_CONNECTED', error: errorMessage };
+  }
+}
+
 const EIDOVERSE_TRAVEL_OPERATIONS = {
-  chat: async (args) => (await import('../../eidoverse/eidoverseWorld.js')).readEidoverseWorldChat(args.after),
+  chat: async (args, context) => {
+    const world = await import('../../eidoverse/eidoverseWorld.js');
+    return withLocalChatConnection(() => world.readEidoverseWorldChat(args.after, { signal: context.signal }),
+      'The resident is not connected to the private Eidoverse world. Live chat is unavailable.');
+  },
   destinations: async () => (await import('../../eidoverse/eidoverseTravel.js')).listEidoverseDestinations(),
   visit: async (args) => (await import('../../eidoverse/eidoverseTravel.js')).visitEidoversePeer(args),
   'visit-chat': async (args) => (await import('../../eidoverse/eidoverseTravel.js')).eidoverseVisitChat(args),
 };
 const leaveEidoversePeer = async (args) => (await import('../../eidoverse/eidoverseTravel.js')).leaveEidoversePeer(args);
 
-const runEidoverseTravelTool = (tool, args) =>
-  runOperation(EIDOVERSE_TRAVEL_OPERATIONS, tool.adapter.operation, leaveEidoversePeer, args);
+const runEidoverseTravelTool = (tool, args, context) =>
+  runOperation(EIDOVERSE_TRAVEL_OPERATIONS, tool.adapter.operation, leaveEidoversePeer, args, context);
 
 const EIDOVERSE_FOUNDATION_OPERATIONS = {
   foundations: async (ledger) => {
@@ -344,7 +357,10 @@ const EIDOVERSE_WORLD_OPERATIONS = {
   project: (world, args, context) => world.projectEidoverseWorld({ signal: context.signal, compact: true }),
   augment: (world, args, context) => world.augmentEidoverseWorld(args.operations, { signal: context.signal }),
 };
-const sayInWorld = (world, args, context) => world.sayInEidoverseWorld(args.text, { signal: context.signal });
+const sayInWorld = (world, args, context) => withLocalChatConnection(
+  () => world.sayInEidoverseWorld(args.text, { signal: context.signal }),
+  'The resident is not connected to the private Eidoverse world. Delivery was not confirmed.',
+);
 
 const runEidoverseWorldTool = async (tool, args, context) => {
   const world = await import('../../eidoverse/eidoverseWorld.js');

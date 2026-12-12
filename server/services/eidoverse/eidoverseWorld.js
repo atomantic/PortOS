@@ -144,10 +144,15 @@ export async function getEidoverseWorldStatus({ compact = false } = {}) {
       if (JSON.stringify({ ...assets, [slot]: path }).length > 2000) break;
       assets[slot] = path;
     }
+    // Sample the live connection after the async status reads. The socket can
+    // close while the suggested identity resolves, even with the runtime online.
+    const connection = getCosPresence()?.connection;
+    const connected = config.cos.enabled && connection?.world === config.world
+      && connection.id === config.cos.id && connection.isOpen();
     return {
       setup: { installed: setup.installed, runtimeStatus: setup.runtimeStatus, worldDataReady: setup.worldDataReady },
-      cos: { id: config.cos.id, enabled: config.cos.enabled, connected: config.cos.connected, role: config.cos.role,
-        chat: getCosPresence()?.connection?.chatSummary() ?? { cursor: -1, retained: 0 } },
+      cos: { id: config.cos.id, enabled: config.cos.enabled, connected, role: config.cos.role,
+        chat: connected ? connection.chatSummary() : { cursor: -1, retained: 0 } },
       suggestedCosId,
       design: { selectedVersion: config.design.selectedVersion, lastAppliedVersion: config.design.lastAppliedVersion, pendingVersion: config.design.pendingVersion },
       assets,
@@ -264,9 +269,10 @@ export async function admitEidoverseGuest({ agent = false, name, verbIntervalMs 
 }
 
 /** Live messages only: joining never exports the world's stored chat history. */
-export async function readEidoverseWorldChat(after = -1) {
+export async function readEidoverseWorldChat(after = -1, { signal } = {}) {
   return worldLock(async () => {
-    const presence = await ensureCosPresenceInternal();
+    const presence = await ensureCosPresenceInternal({ signal });
+    presence.connection.assertOpen();
     return presence.connection.readChat(after);
   });
 }

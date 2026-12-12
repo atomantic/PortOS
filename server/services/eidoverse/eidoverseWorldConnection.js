@@ -232,6 +232,11 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     return failure;
   };
 
+  const isOpen = () => !failure && !closed && socket.readyState === WebSocket.OPEN;
+  const assertOpen = () => {
+    if (!isOpen()) throw failure || asConnectionError(new Error('socket is not open'));
+  };
+
   const finishClose = () => {
     clearTimeout(closeTimer);
     closeTimer = null;
@@ -318,10 +323,12 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     if (message?.type === 'world-reset') sceneView.availability = 'incomplete';
     if (message?.type === 'log') updateEidoverseSceneView(sceneView, message.entry);
     if (message?.type === 'error') {
-      fail(new ServerError(String(message.error || 'Eidoverse rejected the request.'), {
+      const error = new ServerError(String(message.error || 'Eidoverse rejected the request.'), {
         status: 409,
         code: 'EIDOVERSE_WORLD_VERB_REJECTED',
-      }));
+      });
+      if (snapshotValue) rejectPending(error);
+      else fail(error);
       return;
     }
     if (message?.type === 'log' && message.entry) {
@@ -412,7 +419,7 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     if (v4) await waitForSnapshot({ signal });
     else await waitWithSignal(openPromise, signal);
     throwIfAborted(signal);
-    if ((v4 && failure) || closed || socket.readyState !== WebSocket.OPEN) throw failure || asConnectionError(new Error('socket is not open'));
+    assertOpen();
     return new Promise((resolve, reject) => {
       const pending = {
         verb,
@@ -508,7 +515,8 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     sendVerb,
     sendPose,
     close,
-    isOpen: () => !closed && socket.readyState === WebSocket.OPEN,
+    isOpen,
+    assertOpen,
     getSnapshot: () => snapshotValue,
     getSceneView: async () => {
       await queueMessage.idle();
@@ -589,10 +597,18 @@ export async function grantHumanOwner(connection, config, {
   return 'granted';
 }
 
+function activateCosPresence(connection, snapshot, pacing, signal) {
+  throwIfAborted(signal);
+  connection.assertOpen();
+  cosPresence = { connection, snapshot, pacing, joinedAt: new Date().toISOString() };
+  return cosPresence;
+}
+
 async function openV4Presence(config, { signal, pacing }) {
   const options = { world: config.world, id: config.cos.id, avatar: config.cos.avatar, v4: true };
   const spectator = createWorldConnection({ ...options, spectate: true });
   const readGrant = (connection, snapshot) => {
+    connection.assertOpen();
     const role = v4Component(connection.getReplica(), '@world', `roles:${snapshot.actor}`)?.role;
     if (!role || snapshot.yourRights.role !== role) throw v4GrantRequired();
     return role;
@@ -622,8 +638,7 @@ async function openV4Presence(config, { signal, pacing }) {
       );
     }
     await rememberObservedRoles({ humanRole, cosRole: role === 'member' ? 'visitor' : role });
-    cosPresence = { connection, snapshot, joinedAt: new Date().toISOString(), pacing };
-    return cosPresence;
+    return activateCosPresence(connection, snapshot, pacing, signal);
   } catch (error) {
     await connection.close();
     throw error;
@@ -924,15 +939,8 @@ export async function ensureCosPresenceInternal({ fresh = false, signal, verbInt
       humanRole = 'owner';
     }
     if (cosRole === 'owner') await revokeRetiredOwners(connection, config, { signal, pacing, verbIntervalMs });
-    return rememberObservedRoles({ humanRole, cosRole }).then(() => {
-      cosPresence = {
-        connection,
-        snapshot,
-        joinedAt: new Date().toISOString(),
-        pacing,
-      };
-      return cosPresence;
-    });
+    await rememberObservedRoles({ humanRole, cosRole });
+    return activateCosPresence(connection, snapshot, pacing, signal);
   }).catch((error) => connection.close().then(() => { throw error; }));
 }
 
