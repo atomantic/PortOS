@@ -203,7 +203,7 @@ describe('repository health CLI', () => {
     const stale = spawn(...args);
     expect(stale.status).toBe(1);
     expect(JSON.parse(stale.stdout).hygiene).toMatchObject({
-      status: 'partial', unreferenced: [asset], staleDeclarations: [`${asset} (${loader}:7)`],
+      status: 'partial', unreferenced: [], staleDeclarations: [`${asset} (${loader}:7)`],
     });
   });
 

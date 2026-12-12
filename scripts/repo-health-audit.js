@@ -197,19 +197,33 @@ function declaredReferences(root, sources, production, declarations) {
 
 function hygiene(root, sources, scans, declarations) {
   const production = new Set(scans.flatMap((scan) => [...scan.production]));
-  const referencedStrings = new Set();
+  const referencedPaths = new Map();
+  for (const target of sources) {
+    for (const key of new Set([target, posix.basename(target)])) {
+      if (!referencedPaths.has(key)) referencedPaths.set(key, []);
+      referencedPaths.get(key).push(target);
+    }
+  }
   for (const path of sources) {
     if (MODULE_TEST_PATH.test(path)) continue;
     const source = readOptional(root, path) ?? '';
-    for (const [, literal] of source.matchAll(/(['"])([^'"\n]+)\1/g)) referencedStrings.add(literal);
+    const references = new Set();
+    for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
+      const literal = doubleQuoted ?? singleQuoted;
+      references.add(literal);
+      if (!literal.includes('/')) references.add(posix.basename(literal));
+    }
     for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
-      for (const [reference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)/g)) {
-        referencedStrings.add(reference);
-        referencedStrings.add(posix.basename(reference));
+      for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
+        const reference = rawReference.replace(/[,;)]$/, '');
+        references.add(reference);
+        if (!reference.includes('/')) references.add(posix.basename(reference));
       }
     }
+    for (const reference of references) {
+      for (const target of referencedPaths.get(reference) ?? []) if (target !== path) production.add(target);
+    }
   }
-  for (const path of sources) if (referencedStrings.has(path) || referencedStrings.has(posix.basename(path))) production.add(path);
   const staleDeclarations = declaredReferences(root, sources, production, declarations);
   const tests = new Set(scans.flatMap((scan) => [...scan.tests]));
   const unreadable = new Set(scans.flatMap((scan) => scan.unreadable));
