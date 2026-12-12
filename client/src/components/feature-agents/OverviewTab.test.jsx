@@ -38,6 +38,11 @@ describe('OverviewTab', () => {
     expect(header).toBeInTheDocument();
   });
 
+  it.each(['assistant', 'manager', 'yolo'])('shows legacy %s agents as Scheduled', autonomyLevel => {
+    render(<OverviewTab agent={{ ...defaultAgent, autonomyLevel }} />);
+    expect(screen.getByText('Scheduled')).toBeInTheDocument();
+  });
+
   it('renders trigger, pause, and stop actions for active agent', () => {
     const onTrigger = vi.fn();
     const onPause = vi.fn();

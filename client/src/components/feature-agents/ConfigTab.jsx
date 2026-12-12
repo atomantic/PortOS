@@ -61,7 +61,8 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
   });
   const [saving, setSaving] = useState(false);
   const [startOnCreate, setStartOnCreate] = useState(true);
-  const willStart = startOnCreate && form.autonomyLevel !== 'standby';
+  const scheduled = form.autonomyLevel !== 'standby';
+  const willStart = startOnCreate && scheduled;
   const usingCron = form.schedule.mode === 'cron';
   const canKeepLegacy = !isCreate && agent && agent.schedule?.mode !== 'cron';
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
@@ -106,6 +107,11 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     const { mode, cronExpression, ...legacyTiming } = form.schedule;
     const payload = {
       ...form,
+      autonomyLevel: form.autonomyLevel === 'standby'
+        ? 'standby'
+        : (!isCreate && ['assistant', 'manager', 'yolo'].includes(agent?.autonomyLevel)
+          ? agent.autonomyLevel
+          : 'assistant'),
       schedule: usingCron
         ? { mode, cronExpression: cronExpression.trim() }
         : { mode, ...legacyTiming },
@@ -164,8 +170,8 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
             </select>
           </FormField>
         </div>
-        <FormField label="Autonomy Level">
-          <select value={form.autonomyLevel} onChange={e => set('autonomyLevel', e.target.value)} className={selectCls}>
+        <FormField label="Run mode">
+          <select value={scheduled ? 'scheduled' : 'standby'} onChange={e => set('autonomyLevel', e.target.value === 'standby' ? 'standby' : 'assistant')} className={selectCls}>
             {AUTONOMY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </FormField>
