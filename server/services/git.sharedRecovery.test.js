@@ -52,7 +52,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared-checkout recovery', () => {
     await execGit(['add', file], dir);
     await execGit(['commit', '-m', `Update ${file}`], dir);
   };
-  const prepare = async ({ conflict = true } = {}) => {
+  const prepare = async ({ conflict = true, diverged = true } = {}) => {
     sandbox = await makeGitSandbox({ origin: true });
     const { repo, origin, scratch } = sandbox;
     const other = join(scratch, 'other');
@@ -62,7 +62,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared-checkout recovery', () => {
     await execGit(['config', 'commit.gpgsign', 'false'], other);
     await commitFile(other, conflict ? 'initial.txt' : 'remote.txt', 'remote change\n');
     await execGit(['push', 'origin', 'main'], other);
-    await commitFile(repo, conflict ? 'initial.txt' : 'local.txt', 'local change\n');
+    if (diverged) await commitFile(repo, conflict ? 'initial.txt' : 'local.txt', 'local change\n');
     observation.commands = [];
     return repo;
   };
@@ -75,6 +75,33 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared-checkout recovery', () => {
     expect(observation.commands).not.toContainEqual(['rebase', '--abort']);
     expect(observation.commands.some(args => ['reset', 'push', 'stash'].includes(args[0]))).toBe(false);
   };
+
+  for (const race of ['new working bytes', 'staging the incoming bytes']) {
+    it(`pre-task update preserves ${race} during dirt recovery`, async () => {
+      const repo = await prepare({ diverged: false });
+      const before = await head(repo);
+      const file = 'initial.txt';
+      const original = 'remote change\n';
+      const stage = race === 'staging the incoming bytes';
+      const edited = stage ? original : 'unfinished newer edit\n';
+      await writeFile(join(repo, file), original);
+      const { execGit: externalGit } = await vi.importActual('../lib/execGit.js');
+      let index;
+      observation.target = args => args[0] === 'checkout-index';
+      observation.after = async () => {
+        await writeFile(join(repo, file), edited);
+        if (stage) await externalGit(['add', '--', file], repo);
+        index = await head(repo, `:${file}`);
+      };
+
+      expect(await ensureLatest(repo)).toMatchObject({ skipped: 'dirty-working-tree', behind: 1, dirtyPaths: [file] });
+      expect(await head(repo)).toBe(before);
+      expect(await head(repo, `:${file}`)).toBe(index);
+      expect(await readFile(join(repo, file), 'utf8')).toBe(edited);
+      expect(observation.commands.some(args => args[0] === 'merge' || args[0] === 'rebase')).toBe(false);
+      expectNoRecoveryOrPush();
+    });
+  }
 
   for (const workflow of workflows) {
     for (const boundary of ['before command', 'replacement after failure', 'resolution after failure']) {
