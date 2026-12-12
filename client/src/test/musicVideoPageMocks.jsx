@@ -11,7 +11,7 @@
  * from here and from `pages/`. Each suite calls `installMusicVideoPageHooks()`
  * once at top level for the shared per-test reset.
  */
-import { expect, vi, beforeEach, afterEach } from 'vitest';
+import { expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
@@ -359,7 +359,7 @@ const settle = () => act(async () => {});
 // change fired against the disabled picker can be ignored, leaving the board
 // unopened. Wait for both the enabled state and the requested option before
 // navigating, then confirm the route-driven selection landed.
-const selectProject = async (projectId) => {
+const selectProject = async (projectId, projectName) => {
   const picker = await screen.findByLabelText('Project');
   await waitFor(() => {
     expect(picker).toHaveProperty('disabled', false);
@@ -369,9 +369,14 @@ const selectProject = async (projectId) => {
     fireEvent.change(picker, { target: { value: projectId } });
   });
   await waitFor(() => expect(picker).toHaveValue(projectId));
-  // The project workspace remounts per project, so its mount-time loads
-  // (publish platforms, drafts, the final-render lookup) are settled here
-  // rather than landing after the test body.
+  // The route can select an option before either the project read or the
+  // lazy workspace has committed. The real workspace owns the tablist.
+  await waitFor(() => {
+    expect(screen.queryByRole('tablist', { name: 'Music video steps' }),
+      `Project workspace for "${projectId}" did not mount`).not.toBeNull();
+    if (projectName) expect(screen.getByRole('heading', { level: 2, name: projectName })).toBeInTheDocument();
+  });
+  // Flush the mounted workspace's resolved mock reads before continuing.
   await settle();
   return picker;
 };
@@ -391,12 +396,16 @@ const openSettings = async (tab = 'Project') => {
 const closeSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Close project settings' }));
 const openStage = async (stage, selectFirstScene = true) => {
   const tab = await screen.findByRole('tab', { name: STAGE_TABS[stage] });
-  fireEvent.click(tab);
-  await waitFor(() => expect(screen.getByRole('tab', { name: STAGE_TABS[stage] })).toHaveAttribute('aria-selected', 'true'));
+  await act(async () => { fireEvent.click(tab); });
+  // The selected tab can commit while its lazy panel still shows the fallback.
+  await waitFor(() => {
+    expect(screen.getByRole('tab', { name: STAGE_TABS[stage] })).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel', { name: STAGE_TABS[stage] });
+    expect(within(panel).queryByRole('status', { name: 'Loading step' })).not.toBeInTheDocument();
+  });
   // Scene controls now belong to one URL-selected inspector. The existing
   // generation/edit tests enter it through the visible thumbnail first.
   if (stage === 'produce' && selectFirstScene) {
-    // Shots is a lazy chunk; the first visit in a suite renders its fallback first.
     const thumbnails = await screen.findByLabelText('Storyboard thumbnails');
     const first = within(thumbnails).queryAllByRole('button')[0];
     if (first) await act(async () => { fireEvent.click(first); });
@@ -408,8 +417,7 @@ const untracked = (_name, operation) => operation();
 const openProject = async (project, stage = null, phase = untracked) => {
   listMusicVideoProjects.mockResolvedValue([project]);
   renderMV();
-  await phase('select-project', () => selectProject(project.id));
-  await phase('project-heading', () => screen.findByRole('heading', { level: 2, name: project.name }));
+  await phase('project-workspace', () => selectProject(project.id, project.name));
   if (stage) await phase('open-stage', () => openStage(stage));
 };
 
@@ -423,7 +431,7 @@ const clickNewProject = async () => {
   }
   fireEvent.click(await screen.findByRole('button', { name: /New project/i }));
   // Keep the drawer open and return to the project the test was on.
-  if (previous) fireEvent.change(picker, { target: { value: previous } });
+  if (previous) await selectProject(previous);
 };
 
 const openCreateForm = clickNewProject;
@@ -459,6 +467,12 @@ const showFrames = async () => fireEvent.click(within(await screen.findByRole('g
 
 /** The suite-wide per-test reset every Music Video page suite shares. */
 export function installMusicVideoPageHooks() {
+  beforeAll(async () => {
+    // Preload the real implementation so cold Vite transforms happen before
+    // the interaction deadline. The page still owns the lazy mount.
+    await import('../components/musicVideo/ProjectWorkspace.jsx');
+  });
+
   afterEach(() => vi.restoreAllMocks());
 
   beforeEach(async () => {
