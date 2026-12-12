@@ -1,5 +1,16 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
+const cleanupDelay = vi.hoisted(() => ({ enabled: false, target: null, started: null, release: null }));
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, rm: async (...args) => {
+    if (cleanupDelay.enabled && args[0] === cleanupDelay.target) {
+      cleanupDelay.started();
+      await new Promise(resolve => { cleanupDelay.release = resolve; });
+    }
+    return actual.rm(...args);
+  } };
+});
 import { EventEmitter } from 'node:events';
 import { get as httpGet } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -59,6 +70,10 @@ const stubStepSummary = () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  cleanupDelay.enabled = false;
+  cleanupDelay.target = null;
+  cleanupDelay.started = null;
+  cleanupDelay.release = null;
   for (const dir of [...summaryDirs.splice(0), ...profiles.splice(0)]) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -165,14 +180,34 @@ describe('startBrowserFixture', () => {
   it('names a stalled Vite start and never listens on a server that arrives late', async () => {
     const { server } = fakeVite();
     let arrive;
-    const createServer = vi.fn(() => new Promise(resolve => { arrive = () => resolve(server); }));
+    let fixtureTemp;
+    let viteStarted;
+    const viteIsStarting = new Promise(resolve => { viteStarted = resolve; });
+    const createServer = vi.fn(() => { viteStarted(); return new Promise(resolve => { arrive = () => resolve(server); }); });
     const chromium = { launch: vi.fn() };
+    const cleanupMs = 1000;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let cleanupStarted;
+    const cleanupIsRunning = new Promise(resolve => { cleanupStarted = resolve; });
+    cleanupDelay.started = cleanupStarted;
+    cleanupDelay.target = null;
+    cleanupDelay.enabled = true;
 
-    const error = await startBrowserFixture({ name: 'example', createServer, viteConfig: () => SCOPED, chromium,
-      phaseMs: PHASE_MS }).catch(caught => caught);
+    const started = startBrowserFixture({ name: 'example', createServer, viteConfig: temp => { fixtureTemp = temp; cleanupDelay.target = temp; return SCOPED; }, chromium,
+      phaseMs: { ...PHASE_MS, cleanup: cleanupMs } }).catch(caught => caught);
+    await viteIsStarting;
+    await vi.advanceTimersByTimeAsync(PHASE_MS.vite);
+    await cleanupIsRunning;
+    await vi.advanceTimersByTimeAsync(PHASE_MS.cleanup + 1);
+    expect(existsSync(fixtureTemp)).toBe(true);
+    cleanupDelay.release();
+    cleanupDelay.enabled = false;
+    vi.useRealTimers();
+    const error = await started;
 
     expect(error.message).toMatch(/^example startup failed during Vite server start: timed out after 50ms \(completed: none; cleaned up\)$/);
     expect(chromium.launch).not.toHaveBeenCalled();
+    expect(existsSync(fixtureTemp)).toBe(false);
 
     arrive();
     await vi.waitFor(() => expect(server.close).toHaveBeenCalledTimes(1));
