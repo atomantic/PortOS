@@ -279,18 +279,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
 
   const loading = !paged.loaded && paged.loading;
 
-  const filteredRecords = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return records;
-    return records.filter((r) => {
-      if (removingIds.has(`${activeType}:${r.id}`)) return true;
-      const fields = [
-        r.name, r.title, r.context, r.content, r.notes, r.oneLiner,
-        r.nextAction, r.mood, ...(r.tags || []), ...(r.followUps || []),
-      ];
-      return fields.some((f) => f?.toLowerCase().includes(q));
-    });
-  }, [records, searchQuery, removingIds, activeType]);
+  // Search is query-wide on the server. List every returned row because memory
+  // teasers can omit the matching text from their truncated content.
+  const filteredRecords = records;
 
   const handleSave = async () => {
     const session = editSession.current;

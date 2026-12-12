@@ -280,6 +280,58 @@ describe('Brain collection pagination & UI bounds', () => {
       expect(screen.getAllByText(/Search Result/)).toHaveLength(1);
     });
 
+    it('shows server matches hidden from the truncated teaser and keeps the server empty state', async () => {
+      api.getBrainMemories.mockResolvedValueOnce({ items: [], total: 0, nextCursor: null });
+      mountMemory();
+      await screen.findByText('No memories yet. Add one or capture thoughts in the Inbox.');
+
+      api.getBrainMemories.mockResolvedValueOnce({
+        items: [{
+          id: 'mem-long-match',
+          title: 'Long memory',
+          content: 'Opening teaser without the searched word',
+          contentTruncated: true
+        }],
+        total: 1,
+        nextCursor: null
+      });
+      const searchInput = screen.getByPlaceholderText(/Search/);
+      fireEvent.change(searchInput, { target: { value: 'needle' } });
+      await waitFor(() => {
+        expect(api.getBrainMemories).toHaveBeenCalledWith(expect.objectContaining({ search: 'needle' }));
+      });
+      expect(await screen.findByText('Long memory')).toBeTruthy();
+
+      api.getBrainMemories.mockResolvedValueOnce({ items: [], total: 0, nextCursor: null });
+      fireEvent.change(searchInput, { target: { value: 'missing' } });
+      await waitFor(() => {
+        expect(api.getBrainMemories).toHaveBeenCalledWith(expect.objectContaining({ search: 'missing' }));
+      });
+      expect(await screen.findByText('No matches for "missing"')).toBeTruthy();
+    });
+
+    it('keeps a deleted row collapsing while its server search is active', async () => {
+      api.getBrainMemories.mockResolvedValue({
+        items: [{ id: 'mem-delete-search', title: 'Searchable memory', content: 'short', contentTruncated: true }],
+        total: 1,
+        nextCursor: null
+      });
+      api.deleteBrainMemory.mockResolvedValue({});
+      mountMemory();
+      await screen.findByText('Searchable memory');
+
+      const searchInput = screen.getByPlaceholderText(/Search/);
+      fireEvent.change(searchInput, { target: { value: 'needle' } });
+      await waitFor(() => {
+        expect(api.getBrainMemories).toHaveBeenCalledWith(expect.objectContaining({ search: 'needle' }));
+      });
+      const row = screen.getByText('Searchable memory').closest('.grid');
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByTitle('Confirm delete'));
+      await waitFor(() => expect(row.style.opacity).toBe('0'));
+      expect(screen.getByText('Searchable memory')).toBeTruthy();
+    });
+
     it('hydrates full record details on demand for deep-linked memory route', async () => {
       api.getBrainMemories.mockResolvedValue({
         items: [
