@@ -370,22 +370,24 @@ describe('health erasure survives a peer that still holds the row (#14155)', () 
     expect((await readDoc('daily-log.json')).entries.find(e => e.date === '2026-04-03').body).toEqual({ weightLbs: 180 });
   });
 
+  const lab = (code, display, value, date = '2026-03-02') => JSON.stringify({
+    resourceType: 'Observation',
+    status: 'final',
+    category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+    code: { coding: [{ system: 'http://loinc.org', code, display }], text: display },
+    effectiveDateTime: `${date}T10:30:00Z`,
+    valueQuantity: { value, unit: 'mg/dL' },
+  });
+  const importLabs = async (...labs) => (await import('./appleHealthClinical.js')).importClinicalRecords(labs);
+
   it('deletes a blood panel created by a clinical import, and a peer copy stays gone', async () => {
-    const { importClinicalRecords } = await import('./appleHealthClinical.js');
-    const fhir = JSON.stringify({
-      resourceType: 'Observation',
-      status: 'final',
-      category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
-      code: { coding: [{ system: 'http://loinc.org', code: '2345-7', display: 'Glucose' }], text: 'Glucose' },
-      effectiveDateTime: '2026-05-01T10:30:00Z',
-      valueQuantity: { value: 95, unit: 'mg/dL' },
-    });
+    const fhir = lab('2345-7', 'Glucose', 95, '2026-05-01');
     await persist('blood-tests.json', {
       tests: [{ date: '2026-04-02', homocysteine: 7 }],
       referenceRanges: {},
       rowTombstones: [{ id: 'already-gone', deletedAt: '2026-01-01T00:00:00.000Z' }],
     });
-    const summary = await importClinicalRecords([fhir]);
+    const summary = await importLabs(fhir);
     expect(summary.newDates).toBe(1);
     const doc = await readDoc('blood-tests.json');
     expect(doc.rowTombstones.map(t => t.id)).toContain('already-gone');
@@ -400,17 +402,38 @@ describe('health erasure survives a peer that still holds the row (#14155)', () 
     expect((await readDoc('blood-tests.json')).tests.map(row => row.date)).toEqual(['2026-04-02']);
   });
 
-  describe('clinical import adding analytes to an existing panel', () => {
-    const lab = (code, display, value, date = '2026-03-02') => JSON.stringify({
-      resourceType: 'Observation',
-      status: 'final',
-      category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
-      code: { coding: [{ system: 'http://loinc.org', code, display }], text: display },
-      effectiveDateTime: `${date}T10:30:00Z`,
-      valueQuantity: { value, unit: 'mg/dL' },
-    });
-    const importLabs = async (...labs) => (await import('./appleHealthClinical.js')).importClinicalRecords(labs);
+  it('converges after two peers independently import the same clinical records', async () => {
+    const filename = 'blood-tests.json';
+    const fhir = [
+      lab('2345-7', 'Glucose', 95, '2026-05-01'),
+      lab('2345-7', 'Glucose', 91, '2026-05-02'),
+    ];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let first;
+    let second;
+    try {
+      vi.setSystemTime(new Date('2026-05-03T00:00:00Z'));
+      await importLabs(...fhir);
+      first = await readDoc(filename);
+      await rm(fileOf(filename));
+      vi.setSystemTime(new Date('2026-05-04T00:00:00Z'));
+      await importLabs(...fhir);
+      second = await readDoc(filename);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(second.tests[0].createdAt).not.toBe(first.tests[0].createdAt);
+    expect(second.tests.map(row => row.id)).toEqual(['clinical-2026-05-01', 'clinical-2026-05-02']);
 
+    await apply(filename, first);
+    expect((await readDoc(filename)).tests).toEqual(second.tests);
+
+    await persist(filename, first);
+    await apply(filename, second);
+    expect((await readDoc(filename)).tests).toEqual(second.tests);
+  });
+
+  describe('clinical import adding analytes to an existing panel', () => {
     it('keeps the imported analytes when a peer still holds the pre-import copy', async () => {
       const original = { id: 'a1', date: '2026-03-02', createdAt: '2026-03-02T08:00:00.000Z', glucose: 90 };
       await persist('blood-tests.json', { tests: [original], referenceRanges: {} });

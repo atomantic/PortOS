@@ -268,7 +268,7 @@ export function mergeBloodTests(existing, fhirData) {
  * Reads existing blood-tests.json, merges FHIR data, and writes back.
  */
 export async function importClinicalRecords(jsonStrings) {
-  if (!jsonStrings?.length) return { clinicalRecords: 0, newDates: 0, newValues: 0 };
+  if (!jsonStrings?.length) return { clinicalRecords: 0, newDates: 0, newValues: 0, skippedDates: 0 };
 
   const fhirData = processClinicalRecords(jsonStrings);
   const merged = await commitClinicalBloodImport(fhirData, mergeBloodTests);
@@ -278,10 +278,11 @@ export async function importClinicalRecords(jsonStrings) {
     labsParsed: fhirData.totalParsed,
     labsSkipped: fhirData.totalSkipped,
     newDates: merged.newDates,
+    skippedDates: merged.skippedDates,
     totalDates: merged.tests.length
   };
 
-  console.log(`🧪 Clinical records imported: ${fhirData.totalParsed} labs from ${fhirData.tests.length} dates (${merged.newDates} new)`);
+  console.log(`🧪 Clinical records imported: ${fhirData.totalParsed} labs from ${fhirData.tests.length} dates (${merged.newDates} new, ${merged.skippedDates} skipped)`);
 
   return summary;
 }
