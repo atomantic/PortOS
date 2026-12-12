@@ -51,10 +51,10 @@ const stageTextOf = (stage) => (stage?.output?.trim() || stage?.input?.trim() ||
  *
  * @param {string} seriesId
  * @param {Array<{ id: string, anchorQuote: string, subtype: string|null, issueNumber?: number, issueId?: string, stageId?: string }>} comments
- * @param {{ safeTypesOnly?: boolean, allowTypes?: string[] }} opts
- * @returns {Promise<{ applied: number, refused: number, sections: Array<{ issueId: string, stageId: string, issueNumber: number }>, refusedDetails: Array }>}
+ * @param {{ safeTypesOnly?: boolean, allowTypes?: string[], expectedStage?: object }} opts
+ * @returns {Promise<{ applied: number, refused: number, sections: Array<{ issueId: string, stageId: string, issueNumber: number, savedStage?: object }>, refusedDetails: Array }>}
  */
-export async function applyCuts(seriesId, comments, { safeTypesOnly = true, allowTypes = SAFE_CUT_TYPES } = {}) {
+export async function applyCuts(seriesId, comments, { safeTypesOnly = true, allowTypes = SAFE_CUT_TYPES, expectedStage } = {}) {
   const sections = await collectManuscriptSections(seriesId);
   const byIssue = new Map();
   for (const s of sections) {
@@ -95,19 +95,21 @@ export async function applyCuts(seriesId, comments, { safeTypesOnly = true, allo
     if (applicable.length === 0) continue;
 
     const newText = applyCutsToText(section.content || '', applicable);
-    totalApplied += applicable.length;
+    const runId = `cut-${randomUUID()}`;
 
     updates.push({
+      runId,
+      count: applicable.length,
       issueId: section.issueId,
       stageId: section.stageId,
       issueNumber: section.number,
       computeFn: (cur) => {
-        // Verify the text hasn't changed since we planned.
-        if (stageTextOf(cur) !== section.content) {
-          console.warn(`⚠️ applyCuts: skipping issue ${section.number} — text changed mid-apply`);
-          return null;
-        }
-        return { output: newText, status: 'edited', lastRunId: `cut-${randomUUID()}` };
+        // The revision judge may predate cut planning. Match both snapshots
+        // inside the serialized write, including the version used for undo.
+        if (stageTextOf(cur) !== section.content) return {};
+        if (expectedStage && (cur?.locked || cur?.output !== expectedStage.output
+          || (cur?.input || '') !== expectedStage.input || (cur?.lastRunId || null) !== expectedStage.lastRunId)) return {};
+        return { output: newText, status: 'edited', lastRunId: runId };
       },
     });
   }
@@ -121,11 +123,14 @@ export async function applyCuts(seriesId, comments, { safeTypesOnly = true, allo
       { snapshotPrior: true },
     );
     for (let i = 0; i < results.length; i += 1) {
-      if (results[i].stage) {
+      const saved = results[i].stage;
+      if (saved?.lastRunId === updates[i].runId) {
+        totalApplied += updates[i].count;
         appliedSections.push({
           issueId: updates[i].issueId,
           stageId: updates[i].stageId,
           issueNumber: updates[i].issueNumber,
+          ...(expectedStage ? { savedStage: { output: saved.output, lastRunId: saved.lastRunId } } : {}),
         });
       }
     }

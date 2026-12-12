@@ -146,6 +146,11 @@ describe('pickJudgeContent', () => {
     const iss = { stages: { comicScript: { output: 'PANEL 1' }, prose: { output: 'p' } } };
     expect(pickJudgeContent(iss, 'comicScript')).toEqual({ text: 'PANEL 1', sourceStage: 'comicScript' });
   });
+  it('judges the cut draft instead of its brief on an explicit re-judge', () => {
+    const issue = { stages: { prose: { input: 'brief', output: 'edited draft' } } };
+    expect(pickJudgeContent(issue, 'prose')).toEqual(pickJudgeContent(issue));
+    expect(pickJudgeContent(issue, 'prose').text).toBe('edited draft');
+  });
   it('returns null when the requested stage is empty', () => {
     expect(pickJudgeContent({ stages: {} }, 'prose')).toBeNull();
   });

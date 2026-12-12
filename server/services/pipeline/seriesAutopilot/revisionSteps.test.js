@@ -20,8 +20,9 @@ vi.mock('./session.js', () => ({
 
 import { recordDomainUsage } from '../../domainUsage.js';
 import { listIssues, getIssue, updateStageWithLatest } from '../issues.js';
-import { judgeIssue, getSeriesJudge } from '../pipelineJudge.js';
+import { judgeIssue, getSeriesJudge, getIssueJudge } from '../pipelineJudge.js';
 import { getReview } from '../manuscriptReview.js';
+import { contentHash } from '../contentHash.js';
 import { applyCuts } from '../applyCuts.js';
 import { getComparativeRank } from '../editorial/comparativeRank.js';
 import { broadcast, budgetPause } from './session.js';
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   stage = { input: 'brief', output: ORIGINAL, lastRunId: 'run-0' };
   judgeIssue.mockReset().mockResolvedValue({ status: 'complete', qualityScore: 6 });
+  getIssueJudge.mockResolvedValue({ status: 'complete', stageId: 'prose', stale: false, sourceContentHash: contentHash(ORIGINAL), qualityScore: 6 });
   budgetPause.mockReset().mockResolvedValue(null);
   getComparativeRank.mockReset().mockResolvedValue(null);
   listIssues.mockResolvedValue([
@@ -58,7 +60,11 @@ beforeEach(() => {
     weakest: [{ issueId: 'issue-a-000000' }],
   });
   getReview.mockImplementation(async () => ({ comments: [{ issueId: 'issue-a-000000', stageId: 'prose', type: 'REDUNDANT' }] }));
-  applyCuts.mockImplementation(async () => { stage.output = CUT; return { applied: 1 }; });
+  applyCuts.mockImplementation(async () => {
+    stage.output = CUT;
+    stage.lastRunId = 'cut-1';
+    return { applied: 1, sections: [{ savedStage: { ...stage } }] };
+  });
 });
 
 describe('runRevisionCycle (#14430)', () => {
@@ -121,7 +127,9 @@ describe('runRevisionCycle (#14430)', () => {
       { ...cut, stageId: null }, { ...cut, issueId: 'issue-b-000000' },
     ] });
     await runRevisionCycle(SERIES, record());
-    expect(applyCuts).toHaveBeenCalledWith(SERIES, [cut], { safeTypesOnly: true });
+    expect(applyCuts).toHaveBeenCalledWith(SERIES, [cut], {
+      safeTypesOnly: true, expectedStage: { input: 'brief', output: ORIGINAL, lastRunId: 'run-0' },
+    });
     expect(events('revision:brief')[0].cuts).toBe(1);
   });
 
@@ -139,6 +147,30 @@ describe('runRevisionCycle (#14430)', () => {
     await runRevisionCycle(SERIES, record());
     expect(applyCuts).not.toHaveBeenCalled();
     expect(events('revision:brief')[0].cuts).toBe(0);
+  });
+
+  it.each([{ stale: true }, { sourceContentHash: 'different' }, { sourceContentHash: null }, { stageId: 'comicScript' }, { qualityScore: 5 }, { status: 'partial' }])(
+    'skips cuts when the refreshed judge no longer matches (%j)', async change => {
+      getIssueJudge.mockResolvedValueOnce({ status: 'complete', stageId: 'prose', stale: false, sourceContentHash: contentHash(ORIGINAL), qualityScore: 6, ...change });
+      await runRevisionCycle(SERIES, record());
+      expect(applyCuts).not.toHaveBeenCalled();
+    });
+
+  it('skips cuts without a rollback snapshot', async () => {
+    getIssue.mockRejectedValueOnce(new Error('unavailable'));
+    await runRevisionCycle(SERIES, record());
+    expect(applyCuts).not.toHaveBeenCalled();
+  });
+
+  it('preserves edits made between saving the cut and reading it back', async () => {
+    applyCuts.mockImplementationOnce(async () => {
+      stage.output = 'A human edit.';
+      stage.lastRunId = 'cut-1';
+      return { applied: 1, sections: [{ savedStage: { output: CUT, lastRunId: 'cut-1' } }] };
+    });
+    judgeIssue.mockResolvedValueOnce({ status: 'complete', qualityScore: 5 });
+    await runRevisionCycle(SERIES, record());
+    expect(stage.output).toBe('A human edit.');
   });
 
   it('keeps an improved revision after one billed re-judge', async () => {

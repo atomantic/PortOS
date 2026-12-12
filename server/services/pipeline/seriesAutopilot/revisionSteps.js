@@ -11,6 +11,7 @@ import { listIssues, getIssue, updateStageWithLatest } from '../issues.js';
 import { judgeIssue, getIssueJudge, getSeriesJudge } from '../pipelineJudge.js';
 import { runEditorialChecks } from '../editorial/checkRunner.js';
 import { seedReviewFromFindings, getReview } from '../manuscriptReview.js';
+import { contentHash } from '../contentHash.js';
 import { applyCuts, filterSafeCutComments } from '../applyCuts.js';
 import { eligibleIssues, getComparativeRank } from '../editorial/comparativeRank.js';
 import { buildRevisionBrief } from '../editorial/revisionBrief.js';
@@ -144,10 +145,8 @@ async function rejudgeAndBill(issueId, stageId, judgeLlm) {
 // qualityScore did not regress, else restore the pre-revision text. Returns
 // { decision, postScore }, or { halt } with the budget pause to return. Nothing
 // applied leaves nothing to judge: the cycle keeps the pre-revision score.
-async function applyKeepRevertGate(record, { weakestId, stageId, preState, preScore, applied }) {
+async function applyKeepRevertGate(record, { weakestId, stageId, preState, preScore, applied, savedStage }) {
   if (applied === 0) return { decision: 'keep', postScore: preScore };
-  const postIssue = await getIssue(weakestId).catch(() => null);
-  const appliedOutput = postIssue?.stages?.[stageId]?.output || '';
   const before = await budgetPause();
   if (before) return { halt: before };
   const judgeLlm = roleLlm(record, 'judge');
@@ -160,7 +159,8 @@ async function applyKeepRevertGate(record, { weakestId, stageId, preState, preSc
     // never clobbered: revert ONLY when the stage still holds the cut output we
     // produced. A `revert-` runId marks this as a fresh version event.
     await updateStageWithLatest(weakestId, stageId, (cur) => {
-      if ((cur?.output || '') !== appliedOutput) return {};
+      if (cur?.locked || cur?.lastRunId !== savedStage.lastRunId || cur?.output !== savedStage.output
+        || (cur?.input || '') !== preState.input) return {};
       return { status: 'edited', input: preState.input, output: preState.output, lastRunId: `revert-${randomUUID()}`, errorMessage: '' };
     }).catch((err) => {
       console.log(`⚠️ revision: revert failed for issue ${weakestId.slice(0, 12)}: ${err.message}`);
@@ -218,16 +218,6 @@ export async function runRevisionCycle(sId, record) {
   const cuts = await runAdversarialCuts(sId, record);
   if (cuts?.canceled) return { canceled: true };
   if (cuts?.pause) return cuts;
-  // The score and rollback snapshot cover exactly one stage. A hybrid
-  // manuscript can surface comic-script cuts while the judge reads prose.
-  // Keep panel directions advisory even on script-only issues: an apparently
-  // redundant description may be the only drawing reference on that page.
-  const canCut = preWeakest?.judged && !preWeakest.stale && Number.isFinite(preScore)
-    && preWeakest.stageId === 'prose';
-  const issueSafeCuts = canCut ? (cuts.safeComments || []).filter((c) => (
-    c.issueId === weakestId && c.stageId === stageId && !c.stale
-  )) : [];
-
   // Capture the weakest issue's pre-revision stage state for the keep/revert gate
   // (existing runHistory snapshotting handles the version event; we hold the exact
   // text so a revert can restore it through the serialized write path — never a
@@ -238,6 +228,19 @@ export async function runRevisionCycle(sId, record) {
   // The full judge snapshot for the brief — a persisted-snapshot read (no LLM
   // spend); judgeAllEligible above already judged this issue this cycle.
   const weakestJudge = await getIssueJudge(weakestId).catch(() => null);
+
+  // The score and rollback snapshot cover exactly one stage. A hybrid
+  // manuscript can surface comic-script cuts while the judge reads prose.
+  // Keep panel directions advisory even on script-only issues: an apparently
+  // redundant description may be the only drawing reference on that page.
+  const canCut = preWeakest?.judged && !preWeakest.stale && Number.isFinite(preScore)
+    && preWeakest.stageId === 'prose' && !preStage.locked && preState.output.trim()
+    && weakestJudge?.status === 'complete' && weakestJudge.stale === false
+    && weakestJudge.stageId === stageId && weakestJudge.qualityScore === preScore
+    && weakestJudge.sourceContentHash === contentHash(preState.output.trim());
+  const issueSafeCuts = canCut ? (cuts.safeComments || []).filter((c) => (
+    c.issueId === weakestId && c.stageId === stageId && !c.stale
+  )) : [];
 
   // 4. Build the revision brief (pure) and broadcast it as the revision plan.
   const brief = buildRevisionBrief({
@@ -252,16 +255,18 @@ export async function runRevisionCycle(sId, record) {
   //    plan"). applyCuts writes through the serialized stage path with a runHistory
   //    snapshot for undo. No safe cuts ⇒ nothing to apply this cycle.
   let applied = 0;
+  let savedStage;
   if (issueSafeCuts.length > 0) {
-    const cutResult = await applyCuts(sId, issueSafeCuts, { safeTypesOnly: true }).catch((err) => {
+    const cutResult = await applyCuts(sId, issueSafeCuts, { safeTypesOnly: true, expectedStage: preState }).catch((err) => {
       console.log(`⚠️ revision: applyCuts failed for issue ${weakestId.slice(0, 12)}: ${err.message}`);
       return { applied: 0, sections: [] };
     });
-    applied = cutResult.applied || 0;
+    savedStage = cutResult.sections?.[0]?.savedStage;
+    if (savedStage) applied = cutResult.applied || 0;
   }
 
   // 6. Keep/revert gate.
-  const gate = await applyKeepRevertGate(record, { weakestId, stageId, preState, preScore, applied });
+  const gate = await applyKeepRevertGate(record, { weakestId, stageId, preState, preScore, applied, savedStage });
   if (gate.halt) return gate.halt;
   const { decision, postScore } = gate;
 

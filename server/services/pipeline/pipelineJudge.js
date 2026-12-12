@@ -94,7 +94,10 @@ const snapshotPath = (issueId) => join(judgeDir(), `${issueId}.json`);
 // pickAnalyzableContent). Returns null when the issue has no drafted content.
 export function pickJudgeContent(issue, stageId) {
   if (stageId) {
-    const text = stageContentOf(issue?.stages?.[stageId]);
+    // Forced re-judges and stale checks must score the same draft as the
+    // default judge and manuscript cuts, even when the brief is still present.
+    const stage = issue?.stages?.[stageId];
+    const text = stage?.output?.trim() || stageContentOf(stage);
     return text ? { text, sourceStage: stageId } : null;
   }
   return pickAnalyzableContent(issue);
