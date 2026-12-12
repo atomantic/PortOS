@@ -83,7 +83,8 @@ describe('Brain collection pagination (synthetic thousands-record fixtures)', ()
     await seedRecords('memories', TOTAL_MEMORIES, (i, id) => {
       const updatedAt = new Date(BASE_TIME + i * 60000).toISOString();
       const isTargetSearch = i === 22 || i === 655 || i === 1433;
-      const longBody = `Memory full content #${i}: ` + 'Detailed reflective thoughts spanning multiple sentences. '.repeat(8);
+      const longBody = `Memory full content #${i}: ` + 'Detailed reflective thoughts spanning multiple sentences. '.repeat(10)
+        + (i === 22 ? ' Deep phrase marker' : '');
       return {
         id,
         title: isTargetSearch ? `Target Query Memory ${i}` : `Daily Memory ${i}`,
@@ -247,6 +248,14 @@ describe('Brain collection pagination (synthetic thousands-record fixtures)', ()
       for (const id of ids2) {
         expect(ids1.has(id)).toBe(false);
       }
+    });
+
+    it('matches memory text beyond character 500 and keeps the response compact', async () => {
+      const res = await request(app).get('/api/brain/memories?search=deep%20phrase%20marker');
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(1);
+      expect(res.body.items).toMatchObject([{ id: 'mem-00022', contentTruncated: true }]);
+      expect(res.body.items[0].content).not.toContain('Deep phrase marker');
     });
 
     it('applies memory search across complete collection', async () => {
