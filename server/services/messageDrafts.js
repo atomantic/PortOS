@@ -176,9 +176,46 @@ async function writeDraftUpdate(id, updates, { validateEdit, verifyDestination }
   });
 }
 
-// The eligibility check and transition share the same queue as every draft edit.
-// Provider I/O happens after this promise resolves, never while holding the queue.
-export async function claimDraftForSend(id, validateClaim) {
+const optOutSources = z.object({ subjectId: z.uuid(), vaultRecordIds: z.array(z.uuid()) });
+const optOutMeta = draft => draft?.generatedBy === 'privacy-optout' ? draft.privacyMeta : undefined;
+const staleOptOut = () => new ServerError(
+  'A vault record is no longer eligible for scans. Delete this draft and regenerate the request in Privacy Center.',
+  { status: 409, code: 'OPT_OUT_REGENERATION_REQUIRED' }
+);
+
+// Match vault revocation's lock order: lock all cited rows before joining the
+// draft write queue. The transaction must finish before dispatch can begin.
+export async function claimDraftForSend(id, validateClaim, snapshot) {
+  const meta = optOutMeta(snapshot ?? await getDraft(id));
+  const claim = () => claimApprovedDraft(id, validateClaim, meta);
+  if (meta?.vaultRecordIds === undefined) return claim();
+  const parsed = optOutSources.safeParse(meta);
+  if (!parsed.success) throw staleOptOut();
+  const { subjectId, vaultRecordIds } = parsed.data;
+  if (!vaultRecordIds.length) return claim();
+
+  const { withTransaction } = await import('../lib/db.js');
+  let claimed;
+  try {
+    return await withTransaction(async client => {
+      const { rowCount } = await client.query(
+        `SELECT id FROM privacy_vault_records
+         WHERE subject_id = $1 AND id = ANY($2::uuid[]) AND use_for_scans
+         ORDER BY id FOR SHARE`,
+        [subjectId, vaultRecordIds]
+      );
+      if (rowCount !== vaultRecordIds.length) throw staleOptOut();
+      claimed = await claim();
+      return claimed;
+    });
+  } catch (error) {
+    // A commit failure after the file write leaves no dispatcher to release it.
+    if (claimed) releaseDraftSend(id, claimed.sendAttemptId);
+    throw error;
+  }
+}
+
+function claimApprovedDraft(id, validateClaim, meta) {
   return queueWrite(async () => {
     const drafts = await loadDrafts();
     const draft = drafts.find(d => d.id === id);
@@ -186,6 +223,7 @@ export async function claimDraftForSend(id, validateClaim) {
     if (draft.privacyErased || draft.status !== 'approved') {
       throw new ServerError('Draft must be approved and not already sending or sent', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
     }
+    if (!isDeepStrictEqual(optOutMeta(draft), meta)) throw staleOptOut();
     validateClaim?.(draft);
     // Keep uncertain delivery blocked after a crash; never silently retry it.
     draft.status = 'sending';

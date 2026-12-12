@@ -92,7 +92,7 @@ export async function sendDraft(draftId, io) {
     validateClaim = claimed => assertGmailReplyDraft(account, claimed, delivery);
   }
 
-  draft = await claimDraftForSend(draftId, validateClaim);
+  draft = await claimDraftForSend(draftId, validateClaim, draft);
   console.log(`📧 Sending draft ${draft.id} via ${draft.sendVia}`);
 
   const dispatch = async () => {
