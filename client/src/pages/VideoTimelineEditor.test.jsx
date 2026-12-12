@@ -46,6 +46,8 @@ const api = vi.hoisted(() => ({
   project: null,
   getTimelineProject: vi.fn(),
   getGalleryImages: vi.fn(),
+  getVideoHistoryByIds: vi.fn(),
+  catalog: null,
   history: [],
   gallery: [],
   music: { tracks: [] },
@@ -53,6 +55,7 @@ const api = vi.hoisted(() => ({
   updateTimelineProject: vi.fn(async () => ({ updatedAt: 'u2' })),
   renderTimelineProject: vi.fn(),
   cancelTimelineRender: vi.fn(),
+  listClips: vi.fn(),
   listHistory: vi.fn(),
   listMusic: vi.fn(),
 }));
@@ -63,6 +66,8 @@ vi.mock('../services/apiTracks.js', () => ({
 
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async ({ limit, offset }) => ({ items: api.gallery.slice(offset, offset + limit), total: api.gallery.length, offset, limit }),
+  listMediaGalleryPage: (...args) => api.listClips(...args),
+  getVideoHistoryByIds: (...args) => api.getVideoHistoryByIds(...args),
   getTimelineProject: (...args) => api.getTimelineProject(...args),
   listVideoHistory: (...args) => api.listHistory(...args),
   getGalleryImages: (...args) => api.getGalleryImages(...args),
@@ -97,10 +102,16 @@ beforeEach(() => {
   toastError.mockClear();
   api.project = project();
   api.history = [{ id: CLIP_A, prompt: 'A dramatic sunrise', filename: 'a.mp4', thumbnail: 'a.jpg', width: 1920, height: 1080, fps: 24, numFrames: 96 }];
+  api.catalog = null;
   api.gallery = [{ filename: 'plate.png' }, { filename: 'logo.png' }];
   api.music = { tracks: [{ filename: 'bed.mp3', label: 'Bed' }] };
   api.galleryThrows = false;
-  api.listHistory.mockReset().mockImplementation(async () => api.history);
+  api.listHistory.mockReset();
+  api.listClips.mockReset().mockImplementation(async ({ limit, offset, q }) => {
+    const matches = (api.catalog ?? api.history).filter(clip => clip.prompt.toLowerCase().includes(q.toLowerCase()));
+    return { items: matches.slice(offset, offset + limit).map(data => ({ kind: 'video', data })), total: matches.length, offset, limit };
+  });
+  api.getVideoHistoryByIds.mockReset().mockImplementation(async ids => api.history.filter(clip => ids.includes(clip.id)));
   api.listMusic.mockReset().mockImplementation(async () => api.music);
   api.getTimelineProject.mockReset().mockImplementation(async () => api.project);
   api.getGalleryImages.mockReset().mockImplementation(async (filenames) => {
@@ -533,7 +544,8 @@ describe('lane caps', () => {
       segments: [clipSegment],
       overlays: Array.from({ length: 50 }, (_, i) => ({ ...overlayEntry, assetFile: `logo${i}.png` })),
     });
-    api.gallery = [{ filename: 'plate.png' }, ...Array.from({ length: 50 }, (_, i) => ({ filename: `logo${i}.png` }))];
+    api.catalog = null;
+  api.gallery = [{ filename: 'plate.png' }, ...Array.from({ length: 50 }, (_, i) => ({ filename: `logo${i}.png` }))];
     await renderEditor();
 
     fireEvent.click(await screen.findByRole('tab', { name: /Stills/ }));
@@ -760,12 +772,59 @@ describe('timeline navigation after save failure', () => {
   });
 });
 
+describe('paged Clips library', () => {
+  it('loads one bounded page, retries a failed next page, and resets to page one for search', async () => {
+    api.catalog = Array.from({ length: 61 }, (_, index) => ({
+      ...api.history[0], id: `page-clip-${index}`, prompt: index === 60 ? 'Ocean horizon' : `Sky ${index}`,
+    }));
+    await renderEditor();
+    const library = within(document.getElementById('timeline-library'));
+    const filters = { limit: 60, offset: 0, kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: '' };
+
+    expect(api.listClips).toHaveBeenCalledExactlyOnceWith(filters, { silent: true });
+    expect(api.listHistory).not.toHaveBeenCalled();
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(60);
+    const showMore = library.getByRole('button', { name: 'Show more (1 remaining)' });
+    const lastTile = library.getAllByRole('button', { name: 'Add to timeline' }).at(-1);
+    expect(lastTile.compareDocumentPosition(showMore) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    api.listClips.mockRejectedValueOnce(new Error('network'));
+    fireEvent.click(showMore);
+    const retry = await library.findByRole('button', { name: 'Retry' });
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(60);
+    fireEvent.click(retry);
+    expect(await library.findByText('Ocean horizon')).toBeInTheDocument();
+    expect(api.listClips).toHaveBeenLastCalledWith({ ...filters, offset: 60 }, { silent: true });
+    expect(library.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument();
+
+    fireEvent.change(library.getByRole('textbox', { name: 'Search clips' }), { target: { value: 'Ocean' } });
+    await waitFor(() => expect(api.listClips).toHaveBeenLastCalledWith({ ...filters, q: 'Ocean' }, { silent: true }));
+    expect(await library.findByText('Ocean horizon')).toBeInTheDocument();
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(1);
+  });
+
+  it('hydrates clip metadata and playback duration independently of the visible page', async () => {
+    api.catalog = [{ id: 'search-result', prompt: 'Ocean horizon' }];
+    api.history = [{ ...api.history[0], hidden: true, timelineProjectId: 'example-project', numFrames: 24 }];
+    api.project = project({ segments: [{ ...clipSegment, outSec: 8 }, stillSegment] });
+
+    await renderEditor();
+
+    expect(api.getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith([CLIP_A], { silent: true });
+    expect(screen.queryByText('(missing)')).not.toBeInTheDocument();
+    const clipBlock = screen.getByRole('button', { name: /^A dramatic sunrise/ });
+    expect(clipBlock.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/a.jpg');
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveAttribute('max', '4');
+    expect(within(document.getElementById('timeline-library')).queryByText('A dramatic sunrise')).not.toBeInTheDocument();
+  });
+});
+
 describe('clip and audio library load failures', () => {
   it('shows a failed clip load with Retry instead of the empty copy, and recovers on retry', async () => {
     // Two rejections: the initial load and the first Retry both fail, so the
     // error must stay visible and actionable until a retry actually succeeds.
     const failure = new Error('network');
-    api.listHistory.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+    api.listClips.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
     await renderEditor();
 
     const notice = await screen.findByRole('status');
@@ -773,8 +832,8 @@ describe('clip and audio library load failures', () => {
     expect(screen.queryByText(/No clips/)).not.toBeInTheDocument();
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    await waitFor(() => expect(api.listClips).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't load your clips.");
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Add to timeline' })).toBeInTheDocument();

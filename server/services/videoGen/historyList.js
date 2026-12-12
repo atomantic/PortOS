@@ -42,10 +42,9 @@ const time = value => Date.parse(value) || 0;
 
 /**
  * Always an array, like the legacy list. `limit`/`offset` bound it to one
- * newest-first page; without `limit` it is every matching row in stored order
- * (callers that need every clip, e.g. the timeline editor). Only the returned
- * rows are `stat`ed. ID lookups keep full rows for provenance; ordinary
- * compact rows are never `stat`ed.
+ * newest-first page; without `limit` it is every matching row in stored order.
+ * ID lookups keep full rows for provenance. Only returned full rows are
+ * `stat`ed.
  */
 export async function listVideoHistoryQuery({ limit, offset = 0, q, hidden, compact, ids }, history) {
   const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);

@@ -125,10 +125,9 @@ const COMPACT_FIELDS = ['id', 'filename', 'path', 'thumbnail', 'createdAt', 'hid
   'lora_filenames', 'loraPaths', 'lora_paths', 'stitchedFrom', 'upscaledFrom', 'trimmedFrom', 'extractedFromVideoId',
   'cleanedFrom', 'autoCleaned', 'regenerated', 'watermarkRemoved', 'pendingDelete'];
 export const COMPACT_PROMPT_CHARS = 240;
-// Scalars the list predicates read (db.js assetFilter) that are not card
-// fields. A compact source keeps them so scope filters match exactly as they
-// do over the full record; compactSourceToRow drops them.
-const COMPACT_FILTER_FIELDS = ['universeId', 'entryCategory', 'entryKind'];
+// The compact source keeps filter scalars so gallery predicates match the
+// full record. compactSourceToRow drops them from the card response.
+const COMPACT_FILTER_FIELDS = ['universeId', 'entryCategory', 'entryKind', 'timelineProjectId'];
 export const COMPACT_SOURCE_FIELDS = [...COMPACT_FIELDS, ...COMPACT_FILTER_FIELDS];
 // Internal key carrying the chosen prompt, bounded to one character past the
 // preview so the preview (and its ellipsis) is identical to one cut from the

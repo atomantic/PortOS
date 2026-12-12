@@ -22,8 +22,9 @@ function renderLibrary() {
           setLibraryTab,
           addBed,
           musicTracks: tracks,
-          libraryClips: [],
-          catalogStatus: { music: {}, clips: {} },
+          clipQuery: '',
+          clips: { items: [] },
+          musicStatus: { loadFailure: null, pending: false },
         }}
         playheadRef={{ current: 3 }}
         total={10}
