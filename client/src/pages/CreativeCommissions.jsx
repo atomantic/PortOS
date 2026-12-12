@@ -21,6 +21,7 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import EmptyState from '../components/EmptyState';
 import toast from '../components/ui/Toast';
 import Drawer from '../components/Drawer';
@@ -121,7 +122,8 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
 export default function CreativeCommissions() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions);
+  const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions, { retainOnRetry: true });
+  useSocketEvent('commission:changed', retry, { reconcile: retry });
   const loading = state === 'loading';
   const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();

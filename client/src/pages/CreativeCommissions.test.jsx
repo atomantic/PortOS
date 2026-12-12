@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+
+const socketHandlers = vi.hoisted(() => ({}));
+vi.mock('../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }) }));
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
@@ -52,6 +55,19 @@ describe('CreativeCommissions index empty state', () => {
     await renderPage();
     expect(await screen.findByText('Example Commission')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Create your first commission' })).toBeNull();
+  });
+});
+
+describe('CreativeCommissions live updates', () => {
+  it('refreshes the list when a commission changes', async () => {
+    listCommissions
+      .mockResolvedValueOnce([{ id: 'commission-example', name: 'Example commission', enabled: false, schedule: {}, createdAt: '2026-01-01T00:00:00.000Z' }])
+      .mockResolvedValueOnce([{ id: 'commission-example', name: 'Example commission', enabled: true, schedule: {}, createdAt: '2026-01-01T00:00:00.000Z', runs: [{ ranAt: '2026-12-12T00:00:00.000Z' }] }]);
+    await renderPage();
+    expect(await screen.findByText('Paused')).toBeInTheDocument();
+    await act(async () => { socketHandlers['commission:changed']({ id: 'commission-example' }); });
+    expect(await screen.findByText('Active')).toBeInTheDocument();
+    expect(listCommissions).toHaveBeenCalledTimes(2);
   });
 });
 
