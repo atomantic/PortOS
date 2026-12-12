@@ -23,7 +23,7 @@ vi.mock('../lib/execGit.js', async importOriginal => {
 });
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
-import { checkout, pushAll, syncBranch } from './git.js';
+import { checkout, pushAll, syncBranch, updateBranches } from './git.js';
 
 // Real Git pins autostash preservation and ownership across the entire Sync.
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
@@ -57,6 +57,32 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     observation.commands = [];
     return repo;
   };
+
+  it('reports locked and non-fast-forward branches as failed while retaining up-to-date branches', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo, origin, scratch } = sandbox;
+    await execGit(['checkout', '-b', 'feature'], repo);
+    await execGit(['push', '-u', 'origin', 'feature'], repo);
+    await execGit(['checkout', '-b', 'diverged'], repo);
+    await execGit(['push', '-u', 'origin', 'diverged'], repo);
+    await commitFile(repo, 'local.txt', 'local\n');
+    await execGit(['checkout', 'main'], repo);
+    const other = join(scratch, 'other');
+    await execGit(['clone', origin, other], scratch);
+    await execGit(['config', 'user.email', 'agent@example.com'], other);
+    await execGit(['config', 'user.name', 'Example Agent'], other);
+    await execGit(['config', 'commit.gpgsign', 'false'], other);
+    for (const branch of ['feature', 'diverged']) {
+      await execGit(['checkout', branch], other);
+      await commitFile(other, `${branch}.txt`, 'remote\n');
+      await execGit(['push', 'origin', branch], other);
+    }
+    await writeFile(join(repo, '.git', 'refs', 'heads', 'feature.lock'), '');
+    const locked = await execGit(['fetch', 'origin', 'feature:feature'], repo, { ignoreExitCode: true });
+    expect(locked.exitCode).not.toBe(0);
+    expect(locked.stderr).not.toMatch(/fatal|rejected/);
+    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'updated', feature: 'failed', diverged: 'failed' });
+  });
 
   it('publishes reconciled commits and preserves dirty work while refusing concurrent mutations', async () => {
     const repo = await prepare();
