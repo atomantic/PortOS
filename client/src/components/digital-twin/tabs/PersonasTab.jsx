@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Drama, Plus, Pencil, Trash2, Check, X, CheckCircle2, SlidersHorizontal } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -21,6 +22,8 @@ import {
   BIG_FIVE_DELTA_MAX,
   EMOJI_USAGE_VALUES
 } from '../../../lib/personaTraitBlend.js';
+
+const PERSONA_INSTRUCTIONS_LIMIT = 5000;
 
 const BIG_FIVE_KEYS = ['O', 'C', 'E', 'A', 'N'];
 const BIG_FIVE_LABELS = { O: 'Openness', C: 'Conscientiousness', E: 'Extraversion', A: 'Agreeableness', N: 'Neuroticism' };
@@ -223,7 +226,7 @@ export default function PersonasTab({ onRefresh }) {
           <div className="flex gap-2">
             <button
               onClick={createPersona}
-              disabled={busy}
+              disabled={busy || isTextOverLimit(createForm.instructions, PERSONA_INSTRUCTIONS_LIMIT)}
               className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
             >
               <Check className="w-4 h-4" /> Create
@@ -261,7 +264,7 @@ export default function PersonasTab({ onRefresh }) {
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEdit(persona.id)}
-                        disabled={busy}
+                        disabled={busy || isTextOverLimit(editForm.instructions, PERSONA_INSTRUCTIONS_LIMIT)}
                         className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
                       >
                         <Check className="w-4 h-4" /> Save
@@ -391,13 +394,13 @@ function PersonaForm({ form, setForm, idPrefix }) {
       </div>
       <div>
         <label htmlFor={`${idPrefix}-instructions`} className="block text-sm text-gray-400 mb-1">Instructions</label>
-        <textarea
+        <LimitedTextarea
           id={`${idPrefix}-instructions`}
           value={form.instructions}
           onChange={(e) => setForm(f => ({ ...f, instructions: e.target.value }))}
           placeholder="How the twin should modulate voice and behavior in this context — e.g. 'Be concise and formal; avoid personal anecdotes; lead with the recommendation.'"
           rows={4}
-          maxLength={5000}
+          limit={PERSONA_INSTRUCTIONS_LIMIT}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none resize-y"
         />
       </div>

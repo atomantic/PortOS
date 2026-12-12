@@ -1,9 +1,12 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { createBrainLink } from '../../../services/apiBrain.js';
 import { ChevronDown, ChevronUp, Send } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import { normalizeUrl } from './useBrainLinksState';
+
+const NOTE_LIMIT = 2000;
 
 export default function LinkQuickAddForm({ onCreated }) {
   const [inputUrl, setInputUrl] = useState('');
@@ -16,7 +19,7 @@ export default function LinkQuickAddForm({ onCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!inputUrl.trim() || sending) return;
+    if (!inputUrl.trim() || sending || isTextOverLimit(inputNote, NOTE_LIMIT)) return;
 
     const url = normalizeUrl(inputUrl);
     if (!url) {
@@ -69,7 +72,7 @@ export default function LinkQuickAddForm({ onCreated }) {
         />
         <button
           type="submit"
-          disabled={sending || !inputUrl.trim()}
+          disabled={sending || !inputUrl.trim() || isTextOverLimit(inputNote, NOTE_LIMIT)}
           className="px-4 py-3 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 min-h-[48px]"
           aria-label={sending ? 'Saving...' : 'Save link'}
           title={sending ? 'Saving...' : 'Save link'}
@@ -104,10 +107,10 @@ export default function LinkQuickAddForm({ onCreated }) {
             <label htmlFor="link-note" className="block text-xs text-gray-400 mb-1">
               Why are you saving this? <span className="text-gray-600">(optional)</span>
             </label>
-            <textarea
+            <LimitedTextarea
               id="link-note"
               rows={2}
-              maxLength={2000}
+              limit={NOTE_LIMIT}
               value={inputNote}
               onChange={(e) => setInputNote(e.target.value)}
               placeholder="e.g. Read later, share with the team, or turn into a future task"

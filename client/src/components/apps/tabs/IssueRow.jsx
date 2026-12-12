@@ -56,7 +56,7 @@ export function LabelChip({ label }) {
 }
 
 export default memo(function IssueRow({
-  issue, appId, appName, forge, forgeLabel, isOpen, toggleExpanded, claimStatus, replanStatus, handleRun, invalidReviewOverride
+  issue, appId, appName, forge, forgeLabel, isOpen, toggleExpanded, claimStatus, replanStatus, handleRun, invalidReviewOverride, contextOverLimit
 }) {
   const statuses = { claim: claimStatus, replan: replanStatus };
 
@@ -137,7 +137,7 @@ export default memo(function IssueRow({
                 key={action}
                 onClick={() => handleRun(issue, action)}
                 busy={state === 'queuing'}
-                disabled={action === 'claim' && invalidReviewOverride}
+                disabled={contextOverLimit || (action === 'claim' && invalidReviewOverride)}
                 title={spec.title(issue.number, appName)}
                 icon={Icon}
                 className={`${ISSUE_ACTION_BUTTON} ${spec.tone} border border-port-border`}

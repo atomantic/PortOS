@@ -1,4 +1,5 @@
-import MindInputCount, { overMindLimit } from '../MindInputCount.jsx';
+import { overMindLimit } from '../MindInputCount.jsx';
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
@@ -214,8 +215,7 @@ export default function MindWorkspaceDrawers({
                 <label htmlFor="mind-annotation-text" className="flex items-center gap-2 text-sm font-medium text-port-text"><StickyNote size={15} aria-hidden="true" /> Add a note</label>
                 <p className="mt-1 text-xs text-port-text-muted">Attach context to this event without starting a new turn.</p>
               </div>
-              <textarea id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
-              <MindInputCount value={annotationText} limit={mind?.limits?.annotation} />
+              <LimitedTextarea requireLimit limit={mind?.limits?.annotation} id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
               {annotationError && <p role="alert" className="text-sm text-port-error">{annotationError} — Retry uses the same id.</p>}
               <button type="submit" disabled={!annotationText.trim() || annotationSubmitting || overMindLimit(annotationText, mind?.limits?.annotation)} title={overMindLimit(annotationText, mind?.limits?.annotation) ? 'Note exceeds the limit or limits are unavailable' : undefined} className="rounded-full bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
             </form>

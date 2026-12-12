@@ -4,6 +4,10 @@
 // Both fields persist on Save (factCritical / factReference are in ARC_FLUSH_FIELDS).
 // The toggle is htmlFor/id paired; the textarea is only meaningful (and shown
 // prominently) once the toggle is on, so it stays collapsed for pure-fantasy series.
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
+
+export const FACT_REFERENCE_LIMIT = 8000;
+
 export default function FactReferenceSection({ series, patchSeries }) {
   const factCritical = series.factCritical === true;
   return (
@@ -27,13 +31,13 @@ export default function FactReferenceSection({ series, patchSeries }) {
       {factCritical && (
         <label htmlFor="fact-reference" className="block">
           <span className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Fact reference (real-world ground truth)</span>
-          <textarea
+          <LimitedTextarea
             id="fact-reference"
             value={series.factReference || ''}
             onChange={(e) => patchSeries({ factReference: e.target.value })}
             rows={5}
             className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
-            maxLength={8000}
+            limit={FACT_REFERENCE_LIMIT}
             placeholder="Documented real-world facts the prose must respect: geography, dates, technology timelines, physical/physiological limits. The fact-accuracy check flags prose claims that contradict what you write here."
           />
         </label>

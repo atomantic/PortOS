@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 
 export const NOTE_MAX = 2000;
@@ -37,7 +38,7 @@ export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationCh
   }, [itemKey]);
   useEffect(() => {
     if (!onSaveRef.current) return undefined;
-    if (noteDraft === (annotation?.note ?? '')) {
+    if (isTextOverLimit(noteDraft, NOTE_MAX) || noteDraft === (annotation?.note ?? '')) {
       pendingNoteRef.current = null;
       // Nothing left to save: an edit typed back to the saved text, or the
       // one render after prev/next where the draft still held the previous
@@ -67,17 +68,16 @@ export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationCh
         <div className="flex items-center gap-2 text-[10px] text-gray-500">
           {saveStatus === 'pending' && <span>Saving…</span>}
           {saveStatus === 'saved' && <span className="text-port-success">Saved</span>}
-          {saveStatus === 'idle' && <span>Saves automatically</span>}
-          <span>{noteDraft.length}/{NOTE_MAX}</span>
+          {saveStatus === 'idle' && !isTextOverLimit(noteDraft, NOTE_MAX) && <span>Saves automatically</span>}
         </div>
       </div>
-      <textarea
+      <LimitedTextarea
         aria-label="Note"
         value={noteDraft}
-        onChange={(e) => setNoteDraft(e.target.value.slice(0, NOTE_MAX))}
+        onChange={(e) => setNoteDraft(e.target.value)}
         placeholder="Add a note — use this for cover, reshoot at 24fps, etc."
         rows={3}
-        maxLength={NOTE_MAX}
+        limit={NOTE_MAX}
         className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-none focus:border-port-accent resize-y"
       />
     </div>

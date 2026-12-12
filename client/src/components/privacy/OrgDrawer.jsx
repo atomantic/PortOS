@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect } from 'react';
 import Drawer from '../Drawer';
 import FormField from '../ui/FormField';
@@ -8,6 +9,9 @@ import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import toast from '../ui/Toast';
 import { ORG_CATEGORIES, ORG_TRUST_LEVELS, ORG_STATUSES, VAULT_TYPES, INPUT_CLS, labelFor } from './constants';
+
+const ADDRESS_LIMIT = 2000;
+const NOTES_LIMIT = 5000;
 
 const EMPTY = {
   name: '', category: 'other', website: '', trust: 'trusted', status: 'active',
@@ -87,6 +91,7 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
     return next;
   });
 
+  const overLimit = isTextOverLimit(form.contactMailingAddress, ADDRESS_LIMIT) || isTextOverLimit(form.notes, NOTES_LIMIT);
   const [save, saving] = useAsyncAction(async () => {
     if (!form.name.trim()) { toast.error('Name is required'); return null; }
     const contact = {};
@@ -142,7 +147,7 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
       closeOnEsc={false}
       closeOnBackdrop={false}
     >
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!overLimit) save(); }}>
         <FormField label="Name">
           <input type="text" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Acme Bank" className={INPUT_CLS} maxLength={200} />
         </FormField>
@@ -206,7 +211,7 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
         </FormField>
 
         <FormField label="Mailing address">
-          <textarea value={form.contactMailingAddress} onChange={(e) => set('contactMailingAddress', e.target.value)} rows={2} className={INPUT_CLS} maxLength={2000} />
+          <LimitedTextarea value={form.contactMailingAddress} onChange={(e) => set('contactMailingAddress', e.target.value)} rows={2} className={INPUT_CLS} limit={ADDRESS_LIMIT} />
         </FormField>
 
         <div>
@@ -234,12 +239,12 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
         </div>
 
         <FormField label="Notes">
-          <textarea value={form.notes} onChange={(e) => set('notes', e.target.value)} rows={3} className={INPUT_CLS} maxLength={5000} />
+          <LimitedTextarea value={form.notes} onChange={(e) => set('notes', e.target.value)} rows={3} className={INPUT_CLS} limit={NOTES_LIMIT} />
         </FormField>
 
         <div className="flex items-center justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="px-3 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+          <button type="submit" disabled={saving || overLimit} className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
             {saving ? 'Saving…' : (editing ? 'Save changes' : 'Create organization')}
           </button>
         </div>

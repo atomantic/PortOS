@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { FileText, Film, ImageIcon, Images, Plus } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
@@ -7,6 +8,8 @@ import TabPills from '../ui/TabPills';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { addMoodBoardItem } from '../../services/apiMoodBoard.js';
+
+const ITEM_TEXT_LIMIT = 10000;
 
 function moodBoardAddErrorMessage(err) {
   const details = Array.isArray(err?.context?.details)
@@ -148,10 +151,10 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
         ) : (
           <div>
             <label htmlFor="item-text" className="block text-xs text-gray-400 mb-1">Note</label>
-            <textarea
+            <LimitedTextarea
               id="item-text"
               value={text}
-              maxLength={10000}
+              limit={ITEM_TEXT_LIMIT}
               rows={2}
               onChange={(e) => setText(e.target.value)}
               className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none resize-y"
@@ -187,7 +190,7 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
           <button
             type="button"
             onClick={handleAddItem}
-            disabled={adding}
+            disabled={adding || (itemType === 'text' && isTextOverLimit(text, ITEM_TEXT_LIMIT))}
             className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-success text-white hover:bg-port-success/80 disabled:opacity-50 transition-colors"
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> Pin to board

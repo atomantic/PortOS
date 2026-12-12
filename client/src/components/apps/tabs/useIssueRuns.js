@@ -77,7 +77,7 @@ function parseRunKey(key) {
   return { action: key.slice(0, at), issueNumber: key.slice(at + 1) };
 }
 
-export default function useIssueRuns(appId, { pin, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride }) {
+export default function useIssueRuns(appId, { pin, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit }) {
   const { provider, model, effort } = pin;
   // Per-issue run lifecycle: 'queuing' while the POST is in flight, then the
   // task's live CoS state. Keyed `<action>:<issue number>` so neither one row's
@@ -151,7 +151,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
   // content reach a replan exactly as they reach a claim.
   const handleRun = useCallback(async (issue, action) => {
     const spec = ISSUE_ACTIONS[action];
-    if (action === 'claim' && invalidReviewOverride) return;
+    if (contextOverLimit || (action === 'claim' && invalidReviewOverride)) return;
     const key = runKey(action, issue.number);
     replaceRuns(prev => ({ ...prev, [key]: { status: 'queuing', taskId: null } }));
     const trimmedOverrideContext = overrideContext.trim();
@@ -204,7 +204,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       };
     });
     toast.success(spec.queued(issue.number));
-  }, [appId, replaceRuns, provider, model, effort, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride]);
+  }, [appId, replaceRuns, provider, model, effort, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit]);
 
   return { runs, handleRun };
 }

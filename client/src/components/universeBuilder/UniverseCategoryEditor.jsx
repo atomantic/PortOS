@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import {
@@ -13,6 +14,8 @@ import {
 } from '../../lib/universeBuilderShared';
 import EntryCard from '../universe/EntryCard';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
+
+const VARIATION_PROMPT_LIMIT = 2000;
 
 const GENERATE_PRESETS = [3, 5, 10];
 const GENERATE_CUSTOM_MIN = 1;
@@ -106,12 +109,12 @@ export function CategoryEditor({
   const addVariation = () => {
     const label = newLabel.trim();
     const prompt = newPrompt.trim();
-    if (!label || !prompt) return;
+    if (!label || !prompt || isTextOverLimit(newPrompt, VARIATION_PROMPT_LIMIT)) return;
     // Stamp `locked: true` so the in-draft row matches the lock-by-default
     // contract before the next save round-trips through sanitizeVariation.
     // Without this, the bulk-toggle counts a freshly-added variation as
     // unlocked even though the user expects every new entry to land locked.
-    onChange([...variations, { label: label.slice(0, 120), prompt: prompt.slice(0, 2000), locked: true }]);
+    onChange([...variations, { label: label.slice(0, 120), prompt, locked: true }]);
     setNewLabel('');
     setNewPrompt('');
     setAdding(false);
@@ -146,7 +149,7 @@ export function CategoryEditor({
     // Mirror addVariation()'s validation — server-side sanitize would drop
     // a blank entry on save/reload, so refuse rather than store ghost rows
     // the user can't see why they vanished.
-    if (!label || !prompt) return;
+    if (!label || !prompt || isTextOverLimit(editPrompt, VARIATION_PROMPT_LIMIT)) return;
     const next = [...variations];
     // Preserve `id`, `locked`, and `imageRefs` — only label + prompt are
     // editable in this row. A naive replacement would re-mint the variation's
@@ -159,7 +162,7 @@ export function CategoryEditor({
     next[editIdx] = {
       ...next[editIdx],
       label: label.slice(0, 120),
-      prompt: prompt.slice(0, 2000),
+      prompt,
     };
     onChange(next);
     setEditIdx(null);
@@ -326,19 +329,19 @@ export function CategoryEditor({
             className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
             maxLength={120}
           />
-          <textarea
+          <LimitedTextarea
             aria-label="Prompt fragment"
             value={newPrompt}
             onChange={(e) => setNewPrompt(e.target.value)}
             placeholder="Prompt fragment (subject only)"
             className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
             rows={2}
-            maxLength={2000}
+            limit={VARIATION_PROMPT_LIMIT}
           />
           <div className="flex items-center gap-2">
             <button
               onClick={addVariation}
-              disabled={!newLabel.trim() || !newPrompt.trim()}
+              disabled={!newLabel.trim() || !newPrompt.trim() || isTextOverLimit(newPrompt, VARIATION_PROMPT_LIMIT)}
               className="text-xs px-2 py-1 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded min-h-[40px] sm:min-h-0"
             >
               Save
@@ -445,16 +448,16 @@ function VariationCard({
               className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
               maxLength={120}
             />
-            <textarea
+            <LimitedTextarea
               aria-label="Prompt fragment"
               value={editPrompt}
               onChange={(e) => setEditPrompt(e.target.value)}
               rows={3}
               className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-              maxLength={2000}
+              limit={VARIATION_PROMPT_LIMIT}
             />
             <div className="flex gap-2">
-              <button onClick={saveEdit} className="text-xs px-2 py-1 bg-port-accent text-white rounded min-h-[40px] sm:min-h-0">Save</button>
+              <button onClick={saveEdit} disabled={isTextOverLimit(editPrompt, VARIATION_PROMPT_LIMIT)} className="text-xs px-2 py-1 bg-port-accent text-white rounded min-h-[40px] sm:min-h-0">Save</button>
               <button onClick={cancelEdit} className="text-xs px-2 py-1 bg-port-bg text-gray-300 rounded min-h-[40px] sm:min-h-0">Cancel</button>
             </div>
           </div>

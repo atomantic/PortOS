@@ -1,7 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { updateCreativeDirectorScene } from '../../services/apiCreativeDirector.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
 import toast from '../ui/Toast';
+
+const PROMPT_LIMIT = 8000;
 
 export default function VideoShotEditor({ project, scene, onChange }) {
   const [prompt, setPrompt] = useState(scene.prompt);
@@ -23,7 +26,7 @@ export default function VideoShotEditor({ project, scene, onChange }) {
   };
   return <section aria-label="Edit shot" className="space-y-3 border-t border-port-border pt-3">
     <label htmlFor="video-shot-prompt" className="block text-sm">Render prompt</label>
-    <textarea id="video-shot-prompt" className="w-full rounded border border-port-border bg-port-bg p-2 text-sm" rows={8} maxLength={8000} value={prompt} onChange={event => setPrompt(event.target.value)} disabled={active || saving} />
+    <LimitedTextarea id="video-shot-prompt" className="w-full rounded border border-port-border bg-port-bg p-2 text-sm" rows={8} limit={PROMPT_LIMIT} value={prompt} onChange={event => setPrompt(event.target.value)} disabled={active || saving} />
     <p className="text-xs text-port-text-muted">Include the action, character appearance, and any native dialogue or sound in this prompt.</p>
     {sourceImageFile && <img src={`/data/images/${encodeURIComponent(sourceImageFile)}`} alt="Shot reference frame" className="max-h-64 w-full rounded object-contain" />}
     <div className="flex flex-wrap gap-2">
@@ -35,7 +38,7 @@ export default function VideoShotEditor({ project, scene, onChange }) {
     <label htmlFor="video-shot-mute-audio" className="flex items-center gap-2 text-sm"><input id="video-shot-mute-audio" type="checkbox" checked={muteAudio} disabled={active || saving} onChange={event => setMuteAudio(event.target.checked)} />Mute generated audio in the final cut</label>
     <p className="text-xs text-port-text-muted">Muting removes all sound from this shot. Changing only this control preserves its rendered picture and requires a fresh review.</p>
     <p className="text-xs text-port-text-muted">{active ? 'Pause production before editing this shot.' : 'Saving pauses production and requires a fresh review. It makes no provider calls.'}</p>
-    <button className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-40" disabled={active || saving || !dirty || !prompt.trim()} onClick={save}>{saving ? 'Saving…' : 'Save shot'}</button>
+    <button className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-40" disabled={active || saving || !dirty || !prompt.trim() || isTextOverLimit(prompt, PROMPT_LIMIT)} onClick={save}>{saving ? 'Saving…' : 'Save shot'}</button>
     <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={item => { setSourceImageFile(item.filename); setContinuation(false); }} allowUpload />
   </section>;
 }

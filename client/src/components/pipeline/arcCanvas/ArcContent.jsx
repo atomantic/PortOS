@@ -1,13 +1,24 @@
+import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/storyArcLimits.js';
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import { updatePipelineSeries } from '../../../services/apiPipeline.js';
 import { ArcShapePicker, ArcShapeSparkline, getStoryShape } from '../StoryShapes';
 import FieldLockToggle from './FieldLockToggle.jsx';
-import TickingClockEditor from './TickingClockEditor.jsx';
+import TickingClockEditor, { TICKING_CLOCK_STAKES_LIMIT } from './TickingClockEditor.jsx';
 import TickingClockCard from './TickingClockCard.jsx';
 import ThemeChips from './ThemeChips.jsx';
 import SeriesDesignEditor from './SeriesDesignEditor.jsx';
+
+const LOGLINE_LIMIT = 500;
+const SUMMARY_LIMIT = 8000;
+const PROTAGONIST_ARC_LIMIT = 4000;
+
+const arcTextOverLimit = arc => isTextOverLimit(arc.logline, LOGLINE_LIMIT)
+  || isTextOverLimit(arc.summary, SUMMARY_LIMIT) || isTextOverLimit(arc.protagonistArc, PROTAGONIST_ARC_LIMIT)
+  || isTextOverLimit(arc.tickingClock?.stakes, TICKING_CLOCK_STAKES_LIMIT)
+  || Object.keys(SERIES_DESIGN_FIELDS).some(key => isTextOverLimit(arc.seriesDesign?.[key], SERIES_DESIGN_TEXT_MAX));
 
 export default function ArcContent({ series, onSeriesUpdate, onRegisterDraftFlush }) {
   const arc = series.arc || {};
@@ -34,6 +45,7 @@ export default function ArcContent({ series, onSeriesUpdate, onRegisterDraftFlus
   stateRef.current = { editing, draft, arc };
 
   const persistDraft = useCallback(async (nextDraft) => {
+    if (arcTextOverLimit(nextDraft)) return null;
     if (saveRef.current) return saveRef.current;
     if (series.locked?.arc === true) return null;
     setSaving(true);
@@ -73,32 +85,32 @@ export default function ArcContent({ series, onSeriesUpdate, onRegisterDraftFlus
     return (
       <fieldset disabled={saving || locked} className="space-y-2">
         <SeriesDesignEditor value={draft.seriesDesign} onChange={(seriesDesign) => setDraft({ ...draft, seriesDesign })} />
-        <textarea
+        <LimitedTextarea
           aria-label="Logline"
           value={draft.logline || ''}
           onChange={(e) => setDraft({ ...draft, logline: e.target.value })}
           placeholder="One-sentence whole-arc pitch"
           rows={2}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-          maxLength={500}
+          limit={LOGLINE_LIMIT}
         />
-        <textarea
+        <LimitedTextarea
           aria-label="Summary"
           value={draft.summary || ''}
           onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
           placeholder="Multi-volume / multi-season summary (~500 words)"
           rows={6}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-          maxLength={8000}
+          limit={SUMMARY_LIMIT}
         />
-        <textarea
+        <LimitedTextarea
           aria-label="Protagonist arc"
           value={draft.protagonistArc || ''}
           onChange={(e) => setDraft({ ...draft, protagonistArc: e.target.value })}
           placeholder="Protagonist arc across all volumes / seasons"
           rows={3}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-          maxLength={4000}
+          limit={PROTAGONIST_ARC_LIMIT}
         />
         <ArcShapePicker
           value={draft.shape || null}
@@ -115,7 +127,7 @@ export default function ArcContent({ series, onSeriesUpdate, onRegisterDraftFlus
           <button
             type="button"
             onClick={save}
-            disabled={saving}
+            disabled={saving || arcTextOverLimit(draft)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-50"
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : null}

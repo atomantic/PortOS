@@ -7,6 +7,7 @@
  * drills into its detail page where issues are created and managed.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useListResource from '../hooks/useListResource';
@@ -210,6 +211,7 @@ export default function Pipeline({ tool }) {
     }, { replace: true });
   };
 
+  const overLimit = isTextOverLimit(form.premise, WORLD_PREMISE_MAX) || isTextOverLimit(form.styleNotes, WORLD_STYLE_NOTES_MAX);
   const handleCreate = async (e) => {
     e?.preventDefault();
     if (loadingUniverse) return;
@@ -510,28 +512,28 @@ export default function Pipeline({ tool }) {
               <label htmlFor="series-premise" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">
                 Premise
               </label>
-              <textarea
+              <LimitedTextarea
                 id="series-premise"
                 value={form.premise}
                 onChange={(e) => setForm((f) => ({ ...f, premise: e.target.value }))}
                 placeholder="Elevator pitch — setting, central conflict, stakes, tone."
                 className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
                 rows={5}
-                maxLength={WORLD_PREMISE_MAX}
+                limit={WORLD_PREMISE_MAX}
               />
             </div>
             <div>
               <label htmlFor="series-style-notes" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">
                 Style notes
               </label>
-              <textarea
+              <LimitedTextarea
                 id="series-style-notes"
                 value={form.styleNotes}
                 onChange={(e) => setForm((f) => ({ ...f, styleNotes: e.target.value }))}
                 placeholder="Visual / tonal references, mood, pacing, voice."
                 className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
                 rows={5}
-                maxLength={WORLD_STYLE_NOTES_MAX}
+                limit={WORLD_STYLE_NOTES_MAX}
               />
             </div>
           </div>
@@ -539,7 +541,7 @@ export default function Pipeline({ tool }) {
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={creating || loadingUniverse || !form.universeId || !form.name.trim()}
+              disabled={creating || loadingUniverse || !form.universeId || !form.name.trim() || overLimit}
               className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
               title={loadingUniverse ? 'Loading universe fields…' : !form.universeId ? 'Pick a universe to create the series' : undefined}
             >

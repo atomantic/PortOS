@@ -287,14 +287,14 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await field.fill(initial);
       expect((await dimensions()).height).toBeGreaterThan(shortSize.height);
 
-      await field.evaluate(el => { el.parentElement.style.width = '90px'; });
+      await field.evaluate(el => { el.closest('details').style.width = '90px'; });
       await vi.waitFor(async () => {
         const narrow = await dimensions();
         expect(narrow.width).toBeLessThan(initialSize.width);
         expect(narrow.height).toBeGreaterThan(initialSize.height);
         expect(narrow.scrollHeight).toBeLessThanOrEqual(narrow.clientHeight + 1);
       });
-      await field.evaluate(el => { el.parentElement.style.removeProperty('width'); });
+      await field.evaluate(el => { el.closest('details').style.removeProperty('width'); });
       await vi.waitFor(async () => expect((await dimensions()).height).toBeLessThan(initialSize.height + 1));
 
       await page.evaluate(async () => {

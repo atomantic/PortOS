@@ -1,3 +1,6 @@
+import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../../server/lib/universeBibleLimits.js';
+import { VISUAL_PROFILE_TEXT_MAX } from '../../../../server/lib/universeVisualProfile.js';
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 /**
  * Hook for the Universe Builder editable-record lifecycle: load, hydrate, create/save/delete, dirty
  * baseline, pending canon merges and lock persistence.
@@ -334,7 +337,11 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     loadRuns(selectedId);
   }, [selectedId, loadRuns]);
 
+  const textOverLimit = isTextOverLimit(draft.premise, PREMISE_MAX)
+    || isTextOverLimit(draft.styleNotes, STYLE_NOTES_MAX)
+    || Object.values(draft.visualProfile?.generation || {}).some(text => isTextOverLimit(text, VISUAL_PROFILE_TEXT_MAX));
   const handleSave = async () => {
+    if (textOverLimit) return null;
     if (!draftReady || saving || selectedIdRef.current !== selectedId) return null;
     const visit = visitRef.current;
     const isCurrentVisit = () => mountedRef.current && visitRef.current === visit;
@@ -811,6 +818,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     handleCreateNamed,
     handleDelete,
     handleSave,
+    textOverLimit,
     imageCfg,
     imageModels,
     isDraftDirty,

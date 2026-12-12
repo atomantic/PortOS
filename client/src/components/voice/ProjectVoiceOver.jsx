@@ -1,4 +1,5 @@
 // Shared dialogue authoring and mix audition for Music Video and Creative Director.
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
 import { Link } from '../../lib/router/index.js';
@@ -6,10 +7,12 @@ import { uuidv4 } from '../../lib/uuid.js';
 import { renderVoiceOverLines, previewVoiceOverMix } from '../../services/apiProjectVoiceOver.js';
 import VoicePicker from './VoicePicker.jsx';
 
+const VOICED_TEXT_LIMIT = 2000;
+
 const button = 'rounded border border-port-border px-2 py-1 hover:bg-port-border/40 disabled:opacity-50';
 const field = 'min-w-0 rounded border border-port-border bg-port-bg px-2 py-1';
 const EMPTY = [];
-const valid = line => !!(line.voice && line.text.trim()) && Number.isFinite(line.startSec) && Number.isFinite(line.gainDb);
+const valid = line => !isTextOverLimit(line.text, VOICED_TEXT_LIMIT) && !!(line.voice && line.text.trim()) && Number.isFinite(line.startSec) && Number.isFinite(line.gainDb);
 const nearest = (grid, seconds) => grid.reduce((best, t) => Math.abs(t - seconds) < Math.abs(best - seconds) ? t : best);
 
 function proposals(project) {
@@ -93,7 +96,7 @@ export default function ProjectVoiceOver({ project, tool, saveProject, onUpdated
       const result = saved.some(old => old.id === line.id && old.voice === line.voice && old.text === line.text) ? status[line.id] : null;
       return <fieldset key={line.id} disabled={locked} className="min-w-0 space-y-2 rounded border border-port-border p-2">
         <legend className="px-1">Line {i + 1}</legend>
-        <label className="block">Spoken text<textarea className={field + ' block w-full'} maxLength={2000}
+        <label className="block">Spoken text<LimitedTextarea className={field + ' block w-full'} limit={VOICED_TEXT_LIMIT}
           value={line.text} onChange={e => edit(line.id, { text: e.target.value })} /></label>
         <VoicePicker value={line.voice} disabled={locked} onChange={voice => edit(line.id, { voice: voice || '' })}
           placeholder="Choose a local voice" previewText={line.text.slice(0, 500) || undefined} />

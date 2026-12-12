@@ -1,8 +1,12 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useState } from 'react';
 import useProviderModels from '../../hooks/useProviderModels';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { LATEST_BLENDER_VERSION } from '../../../../server/lib/blenderVersion.js';
 import { getCodeAnimationExecution } from '../../services/apiCodeAnimation';
+
+const CONCEPT_LIMIT = 6000;
+const STYLE_LIMIT = 16000;
 
 const inputClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm';
 const budgets = { iterations: 8, timeSeconds: 900, tokens: 128000, renderSeconds: 300, diskBytes: 512 * 1024 * 1024 };
@@ -40,8 +44,10 @@ export default function ProductionProjectForm({ project, onSave, busy, onDirtyCh
       <input id={`cap-${name}`} type={type} value={value ?? ''} onChange={event => change(type === 'number' ? Number(event.target.value) : event.target.value)} className={inputClass} {...props} />
     </div>
   );
+  const overLimit = isTextOverLimit(manifest.brief.concept, CONCEPT_LIMIT) || isTextOverLimit(manifest.styleGuide, STYLE_LIMIT);
   return <form className="space-y-3" onSubmit={event => {
     event.preventDefault();
+    if (overLimit) return;
     onSave({ manifest, budgets: limits, localSettings }).then(saved => {
       if (saved) {
         setManifest(saved.manifest);
@@ -55,11 +61,11 @@ export default function ProductionProjectForm({ project, onSave, busy, onDirtyCh
       {field('title', 'Title', manifest.title, title => setManifest(previous => ({ ...previous, title })), 'text', { maxLength: 200 })}
       <div>
         <label htmlFor="cap-concept" className="mb-1 block text-xs text-gray-400">Film brief</label>
-        <textarea id="cap-concept" rows={3} maxLength={6000} value={manifest.brief.concept} onChange={event => setManifest(previous => ({ ...previous, brief: { ...previous.brief, concept: event.target.value } }))} className={inputClass} />
+        <LimitedTextarea id="cap-concept" rows={3} limit={CONCEPT_LIMIT} value={manifest.brief.concept} onChange={event => setManifest(previous => ({ ...previous, brief: { ...previous.brief, concept: event.target.value } }))} className={inputClass} />
       </div>
       <div>
         <label htmlFor="cap-style" className="mb-1 block text-xs text-gray-400">Style and reference intent</label>
-        <textarea id="cap-style" rows={2} maxLength={16000} value={manifest.styleGuide} onChange={event => setManifest(previous => ({ ...previous, styleGuide: event.target.value }))} className={inputClass} />
+        <LimitedTextarea id="cap-style" rows={2} limit={STYLE_LIMIT} value={manifest.styleGuide} onChange={event => setManifest(previous => ({ ...previous, styleGuide: event.target.value }))} className={inputClass} />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -102,7 +108,7 @@ export default function ProductionProjectForm({ project, onSave, busy, onDirtyCh
         {Object.entries({ iterations: 'Iterations', timeSeconds: 'Elapsed time (seconds)', tokens: 'Tokens', renderSeconds: 'Render time (seconds)', diskBytes: 'Retained source and render disk (bytes)' }).map(([name, label]) =>
           field(name, label, limits[name], value => setLimits(previous => ({ ...previous, [name]: value })), 'number', { required: true, min: 1, step: 1 }))}
       </div>
-      <button type="submit" className="rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : project ? 'Save project settings' : 'Create Production project'}</button>
+      <button type="submit" disabled={overLimit} className="rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : project ? 'Save project settings' : 'Create Production project'}</button>
     </fieldset>
   </form>;
 }

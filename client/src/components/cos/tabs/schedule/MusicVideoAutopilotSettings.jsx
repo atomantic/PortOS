@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../../ui/LimitedTextarea.jsx';
 import { inputClass } from '../../../musicVideo/controlClasses.js';
 import CodeAuthoringPicker from '../../../musicVideo/CodeAuthoringPicker.jsx';
 import MediaModePicker from '../../../musicVideo/MediaModePicker.jsx';
@@ -14,6 +15,8 @@ import { filterSelectableModels, providerModelList } from '../../../../lib/provi
 import {
   AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_TARGET_DURATION, autopilotDraftFromParams, autopilotParamsFromDraft,
 } from '../../../../lib/musicVideoAutonomous';
+
+const GUIDANCE_LIMIT = 4000;
 
 /**
  * Settings for the `music-video-autopilot` scheduled task, stored in
@@ -57,9 +60,10 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
   const patchOrchestrator = (next) => setDraft((d) => ({ ...d, orchestrator: { ...d.orchestrator, ...next } }));
   const selectOrchestrator = (providerId) => patchOrchestrator({ providerId, model: '', effort: '' });
 
+  const overLimit = isTextOverLimit(draft.guidance, GUIDANCE_LIMIT);
   const handleSave = async (e) => {
     e.preventDefault();
-    if (updating) return;
+    if (updating || overLimit) return;
     setUpdating(true);
     // Until the catalog has seeded the picker, "no selection" means "not loaded
     // yet", not "use the install default" — keep the saved pin untouched.
@@ -100,7 +104,7 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
 
       <div>
         <label htmlFor="mv-ap-guidance" className="block text-xs text-port-text-muted mb-1">Guidance (optional)</label>
-        <textarea id="mv-ap-guidance" rows={2} maxLength={4000} value={draft.guidance} onChange={(e) => patch({ guidance: e.target.value })} className={inputClass} />
+        <LimitedTextarea id="mv-ap-guidance" rows={2} limit={GUIDANCE_LIMIT} value={draft.guidance} onChange={(e) => patch({ guidance: e.target.value })} className={inputClass} />
       </div>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),16rem))] gap-3">
@@ -193,7 +197,7 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
         disabled={updating}
       />
 
-      <button type="submit" disabled={updating} className="w-full bg-port-accent text-white rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
+      <button type="submit" disabled={updating || overLimit} className="w-full bg-port-accent text-white rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
         {updating ? 'Saving…' : 'Save settings'}
       </button>
     </form>

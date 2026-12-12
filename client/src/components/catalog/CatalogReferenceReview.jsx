@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useId, useRef, useState } from 'react';
 import { refineCatalogMedia } from '../../services/apiCatalog';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -5,6 +6,8 @@ import useMounted from '../../hooks/useMounted';
 import ModelInputPreview from '../media/ModelInputPreview';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import { REFERENCE_REVIEW_WRITE_STATUSES, referenceReviewStatus } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
+
+const FEEDBACK_LIMIT = 2000;
 
 export default function CatalogReferenceReview({ ingredientId, media, readOnly, saving, onSave, onChanged, revision, blockedReason }) {
   const id = useId();
@@ -22,7 +25,8 @@ export default function CatalogReferenceReview({ ingredientId, media, readOnly, 
   const dirty = status !== savedStatus || feedback !== (review.feedback || '');
   const body = { mediaKey: media.mediaKey, kind: media.kind, feedback };
   const fetchPreview = useCallback((input, options) => refineCatalogMedia(ingredientId, input, { ...options, preview: true }), [ingredientId]);
-  const preview = useModelInputPreview(fetchPreview, body, { enabled: open && !readOnly && !blockedReason && feedback.trim().length > 0, revision });
+  const overLimit = isTextOverLimit(feedback, FEEDBACK_LIMIT);
+  const preview = useModelInputPreview(fetchPreview, body, { enabled: !overLimit && open && !readOnly && !blockedReason && feedback.trim().length > 0, revision });
   const complete = useCallback(() => { setJobId(null); onChanged?.(); }, [onChanged]);
   const terminal = useCallback(value => {
     if (value === 'failed' || value === 'canceled') {
@@ -54,16 +58,16 @@ export default function CatalogReferenceReview({ ingredientId, media, readOnly, 
         {REFERENCE_REVIEW_WRITE_STATUSES.map(value => <option key={value} value={value}>{value}</option>)}
       </select>
       <label htmlFor={`${id}-feedback`} className="block text-gray-400">Editing guidance</label>
-      <textarea id={`${id}-feedback`} value={feedback} maxLength={2000} rows={3} disabled={saving || starting || !!jobId}
+      <LimitedTextarea id={`${id}-feedback`} value={feedback} limit={FEEDBACK_LIMIT} rows={3} disabled={saving || starting || !!jobId}
         onChange={event => setDraft({ status, feedback: event.target.value })} placeholder="Describe what to correct and what to preserve…"
         className="w-full rounded border border-port-border bg-port-bg p-2" />
       <p className="text-gray-500">Bad images stay here for comparison and out of render guides. Refining creates a new, unreviewed reference.</p>
-      <button type="button" disabled={!dirty || saving || starting || !!jobId} onClick={async () => {
+      <button type="button" disabled={overLimit || !dirty || saving || starting || !!jobId} onClick={async () => {
         if (await onSave({ review: { status, feedback } })) setDraft(null);
       }}
         className="min-h-11 rounded border border-port-border px-3 text-port-accent disabled:opacity-40">Save review</button>
       {open && <ModelInputPreview preview={preview} prompt={feedback} />}
-      <button type="button" onClick={render} disabled={!!blockedReason || dirty || saving || starting || !!jobId || !feedback.trim() || !preview.preview || !!preview.error}
+      <button type="button" onClick={render} disabled={overLimit || !!blockedReason || dirty || saving || starting || !!jobId || !feedback.trim() || !preview.preview || !!preview.error}
         className="min-h-11 w-full rounded border border-port-border px-3 text-port-accent disabled:opacity-40">{starting || jobId ? 'Refining…' : 'Refine as new version'}</button>
       {dirty && <p className="text-port-warning">Save the review before refining.</p>}
       {blockedReason && <p role="status" className="text-port-warning">{blockedReason}</p>}

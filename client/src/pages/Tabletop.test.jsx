@@ -93,6 +93,18 @@ describe('Tabletop page', () => {
     expect(screen.getAllByText('Storm Surge')).toHaveLength(3);
   });
 
+  it('preserves a long rulebook request and blocks the writer and prompt preview', async () => {
+    renderAt('/tabletop/tabletop-1/rulebook');
+    const request = await screen.findByLabelText(/draft with ai/i);
+    const text = 'x'.repeat(100_000);
+    fireEvent.change(request, { target: { value: text } });
+    expect(request).toHaveValue(text);
+    expect(request).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /^draft$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Show prompt' })).toBeDisabled();
+    expect(api.runTabletopWriter).not.toHaveBeenCalled();
+  });
+
   it('adds only the writer proposals the designer kept', async () => {
     renderAt('/tabletop/tabletop-1/rulebook');
     fireEvent.change(await screen.findByLabelText(/draft with ai/i), { target: { value: 'Write the turn rules' } });

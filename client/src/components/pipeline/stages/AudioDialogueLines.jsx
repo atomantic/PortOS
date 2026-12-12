@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Sparkles, Wand2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
@@ -12,6 +13,8 @@ import {
   PIPELINE_STAGE_STATUS_LABEL as STATUS_LABEL,
   PIPELINE_STAGE_STATUS_COLOR as STATUS_COLOR,
 } from '../../../services/apiPipeline.js';
+
+const DIALOGUE_TEXT_LIMIT = 4000;
 
 export default function AudioDialogueLines({ issue, stage, onStageUpdate, children }) {
   const lines = Array.isArray(stage.lines) ? stage.lines : [];
@@ -166,6 +169,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
     const value = field === 'offsetSec' ? (draft.value === '' ? null : Number(draft.value)) : draft.value;
     const { text, offsetSec } = latestLine.current;
     const current = field === 'offsetSec' ? (Number.isFinite(offsetSec) ? offsetSec : null) : (text ?? '');
+    if (field === 'text' && isTextOverLimit(value, DIALOGUE_TEXT_LIMIT)) return false;
     const invalidOffset = field === 'offsetSec' && value !== null && (!Number.isFinite(value) || value < 0);
     if (invalidOffset || (value === current && pendingSaves.current.size === 0)) {
       dropDraft();
@@ -226,14 +230,14 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
               </span>
             )}
           </div>
-          <textarea
+          <LimitedTextarea
             aria-label={`Dialogue line ${index + 1} text`}
             value={textValue}
             onChange={(e) => setDraft('text', e.target.value)}
             onBlur={() => void saveDraft('text')}
             rows={2}
             className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
-            maxLength={4000}
+            limit={DIALOGUE_TEXT_LIMIT}
           />
           <div className="mt-2 max-w-md">
             <VoicePicker
@@ -271,7 +275,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
           <button
             type="button"
             onClick={handleRender}
-            disabled={rendering || !textValue.trim()}
+            disabled={rendering || !textValue.trim() || isTextOverLimit(textValue, DIALOGUE_TEXT_LIMIT)}
             title={textValue.trim() ? 'Render this line as audio' : 'Add line text first'}
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
           >

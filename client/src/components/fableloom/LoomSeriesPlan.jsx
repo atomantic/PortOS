@@ -32,7 +32,7 @@ import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';
 import { fableLoomPlotPointKind } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
-import CharacterEvolutionLens from '../character/CharacterEvolutionLens';
+import CharacterEvolutionLens, { evolutionTextOverLimit } from '../character/CharacterEvolutionLens';
 import SeriesDesignEditor from '../pipeline/arcCanvas/SeriesDesignEditor.jsx';
 import { EVOLUTION_STAGES, isDeclaredEvolution } from '../../lib/characterEvolution.js';
 
@@ -163,7 +163,9 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
     return { ...current, [collection]: next };
   });
 
+  const overLimit = plan.characterEvolutions.some(({ evolution }) => evolutionTextOverLimit(evolution));
   const [save, saving] = useAsyncAction(async () => {
+    if (overLimit) return;
     const submittedRevision = revisionRef.current;
     const updated = await updateLoom(loom.id, { seriesPlan: planSavePayload(plan) }, { silent: true });
     savedRevisionRef.current = submittedRevision;
@@ -205,7 +207,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       <div className="shrink-0 border-b border-port-border bg-port-bg p-3 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div><h2 className="font-semibold">Series plan</h2><p className="text-xs text-port-text-muted">{dirty ? 'Unsaved changes' : 'All changes saved'}</p></div>
-          <button type="button" onClick={save} disabled={!dirty || saving} className="flex min-h-[44px] items-center gap-2 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">
+          <button type="button" onClick={save} disabled={!dirty || saving || overLimit} className="flex min-h-[44px] items-center gap-2 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{saving ? 'Saving…' : 'Save plan'}
           </button>
         </div>

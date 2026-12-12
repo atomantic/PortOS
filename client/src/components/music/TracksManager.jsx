@@ -13,6 +13,7 @@
  * pattern.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Plus, Loader2, Trash2, Save, Upload, Music2, Library, Sparkles, FileMusic } from '../icons';
@@ -230,6 +231,7 @@ export default function TracksManager() {
     ...(persisted?.waveSketch ? [['drawn', 'Drawn waveform']] : []),
   ];
 
+  const overLimit = isTextOverLimit(form.prompt, TRACK_PROMPT_MAX) || isTextOverLimit(form.lyrics, TRACK_LYRICS_MAX);
   const persistForm = async () => {
     const title = form.title.trim();
     if (!title) { toast.error('Track title is required'); return null; }
@@ -552,7 +554,7 @@ export default function TracksManager() {
                 <button
                   type="button"
                   onClick={openDesigner}
-                  disabled={saving || !form.title.trim()}
+                  disabled={saving || !form.title.trim() || overLimit}
                   className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 rounded-lg border border-port-accent px-3 py-2 text-sm font-medium text-port-accent transition-colors hover:bg-port-accent/10 disabled:opacity-50"
                 >
                   {openingDesigner ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
@@ -591,21 +593,21 @@ export default function TracksManager() {
                 </select>
               </Field>
               <Field compact label="Prompt" hint="Text/style prompt used by the on-device generators.">
-                <textarea
+                <LimitedTextarea
                   value={form.prompt}
                   onChange={(e) => setForm((f) => ({ ...f, prompt: e.target.value }))}
                   rows={2}
-                  maxLength={TRACK_PROMPT_MAX}
+                  limit={TRACK_PROMPT_MAX}
                   placeholder="Warm fingerpicked folk, breathy vocals, tape hiss, 90 BPM."
                   className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
                 />
               </Field>
               <Field compact label="Lyrics" hint="Full lyrics — also the conditioning text for lyric-aware generators (Ace-Step).">
-                <textarea
+                <LimitedTextarea
                   value={form.lyrics}
                   onChange={(e) => setForm((f) => ({ ...f, lyrics: e.target.value }))}
                   rows={6}
-                  maxLength={TRACK_LYRICS_MAX}
+                  limit={TRACK_LYRICS_MAX}
                   placeholder={'[verse]\n…\n[chorus]\n…'}
                   className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono"
                 />
@@ -805,7 +807,7 @@ export default function TracksManager() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  disabled={saving || !form.title.trim()}
+                  disabled={saving || !form.title.trim() || overLimit}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

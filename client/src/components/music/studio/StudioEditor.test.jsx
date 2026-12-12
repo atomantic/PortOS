@@ -19,7 +19,7 @@ describe('<StudioEditor>', () => {
     const field = screen.getByLabelText('Song code');
     expect(field.tagName).toBe('TEXTAREA');
     expect(field).toHaveValue(CODE);
-    expect(field).toHaveAttribute('maxlength', '500');
+    expect(field).not.toHaveAttribute('maxlength');
     fireEvent.change(field, { target: { value: 'const hat = 1;' } });
     expect(onChange).toHaveBeenCalledTimes(1);
 
@@ -27,6 +27,17 @@ describe('<StudioEditor>', () => {
     expect(copy).toHaveAttribute('aria-hidden', 'true');
     expect(copy.children).toHaveLength(3);
     expect(copy.textContent).toBe(CODE.replaceAll('\n', ''));
+  });
+
+  it('retains source over the editor limit', () => {
+    const source = 'x'.repeat(501);
+    render(<>
+      <label htmlFor="code">Song code</label>
+      <StudioEditor id="code" value={source} onChange={vi.fn()} maxLength={500} />
+    </>);
+    const field = screen.getByLabelText('Song code');
+    expect(field).toHaveValue(source);
+    expect(field).toHaveAccessibleDescription('501 / 500 · 1 character over the limit');
   });
 
   it('colors each section name and its gutter stripe with the color of the lane of that name', () => {

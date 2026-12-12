@@ -10,6 +10,7 @@
  * The language lives in the URL's `:id` slot so each one is linkable.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { scoreStarter } from './studio/scoreStarters';
 import { useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
@@ -17,7 +18,6 @@ import CodePanel from './CodePanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { FIELD_CLASS } from './designerStyles';
-import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong } from './studio/savedCodeSong.js';
 
@@ -98,13 +98,13 @@ export default function MusicCodeStudio() {
         layout="studio"
         starter={scoreStarter(state?.synthStarter)}
         briefField={(
-          <AutoSizeTextarea
+          <LimitedTextarea autoSize
             id="music-code-brief"
             aria-label="Ask for a change to this track"
             value={brief}
             onChange={(event) => setBrief(event.target.value)}
             rows={1}
-            maxLength={BRIEF_MAX}
+            limit={BRIEF_MAX}
             placeholder="Ask for a change to this track…"
             className={FIELD_CLASS}
           />
@@ -114,6 +114,7 @@ export default function MusicCodeStudio() {
         storageKey={STUDIO_STORAGE_KEY}
         resolveTrackId={ensureTrack}
         description={brief}
+        briefOverLimit={isTextOverLimit(brief, BRIEF_MAX)}
         title={trackId ? '' : (songTitle || (brief.trim() ? codeSongTitle(brief) : ''))}
         providerId={selection.providerId}
         model={selection.model}

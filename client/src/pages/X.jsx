@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
@@ -27,6 +28,8 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../lib/formatters';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+
+const DRAFT_LIMIT = 4000;
 
 const TABS = [
   { id: 'health', label: 'Reach & health', icon: BarChart3 },
@@ -69,7 +72,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
 
   const saveEdit = (event) => {
     event.preventDefault();
-    if (busy || !editBody.trim()) return;
+    if (busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)) return;
     onUpdate(draft, editBody.trim(), closeEditor);
   };
 
@@ -82,9 +85,9 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
       {editing ? (
         <form className="mt-3 space-y-2" onSubmit={saveEdit}>
           <label htmlFor={editFieldId} className="sr-only">Edit draft text</label>
-          <textarea id={editFieldId} className={fieldClass} rows="4" maxLength={4000} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+          <LimitedTextarea id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
-            <button className={buttonClass} disabled={busy || !editBody.trim()}>Save changes</button>
+            <button className={buttonClass} disabled={busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)}>Save changes</button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={closeEditor}>Cancel</button>
           </div>
         </form>
@@ -462,10 +465,9 @@ export default function XPage() {
         <p className="mt-1 text-sm text-gray-400">Drafts stay local until you submit them to Review Hub. Before posting an approved draft, verify that X compose is signed in as @{selected.username}. PortOS never publishes automatically.</p>
         <form className="mt-3 space-y-3" onSubmit={createDraft}>
           <label htmlFor="x-draft-body" className="sr-only">X draft text</label>
-          <textarea id="x-draft-body" className={fieldClass} rows="5" maxLength={4000} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />
+          <LimitedTextarea id="x-draft-body" className={fieldClass} rows="5" limit={DRAFT_LIMIT} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-gray-500">{draftBody.length}/4000</span>
-            <button className={buttonClass} disabled={!draftBody.trim() || Boolean(busy)}>Save draft</button>
+            <button className={buttonClass} disabled={!draftBody.trim() || Boolean(busy) || isTextOverLimit(draftBody, DRAFT_LIMIT)}>Save draft</button>
           </div>
         </form>
       </section>

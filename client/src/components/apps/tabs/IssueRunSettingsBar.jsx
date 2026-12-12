@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
 import { Bot } from '../../icons';
 import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionOption } from '../../cos/constants';
@@ -25,6 +26,8 @@ function ClaimReviewOverride({ defaults, overrides, onChange, modelOptions }) {
 }
 
 const RUN_FIELD_LABEL = 'block text-[10px] uppercase tracking-wide text-gray-500';
+
+const ISSUE_CONTEXT_LIMIT = 4000;
 
 export function useIssueRunSettings(appId) {
   // Page-level provider/model/effort pin for every Claim AND Replan button on this tab —
@@ -75,6 +78,7 @@ export function useIssueRunSettings(appId) {
 
   return {
     picker, pin: picker.pin, overrideContext, setOverrideContext, claimReviewers,
+    contextOverLimit: isTextOverLimit(overrideContext, ISSUE_CONTEXT_LIMIT),
     prCompletion, setPrCompletion, prCompletionTouched, setPrCompletionTouched,
     reviewOverrides, setReviewOverrides, reviewerModelOptions, invalidReviewOverride,
     showReviewOverride, setShowReviewOverride, setShowSettings, settingsForcedOpen, settingsOpen
@@ -197,11 +201,11 @@ export default function IssueRunSettingsBar({ settings }) {
           )}
           <div className="space-y-1">
             <label htmlFor={overrideContextId} className={RUN_FIELD_LABEL}>Extra context</label>
-            <textarea
+            <LimitedTextarea
               id={overrideContextId}
               value={overrideContext}
               onChange={e => setOverrideContext(e.target.value)}
-              maxLength={4000}
+              limit={ISSUE_CONTEXT_LIMIT}
               rows={2}
               placeholder="Optional guidance for Claim and Replan"
               className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden resize-y"

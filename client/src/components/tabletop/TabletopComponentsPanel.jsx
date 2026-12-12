@@ -8,6 +8,7 @@
  * job onto local state, mirroring what the server wrote.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useMemo, useState } from 'react';
 import { Check, PencilLine, Plus, Trash2, X } from '../icons';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
@@ -257,9 +258,12 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
   const sizeOk = [draft.widthMm, draft.heightMm].every((v) => Number(v) >= TABLETOP_SIZE_MM_MIN && Number(v) <= TABLETOP_SIZE_MM_MAX);
   const quantityOk = Number.isInteger(Number(draft.quantity)) && Number(draft.quantity) >= 1 && Number(draft.quantity) <= TABLETOP_LIMITS.COMPONENT_QUANTITY_MAX;
 
+  const overLimit = isTextOverLimit(draft.text, TABLETOP_LIMITS.COMPONENT_TEXT_MAX)
+    || isTextOverLimit(draft.prompt, TABLETOP_LIMITS.COMPONENT_PROMPT_MAX)
+    || isTextOverLimit(draft.notes, TABLETOP_LIMITS.COMPONENT_NOTES_MAX);
   const save = async (event) => {
     event.preventDefault();
-    if (!draft.name.trim() || !sizeOk || !quantityOk) return;
+    if (!draft.name.trim() || !sizeOk || !quantityOk || overLimit) return;
     setSaving(true);
     await mutate(() => updateTabletopComponent(game.id, component.id, {
       kind: draft.kind,
@@ -316,7 +320,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
           <input id={`${idp}-h`} type="number" min={TABLETOP_SIZE_MM_MIN} max={TABLETOP_SIZE_MM_MAX} value={draft.heightMm} onChange={set('heightMm')} className={INPUT} />
         </div>
       </div>
-      {!sizeOk || !quantityOk ? (
+      {!sizeOk || !quantityOk || overLimit ? (
         <p className="text-xs text-port-error">
           {!sizeOk ? `Size must be ${TABLETOP_SIZE_MM_MIN}–${TABLETOP_SIZE_MM_MAX}mm. ` : ''}
           {!quantityOk ? `Copies must be a whole number from 1 to ${TABLETOP_LIMITS.COMPONENT_QUANTITY_MAX}.` : ''}
@@ -324,15 +328,15 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
       ) : null}
       <div>
         <label htmlFor={`${idp}-text`} className="mb-1 block text-xs text-gray-400">Printed text (rules, flavor, labels) — laid out by the print sheet, not baked into the art</label>
-        <textarea id={`${idp}-text`} value={draft.text} onChange={set('text')} maxLength={TABLETOP_LIMITS.COMPONENT_TEXT_MAX} rows={3} className={INPUT} />
+        <LimitedTextarea id={`${idp}-text`} value={draft.text} onChange={set('text')} limit={TABLETOP_LIMITS.COMPONENT_TEXT_MAX} rows={3} className={INPUT} />
       </div>
       <div>
         <label htmlFor={`${idp}-prompt`} className="mb-1 block text-xs text-gray-400">Art prompt — the image subject only</label>
-        <textarea id={`${idp}-prompt`} value={draft.prompt} onChange={set('prompt')} maxLength={TABLETOP_LIMITS.COMPONENT_PROMPT_MAX} rows={3} className={INPUT} />
+        <LimitedTextarea id={`${idp}-prompt`} value={draft.prompt} onChange={set('prompt')} limit={TABLETOP_LIMITS.COMPONENT_PROMPT_MAX} rows={3} className={INPUT} />
       </div>
       <div>
         <label htmlFor={`${idp}-notes`} className="mb-1 block text-xs text-gray-400">Design notes (not printed)</label>
-        <textarea id={`${idp}-notes`} value={draft.notes} onChange={set('notes')} maxLength={TABLETOP_LIMITS.COMPONENT_NOTES_MAX} rows={2} className={INPUT} />
+        <LimitedTextarea id={`${idp}-notes`} value={draft.notes} onChange={set('notes')} limit={TABLETOP_LIMITS.COMPONENT_NOTES_MAX} rows={2} className={INPUT} />
       </div>
       {component.render?.status === 'failed' ? (
         <p className="text-xs text-port-error">Last render failed{component.render.error ? `: ${component.render.error}` : ''}.</p>
@@ -340,7 +344,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={saving || !draft.name.trim() || !sizeOk || !quantityOk}
+          disabled={saving || !draft.name.trim() || !sizeOk || !quantityOk || overLimit}
           className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
         >
           {saving ? 'Saving…' : 'Save'}

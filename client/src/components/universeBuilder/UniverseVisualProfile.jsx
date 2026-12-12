@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX, naturalUniverseVisualProfile, normalizeUniverseVisualProfile, visualProfileLook } from '../../../../server/lib/universeVisualProfile.js';
 import FilmLookControls from '../media/FilmLookControls.jsx';
@@ -8,7 +9,8 @@ export default function UniverseVisualProfile({ value, onChange }) {
   const id = useId();
   const [image, setImage] = useState(null);
   const [picking, setPicking] = useState(false);
-  const profile = normalizeUniverseVisualProfile(value);
+  const normalized = normalizeUniverseVisualProfile(value);
+  const profile = normalized && { ...normalized, generation: { ...normalized.generation, ...value?.generation } };
   const generation = patch => onChange({ ...profile, generation: { ...profile.generation, ...patch } });
   const finishing = patch => onChange({ ...profile, finishing: { ...profile.finishing, ...patch } });
   return (
@@ -28,7 +30,7 @@ export default function UniverseVisualProfile({ value, onChange }) {
         {profile.generation.enabled && <div className="grid gap-3 md:grid-cols-2">
           {[...PHOTOGRAPHY_FIELDS, { id: 'avoid', label: 'Avoid' }].map(field => <div key={field.id}>
             <label htmlFor={`${id}-${field.id}`} className="text-xs text-port-text-muted">{field.label}</label>
-            <textarea id={`${id}-${field.id}`} value={profile.generation[field.id]} maxLength={VISUAL_PROFILE_TEXT_MAX} rows={3} onChange={e => generation({ [field.id]: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-port-text" />
+            <LimitedTextarea id={`${id}-${field.id}`} value={profile.generation[field.id]} limit={VISUAL_PROFILE_TEXT_MAX} rows={3} onChange={e => generation({ [field.id]: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-port-text" />
           </div>)}
         </div>}
         <div>

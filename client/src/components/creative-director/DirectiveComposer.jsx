@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import useListResource from '../../hooks/useListResource.js';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import { listUniverseNames } from '../../services/apiUniverseBuilder.js';
@@ -62,14 +63,14 @@ export default function DirectiveComposer({
         <label htmlFor={`${idPrefix}-goal`} className="block text-sm text-port-text-muted mb-1">
           Goal
         </label>
-        <textarea
+        <LimitedTextarea
           id={`${idPrefix}-goal`}
           value={goal}
           disabled={disabled}
           onChange={(e) => patch({ goal: e.target.value })}
           placeholder="Produce a 6-issue noir comic in universe X, with covers, a polished manuscript, and a teaser trailer…"
           className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm h-28 font-mono disabled:opacity-50"
-          maxLength={CREATIVE_DIRECTOR_GOAL_MAX}
+          limit={CREATIVE_DIRECTOR_GOAL_MAX}
         />
       </div>
 

@@ -1,9 +1,12 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import useSettingsForm from '../../hooks/useSettingsForm';
 import { Save, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import { getSettings, updateSettings } from '../../services/apiSystem.js';
+
+const BIO_LIMIT = 2000;
 
 // Sharing display name + bio: the one form for the source attribution stamped on outgoing shares.
 // Owns load, dirty state and save so the Sharing page and the Settings tab cannot drift apart.
@@ -73,13 +76,13 @@ export default function SharingProfileForm() {
       </div>
       <div>
         <label htmlFor="sharing-bio" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Bio (optional)</label>
-        <textarea
+        <LimitedTextarea
           id="sharing-bio"
           value={values.sharingBio}
           onChange={(e) => set('sharingBio', e.target.value)}
           disabled={!ready}
           placeholder="Optional bio / contact note (visible to recipients)"
-          maxLength={2000}
+          limit={BIO_LIMIT}
           rows={3}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm resize-y"
         />
@@ -87,7 +90,7 @@ export default function SharingProfileForm() {
       <button
         type="button"
         onClick={handleSave}
-        disabled={!ready || !isDirty || saving}
+        disabled={!ready || !isDirty || saving || isTextOverLimit(values.sharingBio, BIO_LIMIT)}
         className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
       >
         {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Film, ImagePlus, LoaderCircle, Music2, X } from '../icons';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
@@ -58,7 +59,7 @@ export default function ReferenceAssetsSection({ draft, limits, update, assets, 
               </span>
               <button type="button" aria-label="Remove audio track" onClick={() => update({ audio: null })} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto text-gray-500 hover:text-port-error"><X className="h-4 w-4" /></button>
             </div>
-            <textarea aria-label="Audio notes" rows={2} value={draft.audio.notes} maxLength={limits?.audioNotesMax} onChange={(event) => update({ audio: { ...draft.audio, notes: event.target.value } })} placeholder="120 BPM; soft intro, drop at 0:16, fade at 0:40" className={`${inputClass} resize-y`} />
+            <LimitedTextarea aria-label="Audio notes" rows={2} value={draft.audio.notes} limit={limits?.audioNotesMax} onChange={(event) => update({ audio: { ...draft.audio, notes: event.target.value } })} placeholder="120 BPM; soft intro, drop at 0:16, fade at 0:40" className={`${inputClass} resize-y`} />
           </div>
         ) : (
           <div className="space-y-2">

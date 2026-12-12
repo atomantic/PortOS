@@ -1,3 +1,4 @@
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -107,13 +108,13 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
 }
 
 // The brief writer uses the page's one provider selection (the picker at the top of Run).
-function useBriefWriter({ draft, setDraft, selection }) {
+function useBriefWriter({ draft, setDraft, selection, overLimit }) {
   const [writingBrief, setWritingBrief] = useState(false);
 
   // The writer needs a world or some words to be faithful to — it is not a
   // blank-slate idea generator.
   const briefSeeds = !!(draft.universeId || draft.seedIdea.trim() || draft.concept.trim() || draft.title.trim());
-  const canWriteBrief = briefSeeds && !writingBrief;
+  const canWriteBrief = briefSeeds && !writingBrief && !overLimit;
 
   // Ask a model to write the brief from the universe's bible and canon cast,
   // the way a series or story is generated from a universe. The result lands in
@@ -201,10 +202,15 @@ export default function useCodeAnimationRunner({ jobId, draftId, selection }) {
   const promptStale = !!built && built.briefKey !== briefKey;
   const limits = options?.limits;
   const assets = useReferenceAssets({ draft, setDraft, update, options, limits });
-  const writer = useBriefWriter({ draft, setDraft, selection });
+  const briefOverLimit = isTextOverLimit(draft.styleNotes, limits?.styleNotesMax)
+    || isTextOverLimit(draft.seedIdea, limits?.seedIdeaMax)
+    || isTextOverLimit(draft.concept, limits?.conceptMax)
+    || isTextOverLimit(draft.cast, limits?.castMax)
+    || isTextOverLimit(draft.onScreenText, limits?.textMax);
+  const writer = useBriefWriter({ draft, setDraft, selection, overLimit: briefOverLimit });
   const generating = job?.id === jobId && job.status === 'running';
   const canceling = !!jobId && cancelingJobId === jobId;
-  const canBuild = draft.concept.trim().length > 0 && !building && !assets.uploading;
+  const canBuild = !briefOverLimit && !isTextOverLimit(draft.audio?.notes, limits?.audioNotesMax) && draft.concept.trim().length > 0 && !building && !assets.uploading;
 
   // Clear route-specific output before applying the newly selected resource.
   useEffect(() => {

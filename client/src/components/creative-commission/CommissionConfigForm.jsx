@@ -11,6 +11,7 @@
  * is fully controlled via `form` + `patchForm`.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
@@ -118,11 +119,11 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
           <h3 className="text-sm font-semibold text-gray-200">Brief</h3>
           <div>
             <label className={labelCls} htmlFor="commission-intent">Intent</label>
-            <textarea
+            <LimitedTextarea
               id="commission-intent"
               className={`${inputCls} min-h-[180px] leading-relaxed`}
               value={form.brief.intent}
-              maxLength={COMMISSION_INTENT_MAX}
+              limit={COMMISSION_INTENT_MAX}
               onChange={(e) => patchForm(['brief', 'intent'], e.target.value)}
               placeholder={INTENT_PLACEHOLDER}
             />
@@ -130,9 +131,6 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
               <p className="text-xs text-gray-500">
                 What to make, and the standing craft direction for how to make it.
               </p>
-              <span className="text-xs text-gray-500 shrink-0 tabular-nums">
-                {form.brief.intent.length}/{COMMISSION_INTENT_MAX}
-              </span>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -227,7 +225,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       <div className="flex items-center gap-2 border-t border-port-border pt-4">
         <button
           onClick={onSave}
-          disabled={saving}
+          disabled={saving || isTextOverLimit(form.brief.intent, COMMISSION_INTENT_MAX)}
           className="bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm font-medium"
         >
           {saving ? 'Saving…' : saveLabel}

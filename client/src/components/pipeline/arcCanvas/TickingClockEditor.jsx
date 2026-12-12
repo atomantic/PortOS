@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { TICKING_CLOCK_KINDS } from '../../../../../server/lib/storyArcLimits.js';
 import { Plus, Trash2, Clock } from '../../icons';
 
@@ -5,6 +6,8 @@ import { Plus, Trash2, Clock } from '../../icons';
 // into a single `tickingClock` object the parent stores under `draft`; the
 // reminder beats themselves are authored via the reader map, so this editor
 // shows their count but doesn't manage the list.
+export const TICKING_CLOCK_STAKES_LIMIT = 1000;
+
 export default function TickingClockEditor({ clock, disabled, onChange }) {
   const c = clock || {};
   const enabled = c.enabled === true;
@@ -82,14 +85,14 @@ export default function TickingClockEditor({ clock, disabled, onChange }) {
               />
             </div>
           </div>
-          <textarea
+          <LimitedTextarea
             id="ticking-clock-stakes"
             aria-label="Stakes"
             value={c.stakes || ''}
             onChange={(e) => patch({ stakes: e.target.value })}
             placeholder="Stakes — what happens if the clock runs out"
             rows={2}
-            maxLength={1000}
+            limit={TICKING_CLOCK_STAKES_LIMIT}
             disabled={disabled}
             className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-white text-sm"
           />

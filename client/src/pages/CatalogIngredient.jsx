@@ -1,3 +1,6 @@
+import { psychologyTextOverLimit } from '../components/universe/character/PsychologySection.jsx';
+import { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
+import { BIBLE_LIMITS } from '../lib/bibleLimits';
 /**
  * CatalogIngredient — detail/editor for a single catalog ingredient. Loaded
  * via /catalog/:type/:id (one untabbed scroll) or a library route
@@ -114,6 +117,14 @@ function IngredientEditor() {
   // editor for an unknown/orphaned type.
   const typeDef = getMergedType(record.type) || getCatalogType(record.type) || getCatalogType('idea');
   const fields = typeDef.editorFields || getCatalogType('idea').editorFields;
+  const longTextOverLimit = psychologyTextOverLimit(payload.psychology)
+    || isTextOverLimit(payload.voiceCanon?.description, BIBLE_LIMITS.VOICE_CANON_DESCRIPTION_MAX)
+    || isTextOverLimit(payload.voiceCanon?.defaultDelivery, BIBLE_LIMITS.VOICE_CANON_DELIVERY_MAX)
+    || (Array.isArray(payload.attachments) && payload.attachments.some(attachment =>
+      isTextOverLimit(attachment.significance, BIBLE_LIMITS.ATTACHMENT_SIGNIFICANCE_MAX)
+        || isTextOverLimit(attachment.origin, BIBLE_LIMITS.ATTACHMENT_ORIGIN_MAX)))
+    || fields.some(({ key, widget, maxLength }) => widget === 'textarea' && isTextOverLimit(payload[key], maxLength))
+    || (Array.isArray(payload.forms) && payload.forms.some(form => isTextOverLimit(form.description, BIBLE_LIMITS.FORM_DESCRIPTION_MAX)));
   // Prompt source for the Media panel's "Generate" affordance — derived from the
   // currently-edited payload + the live `tags` state (NOT record.tags) so unsaved
   // tweaks to the description or tags feed the next render's default prompt. The
@@ -169,8 +180,8 @@ function IngredientEditor() {
         </h1>}
         backLabel={backToVideo ? 'music video' : library?.label || 'Catalog'}
         isDirty={isDirty} overlongVideoDescription={editor.overlongVideoDescription} saving={saving}
-        saveDisabled={saving || lookSaving || editor.greyboxBusy || unlocking || characterActionBusy || editor.mergeBusy || identityReadOnly || !!externalDetails || !!editor.overlongVideoDescription}
-        onSave={editor.handleSave} readOnly={identityReadOnly} onDelete={editor.handleDelete}>
+        saveDisabled={longTextOverLimit || saving || lookSaving || editor.greyboxBusy || unlocking || characterActionBusy || editor.mergeBusy || identityReadOnly || !!externalDetails || !!editor.overlongVideoDescription}
+        onSave={longTextOverLimit ? undefined : editor.handleSave} readOnly={identityReadOnly} onDelete={editor.handleDelete}>
         <CatalogRedesignButton type={record.type} open={redesignOpen} controls="catalog-redesign"
           onToggle={() => setRedesignSession({ id, open: !redesignOpen })} />
         <CatalogUniversePanel key={`universe-${record.id}`} ingredient={record} context={record.universeContext}

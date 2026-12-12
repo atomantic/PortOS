@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle, Feather, RotateCcw, Save, Sparkles } from '../../icons';
 import { evaluateRhetoricAttempt, submitTrainingEntry, updatePostConfig } from '../../../services/apiMeatspace.js';
@@ -12,6 +13,8 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { uuidv4 } from '../../../lib/uuid';
 import { RHETORIC_MODES } from './trainerModes';
+
+const RESPONSE_LIMIT = 10000;
 
 const TRAINING_MODULE = 'rhetoric';
 const ROUND_SIZE = 5;
@@ -562,10 +565,10 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
       {!roundComplete ? <>
         <div className="mt-6 rounded-lg bg-port-bg border border-port-border p-4"><div className="text-xs uppercase tracking-wide text-port-accent mb-2">Prompt {promptIndex + 1}</div><p className="text-lg text-white">{prompt}</p></div>
         <label htmlFor="rhetoric-response" className="block mt-5 text-sm text-gray-300">Your attempt</label>
-        <textarea id="rhetoric-response" value={response} onChange={(event) => setResponse(event.target.value)} maxLength={10000} rows={5} autoFocus placeholder="Write without over-editing. The first live version is useful data." className="mt-2 w-full bg-port-bg border border-port-border rounded-lg px-3 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-port-accent resize-y" />
+        <LimitedTextarea id="rhetoric-response" value={response} onChange={(event) => setResponse(event.target.value)} limit={RESPONSE_LIMIT} rows={5} autoFocus placeholder="Write without over-editing. The first live version is useful data." className="mt-2 w-full bg-port-bg border border-port-border rounded-lg px-3 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-port-accent resize-y" />
         <div className="mt-4"><p className="text-sm text-gray-400 mb-2">How well did it meet the craft goal?</p><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" onClick={() => setRating(value)} aria-label={`Rate ${value} out of 5`} className={`px-4 py-2 rounded border text-sm ${rating === value ? 'border-port-accent bg-port-accent/20 text-white' : 'border-port-border text-gray-400 hover:text-white'}`}>{value}</button>)}</div></div>
         <div className="mt-5 border-t border-port-border pt-4"><p className="text-xs text-gray-500 mb-2">Quick check</p><ul className="grid gap-1 sm:grid-cols-3 text-xs text-gray-400">{selectedMode.checklist.map((item) => <li key={item}>· {item}</li>)}</ul></div>
-        <button type="button" onClick={submitResponse} disabled={!response.trim() || rating == null} className="mt-5 w-full rounded-lg bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 font-medium">Save attempt &amp; next</button>
+        <button type="button" onClick={submitResponse} disabled={!response.trim() || rating == null || isTextOverLimit(response, RESPONSE_LIMIT)} className="mt-5 w-full rounded-lg bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 font-medium">Save attempt &amp; next</button>
       </> : <div className="mt-6 text-center py-8">
         <CheckCircle size={42} className="mx-auto text-port-success" />
         <h3 className="mt-3 text-xl font-semibold text-white">Round complete</h3>

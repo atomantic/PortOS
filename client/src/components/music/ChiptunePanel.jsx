@@ -11,6 +11,7 @@
  * `settings.music.chiptune` so the next session starts where this one left off.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Wand2, Play, Square, Disc3, Gamepad2 } from '../icons';
@@ -24,6 +25,8 @@ import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';
 import { getApps } from '../../services/apiApps.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
+
+const PROMPT_LIMIT = 8000;
 
 const slugify = (s) => String(s || '').toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
 const DEFAULT_SUBDIR = 'game/assets/music';
@@ -273,7 +276,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   // letting two fire concurrently races those writes, so gate all three on
   // any one being in flight rather than just their own flag.
   const busy = generating || rendering || publishing;
-  const canGenerate = !!track?.id && !!prompt.trim() && !busy;
+  const canGenerate = !isTextOverLimit(prompt, PROMPT_LIMIT) && !!track?.id && !!prompt.trim() && !busy;
 
   return (
     <div className="space-y-2 border border-port-border rounded-lg p-3 bg-port-bg/40">
@@ -287,11 +290,11 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
 
       <label className="block">
         <span className="block text-[11px] uppercase tracking-wider text-gray-500 mb-1">Describe the music</span>
-        <textarea
+        <LimitedTextarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={2}
-          maxLength={8000}
+          limit={PROMPT_LIMIT}
           placeholder="Upbeat farm-chores theme — bouncy melody, walking bass, light hats, loops every 20s."
           className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
         />

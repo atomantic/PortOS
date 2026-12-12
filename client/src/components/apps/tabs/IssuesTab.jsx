@@ -54,6 +54,7 @@ export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_IS
           replanStatus={runs[runKey('replan', issue.number)]?.status}
           handleRun={handleRun}
           invalidReviewOverride={settings.invalidReviewOverride}
+          contextOverLimit={settings.contextOverLimit}
         />
       ))}
     </div>

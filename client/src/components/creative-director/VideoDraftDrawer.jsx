@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';
 import { VIDEO_REVIEW_CHECKPOINTS } from '../../../../server/lib/creativeDirectorPresets.js';
@@ -22,6 +23,9 @@ import { listMusicEngines } from '../../services/apiMusic.js';
 import { listTracks } from '../../services/apiTracks.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
 import { Clapperboard, FileText, Library } from '../icons';
+
+const STORY_LIMIT = 10000;
+const STYLE_LIMIT = 5000;
 
 const TABS = [{ id: 'brief', label: 'Brief', icon: FileText }, { id: 'production', label: 'Production', icon: Clapperboard }, { id: 'sources', label: 'Sources', icon: Library }];
 // Module-level so each fetcher identity is stable for useListResource.
@@ -69,7 +73,9 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
   const loadError = (res, what) => res.state === 'error' ? <ListLoadError className="mt-1" what={what} error={res.error} onRetry={res.retry} /> : null;
   const select = (key, label, choices, loadFailure = null) => <><label htmlFor={`video-draft-${key}`} className="block text-sm">{label}<select id={`video-draft-${key}`} className={fieldClass} value={form[key] || ''} onChange={e => change(key, e.target.value)}>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>{loadFailure}</>;
   const exactTarget = plan ? plan.totalSeconds : Math.min(Number(form.max), Math.max(Number(form.min), project?.targetDurationSeconds ?? Number(form.max)));
+  const overLimit = isTextOverLimit(form.userStory, STORY_LIMIT) || isTextOverLimit(form.styleSpec, STYLE_LIMIT);
   const save = async () => {
+    if (overLimit) return;
     if (!form.name?.trim()) { setTab('brief'); toast.error('Name is required'); return; }
     if (plan?.problem) { setTab('brief'); toast.error(plan.problem); return; }
     const min = plan ? exactTarget : Number(form.min), max = plan ? exactTarget : Number(form.max);
@@ -93,8 +99,8 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
     <fieldset disabled={saving} className="space-y-4">
       {tab === 'brief' && <>
         {input('name', 'Name', { maxLength: 200 })}
-        <label htmlFor="video-draft-userStory" className="block text-sm">Brief<textarea id="video-draft-userStory" value={form.userStory || ''} onChange={e => change('userStory', e.target.value)} className={fieldClass} rows={4} maxLength={10000} /></label>
-        <label htmlFor="video-draft-styleSpec" className="block text-sm">Style<textarea id="video-draft-styleSpec" value={form.styleSpec || ''} onChange={e => change('styleSpec', e.target.value)} className={fieldClass} rows={3} maxLength={5000} /></label>
+        <label htmlFor="video-draft-userStory" className="block text-sm">Brief<LimitedTextarea id="video-draft-userStory" value={form.userStory || ''} onChange={e => change('userStory', e.target.value)} className={fieldClass} rows={4} limit={STORY_LIMIT} /></label>
+        <label htmlFor="video-draft-styleSpec" className="block text-sm">Style<LimitedTextarea id="video-draft-styleSpec" value={form.styleSpec || ''} onChange={e => change('styleSpec', e.target.value)} className={fieldClass} rows={3} limit={STYLE_LIMIT} /></label>
         {plan ? <StoryboardVideoShots plan={plan} /> : <>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{input('min', 'Minimum duration (seconds)', { type: 'number', min: 5, max: 600 })}{input('max', 'Maximum duration (seconds)', { type: 'number', min: 5, max: 600 })}</div>
         <p className="text-sm text-port-text-muted" aria-live="polite">Exact target: {Number.isFinite(exactTarget) && Number(form.min) <= Number(form.max) ? `${exactTarget} seconds` : 'Choose a valid range'}. Existing targets are preserved within the range; new drafts use the maximum.</p>
@@ -140,7 +146,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
         <ul className="space-y-2">{(form.sources || []).map(source => <li key={`${source.kind}:${source.id}`} className="flex items-center justify-between gap-2 border border-port-border rounded p-2"><span>{source.kind}: {sourceOptions[source.kind]?.find(s => s.id === source.id)?.name || sourceOptions[source.kind]?.find(s => s.id === source.id)?.title || source.id}</span><button aria-label={`Remove ${source.kind} source ${source.id}`} onClick={() => change('sources', form.sources.filter(s => s !== source))}>Remove</button></li>)}</ul>
         <p className="text-sm text-port-text-muted">Attach up to 50 sources from existing creative records. Imported music and voice references remain attached until you remove them.</p>
       </>}
-      <div className="flex justify-end gap-2 border-t border-port-border pt-4"><button disabled={saving} onClick={onClose} className="px-3 py-2 rounded border border-port-border">Cancel</button><button disabled={saving || !!plan?.problem} onClick={save} className="px-3 py-2 rounded bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving…' : project?.status && project.status !== 'draft' ? 'Save production settings' : 'Save draft'}</button></div>
+      <div className="flex justify-end gap-2 border-t border-port-border pt-4"><button disabled={saving} onClick={onClose} className="px-3 py-2 rounded border border-port-border">Cancel</button><button disabled={saving || overLimit || !!plan?.problem} onClick={save} className="px-3 py-2 rounded bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving…' : project?.status && project.status !== 'draft' ? 'Save production settings' : 'Save draft'}</button></div>
     </fieldset>
   </Drawer>;
 }

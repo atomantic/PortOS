@@ -7,6 +7,7 @@
  * render prompt stays high-quality, but they're never shown.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Loader2, Sparkles, ImageIcon, Save, Trash2, ChevronDown, ChevronRight, Settings as SettingsIcon, Layers, Wand2 } from '../../icons';
@@ -50,6 +51,8 @@ import {
   pipelineImageCfgToRenderOpts,
 } from '../../../lib/pipelineImageDefaults';
 import { analyzeComicLettering } from '../../../lib/letteringDensity';
+
+const COVER_SCRIPT_LIMIT = 8000;
 
 // Severity → Tailwind text color for the inline lettering warnings. Mirrors the
 // editorial check's overflow-scaled severity.
@@ -413,6 +416,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   // is sent; render slots are written exclusively by the render route to
   // avoid blur-vs-render race conditions.
   const persistCoverFieldScript = async (field, nextScript) => {
+    if (isTextOverLimit(nextScript, COVER_SCRIPT_LIMIT)) return;
     const updated = await updatePipelineIssue(issue.id, {
       stages: { comicPages: { [field]: { script: nextScript } } },
     }, { silent: true }).catch((err) => {
@@ -425,9 +429,10 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   const handleRenderCoverField = async (field, variant) => {
     const isBack = field === 'backCover';
     const useProofToggle = isBack ? useProofForBackFinal : useProofForCoverFinal;
-    setBusyFor(field, variant, true);
     const useProofAsBase = variant === 'final' && useProofToggle;
     const draftText = isBack ? draftBackCoverScript : draftCoverScript;
+    if (isTextOverLimit(draftText, COVER_SCRIPT_LIMIT)) return;
+    setBusyFor(field, variant, true);
     const apiCall = isBack ? generatePipelineComicBackCover : generatePipelineComicCover;
     const bodyScriptKey = isBack ? 'backCoverScript' : 'coverScript';
     const label = isBack ? 'back cover' : 'cover';
@@ -576,7 +581,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
             <button
               type="button"
               onClick={() => handleRenderCoverField('cover', 'proof')}
-              disabled={busy.coverProof || coverProofInFlight || actionsGated}
+              disabled={busy.coverProof || coverProofInFlight || actionsGated || isTextOverLimit(draftCoverScript, COVER_SCRIPT_LIMIT)}
               title={actionsGated
                 ? 'Saving settings…'
                 : coverProofInFlight
@@ -603,7 +608,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
               type="button"
               onClick={() => handleRenderCoverField('cover', 'final')}
               disabled={
-                busy.coverFinal || coverFinalInFlight || actionsGated
+                busy.coverFinal || coverFinalInFlight || actionsGated || isTextOverLimit(draftCoverScript, COVER_SCRIPT_LIMIT)
                 || (useProofForCoverFinal && !coverProof?.filename)
               }
               title={finalButtonTooltip({
@@ -619,7 +624,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
             </button>
           </div>
         </div>
-        <textarea
+        <LimitedTextarea
           aria-label="Cover concept"
           value={draftCoverScript}
           onChange={(e) => setDraftCoverScript(e.target.value)}
@@ -629,7 +634,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           placeholder="Cover concept — describe the hero image, mood, lighting, framing. Series masthead and issue-number tag included in the prompt automatically."
           rows={3}
           className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
-          maxLength={8000}
+          limit={COVER_SCRIPT_LIMIT}
         />
         {(coverProof || coverFinal) ? (
           <div className="grid grid-cols-2 gap-2">
@@ -660,7 +665,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
             <button
               type="button"
               onClick={() => handleRenderCoverField('backCover', 'proof')}
-              disabled={busy.backProof || backProofInFlight || actionsGated}
+              disabled={busy.backProof || backProofInFlight || actionsGated || isTextOverLimit(draftBackCoverScript, COVER_SCRIPT_LIMIT)}
               title={actionsGated
                 ? 'Saving settings…'
                 : backProofInFlight
@@ -687,7 +692,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
               type="button"
               onClick={() => handleRenderCoverField('backCover', 'final')}
               disabled={
-                busy.backFinal || backFinalInFlight || actionsGated
+                busy.backFinal || backFinalInFlight || actionsGated || isTextOverLimit(draftBackCoverScript, COVER_SCRIPT_LIMIT)
                 || (useProofForBackFinal && !backProof?.filename)
               }
               title={finalButtonTooltip({
@@ -703,7 +708,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
             </button>
           </div>
         </div>
-        <textarea
+        <LimitedTextarea
           aria-label="Back cover concept"
           value={draftBackCoverScript}
           onChange={(e) => setDraftBackCoverScript(e.target.value)}
@@ -713,7 +718,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           placeholder="Back cover concept — illustration only. No text, no masthead. A quiet companion image: a single object, an aftermath beat, a distant silhouette."
           rows={3}
           className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
-          maxLength={8000}
+          limit={COVER_SCRIPT_LIMIT}
         />
         {(backProof || backFinal) ? (
           <div className="grid grid-cols-2 gap-2">

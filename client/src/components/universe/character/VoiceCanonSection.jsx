@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Plus, Trash2, Mic, BadgeCheck } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
@@ -107,16 +108,16 @@ export default function VoiceCanonSection({ entry, onPatch, disabled }) {
         commit({ description: item.description, sourcePolicy: 'designed' });
         setPickingDesign(false);
       }} />}
-      <textarea
+      <LimitedTextarea
         value={description.value} onChange={description.onChange} onBlur={description.onBlur}
         placeholder="Voice description: timbre, texture, breath, and register"
-        maxLength={L.VOICE_CANON_DESCRIPTION_MAX} disabled={disabled} rows={2}
+        limit={L.VOICE_CANON_DESCRIPTION_MAX} disabled={disabled} rows={2}
         aria-label="voice canon description" className={REL_INPUT_CLASS}
       />
-      <textarea
+      <LimitedTextarea
         value={delivery.value} onChange={delivery.onChange} onBlur={delivery.onBlur}
         placeholder="Default delivery: pacing, pauses, energy, and distance"
-        maxLength={L.VOICE_CANON_DELIVERY_MAX} disabled={disabled} rows={2}
+        limit={L.VOICE_CANON_DELIVERY_MAX} disabled={disabled} rows={2}
         aria-label="voice canon default delivery" className={REL_INPUT_CLASS}
       />
       <input

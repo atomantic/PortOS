@@ -18,7 +18,15 @@ describe('DeriveFromManuscriptPreview field caps', () => {
     const protagonistArc = screen.getByText('Protagonist arc').parentElement.querySelector('textarea');
     const issueTitle = screen.getByPlaceholderText('Issue title');
     expect(volumeTitle.maxLength).toBe(200);
-    expect(protagonistArc.maxLength).toBe(4000);
+    expect(protagonistArc).not.toHaveAttribute('maxlength');
+    const apply = screen.getByRole('button', { name: /apply/i });
+    const arcDraft = 'x'.repeat(4001);
+    fireEvent.change(protagonistArc, { target: { value: arcDraft } });
+    expect(protagonistArc).toHaveValue(arcDraft);
+    expect(apply).toBeDisabled();
+    fireEvent.click(apply);
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.change(protagonistArc, { target: { value: 'A short arc' } });
     expect(issueTitle.maxLength).toBe(300);
 
     const longTitle = 'x'.repeat(250);
