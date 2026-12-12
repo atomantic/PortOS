@@ -102,6 +102,10 @@ export const EXCLUSIVE_TESTS = [
   'test/guards/modules.guard.test.js',
   'test/guards/repo.guard.test.js',
   'test/guards/runtime.guard.test.js',
+  // The real dependency walk and nested launcher lifecycle keep their deadlines
+  // after parallel work has drained (#22730).
+  '../scripts/lib/testMemo.test.js',
+  '../scripts/run-ci-tests.test.js',
   // Three real nested runners need quiet startup, with owned cancellation.
   '../scripts/workspaceCaches.test.js',
   // Real nested launchers and Git subprocess workflows exceeded their existing
