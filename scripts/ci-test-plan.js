@@ -143,11 +143,11 @@ export function buildCiTestPlan(changedFiles, options = {}) {
 
 function buildSuitePlan(changedFiles, {
   trackedFiles = [],
-  // measureRepoImportReach() reports; each `selected` count can fan its
-  // runner's related plan out (see fansOut). null keeps the explicit-selector
-  // cap only.
+  // Import reach reports explain fan-out. The impact job supplies a cold
+  // selection measurement for server sizing when it has the checkout.
   serverReach = null,
   clientReach = null,
+  serverRelatedCount,
   // clientBrowserSuiteReach(): the real-Chromium client suites the change
   // reaches; 4–7 fan out to 2 shards and 8+ to the full client matrix.
   clientBrowserReach = null,
@@ -252,7 +252,10 @@ function buildSuitePlan(changedFiles, {
     smoke: hasServerSource || hasServerSeed,
     windows,
     windowsFiles: windows ? windowsContractTests(trackedSet) : [],
-  }, { appRouteOnly, serverReach, clientReach, clientBrowserReach, browserProfile: effectiveBrowserProfile });
+  }, {
+    appRouteOnly, serverReach, clientReach, clientBrowserReach, browserProfile: effectiveBrowserProfile,
+    serverRelatedCount,
+  });
 }
 
 function selectEarlySuitePlan(changed, trackedSet, {
@@ -460,7 +463,8 @@ const finishPlan = (plan, options = {}) => {
     ]).size,
   };
   const linuxShards = (runner) => {
-    const count = runnerShardCount(runner, plan[runner], reachSelected[runner], browserSuites[runner]);
+    const reach = runner === 'server' ? options.serverRelatedCount ?? reachSelected.server : reachSelected.client;
+    const count = runnerShardCount(runner, plan[runner], reach, browserSuites[runner]);
     return shardIndexes(count > 1 ? 'full' : plan[runner].mode, count);
   };
   const browserSuitesSelected = plan.browserFiles.length;
@@ -485,7 +489,7 @@ const finishPlan = (plan, options = {}) => {
     ...plan,
     browserShardCount,
     slashdo: needsSlashdoSubmodule(plan),
-    suiteReasons: suiteReasonsFor({ ...plan, shards, reachSelected, browserSuites }, options),
+    suiteReasons: suiteReasonsFor({ ...plan, shards, reachSelected, browserSuites, serverRelatedCount: options.serverRelatedCount }, options),
     shards,
   };
 };
@@ -512,7 +516,7 @@ function fullPlan(changedFiles, reason, options = {}) {
   }, options);
 }
 
-function main() {
+async function main() {
   const requestedFull = process.env.CI_FORCE_FULL === 'true';
   // A pull-request checkout is GitHub's merge ref; its first parent is the
   // base used for this exact plan. Non-PR full runs need no PR diff base.
@@ -544,7 +548,7 @@ function main() {
     changedFiles: changedFilesOverride,
     gatedBaseSha,
   });
-  const plan = buildCiTestPlan(changedFiles, {
+  const options = {
     trackedFiles,
     forceFull,
     forceFullReason,
@@ -568,8 +572,16 @@ function main() {
     gatedDependencyChanges,
     gatedBaseSha,
     predecessorGreenSha,
-  });
+  };
+  let plan = buildCiTestPlan(changedFiles, options);
+  if (plan.server.mode === 'related' && plan.shards.server.length === 1) {
+    const { countServerRelatedTests } = await import('./lib/testMemoRunner.js');
+    const serverRelatedCount = countServerRelatedTests(plan.server, process.cwd(), MAX_TARGETED_TEST_FILES + 1);
+    if (serverRelatedCount > MAX_TARGETED_TEST_FILES) {
+      plan = buildCiTestPlan(changedFiles, { ...options, serverRelatedCount });
+    }
+  }
   emitGitHubPlan(plan, { gatedBaseSha });
 }
 
-if (isDirectlyInvoked(import.meta.url)) main();
+if (isDirectlyInvoked(import.meta.url)) await main();

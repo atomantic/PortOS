@@ -15,7 +15,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, posix, sep } from 'node:path';
 import { BROWSER_SUITES } from './browserSuites.js';
-import { DB_TEST_INCLUDE } from './dbTestFiles.js';
+import { DB_TEST_INCLUDE, resolveDbTestFiles } from './dbTestFiles.js';
 import { WORKSPACE_TEST_CACHE_ROOTS } from '../../server/lib/workspaceTestCacheRoots.js';
 
 /**
@@ -65,6 +65,12 @@ export const CLIENT_TEST_EXCLUDE = Object.freeze(['**/node_modules/**', '**/.git
 export function browserOwnerExcludes({ env = process.env } = {}) {
   return env.PORTOS_CI_BROWSER_OWNER === 'unit'
     ? BROWSER_SUITES.map(path => path.slice('server/'.length)) : [];
+}
+
+/** Explicit server selectors must respect the same ownership as workspace discovery. */
+export function serverTestSelectors(files, env) {
+  const excluded = new Set([...browserOwnerExcludes({ env }).map((path) => `server/${path}`), ...resolveDbTestFiles(files)]);
+  return files.filter((path) => !excluded.has(path));
 }
 
 /**

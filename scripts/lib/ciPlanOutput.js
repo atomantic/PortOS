@@ -49,8 +49,8 @@ export const shardIndexes = (mode, count) => (
  * - `skip`: 1.
  * - Scoped (`files` or `related`) over the runner's cap of explicit selectors
  *   (MAX_TARGETED_TEST_FILES for server, CLIENT_FANOUT_TEST_FILES for client)
- *   or a `related` plan whose measured import reach (`serverReach.selected` /
- *   `clientReach.selected`) exceeds that cap (#16547 server, #17456 client):
+ *   or a `related` plan whose cold selection (server) or measured import
+ *   reach (client) exceeds that cap (#22653 server, #17456 client):
  *   FULL_SUITE_SHARDS[runner].
  * - A scoped client plan whose real-Chromium suites (`browserSuites`: explicit
  *   selectors plus, for `related`, the suites changed files reach) number at
@@ -59,7 +59,7 @@ export const shardIndexes = (mode, count) => (
  *   tests stay at or under CLIENT_FANOUT_TEST_FILES (#17616, #21379).
  * - Everything else stays on one runner. Record-aware selection
  *   (`recordedReach` in lib/testMemo/analyzer.js, #16424) narrows what a selected test
- *   actually runs; reach is measured, not assumed, so a small graph stays put.
+ *   actually runs. A small selection stays on one runner.
  *
  * No shard-count floor is needed: the runner slices the selection itself and
  * never hands Vitest `--shard`, so a shard whose slice is empty exits green.
@@ -96,6 +96,7 @@ const fanOutNote = (plan, runner) => {
   const count = plan.shards[runner].length;
   if (plan.full || count === 1) return '';
   const cap = runnerFanOutCap(runner);
+  if (runner === 'server' && plan.serverRelatedCount > cap) return `; cold related selection of at least ${plan.serverRelatedCount} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
   if (plan[runner].files.length > cap) return `; ${plan[runner].files.length} selected test files exceed the ${cap}-file cap, sharded ${count} ways`;
   if (plan[runner].mode === 'related' && plan.reachSelected[runner] > cap) return `; related import reach of ${plan.reachSelected[runner]} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
   const suites = plan.browserSuites?.[runner] ?? 0;
