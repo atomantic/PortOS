@@ -7,6 +7,18 @@ browsers rather than opening a visible tab. The
 [API router](../server/routes/htmlComposition.js) and
 [renderer](../server/services/htmlComposition/index.js) define the contract.
 
+## Creative Director video drafts
+
+To finish a Creative Director Video draft with motion graphics, enable **Finish with
+authored graphics and transitions** in the draft and choose a soundtrack or silent
+audio. After accepting the shots, open **Composition**, choose a code authoring provider
+and model, then generate a preview. With beat snapping enabled, soundtrack analysis sets
+the interior cut frames.
+
+Set a project film look and optional shot overrides before generating or regenerating.
+Preview with audio before accepting. The accepted render moves through the saved cut
+review checkpoints and appears in Media History, without a Music Video project.
+
 ## Page and render request
 
 Put `index.html` and its assets in a directory such as `data/compositions/example/`.
