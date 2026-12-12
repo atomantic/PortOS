@@ -3,6 +3,7 @@ import { Check, ChevronDown, Cpu, X } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
+import ListLoadError from '../ui/ListLoadError';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
 import { formatBytes, recommendedRamGb, timeUntil } from '../../lib/formatters';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
@@ -52,16 +53,10 @@ function getUseCaseTags(model) {
 export default function PlaygroundModelSidebar({
   backends, backendLabel, installedTargets, selectedTargets, toggleTarget, runningKeys,
   getLoadedOllamaModel, offlineRuntimes, loadingStatus, modelLoadError, runtimeError,
+  managedListingErrors, inventoryIncomplete, onRetry,
 }) {
   const [modelsOpen, setModelsOpen] = useState(false);
-  // Nothing is selectable — the install has no local models, or none that pass
-  // the hardware filter — so the narrow disclosure opens on that empty state
-  // instead of collapsing the prerequisite out of sight.
-  //
-  // Gated on the INSTALLED list, not on the selection: with models present the
-  // page auto-selects the first model, so an initially empty selection should
-  // leave the inventory collapsed. A manual close stays closed until the
-  // inventory changes.
+  // Show the missing prerequisite when the narrow picker has nothing to select.
   useEffect(() => {
     if (loadingStatus || installedTargets.length > 0) return;
     setModelsOpen(true);
@@ -115,11 +110,18 @@ export default function PlaygroundModelSidebar({
           </span>
         </button>
       </div>
+      {managedListingErrors.map(({ backend, message }) => (
+        <ListLoadError
+          key={backend}
+          what={`${backendLabel(backend)} models`}
+          error={{ message }}
+          onRetry={onRetry}
+          retrying={loadingStatus}
+        />
+      ))}
       <div id="local-llm-models" className={`${modelsOpen ? 'block' : 'hidden'} xl:block space-y-4`}>
-        {installedTargets.length === 0 && !loadingStatus ? (
-          <p className={`text-sm ${modelLoadError ? 'text-port-warning' : 'text-gray-500'}`}>
-            {modelLoadError || 'No installed local models found.'}
-          </p>
+        {installedTargets.length === 0 && !loadingStatus && !inventoryIncomplete ? (
+          <p className="text-sm text-gray-500">No installed local models found.</p>
         ) : (
           <div className="space-y-3">
             {backends.map((backend) => {
@@ -204,7 +206,7 @@ export default function PlaygroundModelSidebar({
             ))}
           </div>
         )}
-        {modelLoadError && installedTargets.length > 0 && (
+        {modelLoadError && (
           <p role="status" className="text-xs text-port-warning">Ollama and LM Studio could not be listed: {modelLoadError}</p>
         )}
         {runtimeError && (
