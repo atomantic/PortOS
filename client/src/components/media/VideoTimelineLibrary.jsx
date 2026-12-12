@@ -1,7 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import TabPills from '../ui/TabPills';
+import toast from '../ui/Toast';
+import { assetUrl } from '../../lib/videoTimelineModel';
 
 const LIBRARY_TABS = [
   { id: 'clips', label: 'Clips', icon: Film },
@@ -17,7 +19,55 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
     addClip, addStill, addOverlay, addBed,
   } = library;
   const addOverlayAtPlayhead = useCallback((image) => addOverlay(image, playheadRef.current, total), [addOverlay, playheadRef, total]);
-  const addBedAtPlayhead = useCallback((track) => addBed(track, playheadRef.current, total), [addBed, playheadRef, total]);
+  const audioRef = useRef(null);
+  const playRequestRef = useRef(null);
+  const [playingFilename, setPlayingFilename] = useState(null);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    return () => {
+      playRequestRef.current = null;
+      audio.pause();
+    };
+  }, [libraryTab]);
+
+  const stopAudition = useCallback(() => {
+    playRequestRef.current = null;
+    audioRef.current?.pause();
+    setPlayingFilename(null);
+  }, []);
+
+  const toggleAudition = useCallback((track) => {
+    if (playingFilename === track.filename) {
+      stopAudition();
+      return;
+    }
+    const audio = audioRef.current;
+    const src = assetUrl('music', track.filename);
+    if (!audio || !src) return;
+    if (audio.getAttribute('src') !== src) {
+      audio.pause();
+      audio.src = src;
+    }
+    const request = audio.play();
+    playRequestRef.current = request;
+    setPlayingFilename(track.filename);
+    request.catch(() => {
+      if (playRequestRef.current !== request) return;
+      stopAudition();
+      toast.error('Could not play this audio file.');
+    });
+  }, [playingFilename, stopAudition]);
+
+  const changeLibraryTab = (tab) => {
+    if (libraryTab === 'audio' && tab !== 'audio') stopAudition();
+    setLibraryTab(tab);
+  };
+  const addBedAtPlayhead = useCallback((track) => {
+    stopAudition();
+    addBed(track, playheadRef.current, total);
+  }, [addBed, playheadRef, stopAudition, total]);
 
   const catalogNotice = (kind) => {
     const status = catalogStatus[kind];
@@ -48,7 +98,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
         size="xs"
         tabs={LIBRARY_TABS}
         activeTab={libraryTab}
-        onChange={setLibraryTab}
+        onChange={changeLibraryTab}
         ariaLabel="Clip library"
         className="mb-2"
       />
@@ -82,13 +132,20 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
         </div>
       ))}
 
+      {libraryTab === 'audio' && <audio ref={audioRef} preload="none" onEnded={stopAudition} />}
       {libraryTab === 'audio' && catalogNotice('music')}
       {libraryTab === 'audio' && (musicTracks.length === 0 ? (
         !catalogStatus.music.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
       ) : (
         <div className="grid grid-cols-1 gap-1.5">
           {musicTracks.map((track) => (
-            <AudioRow key={track.filename} track={track} onAdd={addBedAtPlayhead} />
+            <AudioRow
+              key={track.filename}
+              track={track}
+              isPlaying={playingFilename === track.filename}
+              onToggleAudition={toggleAudition}
+              onAdd={addBedAtPlayhead}
+            />
           ))}
         </div>
       ))}

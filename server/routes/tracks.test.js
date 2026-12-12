@@ -164,10 +164,25 @@ describe('tracks routes', () => {
     expect(r.body.offset).toBe(1);
   });
 
-  it('GET /library returns the shared music library (not read as an id)', async () => {
+  it('GET /library joins track metadata by audio filename and preserves unlinked labels', async () => {
+    const linked = { filename: 'music-1.mp3', label: 'theme', sizeBytes: 10 };
+    const unlinked = { filename: 'music-2.mp3', label: 'untitled', sizeBytes: 20 };
+    const withoutArtist = { filename: 'music-3.mp3', label: 'song', durationSec: 44 };
+    musicLibrary.listMusicLibrary.mockResolvedValueOnce([linked, unlinked, withoutArtist]);
+    tracks.listTracks.mockResolvedValueOnce([
+      { audioFilename: 'missing.mp3', title: 'Wrong file' },
+      { audioFilename: linked.filename, title: 'Morning Walk', artist: 'Studio Band', durationSec: 75 },
+      { audioFilename: linked.filename, title: 'Another record' },
+      { audioFilename: withoutArtist.filename, title: 'Coda', artist: '', durationSec: 45 },
+    ]);
+
     const r = await request(app).get('/api/tracks/library');
     expect(r.status).toBe(200);
-    expect(r.body.tracks[0].filename).toBe('music-1.mp3');
+    expect(r.body.tracks).toEqual([
+      { ...linked, title: 'Morning Walk', artist: 'Studio Band', durationSec: 75 },
+      unlinked,
+      { ...withoutArtist, title: 'Coda' },
+    ]);
     expect(tracks.getTrack).not.toHaveBeenCalled();
   });
 
