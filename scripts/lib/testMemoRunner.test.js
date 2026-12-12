@@ -917,27 +917,45 @@ describe('planTestMemo and recordTestMemo', () => {
 
     const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
     const tracked = listRepositoryFiles(repoRootDir);
-    // Each snapshot changes at most one file. Reuse parsed facts while still
-    // letting the analyzer validate the bytes and lookups for each snapshot.
+    // The cases are overlays on one disk snapshot. Read unchanged inputs once
+    // while each analyzer still resolves and validates the overlay's facts.
+    const snapshot = readInput => {
+      const inputs = new Map();
+      return rel => {
+        if (!inputs.has(rel)) inputs.set(rel, readInput(rel));
+        return inputs.get(rel);
+      };
+    };
+    const read = snapshot(disk.read);
+    const list = snapshot(disk.list);
+    const kind = snapshot(disk.kind);
     const factsCache = createFactsCache();
-    const verdict = (test, changed, appended = '\n') => computeTestMemoKeys([test], {
-      workspace: 'server', listFiles: () => tracked, records: new Map([[test, bySuite.get(test)]]), factsCache,
-      fs: { ...disk, read: rel => rel === changed ? Buffer.concat([disk.read(rel), Buffer.from(appended)]) : disk.read(rel) },
-    }).get(test).recorded;
-    const baseline = verdict(suite);
+    const verdicts = (tests, changed, appended = '\n') => {
+      const keys = computeTestMemoKeys(tests, {
+        workspace: 'server', listFiles: () => tracked, records: bySuite, factsCache,
+        fs: {
+          ...disk,
+          read: rel => rel === changed ? Buffer.concat([read(rel), Buffer.from(appended)]) : read(rel),
+          kind,
+          list: rel => [...list(rel)],
+        },
+      });
+      return tests.map(test => keys.get(test).recorded);
+    };
+    const [baseline, mockedBaseline] = verdicts([suite, mocked]);
     expect(baseline, baseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(verdict(suite, 'scripts/doctor.js').key).toBe(baseline.key);
-    const changed = verdict(suite, 'server/services/backup/restore.js');
+    expect(verdicts([suite], 'scripts/doctor.js')[0].key).toBe(baseline.key);
+    const [changed] = verdicts([suite], 'server/services/backup/restore.js');
     expect(changed.memoizable).toBe(true);
     expect(changed.key).not.toBe(baseline.key);
-    expect(verdict(suite, reader).key).not.toBe(baseline.key);
-    const mockedBaseline = verdict(mocked);
+    const [changedReader, mockedChangedReader] = verdicts([suite, mocked], reader);
+    expect(changedReader.key).not.toBe(baseline.key);
     expect(mockedBaseline, mockedBaseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(verdict(mocked, reader).key).toBe(mockedBaseline.key);
+    expect(mockedChangedReader.key).toBe(mockedBaseline.key);
 
     // Replacing the scanner itself removes the basename guarantee.
     const scannerMock = "\nvi.mock('../../scripts/lib/migrationFiles.js', () => ({}));\n";
-    expect(verdict(suite, suite, scannerMock)).toMatchObject({
+    expect(verdicts([suite], suite, scannerMock)[0]).toMatchObject({
       memoizable: false,
       reasons: expect.arrayContaining([`${reader}: names a path through scripts/lib/migrationFiles.js, which the test mocks`]),
     });
