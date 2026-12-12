@@ -95,6 +95,9 @@ export async function extractCanonFromProse(universeId, opts = {}) {
     context: { universe: { id: universe.id, name: universe.name } },
     providerOverride: opts.providerOverride,
     modelOverride: opts.modelOverride,
+    effortDefault: opts.effortDefault,
+    onRunCreated: opts.onRunCreated,
+    onRunSettled: opts.onRunSettled,
     source: `universe-canon-${kind}`,
   }).then((result) => ({ kind, result }));
 

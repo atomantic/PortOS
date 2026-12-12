@@ -256,7 +256,7 @@ async function launchSeriesAutopilot(sId, options) {
       observerFindings: [],
     },
     activeChild: null,
-    activeLlmRunId: null,
+    activeLlmRunIds: new Set(),
     currentStep: null,
   };
   runs.set(sId, record);
@@ -563,7 +563,7 @@ async function launchSeriesAutopilot(sId, options) {
     } catch (err) {
       const message = (err?.message || String(err)).slice(0, 1000);
       // A step's LLM call can be stopped mid-flight — this run's Cancel reaches
-      // through to `stopRun(activeLlmRunId)`, /runs Stop kills the same pty, and
+      // through to `stopRun`, /runs Stop kills the same pty, and
       // a PortOS restart tree-kills it — and the prompt runner surfaces all
       // three as a RUN_CANCELED rejection rather than a step result the loop
       // could inspect. That is a lifecycle outcome, not an automation defect:

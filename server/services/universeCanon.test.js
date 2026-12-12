@@ -659,11 +659,12 @@ describe('universeCanon — extractCanonFromProse per-kind resilience', () => {
   it('forwards modelOverride to extractBible', async () => {
     const w = await seedUniverseWithCharacters([]);
     extractBibleMock.mockImplementation(async () => ({ extracted: [], runId: 'r', providerId: 'p', model: 'm' }));
+    const route = { effortDefault: 'low', onRunCreated: vi.fn(), onRunSettled: vi.fn() };
     await canonSvc.extractCanonFromProse(w.id, {
-      corpus: 'p', kinds: ['character'], providerOverride: 'anthropic', modelOverride: 'claude-x',
+      corpus: 'p', kinds: ['character'], providerOverride: 'anthropic', modelOverride: 'claude-x', ...route,
     });
     expect(extractBibleMock).toHaveBeenCalledWith(expect.objectContaining({
-      providerOverride: 'anthropic', modelOverride: 'claude-x',
+      providerOverride: 'anthropic', modelOverride: 'claude-x', ...route,
     }));
   });
 });

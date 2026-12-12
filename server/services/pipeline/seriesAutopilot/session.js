@@ -60,7 +60,7 @@ async function stopAutopilotLlm(record, runId) {
   // runner rejects the stop or has yet to register its execution handle.
   let code;
   try {
-    if (await stopRun(runId) || record.activeLlmRunId !== runId) return;
+    if (await stopRun(runId) || !record.activeLlmRunIds?.has(runId)) return;
     code = 'RUN_NOT_REGISTERED';
   } catch (error) {
     code = error?.code ?? 'STOP_FAILED';
@@ -86,7 +86,7 @@ export function cancelSeriesAutopilot(seriesId) {
   // Direct staged-LLM steps (arc, episode plan, foundation judge/repair) do
   // not have a delegated child coordinator. Stop their concrete run too; the
   // prompt runner reports fallback run ids through the same lifecycle hook.
-  if (run.activeLlmRunId) void stopAutopilotLlm(run, run.activeLlmRunId);
+  for (const id of run.activeLlmRunIds || []) void stopAutopilotLlm(run, id);
   return true;
 }
 
@@ -424,7 +424,8 @@ export const roleLlm = (record, role = 'creative') => {
 
 const runLifecycle = (record, role) => ({
   onRunCreated: (runId) => {
-    record.activeLlmRunId = runId;
+    // Character, place and object extraction run concurrently after prose.
+    (record.activeLlmRunIds ??= new Set()).add(runId);
     patchRunMetadata(runId, {
       autopilotSystem: 'series',
       seriesId: record.seriesId,
@@ -437,7 +438,7 @@ const runLifecycle = (record, role) => ({
     if (record.cancelRequested) void stopAutopilotLlm(record, runId);
   },
   onRunSettled: (runId) => {
-    if (record.activeLlmRunId === runId) record.activeLlmRunId = null;
+    record.activeLlmRunIds?.delete(runId);
   },
 });
 

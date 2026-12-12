@@ -17,13 +17,28 @@ it('keeps a canceled run available to retry when stopping the provider fails', a
   try {
     onRunCreated('test-llm');
     await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('llmRun=test-llm code=EPERM')));
-    expect(record.activeLlmRunId).toBe('test-llm');
+    expect(record.activeLlmRunIds).toEqual(new Set(['test-llm']));
     expect(cancelSeriesAutopilot(record.seriesId)).toBe(true);
     expect(stopRun.mock.calls).toEqual([['test-llm'], ['test-llm']]);
     onRunSettled('test-llm');
-    expect(record.activeLlmRunId).toBeNull();
+    expect(record.activeLlmRunIds.size).toBe(0);
   } finally {
     log.mockRestore();
+    runs.delete(record.seriesId);
+  }
+});
+
+it('cancels every still-running extraction when parallel calls settle out of order', () => {
+  const record = { seriesId: 'parallel', runId: 'autopilot', options: {}, clients: [] };
+  runs.set(record.seriesId, record);
+  stopRun.mockClear().mockResolvedValue(true);
+  try {
+    const { onRunCreated, onRunSettled } = providerIdOpts(record);
+    for (const id of ['character', 'place', 'object']) onRunCreated(id);
+    onRunSettled('place');
+    expect(cancelSeriesAutopilot(record.seriesId)).toBe(true);
+    expect(stopRun.mock.calls).toEqual([['character'], ['object']]);
+  } finally {
     runs.delete(record.seriesId);
   }
 });

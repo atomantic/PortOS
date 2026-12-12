@@ -61,10 +61,12 @@ describe('bibleExtractor — extractBible (characters)', () => {
 
   it('forwards source + providerOverride to runStagedLLM', async () => {
     stageRunner.runStagedLLM.mockResolvedValue({ content: { characters: [] }, runId: '', providerId: '', model: '' });
-    await extractBible({ kind: 'character', corpus: 'prose', source: 'pipeline-bible-character', providerOverride: 'override-id' });
+    const route = { effortDefault: 'low', onRunCreated: vi.fn(), onRunSettled: vi.fn() };
+    await extractBible({ kind: 'character', corpus: 'prose', source: 'pipeline-bible-character', providerOverride: 'override-id', ...route });
     const opts = stageRunner.runStagedLLM.mock.calls[0][2];
     expect(opts.source).toBe('pipeline-bible-character');
     expect(opts.providerOverride).toBe('override-id');
+    expect(opts).toMatchObject(route);
     expect(opts.returnsJson).toBe(true);
   });
 
