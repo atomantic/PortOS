@@ -14,6 +14,7 @@ import {
   gitResultError,
   rebaseInProgress
 } from './checkoutMutation.js';
+import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
@@ -70,7 +71,7 @@ export async function push(dir, branch = null) {
 async function pushAdmitted(dir, branch = null) {
   if (branch) assertSafeRef(branch);
   const args = branch ? ['push', 'origin', branch] : ['push'];
-  const result = await execGit(args, dir);
+  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED');
   return { success: true, output: result.stdout + result.stderr };
 }
 
@@ -134,7 +135,7 @@ export async function checkout(dir, branchName) {
 
 async function checkoutAdmitted(dir, branchName) {
   assertSafeRef(branchName);
-  await execGit(['checkout', branchName], dir);
+  await execGitMutation(['checkout', branchName], dir, 'GIT_CHECKOUT_FAILED');
   return { success: true, branch: branchName };
 }
 
@@ -151,7 +152,8 @@ export async function mergeBranch(dir, branchName) {
 
 async function mergeBranchAdmitted(dir, branchName) {
   assertSafeRef(branchName);
-  const result = await execGit(['merge', '--no-ff', branchName], dir);
+  const result = await execGitMutation(['merge', '--no-ff', branchName], dir, 'GIT_MERGE_FAILED')
+    .catch(error => throwMergeRefusal(dir, error));
   return { success: true, output: (result.stdout + result.stderr).trim() };
 }
 
@@ -168,7 +170,7 @@ export async function checkoutRemoteBranch(dir, branchName) {
 
 async function checkoutRemoteBranchAdmitted(dir, branchName) {
   assertSafeRef(branchName);
-  await execGit(['checkout', '-b', branchName, `origin/${branchName}`], dir);
+  await execGitMutation(['checkout', '-b', branchName, `origin/${branchName}`], dir, 'GIT_CHECKOUT_FAILED');
   return { success: true, branch: branchName };
 }
 

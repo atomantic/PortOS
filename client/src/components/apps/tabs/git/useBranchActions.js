@@ -93,8 +93,8 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
     setMerging(null);
     if (result?.success) {
       toast.success(`Merged ${branchName} into current branch`);
-      await loadGitInfo();
     }
+    await loadGitInfo();
   };
 
   const handleDeleteBranch = async (branchName, { local, remote }) => {

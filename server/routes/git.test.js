@@ -2,6 +2,7 @@ import { join, resolve } from 'path';
 import { homedir } from 'os';
 import { describe, it, expect, vi, beforeEach, } from 'vitest';
 import express from '../lib/http/index.js';
+import { ServerError } from '../lib/http/serverError.js';
 import { request } from '../lib/testHelper.js';
 import gitRoutes from './git.js';
 
@@ -161,6 +162,30 @@ function allowWorkspace() {
   statSync.mockReturnValue({ isDirectory: () => true });
   realpathSync.mockReturnValue(join(homedir(), 'example-project'));
 }
+
+describe('git route refusals', () => {
+  it.each([
+    ['/merge', gitSyncService.mergeBranch, { branch: 'feature' }, 'GIT_MERGE_CONFLICT', { conflicted: ['example.txt'] }],
+    ['/commit', gitStatusService.commit, { message: 'empty' }, 'GIT_COMMIT_FAILED'],
+    ['/push', gitSyncService.push, {}, 'GIT_PUSH_FAILED'],
+    ['/checkout', gitSyncService.checkout, { branch: 'missing' }, 'GIT_CHECKOUT_FAILED'],
+    ['/checkout-remote', gitSyncService.checkoutRemoteBranch, { branch: 'missing' }, 'GIT_CHECKOUT_FAILED'],
+    ['/stage', gitStatusService.stageFiles, { files: ['missing.txt'] }, 'GIT_STAGE_FAILED']
+  ])('returns 409 without logging a route crash for %s', async (route, service, data, code, context) => {
+    allowWorkspace();
+    const logError = vi.spyOn(console, 'error');
+    const message = 'Git refused the operation';
+    service.mockRejectedValueOnce(new ServerError(message, { status: 409, code, context }));
+    try {
+      const res = await request(makeApp()).post(`/api/git${route}`).send({ path: '/example/project', ...data });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ error: message, code, ...(context && { context }) });
+      expect(logError).not.toHaveBeenCalled();
+    } finally {
+      logError.mockRestore();
+    }
+  });
+});
 
 describe('git routes — active agent branch exclusion', () => {
   const WORKSPACE = '/Users/me/project';

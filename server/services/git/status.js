@@ -6,6 +6,7 @@ import { readRepoBranchSnapshot } from '../repoBranchSnapshot.js';
 import { parseStatus, parseDiffStat } from '../../lib/gitOutputParsers.js';
 import { PROTECTED_BRANCHES, validateFilePaths, toLiteralPathspec, assertSafeRef } from '../../lib/gitArgs.js';
 import { SEQUENCER_STATE, withCheckoutMutation } from './checkoutMutation.js';
+import { execGitMutation } from './mutationRefusal.js';
 
 // Unit-separated, not JSON: git does not escape a quote or backslash in a subject or author name.
 const COMMIT_LOG_FORMAT = '--format=%h%x1f%s%x1f%an%x1f%cI';
@@ -115,7 +116,7 @@ export async function stageFiles(dir, files) {
 
 async function stageFilesAdmitted(dir, files) {
   const safePaths = validateFilePaths(files).map(toLiteralPathspec);
-  await execGit(['add', '--', ...safePaths], dir);
+  await execGitMutation(['add', '--', ...safePaths], dir, 'GIT_STAGE_FAILED');
   return true;
 }
 
@@ -175,21 +176,22 @@ async function commitAdmitted(dir, message, { paths = [] } = {}) {
   const action = `portos-commit-${randomUUID()}`;
   // Rerere can fail AFTER commit updated the ref (#13292). Never repeat the
   // mutation or touch a lock. Timeouts/signals remain uncertain lifetime errors.
-  const result = await execGit(['commit', '-m', message, ...pathspecs], dir, {
-    ignoreExitCode: true, env: { ...process.env, GIT_REFLOG_ACTION: action }
-  });
-  if (result.exitCode !== 0) {
-    const readback = Number.isInteger(result.exitCode) && !result.terminated
+  let result;
+  try {
+    result = await execGitMutation(['commit', '-m', message, ...pathspecs], dir, 'GIT_COMMIT_FAILED', {
+      env: { ...process.env, GIT_REFLOG_ACTION: action }
+    });
+  } catch (error) {
+    if (error.code !== 'GIT_COMMIT_FAILED' && error.exitCode !== null) throw error;
+    const readback = Number.isInteger(error.exitCode) && !error.terminated
       ? await verifyCommitReadback(dir, before, action).catch(() => null) : null;
     const commitOutcome = {
-      command: 'commit', exitCode: result.exitCode, beforeHead: before.head,
+      command: 'commit', exitCode: error.exitCode, beforeHead: before.head,
       afterHead: readback?.after?.head ?? null,
       status: readback?.verified ? 'verified-committed' : 'unverified'
     };
     if (readback?.verified) return { hash: readback.after.head, message, commitOutcome };
-    throw Object.assign(new Error(result.stderr || `git exited with code ${result.exitCode}`), {
-      commitOutcome, ...(result.terminated ? { name: 'AbortError', terminated: true, signal: result.signal } : {})
-    });
+    throw Object.assign(error, { commitOutcome });
   }
   // Stop at the header's hash before bracketed hexadecimal text in the subject.
   const hashMatch = result.stdout.match(/^\[[^\r\n]*? ([a-f0-9]+)\]/m);

@@ -16,6 +16,7 @@ vi.mock('../../../services/apiGit.js', () => ({
   pushAllBranches: vi.fn(),
   rebaseAndPushDefaultBranch: vi.fn(),
   getGitDiff: vi.fn(),
+  mergeBranch: vi.fn(),
   stageFiles: vi.fn(),
   unstageFiles: vi.fn(),
   cleanupMergedBranches: vi.fn(),
@@ -41,6 +42,7 @@ import {
   getRemoteBranches,
   updateBranches,
   getGitDiff,
+  mergeBranch,
   unstageFiles,
   cleanupMergedBranches,
   resetToDefaultBranch,
@@ -116,6 +118,27 @@ describe('GitTab rebase and push', () => {
     await screen.findByText('View Diff');
     expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
   });
+});
+
+it('reloads status and shows the conflicted file when a merge is refused', async () => {
+  getGitInfo.mockResolvedValueOnce({ ...GIT_INFO, status: { clean: true, files: [] } });
+  getBranches.mockResolvedValue({ branches: [{ name: 'feature', current: false }] });
+  const message = 'Merge in progress with conflicts in "example.txt". Resolve the conflicts and commit, or run git merge --abort.';
+  mergeBranch.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'GIT_MERGE_CONFLICT' }));
+  render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Merge feature into current branch' }));
+  getGitInfo.mockResolvedValue({
+    ...GIT_INFO,
+    pendingOperations: ['merge'],
+    status: { clean: false, files: [{ path: 'example.txt', status: 'UU', staged: true }] }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+  expect(await screen.findByText('example.txt')).toBeInTheDocument();
+  expect(mergeBranch).toHaveBeenCalledWith('/repo', 'feature', { silent: true });
+  expect(toast.error).toHaveBeenCalledWith(`Merge failed: ${message}`);
+  expect(toast.success).not.toHaveBeenCalled();
 });
 
 describe('GitTab clean-on-origin action gating', () => {
