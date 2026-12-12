@@ -1,5 +1,5 @@
 /**
- * Shared PostgreSQL JSON-row store for 3D model records (Three.js, Image-to-3D).
+ * Shared PostgreSQL JSON-row store for 3D model records.
  *
  * Each row keeps the full record in `data` JSONB, with name/status/timestamps/deleted
  * mirrored as columns for list queries and audit triggers. The two domain db modules
@@ -12,7 +12,7 @@ import { toPgJson } from '../lib/pgJson.js';
 import { modelLifecycleEvents } from './modelLifecycleEvents.js';
 
 // `table` is interpolated into SQL, so it must come from this fixed list.
-const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models']);
+const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models', 'blender_models']);
 
 export const rowToModel = (row) => row?.data ?? null;
 
@@ -28,7 +28,7 @@ export function updateRun(runs, operationId, patch) {
   )));
 }
 
-export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents }) {
+export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents, deriveStatus, orderBy = 'updated_at DESC' }) {
   if (!ALLOWED_TABLES.has(table)) throw new Error(`Unknown model table: ${table}`);
 
   async function persist(exec, model) {
@@ -58,8 +58,8 @@ export function createJsonRowStore({ table, label, changedEvent, emitter = model
 
   async function listModels({ includeDeleted = false } = {}) {
     const result = includeDeleted
-      ? await query(`SELECT data FROM ${table} ORDER BY updated_at DESC`)
-      : await query(`SELECT data FROM ${table} WHERE deleted = FALSE ORDER BY updated_at DESC`);
+      ? await query(`SELECT data FROM ${table} ORDER BY ${orderBy}`)
+      : await query(`SELECT data FROM ${table} WHERE deleted = FALSE ORDER BY ${orderBy}`);
     return result.rows.map(rowToModel);
   }
 
@@ -87,6 +87,7 @@ export function createJsonRowStore({ table, label, changedEvent, emitter = model
       }
       const next = mutate(current);
       if (!next) return current;
+      if (deriveStatus) next.status = deriveStatus(next);
       next.updatedAt = new Date().toISOString();
       await persist(client.query.bind(client), next);
       changed = true;
