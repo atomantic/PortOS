@@ -26,6 +26,18 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
     if (event.key === 'Escape' || event.key === 'ArrowLeft') {
       event.preventDefault();
       onDismiss?.({ restoreFocus: true });
+    } else if (event.key === 'Tab') {
+      const links = ref.current?.querySelectorAll('a[href]');
+      const first = links?.[0];
+      const last = links?.[links.length - 1];
+      if (event.shiftKey && event.target === first) {
+        event.preventDefault();
+        onDismiss?.({ restoreFocus: true });
+      } else if (!event.shiftKey && event.target === last) {
+        // Restore the trigger before the focused link unmounts, then let the
+        // browser's native Tab move to the next control in the rail.
+        onDismiss?.({ restoreFocus: true });
+      }
     }
   };
   const groups = item.groups?.length ? item.groups : [{ label: '', children: item.children }];

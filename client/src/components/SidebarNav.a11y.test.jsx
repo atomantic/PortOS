@@ -200,5 +200,30 @@ describe('SidebarNav accessibility', () => {
         vi.useRealTimers();
       }
     });
+
+    it('restores focus and preserves native Tab movement at both flyout boundaries', () => {
+      renderRail();
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      const trigger = findSectionTrigger();
+      const label = trigger.getAttribute('aria-label');
+      act(() => trigger.focus());
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      const flyout = screen.getByRole('navigation', { name: `${label} pages` });
+      const links = within(flyout).getAllByRole('link');
+      const firstTab = fireEvent.keyDown(links[0], { key: 'Tab', shiftKey: true });
+      expect(firstTab).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+      expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
+
+      act(() => trigger.focus());
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      const reopened = screen.getByRole('navigation', { name: `${label} pages` });
+      const last = within(reopened).getAllByRole('link').at(-1);
+      const lastTab = fireEvent.keyDown(last, { key: 'Tab' });
+      expect(lastTab).toBe(true);
+      expect(document.activeElement).toBe(trigger);
+      expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
+      expect(nav).toBeInTheDocument();
+    });
   });
 });

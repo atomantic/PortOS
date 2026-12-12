@@ -6,7 +6,7 @@
  * default" becomes the active provider's default. Loaded on first open of
  * DefaultModelWidget.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Modal from './ui/Modal';
 import toast from './ui/Toast';
 import ProviderModelSelector from './ProviderModelSelector';
@@ -15,6 +15,7 @@ import { clearBrowserPick, saveDefaultModel } from '../hooks/useDefaultModel';
 import { describeSelection } from './defaultModelLabel';
 
 export default function DefaultModelDialog({ snapshot, onClose }) {
+  const titleRef = useRef(null);
   const [effort, setEffort] = useState(snapshot.effort);
   const [system, setSystem] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,9 +43,9 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
   const useSystem = () => { clearBrowserPick(); onClose(); };
 
   return (
-    <Modal open onClose={onClose} ariaLabelledBy="default-model-title" size="lg" usePortal
+    <Modal open onClose={onClose} ariaLabelledBy="default-model-title" initialFocusRef={titleRef} size="lg" usePortal
       panelClassName="space-y-4 rounded-xl border border-port-border bg-port-card p-4">
-      <h2 id="default-model-title" className="text-lg font-semibold text-white">Default model</h2>
+      <h2 ref={titleRef} tabIndex={-1} id="default-model-title" className="text-lg font-semibold text-white">Default model</h2>
       <ProviderModelSelector
         providers={providers}
         selectedProviderId={selectedProviderId}
