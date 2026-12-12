@@ -182,7 +182,7 @@ async function main() {
   }
 
   const repo = repoState(options.base);
-  const { baseRef, baseSha, head: headSha, indexPath } = repo;
+  const { baseRef, baseSha, commonDir, head: headSha, indexPath } = repo;
   if (headSha !== status.head) throw new Error('HEAD moved while pregate was planning; rerun on the resulting tree.');
   console.log(`🔎 Planning against ${baseRef} (${baseSha.slice(0, 9)}).`);
 
@@ -222,14 +222,14 @@ async function main() {
 
   if (!checkPregateDependencies(REPO_ROOT, repo, changedFiles)) process.exit(1);
   // Initialize the shared stage worker budget from the primary checkout.
-  pregateWorkerEnv(process.env, dirname(repo.commonDir));
+  pregateWorkerEnv(process.env, dirname(commonDir));
 
   const initialStages = planPregateStages(plan, stagePlanOptions);
   const owner = installOwnerCancellation();
   if (tree !== null) console.log(`🌳 Validating working tree ${tree.slice(0, 12)} at HEAD ${headSha.slice(0, 9)}.`);
 
   const stageRun = await runPregateStages(plan, stagePlanOptions, initialStages, {
-    owner, initialHashError, repoRoot: REPO_ROOT,
+    owner, initialHashError, repoRoot: REPO_ROOT, commonDir,
   });
   const { results, uncovered } = stageRun;
   const { failure, exitCode } = finalizePregateVerdict(REPO_ROOT, stageRun, {
