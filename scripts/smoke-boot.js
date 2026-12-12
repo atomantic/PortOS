@@ -26,7 +26,7 @@
 // The root is removed on every exit path, success or failure.
 
 import { spawn } from 'child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -65,18 +65,24 @@ const parseMs = (v, fallback) => {
 export function createSmokeRoot({ codeRoot = CODE_ROOT, tmpBase = tmpdir() } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpBase, 'portos-smoke-')));
   try {
-    writeFileSync(join(root, DISPOSABLE_ROOT_MARKER), 'Disposable PortOS boot-smoke root; deleted when the smoke exits.\n');
-    for (const dir of ['home', 'tmp']) mkdirSync(join(root, dir));
-    const referenceDir = join(root, 'data.reference');
-    const dataDir = join(root, 'data');
-    cpSync(join(codeRoot, 'data.reference'), referenceDir, { recursive: true, dereference: true });
-    seedDataDir({ referenceDir, dataDir });
-    rewriteAppsPortosRoot(dataDir, codeRoot);
+    seedSmokeRoot({ root, codeRoot });
   } catch (err) {
     rmSync(root, { recursive: true, force: true });
     throw err;
   }
   return root;
+}
+
+/** Seed an owned empty root so callers can clean it up even if interrupted during seeding. */
+export function seedSmokeRoot({ root, codeRoot = CODE_ROOT }) {
+  if (readdirSync(root).length !== 0) throw new Error('Smoke root must be empty before seeding');
+  writeFileSync(join(root, DISPOSABLE_ROOT_MARKER), 'Disposable PortOS boot-smoke root; deleted when the smoke exits.\n');
+  for (const dir of ['home', 'tmp']) mkdirSync(join(root, dir));
+  const referenceDir = join(root, 'data.reference');
+  const dataDir = join(root, 'data');
+  cpSync(join(codeRoot, 'data.reference'), referenceDir, { recursive: true, dereference: true });
+  seedDataDir({ referenceDir, dataDir });
+  rewriteAppsPortosRoot(dataDir, codeRoot);
 }
 
 /** The child's complete environment — built from an allowlist, never a spread. */

@@ -3,27 +3,12 @@ import { createHash } from 'crypto';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync, utimesSync } from 'fs';
 import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
-import { execFile } from 'node:child_process';
-import { createServer } from 'node:net';
-import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
-import { promisify } from 'node:util';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 
 import { scanMigrationFiles } from './lib/migrationFiles.js';
 import { runMigrations, listPendingMigrations, sourceDeclaresPurge } from './run-migrations.js';
-import { createSmokeRoot } from './smoke-boot.js';
 import { createProviderService } from '../server/lib/aiToolkit/providers.js';
-
-const execFileAsync = promisify(execFile);
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-async function reserveClosedPort() {
-  const server = createServer();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 const fsMocks = vi.hoisted(() => ({ readFailures: new Map(), realRename: null }));
 
@@ -155,79 +140,12 @@ export default {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it('runs pending file migrations and shipped reconcilers on a scratch root with PostgreSQL unreachable', async () => {
-    const scratchDir = createSmokeRoot({ codeRoot: REPO_ROOT });
-    try {
-      const closedPort = await reserveClosedPort();
-      // Plant one retired shipped prompt body and drop one shipped provider model so both reconcilers must run.
-      const hashesPath = join(scratchDir, 'data.reference', 'prompts', 'shipped-hashes.json');
-      const hashes = JSON.parse(readFileSync(hashesPath, 'utf8'));
-      const [promptRel, promptEntry] = Object.entries(hashes)[0];
-      const retiredBody = '# retired test prompt body\n';
-      promptEntry.retired = [...(promptEntry.retired || []), createHash('md5').update(retiredBody).digest('hex')];
-      writeFileSync(hashesPath, JSON.stringify(hashes, null, 2));
-      const installedPrompt = join(scratchDir, 'data', 'prompts', promptRel);
-      mkdirSync(dirname(installedPrompt), { recursive: true });
-      writeFileSync(installedPrompt, retiredBody);
-
-      const providersPath = join(scratchDir, 'data', 'providers.json');
-      const providersDoc = JSON.parse(readFileSync(providersPath, 'utf8'));
-      const [providerId, provider] = Object.entries(providersDoc.providers).find(([, p]) => Array.isArray(p.models) && p.models.length > 0);
-      const removedModel = provider.models.pop();
-      writeFileSync(providersPath, JSON.stringify(providersDoc, null, 2));
-
-      const shipped = await scanMigrationFiles(join(REPO_ROOT, 'scripts', 'migrations'));
-      const script = "import { runMigrations } from './scripts/run-migrations.js'; await runMigrations({ rootDir: process.env.PORTOS_DATA_ROOT });";
-      await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
-        cwd: REPO_ROOT,
-        env: {
-          PATH: process.env.PATH,
-          HOME: join(scratchDir, 'home'),
-          TMPDIR: join(scratchDir, 'tmp'),
-          NODE_ENV: 'test',
-          PORTOS_DATA_ROOT: scratchDir,
-          PGHOST: '127.0.0.1',
-          PGPORT: String(closedPort),
-          PGDATABASE: 'portos_test',
-        },
-        timeout: 30_000,
-      });
-
-      const applied = JSON.parse(readFileSync(join(scratchDir, 'data', 'migrations.applied.json'), 'utf8'));
-      expect(applied).toEqual(expect.arrayContaining(shipped));
-      expect(readFileSync(installedPrompt, 'utf8')).toBe(readFileSync(join(scratchDir, 'data.reference', 'prompts', promptRel), 'utf8'));
-      const updatedProviders = JSON.parse(readFileSync(providersPath, 'utf8'));
-      expect(updatedProviders.providers[providerId].models).toContain(removedModel);
-
-      // Also verify an existing-install upgrade (post-476 pure file migrations) in production mode with PG unreachable.
-      const preUpgradeApplied = shipped.slice(0, shipped.indexOf('484-approve-only-public-action.js'));
-      writeFileSync(join(scratchDir, 'data', 'migrations.applied.json'), JSON.stringify(preUpgradeApplied, null, 2));
-      writeFileSync(installedPrompt, retiredBody);
-      updatedProviders.providers[providerId].models = updatedProviders.providers[providerId].models.filter((m) => m !== removedModel);
-      writeFileSync(providersPath, JSON.stringify(updatedProviders, null, 2));
-
-      await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
-        cwd: REPO_ROOT,
-        env: {
-          PATH: process.env.PATH,
-          HOME: join(scratchDir, 'home'),
-          TMPDIR: join(scratchDir, 'tmp'),
-          NODE_ENV: 'production',
-          PORTOS_DATA_ROOT: scratchDir,
-          PGHOST: '127.0.0.1',
-          PGPORT: String(closedPort),
-          PGDATABASE: 'portos_test',
-        },
-        timeout: 30_000,
-      });
-
-      expect(JSON.parse(readFileSync(join(scratchDir, 'data', 'migrations.applied.json'), 'utf8'))).toEqual(shipped);
-      expect(readFileSync(installedPrompt, 'utf8')).toBe(readFileSync(join(scratchDir, 'data.reference', 'prompts', promptRel), 'utf8'));
-      expect(JSON.parse(readFileSync(providersPath, 'utf8')).providers[providerId].models).toContain(removedModel);
-    } finally {
-      rmSync(scratchDir, { recursive: true, force: true });
-    }
-  }, 60_000);
+  it('refuses fast ledger writes for a root without the disposable marker', async () => {
+    await expect(runMigrations({ rootDir, migrationsDir, scratchFastWrites: true }))
+      .rejects.toThrow('Fast migration ledger writes require a disposable test root');
+    expect(existsSync(appliedFile)).toBe(false);
+    expect(existsSync(join(dataDir, 'fixture-marker.txt'))).toBe(false);
+  });
 
   it('adopts a legacy data/migrations/.applied.json instead of re-running what it records', async () => {
     const legacyFile = join(dataDir, 'migrations', '.applied.json');

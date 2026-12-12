@@ -4,7 +4,7 @@ import { readFile, readdir, mkdir, rm, stat, writeFile, rename } from 'fs/promis
 import { basename, join, dirname } from 'path';
 import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
-import { isWorktreeRoot } from '../../server/lib/dataRoot.js';
+import { isDisposableRoot, isWorktreeRoot } from '../../server/lib/dataRoot.js';
 import { scanMigrationFiles } from './migrationFiles.js';
 import {
   DEFAULT_ROOT_DIR,
@@ -195,6 +195,8 @@ export async function runMigrations({
   // replays a pre-split snapshot's pending migrations through its split this
   // way, so the split sees what an in-order upgrade would have given it (#12813).
   through = null,
+  onPhaseComplete,
+  scratchFastWrites = false,
 } = {}) {
   // Backstop for #1947: a process booted from inside a CoS agent git worktree
   // (data/cos/worktrees/agent-*) has no gitignored data/ runtime tree, so
@@ -206,6 +208,11 @@ export async function runMigrations({
     return 0;
   }
 
+  // Crash-durability syncs only matter for a root that can be used again.
+  // The fresh smoke still publishes every ledger entry by atomic rename.
+  if (scratchFastWrites && (process.env.NODE_ENV !== 'test' || !isDisposableRoot(rootDir))) {
+    throw new Error('Fast migration ledger writes require a disposable test root');
+  }
   const appliedFile = appliedFilePath(rootDir);
 
   // Ensure data/ exists so we can persist applied state (migrationsDir
@@ -216,13 +223,20 @@ export async function runMigrations({
   // the read is only trustworthy while no other runner can append to it.
   const releaseLock = await acquireMigrationLock(lockDirPath(rootDir), { waitMs: lockWaitMs, pollMs: lockPollMs });
   try {
-    return await runPendingMigrations({ rootDir, migrationsDir, appliedFile, through });
+    return await runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, scratchFastWrites });
   } finally {
     await releaseLock();
   }
 }
 
-async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, through }) {
+async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, scratchFastWrites }) {
+  let phaseStarted = performance.now();
+  const finishPhase = (name) => {
+    const now = performance.now();
+    onPhaseComplete?.(name, Math.round(now - phaseStarted));
+    phaseStarted = now;
+  };
+
   if (await adoptLegacyAppliedList(rootDir)) {
     console.log('🧹 Moved data/migrations/.applied.json → data/migrations.applied.json');
   }
@@ -269,7 +283,7 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
   // the runner's normal static closure.
   const persistAppliedList = async () => {
     const { writeJsonAtomic } = await import('../migrations/_lib.js');
-    await writeJsonAtomic(appliedFile, applied);
+    await writeJsonAtomic(appliedFile, applied, { durable: !scratchFastWrites });
   };
 
   let disarmed = 0;
@@ -290,6 +304,7 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
     }
   }
   if (disarmed > 0) await persistAppliedList();
+  finishPhase('ledger and purge scan');
 
   let ran = 0;
   for (const file of through === null ? files : files.slice(0, files.indexOf(through) + 1)) {
@@ -315,6 +330,8 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
     console.log(`✅ ${ran} migration(s) applied`);
   }
 
+  finishPhase('file migrations');
+
   // Shipped prompt templates are recognized by retired hash, not by a
   // numbered migration per edit (#16090), so this runs on every complete pass,
   // after the chain. A `through` replay stops mid-chain; the next full run
@@ -322,8 +339,10 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
   if (through === null) {
     const { reconcileShippedPrompts } = await import('../migrations/shippedPromptHashes.js');
     await reconcileShippedPrompts({ rootDir });
+    finishPhase('shipped prompts');
     const { reconcileShippedProviderModels } = await import('../migrations/shippedProviderModels.js');
     await reconcileShippedProviderModels({ rootDir });
+    finishPhase('shipped provider models');
   }
   return ran;
 }
