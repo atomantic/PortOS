@@ -4,6 +4,9 @@
  * Pure leaf (no imports) so the browser can import it. The limit is counted on the joined text the model receives, separators included, so a request is refused for exactly the text that would otherwise have been cut.
  */
 
+// Context budget for identity documents supplied to an analyzer.
+export const MAX_TWIN_CONTENT_CHARS = 32_000;
+
 export const MAX_ANALYSIS_INPUT_CHARS = 32_000;
 
 /** Per-sample cap the request schemas apply before the joined limit is counted. */

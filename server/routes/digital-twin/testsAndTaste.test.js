@@ -139,7 +139,6 @@ describe('Digital Twin taste routes', () => {
   const provenance = {
     source: 'personalized',
     generatedQuestion: 'What kind of music do you enjoy?',
-    identityContextUsed: ['EXAMPLE.md'],
   };
   const sectionRoutes = [
     { method: 'get', suffix: '/next', service: taste.getNextQuestion },
@@ -175,13 +174,17 @@ describe('Digital Twin taste routes', () => {
     expect(service).not.toHaveBeenCalled();
   });
 
-  it('forwards personalized provenance with the answer', async () => {
+  it.each([
+    { identityContextUsed: ['EXAMPLE.md'] },
+    { identityContextUsed: [{ name: 'EXAMPLE.md', chars: 8000, sentChars: 3000 }] },
+  ])('forwards personalized provenance with the answer %j', async (context) => {
+    const metadata = { ...provenance, ...context };
     const saved = { section, questionId };
     taste.submitAnswer.mockResolvedValueOnce(saved);
-    const response = await request(app).post(base + '/taste/answer').send({ section, questionId, answer, ...provenance });
+    const response = await request(app).post(base + '/taste/answer').send({ section, questionId, answer, ...metadata });
     expect(response.status).toBe(200);
     expect(response.body).toEqual(saved);
-    expect(taste.submitAnswer).toHaveBeenCalledExactlyOnceWith(section, questionId, answer, provenance);
+    expect(taste.submitAnswer).toHaveBeenCalledExactlyOnceWith(section, questionId, answer, metadata);
   });
 
   it.each([{ questionId: 'music-fu-energy' }, null])('POST /taste/music/skip returns the next question %j', async (nextQuestion) => {
