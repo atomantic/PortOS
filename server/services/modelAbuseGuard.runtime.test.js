@@ -137,6 +137,20 @@ describe('Prompt Guard runtime lifecycle', () => {
 });
 
 describe('Prompt Guard setup diagnostics', () => {
+  it('reports a package probe timeout and keeps the classifier required', async () => {
+    const healthyExecFile = mock.execFile.getMockImplementation();
+    mock.execFile.mockImplementation((...args) => {
+      if (args[1][1].startsWith('import sys;')) return healthyExecFile(...args);
+      args.at(-1)(Object.assign(new Error('private runtime path'), { killed: true, signal: 'SIGTERM' }));
+    });
+    const { getModelAbuseGuardStatus, runModelAbuseScan } = await import('./modelAbuseGuard.js');
+    const status = await getModelAbuseGuardStatus();
+    expect(status).toMatchObject({ ready: false, modelCached: true, runtimeIssue: { code: 'runtime-probe-timeout' } });
+    expect(JSON.stringify(status)).not.toContain('private runtime path');
+    await expect(runModelAbuseScan({ content: 'A routine issue.' })).resolves.toMatchObject({ ok: false, code: 'security-guard-not-ready' });
+    expect(mock.spawn).not.toHaveBeenCalled();
+  });
+
   it('reports an import failure on status without exposing subprocess secrets or starting a repair', async () => {
     mock.execFile.mockImplementation((...args) => {
       if (args[1][1].startsWith('import sys;')) return args.at(-1)(null, { stdout: 'supported' });

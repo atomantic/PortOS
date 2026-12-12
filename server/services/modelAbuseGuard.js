@@ -65,7 +65,8 @@ const FALLBACK_GUARD_PYTHON = IS_WIN
   ? join(homedir(), '.portos', 'venv-prompt-guard', 'Scripts', 'python.exe')
   : join(homedir(), '.portos', 'venv-prompt-guard', 'bin', 'python3');
 const HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'run_prompt_guard.py');
-const RUNTIME_PROBE_TIMEOUT_MS = 30_000;
+// Cold imports and the install canary share the host with other local workloads.
+const RUNTIME_PROBE_TIMEOUT_MS = 120_000;
 const MAX_SCAN_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_INSTALL_EVENT_CHARS = 300;
 const MAX_PUBLIC_REVIEW_SNAPSHOT_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS * 3;
@@ -345,7 +346,16 @@ async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
       maxBuffer: 4_000,
     }),
   ).then(({ stdout }) => stdout.trim().split(/\r?\n/).pop() === '{"ready":true}')
-    .catch((error) => { runtimeIssue = setupIssue(error.stderr || error.message); return false; });
+    .catch((error) => {
+      runtimeIssue = error.killed && error.signal === 'SIGTERM'
+        ? {
+            code: 'runtime-probe-timeout',
+            message: 'The classifier package check exceeded its time limit.',
+            action: 'Let local workloads finish, then refresh Abuse Guard status.',
+          }
+        : setupIssue(error.stderr || error.message);
+      return false;
+    });
   if (!importsReady && !runtimeIssue) runtimeIssue = { code: 'package-version-mismatch', message: 'Installed classifier package versions do not match the pinned runtime.', action: 'Repair model-abuse guard to install the expected versions.' };
   cachedRuntime = { pythonPath, checkedAt: Date.now(), ready: importsReady };
   return importsReady;
