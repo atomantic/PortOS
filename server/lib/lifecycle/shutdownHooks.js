@@ -15,11 +15,6 @@ export function registerShutdownHook(name, fn) {
   hooks.set(name, fn);
 }
 
-/** Return the registered hook for `name`, or undefined if never registered. */
-export function getShutdownHook(name) {
-  return hooks.get(name);
-}
-
 /** Invoke the named hook if registered; otherwise return `fallback`. */
 export function runShutdownHook(name, fallback = undefined) {
   const fn = hooks.get(name);

@@ -533,11 +533,9 @@ async function savedLaunchConfig() {
   };
 }
 
-// `registerIdleDaemon`, the idle-minutes/keep-loaded reads, `markSlotstreamUsed`,
+// `registerIdleDaemon`, the idle-minutes/keep-loaded reads,
 // and `ensureSlotstreamRunning` all now live in `onDemand` (#8105) — see the
 // identical block in `mtplxServerManager.js`.
-export const markSlotstreamUsed = () => onDemand.markUsed();
-
 /** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
 export const waitForSlotstreamReady = (endpoint) => usesInstallSidecars()
   ? onDemand.waitForReady(endpoint)

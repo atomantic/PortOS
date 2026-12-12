@@ -385,8 +385,7 @@ async function bootDaemon(state) {
   // would respawn stale CD treatment/evaluate tasks before recovery can
   // mark them `completed`, racing two agents on the same project. The
   // promise resolves whether recovery ran successfully, was a no-op (no
-  // mid-flight projects), or wasn't called at all (markRecoveryDone is
-  // exposed for that case). 60s ceiling — recovery on a healthy boot
+  // mid-flight projects), or wasn't needed. 60s ceiling — recovery on a healthy boot
   // resolves in <100ms, but we'd rather pay a slow-boot tax than reopen
   // the duplicate-agent race when initMediaJobQueue or earlier startup
   // steps stall.

@@ -41,7 +41,6 @@ vi.mock('../services/pipeline/musicGen.js', async () => {
     findEngine: (id) => (Object.hasOwn(ENGINES, id) ? ENGINES[id] : null),
     getEngine: (id) => ENGINES[id] || ENGINES.musicgen,
     getEngineModel: (id, modelId) => (ENGINES[id] || ENGINES.musicgen).models.find((m) => m.id === modelId) || null,
-    isEngineReady: (engineId) => (gen.readyByEngine ? gen.readyByEngine[engineId] === true : gen.ready),
     // The route reads readiness through isEngineHealthy (the import probe), so
     // `gen.healthyByEngine` / `gen.healthy` drive it; both default to the same
     // `ready` knobs so existing cases keep their meaning.

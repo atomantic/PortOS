@@ -76,16 +76,6 @@ const ACESTEP15_SCRIPT = join(__dirname, '../../../scripts/ml/generate_acestep15
 const MINIMAX_MUSIC3_SCRIPT = join(__dirname, '../../../scripts/ml/generate_minimax_music3.py');
 const MINIMAX_MUSIC3_MLX_SCRIPT = join(__dirname, '../../../scripts/ml/generate_minimax_music3_mlx.py');
 export const MUSIC_RENDERER_BENCHMARK_GUIDE = 'docs/features/music-renderer-benchmarks.md';
-// Back-compat alias for the pre-multi-engine `buildMusicGenArgs` default.
-const SIDECAR_SCRIPT = MUSICGEN_SCRIPT;
-
-// MusicGen's practical clip-length window. It was trained on 30s windows and
-// degrades past that; the floor keeps at least one decoder step. Exported as
-// the module-level defaults for backward compatibility — `musicgen` is the
-// default engine, so these mirror its ENGINES entry.
-export const MIN_DURATION_SEC = 1;
-export const MAX_DURATION_SEC = 30;
-
 // MusicGen model tiers; medium is the default — a quality/speed balance that
 // fits comfortably in unified memory. Kept as a small in-module constant rather
 // than threaded through the image/video `media-models.json` registry, whose
@@ -513,23 +503,12 @@ export function formatEngineVramReadinessMessage(engineId, readiness, action = '
   return null;
 }
 
-// Whether a backend's venv interpreter exists. Cheap (an existsSync behind the
-// resolver's cache) but NOT sufficient for a readiness verdict — a failed
-// install leaves the interpreter with no packages, and this still says yes.
-// Prefer `isEngineHealthy` for anything that gates install/generate UI; this
-// stays as the synchronous "is there a venv at all" primitive.
-export function isEngineReady(engineId) {
-  const engine = getEngine(engineId);
-  return engine.hosted === true || engine.resolvePython() !== null;
-}
-
 // Whether a backend's venv can actually RUN — not just whether its interpreter
 // file exists. An install that dies partway (pip resolve failure, a killed
 // child, a lost network) leaves `venv-<engine>/…/python` behind with none of the
-// packages, and `isEngineReady` reports that corpse as provisioned forever: the
-// install endpoint then short-circuits with "already installed", the UI hides
-// the install affordance, and the engine can never be repaired from the app.
-// Same failure `isFlux2VenvHealthy` exists to prevent for the FLUX.2 venv.
+// packages, so the health probe reports it as unhealthy and the app can offer
+// installation again. `isFlux2VenvHealthy` guards against the same failure for
+// the FLUX.2 venv.
 //
 // Cached per engine because the probe spawns a Python process. `refresh: true`
 // forces a re-probe — the install path passes it so a venv that broke after the
@@ -563,8 +542,8 @@ export async function isEngineHealthy(engineId, { refresh = false } = {}) {
   return healthy;
 }
 
-// Drop a cached health verdict (or all of them). Called after an install so the
-// next readiness check re-probes the freshly-built venv.
+// Drop cached health verdicts; the install route requests a fresh probe, and
+// tests use this to reset the cache between cases.
 export function invalidateEngineHealth(engineId = null) {
   if (engineId) engineHealthCache.delete(engineId);
   else engineHealthCache.clear();
@@ -747,15 +726,6 @@ export function buildSidecarArgs({ engineId = DEFAULT_ENGINE_ID, pythonPath, scr
     args.push('--lyrics', composeMusicLyrics({ engine: engine.id, lyrics, durationSec: seconds }).sentLyrics);
   }
   return { bin: pythonPath, args };
-}
-
-/**
- * Back-compat wrapper: build the MusicGen sidecar argv. Pre-existing callers
- * and tests use this name; it forwards to the engine-agnostic builder pinned to
- * the `musicgen` engine.
- */
-export function buildMusicGenArgs({ pythonPath, scriptPath = SIDECAR_SCRIPT, runtimeDir = MUSICGEN_RUNTIME_DIR, repo, prompt, durationSec, outputPath }) {
-  return buildSidecarArgs({ engineId: 'musicgen', pythonPath, scriptPath, runtimeDir, repo, prompt, durationSec, outputPath });
 }
 
 /**

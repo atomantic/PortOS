@@ -3,8 +3,8 @@
  * Quick Capture can only offer the ingest path for a URL the server accepts.
  *
  * Also the client-only `INGEST_OPTIONS` — the single table of the three ingest artifacts (`key` /
- * `settingKey` / `fallback` / `label` / `hint`) — plus `defaultIngestOptions()` and
- * `ingestOptionsFromSettings(settings)`. Everything that enumerates the switches derives from that
+ * `settingKey` / `fallback` / `label` / `hint`) — plus `ingestOptionsFromSettings(settings)`.
+ * Everything that enumerates the switches derives from that
  * table; add an artifact there, not at each call site.
  */
 
@@ -39,10 +39,6 @@ export const INGEST_OPTIONS = [
     hint: 'mp3 kept next to the transcript',
   },
 ];
-
-/** The `{ captureTranscript, downloadVideo, ingestAudio }` bag before settings load. */
-export const defaultIngestOptions = () =>
-  Object.fromEntries(INGEST_OPTIONS.map((o) => [o.key, o.fallback]));
 
 /** Map a saved settings object onto the same bag, falling back per option. */
 export const ingestOptionsFromSettings = (settings) =>
