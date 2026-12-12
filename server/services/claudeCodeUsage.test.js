@@ -64,6 +64,16 @@ describe('parseUsageOutput', () => {
     });
   });
 
+  it('keeps the all-models window when the CLI includes its day counter', () => {
+    const reading = `Current week (all models): 1% used · day 4 of 7 · resets Jul 7 at 1pm (America/Los_Angeles)
+Current week (Fable): 2% used · resets Jul 7 at 1pm (America/Los_Angeles)`;
+    const { limits } = parseUsageOutput(reading, { now });
+    expect(limits).toMatchObject([
+      { key: 'week:all-models', percentUsed: 1, percentRemaining: 99, resetsAt: '2026-07-07T20:00:00.000Z' },
+      { key: 'week:fable', percentUsed: 2, percentRemaining: 98, resetsAt: '2026-07-07T20:00:00.000Z' },
+    ]);
+  });
+
   it('parses activity blocks with comma-separated counts and detail notes', () => {
     const { activity } = parseUsageOutput(SAMPLE);
     expect(activity).toHaveLength(2);
