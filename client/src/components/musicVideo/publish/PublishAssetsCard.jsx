@@ -106,6 +106,18 @@ export default function PublishAssetsCard({ project, publishKit }) {
                 <option value="crop">Crop from master</option>
               </select>
             </label>
+            {!crop && publishKit.verticalMode === 'auto' && (
+              <label className="flex flex-wrap items-center gap-2 text-xs">
+                Vertical length
+                <select value={publishKit.verticalSpan || 'hook'} disabled={publishKit.building}
+                  onChange={event => publishKit.setVerticalSpan(event.target.value)}
+                  className="rounded border border-port-border bg-port-bg px-2 py-1.5 min-h-11 pointer-fine:sm:min-h-0">
+                  <option value="hook">Hook slice</option>
+                  <option value="song">Song only (max 3:00, no credits)</option>
+                  <option value="full">Full video</option>
+                </select>
+              </label>
+            )}
             {publishKit.verticalMode === 'framed' && publishKit.verticalFrame && (
               <PublishVerticalPreview
                 key={`${project?.id || ''}:${project?.renderHistoryId || ''}`}
@@ -126,7 +138,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
             )}
             {crop?.preview && !crop.error && crop.preview.renderHistoryId === project.renderHistoryId && (
               <PublishCropPreview key={`${crop.preview.renderHistoryId}:${crop.preview.startSec}:${crop.preview.endSec}`}
-                preview={crop.preview} position={crop.position}
+                project={project} preview={crop.preview} position={crop.position}
                 span={publishKit.verticalSpan || 'hook'} onSpanChange={publishKit.setVerticalSpan}
                 onPosition={publishKit.setCropPosition} onMediaState={publishKit.setCropMediaState} />
             )}

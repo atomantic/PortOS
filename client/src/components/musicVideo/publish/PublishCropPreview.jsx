@@ -1,14 +1,14 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Pause, Play } from '../../icons';
 import { publishCropRect } from '../../../../../server/lib/musicVideo/musicVideoPublishCrop.js';
-import { verticalSafeZonesSvg } from '../../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
+import { verticalSafeZonesSvg, verticalSongSeconds } from '../../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
 
 // Scrub in 50 ms steps within the selected window.
 const STEPS_PER_SECOND = 20;
 const percent = (fraction) => `${fraction * 100}%`;
 const toSvgDataUri = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
-export default function PublishCropPreview({ preview, position, onPosition, onMediaState, span = 'hook', onSpanChange = null }) {
+export default function PublishCropPreview({ project, preview, position, onPosition, onMediaState, span = 'hook', onSpanChange = null }) {
   const { filename, width, height, startSec, endSec } = preview;
   const id = useId();
   const video = useRef(null);
@@ -17,11 +17,11 @@ export default function PublishCropPreview({ preview, position, onPosition, onMe
   const [scrub, setScrub] = useState(0);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [fullDurationSec, setFullDurationSec] = useState(endSec);
+  const [fullDurationSec, setFullDurationSec] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(true);
   const safeZonesUri = useMemo(() => toSvgDataUri(verticalSafeZonesSvg()), []);
-  const windowStart = span === 'full' ? 0 : startSec;
-  const windowEnd = span === 'full' ? Math.max(endSec, fullDurationSec) : endSec;
+  const windowStart = span === 'hook' ? startSec : 0;
+  const windowEnd = span === 'song' ? verticalSongSeconds(project, fullDurationSec) : span === 'full' ? Math.max(endSec, fullDurationSec) : endSec;
   const rect = publishCropRect(width, height, position);
   const maxX = publishCropRect(width, height, 1).x;
   const lastStep = Math.max(0, Math.ceil((windowEnd - windowStart) * STEPS_PER_SECOND) - 1);
@@ -98,9 +98,10 @@ export default function PublishCropPreview({ preview, position, onPosition, onMe
               const nextSpan = e.target.value;
               onSpanChange(nextSpan);
               setScrub(0);
-              if (video.current) { video.current.pause(); setPlaying(false); video.current.currentTime = nextSpan === 'full' ? 0 : startSec; }
+              if (video.current) { video.current.pause(); setPlaying(false); video.current.currentTime = nextSpan === 'hook' ? startSec : 0; }
             }} className="rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0">
               <option value="hook">Hook slice</option>
+              <option value="song">Song only (max 3:00, no credits)</option>
               <option value="full">Full video (TikTok)</option>
             </select>
           </div>
@@ -111,9 +112,9 @@ export default function PublishCropPreview({ preview, position, onPosition, onMe
         </label>
       </div>
       <div>
-        <label htmlFor={`${id}-time`}>Scrub {span === 'full' ? 'full video' : 'hook window'} ({Math.round(windowStart)}–{Math.round(windowEnd)} s)</label>
+        <label htmlFor={`${id}-time`}>Scrub {span === 'song' ? 'song' : span === 'full' ? 'full video' : 'hook window'} ({Math.round(windowStart)}–{Math.round(windowEnd)} s)</label>
         <input id={`${id}-time`} type="range" min="0" max={lastStep} value={scrub}
-          aria-valuetext={`${(scrub / STEPS_PER_SECOND).toFixed(2)} seconds into the ${span === 'full' ? 'video' : 'hook'}`}
+          aria-valuetext={`${(scrub / STEPS_PER_SECOND).toFixed(2)} seconds into the ${span === 'hook' ? 'hook' : 'video'}`}
           disabled={!ready || !lastStep} className="block w-full min-h-8 pointer-coarse:min-h-11"
           onChange={event => {
             const step = Number(event.target.value);
@@ -128,7 +129,7 @@ export default function PublishCropPreview({ preview, position, onPosition, onMe
           disabled={!ready} className="block w-full min-h-8 pointer-coarse:min-h-11"
           onChange={event => onPosition(Number(event.target.value) / 100)} />
       </div>
-      <p className="text-port-text-muted">Drag the guide or use the position slider. The crop stays fixed throughout the {span === 'full' ? 'video' : 'hook'}.</p>
+      <p className="text-port-text-muted">Drag the guide or use the position slider. The crop stays fixed throughout the {span === 'hook' ? 'hook' : 'video'}.</p>
     </div>
   );
 }

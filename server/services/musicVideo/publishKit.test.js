@@ -129,6 +129,19 @@ async function deliveredAudio(path, { checkFades, startSec, endSec } = {}) {
 }
 
 describe('publishing kit build (#9281)', () => {
+  it.skipIf(!ffmpeg)('exports just the song from zero without the credits or a hook offset', { timeout: 120000 }, async () => {
+    const id = await renderedProject();
+    await projects.mutateProjectRecord(id, current => ({ project: {
+      ...current, audioAnalysis: { durationSec: 26 },
+      creditsOutro: { enabled: true, title: 'Song', durationSec: 10 },
+    } }));
+    const { jobId } = await kit.startPublishKitBuild(id, { vertical: { mode: 'auto', span: 'song' } });
+    expect((await buildEnded(jobId)).type).toBe('complete');
+    const vertical = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'vertical-9x16');
+    expect(vertical).toMatchObject({ layout: 'fit', startSec: 0, endSec: 26 });
+    expect(await ffmpegService.probeVideoDuration(join(PATHS.videos, vertical.filename))).toBeCloseTo(26, 1);
+  });
+
   // Pins measured output metadata and no-upscale/aspect behavior through the actual build.
   it.skipIf(!ffmpeg).each([[1280, 720], [1920, 1080], [640, 640]])('measures a %i × %i social export without stretching or upscaling', { timeout: 120000 }, async (width, height) => {
     const { id } = await projects.createProject({ name: 'Synthetic dimensions' });

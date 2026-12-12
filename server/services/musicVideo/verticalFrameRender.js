@@ -80,6 +80,7 @@ export async function renderVerticalFramedVideo({
     ...videoArgs,
     ...audioFilter,
     ...audioArgs,
+    ...(frameOptions.span === 'song' ? ['-t', String(spanSec)] : []),
     '-shortest',
     '-y', outputPath,
   ];

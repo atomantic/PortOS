@@ -1,13 +1,16 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload.js';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Plus, RotateCcw, X } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
 import { getMusicVideoCreditsPrefill } from '../../services/apiMusicVideo.js';
 import CreditsOutroCanvas from './CreditsOutroCanvas.jsx';
 import {
-  CREDITS_OUTRO_COLORS, CREDITS_OUTRO_DEFAULTS, CREDITS_OUTRO_LIMITS, CREDITS_OUTRO_ROLES,
+  CREDITS_OUTRO_BG_IMAGE_PATTERN, CREDITS_OUTRO_COLORS, CREDITS_OUTRO_DEFAULTS, CREDITS_OUTRO_LIMITS, CREDITS_OUTRO_ROLES,
   CREDITS_OUTRO_SOCIAL_PLATFORMS, CREDITS_OUTRO_STYLES, normalizeCreditsOutro,
 } from '../../../../server/lib/musicVideo/musicVideoCreditsOutro.js';
+
+const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker.jsx'));
 
 // Lengths offered for the credits, in seconds (inside CREDITS_OUTRO_LIMITS).
 const LENGTHS = [6, 8, 10, 12, 15, 20, 25, 30];
@@ -56,6 +59,8 @@ function TextField({ id, label, value, placeholder = '', list, onCommit, multili
 }
 
 function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorCommit }) {
+  const [picking, setPicking] = useState(false);
+  const [imageError, setImageError] = useState(false);
   const shotStills = (project?.scenes || [])
     .filter((s) => s?.referenceImageId && /\.(?:png|jpe?g|webp)$/i.test(s.referenceImageId))
     .map((s, idx) => ({ id: s.referenceImageId, label: `Shot ${(s.order ?? idx) + 1}${s.label ? ` · ${s.label}` : ''}` }));
@@ -71,17 +76,30 @@ function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorC
             {CREDITS_OUTRO_STYLES.map((value) => <option key={value} value={value}>{STYLE_LABELS[value]}</option>)}
           </select>
         </div>
-        {(shotStills.length > 0 || hasMissingBg) && (
-          <div className="min-w-0">
-            <label htmlFor={id('bg-image')} className="mb-0.5 block text-xs text-port-text-muted">Background still</label>
-            <select id={id('bg-image')} value={bgId} onChange={(e) => commit({ backgroundImageId: e.target.value || null })} className={`${FIELD} w-full`}>
-              <option value="">None (solid / styled backdrop)</option>
-              {hasMissingBg && <option value={bgId}>Current still ({bgId})</option>}
-              {shotStills.map((shot) => <option key={`${shot.label}-${shot.id}`} value={shot.id}>{shot.label}</option>)}
-            </select>
-          </div>
-        )}
+        <div className="min-w-0">
+          <label htmlFor={id('bg-image')} className="mb-0.5 block text-xs text-port-text-muted">Background still</label>
+          <select id={id('bg-image')} value={bgId} onChange={(e) => commit({ backgroundImageId: e.target.value || null })} className={`${FIELD} w-full`}>
+            <option value="">None (solid / styled backdrop)</option>
+            {hasMissingBg && <option value={bgId}>Current still ({bgId})</option>}
+            {shotStills.map((shot) => <option key={`${shot.label}-${shot.id}`} value={shot.id}>{shot.label}</option>)}
+          </select>
+        </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="min-h-11 rounded border border-port-border px-3 text-sm hover:text-port-accent"
+          onClick={() => { setImageError(false); setPicking(true); }}>
+          Choose or upload background
+        </button>
+        {imageError && <p role="alert" className="text-xs">Choose a PNG, JPEG or WebP image.</p>}
+      </div>
+      {picking && (
+        <Suspense fallback={<p role="status">Loading gallery…</p>}>
+          <GalleryImagePicker open allowUpload onClose={() => setPicking(false)} onSelect={({ filename }) => {
+            if (!CREDITS_OUTRO_BG_IMAGE_PATTERN.test(filename)) return setImageError(true);
+            commit({ backgroundImageId: filename });
+          }} />
+        </Suspense>
+      )}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <label htmlFor={id('quote')} className="inline-flex min-h-11 items-center gap-2 text-sm">
           <input id={id('quote')} type="checkbox" checked={credits.quoteTitle !== false} onChange={(e) => commit({ quoteTitle: e.target.checked })} />
@@ -258,7 +276,20 @@ export default function CreditsOutroPanel({ project, onEditLocal, onSave, showPr
               </select>
             </div>
           </div>
-          <CreditsAppearance project={project} credits={credits} commit={commit} onColorEdit={editColor} onColorCommit={flushPendingColor} id={id} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button type="button" className="min-h-11 rounded border border-port-border px-3 text-sm hover:text-port-accent"
+              onClick={() => commit({
+                layout: 'grid', style: 'analog-16mm', titleFont: 'condensed', bodyFont: 'mono', quoteTitle: false,
+                fadeOut: false, accentColor: '#ffc178', labelColor: '#e8dacf', backgroundColor: '#100d1b', textColor: '#f4efe6',
+              })}>
+              Apply 16mm end card
+            </button>
+            <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={credits.fadeOut !== false} onChange={(e) => commit({ fadeOut: e.target.checked })} />
+              Fade out to black
+            </label>
+          </div>
+          <CreditsAppearance key={project.id} project={project} credits={credits} commit={commit} onColorEdit={editColor} onColorCommit={flushPendingColor} id={id} />
           <fieldset className="min-w-0 space-y-1">
             <legend className="mb-0.5 text-xs text-port-text-muted">Credit blocks</legend>
             <p className="text-xs text-port-text-muted">Give each block an optional heading and your own text. In Grid, each block gets its own cell.</p>

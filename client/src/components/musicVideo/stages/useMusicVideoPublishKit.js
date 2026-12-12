@@ -296,7 +296,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
       if (cropBlockedReason) return;
       const vertical = verticalMode === 'framed'
         ? { mode: 'framed', span: verticalSpan, ...verticalFrame }
-        : verticalSpan === 'full' ? { mode: verticalMode, span: 'full' } : undefined;
+        : verticalSpan !== 'hook' ? { mode: verticalMode, span: verticalSpan } : undefined;
       job.start({ crop, loudnessPreset, vertical }, projectId);
     },
     cancelBuild: job.cancel,

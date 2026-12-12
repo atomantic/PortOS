@@ -84,7 +84,7 @@ export const musicVideoPublishKitBuildSchema = z.object({
   }).strict().refine(({ startSec, endSec }) => endSec > startSec, { path: ['endSec'], message: 'Must be after the start time' }).optional(),
   vertical: z.object({
     mode: z.enum(['auto', 'crop', 'framed']).default('auto'),
-    span: z.enum(['hook', 'full']).default('hook'),
+    span: z.enum(['hook', 'full', 'song']).default('hook'),
     theme: z.enum(VERTICAL_FRAME_THEME_IDS).default('cinema-matte'),
     title: z.string().max(120).optional(),
     subtitle: z.string().max(160).optional(),
