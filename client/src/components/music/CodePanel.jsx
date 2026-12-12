@@ -449,6 +449,7 @@ export default function CodePanel({
     if (language !== target) switchLanguage(target, notify);
     undoSnapshotRef.current = null;
     resetSong();
+    setFrameError('');
     setCode(demo.song);
     rememberCode(demo.song, target);
     refreshScore();
@@ -456,6 +457,7 @@ export default function CodePanel({
     showBoardUndoToast(demo.toast || `Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       resetSong();
+      setFrameError('');
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
       refreshScore();
