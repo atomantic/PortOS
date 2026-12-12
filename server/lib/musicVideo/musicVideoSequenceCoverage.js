@@ -32,7 +32,7 @@ import {
 } from '../falVideoModels.js';
 import { authoredShotPrompt } from './musicVideoShotPrompt.js';
 import { isPerformanceScene, ltxReferenceFrames } from './musicVideoShotTiming.js';
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 const EPS = 1e-6;
 

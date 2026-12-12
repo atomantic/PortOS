@@ -30,7 +30,7 @@
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 import { AUTO_REVIEW_CHECKS } from './autoReview.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const CHECK_VALUES = new Set(['pass', 'fail']);
 const LIP_SYNC_NOT_MEASURED_REASON = 'Lip-sync was not measured: no temporal analyzer is installed';

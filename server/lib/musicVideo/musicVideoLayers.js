@@ -17,7 +17,7 @@
 
 import { isEndFrameImageEffect } from './musicVideoImageEffects.js';
 import { isContinuingScene, resolveSourceTake, scenePlayableClipId } from './musicVideoSourceTake.js';
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 // `endImage` is an optional style-break frame a clip ends on (#11173).
 export const TAKE_SLOT = Object.freeze({ image: 'referenceImageId', video: 'videoHistoryId', endImage: 'endImageId' });

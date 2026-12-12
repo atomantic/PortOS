@@ -59,7 +59,7 @@ import { excerptRangeFits } from '../../lib/musicVideo/musicVideoExcerptRange.js
 import { admittedRenderMap } from '../renderActivity.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { projectFrameHold } from './frameHold.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const projectExcerptRenders = admittedRenderMap('music-video-excerpt', { noun: 'music video draft render', link: (key) => `/music-video/${encodeURIComponent(key)}` });
 const runner = createProjectJobRunner({

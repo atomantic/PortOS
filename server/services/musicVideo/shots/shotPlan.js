@@ -30,7 +30,7 @@ import { deliveryNotesWithin } from '../../../lib/lyricMarkers.js';
 import { singerWithin } from '../../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { snapSectionsToGrid } from '../audioAnalysis.js';
 import { GROK_VIDEO_DURATIONS } from '../../../lib/grokVideoClip.js';
-import { round3 } from '../../../lib/roundNumber.js';
+import { round3 } from '../../../lib/primitives/roundNumber.js';
 
 const EPS = 1e-6;
 const SECTION_LABEL_MAX = 120;

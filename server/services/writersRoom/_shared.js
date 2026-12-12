@@ -7,7 +7,7 @@ import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 // The one set of write queues for Writers Room records, shared by the local
 // mutators (local.js), the sync merges (both store backends) and tombstone

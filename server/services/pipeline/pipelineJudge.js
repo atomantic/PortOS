@@ -46,7 +46,7 @@ import { getIssue, listIssues } from './issues.js';
 import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const STAGE = 'pipeline-judge-issue';
 

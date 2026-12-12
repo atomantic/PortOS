@@ -8,7 +8,7 @@
  * file stays, so a trimmed edge can be dragged back out to the file's edge.
  */
 
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 

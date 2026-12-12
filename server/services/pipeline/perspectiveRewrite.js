@@ -35,7 +35,7 @@ import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { pickAnalyzableContent } from './editorialAnalysis.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const REWRITE_STAGE = 'pipeline-pov-rewrite';
 const ANALYSIS_STAGE = 'pipeline-pov-analysis';

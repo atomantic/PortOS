@@ -38,7 +38,7 @@ import {
   musicVideoDocumentRevisionNoteSchema,
   musicVideoReactiveSectionSchema,
 } from '../../lib/musicVideo/musicVideoValidation.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 export const COMPOSITION_VERSION = 1;
 

@@ -18,7 +18,7 @@ import { coldOpenPlan, coldOpenScenes, normalizePreMusic, preMusicEffect } from 
 import { nameShots } from './productionReview.js';
 import { shotSegmentDir } from './shotSegmentPaths.js';
 import { atempoChain } from '../videoTimeline/audioBedMix.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const RATE = 48000;
 const FORMAT = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;

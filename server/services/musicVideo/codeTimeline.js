@@ -12,7 +12,7 @@
 
 import { CODE_FPS } from './codeFrame.js';
 import { musicVideoSongFeaturesSchema } from '../../lib/musicVideo/musicVideoValidation.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 function finite(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;

@@ -8,7 +8,7 @@
 
 import { detectVocalPhrases } from './lyricAlignCore.js';
 import { lyricTokens } from '../timedText.js';
-import { round3 } from '../../../lib/roundNumber.js';
+import { round3 } from '../../../lib/primitives/roundNumber.js';
 
 const VOCABLE = /^(?:o+h*|a+h+|a+|l+a+|w+o+a*h*|w+h+o+a+h*|m+|n+a+|h+m+|o+w+|u+h+)$/;
 const MIN_VOICED_SEC = 0.15;

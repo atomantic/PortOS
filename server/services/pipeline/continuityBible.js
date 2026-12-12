@@ -35,7 +35,7 @@ import { seriesStore, getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { collectManuscriptSections, sectionsCorpus } from './arcPlanner.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const STAGE = 'pipeline-continuity-bible';
 

@@ -45,7 +45,7 @@
  * Every frame is a pure function of song time. Browser-safe; its only import is the pure `round3` leaf.
  */
 
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 export const TITLE_CARD_POSITIONS = Object.freeze(['lower-left', 'lower-right', 'upper-left', 'upper-right', 'lower-center', 'center']);
 /**

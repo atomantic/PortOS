@@ -5,7 +5,7 @@
  */
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock } from '../../lib/promptFencing.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 

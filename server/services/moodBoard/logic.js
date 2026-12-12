@@ -18,7 +18,7 @@ import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { localImageFilename, assetBasename } from '../../lib/localImageFilename.js';
 import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';
 import { isStr } from '../../lib/textUtils.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 // Bound the inline items[] so a single board row's JSONB can't grow without
 // limit (a board is loaded/serialized whole on every read/write). Far above any

@@ -38,8 +38,7 @@ import {
   PENDING_ATTACHMENT_MARKER_PREFIX,
   PENDING_ATTACHMENT_MARKER_PATTERN,
 } from '../../lib/persistent/persistentMindAttachmentOwnership.js';
-import { nowIso } from '../../lib/nowIso.js';
-
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 export const attachmentFailure = (error, { code = 'INVALID_ATTACHMENT', status = 400 } = {}) => ({
   success: false,

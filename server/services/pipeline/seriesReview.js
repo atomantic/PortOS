@@ -62,7 +62,7 @@ import { checkSeriesCanonReadiness, canonDescriptionInputs } from './canonReadin
 import { pickCanon } from './seriesCanon.js';
 import { getReview, seedReviewFromFindings } from './manuscriptReview.js';
 import { generateManuscriptFix, acceptManuscriptFix } from './manuscriptFix.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 // The stage whose provider/model pins the free-text-feedback routing call, so a
 // user observation about the manuscript is judged on the SAME provider the arc

@@ -12,7 +12,7 @@
  * Browser-safe.
  */
 
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 export const PRE_MUSIC_DURATION_RANGE = Object.freeze({ min: 0.5, max: 120 });
 export const PRE_MUSIC_DEFAULT_DURATION_SEC = 4;

@@ -18,7 +18,7 @@
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { parseLyricSheet } from '../../lib/lyricMarkers.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const MAX_CUE_TEXT = 500;
 const MAX_SEC = 36000;
