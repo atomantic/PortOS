@@ -33,7 +33,7 @@ vi.mock('./genome.js', () => ({ getSnpIndex: async () => null }));
 import { PATHS } from '../lib/fileUtils.js';
 import { importToPortOS } from './mortalLoomStore.js';
 import { getDailyAlcohol, logDrink, removeDrink } from './meatspace/meatspaceAlcohol.js';
-import { getDailyNicotine } from './meatspace/meatspaceNicotine.js';
+import { getDailyNicotine, removeNicotine } from './meatspace/meatspaceNicotine.js';
 import { getBodyHistory } from './meatspace/meatspaceHealth.js';
 import { getConfig } from './meatspace/meatspace.js';
 
@@ -104,6 +104,28 @@ it('keeps native identity on retry: no duplicates, no resurrected deletions, equ
   expect(days.map(entry => [entry.date, entry.alcohol.drinks.length])).toEqual([['2026-01-03', 2], ['2026-01-02', 2]]);
   expect(await drinkIds()).toEqual([undefined, undefined, 'ML-A', 'ML-B']);
   expect(days.find(entry => entry.date === '2026-01-02').alcohol.standardDrinks).toBe(2);
+});
+
+it('skips a native id-less row after its imported copy was deleted', async () => {
+  const date = '2026-01-03';
+  const legacyDrink = { ...beer(undefined, date), preparation: 'Example note' };
+  const legacyNicotine = { date, product: 'Example pouch', mgPerUnit: 6, count: 2 };
+  await source({ alcoholDrinks: [legacyDrink], nicotineEntries: [legacyNicotine] });
+  expect(await importToPortOS()).toMatchObject({ added: { alcoholDrinks: 1, nicotineEntries: 1 } });
+  await removeDrink(date, 0);
+  await removeNicotine(date, 0);
+
+  await source({
+    alcoholDrinks: [legacyDrink, { ...legacyDrink, id: 'new-native-drink' }],
+    nicotineEntries: [legacyNicotine],
+  });
+  expect(await importToPortOS()).toMatchObject({
+    added: { alcoholDrinks: 1, nicotineEntries: 0 },
+    skipped: { alcoholDrinks: 1, nicotineEntries: 1 },
+  });
+  expect(await drinkIds()).toEqual(['new-native-drink']);
+  expect((await getDailyAlcohol())[0].alcohol.standardDrinks).toBe(1);
+  expect(await getDailyNicotine()).toEqual([]);
 });
 
 it('keeps local writes and overlapping imports made after preflight', async () => {
