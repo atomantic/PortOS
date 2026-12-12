@@ -11,6 +11,7 @@ import { fileInvestigationTask, __resetInvestigationCircuit } from './investigat
 import { investigationFingerprint } from '../lib/investigationTasks.js';
 import { errorEvents } from '../lib/errorHandler.js';
 import { ERROR_CATEGORIES } from '../lib/aiToolkit/errorDetection.js';
+import { isHardProviderUsageLimitError } from '../lib/persistent/persistentMindUsageLimit.js';
 import { registerProviderRecoveryHandlers } from './provider/providerRecoveryHooks.js';
 
 // Track recent errors to prevent duplicate auto-fix tasks
@@ -452,6 +453,8 @@ export function _resetAutoFixerForTests() {
 async function handleAIProviderError(error) {
   const ctx = error.context || {};
   if ([ERROR_CATEGORIES.RUNTIME_BUDGET_EXHAUSTED, ERROR_CATEGORIES.OUTPUT_LIMIT].includes(ctx.errorAnalysis?.category)) return;
+  // Persistent Mind owns the quota pause and recovery probe for its pinned calls.
+  if (ctx.source === 'cos-persistent-mind' && isHardProviderUsageLimitError(ctx.errorAnalysis)) return;
 
   // A content/safety refusal is not a provider fault — we know exactly why it
   // failed (the model declined the prompt), so there's nothing for a CoS agent

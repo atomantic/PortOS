@@ -1734,14 +1734,17 @@ describe('persistent mind supervisor', () => {
       expect(mock.scheduled.has(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID)).toBe(true);
     });
 
-    it('autopauses on a hard Cursor usage-limit error instead of climbing failureCount', async () => {
+    it.each([
+      ['a Cursor quota banner', new Error("You've hit your usage limit Get Cursor Pro to keep going.")],
+      ['a structured runner verdict', Object.assign(new Error('Provider exited'), { errorAnalysis: { category: 'usage-limit' } })],
+    ])('autopauses on %s instead of climbing failureCount', async (_label, error) => {
       const priorFailures = 2;
       mock.root.persistentMind = {
         ...createDefaultPersistentMindState(),
         failureCount: priorFailures,
       };
       const run = vi.fn(async () => {
-        throw new Error("You've hit your usage limit Get Cursor Pro to keep going.");
+        throw error;
       });
       await supervisor.registerPersistentMindTurnAdapter({
         prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),

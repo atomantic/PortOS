@@ -10,7 +10,7 @@ import {
   unknownArchitectureRule,
   unsupportedModelRule,
 } from './internal/errorPatterns/provider.js';
-import { rateLimitRule, usageLimitRule, extractWaitTime, isRateLimitStatus, normalizeRateLimitHeaders } from './internal/errorPatterns/rateLimits.js';
+import { rateLimitRule, usageLimitRule, USAGE_LIMIT_BANNER_SIGNATURE, extractWaitTime, isRateLimitStatus, normalizeRateLimitHeaders } from './internal/errorPatterns/rateLimits.js';
 import { spawnRule, networkRule, timeoutRule } from './internal/errorPatterns/cliProcess.js';
 import { authRule, billingRule, isAuthErrorStatus } from './internal/errorPatterns/authBilling.js';
 
@@ -111,11 +111,16 @@ export function analyzeError(errorText, exitCode = null, { prompt } = {}) {
 
   for (const errorPattern of ERROR_PATTERNS) {
     if (errorPattern.pattern.test(text)) {
+      // A preceding CLI notice can contain an unrelated duration (e.g. time
+      // until sign-in expires). Use the quota banner for both fields.
+      const usageBanner = errorPattern === usageLimitRule
+        && text.split('\n').find(line => USAGE_LIMIT_BANNER_SIGNATURE.test(line));
+      const diagnostic = usageBanner || text;
       return {
         hasError: true,
         category: errorPattern.category,
-        message: extractErrorMessage(text),
-        waitTime: errorPattern.extractWaitTime ? extractWaitTime(text) : null,
+        message: extractErrorMessage(diagnostic),
+        waitTime: errorPattern.extractWaitTime ? extractWaitTime(diagnostic) : null,
         requiresFallback: errorPattern.requiresFallback,
         actionable: errorPattern.actionable,
         suggestedFix: errorPattern.suggestedFix
