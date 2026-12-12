@@ -161,16 +161,45 @@ export const formatEntry = ({ path, summary, exports, importers }) =>
   `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}${importers === undefined ? '' : ` — ${importers} importers`}`;
 
 async function runAreaDiscovery(query) {
-  const { getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
+  const { FEATURE_AREAS, getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
+  if (!query) {
+    for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) console.log(`${id} — ${label}`);
+    return 0;
+  }
   const area = getFeatureArea(query.toLowerCase());
   const file = query.replaceAll('\\', '/').replace(/^\.\//, '');
   const areas = area ? [area] : areasForFile(file);
   if (!area) {
     const { trackedFiles } = await import('./lib/trackedFiles.js');
     const relativeFile = !isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file;
-    if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file)
-      || lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory() !== false) {
-      console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+    const isDirectory = lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory();
+    if (relativeFile && isDirectory) {
+      const tracked = trackedFiles(ROOT, [`:(top,glob)${file}/**`]);
+      if (!tracked.length) {
+        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        return 1;
+      }
+      const counts = new Map(FEATURE_AREAS.map(({ id }) => [id, 0]));
+      let shared = 0;
+      for (const path of tracked) {
+        const owners = areasForFile(path);
+        if (!owners.length) shared++;
+        for (const owner of owners) counts.set(owner.id, counts.get(owner.id) + 1);
+      }
+      for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) {
+        if (counts.get(id)) console.log(`${id} — ${label}: ${counts.get(id)} files`);
+      }
+      console.log(`shared code: ${shared} files`);
+      return 0;
+    }
+    if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file) || isDirectory !== false) {
+      if (query.includes('/') || query.includes('\\')) {
+        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        return 1;
+      }
+      const matches = FEATURE_AREAS.filter(({ id, label, codeGlobs }) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+      for (const { id, label } of matches) console.log(`${id} — ${label}`);
+      console.log('Run --area alone to list all feature areas.');
       return 1;
     }
   }
@@ -198,12 +227,12 @@ const DISCOVERY_MODES = new Set(['--routes', '--nav', '--area']);
 
 async function runDiscovery([mode, ...terms]) {
   if (!DISCOVERY_MODES.has(mode) || terms.some((term) => term.startsWith('--'))
-    || (mode === '--area' && (terms.length !== 1 || !terms[0]))) {
+    || (mode === '--area' && terms.length > 1)) {
     console.error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --area <id|file>');
     return 2;
   }
 
-  if (mode === '--area') return runAreaDiscovery(terms[0]);
+  if (mode === '--area') return runAreaDiscovery(terms[0] ?? '');
   const rows = await discoveryRows(mode);
   const needles = terms.map((term) => term.toLowerCase());
   const matches = rows.filter((entry) => {

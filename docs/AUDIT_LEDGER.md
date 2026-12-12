@@ -22,6 +22,8 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Replace hand-written `vi.mock` factories with shared fakes | 2026-12-04: about 14,000 factories; the failure they could cause appeared in 0 of 448 agent runs | Size cost only | That failure class starts appearing in runs |
 | Widen the test memo's static rule to catch under-keyed tests | 2026-12-04 | It would make most tests unmemoizable; the runtime read check (#21599) covers it | - |
 | Replace the Babel floating-async guard with Biome `noFloatingPromises` | 2026-12-04: only tried on a toy fixture | Needs a real-tree experiment first | Someone runs that experiment |
+| Run the DB suites in the default pregate | 2026-12-11: 11 of the last 120 failed CI runs had DB test failures; 10 were real branch breakages and `pregate -- --full` already runs them | Keep DB suites in the full plan | Re-open when the share passes one in five |
+| Rename test fixtures to one suffix | 2026-12-11: about 120 files use six patterns | Path churn without behavior; the audit classifies them | - |
 
 ## Server and data
 
@@ -43,6 +45,9 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove the headless-via-runner spawn path | 2026-12-04: 0 runs in 30 days | It gives restart durability for non-TUI CLI providers on other installs | Owner decision |
 | Merge the sharing per-kind tables into one descriptor | 2026-12-11 | A parity test already guards drift; merging risks import cycles | A new record kind is added and the edit list hurts |
 | Regroup the top-level `server/services` files | 2026-12-04 | Done as far as it pays (#21202) | - |
+| Move FableLoom batch, export and fal runners onto Music Video project job runner | 2026-12-11 | That runner addresses jobs by stream job id, which these do not use | - |
+| Fix PM2 status read timeouts | 2026-12-11: 31 in six weeks, each during one-minute load averages of 100–900 on 18 cores due to other workloads | Not a PortOS defect | Re-open when one occurs at normal load |
+| Log provider content-safety refusals below stderr | 2026-12-11: about 32 in six weeks; no classifier distinguishes refusal from failure | No reliable classification signal | Re-open when a provider reports refusals with a code |
 
 ## Process
 
@@ -53,6 +58,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Server-owned CI wait from PR open | 2026-12-04: run slots idle 82% of the time; 15% of PRs need a post-PR fix | A blocking watch costs no tokens; a handoff path exists for measured backlog | Run slots become the bottleneck |
 | Stop the churn in `scripts/setup-image-video.sh` and `taskPromptDefaults/integrity.snapshot.json` | 2026-12-04 | Hash-pinned dependency refreshes and per-prompt versioning, both deliberate | - |
 | Prune path pins in `server/lib/importScoping.test.js` | 2026-12-04 | Edits follow file moves; the value of each pin could not be judged quickly | Someone audits the pins one by one |
+| Agent runs blocked | 2026-12-11: 17 of 58 runs in three days; 8 traced to a prompt sentence fixed by `6819621b00`, remainder deliberate handoffs | No additional process defect measured | Re-open when an unexplained blocker recurs |
 
 ## Client
 
@@ -67,6 +73,9 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Rewrite `useCosPageData.js` / `useCosSocketSync.js` | 2026-12-11 | Settled since the #18643 rework; no read-order fix since 2026-12-03 | New read-order fixes appear |
 | Replace per-tab stale-response counters with `useLatestRequest` | 2026-12-11 | Guards are present and the rule is in `client/src/AGENTS.md` | - |
 | Split the icons chunk; remove dead CSS; remove orphan modules | 2026-12-04 | One 23 KB chunk; scans came back clean | - |
+| Unify client copies of peer outbound and category gate | 2026-12-11 | Compared with server functions; no drift because `syncEnabled` derives from category map | - |
+| Stop Instances handlers re-reading after `updatePeer` (22 sites) | 2026-12-11 | Re-read refreshes sync status, costs little and guards stale responses | - |
+| Restructure provider and model hooks (`useProviderModels`, `useTaskModelPins`, `useReviewerModelOptions`) | 2026-12-11 | Fixes follow new provider capabilities, not structural faults | - |
 
 ## Music Video
 

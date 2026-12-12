@@ -51,7 +51,7 @@ describe('repository health audit', () => {
     const { boot, hygiene } = await audit(root);
     expect(boot).toEqual({ status: 'complete', files: 3, unresolvedFrom: [],
       largest: [{ path: 'server/services/start.js', files: 2 }] });
-    expect(hygiene).toEqual({ status: 'complete', testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'],
+    expect(hygiene).toEqual({ status: 'complete', testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'], testSupport: [],
       unreadable: [], staleDeclarations: [] });
     write('server/index.js', "import './gone.js';");
     expect((await audit(root, 'boot')).boot).toMatchObject({
@@ -59,11 +59,21 @@ describe('repository health audit', () => {
     });
   });
 
+  it('separates fixture support files and recognizes script and path-based references', async () => {
+    write('server/index.js');
+    write('server/lib/foo.test.fixture.js');
+    write('server/lib/qwenAgentParsers.js');
+    write('server/lib/eidoverse/eidoverseLoopbackPreload.js');
+    write('scripts/migrations/example.js', "'server/lib/qwenAgentParsers.js';");
+    write('server/lib/eidoverse/eidoverseStartCommand.js', "'eidoverseLoopbackPreload.js';");
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({ testSupport: ['server/lib/foo.test.fixture.js'], testOnly: [] });
+  });
+
   it('marks hygiene partial and excludes sources whose imports could not be parsed', async () => {
     write('client/src/components/Incomplete.jsx', 'export default <div>');
     write('client/src/components/Unreferenced.jsx');
     expect((await audit(root, 'hygiene')).hygiene).toEqual({
-      status: 'partial', testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
+      status: 'partial', testSupport: [], testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
       unreadable: ['client/src/components/Incomplete.jsx'], staleDeclarations: [],
     });
   });
@@ -87,7 +97,7 @@ describe('repository health audit', () => {
       spawn(process.execPath, [fileURLToPath(new URL('./runner.test.fixture.mjs', import.meta.url))]);
     `);
     expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
-      status: 'complete', testOnly: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
+      status: 'complete', testOnly: [], testSupport: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
     });
   });
 
@@ -193,7 +203,7 @@ describe('repository health CLI', () => {
     const stale = spawn(...args);
     expect(stale.status).toBe(1);
     expect(JSON.parse(stale.stdout).hygiene).toMatchObject({
-      status: 'partial', unreferenced: [asset], staleDeclarations: [`${asset} (${loader}:7)`],
+      status: 'partial', unreferenced: [], staleDeclarations: [`${asset} (${loader}:7)`],
     });
   });
 
@@ -210,6 +220,11 @@ describe('repository health CLI', () => {
     });
     expect(spawn('--section', 'wrong'))
       .toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('Unknown section') });
+  });
+
+  it('prints help successfully', () => {
+    expect(spawn('--help')).toMatchObject({ status: 0, stdout: expect.stringContaining('Usage:') });
+    expect(spawn('-h').status).toBe(0);
   });
 
   it('preserves other section output when one section fails', () => {
