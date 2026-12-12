@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDefaultPersistentMindState, normalizePersistentMindState, PERSISTENT_MIND_LIMITS } from '../../lib/persistent/persistentMind.js';
-import { buildPersistentMindCallDenial } from '../../lib/persistent/persistentMindTrajectory.js';
+import { assemblePersistentMindContext, buildPersistentMindCallDenial, PERSISTENT_MIND_ID } from '../../lib/persistent/persistentMindTrajectory.js';
 import { PROVIDER_USAGE_LIMIT_PAUSE_REASON } from '../../lib/persistent/persistentMindUsageLimit.js';
 import { contextBudgetPauseReasonFrom } from '../../lib/persistent/persistentMindContextBudget.js';
 import {
@@ -1909,6 +1909,37 @@ it('does not auto-resume pauses that are not usage-limit autopauses', async () =
 
   describe('local context-budget autopause', () => {
     const echoProfileAdapter = () => vi.fn(async ({ profile }) => ({ ok: true, provider: profile.provider }));
+
+    it.each(['Latest input', 'Operating instructions'])('autopauses before the turn adapter runs when %s overflows', async (section) => {
+      const run = vi.fn();
+      const instructions = section === 'Operating instructions' ? 'i'.repeat(2_000) : '';
+      const events = section === 'Latest input' ? [{
+        eventId: 'recent-annotation', mindId: PERSISTENT_MIND_ID, sequence: 1, at: '2026-08-25T12:00:00.000Z',
+        kind: 'mind.annotation.accepted', data: { displayText: 'a'.repeat(2_000) },
+      }] : [];
+      mock.prepareContext.mockImplementationOnce(async (options) => assemblePersistentMindContext({ ...options, events }));
+      const prepare = vi.fn(async ({ profile }) => ({
+        ok: true, provider: profile.provider, contextMaxChars: 1_000, instructions,
+      }));
+      await supervisor.registerPersistentMindTurnAdapter({ prepare, run });
+      await supervisor.startPersistentMind();
+      await supervisor.enqueuePersistentMindMessage({ id: 'message-over-budget', text: 'Think.' });
+      await supervisor.drainPersistentMind();
+
+      expect(run).not.toHaveBeenCalled();
+      expect(mock.prepareContext).toHaveBeenCalledWith(expect.objectContaining({ maxChars: 1_000, requireCompleteInput: true }));
+      expect(mock.appendMindEvent).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'mind.model.request' }));
+      const expectedReason = expect.stringMatching(new RegExp(`^Local context window too small: ${section} needs 20[0-9]{2} characters \\([0-9]{3} available\\)`));
+      expect(mock.root.persistentMind).toMatchObject({
+        status: 'paused',
+        pauseReason: expectedReason,
+        lastError: expectedReason,
+        failureCount: 0,
+        activeTurn: null,
+        nextEligibleWakeAt: null,
+      });
+      expect(mock.root.persistentMind.queuedMessages.map(({ id }) => id)).toEqual(['message-over-budget']);
+    });
 
     it('autopauses on a known-context-below-request-budget error instead of climbing failureCount', async () => {
       const priorFailures = 2;

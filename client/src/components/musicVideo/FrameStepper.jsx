@@ -78,12 +78,15 @@ export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec =
     let captureError = null;
     const captured = await capture().catch((error) => { captureError = error; return null; });
     const blob = captured?.blob ?? captured;
-    const saved = blob ? await uploadGalleryImage(blob, { silent: true }).catch(() => null) : null;
+    const saved = blob ? await uploadGalleryImage(blob, { silent: true }).catch((error) => {
+      captureError = error;
+      return null;
+    }) : null;
     setSaving(false);
     const capturedFrame = Number.isFinite(captured?.time) ? frameAt(captured.time, captured.fps || fps) : frame;
     const name = [captured?.label ?? label, `frame ${capturedFrame}`].filter(Boolean).join(' · ');
     if (saved?.filename) toast.success(`Saved ${name} to the image gallery`);
-    else toast.error(`Couldn't save ${name}${captureError?.message ? `: ${captureError.message}` : ''}`);
+    else if (!captureError?.toasted) toast.error(`Couldn't save ${name}${captureError?.message ? `: ${captureError.message}` : ''}`);
   };
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-port-text-muted ${className}`}>

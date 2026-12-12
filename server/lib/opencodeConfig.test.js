@@ -265,6 +265,22 @@ describe('buildOpencodeEnvVars', () => {
     expect(cfg.small_model).toBe('nodecode/nodecode-cyber-v1');
   });
 
+  it('builds OpenCode env vars for an Atlara gateway wrapper', () => {
+    const env = buildOpencodeEnvVars({
+      command: 'opencode',
+      gatewayBacked: 'atlara',
+      models: ['DeepSeek-V4.1-Flash'],
+      defaultModel: 'DeepSeek-V4.1-Flash',
+      apiKey: 'atlara-test',
+    }, 'DeepSeek-V4.1-Flash');
+    const cfg = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    expect(env.ATLARA_API_KEY).toBe('atlara-test');
+    expect(cfg.provider.atlara.options.baseURL).toBe('https://api.atlara.ai/v1');
+    expect(cfg.provider.atlara.options.apiKey).toBe('atlara-test');
+    expect(cfg.provider.atlara.models['DeepSeek-V4.1-Flash']).toBeDefined();
+    expect(cfg.small_model).toBe('atlara/DeepSeek-V4.1-Flash');
+  });
+
   it('leaves an effort the run model accepts exactly as stored', () => {
     const cfg = JSON.parse(buildOpencodeEnvVars({
       command: 'opencode',

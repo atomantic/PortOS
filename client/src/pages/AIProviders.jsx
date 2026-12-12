@@ -312,13 +312,11 @@ export default function AIProviders() {
   // next failure re-benches it — recovery is "try again now", not "fix the cause".
   const handleRecover = async (id) => {
     setRecovering(prev => ({ ...prev, [id]: true }));
-    const result = await recoverProvider(id, { silent: true }).catch(() => null);
+    const result = await recoverProvider(id).catch(() => null);
     if (result) {
       observationRevision.current.status += 1;
       setStatuses(prev => ({ ...prev, [id]: { ...prev[id], available: true, reason: 'ok', message: 'Provider available', timeUntilRecovery: null } }));
       toast.success('Provider marked available — it will be retried on the next call');
-    } else {
-      toast.error('Could not clear the provider status');
     }
     setRecovering(prev => ({ ...prev, [id]: false }));
   };
@@ -357,12 +355,9 @@ export default function AIProviders() {
   // way to splice a new mode into the list from here.
   const handleAddTuiMode = async (provider) => {
     setAddingTuiMode(prev => ({ ...prev, [provider.id]: true }));
-    const created = await addProviderTuiMode(provider.id, { silent: true }).catch(() => null);
+    const created = await addProviderTuiMode(provider.id).catch(() => null);
     setAddingTuiMode(prev => ({ ...prev, [provider.id]: false }));
-    if (!created) {
-      toast.error(`Could not add an interactive mode for ${provider.name}`);
-      return;
-    }
+    if (!created) return;
     toast.success(`${created.name} added — edit it to change its arguments`);
     loadData();
   };

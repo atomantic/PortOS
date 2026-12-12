@@ -31,10 +31,14 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => getTempRoot() }));
 
 const provider = { id: 'p1', defaultModel: 'test-model' };
-vi.mock('./provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => provider) }));
+const pinnedProvider = { id: 'pinned-provider', defaultModel: 'pinned-default-model' };
+vi.mock('./provider/providers.js', () => ({
+  getActiveProvider: vi.fn(async () => provider),
+  getProviderById: vi.fn(async id => id === pinnedProvider.id ? pinnedProvider : null),
+}));
 
 vi.mock('./aiProvider.js', () => ({
-  callProviderAISimple: vi.fn(async () => ({ text: '{"assessment":"ok","recommendations":["keep going"]}' })),
+  callProviderAISimple: vi.fn(async () => ({ text: '{"status":"at-risk","assessment":"ok","recommendations":["keep going"]}' })),
   parseLLMJSON: (text) => JSON.parse(text),
 }));
 
@@ -45,7 +49,6 @@ vi.mock('./settings.js', async (importOriginal) => ({
 
 vi.mock('./notifications.js', () => ({
   addNotification: vi.fn(async () => {}),
-  NOTIFICATION_TYPES: { HEALTH_ISSUE: 'health_issue' },
 }));
 
 // MortalLoom is the swappable active source for our goal updates —
@@ -58,11 +61,15 @@ vi.mock('./mortalLoomStore.js', () => ({
 }));
 
 import { runGoalCheckIn } from './goalCheckIn.js';
-import { addProgressEntry } from './identity/goals.js';
+import { executeScriptJob } from './autonomousJobs/execution.js';
+import { addProgressEntry, checkInGoal } from './identity/goals.js';
+import { getActiveProvider } from './provider/providers.js';
+import { addNotification } from './notifications.js';
 import { mlApplyGoalChanges } from './mortalLoomStore.js';
 import { callProviderAISimple } from './aiProvider.js';
 import { dashboardEvents } from './dashboardEvents.js';
 
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
 
 describe('runGoalCheckIn strict reads (#4115)', () => {
@@ -100,7 +107,7 @@ describe('runGoalCheckIn strict reads (#4115)', () => {
 
   it('still reports a genuine zero when the file is absent', async () => {
     const result = await runGoalCheckIn();
-    expect(result, 'ENOENT is the one errno that proves absence').toEqual({ checked: 0 });
+    expect(result, 'ENOENT is the one errno that proves absence').toEqual({ success: true, checked: 0, failed: [] });
   });
 
   it('runs and persists normally when the file is readable', async () => {
@@ -141,20 +148,22 @@ describe('runGoalCheckIn concurrency and MortalLoom mirroring (#8755)', () => {
   it('keeps a progress entry added while the LLM call is in flight', async () => {
     writeFileSync(goalsFile(), JSON.stringify({ goals: [activeGoal] }));
 
-    let resolveLLM;
-    vi.mocked(callProviderAISimple).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveLLM = resolve; })
-    );
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    vi.mocked(callProviderAISimple).mockImplementationOnce(() => {
+      entered.resolve();
+      return release.promise;
+    });
 
     const checkInPromise = runGoalCheckIn();
 
     // Let runGoalCheckIn get past its initial read and into the pending LLM
     // call before the concurrent edit lands.
-    await new Promise((r) => setTimeout(r, 10));
+    await entered.promise;
     const entry = await addProgressEntry('g1', { date: '2026-06-01', note: 'did the thing', durationMinutes: 30 });
     expect(entry).not.toBeNull();
 
-    resolveLLM({ text: '{"assessment":"ok","recommendations":["keep going"]}' });
+    release.resolve({ text: '{"status":"at-risk","assessment":"ok","recommendations":["keep going"]}' });
     const result = await checkInPromise;
     expect(result.checked).toBe(1);
 
@@ -202,5 +211,91 @@ describe('runGoalCheckIn dates by the user-local day', () => {
     await runGoalCheckIn();
     const written = JSON.parse(readFileSync(goalsFile(), 'utf8'));
     expect(written.goals[0].checkIns[0].date).toBe('2026-11-06');
+  });
+});
+
+describe('scheduled and manual goal check-in parity', () => {
+  const goalsFile = () => join(getTempRoot(), 'digital-twin', 'goals.json');
+  const goal = {
+    id: 'g1', title: 'Example Goal', status: 'active', targetDate: '2027-01-01',
+    createdAt: '2026-01-01T00:00:00.000Z', progress: 40,
+    linkedActivities: [{ requiredFrequency: 2 }],
+    progressLog: [{ date: '2026-10-20', note: 'Example progress' }, { date: '2026-11-01', note: 'More progress' }],
+  };
+  const scriptJob = {
+    id: 'job-goal-check-in', name: 'Goal Check-in', type: 'script', scriptHandler: 'goal-check-in',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    rmSync(getTempRoot(), { recursive: true, force: true });
+    mkdirSync(join(getTempRoot(), 'digital-twin'), { recursive: true });
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-07T01:30:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('stores the same assessment, status and attendance through the script job and manual action', async () => {
+    const options = { providerId: pinnedProvider.id, model: 'chosen-model' };
+    const manual = await checkInGoal(goal.id, options);
+
+    await expect(executeScriptJob({ ...scriptJob, ...options })).resolves.toEqual({
+      success: true, checked: 1, failed: [],
+    });
+
+    const written = JSON.parse(readFileSync(goalsFile(), 'utf8'));
+    expect(written.goals[0].checkIns).toEqual([manual, { ...manual, id: expect.any(String) }]);
+    expect(manual).toMatchObject({ status: 'at-risk', attendanceRate: 25 });
+    expect(callProviderAISimple).toHaveBeenNthCalledWith(1, pinnedProvider, options.model, expect.any(String),
+      expect.objectContaining({ background: false }));
+    expect(callProviderAISimple).toHaveBeenNthCalledWith(2, pinnedProvider, options.model, expect.any(String),
+      expect.objectContaining({ background: true }));
+    expect(getActiveProvider).not.toHaveBeenCalled();
+    expect(addNotification).toHaveBeenCalledWith(expect.objectContaining({ type: 'goal_check_in', priority: 'high' }));
+  });
+
+  it('collects a malformed answer while saving other successful goals', async () => {
+    const failingGoal = { ...goal, id: 'g2', title: 'Other goal' };
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [goal, failingGoal] }));
+    const callModel = vi.mocked(callProviderAISimple);
+    const defaultReply = callModel.getMockImplementation();
+    await callModel.withImplementation(async (...args) => args[2].includes(failingGoal.title)
+      ? { text: 'not JSON' }
+      : defaultReply(...args), async () => {
+      const result = await runGoalCheckIn();
+      expect(result).toEqual({
+        success: true, checked: 1, failed: [{ goalId: failingGoal.id, message: expect.stringContaining('invalid check-in data') }],
+      });
+      const written = JSON.parse(readFileSync(goalsFile(), 'utf8'));
+      expect(written.goals[0].checkIns).toHaveLength(1);
+      expect(written.goals[1]).toEqual(failingGoal);
+    });
+  });
+
+  it.each([
+    [{ text: '[]' }, 'Expected an object'],
+    [{ error: 'Example provider failure' }, 'AI check-in failed'],
+  ])('reports an all-goal failure for %j', async (reply, message) => {
+    vi.mocked(callProviderAISimple).mockResolvedValueOnce(reply);
+    await expect(runGoalCheckIn()).resolves.toMatchObject({
+      success: false, checked: 0, failed: [{ goalId: goal.id, message: expect.stringContaining(message) }],
+    });
+    expect(JSON.parse(readFileSync(goalsFile(), 'utf8')).goals).toEqual([goal]);
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it('reports provider absence as a script job failure', async () => {
+    vi.mocked(getActiveProvider).mockResolvedValueOnce(null);
+    await expect(runGoalCheckIn()).resolves.toMatchObject({
+      success: false, checked: 0, failed: [{ goalId: goal.id, message: 'No AI provider available' }],
+    });
+
+    await expect(executeScriptJob({ ...scriptJob, providerId: 'missing-provider' })).rejects.toMatchObject({
+      code: 'JOB_EXECUTION_FAILED', message: 'No AI provider available',
+    });
+    expect(callProviderAISimple).not.toHaveBeenCalled();
+    expect(addNotification).not.toHaveBeenCalled();
+    expect(JSON.parse(readFileSync(goalsFile(), 'utf8')).goals).toEqual([goal]);
   });
 });

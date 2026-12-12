@@ -203,10 +203,11 @@ export default function BrainGraph() {
   const loadView = useCallback(async (targetFocusId, { trail } = {}) => {
     const request = ++viewRequest.current;
     setSubLoading(true);
-    const data = await getBrainGraph(targetFocusId ? { focus: targetFocusId } : {}, { silent: true }).catch(() => null);
+    const data = await getBrainGraph(targetFocusId ? { focus: targetFocusId } : {}).catch(() => null);
     if (request !== viewRequest.current) return false;
     setSubLoading(false);
-    if (!data || data.notFound) {
+    if (!data) return false;
+    if (data.notFound) {
       toast.error('Could not load those connections');
       return false;
     }

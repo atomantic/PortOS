@@ -92,7 +92,7 @@ describe('provider sample generator', () => {
       'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
       'claude-sglang', 'claude-sglang-tui', 'opencode-splash', 'opencode-splash-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
       'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
-      'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'opencode-orcarouter-tui',
+      'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
       'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
       'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
       'claude-code-tui', 'claude-code-tui-bedrock',

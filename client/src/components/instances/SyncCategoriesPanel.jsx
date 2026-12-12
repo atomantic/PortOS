@@ -103,9 +103,9 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
   // for peers configured one-directionally before auto-reciprocate existed, or
   // when the peer was offline during an earlier toggle.
   const makeMutual = async () => {
-    const result = await reciprocatePeer(peer.id, { silent: true }).catch(() => null);
+    const result = await reciprocatePeer(peer.id).catch(() => null);
     if (result?.ok) toast.success(`Asked ${peer.name} to sync the same categories back`);
-    else toast.error(result?.error || result?.message || `Couldn't reach ${peer.name} to make sync mutual — try again when it's online`);
+    else if (result) toast.error(result?.error || result?.message || `Couldn't reach ${peer.name} to make sync mutual — try again when it's online`);
     onRefresh();
   };
 

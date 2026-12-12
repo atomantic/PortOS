@@ -84,8 +84,8 @@ export default function ConfigTab({ accounts, setAccounts }) {
   };
 
   const switchToGoogleOAuth = async (account) => {
-    const result = await updateCalendarAccount(account.id, { syncMethod: 'google-api' }, { silent: true }).catch(() => null);
-    if (!result) return toast.error('Could not switch to Google OAuth');
+    const result = await updateCalendarAccount(account.id, { syncMethod: 'google-api' }).catch(() => null);
+    if (!result) return;
     setAccounts(prev => prev.map(a => a.id === account.id ? { ...a, syncMethod: 'google-api' } : a));
     toast.success('Google OAuth selected. Authorize the intended account before syncing.');
   };
@@ -93,9 +93,9 @@ export default function ConfigTab({ accounts, setAccounts }) {
   const handleCreate = async () => {
     if (!form.name) return toast.error('Name is required');
     setSaving(true);
-    const result = await createCalendarAccount(form, { silent: true }).catch(() => null);
+    const result = await createCalendarAccount(form).catch(() => null);
     setSaving(false);
-    if (!result) return toast.error('Failed to create account');
+    if (!result) return;
     setShowForm(false);
     setForm({ name: '', type: 'outlook-calendar', email: '' });
     toast.success('Account created');
@@ -116,8 +116,8 @@ export default function ConfigTab({ accounts, setAccounts }) {
   };
 
   const handleToggle = async (account) => {
-    const result = await updateCalendarAccount(account.id, { enabled: !account.enabled }, { silent: true }).catch(() => null);
-    if (!result) return toast.error('Failed to update account');
+    const result = await updateCalendarAccount(account.id, { enabled: !account.enabled }).catch(() => null);
+    if (!result) return;
     toast.success(account.enabled ? 'Account disabled' : 'Account enabled');
     setAccounts(prev => prev.map(a => a.id === account.id ? { ...a, enabled: !a.enabled } : a));
   };

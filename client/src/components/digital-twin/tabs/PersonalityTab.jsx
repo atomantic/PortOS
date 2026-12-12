@@ -278,10 +278,6 @@ export default function PersonalityTab() {
   };
 
   const runTest = async () => {
-    if (selectedProviders.length === 0) {
-      toast.error('Select at least one provider/model');
-      return;
-    }
     setResults([]);
     // Sequential execution per model with progress; each result lands reactively.
     for (let i = 0; i < selectedProviders.length; i++) {
@@ -433,7 +429,10 @@ export default function PersonalityTab() {
       {/* Run controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <button
-          onClick={runTest}
+          onClick={() => {
+                if (selectedProviders.length) runTest();
+                else toast.error('Select at least one provider/model');
+              }}
           disabled={!!running || selectedProviders.length === 0 || optionsDirty || savingSettings}
           className="flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
         >

@@ -385,6 +385,7 @@ export async function preparePersistentMindContext({
   summarize = null,
   extractJournal = null,
   forceSummary = false,
+  requireCompleteInput = false,
 } = {}) {
   const [history, initialRollups, initialJournal] = await Promise.all([
     readPersistentMindHistory(mindId),
@@ -397,6 +398,26 @@ export async function preparePersistentMindContext({
   const recent = projectedEvents.slice(-Math.max(1, recentEventLimit));
   const older = recent.length ? history.filter(event => event.sequence < recent[0].sequence) : [];
   let coverageGap = null;
+  let preflight;
+  const chosenName = resolvePersistentMindChosenName(memories);
+  const assemble = (continuationNote) => assemblePersistentMindContext({
+    mindId,
+    identity: [chosenName
+      ? `Current chosen display name: ${JSON.stringify(chosenName)}. This supersedes older name memories; mindId and trajectory remain unchanged.`
+      : 'No chosen display name yet.', identity].filter(Boolean).join('\n'),
+    instructions,
+    memories,
+    continuationNote,
+    memoryRecall,
+    reflection,
+    events: history,
+    rollups,
+    journalDigest: persistentMindJournalDigest(journal, mindId),
+    maxChars,
+    recentEventLimit,
+    promptVersion,
+    coverageGap,
+  });
 
   if (older.length > 0) {
     const previous = latestReadyRollup(rollups, promptVersion);
@@ -428,16 +449,23 @@ export async function preparePersistentMindContext({
       };
       const rollupId = `${mindId}:${source.fromSequence}-${source.toSequence}:v${promptVersion}`;
       const alreadyAttempted = rollups.some((rollup) => rollup.id === rollupId);
+      const canCompact = !coverageGap && (forceSummary || !alreadyAttempted);
       // Validate coverage against the complete ledger, then project prompt evidence.
       // Filtering never edits retained history or its provenance chain.
       const contextEvents = projectedEvents
         .filter(event => event.sequence > coveredThrough && event.sequence <= source.toSequence);
+      // Check the mandatory input before either optional provider call.
+      if (requireCompleteInput && canCompact
+          && (typeof summarize === 'function' || typeof extractJournal === 'function')) {
+        preflight = assemble(await readPersistentMindContinuationNote(mindId, history));
+        if (preflight.inputOverflows.length) return preflight;
+      }
       // The journal is extracted BEFORE the range is sealed, so the summary
       // compacts from typed events — what is still decided, owed, open and
       // risky — instead of re-compressing the transcript. A failed extraction
       // never blocks the seal: the rollup is still strictly better than losing
       // the range, and a later turn can re-extract.
-      if (!coverageGap && typeof extractJournal === 'function' && (forceSummary || !alreadyAttempted)) {
+      if (canCompact && typeof extractJournal === 'function') {
         const extraction = await extractPersistentMindJournal({
           mindId,
           events: contextEvents,
@@ -451,7 +479,7 @@ export async function preparePersistentMindContext({
         if (extraction.rejected?.length) console.log(`⚠️ Persistent mind journal rejected ${extraction.rejected.length} operation(s): ${extraction.rejected.map((r) => `#${r.index} ${r.op} ${r.reason}`).join(', ')}`);
         if (extraction.error) console.error(`❌ Persistent mind journal extraction failed: ${extraction.error}`);
       }
-      if (!coverageGap && typeof summarize === 'function' && (forceSummary || !alreadyAttempted)) {
+      if (canCompact && typeof summarize === 'function') {
         const outcome = await summaryOutcome(summarize, {
           mindId,
           source,
@@ -503,26 +531,10 @@ export async function preparePersistentMindContext({
     }
   }
 
-  const chosenName = resolvePersistentMindChosenName(memories);
-  const continuationNote = await readPersistentMindContinuationNote(mindId, history);
-  return assemblePersistentMindContext({
-    mindId,
-    identity: [chosenName
-      ? `Current chosen display name: ${JSON.stringify(chosenName)}. This supersedes older name memories; mindId and trajectory remain unchanged.`
-      : 'No chosen display name yet.', identity].filter(Boolean).join('\n'),
-    instructions,
-    memories,
-    continuationNote,
-    memoryRecall,
-    reflection,
-    events: history,
-    rollups,
-    journalDigest: persistentMindJournalDigest(journal, mindId),
-    maxChars,
-    recentEventLimit,
-    promptVersion,
-    coverageGap,
-  });
+  const context = assemble(await readPersistentMindContinuationNote(mindId, history));
+  // A changed rollup status line can use slightly more space. Keep the
+  // preflight context if maintenance would otherwise displace mandatory input.
+  return preflight && context.inputOverflows.length ? preflight : context;
 }
 
 /** One protected record is the current name; older identity prose remains history. */

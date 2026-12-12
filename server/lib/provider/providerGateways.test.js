@@ -12,7 +12,7 @@ import { getOpencodeLocalProviderNamespace, prefixOpencodeModel } from './provid
 
 describe('providerGateways', () => {
   it('ships every gateway with a complete row', () => {
-    expect(PROVIDER_GATEWAY_IDS).toEqual(['orcarouter', 'openrouter', 'nvidia-nim', 'nodecode']);
+    expect(PROVIDER_GATEWAY_IDS).toEqual(['orcarouter', 'openrouter', 'nvidia-nim', 'nodecode', 'atlara']);
     for (const gateway of PROVIDER_GATEWAYS) {
       expect(gateway.label).toBeTruthy();
       expect(gateway.baseURL).toMatch(/^https:\/\//);
@@ -53,6 +53,7 @@ describe('providerGateways', () => {
     expect(isGatewayNamespace('orcarouter')).toBe(true);
     expect(isGatewayNamespace('nvidia-nim')).toBe(true);
     expect(isGatewayNamespace('nodecode')).toBe(true);
+    expect(isGatewayNamespace('atlara')).toBe(true);
     expect(isGatewayNamespace('ollama')).toBe(false);
     expect(isGatewayNamespace(null)).toBe(false);
   });
@@ -122,6 +123,12 @@ describe('prefixOpencodeModel — gateway namespacing', () => {
   it('namespaces a bare Nodecode model id', () => {
     const nodecode = { command: 'opencode', gatewayBacked: 'nodecode' };
     expect(prefixOpencodeModel(nodecode, 'nodecode-cyber-v1')).toBe('nodecode/nodecode-cyber-v1');
+  });
+
+  it('namespaces bare and vendor-prefixed Atlara model ids', () => {
+    const atlara = { command: 'opencode', gatewayBacked: 'atlara' };
+    expect(prefixOpencodeModel(atlara, 'DeepSeek-V4.1-Flash')).toBe('atlara/DeepSeek-V4.1-Flash');
+    expect(prefixOpencodeModel(atlara, 'qwen/qwen3.8-27b')).toBe('atlara/qwen/qwen3.8-27b');
   });
 
   it('preserves the OrcaRouter behavior it generalized', () => {

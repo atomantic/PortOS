@@ -230,25 +230,22 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
   const [caseBusy, setCaseBusy] = useState(false);
   const doRecheck = async (kase) => {
     setCaseBusy(true);
-    const r = await recheckPrivacyCase(kase.id, { silent: true }).catch(() => null);
+    const r = await recheckPrivacyCase(kase.id).catch(() => null);
     setCaseBusy(false);
     if (r) { toast.success('Case queued for re-check'); load(); }
-    else toast.error('Failed to queue re-check');
   };
   const doTransition = async (kase, toState) => {
     setCaseBusy(true);
-    const r = await transitionPrivacyCase(kase.id, toState, undefined, { silent: true }).catch(() => null);
+    const r = await transitionPrivacyCase(kase.id, toState, undefined).catch(() => null);
     setCaseBusy(false);
     if (r) { toast.success(`Case → ${labelFor(CASE_STATES, toState)}`); load(); }
-    else toast.error('Transition not allowed');
   };
 
   const doEraseEvidence = async (kase) => {
     setCaseBusy(true);
-    const r = await erasePrivacyCaseEvidence(kase.id, { silent: true }).catch(() => null);
+    const r = await erasePrivacyCaseEvidence(kase.id).catch(() => null);
     setCaseBusy(false);
     if (r) { setRevealed(null); toast.success('Identity evidence erased'); load(); }
-    else toast.error('Failed to erase identity evidence');
   };
 
   const openDrawer = (id) => { searchParams.set('case', id); setSearchParams(searchParams, { replace: false }); };
@@ -256,9 +253,8 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
 
   // ── Broker enable/disable ─────────────────────────────────────────────────
   const toggleBroker = async (broker) => {
-    const updated = await setPrivacyBrokerEnabled(broker.id, !broker.enabled, { silent: true }).catch(() => null);
+    const updated = await setPrivacyBrokerEnabled(broker.id, !broker.enabled).catch(() => null);
     if (updated) setBrokers((prev) => prev?.map((b) => (b.id === broker.id ? updated : b)));
-    else toast.error('Failed to toggle broker');
   };
 
   if (loading && !scanStatus && !cases && !digest && !brokers && !schedule && Object.keys(errors).length === 0 && Object.keys(installErrors).length === 0) return <div className="text-gray-500 text-sm py-8 text-center">Loading broker exposure…</div>;

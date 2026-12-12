@@ -33,7 +33,7 @@ const api = vi.hoisted(() => ({
   runScanDeferred: null,
 }));
 
-vi.mock('../../services/apiPrivacy.js', () => ({
+vi.mock('../../services/apiPrivacy.js', async (importOriginal) => ({
   getPrivacyScanStatus: vi.fn(async () => api.scanStatus),
   getPrivacyBrokerCases: vi.fn(async () => api.cases),
   getPrivacyBrokers: vi.fn(async () => api.brokers),
@@ -44,7 +44,7 @@ vi.mock('../../services/apiPrivacy.js', () => ({
   runPrivacyOptOut: vi.fn(async () => ({ submitted: [], skipped: 0 })),
   refreshPrivacyBrokers: vi.fn(async () => ({ added: 0, fetched: 0 })),
   recheckPrivacyCase: vi.fn(async () => ({ id: 'c1' })),
-  transitionPrivacyCase: vi.fn(async (id, toState) => ({ id, state: toState })),
+  transitionPrivacyCase: vi.fn((await importOriginal()).transitionPrivacyCase),
   getPrivacyCaseEvidence: vi.fn(async (id) => ({ caseId: id, sealed: true, evidence: { listing_urls: ['https://spokeo.example/p/example'] } })),
   erasePrivacyCaseEvidence: vi.fn(async (id) => ({ id, state: 'found', identityEvidence: null })),
   setPrivacyBrokerEnabled: vi.fn(async (id, enabled) => ({ id, name: 'Spokeo', enabled, tier: 1, source: 'curated', confidence: 'documented', clusterParent: null })),
@@ -52,6 +52,7 @@ vi.mock('../../services/apiPrivacy.js', () => ({
 
 vi.mock('../ui/Toast');
 
+import toast from '../ui/Toast';
 import PrivacyBrokersTab from './PrivacyBrokersTab.jsx';
 import {
   getPrivacyScanStatus,
@@ -172,18 +173,37 @@ describe('PrivacyBrokersTab', () => {
     expect(getPrivacyCaseEvidence).toHaveBeenCalledWith('c1', { silent: true });
     fireEvent.click(screen.getByRole('button', { name: /erase identity evidence/i }));
     fireEvent.click(screen.getByRole('button', { name: /^erase$/i }));
-    await waitFor(() => expect(erasePrivacyCaseEvidence).toHaveBeenCalledWith('c1', expect.anything()));
+    await waitFor(() => expect(erasePrivacyCaseEvidence).toHaveBeenCalledWith('c1'));
     await waitFor(() => expect(screen.queryByRole('link', { name: /spokeo\.example\/p\/example/ })).toBeNull());
   });
 
   it('actions a human-task digest item (done → submitted)', async () => {
+    transitionPrivacyCase.mockResolvedValueOnce({ id: 'case', state: 'found' });
     renderTab();
     await screen.findByText('BeenVerified');
     fireEvent.click(screen.getByLabelText('Mark done'));
-    await waitFor(() => expect(transitionPrivacyCase).toHaveBeenCalledWith('h1', 'submitted', undefined, expect.anything()));
+    await waitFor(() => expect(transitionPrivacyCase).toHaveBeenCalledWith('h1', 'submitted', undefined));
+  });
+
+  it.each([
+    ['refused', () => Promise.resolve(new Response(JSON.stringify({ error: 'Evidence must be verified first' }), { status: 409 })), 'Evidence must be verified first'],
+    ['offline', () => Promise.reject(new TypeError('Failed to fetch')), 'Server unreachable — check your connection and try again'],
+  ])('shows one actionable toast when a transition is %s', async (_scenario, fetchFailure, message) => {
+    const fetch = vi.fn(fetchFailure);
+    vi.stubGlobal('fetch', fetch);
+    try {
+      renderTab();
+      await screen.findByText('BeenVerified');
+      fireEvent.click(screen.getByLabelText('Mark done'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(message));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a blocked digest item offers a manual-check link and transitions to found (not submitted)', async () => {
+    transitionPrivacyCase.mockResolvedValueOnce({ id: 'case', state: 'found' });
     renderTab();
     await screen.findByText('Radaris');
     // Manual browser check opens the filled search URL.
@@ -191,7 +211,7 @@ describe('PrivacyBrokersTab', () => {
     expect(manualLink.getAttribute('href')).toBe('https://rad/p/Jane/Doe/');
     // blocked → submitted is not a legal transition; the positive action is found.
     fireEvent.click(screen.getByLabelText("I'm listed"));
-    await waitFor(() => expect(transitionPrivacyCase).toHaveBeenCalledWith('b1', 'found', undefined, expect.anything()));
+    await waitFor(() => expect(transitionPrivacyCase).toHaveBeenCalledWith('b1', 'found', undefined));
   });
 
   it('disables both run buttons while a pass is in flight', async () => {
@@ -221,7 +241,7 @@ describe('PrivacyBrokersTab', () => {
     fireEvent.click(await screen.findByText(/Broker database/i));
     const brokerToggle = await screen.findByLabelText('Enable Spokeo');
     fireEvent.click(brokerToggle);
-    await waitFor(() => expect(setPrivacyBrokerEnabled).toHaveBeenCalledWith('spokeo', false, expect.anything()));
+    await waitFor(() => expect(setPrivacyBrokerEnabled).toHaveBeenCalledWith('spokeo', false));
   });
 
   // ── Purpose-scoped broker consent (#8332) ──

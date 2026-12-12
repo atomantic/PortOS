@@ -314,6 +314,7 @@ export const getClaudeCodeModelUsage = (params = {}, options = {}) =>
 // `range` is the chart span: 1m|3m|6m|1y|all.
 export const getUsageRollingCost = (params = {}, options = {}) =>
   request(`/usage/rolling-cost${usageQuery(params)}`, options);
+export const previewUsageHarnessBackup = (data, options = {}) => request('/usage/harness-backup/preview', { method: 'POST', body: JSON.stringify(data), ...options });
 export const getUsageBackfillStatus = (options = {}) => request('/usage/backfill', options);
 // The Subscriptions page's own model: one row per manageable plan (enabled
 // state, plan tier, monthly price, the provider records a toggle fans out to).

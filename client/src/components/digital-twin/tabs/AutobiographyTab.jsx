@@ -147,7 +147,7 @@ export default function AutobiographyTab({ onRefresh }) {
   };
 
   const loadPromptById = async (promptId) => {
-    const prompt = await getAutobiographyPromptById(promptId, { silent: true }).catch(() => null);
+    const prompt = await getAutobiographyPromptById(promptId).catch(() => null);
     if (prompt) beginWriting(prompt);
   };
 
@@ -177,7 +177,8 @@ export default function AutobiographyTab({ onRefresh }) {
   };
 
   const skipPrompt = async () => {
-    const prompt = await getAutobiographyPrompt(currentPrompt?.id, { silent: true }).catch(() => null);
+    const prompt = await getAutobiographyPrompt(currentPrompt?.id).catch(() => undefined);
+    if (prompt === undefined) return;
     if (prompt && prompt.id !== currentPrompt?.id) {
       setCurrentPrompt(prompt);
       setStoryContent('');

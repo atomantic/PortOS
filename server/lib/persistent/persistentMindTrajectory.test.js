@@ -112,6 +112,53 @@ describe('assemblePersistentMindContext', () => {
     createdAt: '2026-08-25T12:30:00.000Z',
   });
 
+  it('reports the rendered size and space for an annotation that cannot fit', () => {
+    const annotation = event({
+      eventId: 'annotation', sequence: 1, kind: 'mind.annotation.accepted', text: 'a'.repeat(7_000),
+    });
+    const options = { events: [annotation], instructions: 'i'.repeat(3_000) };
+    const fitting = assemblePersistentMindContext({ ...options, maxChars: 12_000 });
+    const narrow = assemblePersistentMindContext({ ...options, maxChars: 9_000 });
+
+    const renderedLength = fitting.text.split('# Recent trajectory\n')[1].length;
+    expect(narrow).toMatchObject({
+      latestInputOmitted: true,
+      instructionsClipped: false,
+      inputOverflows: [{ section: 'Latest input', required: renderedLength, limit: 5_856 }],
+    });
+  });
+
+  it('reports the full instructions size and the available prefix space', () => {
+    const context = assemblePersistentMindContext({ instructions: 'i'.repeat(2_000), maxChars: 1_000 });
+    expect(context).toMatchObject({
+      latestInputOmitted: false,
+      instructionsClipped: true,
+      inputOverflows: [{
+        section: 'Operating instructions',
+        required: '# Operating instructions\n'.length + 2_000,
+        limit: context.sectionChars.instructions,
+      }],
+    });
+  });
+
+  it('preserves the exact context text when mandatory sections fit', () => {
+    const context = assemblePersistentMindContext({ identity: 'Identity', instructions: 'Instructions', events: [history[0]] });
+
+    expect(context).toMatchObject({
+      latestInputOmitted: false,
+      instructionsClipped: false,
+      inputOverflows: [],
+      text: [
+        `# Persistent mind identity\nmindId=${PERSISTENT_MIND_ID}\nIdentity`,
+        '# Operating instructions\nInstructions',
+        '# Curated memories\n(none)',
+        '# Decision journal\n(none)',
+        '# Older context\nsummary-cache=not-needed',
+        '# Recent trajectory\n[1] [2026-08-25T12:00:01.000Z] mind.message.accepted: "First message"',
+      ].join('\n\n'),
+    });
+  });
+
   it('stays within budget while including identity, provenance, summary, and recent raw events', () => {
     const context = assemblePersistentMindContext({
       identity: 'A stable resident Chief of Staff.',

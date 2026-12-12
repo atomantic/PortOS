@@ -1,5 +1,5 @@
 /**
- * `PROVIDER_GATEWAYS`: one row per hosted OpenAI-compatible gateway an OpenCode CLI/TUI wrapper can front-end (OrcaRouter, OpenRouter, NVIDIA NIM, Nodecode).
+ * `PROVIDER_GATEWAYS`: one row per hosted OpenAI-compatible gateway an OpenCode CLI/TUI wrapper can front-end (OrcaRouter, OpenRouter, NVIDIA NIM, Nodecode, Atlara).
  *
  * OrcaRouter was once *the* gateway (a boolean `orcarouterBacked` and literal id hand-copied across ~15 files), and a second gateway that way would double a copy-paste axis (the pressure `providerVendors.js` relieved, #3618); every dispatch site now asks this registry. A gateway differs from a *local runtime* (`ollamaBacked`, `vllmBacked`, `sglangBacked`, …): it is REMOTE (no daemon to probe; `localRuntimeKind` and `isLocalBackedClaude` exclude it), it always AUTHENTICATES and the wrapper stores no key (the sibling API record with the same id owns it), and its upstream models own their reasoning switch (`THINKING_STYLE[<gateway>] === null`). Dependency-light like `providerVendors.js` / `cliProviderArgs.js`: it imports only the leaf `serviceDefinitions.js`, so it stays importable from `providerModels.js` (pulled by the standalone autofixer process). The toolkit imports this registry, and the browser re-exports it through `client/src/lib/providers/providerGateways.js`.
  */

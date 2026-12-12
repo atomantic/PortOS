@@ -480,10 +480,14 @@ function BulkActionBar({ seriesId, selected, onCommentChange, onClear }) {
     setBusy(true);
     let ok = 0;
     let failed = 0;
+    const errors = new Set();
     for (const comment of targets) {
-      const result = mode === 'accept'
-        ? await acceptPipelineManuscriptFix(seriesId, comment.id, { edits: acceptEditsOf(comment) }, { silent: true }).catch(() => null)
-        : await patchPipelineManuscriptComment(seriesId, comment.id, { status: 'dismissed', dismissReason: null }, { silent: true }).catch(() => null);
+      const result = await (mode === 'accept'
+        ? acceptPipelineManuscriptFix(seriesId, comment.id, { edits: acceptEditsOf(comment) }, { silent: true })
+        : patchPipelineManuscriptComment(seriesId, comment.id, { status: 'dismissed', dismissReason: null }, { silent: true })).catch((error) => {
+        if (!error.toasted) errors.add(error.message);
+        return null;
+      });
       if (result?.comment) {
         onCommentChange?.(result.comment);
         ok += 1;
@@ -494,7 +498,7 @@ function BulkActionBar({ seriesId, selected, onCommentChange, onClear }) {
     setBusy(false);
     onClear?.();
     if (ok) toast.success(`${mode === 'accept' ? 'Applied' : 'Dismissed'} ${ok} finding${ok === 1 ? '' : 's'}`);
-    if (failed) toast.error(`${failed} finding${failed === 1 ? '' : 's'} failed — open them in the editor`);
+    if (failed && errors.size) toast.error(`${failed} finding${failed === 1 ? '' : 's'} failed: ${[...errors].join('; ')}`);
   };
 
   return (

@@ -51,14 +51,12 @@ export default function WebsiteLoginsSection({ subjectId }) {
   const handleDelete = async (login) => {
     if (deletingId) return;
     setDeletingId(login.id);
-    const ok = await deleteWebsiteLogin(login.id, { silent: true }).catch(() => null);
+    const ok = await deleteWebsiteLogin(login.id).catch(() => null);
     setDeletingId(null);
     setConfirmDelete(null);
     if (ok) {
       setRemoving(login.id);
       toast.success('Website login deleted');
-    } else {
-      toast.error('Failed to delete website login');
     }
   };
 

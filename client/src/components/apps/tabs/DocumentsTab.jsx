@@ -81,7 +81,7 @@ export default function DocumentsTab({ appId, repoPath }) {
     }
     let cancelled = false;
     setLoadingDoc(true);
-    getAppDocument(appId, selectedDoc, { silent: true })
+    getAppDocument(appId, selectedDoc)
       .catch(() => null)
       .then(data => {
         if (cancelled) return;

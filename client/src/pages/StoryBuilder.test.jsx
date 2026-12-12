@@ -1061,7 +1061,7 @@ describe('StoryBuilder — detail stepper', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'Claude' })).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('AI'), { target: { value: 'p1' } });
     await waitFor(() => expect(api.updateStorySession).toHaveBeenCalledWith(
-      'stb-1', { llm: { provider: 'p1', model: null } }, expect.anything(),
+      'stb-1', { llm: { provider: 'p1', model: null } },
     ));
   });
 
@@ -1096,7 +1096,7 @@ describe('StoryBuilder — detail stepper', () => {
     expect(screen.queryByRole('button', { name: /Reconcile/i })).toBeNull();
 
     fireEvent.click(screen.getByText('Cross-machine resume off'));
-    await waitFor(() => expect(api.setStorySessionSync).toHaveBeenCalledWith('stb-1', true, expect.objectContaining({ silent: true })));
+    await waitFor(() => expect(api.setStorySessionSync).toHaveBeenCalledWith('stb-1', true));
     // Reactive: label flips and the reconcile control appears without a refetch.
     await waitFor(() => expect(screen.getByText('Cross-machine resume on')).toBeTruthy());
     expect(screen.getByRole('button', { name: /Reconcile/i })).toBeTruthy();
@@ -1115,7 +1115,7 @@ describe('StoryBuilder — detail stepper', () => {
     expect(screen.getByText(/drifted from the synced baseline/i)).toBeTruthy();
 
     fireEvent.click(reconcileBtn);
-    await waitFor(() => expect(api.reconcileStorySession).toHaveBeenCalledWith('stb-1', expect.objectContaining({ silent: true })));
+    await waitFor(() => expect(api.reconcileStorySession).toHaveBeenCalledWith('stb-1'));
     // Drift clears reactively → message flips and the button disables.
     await waitFor(() => expect(screen.getByText(/Baseline matches this machine/i)).toBeTruthy());
     expect(screen.getByRole('button', { name: /Reconcile/i }).disabled).toBe(true);

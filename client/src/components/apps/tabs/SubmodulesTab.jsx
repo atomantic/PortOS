@@ -88,7 +88,7 @@ export default function SubmodulesTab({ repoPath }) {
 
   const handleUpdate = async (subPath) => {
     setUpdating(subPath);
-    const result = await updateSubmodule(subPath, { repoPath, commit: commitAfterUpdate, silent: true })
+    const result = await updateSubmodule(subPath, { repoPath, commit: commitAfterUpdate })
       .catch(() => null);
     if (result?.success) {
       // The note comes from the server's own outcome, not from the toggle — the
@@ -99,8 +99,6 @@ export default function SubmodulesTab({ repoPath }) {
           ? { ...s, currentCommit: result.newCommit, behind: 0, outOfSync: false, initialized: true, conflicted: false }
           : s
       ));
-    } else {
-      toast.error(`Failed to update ${subPath}`);
     }
     if (!batchUpdating.current) setUpdating(null);
   };

@@ -75,6 +75,7 @@ describe('SERVICE_DEFINITIONS', () => {
       { id: 'openrouter', label: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', apiKeyEnv: 'OPENROUTER_API_KEY' },
       { id: 'nvidia-nim', label: 'NVIDIA NIM', baseURL: 'https://integrate.api.nvidia.com/v1', apiKeyEnv: 'NVIDIA_API_KEY', keyUrl: 'https://build.nvidia.com' },
       { id: 'nodecode', label: 'Nodecode', baseURL: 'https://api.nodecode.ai/v1', apiKeyEnv: 'NODECODE_API_KEY', keyUrl: 'https://nodecode.ai/account/keys' },
+      { id: 'atlara', label: 'Atlara', baseURL: 'https://api.atlara.ai/v1', apiKeyEnv: 'ATLARA_API_KEY', keyUrl: 'https://cloud.atlara.ai' },
     ]);
   });
 

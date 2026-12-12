@@ -38,6 +38,7 @@ const toInt = (s) => (s == null ? null : parseInt(String(s).replace(/,/g, ''), 1
 
 /**
  * Parse one `Current …: N% used · resets <when> (<tz>)` limit line.
+ * Newer CLI output may insert a `day N of M` counter before the reset.
  * Returns null when the line isn't a limit line.
  *
  * `resetsAt` is emitted as ISO 8601 (null when the CLI stated no reset, or
@@ -48,7 +49,7 @@ const toInt = (s) => (s == null ? null : parseInt(String(s).replace(/,/g, ''), 1
  * for a line that omits the suffix. `now` anchors the year the CLI omits.
  */
 function parseLimitLine(line, { now, timezone: fallbackZone } = {}) {
-  const match = line.match(/^(Current [^:]+):\s*(\d+)%\s*used(?:\s*·\s*resets\s+(.+?))?$/i);
+  const match = line.match(/^(Current [^:]+):\s*(\d+)%\s*used(?:\s*·\s*day\s+\d+\s+of\s+\d+)?(?:\s*·\s*resets\s+(.+?))?$/i);
   if (!match) return null;
   const label = match[1].trim();
   const percentUsed = toInt(match[2]);

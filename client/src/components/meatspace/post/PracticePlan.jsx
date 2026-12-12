@@ -161,12 +161,12 @@ export default function PracticePlan({ config, onSaved, onBack }) {
       cognitive: { drillTypes: modules.cognitive.drillTypes },
       memory: { enabled: memoryOn, drillTypes: modules.memory.drillTypes, items: memoryItemFlags },
       morse: { enabled: morseOn },
-    }, { silent: true }).catch(() => null);
+    }, { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Could not save your practice plan: ${error.message}`);
+      return null;
+    });
     setSaving(false);
-    if (!updated) {
-      toast.error('Could not save your practice plan');
-      return;
-    }
+    if (!updated) return;
     toast.success('Practice plan saved');
     onSaved?.(updated);
   }

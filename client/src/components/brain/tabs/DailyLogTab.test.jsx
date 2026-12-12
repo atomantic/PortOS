@@ -752,7 +752,7 @@ describe('DailyLogTab mobile toolbar', () => {
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Draft activity digest' }));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(api.draftActivityDigest).toHaveBeenCalledWith(TODAY, { silent: true });
+    expect(api.draftActivityDigest).toHaveBeenCalledWith(TODAY);
   });
 
   it('opens the inline delete confirm from the overflow menu', async () => {

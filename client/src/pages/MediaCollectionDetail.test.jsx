@@ -644,8 +644,8 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
 
     await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(3));
     expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(
-      'Copied 3 to "Target Collection", but 3 could not be removed from "My Collection"',
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      'Copied 3 to "Target Collection", but 3 could not be removed from "My Collection": boom',
     );
     // Nothing left the source collection, and the half-moved items stay
     // selected so the user can retry.
@@ -702,8 +702,8 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     expect(removedKeys).toEqual([KEY_A, KEY_B]);
     expect(removedKeys).not.toContain(KEY_C);
     expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(
-      'Copied 2 to "Target Collection", but 1 could not be removed from "My Collection"; 1 failed to add',
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      'Copied 2 to "Target Collection", but 1 could not be removed from "My Collection"; 1 failed to add: add failed; boom',
     );
     // setCollection reconciled to the last authoritative server state (B gone),
     // and only the item whose removal failed stays selected.

@@ -78,7 +78,7 @@ export default function MakeEmptyPanels({ boardId }) {
     setNote('');
     setPlan(null);
     const seen = ++epoch.current;
-    const next = await getStoryboardMakeEmpty(boardId, { silent: true }).catch(() => null);
+    const next = await getStoryboardMakeEmpty(boardId).catch(() => null);
     setLoading(false);
     if (!next) return;
     if (next.batch) { if (seen === epoch.current) setBatch(next.batch); return; }

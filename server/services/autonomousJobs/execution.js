@@ -58,7 +58,7 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
   // fan out ignore the context.
   let result
   try {
-    result = await handler({ background: !manual })
+    result = await handler({ background: !manual, providerId: job.providerId, model: job.model })
   } catch (err) {
     if (isMaintenanceHold(err)) throw err
     throw jobExecutionError(err?.message || 'Script job failed', { cause: err, exitCode: err?.exitCode })
