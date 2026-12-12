@@ -15,6 +15,7 @@
  * harnesses publish no equivalent registry, so they are not detected here.
  */
 
+import { isCheckoutWorkflow } from '../lib/agent/agentCompletionMode.js';
 import { isPidPossiblyAlive } from '../lib/processLiveness.js';
 import { readdir, readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -23,7 +24,6 @@ import { emitLog, cosEvents } from './cos/cosEvents.js';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/fileUtils.js';
 
-const CHECKOUT_RECOVERY_WORKFLOW = 'app-checkout-recovery';
 // Reflog action prefix stamped by `commit()` in services/git.js.
 const PORTOS_COMMIT_ACTION_PREFIX = 'portos-commit-';
 
@@ -107,7 +107,7 @@ export async function describeCheckoutOwnership(dir, opts = {}) {
 }
 
 export function isCheckoutRecoveryTask(task) {
-  return task?.metadata?.analysisType === CHECKOUT_RECOVERY_WORKFLOW;
+  return isCheckoutWorkflow(task?.metadata?.analysisType);
 }
 
 async function resolveCheckoutDir(task) {

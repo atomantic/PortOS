@@ -23,6 +23,12 @@ export function portosMergesBranchOnExit({ worktreeInfo, willOpenPR }) {
   return Boolean(worktreeInfo) && !willOpenPR;
 }
 
+export const CHECKOUT_WORKFLOWS = Object.freeze({
+  RECOVERY: 'app-checkout-recovery',
+  OPEN_PR: 'app-checkout-pr',
+});
+export const isCheckoutWorkflow = (type) => Object.values(CHECKOUT_WORKFLOWS).includes(type);
+
 export const COMPLETION_MODES = Object.freeze({
   /** No tools at all — the reply itself is the deliverable. */
   TOOL_FREE: 'tool-free',
@@ -77,7 +83,7 @@ const COMPLETION_MODE_RULES = Object.freeze([
   [COMPLETION_MODES.READ_ONLY, (f) => f.isReadOnly],
   [COMPLETION_MODES.REVIEW_LOOP_FOLLOW_UP, (f) => f.isReviewLoopFollowUp],
   [COMPLETION_MODES.AUDIT_FLOW, (f) => ['better', 'better-swift'].includes(f.slashdoCommand)],
-  [COMPLETION_MODES.CHECKOUT_RECOVERY, (f) => f.taskHookType === 'app-checkout-recovery'],
+  [COMPLETION_MODES.CHECKOUT_RECOVERY, (f) => isCheckoutWorkflow(f.taskHookType)],
   [COMPLETION_MODES.RECONCILE_FLOW, (f) => f.taskHookType === 'branch-reconcile'],
   [COMPLETION_MODES.TUI_SLASHDO_FREE, (f) => f.isTui && !f.canRunSlashCommands],
   [COMPLETION_MODES.TUI, (f) => f.isTui],

@@ -961,7 +961,6 @@ describe('host-control gate on CoS task queueing (#8716)', () => {
 });
 
 describe('POST /api/cos/tasks/slashdo — push forwards caller guidance (#17930)', () => {
-  // The Git tab's "Open PR with agent" payload (GitActionsBar.jsx).
   const overrideContext = 'Create or update a pull request against the default branch. Do not discard work or push directly to the protected default branch.';
 
   it('persists prCompletion and overrideContext on the created push task', async () => {

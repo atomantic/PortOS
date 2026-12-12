@@ -1,3 +1,4 @@
+import { isCheckoutWorkflow } from '../../lib/agent/agentCompletionMode.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { withDeliveryActivity } from './agentDeliveryActivity.js';
 import { storeCompletionData, readCompletionData, completionReplayInput } from './agentCompletionData.js';
@@ -568,7 +569,7 @@ function resolveRunnerPrOwnership({ task, agent, agentState }) {
 }
 
 async function completeJiraHandOff({ agentId, task, agentState, effectiveSuccess, outputBuffer }) {
-  if (resolveTaskHookType(task) === 'app-checkout-recovery') return;
+  if (isCheckoutWorkflow(resolveTaskHookType(task))) return;
   // JIRA integration: push branch, create PR, comment on ticket
   const jiraTicketId = task?.metadata?.jiraTicketId;
   const jiraBranch = task?.metadata?.jiraBranch;
@@ -741,7 +742,7 @@ export async function removeCompletionSentinel({ agentId, agent, agentState, tas
 async function completeWorktreeCleanup({ agentId, task, effectiveSuccess, prOwnership, outputBuffer, prClaimVerified, branchProvenEmpty }) {
   // This task owns the actual checkout and its preservation branches.
   // No CoS coordinator worktree exists to publish, merge, or remove.
-  if (resolveTaskHookType(task) === 'app-checkout-recovery') return;
+  if (isCheckoutWorkflow(resolveTaskHookType(task))) return;
   if (task?.metadata?.jiraBranch) return;
   return cleanupAgentWorktree(agentId, effectiveSuccess, await resolveWorktreeCleanupOptions({
     agentId, task, outputBuffer,

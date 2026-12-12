@@ -6,6 +6,7 @@
  * constants and `sanitizeTaskMetadata` / `reviewerConfigMetadata` live in `cosTaskMetadata.js`.
  */
 
+import { CHECKOUT_WORKFLOWS } from '../agent/agentCompletionMode.js';
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from './issueContext.js';
@@ -244,8 +245,8 @@ export const createCosTaskSchema = z.object({
     v => v === 'true' ? true : v === 'false' ? false : v,
     z.boolean().optional()
   ),
-  // A self-managed recovery of the configured checkout, rather than CoS delivery.
-  workflow: z.enum(['app-checkout-recovery']).optional(),
+  // These workflows own their scoped Git delivery in the configured checkout.
+  workflow: z.enum(Object.values(CHECKOUT_WORKFLOWS)).optional(),
   whenDone: z.enum(['commit-push', 'leave-uncommitted']).optional(),
   // Read-only planning mode: investigate the codebase and file the issue, but
   // do not start implementation delivery. The task store expands this into

@@ -1293,12 +1293,15 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
 
   // Read the actual UI request as data: a renamed/stripped workflow must fail
   // the end-to-end intake/composed-prompt regression, not just a helper test.
-  it.each(['tui', 'cli', 'api'])('preserves UI checkout recovery ownership on %s', async (providerType) => {
+  it.each(['tui', 'cli', 'api'].flatMap(providerType => [
+    [providerType, 'GitRecoveryAction.jsx', 'app-checkout-recovery'],
+    [providerType, 'git/GitActionsBar.jsx', 'app-checkout-pr'],
+  ]))('preserves %s checkout delivery from %s', async (providerType, sourceFile, workflow) => {
     const { readFile } = await import('fs/promises');
     const { parse } = await import('@babel/parser');
     const { createCosTaskSchema } = await import('../../lib/cos/cosValidation.js');
     const { buildQueuedTask } = await import('../cos/cosTaskIntake.js');
-    const source = await readFile(join(PATHS.root, 'client/src/components/apps/tabs/GitRecoveryAction.jsx'), 'utf8');
+    const source = await readFile(join(PATHS.root, 'client/src/components/apps/tabs', sourceFile), 'utf8');
     const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
     const apiImport = ast.program.body.find(node => node.type === 'ImportDeclaration'
       && node.source.value.endsWith('/services/apiAgents.js'));
@@ -1324,12 +1327,22 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
       if (value.type === 'TemplateLiteral') payload[property.key.name] = value.quasis.map(part => part.value.cooked).join('Example App');
     }
     const task = buildQueuedTask(createCosTaskSchema.parse(payload), 'user');
-    expect(task.metadata).toMatchObject({ analysisType: 'app-checkout-recovery', useWorktree: false, openPR: false });
+    expect(task.metadata).toMatchObject({ analysisType: workflow, useWorktree: false, openPR: false });
     expect(task.metadata).not.toHaveProperty('whenDone');
     const prompt = await buildAgentPrompt(task, {}, '/r', null, {
       providerType, providerId: 'codex', providerCommand: 'codex', agentId: 'checkout-recovery-test',
     });
-    expect(prompt).toContain('## App Checkout Recovery Handoff');
+    const fromGitPr = workflow === 'app-checkout-pr';
+    expect(prompt).toContain(fromGitPr ? '## App Checkout PR Delivery' : '## App Checkout Recovery Handoff');
+    if (fromGitPr) {
+      expect(task.metadata).toMatchObject({ prCompletion: 'review-then-merge' });
+      expect(task.metadata).not.toHaveProperty('slashdoCommand');
+      expect(prompt).toContain('create or update a PR');
+      expect(prompt).toContain('no PR is needed');
+      expect(prompt).toContain('preserve the exact prepared commit pointer');
+      expect(prompt).toContain('never a direct push to the default branch');
+      expect(prompt).not.toContain('`/do:push`');
+    }
     expect(prompt).toContain('actual configured checkout');
     expect(prompt).toContain('Existing commits may be preserved and published without making a new commit');
     expect(prompt).toContain('named branch with an open or merged PR');
@@ -1344,7 +1357,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
     expect(prompt).not.toContain('## Branch Reconciliation Handoff');
     if (providerType === 'api') {
       expect(prompt).toContain('Never create or pop a stash');
-      expect(prompt).toContain('preserve every unaccounted entry');
+      expect(prompt).toContain('Preserve every unaccounted entry');
       expect(prompt).not.toContain('Only commit files YOU changed');
       expect(prompt).not.toContain('NEVER use `git stash`');
     }

@@ -182,7 +182,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
     }),
     [COMPLETION_MODES.AUDIT_FLOW]: () => buildAuditFlowCompletionSection({ isTui, sentinelPath }),
     [COMPLETION_MODES.RECONCILE_FLOW]: () => buildReconcileFlowCompletionSection({ sentinelPath }),
-    [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => buildCheckoutRecoveryCompletionSection({ sentinelPath, ownership: task.metadata?.checkoutOwnership }),
+    [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => buildCheckoutRecoveryCompletionSection({ sentinelPath, ownership: task.metadata?.checkoutOwnership, task, reviewersCsv: claimReviewersCsv(task, codeReviewDefaults, defaultReviewers) }),
   }[completionMode] || (() => ''))();
   const tuiCompletionSection = [completionSection, buildAuditOutputCompletionSection(task, sentinelPath)]
     .filter(Boolean).join('\n\n');
@@ -417,7 +417,7 @@ ${completionBullet}
 
 ## Git Hygiene (CRITICAL)
 ${completionMode === COMPLETION_MODES.CHECKOUT_RECOVERY ? `- Inspect pending work and active ownership before changing the checkout. Account for pre-existing unique work only within this recovery task's scope, with verified backups and explicit preservation branches. Stage specific files; never use \`git add -A\` or \`git add .\`.
-- Never create or pop a stash. Inspect existing stashes and retire only entries accounted for by SHA after publication or proven redundancy; preserve every unaccounted entry and active owner's work.` : `- **Before starting work**, run \`git status\` to verify a clean working tree. Do NOT stash or discard uncommitted changes — other agents may be working concurrently and expecting those changes to be present. If the tree is dirty, only commit files YOU changed for this task.
+- Never create or pop a stash. Follow the task's stash scope. Preserve every unaccounted entry and active owner's work.` : `- **Before starting work**, run \`git status\` to verify a clean working tree. Do NOT stash or discard uncommitted changes — other agents may be working concurrently and expecting those changes to be present. If the tree is dirty, only commit files YOU changed for this task.
 - **NEVER use \`git stash\`** in any form (\`git stash push\`, \`git stash pop\`, etc.). This is a multi-agent system — stashing can silently destroy or corrupt another agent's or the user's in-progress work. Work around uncommitted changes instead. (Note: the backend may use \`--autostash\` in user-triggered pull operations — that is safe because those are single-user UI actions, not concurrent agent operations.)
 - **Only commit files YOU changed** for this task. Never use \`git add -A\` or \`git add .\` — always stage specific files by name.`}
 ${noChangeSuccess ? `- **No-change audits may exit cleanly.** ${NO_CHANGE_AUDIT_GUIDANCE}` : ''}

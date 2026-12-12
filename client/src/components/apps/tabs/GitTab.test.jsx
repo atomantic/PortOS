@@ -24,7 +24,7 @@ vi.mock('../../../services/apiGit.js', () => ({
   resetToDefaultBranch: vi.fn(),
 }));
 vi.mock('../../../services/apiAgents.js', () => ({
-  createSlashdoTask: vi.fn(),
+  addCosTask: vi.fn(),
   forceCosEvaluate: vi.fn(),
   triggerCosOnDemandTask: vi.fn(),
 }));
@@ -51,7 +51,7 @@ import {
   rebaseAndPushDefaultBranch,
   pushAllBranches,
 } from '../../../services/apiGit.js';
-import { createSlashdoTask, forceCosEvaluate, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
+import { addCosTask, forceCosEvaluate, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import GitTab from './GitTab';
 
 const GIT_INFO = {
@@ -78,7 +78,7 @@ beforeEach(() => {
   getGitDiff.mockResolvedValue({ diff: '@@ -1 +1 @@\n-old\n+new' });
   cleanupMergedBranches.mockResolvedValue({ deleted: [], skipped: [] });
   resetToDefaultBranch.mockResolvedValue({ success: true, branch: 'main', previousBranch: 'main', previousHead: 'b'.repeat(40), head: 'a'.repeat(40), discardedFiles: 1, fetched: true });
-  createSlashdoTask.mockResolvedValue({ id: 'task-pr-1' });
+  addCosTask.mockResolvedValue({ id: 'task-pr-1' });
   forceCosEvaluate.mockResolvedValue({ success: true });
   triggerCosOnDemandTask.mockResolvedValue({ success: true });
 });
@@ -300,14 +300,12 @@ describe('GitTab managed repository sources', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open PR with agent' }));
 
-    await waitFor(() => expect(createSlashdoTask).toHaveBeenCalledWith(
-      'push',
-      'app-example',
+    await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(
       expect.objectContaining({
+        app: 'app-example',
+        workflow: 'app-checkout-pr',
         prCompletion: 'review-then-merge',
-        // The agent resolves the wrong checkout when the prompt does not name
-        // the repository, so the path is part of the contract, not prose.
-        overrideContext: expect.stringContaining('repository at /srv/example-app'),
+        prompt: expect.stringContaining('repository at /srv/example-app'),
       }),
       { silent: true },
     ));

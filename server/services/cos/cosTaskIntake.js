@@ -15,6 +15,7 @@
  * `metadata.prompt` classification stay in `cosTaskStore.js`.
  */
 
+import { isCheckoutWorkflow } from '../../lib/agent/agentCompletionMode.js';
 import { hasKnownPrefix, PRIORITY_VALUES, toRepresentableTask } from '../../lib/taskParser.js';
 import { SWARM_COUNT_MAX, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
 import { KEYED_REVIEWER_PINS, REVIEWER_OVERRIDE_KEYS, REVIEW_STOP_MODES, normalizeReviewers, normalizeReviewUsernames, normalizeOptionalReviewers } from '../../lib/reviewerConfig.js';
@@ -153,7 +154,7 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   }
   // Recovery owns the actual checkout and every preservation PR. Do not let
   // generic delivery defaults create a coordinator worktree or publish it.
-  if (taskData.workflow === 'app-checkout-recovery' && !planOnly) {
+  if (isCheckoutWorkflow(taskData.workflow) && !planOnly) {
     metadata.analysisType = taskData.workflow;
     metadata.useWorktree = false;
     metadata.openPR = false;

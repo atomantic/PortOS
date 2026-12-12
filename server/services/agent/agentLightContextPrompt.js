@@ -236,7 +236,7 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
     },
     [COMPLETION_MODES.AUDIT_FLOW]: () => contractSections.push(buildAuditFlowCompletionSection({ isTui, sentinelPath: lightSentinelPath() })),
     [COMPLETION_MODES.RECONCILE_FLOW]: () => contractSections.push(buildReconcileFlowCompletionSection({ sentinelPath: lightSentinelPath() })),
-    [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => contractSections.push(buildCheckoutRecoveryCompletionSection({ sentinelPath: lightSentinelPath(), ownership: task.metadata?.checkoutOwnership })),
+    [COMPLETION_MODES.CHECKOUT_RECOVERY]: () => contractSections.push(buildCheckoutRecoveryCompletionSection({ sentinelPath: lightSentinelPath(), ownership: task.metadata?.checkoutOwnership, task, reviewersCsv: claimReviewersCsv(task, codeReviewDefaults, defaultReviewers) })),
     [COMPLETION_MODES.TUI_SLASHDO_FREE]: pushTuiCompletion,
     [COMPLETION_MODES.TUI]: pushTuiCompletion,
   }[completionMode] || pushCliCompletion)();
