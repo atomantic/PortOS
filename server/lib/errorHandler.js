@@ -21,6 +21,9 @@ const SYSTEM_ERROR_KEYS = ['code', 'errno', 'syscall', 'hostname', 'address', 'p
 const FILESYSTEM_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
 const FILESYSTEM_ERROR_MESSAGE = 'Filesystem operation failed';
 const UPSTREAM_TIMEOUT_MESSAGE = 'A service PortOS called did not answer in time. Try again in a moment.';
+const SERVER_RESTART_REQUIRED = 'SERVER_RESTART_REQUIRED';
+const SERVER_RESTART_MESSAGE = 'The PortOS source changed after this server started. Restart PortOS to load the updated source.';
+const reportedModuleLinkFailures = new Set();
 const DATABASE_DATA_ERROR = [400, 'INVALID_VALUE', 'A value in the request is not valid.'];
 const DATABASE_CONSTRAINT_ERRORS = {
   '23505': [409, 'CONFLICT', 'A record with that identifier already exists.'],
@@ -229,6 +232,17 @@ function logDatabaseUnavailable(error, route) {
   console.error(`🗄️ Database unavailable [${route}]: ${error.message}${reason}`);
 }
 
+function logServerRestartRequired(error) {
+  // Node puts the importing module's file URL above the source excerpt. A
+  // relative requested specifier alone could name files in several directories.
+  const module = error.originalStack?.match(/^(file:\/\/[^\r\n]+?):\d+(?::\d+)?\r?\n/)?.[1]
+    ?? errorMessage(error);
+  if (reportedModuleLinkFailures.has(module)) return;
+  reportedModuleLinkFailures.add(module);
+  const detail = errorMessage(error).replace(/[\r\n]+/g, ' ');
+  console.error(`❌ ${SERVER_RESTART_MESSAGE} ${detail}`);
+}
+
 /**
  * Handle rejected route promises with logging, Socket.IO events and the shared
  * HTTP error envelope; delegate failures after streaming starts to middleware.
@@ -255,6 +269,8 @@ export function asyncHandler(fn) {
         console.log(`🌩️ Platform unavailable [${route}]: ${error.message}${suffix}`);
       } else if (error.code === 'DATABASE_UNAVAILABLE') {
         logDatabaseUnavailable(error, route);
+      } else if (error.code === SERVER_RESTART_REQUIRED) {
+        logServerRestartRequired(error);
       } else if (error.code === 'DB_EXTENSION_UNAVAILABLE') {
         // A broken local Postgres install: one line naming the fix, not a
         // stack trace per request (peers poll these routes every minute).
@@ -371,6 +387,13 @@ export function normalizeError(err) {
   }
 
   if (err instanceof Error) {
+    if (err instanceof SyntaxError && /^The requested module '.+' does not provide an export named '.+'$/.test(err.message)) {
+      const normalized = new ServerError(SERVER_RESTART_MESSAGE, { status: 503, code: SERVER_RESTART_REQUIRED });
+      normalized.originalMessage = err.message;
+      normalized.originalStack = err.stack;
+      return normalized;
+    }
+
     if (typeof err.severity === 'string' && typeof err.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code)) {
       const [status, code, message] = err.code.startsWith('22')
         ? DATABASE_DATA_ERROR
@@ -517,6 +540,8 @@ export function errorMiddleware(err, req, res, next) {
   const route = `${req.method} ${routePath(req)}`;
   if (error.code === 'DATABASE_UNAVAILABLE') {
     logDatabaseUnavailable(error, route);
+  } else if (error.code === SERVER_RESTART_REQUIRED) {
+    logServerRestartRequired(error);
   } else if (isServerFault(error)) {
     console.error(`❌ Server error [${route}]: ${errorMessage(error)}${causeSuffix(error)}`);
     const stack = error.originalStack || error.stack;

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { PATHS } from './lib/fileUtils.js';
 import { createLazyRouter, warmLazyRouters } from './lib/lazyRouter.js';
-import { scheduleModuleWarmup } from './lib/moduleWarmup.js';
+import { scheduleModuleWarmup, stopTrackingServerModules, warmDeferredServerModules } from './lib/moduleWarmup.js';
 import { defaultRequestBody } from './lib/defaultRequestBody.js';
 import { isClientPage, mountAssetRoutes, mountClientDist } from './services/assetMounts.js';
 import { existsSync } from 'fs';
@@ -634,9 +634,13 @@ scheduleModuleWarmup(httpServer, async ({ signal } = {}) => {
   const isFeatureEnabled = (featureId) => shouldWarmInstanceFeature(featureId, settings, { corrupt });
   await warmLazyRouters({ isFeatureEnabled, signal });
   if (signal?.aborted) return;
-  const { warmMediaBootHooks } = await import('./services/bootHooks.js');
+  const { warmMediaBootHooks, warmOtherBootHooks } = await import('./services/bootHooks.js');
   await warmMediaBootHooks({ isFeatureEnabled, signal });
-});
+  if (signal?.aborted) return;
+  await warmOtherBootHooks({ signal });
+  if (signal?.aborted) return;
+  await warmDeferredServerModules({ signal });
+}, { onDone: stopTrackingServerModules });
 
 // Post-route boot: background service inits + schedulers, then the ordered
 // instance/sync/media-queue/DB chain that ends in httpServer.listen(). Not

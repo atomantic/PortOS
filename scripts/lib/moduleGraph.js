@@ -36,10 +36,11 @@ const MIGRATION_FILE_RE = /\/\d+-[^/]*\.js$/;
 /**
  * Computed `import(expr)` sites whose target set is fixed and enumerable. A
  * `directory` site contributes every known module under the directory that
- * matches `pattern`; an `external` site loads a package or an untracked
- * submodule, which no tracked-file edge can represent. Any other computed
- * import is inconclusive, so adding an unbounded site to a listed file means
- * extending this table deliberately.
+ * matches `pattern`. An `external` site loads a package or an untracked submodule.
+ * A `postListenWarmup` site replays individual dynamic edges already present
+ * in this graph and does not run in tests. Any other computed import is
+ * inconclusive, so adding an unbounded site to a listed file means extending
+ * this table deliberately.
  */
 export const BOUNDED_DYNAMIC_IMPORTS = Object.freeze({
   'scripts/lib/fileMigrationRunner.js': { directory: 'scripts/migrations/', pattern: MIGRATION_FILE_RE },
@@ -48,6 +49,7 @@ export const BOUNDED_DYNAMIC_IMPORTS = Object.freeze({
     directory: 'server/services/eidoverse/eidoverseControllerDefinitions/', pattern: /\.controller\.js$/,
   },
   'server/lib/slashdoLoader.js': { external: true },
+  'server/lib/moduleWarmup.js': { postListenWarmup: true },
   'server/services/greyboxCapturePage.js': { external: true },
   // Each structural guard runner loads exactly the check modules in its directory (#16996).
   ...Object.fromEntries(GUARD_CHECK_DIRS.map(({ dir, runner }) => [runner, { directory: `${dir}/`, pattern: /\/[^/]+\.test\.jsx?$/ }])),
@@ -145,7 +147,7 @@ export function createModuleGraph(files, readText) {
     if (site?.directory) {
       return files.filter((path) => path.startsWith(site.directory) && site.pattern.test(path));
     }
-    if (site?.external || CLIENT_BUNDLER_IMPORT_RE.test(read(file))) return [];
+    if (site?.external || site?.postListenWarmup || CLIENT_BUNDLER_IMPORT_RE.test(read(file))) return [];
     return null;
   };
   const staticDependencies = (file) => {

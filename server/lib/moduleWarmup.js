@@ -1,7 +1,15 @@
 /** Defer sequential module imports until after the primary server is listening. */
+import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { isSmokeBoot, isTestRunner } from './runtimeEnv.js';
 
 export const DEFAULT_WARMUP_SETTLE_MS = 5_000;
+const serverRoot = new URL('../', import.meta.url);
+const managedServerImporters = ['./start.js', './index.js', './services/bootHooks.js']
+  .map(specifier => new URL(specifier, serverRoot).href);
+const warmupEnabled = () => !isSmokeBoot() && !isTestRunner();
+let serverModuleTracker;
 
 function logWarmupFailure(label, error) {
   const message = String(error?.message ?? error).replace(/[\r\n]+/g, ' ');
@@ -60,7 +68,7 @@ export async function warmModuleLoads(loads, { isFeatureEnabled, signal } = {}) 
     return false;
   };
 
-  for (const [label, load, options] of loads) {
+  for await (const [label, load, options] of loads) {
     if (signal?.aborted) return;
     if (!(await shouldWarm(options))) continue;
     await yieldToIo(signal);
@@ -73,19 +81,112 @@ export async function warmModuleLoads(loads, { isFeatureEnabled, signal } = {}) 
   }
 }
 
-export function scheduleModuleWarmup(server, warm, { settleMs = DEFAULT_WARMUP_SETTLE_MS } = {}) {
-  if (isSmokeBoot() || isTestRunner()) return () => {};
+/**
+ * Observe Node's actual loads so the deferred pass starts from the active
+ * graph, including static dependencies of any router or service just warmed.
+ * Track URLs only during startup. Source reads and tokenization wait until
+ * the post-listen pass.
+ */
+export function trackDeferredModules(root, { managedImporters = [] } = {}) {
+  const loaded = new Set();
+  const managed = new Set(managedImporters);
+  const rootPathLength = fileURLToPath(root).length;
+  const runtimeModulePath = (href) => {
+    if (!href.startsWith(root.href)) return null;
+    const path = fileURLToPath(href).slice(rootPathLength).replaceAll('\\', '/');
+    return /\.[cm]?js$/.test(path)
+      && !/(?:^|\/)(?:scripts|node_modules|test|tests|__tests__|fixtures)\//.test(path)
+      && !/\.(?:test|spec)\.[cm]?js$/.test(path) ? path : null;
+  };
+  const hook = registerHooks({
+    load(url, context, nextLoad) {
+      const result = nextLoad(url, context);
+      if (url.startsWith(root.href)) loaded.add(url);
+      return result;
+    },
+  });
+  const stop = () => {
+    hook.deregister();
+    loaded.clear();
+  };
+  const warm = async ({ signal } = {}) => {
+    const { moduleImports } = await import('../../scripts/lib/sourceTokens.js');
+    const attempted = new Set();
+    async function* discoverLoads() {
+      // Set iteration also visits the new files observed by imports during
+      // this pass, including their static dependencies and later lazy edges.
+      for (const source of loaded) {
+        if (signal?.aborted) return;
+        const path = runtimeModulePath(source);
+        if (!path || managed.has(source)) continue;
+        let deferred;
+        try {
+          const text = await readFile(new URL(source), 'utf8');
+          if (!/\bimport\s*[(/]/.test(text)) continue;
+          ({ deferred } = moduleImports(text, { jsx: false }));
+        } catch (error) {
+          logWarmupFailure(`Deferred source ${path}`, error);
+          continue;
+        }
+        for (const specifier of deferred) {
+          if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+          try {
+            const candidate = new URL(specifier, source).href;
+            if (!runtimeModulePath(candidate) || loaded.has(candidate) || attempted.has(candidate)) continue;
+            attempted.add(candidate);
+            // Resolve symlinks the same way as the handler's import, then
+            // check scope again before evaluating anything at that URL.
+            const target = import.meta.resolve(candidate);
+            const targetPath = runtimeModulePath(target);
+            if (!targetPath || loaded.has(target) || (target !== candidate && attempted.has(target))) continue;
+            attempted.add(target);
+            yield [`Deferred module ${targetPath}`, () => import(target)];
+          } catch (error) {
+            logWarmupFailure(`Deferred import ${specifier} in ${path}`, error);
+          }
+        }
+      }
+    }
+    await warmModuleLoads(discoverLoads(), { signal });
+  };
+  return { warm, stop };
+}
+
+export function trackServerModuleLoads() {
+  if (warmupEnabled()) serverModuleTracker = trackDeferredModules(serverRoot, {
+    // The entrypoints own gated startup imports. Routers and media hooks
+    // enter the observed graph through their existing warmup passes.
+    managedImporters: managedServerImporters,
+  });
+}
+
+export const warmDeferredServerModules = (options) => serverModuleTracker?.warm(options);
+
+export function stopTrackingServerModules() {
+  serverModuleTracker?.stop();
+  serverModuleTracker = undefined;
+}
+
+export function scheduleModuleWarmup(server, warm, { settleMs = DEFAULT_WARMUP_SETTLE_MS, onDone } = {}) {
+  if (!warmupEnabled()) return () => {};
   const delayMs = Number.isFinite(settleMs) && settleMs >= 0 ? settleMs : DEFAULT_WARMUP_SETTLE_MS;
   const controller = new AbortController();
   let timer = null;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    server.off?.('close', cancel);
+    onDone?.();
+  };
   const cancel = () => {
     server.off?.('listening', onListening);
-    server.off?.('close', cancel);
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
     controller.abort();
+    finish();
   };
   const onListening = () => {
     timer = scheduleUnrefTimer(() => {
@@ -93,7 +194,7 @@ export function scheduleModuleWarmup(server, warm, { settleMs = DEFAULT_WARMUP_S
       Promise.resolve()
         .then(() => warm({ signal: controller.signal }))
         .catch(error => logWarmupFailure('Server module', error))
-        .finally(() => server.off?.('close', cancel));
+        .finally(finish);
     }, delayMs);
   };
   server.once('listening', onListening);

@@ -5,6 +5,9 @@ import { createDatabaseMaintenanceJournal } from './lib/databaseMaintenanceJourn
 // sibling static import would allow other dependencies to evaluate meanwhile.
 const args = process.argv.slice(2);
 if (args.length === 0) {
+  // Record URLs during recovery as well, before the application graph loads.
+  const { trackServerModuleLoads } = await import('./lib/moduleWarmup.js');
+  trackServerModuleLoads();
   // A fenced cutover admits exactly one path: the verifying/verified handshake,
   // which proves this process's own pool and waits for release. Every other
   // stage (or a damaged journal) refuses before any writer can start.

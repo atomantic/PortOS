@@ -1,4 +1,9 @@
+import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_WARMUP_SETTLE_MS, scheduleModuleWarmup, warmModuleLoads } from './moduleWarmup.js';
 import { SMOKE_BOOT_ENV } from './runtimeEnv.js';
@@ -86,13 +91,99 @@ it('cancels a pending settle timer if the server closes before warmup begins', a
   const server = new EventEmitter();
   const warm = vi.fn().mockResolvedValue(undefined);
 
-  scheduleModuleWarmup(server, warm, { settleMs: 5_000 });
+  const onDone = vi.fn();
+  scheduleModuleWarmup(server, warm, { settleMs: 5_000, onDone });
   server.emit('listening');
   server.emit('close');
 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(warm).not.toHaveBeenCalled();
+  expect(onDone).toHaveBeenCalledOnce();
   expect(server.listenerCount('close')).toBe(0);
+});
+
+it('pins native handler imports and their deferred descendants before a checkout changes', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'portos-warmup-')));
+  try {
+    await mkdir(join(dir, 'server/scripts'), { recursive: true });
+    const handler = [
+      "import './dependency.mjs';",
+      "export const render = async () => (await import('./late.mjs')).render();",
+      "export const broken = () => import('./broken.mjs');",
+      "export const brokenAgain = () => import('./broken.mjs');",
+      "export const script = () => import('./scripts/no.mjs');",
+      "export const test = () => import('./no.test.mjs');",
+      "export const outside = () => import('../outside.mjs');",
+      "// import('./no.mjs');",
+      `export const text = "import('./no.mjs')";`,
+    ].join('\n');
+    const files = {
+      'server/handler.mjs': handler,
+      'server/dependency.mjs': 'export const version = "boot";',
+      'server/late.mjs': "export { render } from './service.mjs';",
+      'server/service.mjs': "export const render = async () => (await import('./leaf.mjs')).default;",
+      'server/leaf.mjs': "import { version } from './dependency.mjs'; export default version;",
+      'server/broken.mjs': 'throw new Error("broken deferred module");',
+      'server/managed.mjs': "export const disabled = () => import('./no.mjs');",
+      ...Object.fromEntries(['server/scripts/no.mjs', 'server/no.test.mjs', 'server/no.mjs', 'outside.mjs']
+        .map(file => [file, 'throw new Error("out of scope");'])),
+    };
+    await Promise.all(Object.entries(files).map(([file, source]) => writeFile(join(dir, file), source)));
+    const script = `
+      import assert from 'node:assert/strict';
+      import { once } from 'node:events';
+      import { writeFile } from 'node:fs/promises';
+      import { pathToFileURL } from 'node:url';
+      import { trackDeferredModules } from ${JSON.stringify(new URL('./moduleWarmup.js', import.meta.url).href)};
+      import { asyncHandler, errorMiddleware } from ${JSON.stringify(new URL('./errorHandler.js', import.meta.url).href)};
+      import http from ${JSON.stringify(new URL('./http/index.js', import.meta.url).href)};
+
+      const root = pathToFileURL(process.argv[1] + '/server/');
+      const url = name => new URL(name, root);
+      const managed = url('managed.mjs').href;
+      const tracker = trackDeferredModules(root, { managedImporters: [managed] });
+      const { render } = await import(url('handler.mjs'));
+      await import(managed);
+      const app = http();
+      app.get('/render', asyncHandler(async (_req, res) => res.json({ version: await render() })));
+      app.get('/async-link', asyncHandler(() => import(url('link.mjs'))));
+      app.get('/middleware-link', () => import(url('link.mjs')));
+      app.get('/second-link', () => import(url('second-link.mjs')));
+      app.use(errorMiddleware);
+      const server = app.listen(0, '127.0.0.1');
+      try {
+        await once(server, 'listening');
+        await tracker.warm();
+        tracker.stop();
+        await writeFile(url('dependency.mjs'), 'export const version = "pulled"; export const added = true;');
+        const newImport = "import { added } from './dependency.mjs'; export const render = () => added;";
+        await Promise.all(['late.mjs', 'link.mjs', 'second-link.mjs'].map(name => writeFile(url(name), newImport)));
+        await writeFile(url('leaf.mjs'), 'export default "pulled leaf";');
+        const request = path => fetch('http://127.0.0.1:' + server.address().port + path);
+        const rendered = await request('/render');
+        assert.equal(rendered.status, 200);
+        assert.deepEqual(await rendered.json(), { version: 'boot' });
+        for (const path of ['/async-link', '/middleware-link', '/async-link', '/second-link']) {
+          const failed = await request(path);
+          assert.equal(failed.status, 503);
+          const { code, error } = await failed.json();
+          assert.equal(code, 'SERVER_RESTART_REQUIRED');
+          assert.match(error, /source changed after this server started.*Restart PortOS/);
+        }
+      } finally {
+        server.close();
+      }
+    `;
+    // Run native ESM so Vitest's transform does not replace the loader/cache being tested.
+    const { stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, dir], { timeout: 5000 });
+    expect(stderr.trim().split('\n')).toEqual([
+      '❌ Deferred module broken.mjs warmup failed: broken deferred module',
+      expect.stringMatching(/^❌ .*Restart PortOS.*does not provide an export named 'added'$/),
+      expect.stringMatching(/^❌ .*Restart PortOS.*does not provide an export named 'added'$/),
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 it('aborts in-flight warmup when the server closes mid-pass', async () => {
