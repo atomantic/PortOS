@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
-import { join, posix } from 'node:path';
+import { guardCorpus } from '../../../../scripts/lib/guardCorpus.js';
+import { posix } from 'node:path';
 
 // "mirrors X in <file>" / "<file>#X" comments tell a reader where a copied
 // symbol's source of truth lives. Fail when the named file is gone or no
@@ -20,9 +20,10 @@ const definesSymbol = (source, id) => {
 };
 
 describe('mirror comment targets', () => {
-  it('every "mirrors X in <path>" pointer names a tracked file that defines X', () => {
-    const files = trackedFiles(REPO_ROOT, [':(glob)**/*.js', ':(glob)**/*.jsx']).filter((f) => !isTest(f));
-    const all = new Set(trackedFiles(REPO_ROOT));
+  it('every "mirrors X in <path>" pointer names a tracked file that defines X', async () => {
+    const corpus = guardCorpus();
+    const files = corpus.tracked([':(glob)**/*.js', ':(glob)**/*.jsx']).filter((f) => !isTest(f));
+    const all = new Set(corpus.tracked());
     const pathsByBasename = new Map();
     for (const file of all) {
       const name = posix.basename(file);
@@ -42,8 +43,7 @@ describe('mirror comment targets', () => {
       return hits.length > 1 ? null : hits;
     };
     const problems = [];
-    for (const file of files) {
-      const source = readText(join(REPO_ROOT, file));
+    for await (const [file, source] of corpus.readSources(files)) {
       // Joining wrapped comments adds whitespace, so the literal pointer
       // markers must already appear somewhere in the source.
       if (!source.includes('mirror') && !source.includes('#')) continue;
@@ -52,6 +52,7 @@ describe('mirror comment targets', () => {
       const chunks = [];
       let prev = -2;
       source.split('\n').forEach((raw, i) => {
+        if (!raw.includes('//') && !raw.includes('/*') && !raw.trimStart().startsWith('*')) return;
         const m = raw.match(/^\s*(?:\/\*+|\*\/?|\/\/+)\s?(.*)$/) || raw.match(/\s\/\/+\s?(.*)$/) || raw.match(/\/\*+\s?(.*?)(?:\*\/)?\s*$/);
         if (!m) return;
         if (prev === i - 1 && chunks.length) chunks[chunks.length - 1].text += ` ${m[1].trim()}`;
@@ -70,7 +71,7 @@ describe('mirror comment targets', () => {
           const targets = resolvePath(path);
           if (targets === null) continue;
           if (!targets.length) problems.push(`${file}:${lineNo} ${path} resolves to no tracked file`);
-          else if (!targets.some((t) => definesSymbol(readText(join(REPO_ROOT, t)), id))) {
+          else if (!targets.some((t) => definesSymbol(corpus.read(t), id))) {
             problems.push(`${file}:${lineNo} ${path} does not define ${id}`);
           }
         }
