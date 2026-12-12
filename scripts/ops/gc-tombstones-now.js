@@ -19,10 +19,10 @@
  * concurrent `portos-server` write can clobber this script's prune
  * (last-writer-wins on the JSON file). Always:
  *
- *   pm2 stop portos-server                # 1. stop the server
+ *   node scripts/pm2-cli.js stop portos-server                # 1. stop the server
  *   node scripts/ops/gc-tombstones-now.js     #    dry-run first (no --apply)
  *   node scripts/ops/gc-tombstones-now.js --apply
- *   pm2 start portos-server               # 2. restart
+ *   node scripts/pm2-cli.js start portos-server               # 2. restart
  *
  * Seed for this script: the 2026-05-23 inline-Node prune we ran for the
  * post-Echoes-cleanup batch (82 universe + 192 series tombstones acked by
@@ -45,7 +45,7 @@ async function main() {
     console.log('🧪 DRY-RUN — pass --apply to run deleted-record cleanup\n');
   } else {
     console.log('⚠️  --apply: STOP the server before continuing or prunes may be clobbered');
-    console.log('⚠️  Run `pm2 stop portos-server` first, then `pm2 start portos-server` after\n');
+    console.log('⚠️  Run `node scripts/pm2-cli.js stop portos-server` first, then `node scripts/pm2-cli.js start portos-server` after\n');
   }
 
   // Dry-run path: report the refusal status only. The prune counts depend

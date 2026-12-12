@@ -1,6 +1,6 @@
 # Chief of Staff
 
-Chief of Staff (CoS) manages task queues, scheduled work, agent execution and delivery. Use its Tasks, Agents, Health and Config views to inspect the queue, progress and outcomes. Automatic startup is off by default. Domain autonomy and budgets, provider entitlements, concurrent-agent limits and worktree policy govern automatic work.
+Chief of Staff (CoS) manages task queues, scheduled work, agent execution and delivery. Use its Tasks, Agents, Runs and Config views to inspect the queue, progress and outcomes. Automatic startup is off by default. Domain autonomy and budgets, provider entitlements, concurrent-agent limits and worktree policy govern automatic work.
 
 ## Architecture
 

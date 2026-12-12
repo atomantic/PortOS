@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
@@ -181,7 +182,7 @@ export async function runTabletopWriter(gameId, { target, kind = null, request, 
   const route = resolveLlmRoutePin(game.writerLlm, { providerId, model, effort });
   const { resolveProviderAndModel, assertProvider, runPromptThroughProvider } = await promptRunner();
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId: route.providerId, model: route.model });
-  assertProvider(provider, { message: 'No AI provider is available — add or enable one under Settings → AI Providers', code: 'NO_PROVIDER' });
+  assertProvider(provider, { message: `No AI provider is available — add or enable one under ${PROVIDERS_PAGE_BREADCRUMB}`, code: 'NO_PROVIDER' });
 
   const { sentPrompt, promptAdditions } = buildTabletopWriterRequest(game, { target, kind, request });
   const shapePredicate = {

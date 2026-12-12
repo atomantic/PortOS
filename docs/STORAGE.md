@@ -46,7 +46,7 @@ bash scripts/db.sh import --endpoint <host> <port> <user> <database> server/scri
 
 ### Cutover recovery
 
-Inspect `node scripts/database-maintenance.mjs status` and `node scripts/database-maintenance.mjs writers`. The Settings panel offers Resume after a recoverable coordinator exit. After fixing the reported cause, use `node scripts/database-maintenance.mjs recover <operation-id>` to resume the same operation. A successor needs its predecessor's durable supervisor exit and verified writer quiescence. On platforms without required process-group proof, recovery can stay fenced. For verification failures, check the saved target endpoint and the bounded diagnostic in `pm2 logs portos-server`. Preserve operation files, process proofs and authority records. Deleting the fence risks concurrent writers or a stale backend.
+Inspect `node scripts/database-maintenance.mjs status` and `node scripts/database-maintenance.mjs writers`. The Settings panel offers Resume after a recoverable coordinator exit. After fixing the reported cause, use `node scripts/database-maintenance.mjs recover <operation-id>` to resume the same operation. A successor needs its predecessor's durable supervisor exit and verified writer quiescence. On platforms without required process-group proof, recovery can stay fenced. For verification failures, check the saved target endpoint and the bounded diagnostic in `npm run pm2:logs -- portos-server`. Preserve operation files, process proofs and authority records. Deleting the fence risks concurrent writers or a stale backend.
 
 ## Workflow maintenance journal
 
@@ -59,9 +59,9 @@ A hold waits for admitted work and owned publications to settle. Queued work can
 Inspect the maintenance status and logs, then fix the reported disk or I/O problem. Stop PortOS and any standalone producer using the journal before running the recovery command from the install directory.
 
 ```sh
-pm2 stop portos-server portos-cos
+node scripts/pm2-cli.js stop portos-server portos-cos
 node scripts/ops/recover-maintenance-transaction.mjs --confirm "Inspected interrupted transaction and resolved disk problem"
-pm2 start portos-server portos-cos
+node scripts/pm2-cli.js start portos-server portos-cos
 ```
 
 Use the actual recovery reason. From a reviewed isolated checkout, point `PORTOS_DATA_ROOT` at the install root. Recovery refuses live or unreadable ownership and invalid journal state. It retains original state and transaction evidence and preserves any existing hold. If it creates a Transaction recovery hold, inspect remaining blockers. To disposition reservations, resume previous policies and establish a normal operator hold, then wait for any work admitted during handoff. Keep damaged or incompatible journal evidence for repair.
