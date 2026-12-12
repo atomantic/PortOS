@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setImmediate } from 'node:timers/promises';
 
 const h = vi.hoisted(() => ({ document: null, readBarrier: null, aiBarrier: null, mirror: null }));
@@ -51,6 +51,10 @@ beforeEach(() => {
   h.aiBarrier = null;
   h.mirror = null;
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('shared goal document writers', () => {
@@ -137,10 +141,14 @@ describe('shared goal document writers', () => {
   it('stamps a todo completion once, preserves it on repeat, and clears it when reopened', async () => {
     const todo = await todos.addTodo('example', { title: 'Practice' });
 
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
     const completed = await todos.updateTodo('example', todo.id, { status: 'done' });
     const completedAt = completed.completedAt;
     expect(completedAt).toEqual(expect.any(String));
+    expect(completedAt).toBe('2026-01-01T00:00:00.000Z');
 
+    vi.setSystemTime(new Date('2026-01-01T00:00:01.000Z'));
     const repeated = await todos.updateTodo('example', todo.id, { status: 'done' });
     expect(repeated.completedAt).toBe(completedAt);
 
