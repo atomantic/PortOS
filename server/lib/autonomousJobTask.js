@@ -18,19 +18,23 @@ import { isTruthyMeta } from './metadataFlags.js';
 /** @param {object} generated - a `generateTaskFromJob` result */
 export function generatedJobTaskFields(generated) {
   const meta = generated?.metadata || {};
+  const { auditDepth, auditWorkflow, deepAuditId, fileIssues } = meta;
+  // Seed fields that intake doesn't map from the top level. Keep any
+  // checkpoint id so the creation boundary rejects it instead of erasing it.
+  const metadata = {
+    ...(auditDepth != null || auditWorkflow != null || deepAuditId != null ? { auditDepth, auditWorkflow, deepAuditId } : {}),
+    ...(fileIssues === true ? { fileIssues } : {}),
+  };
   return {
     description: generated?.description,
-    // Preserve workflow identity through manual/quota projection. Keep any
-    // checkpoint id so the creation boundary rejects it instead of erasing it.
-    ...(meta.auditDepth != null || meta.auditWorkflow != null || meta.deepAuditId != null ? {
-      metadata: { auditDepth: meta.auditDepth, auditWorkflow: meta.auditWorkflow, deepAuditId: meta.deepAuditId }
-    } : {}),
+    ...(Object.keys(metadata).length ? { metadata } : {}),
     priority: generated?.priority,
     prompt: meta.prompt,
     // Lets `prepareAgentWorkspace` resolve the workspace to the app's repoPath.
     app: meta.app,
     useWorktree: meta.useWorktree,
     openPR: meta.openPR,
+    prCompletion: meta.prCompletion,
     simplify: meta.simplify,
     noChangeSuccess: meta.noChangeSuccess,
     // Report-shaped posture (deliverable is an action DURING the run, or a scratch checkout).

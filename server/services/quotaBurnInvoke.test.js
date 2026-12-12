@@ -10,6 +10,8 @@
  * privileges" — are asserted directly rather than inferred.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
+import { generateTaskFromJob } from './autonomousJobs/skillTemplates.js';
 import { buildQueuedTask } from './cos/cosTaskIntake.js';
 
 const state = {
@@ -53,6 +55,8 @@ vi.mock('./apps.js', () => ({
 vi.mock('./cos/cosJobScheduler.js', () => ({
   isJobFireInFlight: vi.fn((jobId) => state.inFlightJobIds.includes(jobId)),
 }));
+
+vi.mock('./autonomousJobs/notepad.js', () => ({ buildJobNotepadPromptSection: async () => '' }));
 
 // `lib/autonomousJobTask.js` is deliberately NOT doubled: it is a pure
 // projection, and the point of sharing it is that the burn lane cannot drop a
@@ -116,6 +120,7 @@ const {
 } = await import('./quotaBurnInvoke.js');
 const { normalizeQuotaBurnJob } = await import('../lib/quotaBurnConfig.js');
 const { addTask } = await import('./cos/cosTaskStore.js');
+const { generateTaskFromJob: generateJobMock } = await import('./autonomousJobs.js');
 
 const grok = { id: 'grok', reservePercent: 0, maxDispatchesPerWindow: -1 };
 const candidate = { limitingResetAt: 1700000000000 };
@@ -523,6 +528,44 @@ describe('custom app job invocation', () => {
     // for the runner to wait on and it charges the window directly (#6379).
     expect(result.awaiting).toBeUndefined();
     expect(result.detail.taskId).toBe('sys-1');
+  });
+
+  it.each([
+    [PR_COMPLETIONS.LEAVE_OPEN, PR_COMPLETIONS.LEAVE_OPEN],
+    [PR_COMPLETIONS.DRAFT, PR_COMPLETIONS.LEAVE_OPEN],
+    [PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+  ])('queues the stored %s PR policy with step pins', async (prCompletion, completion) => {
+    Object.assign(state.jobs[0], {
+      promptTemplate: 'Review the changes',
+      providerId: 'grok-cli', model: 'saved-model', effort: 'low',
+      taskMetadata: { useWorktree: true, openPR: true, prCompletion },
+    });
+    generateJobMock.mockImplementationOnce(generateTaskFromJob);
+    const result = await invokeQuotaBurnStep({
+      step: step({
+        taskRef: { kind: 'custom', jobId: 'job-a' },
+        overrides: { providerId: 'grok-tui', model: 'burn-model', effort: 'high' },
+      }),
+      family: grok,
+      candidate,
+    });
+
+    expect(result.dispatched).toBe(true);
+    const [{ task, taskType }] = state.added;
+    const { metadata } = buildQueuedTask(task, taskType);
+    expect(metadata).toMatchObject({ prCompletion, provider: 'grok-tui', model: 'burn-model', effort: 'high' });
+    expect(resolvePrCompletion(metadata)).toBe(completion);
+  });
+
+  it('records the file-issues mode on the queued custom job', async () => {
+    Object.assign(state.jobs[0], { promptTemplate: 'Audit the changes', taskMetadata: { fileIssues: true } });
+    generateJobMock.mockImplementationOnce(generateTaskFromJob);
+
+    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+
+    expect(result.dispatched).toBe(true);
+    const [{ task, taskType }] = state.added;
+    expect(buildQueuedTask(task, taskType).metadata.fileIssues).toBe(true);
   });
 
   it.each(['manager', undefined, 'yolo'])('reports pending work and queues a custom job with autonomy level %s', async (autonomyLevel) => {

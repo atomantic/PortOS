@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
+import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
 import { request } from '../lib/testHelper.js';
 import { currentWriteOrigin } from '../lib/writeOrigin.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { generateTaskFromJob } from '../services/autonomousJobs/skillTemplates.js';
+import { buildQueuedTask } from '../services/cos/cosTaskIntake.js';
 import jobRoutes from './cosJobRoutes.js';
 
 vi.mock('../services/cos/cosTaskStore.js', () => ({
@@ -27,6 +30,8 @@ vi.mock('../services/autonomousJobs.js', () => ({
   executeScriptJob: vi.fn(),
   generateTaskFromJob: vi.fn()
 }));
+
+vi.mock('../services/autonomousJobs/notepad.js', () => ({ buildJobNotepadPromptSection: async () => '' }));
 
 vi.mock('../services/autonomousJobs/incidents.js', () => ({
   listJobIncidents: vi.fn(async () => []),
@@ -600,6 +605,48 @@ describe('CoS Job Routes', () => {
       await request(app).post('/api/cos/jobs/j1/trigger');
 
       expect(addTask.mock.calls[0][0]).toMatchObject({ executionOptions: { serviceTier: 'fast' } });
+    });
+
+    it.each([
+      [PR_COMPLETIONS.LEAVE_OPEN, PR_COMPLETIONS.LEAVE_OPEN],
+      [PR_COMPLETIONS.DRAFT, PR_COMPLETIONS.LEAVE_OPEN],
+      [PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+    ])('queues the stored %s PR policy on Run now', async (prCompletion, completion) => {
+      autonomousJobs.getJob.mockResolvedValue({
+        id: 'j1', type: 'agent', name: 'Review', promptTemplate: 'Review the changes',
+        taskMetadata: { useWorktree: true, openPR: true, prCompletion }
+      });
+      autonomousJobs.isShellJob.mockReturnValue(false);
+      autonomousJobs.isScriptJob.mockReturnValue(false);
+      autonomousJobs.generateTaskFromJob.mockImplementationOnce(generateTaskFromJob);
+      addTask.mockImplementationOnce((data, type) => buildQueuedTask(data, type));
+      forceSpawnTask.mockResolvedValue({ success: true });
+
+      const response = await request(app).post('/api/cos/jobs/j1/trigger');
+
+      expect(response.status).toBe(200);
+      expect(addTask).toHaveBeenCalledWith(expect.objectContaining({ prCompletion }), 'internal', { suppressDequeue: true });
+      const queued = await addTask.mock.results[0].value;
+      expect(queued.metadata.prCompletion).toBe(prCompletion);
+      expect(resolvePrCompletion(queued.metadata)).toBe(completion);
+    });
+
+    it('records the file-issues mode on the Run now task', async () => {
+      autonomousJobs.getJob.mockResolvedValue({
+        id: 'j1', type: 'agent', name: 'Audit', promptTemplate: 'Audit the changes',
+        taskMetadata: { fileIssues: true }
+      });
+      autonomousJobs.isShellJob.mockReturnValue(false);
+      autonomousJobs.isScriptJob.mockReturnValue(false);
+      autonomousJobs.generateTaskFromJob.mockImplementationOnce(generateTaskFromJob);
+      addTask.mockImplementationOnce((data, type) => buildQueuedTask(data, type));
+      forceSpawnTask.mockResolvedValue({ success: true });
+
+      const response = await request(app).post('/api/cos/jobs/j1/trigger');
+
+      expect(response.status).toBe(200);
+      const queued = await addTask.mock.results[0].value;
+      expect(queued.metadata.fileIssues).toBe(true);
     });
 
     it('re-aims one run with the request body values without touching the stored job', async () => {
