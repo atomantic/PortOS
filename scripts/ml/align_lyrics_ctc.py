@@ -4,8 +4,7 @@
 Only this CLI invocation loads/downloads weights. The checkpoint's bytes must
 match MODEL_SHA256 before torch.load(weights_only=True) sees them. Input is
 ffmpeg's 16 kHz mono PCM and a JSON array of word arrays; output keeps those
-exact word slots. Nothing here uses torchaudio's forced_align or its bundle
-downloader, so the caller can pin patched torch/torchaudio releases.
+exact word slots. Inference uses the owned float32 MMS_FA forward pass.
 """
 import argparse
 import hashlib
@@ -18,40 +17,21 @@ import urllib.request
 import wave
 from collections import namedtuple
 
+from mms_fa_model import mms_fa_logits, prepare_mms_fa
+
 SAMPLE_RATE = 16000
 HOP = 320
 RECEPTIVE_FIELD = 400
 CHUNK_FRAMES = 1000  # 20 s; bound transformer attention memory on long songs.
 CONTEXT_FRAMES = 50
 
-# torchaudio.pipelines.MMS_FA as defined in torchaudio 2.11.1, owned here so
-# the weights pass through the digest gate. The digest was taken from the
+# MMS_FA checkpoint used by the owned model. The digest was taken from the
 # bytes of S3 object version dZWoHyjLHoCxDn.KL1FPSlVCD3CPRtOL
 # (Last-Modified 2023-05-16) on 2026-11-10, in two separate downloads, without
 # deserializing them. A different file at this URL is rejected, never loaded.
 MODEL_URL = 'https://dl.fbaipublicfiles.com/mms/torchaudio/ctc_alignment_mling_uroman/model.pt'
 MODEL_SHA256 = '20ef12963ab4924bef49ac4fc7f58ad5da2ee43b2c11bc8c853c9b90ecdbc680'
 MODEL_BYTES = 1262047414
-MODEL_PARAMS = {
-    'extractor_mode': 'layer_norm',
-    'extractor_conv_layer_config': [(512, 10, 5)] + [(512, 3, 2)] * 4 + [(512, 2, 2)] * 2,
-    'extractor_conv_bias': True,
-    'encoder_embed_dim': 1024,
-    'encoder_projection_dropout': 0.0,
-    'encoder_pos_conv_kernel': 128,
-    'encoder_pos_conv_groups': 16,
-    'encoder_num_layers': 24,
-    'encoder_num_heads': 16,
-    'encoder_attention_dropout': 0.0,
-    'encoder_ff_interm_features': 4096,
-    'encoder_ff_interm_dropout': 0.1,
-    'encoder_dropout': 0.0,
-    'encoder_layer_norm_first': True,
-    'encoder_layer_drop': 0.1,
-    'aux_num_out': 28,
-}
-# The fairseq head has 31 outputs; MMS_FA drops its unused dictionary rows 1-3.
-AUX_ROWS_REMOVED = (1, 2, 3)
 # Blank first; '*' is the zero (log 1) column appended after log-softmax.
 LABELS = ('-', 'a', 'i', 'e', 'n', 'o', 'u', 't', 's', 'r', 'm', 'k', 'l', 'd', 'g', 'h', 'y', 'b',
           'p', 'w', 'c', 'v', 'j', 'z', 'f', "'", 'q', 'x', '*')
@@ -282,21 +262,17 @@ def open_verified_checkpoint(model_dir, legacy=(), *, url=MODEL_URL, sha256=MODE
     return handle
 
 
-def load_mms_fa(handle, torch, torchaudio):
+def load_mms_fa(handle, torch):
     with handle:
         state = torch.load(handle, map_location='cpu', weights_only=True)
-    for key in ('aux.weight', 'aux.bias'):
-        state[key] = torch.stack([row for index, row in enumerate(state[key]) if index not in AUX_ROWS_REMOVED])
-    model = torchaudio.models.wav2vec2_model(**MODEL_PARAMS)
-    model.load_state_dict(state)
-    return model.eval()
+    return prepare_mms_fa(state, torch)
 
 
-def mms_fa_emitter(model, torch):
-    # torchaudio's MMS_FA wrapper: per-crop waveform layer norm, log-softmax,
-    # then a zero star column so '*' can absorb anything.
+def mms_fa_emitter(weights, torch):
+    # MMS_FA normalizes each crop and appends a zero star column after
+    # log-softmax so '*' can absorb anything.
     def emit(crop):
-        logits, _ = model(torch.nn.functional.layer_norm(crop, crop.shape))
+        logits = mms_fa_logits(torch.nn.functional.layer_norm(crop, crop.shape), weights, torch)
         log_probs = torch.nn.functional.log_softmax(logits, dim=-1)
         star = torch.zeros((*log_probs.shape[:-1], 1), dtype=log_probs.dtype, device=log_probs.device)
         return torch.cat((log_probs, star), dim=-1), None
@@ -312,7 +288,6 @@ def align(audio, lines, model_dir):
         frames = bytearray(source.readframes(source.getnframes()))
     tokens, slots = targets_for_lines(lines, DICTIONARY)
     import torch
-    import torchaudio
 
     waveform = torch.frombuffer(frames, dtype=torch.int16)
     waveform = waveform.to(torch.float32).unsqueeze(0) / 32768
@@ -322,9 +297,10 @@ def align(audio, lines, model_dir):
     print('PROGRESS:loading-model', flush=True)
     # Earlier releases cached this file through torch.hub; reuse it only if genuine.
     legacy = os.path.join(torch.hub.get_dir(), 'checkpoints', 'model.pt')
-    model = load_mms_fa(open_verified_checkpoint(model_dir, (legacy,)), torch, torchaudio).to(device)
     with torch.inference_mode():
-        emission = emissions_for_audio(mms_fa_emitter(model, torch), waveform, torch, device)
+        weights = load_mms_fa(open_verified_checkpoint(model_dir, (legacy,)), torch)
+        weights = {name: value.to(device) for name, value in weights.items()}
+        emission = emissions_for_audio(mms_fa_emitter(weights, torch), waveform, torch, device)
     print('PROGRESS:aligning', flush=True)
     spans = merge_tokens(forced_align(emission[0].numpy(), tokens))
     if [span.token for span in spans] != tokens:
