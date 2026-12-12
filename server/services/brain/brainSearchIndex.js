@@ -41,14 +41,12 @@
 
 import { getAll, brainEvents, memoryRecencyMs } from './brainStorage.js';
 import { safeDate } from '../../lib/fileUtils.js';
+import { searchText } from './brainSearchText.js';
 
 /**
  * The projected fields per indexed brain type — the union of what every
  * consumer reads:
- *   - `searchBrain` (server/services/search.js) matches on and renders snippets
- *     from `capturedText` / `name` / `context` / `title` / `oneLiner` / `notes`
- *     / `nextAction` / `content` / `mood` / `url` / `description` /
- *     `waitingOn`.
+ *   - `searchBrain` (server/services/search.js) reads searchable text and snippet fields.
  *   - `getBrainGraphSearchIndex` (server/services/brain/brainGraph.js) derives each
  *     node's label from `name || title` and drops archived records, while the
  *     edge-bearing graph views also need tags, status, and summary fields.
@@ -64,7 +62,7 @@ const GRAPH_PROJECTION_FIELDS = Object.freeze([
 ]);
 
 const PROJECTED_FIELDS = Object.freeze({
-  inbox: Object.freeze(['capturedText']),
+  inbox: Object.freeze(['capturedText', 'status']),
   people: GRAPH_PROJECTION_FIELDS,
   projects: GRAPH_PROJECTION_FIELDS,
   // `createdAt` (+ import-time `sourceCreatedAt` on memories) serves
@@ -163,6 +161,7 @@ function project(type, record) {
   for (const [field, derive] of Object.entries(DERIVED_FIELDS[type] ?? {})) {
     projection[field] = derive(record);
   }
+  if (BRAIN_SEARCH_TYPES.includes(type)) projection.searchText = searchText(record, type);
   const ranker = RANKERS[type];
   if (ranker) projection._rank = ranker(record);
   return projection;

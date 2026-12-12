@@ -1,6 +1,7 @@
 /** Brain entity accessors, paginated projections and dashboard summaries. */
 import { safeDate } from '../../../lib/fileUtils.js';
 import { linkIsRepo, normalizeRepoLinkFields } from '../../../lib/repoLinkFields.js';
+import { searchText } from '../brainSearchText.js';
 import { loadMeta } from './logStore.js';
 import {
   create, createRecordIndex, getAll, getById, isTombstone, now, query, remove,
@@ -347,18 +348,7 @@ const projectEntitySummary = (record) => (record && !isTombstone(record)
     status: record.status || null,
     archived: !!record.archived,
     sortKey: memoryRecencyMs(record) || safeDate(record.updatedAt || record.createdAt),
-    searchText: [
-      record.name,
-      record.title,
-      record.context,
-      typeof record.content === 'string' ? record.content.slice(0, 500) : '',
-      record.notes,
-      record.oneLiner,
-      record.nextAction,
-      record.mood,
-      ...(Array.isArray(record.tags) ? record.tags : []),
-      ...(Array.isArray(record.followUps) ? record.followUps : []),
-    ].filter(Boolean).join(' ').toLowerCase(),
+    searchableText: searchText(record),
   }
   : null);
 const entitySummaryIndex = createRecordIndex(projectEntitySummary);
@@ -437,7 +427,7 @@ export async function getEntityPage(type, options = {}) {
     if (!summary) return false;
     if (!includeArchived && summary.archived) return false;
     if (status && summary.status !== status) return false;
-    if (searchLower && !summary.searchText.includes(searchLower)) return false;
+    if (searchLower && !summary.searchableText.includes(searchLower)) return false;
     return true;
   });
 

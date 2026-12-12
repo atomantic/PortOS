@@ -163,6 +163,21 @@ describe('search service', () => {
       })
     })
 
+    it.each(['followUps', 'tags'])('matches people by %s', async (field) => {
+      setBrainRecords('people', [{ id: 'p1', name: 'Example Person', [field]: ['Call Tomorrow'] }])
+
+      const { sources } = await fanOutSearch('call tomorrow')
+      expect(sources.find(s => s.id === 'brain').results.map(r => r.id)).toEqual(['p1'])
+    })
+
+    it('excludes a filed inbox capture while returning its destination', async () => {
+      setBrainRecords('inbox', [{ id: 'i1', status: 'filed', capturedText: 'Example filing' }])
+      setBrainRecords('memories', [{ id: 'm1', title: 'Example filing' }])
+
+      const { sources } = await fanOutSearch('example filing')
+      expect(sources.find(s => s.id === 'brain').results.map(r => r.id)).toEqual(['m1'])
+    })
+
     it('should search across people', async () => {
       setBrainRecords('people', [
         { id: 'person? #1', name: 'John Doe', context: 'Friend from school' },
@@ -420,15 +435,16 @@ describe('search service', () => {
       }
     });
 
-    it('should limit brain results to 8', async () => {
-      setBrainRecords('inbox', Array.from({ length: 20 }, (_, i) => ({
+    it('keeps curated matches ahead of inbox captures within the eight-result limit', async () => {
+      setBrainRecords('people', [{ id: 'p1', name: 'Test Person' }])
+      setBrainRecords('inbox', Array.from({ length: 9 }, (_, i) => ({
         id: `inbox-${i}`,
         capturedText: `test entry ${i}`
       })))
 
       const { sources: results } = await fanOutSearch('test')
       const brainSource = results.find(s => s.id === 'brain')
-      expect(brainSource.results.map(r => r.id)).toEqual(Array.from({ length: 8 }, (_, i) => `inbox-${i}`))
+      expect(brainSource.results.map(r => r.id)).toEqual(['p1', ...Array.from({ length: 7 }, (_, i) => `inbox-${i}`)])
     })
 
     it('should only return non-empty sources', async () => {

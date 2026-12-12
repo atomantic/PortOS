@@ -50,27 +50,12 @@ const brainMemoryUrl = (type) => (record) => `/brain/memory/${encodeURIComponent
 
 const cosMemoryUrl = (record) => `${brainMemoryUrl('memories')(record)}?source=cos`;
 
-/**
- * Brain sources, in the order their matches appear in the result list.
- *
- * `match` names the fields a query is tested against; they must stay a subset
- * of the fields `brainSearchIndex` projects for that type, or the match
- * silently stops working.
- */
+// Brain sources in result order, with raw captures after curated records.
 const BRAIN_SOURCES = Object.freeze([
-  {
-    type: 'inbox',
-    resultType: 'inbox',
-    match: ['capturedText'],
-    title: (r) => (r.capturedText ?? '').substring(0, 60),
-    snippet: (r) => r.capturedText,
-    url: () => '/brain/inbox'
-  },
   {
     type: 'people',
     detail: true,
     resultType: 'person',
-    match: ['name', 'context'],
     title: (r) => r.name,
     snippet: (r) => r.context,
     url: brainMemoryUrl('people')
@@ -79,7 +64,6 @@ const BRAIN_SOURCES = Object.freeze([
     type: 'projects',
     detail: true,
     resultType: 'project',
-    match: ['name', 'notes'],
     title: (r) => r.name,
     snippet: (r) => r.notes,
     url: brainMemoryUrl('projects')
@@ -88,7 +72,6 @@ const BRAIN_SOURCES = Object.freeze([
     type: 'ideas',
     detail: true,
     resultType: 'idea',
-    match: ['title', 'oneLiner', 'notes'],
     title: (r) => r.title,
     snippet: (r) => r.oneLiner || r.notes,
     url: brainMemoryUrl('ideas')
@@ -97,7 +80,6 @@ const BRAIN_SOURCES = Object.freeze([
     type: 'admin',
     detail: true,
     resultType: 'admin',
-    match: ['title', 'notes', 'nextAction'],
     title: (r) => r.title,
     snippet: (r) => r.notes || r.nextAction,
     url: brainMemoryUrl('admin')
@@ -106,7 +88,6 @@ const BRAIN_SOURCES = Object.freeze([
     type: 'memories',
     detail: true,
     resultType: 'memory-entry',
-    match: ['title', 'content', 'mood'],
     title: (r) => r.title,
     snippet: (r) => r.content,
     url: brainMemoryUrl('memories')
@@ -114,7 +95,6 @@ const BRAIN_SOURCES = Object.freeze([
   {
     type: 'links',
     resultType: 'link',
-    match: ['title', 'url', 'description'],
     title: (r) => r.title || r.url,
     snippet: (r) => r.description || r.url,
     url: () => '/brain/links'
@@ -124,11 +104,17 @@ const BRAIN_SOURCES = Object.freeze([
     // record's drawer on the Threads tab — the same deep-link the widget uses.
     type: 'threads',
     resultType: 'thread',
-    match: ['title', 'nextAction', 'waitingOn', 'notes'],
     title: (r) => r.title,
     snippet: (r) => r.nextAction || r.waitingOn || r.notes,
     url: (r) => `/brain/threads?thread=${encodeURIComponent(r.id)}`
-  }
+  },
+  {
+    type: 'inbox',
+    resultType: 'inbox',
+    title: (r) => (r.capturedText ?? '').substring(0, 60),
+    snippet: (r) => r.capturedText,
+    url: () => '/brain/inbox'
+  },
 ]);
 
 /**
@@ -151,7 +137,9 @@ async function searchBrain(query) {
     const outcome = settled[i];
     if (outcome.status !== 'fulfilled') return [];
     return (outcome.value ?? [])
-      .filter((r) => (!source.detail || !r.archived) && source.match.some((f) => typeof r[f] === 'string' && r[f].toLowerCase().includes(q)))
+      .filter((r) => (!source.detail || !r.archived)
+        && (source.type !== 'inbox' || r.status !== 'filed')
+        && r.searchText.includes(q))
       .map((r) => ({
         id: r.id,
         title: source.title(r),

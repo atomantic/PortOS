@@ -160,8 +160,8 @@ describe('brainSearchIndex', () => {
     const projections = await getBrainProjections('people')
     expect(getAll).toHaveBeenCalledTimes(1)
     expect(projections).toEqual([
-      { id: 'p1', name: 'Ada Renamed', context: 'friend' },
-      { id: 'p2', name: 'Bo Placeholder', context: 'neighbor' }
+      { id: 'p1', name: 'Ada Renamed', context: 'friend', searchText: 'ada renamed friend' },
+      { id: 'p2', name: 'Bo Placeholder', context: 'neighbor', searchText: 'bo placeholder neighbor' }
     ])
   })
 
@@ -174,7 +174,7 @@ describe('brainSearchIndex', () => {
 
     brainEvents.emit('people:deleted', { id: 'p1', record: { id: 'p1' } })
 
-    expect(await getBrainProjections('people')).toEqual([{ id: 'p2', name: 'Bo Placeholder', context: undefined }])
+    expect(await getBrainProjections('people')).toEqual([{ id: 'p2', name: 'Bo Placeholder', context: undefined, searchText: 'bo placeholder' }])
     expect(getAll).toHaveBeenCalledTimes(1)
   })
 
