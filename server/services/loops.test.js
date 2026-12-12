@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * Tests: createLoop, stopLoop, triggerLoop, executeIteration error logging.
  */
 
-vi.mock('../lib/legacyLoopOutput.js', () => ({
+vi.mock('../lib/loops/legacyOutput.js', () => ({
   removeLegacyLoopOutput: vi.fn().mockResolvedValue({ removed: 0 }),
 }));
 
