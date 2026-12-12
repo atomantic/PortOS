@@ -59,6 +59,7 @@ vi.mock('../lib/execGit.js', async (importOriginal) => {
 vi.mock('./apps.js', () => ({ getAllApps: async () => [injected.app], getAppById: async id => injected.app?.id === id ? injected.app : null }));
 vi.mock('./taskScheduleStore.js', async importOriginal => ({
   ...await importOriginal(), loadSchedule: async () => injected.schedule,
+  readScheduleSnapshot: async () => structuredClone(injected.schedule),
   updateSchedule: async mutate => (await mutate(injected.schedule)).result,
 }));
 vi.mock('./cos/cosState.js', () => ({

@@ -44,5 +44,6 @@ export const mockBranchCompletionPolicy = actual => ({
 export const mockTaskScheduleStore = actual => ({
   ...actual,
   loadSchedule: async () => injected.schedule,
+  readScheduleSnapshot: async () => structuredClone(injected.schedule),
   updateSchedule: async mutate => (await mutate(injected.schedule)).result,
 });
