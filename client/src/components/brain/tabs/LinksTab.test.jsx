@@ -391,7 +391,6 @@ describe('LinksTab drag-and-drop wiring', () => {
 
     expect(reorderBrainLinks).toHaveBeenCalledWith(
       [{ id: 'c', bucketId: 'b1', bucketOrder: 0 }, { id: 'a', bucketId: 'b1', bucketOrder: 1 }],
-      { silent: true },
     );
   });
 

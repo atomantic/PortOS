@@ -132,6 +132,11 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
     }
   };
 
+  const refreshIssues = async () => {
+    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
+    if (refreshed) onIssuesUpdate(refreshed);
+  };
+
   const runGenerateEpisodes = async () => {
     if (issues.length > 0) {
       toast.error('Volume already has issues / episodes — clear them first or use the per-issue regenerate flow');
@@ -149,8 +154,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       });
     setGeneratingEpisodes(false);
     if (!result) return;
-    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-    if (refreshed) onIssuesUpdate(refreshed);
+    await refreshIssues();
     if (result.bibleExtracted?.series) onSeriesUpdate(result.bibleExtracted.series);
     const n = result.createdIssues?.length || 0;
     const extracted = result.bibleExtracted;
@@ -175,8 +179,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       return;
     }
     onSeriesUpdate({ ...series, seasons: seasons.filter((s) => s.id !== season.id) });
-    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-    if (refreshed) onIssuesUpdate(refreshed);
+    await refreshIssues();
     if (result.reassignedIssueCount > 0) {
       const n = result.reassignedIssueCount;
       toast.success(`Volume deleted; ${n} issue${n === 1 ? '' : 's'} / episode${n === 1 ? '' : 's'} un-grouped`);

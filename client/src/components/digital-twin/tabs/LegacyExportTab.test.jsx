@@ -103,14 +103,14 @@ describe('LegacyExportTab', () => {
   });
 
   it('toasts an error and skips download when the build fails', async () => {
-    downloadLegacyExport.mockResolvedValue(null);
+    downloadLegacyExport.mockRejectedValue(new Error('Missing export section'));
     const user = userEvent.setup();
     render(<LegacyExportTab />);
     await screen.findByText('Identity & Values');
 
     await user.click(screen.getByRole('button', { name: /generate & download/i }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not build legacy bundle: Missing export section'));
     expect(downloadBlob).not.toHaveBeenCalled();
   });
 

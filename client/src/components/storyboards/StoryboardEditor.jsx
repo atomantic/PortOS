@@ -292,11 +292,8 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
     onSketch: async () => {
       setSketchingPanels((paths) => [...paths, currentPanelPath]);
       try {
-        const minted = await createBlankSketch({ silent: true }).catch(() => null);
-        if (!minted?.key) {
-          toast.error('Could not start a sketch');
-          return;
-        }
+        const minted = await createBlankSketch().catch(() => null);
+        if (!minted?.key) return;
         const res = await write(() => addStoryboardPanelTake(id, panelId, { source: 'sketch', sketchKey: minted.key }));
         // The take belongs to the panel that started it, even if the user has stepped away.
         if (!res || activePanelPath.current !== currentPanelPath) return;

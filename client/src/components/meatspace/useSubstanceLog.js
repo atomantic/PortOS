@@ -140,8 +140,11 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
   const handleAddButton = useSingleFlight(async () => {
     const error = button.validate(buttonForm);
     if (error) { toast.error(error); return; }
-    const result = await button.add(button.toPayload(buttonForm), { silent: true }).catch(() => null);
-    if (!result) { toast.error(`Failed to add ${button.label} button`); return; }
+    const result = await button.add(button.toPayload(buttonForm), { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Failed to add ${button.label} button: ${error.message}`);
+      return null;
+    });
+    if (!result) return;
     setButtonForm(button.emptyDraft);
     // Invalidate reads started before this mutation. An unloaded list needs a
     // fresh read before it can support positional edits.
@@ -159,8 +162,11 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
     if (editingButtonIdx === null) return;
     const error = button.validate(buttonForm);
     if (error) { toast.error(error); return; }
-    const result = await button.update(editingButtonIdx, button.toPayload(buttonForm), { silent: true }).catch(() => null);
-    if (!result) { toast.error(`Failed to update ${button.label} button`); return; }
+    const result = await button.update(editingButtonIdx, button.toPayload(buttonForm), { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Failed to update ${button.label} button: ${error.message}`);
+      return null;
+    });
+    if (!result) return;
     cancelEditButton();
     buttonsReadSeq.current += 1;
     setButtons(prev => prev && prev.map((record, idx) => idx === editingButtonIdx ? result : record));

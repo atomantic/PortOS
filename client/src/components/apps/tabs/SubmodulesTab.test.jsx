@@ -39,7 +39,7 @@ describe('SubmodulesTab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
 
     await waitFor(() => expect(mockUpdateSubmodule).toHaveBeenCalled());
-    expect(mockUpdateSubmodule).toHaveBeenCalledWith('lib/dep', { repoPath: REPO, commit: false, silent: true });
+    expect(mockUpdateSubmodule).toHaveBeenCalledWith('lib/dep', { repoPath: REPO, commit: false });
   });
 
   it('requests a commit with the update once the toggle is turned on', async () => {
@@ -49,7 +49,7 @@ describe('SubmodulesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
 
     await waitFor(() => expect(mockUpdateSubmodule).toHaveBeenCalled());
-    expect(mockUpdateSubmodule).toHaveBeenCalledWith('lib/dep', { repoPath: REPO, commit: true, silent: true });
+    expect(mockUpdateSubmodule).toHaveBeenCalledWith('lib/dep', { repoPath: REPO, commit: true });
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining('committed on trunk')));
   });
 

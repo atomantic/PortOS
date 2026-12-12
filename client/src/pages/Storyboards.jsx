@@ -73,9 +73,9 @@ export default function Storyboards() {
   const handleCreate = async () => {
     if (creating) return;
     setCreating(true);
-    const board = await createStoryboard({}, { silent: true }).catch(() => null);
+    const board = await createStoryboard({}).catch(() => null);
     setCreating(false);
-    if (!board) { toast.error('Failed to create storyboard'); return; }
+    if (!board) return;
     navigate(`/storyboards/${board.id}`);
   };
 
