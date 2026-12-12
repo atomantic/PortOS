@@ -5,9 +5,10 @@ import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/ind
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
 import Ask from './Ask.jsx';
 
-const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+const { getSettings, getActiveProvider, getProviders } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
+  getProviders: vi.fn(),
 }));
 vi.mock('../services/apiAsk.js', () => ({
   listAskConversations: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('../services/apiAsk.js', () => ({
   stopAskTurn: vi.fn(),
 }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider, getProviders }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
 
 const id = 'ask_123456789_abcdef01';
@@ -119,6 +120,35 @@ describe('Ask', () => {
     expect(streamAskTurn).toHaveBeenCalledTimes(1);
     expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('providerId');
     expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('model');
+  });
+
+  it('keeps a refused question in the composer and retries after switching models', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'local-api', providerName: 'Local API', model: 'local-model' }));
+    getProviders.mockResolvedValue({
+      activeProvider: 'text-api',
+      providers: [{ id: 'text-api', name: 'Text API', enabled: true }],
+    });
+    streamAskTurn.mockRejectedValueOnce(Object.assign(new Error('The selected Ask provider is unavailable.'), {
+      status: 409, code: 'ASK_PROVIDER_UNAVAILABLE',
+    }));
+    showAsk();
+    const user = userEvent.setup();
+    const picker = await screen.findByRole('button', { name: /Default model: Local API · local-model/ });
+    const question = screen.getByRole('textbox', { name: 'Question' });
+    await user.type(question, '  Example draft  ');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Local API · local-model is unavailable.');
+    expect(question).toHaveValue('  Example draft  ');
+    expect(streamAskTurn).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'local-api', model: 'local-model' }), expect.any(Object));
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('button', { name: 'Use system default' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(question).toHaveValue('  Example draft  ');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(streamAskTurn).toHaveBeenCalledTimes(2);
+    expect(streamAskTurn.mock.lastCall[0]).not.toHaveProperty('providerId');
   });
 
   it.each([

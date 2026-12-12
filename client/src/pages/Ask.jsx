@@ -21,7 +21,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
+import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
@@ -355,6 +355,7 @@ export default function Ask() {
   // disabled-while-streaming guards.
   const [streamingTurn, setStreamingTurn] = useState(null);
   const [question, setQuestion] = useState('');
+  const [unavailableSelection, setUnavailableSelection] = useState(null);
   const [mode, setMode] = useState('ask');
   const [scope, setScope] = useState({});
   const [stopping, setStopping] = useState(false);
@@ -368,7 +369,8 @@ export default function Ask() {
   const streaming = streamingTurn !== null;
   const scopeValid = validAskScope(scope);
   const defaultModel = useDefaultModel();
-  const selection = defaultModelSelection(defaultModel);
+  const { providerId, model } = defaultModelSelection(defaultModel);
+  const showProviderRefusal = unavailableSelection?.providerId === providerId && unavailableSelection.model === model;
 
   // Goals load lazily and only need a flat list for the picker dropdown — no
   // need to refetch on every conversation change. A failure leaves the
@@ -526,6 +528,7 @@ export default function Ask() {
     const routeConv = activeConv?.id === conversationId ? activeConv : null;
     if (!trimmed || abortRef.current || !scopeValid || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
+    setUnavailableSelection(null);
     setStreamingTurn({ content: '', sources: [] });
     const controller = new AbortController();
     abortRef.current = controller;
@@ -584,8 +587,8 @@ export default function Ask() {
         question: trimmed,
         mode,
         ...askScopePayload(scope),
-        ...(selection.providerId ? { providerId: selection.providerId } : {}),
-        ...(selection.model ? { model: selection.model } : {}),
+        ...(providerId ? { providerId } : {}),
+        ...(model ? { model } : {}),
       },
       {
         signal: controller.signal,
@@ -624,7 +627,7 @@ export default function Ask() {
     ).catch((err) => {
       if (!controller.signal.aborted && err.name !== 'AbortError') {
         streamFailure = err;
-        toast.error(err.message || 'Ask failed');
+        if (err.code !== 'ASK_PROVIDER_UNAVAILABLE') toast.error(err.message || 'Ask failed');
       }
     });
 
@@ -682,7 +685,8 @@ export default function Ask() {
         return { ...prev, turns };
       });
       // Restore the question so the user can retry without re-typing.
-      setQuestion((draft) => draft || trimmed);
+      setQuestion((draft) => draft || question);
+      if (streamFailure?.code === 'ASK_PROVIDER_UNAVAILABLE') setUnavailableSelection({ providerId, model });
       if (stopRequested) refreshList();
       return;
     }
@@ -721,7 +725,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, conversationId, loadingConv, mode, navigate, question, refreshList, scope, scopeValid]);
+  }, [activeConv, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
@@ -823,6 +827,11 @@ export default function Ask() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <DefaultModelRunsOn />
           </div>
+          {showProviderRefusal && (
+            <p role="alert" className="mb-2 break-words text-sm text-port-error">
+              {describeDefaultModel(defaultModel)} is unavailable. Choose another model or use the system default.
+            </p>
+          )}
           <AskScope scope={scope} setScope={setScope} disabled={streaming} />
           <div className="flex items-end gap-2">
             <textarea

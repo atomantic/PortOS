@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventEmitter from 'events';
 import { GROK_NO_TOOL_ARGS } from '../lib/grok.js';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
+import { VALID_MODES } from '../lib/askConversationIds.js';
 
 // All upstream services are mocked so the unit under test is the
 // orchestration logic itself: parallel retrieval, ranking, prompt assembly,
@@ -10,6 +14,13 @@ vi.mock('./provider/providers.js', () => ({
   getActiveProvider: vi.fn(),
   getProviderById: vi.fn(),
 }));
+
+vi.mock('./askConversations.js', () => ({
+  VALID_MODES,
+  createConversation: vi.fn(),
+  appendTurn: vi.fn(),
+}));
+vi.mock('./askPromote.js', () => ({ promoteTurnById: vi.fn() }));
 
 // Issue #8104: `streamCompletion` routes every API-shaped provider through the
 // single shared managed-runtime wake instead of an Ollama-only check, so
@@ -111,6 +122,8 @@ const providerExecutionReadiness = await import('./provider/providerExecutionRea
 
 const promptRunner = await import('./promptRunner.js');
 const askService = await import('./askService.js');
+const conversations = await import('./askConversations.js');
+const { default: askRoutes } = await import('../routes/ask.js');
 
 const fakeChild = () => {
   const child = new EventEmitter();
@@ -142,6 +155,67 @@ beforeEach(() => {
   calendarSync.getEvents.mockResolvedValue({ events: [] });
   catalogDB.hybridSearchIngredients.mockResolvedValue([]);
   providerExecutionReadiness.ensureManagedRuntimeReady.mockResolvedValue({ success: true });
+});
+
+describe('POST /api/ask provider selection', () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ask', askRoutes);
+  app.use(errorMiddleware);
+
+  const active = { id: 'pi-cli', type: 'cli', enabled: true, command: 'pi', defaultModel: 'example-model' };
+
+  beforeEach(() => {
+    providers.getActiveProvider.mockResolvedValue(active);
+  });
+
+  it.each([
+    ['disabled provider', 'disabled', { id: 'disabled', enabled: false }],
+    ['unknown provider', 'unknown', null],
+    ['missing MoA preset', 'moa:missing', null],
+  ])('refuses a %s before opening a stream or saving the question', async (_kind, providerId, provider) => {
+    providers.getProviderById.mockResolvedValue(provider);
+    const response = await request(app).post('/api/ask').send({ question: 'Example question', providerId });
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('ASK_PROVIDER_UNAVAILABLE');
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+    expect(conversations.createConversation).not.toHaveBeenCalled();
+    expect(conversations.appendTurn).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a provider-store read failure before saving the question', async () => {
+    providers.getProviderById.mockRejectedValueOnce(new Error('Example provider-store read failed'));
+    const response = await request(app).post('/api/ask').send({ question: 'Example question', providerId: 'example' });
+
+    expect(response.status).toBe(500);
+    expect(response.body.code).toBe('INTERNAL_ERROR');
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+    expect(conversations.createConversation).not.toHaveBeenCalled();
+    expect(conversations.appendTurn).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('runs on the active provider when the request omits a provider', async () => {
+    const id = 'ask_lwgnewabc_abcdef00';
+    conversations.createConversation.mockResolvedValueOnce({ id, mode: 'ask', turns: [] });
+    conversations.appendTurn.mockImplementation(async (_id, turn) => ({
+      conversation: { id, mode: 'ask', turns: [turn] },
+      turn,
+    }));
+    spawn.mockImplementationOnce(() => fakeChild());
+
+    const response = await request(app).post('/api/ask').send({ question: 'Example question' });
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain('event: done');
+    expect(conversations.appendTurn).toHaveBeenLastCalledWith(id, expect.objectContaining({
+      role: 'assistant', providerId: active.id, model: active.defaultModel, content: 'answer text',
+    }));
+    expect(providers.getActiveProvider).toHaveBeenCalledTimes(1);
+    expect(providers.getProviderById).not.toHaveBeenCalled();
+  });
 });
 
 describe('gatherSources', () => {
