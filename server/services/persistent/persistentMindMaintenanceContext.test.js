@@ -25,7 +25,7 @@ beforeEach(() => {
   mock.root = { config: { persistentMindMaintainer: { enabled: true, appIds: ['example'] }, persistentMindCapabilities: { readPortos: true, allowedAppIds: ['example'] } } };
   mock.scan.mockResolvedValue({ id: 'receipt', checkedAt: new Date(now).toISOString(), complete: true, blockers: [], apps: [{ appId: 'example', complete: true, blockers: [],
     pullRequests: [{ number: 12, disposition: 'actively-owned', url: 'private-url', headBranch: 'private-branch' }],
-    issues: [{ number: 34, disposition: 'blocked' }] }], decisions: [], recovery: [], counts: { dispatched: 0, duplicateAdmissionsPrevented: 0, deterministicActions: 0 }, availableSlots: 2 });
+    issues: [{ number: 34, disposition: 'blocked' }] }], decisions: [], recoveryByApp: {}, counts: { dispatched: 0, duplicateAdmissionsPrevented: 0, deterministicActions: 0 }, availableSlots: 2 });
   mock.actions.mockResolvedValue([{ actor: 'user', type: 'cos.schedule.trigger', summary: 'private-summary' }, { actor: 'system', type: 'cos.task.create' }]);
   mock.queue.mockResolvedValue({ generatedAt: new Date(now).toISOString(), partial: false, nextCursor: null,
     items: [{ title: 'private-obligation', id: 'private-id' }],
@@ -65,6 +65,28 @@ it('does not mistake a fresh receipt timestamp for changed evidence and retains 
   const refreshed = await read({ now: now + 60000 });
   expect(refreshed.changed).toBe(false);
   expect(mock.visibility).toHaveBeenCalledTimes(1);
+});
+
+it('retires the legacy recovery baseline and compares scoped inventory across receipt refreshes', async () => {
+  const { recoveryByApp: _, ...legacy } = await mock.scan();
+  mock.scan.mockResolvedValue({ ...legacy, recovery: [{ taskId: 'private-task' }] });
+  mock.root.persistentMindMaintenanceContext = {
+    scopeKey: '["example"]', baseline: { observedAt: 'old', recoveryFollowUps: 2, manualInterventions: 3 },
+  };
+  const old = await read({ visibility, now, refresh: false });
+  expect(old.metrics.baseline).toMatchObject({ recoveryFollowUps: null, manualInterventions: 3 });
+  expect(old.metrics.current.recoveryFollowUps).toBeNull();
+  const example = { total: 1, completed: 1, byKind: { recovery: 1 }, byJobType: { 'claim-issue': 1 } };
+  mock.scan.mockResolvedValue({ ...legacy, id: 'fresh', recoveryByApp: {
+    example, 'private-app': { ...example, total: 6 },
+  } });
+  const fresh = await read({ visibility, now });
+  expect(fresh.sources.watchdog.recovery).toEqual(example);
+  expect(fresh.metrics.baseline).toMatchObject({ observedAt: 'old', recoveryFollowUps: 1,
+    recoveryObservedAt: new Date(now).toISOString(), manualInterventions: 3 });
+  expect(prompt(fresh)).not.toMatch(/private-task|private-app/);
+  mock.scan.mockResolvedValue({ ...(await mock.scan()), id: 'refreshed', checkedAt: new Date(now + 60000).toISOString() });
+  expect((await read({ visibility, now: now + 60000 })).changed).toBe(false);
 });
 
 it('marks failed and truncated sources explicitly rather than reporting zero work', async () => {

@@ -13,15 +13,31 @@ const counts = rows => rows.reduce((result, row) => {
 }, {});
 const settled = async read => { try { return await read(); } catch { return unavailable(); } };
 
+function scopedRecovery(receipt, appIds) {
+  if (!receipt.recoveryByApp) return null;
+  const totals = { total: 0, completed: 0, byKind: {}, byJobType: {} };
+  for (const [appId, summary] of Object.entries(receipt.recoveryByApp)) {
+    if (!appIds.includes(appId)) continue;
+    totals.total += summary.total;
+    totals.completed += summary.completed;
+    for (const key of ['byKind', 'byJobType']) {
+      for (const [group, count] of Object.entries(summary[key])) totals[key][group] = (totals[key][group] || 0) + count;
+    }
+  }
+  for (const key of ['byKind', 'byJobType']) totals[key] = Object.fromEntries(Object.entries(totals[key]).sort());
+  return totals;
+}
+
 function watchdogProjection(receipt, appIds, now) {
   if (!receipt) return unavailable();
   const apps = (receipt.apps || []).filter(app => appIds.includes(app.appId));
   const decisions = (receipt.decisions || []).filter(item => appIds.includes(item.appId));
   const truncated = apps.length > 10 || decisions.length > 10
     || apps.some(app => (app.pullRequests || []).filter(pr => ['eligible', 'unknown', 'blocked'].includes(pr.disposition)).length > 5);
+  const recovery = scopedRecovery(receipt, appIds);
   return {
     state: 'available', observedAt: receipt.checkedAt, receiptId: receipt.id,
-    partial: !receipt.complete || apps.length !== appIds.length || truncated,
+    partial: !receipt.complete || apps.length !== appIds.length || truncated || !recovery,
     blockers: (receipt.blockers || []).map(value => typeof value === 'string' ? value : value.reason).slice(0, 10),
     apps: apps.slice(0, 10).map(app => ({ appId: app.appId, complete: app.complete,
       blockers: app.blockers, pullRequests: counts(app.pullRequests || []), issues: counts(app.issues || []),
@@ -34,7 +50,8 @@ function watchdogProjection(receipt, appIds, now) {
     counts: receipt.counts, availableSlots: receipt.availableSlots,
     decisions: decisions.slice(0, 10)
       .map(item => ({ appId: item.appId, kind: item.kind, number: item.number, outcome: item.outcome, reason: item.reason })),
-    recoveryFollowUps: (receipt.recovery || []).length,
+    recovery,
+    recoveryFollowUps: recovery?.total ?? null,
   };
 }
 
@@ -163,6 +180,7 @@ export async function readPersistentMindMaintenanceContext({ visibility, schedul
     actualDuplicateDispatches: null,
     deterministicActions: watchdog.counts?.deterministicActions ?? null,
     recoveryFollowUps: watchdog.recoveryFollowUps ?? null,
+    recoveryObservedAt: watchdog.recovery ? watchdog.observedAt : null,
     savedCognitiveTime: null,
   };
   const history = await withStateLock(async () => {
@@ -174,7 +192,12 @@ export async function readPersistentMindMaintenanceContext({ visibility, schedul
     const scopeKey = JSON.stringify([...appIds].sort());
     const previous = current.persistentMindMaintenanceContext?.scopeKey === scopeKey ? current.persistentMindMaintenanceContext : null;
     const changed = previous?.fingerprint !== fingerprint;
-    current.persistentMindMaintenanceContext = { scopeKey, fingerprint, baseline: previous?.baseline || measurement,
+    // Older baselines counted a capped sample that included diagnostics on source tasks.
+    const baseline = previous?.baseline?.recoveryObservedAt ? previous.baseline : {
+      ...(previous?.baseline || measurement),
+      recoveryFollowUps: measurement.recoveryFollowUps, recoveryObservedAt: measurement.recoveryObservedAt,
+    };
+    current.persistentMindMaintenanceContext = { scopeKey, fingerprint, baseline,
       latest: measurement, samples: [...(previous?.samples || []), measurement].slice(-24) };
     await saveState(current);
     return { changed, baseline: current.persistentMindMaintenanceContext.baseline };
@@ -183,7 +206,7 @@ export async function readPersistentMindMaintenanceContext({ visibility, schedul
   return { enabled: true, granted: true, fingerprint, changed: history.changed,
     partial: Object.values(sources).some(source => source.partial), sources,
     metrics: { baseline: history.baseline, current: measurement,
-      interpretation: 'Observed bounded samples, not causal savings. Unknown counts/cost/time remain null; prevented duplicate admissions are not actual duplicate jobs.' } };
+      interpretation: 'Recovery follow-ups are a snapshot of distinct marked tasks in the scoped CoS working set, including retained completions. Cached or refreshed receipts can show the same tasks. Unknown counts/cost/time remain null; prevented duplicate admissions are not actual duplicate jobs.' } };
 }
 
 export function buildPersistentMindMaintenancePrompt(snapshot) {

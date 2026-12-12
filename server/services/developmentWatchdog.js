@@ -11,6 +11,8 @@ import { isUpstreamOwner, UPSTREAM_OWNER } from '../lib/gitRemote.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { execGit } from '../lib/execGit.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { currentTaskTypeName, SELF_IMPROVEMENT_TASK_TYPES } from '../lib/scheduledTaskTypes.js';
+import { isRecoveryTask } from './recoveryTasks.js';
 
 const queueScan = createFileWriteQueue();
 const ACTIVE_AGENT_STATUSES = new Set(['running', 'queued', 'finalizing', 'paused']);
@@ -374,14 +376,45 @@ async function collectActiveWork(state) {
   };
 }
 
-const isRecoveryTask = task => task.metadata?.sourceAgentId || task.metadata?.isInvestigation || task.metadata?.diagnostics;
-const recoveryKind = metadata => metadata.reviewLoopFollowUp ? 'review-follow-up' : metadata.isInvestigation ? 'investigation' : 'recovery';
+function recoveryKind(task, metadata) {
+  if (isTruthyMeta(metadata.reviewLoopFollowUp)) return 'review-follow-up';
+  if (isTruthyMeta(metadata.isInvestigation)) return 'investigation';
+  if (isRecoveryTask(task)) return 'recovery';
+  return null;
+}
 
-function recoveryRows(state, tasks) {
-  return tasks.filter(task => mayReadApp(state, task.metadata?.app || task.metadata?.taskApp) && isRecoveryTask(task))
-    .slice(-30).map(task => ({ taskId: task.id, status: task.status, sourceAgentId: task.metadata.sourceAgentId || null,
-      sourceTaskId: task.metadata.sourceTaskId || null, kind: recoveryKind(task.metadata),
-      blockedReason: task.metadata.blockedCategory || null }));
+function collectRecoveryEvidence(state, tasks, receipt) {
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const seen = new Set();
+  const rows = [];
+  const byApp = new Map();
+  for (const task of tasks) {
+    const metadata = task.metadata || {};
+    const appId = metadata.app || metadata.taskApp;
+    const kind = recoveryKind(task, metadata);
+    if (!kind || !mayReadApp(state, appId) || seen.has(task.id)) continue;
+    seen.add(task.id);
+    const origin = metadata.recoveryOrigin;
+    const affected = metadata.affectedTasks;
+    const sourceTaskId = metadata.sourceTaskId || origin?.parentTaskId
+      || (Array.isArray(affected) && affected.length === 1 && affected[0]) || null;
+    const parent = byId.get(sourceTaskId)?.metadata;
+    const parentType = parent?.analysisType || parent?.selfImprovementType;
+    const type = (parent?.app || parent?.taskApp) === appId && typeof parentType === 'string' ? currentTaskTypeName(parentType) : null;
+    const jobType = SELF_IMPROVEMENT_TASK_TYPES.includes(type) ? type : 'unknown';
+    rows.push({ appId, taskId: task.id, status: task.status, kind, jobType, sourceTaskId,
+      sourceAgentId: metadata.sourceAgentId || origin?.parentAgentId || null,
+      blockedReason: metadata.blockedCategory || null });
+    const summary = byApp.get(appId) || { total: 0, byKind: {}, byJobType: {}, completed: 0 };
+    summary.total++;
+    summary.byKind[kind] = (summary.byKind[kind] || 0) + 1;
+    summary.byJobType[jobType] = (summary.byJobType[jobType] || 0) + 1;
+    if (task.status === 'completed') summary.completed++;
+    byApp.set(appId, summary);
+  }
+  receipt.recovery = rows.slice(-30);
+  receipt.recoveryByApp = Object.fromEntries(byApp);
+  receipt.recoveryRowsTruncated = rows.length > receipt.recovery.length;
 }
 
 const unavailableAppRow = appId => ({ appId, complete: false, blockers: ['app-unavailable-or-not-granted'], pullRequests: [], issues: [] });
@@ -469,7 +502,7 @@ async function scanMaintainedApps({ state, role, receipt, dryRun }) {
   const work = await collectActiveWork(state);
   const pending = work.queued.filter(t => t.status === 'pending').length;
   receipt.availableSlots = Math.max(0, (state.config.maxConcurrentAgents || 1) - work.activeAgents.length - pending);
-  receipt.recovery = recoveryRows(state, work.tasks);
+  collectRecoveryEvidence(state, work.tasks, receipt);
   receipt.blockers.push(...work.peers.blockers);
   const { getActiveApps } = await import('./apps.js');
   const apps = await getActiveApps();
