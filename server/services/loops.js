@@ -309,20 +309,24 @@ export async function createLoop({ prompt, interval, name, cwd, providerId, time
 function clearLoopTimer(active) {
   clearTimeout(active.timer);
   clearInterval(active.timer);
+  clearTimeout(active.immediateTimer);
 }
 
 // firstDelayMs (restore path) delays the first fire past one full interval's
 // worth of waiting: the first tick runs once, then the steady interval takes over.
 function startLoopTimer(loop, runImmediately = false, firstDelayMs = null) {
-  const runWithLogging = () => runIteration(loop.id);
-  const active = {
+  const active = activeLoops.get(loop.id) || {
     timer: null,
+    immediateTimer: null,
     runId: null,
     running: false,
     iterationCount: loop.iterationCount || 0,
     lastResult: null,
     history: []
   };
+  clearLoopTimer(active);
+  active.iterationCount = loop.iterationCount || active.iterationCount;
+  const runWithLogging = () => runIteration(loop.id);
   if (firstDelayMs === null) {
     active.timer = setInterval(runWithLogging, safeIntervalMs(loop));
   } else {
@@ -334,7 +338,7 @@ function startLoopTimer(loop, runImmediately = false, firstDelayMs = null) {
   activeLoops.set(loop.id, active);
 
   if (runImmediately) {
-    setTimeout(runWithLogging, 100);
+    active.immediateTimer = setTimeout(runWithLogging, 100);
   }
 }
 
@@ -384,6 +388,7 @@ export async function resumeLoop(id) {
   });
 
   await ensureDir(LOOPS_OUTPUT_DIR);
+  if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
   startLoopTimer(loopRecord, true);
 
   loopEvents.emit('resumed', { id });

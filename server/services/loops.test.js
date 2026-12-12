@@ -48,6 +48,7 @@ import { getActiveProvider, listSelectableProviders } from './provider/providers
 import {
   createLoop,
   restoreLoops,
+  resumeLoop,
   stopLoop,
   deleteLoop,
   triggerLoop,
@@ -686,6 +687,31 @@ describe('loops.js', () => {
       expect(mockRunPrompt).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1000);
       expect(mockRunPrompt).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('resumeLoop concurrency', () => {
+    it('arms one timer and rejects the overlapping resume after setup awaits', async () => {
+      let disk = [{ id: 'resume-race', name: 'race', prompt: 'p', intervalMs: 60_000, status: 'stopped', iterationCount: 0 }];
+      let releaseDir;
+      const dirGate = new Promise(resolve => { releaseDir = resolve; });
+      const { ensureDir } = await import('../lib/fileUtils.js');
+      ensureDir.mockImplementation(() => dirGate);
+      tryReadFile.mockImplementation(async path => String(path).endsWith('loops.json') ? JSON.stringify(disk) : null);
+      atomicWrite.mockImplementation(async (path, data) => {
+        if (String(path).endsWith('loops.json') && Array.isArray(data)) disk = JSON.parse(JSON.stringify(data));
+      });
+
+      const first = resumeLoop('resume-race');
+      const second = resumeLoop('resume-race');
+      await flushAsync();
+      releaseDir();
+      await expect(first).resolves.toMatchObject({ id: 'resume-race' });
+      await expect(second).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' });
+      expect(vi.getTimerCount()).toBe(2); // steady interval and immediate run
+
+      await deleteLoop('resume-race');
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 
