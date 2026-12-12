@@ -360,7 +360,11 @@ describe('universeBuilderPromote — error paths', () => {
     expect(runPromptThroughProviderMock).not.toHaveBeenCalled();
   });
 
-  it('throws 502 when the LLM returns invalid JSON', async () => {
+  it.each([
+    ['invalid JSON', 'this is not json'],
+    ['an empty response', ''],
+    ['a wrong-shape object', '{"error":"try again"}'],
+  ])('throws 502 for %s without changing the universe', async (_label, text) => {
     const w = await seedUniverseWithBucket({
       landscapes: {
         kind: 'places',
@@ -368,13 +372,14 @@ describe('universeBuilderPromote — error paths', () => {
       },
     });
     runPromptThroughProviderMock.mockResolvedValue({
-      text: 'this is not json',
+      text,
       runId: 'run-x',
       model: 'mock-default',
     });
     await expect(
       promoteSvc.promoteVariationToCanon(w.id, { category: 'landscapes', label: 'A' }),
     ).rejects.toMatchObject({ status: 502, code: 'LLM_INVALID_JSON' });
+    expect(await svc.getUniverse(w.id)).toEqual(w);
   });
 
   it('cherry-picks the first shape-matching inner object when the LLM array-wraps the response', async () => {

@@ -21,7 +21,7 @@ import {
   BIBLE_LIMITS,
 } from '../lib/storyBible.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { extractJson as extractJsonShared } from '../lib/jsonExtract.js';
+import { extractJsonOrThrow } from '../lib/jsonExtract.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 
 // Inverse of BIBLE_FIELD: trunk-name (canon array key) → singular BIBLE_KIND.
@@ -36,16 +36,14 @@ export const KIND_TO_BIBLE = Object.freeze(
 // one source of truth.
 export const VALID_TARGET_KINDS = Object.freeze(Object.keys(KIND_TO_BIBLE));
 
-const isCharacterShape = (o) =>
-  o && typeof o === 'object' && typeof o.name === 'string';
-const isPlaceShape = (o) =>
-  o && typeof o === 'object' && (typeof o.name === 'string' || typeof o.slugline === 'string');
-const isObjectShape = isCharacterShape;
+const hasText = (value) => typeof value === 'string' && Boolean(value.trim());
+const isCanonEntryShape = (o) => o && typeof o === 'object' && (hasText(o.name) || hasText(o.description));
+const isPlaceShape = (o) => isCanonEntryShape(o) || hasText(o?.slugline);
 
 const SHAPE_PREDICATE = {
-  characters: isCharacterShape,
+  characters: isCanonEntryShape,
   places: isPlaceShape,
-  objects: isObjectShape,
+  objects: isCanonEntryShape,
 };
 
 const buildPromotePrompt = ({
@@ -125,29 +123,6 @@ const findCanonCollision = (canon, label, targetKind, secondarySlug = '') => {
     return false;
   }) || null;
 };
-
-const extractEntryJson = (raw, kind) => {
-  if (!raw || typeof raw !== 'string') throw new Error('Empty LLM response');
-  const predicate = SHAPE_PREDICATE[kind] || isCharacterShape;
-  const { value, lastError, lastPreview } = extractJsonShared(raw, {
-    shapePredicate: predicate,
-  });
-  if (value !== undefined) return value;
-  throw new ServerError(
-    'LLM returned invalid JSON for variation promotion. Try a different model or rerun.',
-    {
-      status: 502,
-      code: 'LLM_INVALID_JSON',
-      context: {
-        details: {
-          reason: lastError?.message || 'no JSON object found',
-          preview: lastPreview || '',
-        },
-      },
-    },
-  );
-};
-
 
 /**
  * Promote one variation from `universe.categories[category].variations[]`
@@ -261,12 +236,12 @@ export async function promoteVariationToCanon(universeId, options = {}) {
   });
   console.log(`✨ Universe Builder promote raw — runId=${runId} length=${raw?.length || 0}`);
 
-  // extractEntryJson is shape-gated on the per-kind predicate, so `parsed`
-  // is always an object that matches a canon-entry shape. Default name +
-  // prompt back to the source variation when the LLM omitted them — keeps
-  // the new entry anchored to what the user clicked promote on (rather
-  // than letting an LLM hallucination silently replace the label).
-  const parsed = extractEntryJson(raw, targetKind);
+  const parsed = extractJsonOrThrow(raw, {
+    shapePredicate: SHAPE_PREDICATE[targetKind],
+    label: 'variation promotion',
+  });
+  // Fall back to the source variation for an omitted name or prompt so
+  // the canon entry stays anchored to the selected variation.
   const enriched = {
     ...stripCanonControlFields(parsed),
     name: (typeof parsed?.name === 'string' && parsed.name.trim()) ? parsed.name.trim() : variation.label,
@@ -367,5 +342,4 @@ export async function promoteVariationToCanon(universeId, options = {}) {
 // Test seam.
 export const __testing = {
   buildPromotePrompt,
-  extractEntryJson,
 };

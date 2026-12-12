@@ -31,7 +31,7 @@ import {
 } from "./universeBuilder.js";
 import { sanitizeBibleList, stripCanonControlFields, BIBLE_KIND, BIBLE_SOURCE } from "../lib/storyBible.js";
 import { ServerError } from "../lib/errorHandler.js";
-import { extractJson as extractJsonShared } from "../lib/jsonExtract.js";
+import { extractJsonOrThrow } from "../lib/jsonExtract.js";
 import { isPlainObject } from "../lib/objects.js";
 import {
   assertProvider,
@@ -144,7 +144,7 @@ function buildExpansionPrompt({
 ${stateLines.join('\n\n')}\n`
     : '';
   const safeFoundationDirective = typeof foundationDirective === 'string'
-    ? foundationDirective.trim().slice(0, 2_000)
+    ? foundationDirective.trim()
     : '';
   const foundationSection = safeFoundationDirective
     ? `\n# Foundation repair directive\nA whole-series foundation judge found the following concrete weakness. Repair it across the unlocked world-bible fields while preserving every locked field and established fact:\n${safeFoundationDirective}\n`
@@ -305,31 +305,6 @@ const isExpansionShape = (o) =>
     Array.isArray(o.characters) ||
     Array.isArray(o.places) ||
     Array.isArray(o.objects));
-
-const extractJson = (raw) => {
-  // Empty input is a "client-side" oversight (no LLM output at all) — keep
-  // the original raw Error so callers / tests that key on the message
-  // continue to match. Down-stream JSON parse failures are wrapped in a
-  // typed 502 ServerError so the route layer surfaces a useful HTTP code.
-  if (!raw || typeof raw !== "string") throw new Error("Empty LLM response");
-  const { value, lastError, lastPreview } = extractJsonShared(raw, {
-    shapePredicate: isExpansionShape,
-  });
-  if (value !== undefined) return value;
-  throw new ServerError(
-    "LLM returned invalid JSON for universe expansion. Try a different model or rerun.",
-    {
-      status: 502,
-      code: "LLM_INVALID_JSON",
-      context: {
-        details: {
-          reason: lastError?.message || "no JSON object found",
-          preview: lastPreview || "",
-        },
-      },
-    },
-  );
-};
 
 const narrativeRepairViolations = (parsed, writeTargets) => NARRATIVE_FIELD_CAPS.flatMap(([key]) => {
   const { target } = writeTargets[key];
@@ -602,7 +577,10 @@ export async function expandWorldTemplate({
     console.log(
       `🌍 Universe Builder raw response — runId=${runId} length=${raw?.length || 0}`,
     );
-    parsed = extractJson(raw);
+    parsed = extractJsonOrThrow(raw, {
+      shapePredicate: isExpansionShape,
+      label: "universe expansion",
+    });
     console.log(
       `🌍 Universe Builder parsed JSON — keys=[${Object.keys(parsed || {}).join(",")}] categoryKeys=[${Object.keys(parsed?.categories || {}).join(",")}] compositeSheets=${Array.isArray(parsed?.compositeSheets) ? parsed.compositeSheets.length : 0}`,
     );
@@ -789,27 +767,6 @@ Return a SINGLE JSON object with one key: "variations" — an array of EXACTLY $
 const isVariationsShape = (o) =>
   o && typeof o === "object" && Array.isArray(o.variations);
 
-const extractVariationsJson = (raw) => {
-  if (!raw || typeof raw !== "string") throw new Error("Empty LLM response");
-  const { value, lastError, lastPreview } = extractJsonShared(raw, {
-    shapePredicate: isVariationsShape,
-  });
-  if (value !== undefined) return value;
-  throw new ServerError(
-    "LLM returned invalid JSON for variation generation. Try a different model or rerun.",
-    {
-      status: 502,
-      code: "LLM_INVALID_JSON",
-      context: {
-        details: {
-          reason: lastError?.message || "no JSON object with variations found",
-          preview: lastPreview || "",
-        },
-      },
-    },
-  );
-};
-
 /**
  * Generate N additional variations for one category. Returns
  * `{ variations: [{label, prompt}], llm: { provider, model } }`. Caller is
@@ -859,7 +816,10 @@ export async function generateCategoryVariations({
   console.log(
     `🌍 Universe Builder generate raw response — runId=${runId} length=${raw?.length || 0}`,
   );
-  const parsed = extractVariationsJson(raw);
+  const parsed = extractJsonOrThrow(raw, {
+    shapePredicate: isVariationsShape,
+    label: "variation generation",
+  });
 
   const normalized = normalizeCategories({ [category]: { variations: parsed.variations } });
   const variations = normalized[category]?.variations || [];
@@ -889,8 +849,7 @@ export async function generateCategoryVariations({
 
 // Export for tests.
 export const __testing = {
-  extractJson,
-  extractVariationsJson,
+  isExpansionShape,
   normalizeCategories,
   normalizeCompositeSheets,
   normalizeCanonArray,

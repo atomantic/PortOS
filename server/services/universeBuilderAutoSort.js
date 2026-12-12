@@ -22,7 +22,7 @@ import {
 } from './universeBuilder.js';
 import { VALID_TARGET_KINDS } from './universeBuilderPromote.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { extractJson as extractJsonShared } from '../lib/jsonExtract.js';
+import { extractJsonOrThrow } from '../lib/jsonExtract.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 
 // The 3 real trunks — derived from BIBLE_FIELD via universeBuilderPromote so
@@ -80,48 +80,13 @@ const isClassificationsShape = (o) => {
   );
 };
 
-const extractClassifications = (raw) => {
-  // Surface empty/non-string responses through the same typed 502 path as
-  // malformed JSON — without this, a successful run with empty `text` would
-  // throw an untyped Error that the route would normalize to a generic 500.
-  if (!raw || typeof raw !== 'string') {
-    throw new ServerError(
-      'LLM returned an empty response for bucket classification. Try a different model or rerun.',
-      { status: 502, code: 'LLM_INVALID_JSON' },
-    );
-  }
-  const { value, lastError, lastPreview } = extractJsonShared(raw, {
-    shapePredicate: isClassificationsShape,
-  });
-  // extractJson returns the first parseable block as a fallback even when
-  // shapePredicate fails — so `value` could be `{ classifications: null }`
-  // or `{ error: "..." }`. Re-gate on the array shape so downstream
-  // iteration can't throw a generic 500.
-  if (value !== undefined && Array.isArray(value?.classifications)) {
-    return value.classifications;
-  }
-  throw new ServerError(
-    'LLM returned invalid JSON for bucket classification. Try a different model or rerun.',
-    {
-      status: 502,
-      code: 'LLM_INVALID_JSON',
-      context: {
-        details: {
-          reason: lastError?.message || 'no matching JSON found',
-          preview: lastPreview || '',
-        },
-      },
-    },
-  );
-};
-
 /**
  * Auto-sort every `kind: 'other'` bucket on a universe.
  *
  * Returns `{ universe, results, llm, runId }`. `results` is one entry per
  * bucket the LLM classified: `{ sourceKey, kind, suggestedKey? }`.
- * Buckets the LLM omitted, or returned with an unknown key/kind, are
- * dropped silently (no partial-failure for the rest of the batch).
+ * Omitted buckets and unknown keys are skipped. An invalid classification
+ * shape fails before any bucket is updated.
  *
  * @param {string} universeId
  * @param {object} [options]
@@ -171,7 +136,10 @@ export async function autoSortOtherBuckets(universeId, options = {}) {
   });
   console.log(`🪄 Universe Builder auto-sort raw — runId=${runId} length=${raw?.length || 0}`);
 
-  const classifications = extractClassifications(raw);
+  const { classifications } = extractJsonOrThrow(raw, {
+    shapePredicate: isClassificationsShape,
+    label: 'bucket classification',
+  });
 
   // Resolve classifications into a patch INSIDE the write queue so the
   // read-modify-write straddling the LLM call can't lose a concurrent edit.
@@ -193,15 +161,6 @@ export async function autoSortOtherBuckets(universeId, options = {}) {
     const localResults = [];
 
     for (const c of classifications) {
-      // Defensive per-entry kind gate. The shape predicate above only filters
-      // which parsed block extractJson returns — when only one block parses,
-      // it's returned as a fallback even if its entries fail the predicate.
-      // Without this guard a hallucinated `kind: "magic"` would flow into the
-      // categories patch and the universe sanitizer would silently coerce it
-      // to 'other', undoing the auto-sort the user just ran.
-      if (!c || typeof c !== 'object') continue;
-      if (typeof c.key !== 'string') continue;
-      if (!SORTABLE_KINDS.includes(c.kind)) continue;
       const sourceKey = normalizeCategoryKey(c.key);
       if (!sourceKey || seenSourceKeys.has(sourceKey)) continue;
       // Drop classifications for buckets that no longer exist or are no
@@ -249,6 +208,5 @@ export async function autoSortOtherBuckets(universeId, options = {}) {
 // Test seam.
 export const __testing = {
   buildAutoSortPrompt,
-  extractClassifications,
   isClassificationsShape,
 };

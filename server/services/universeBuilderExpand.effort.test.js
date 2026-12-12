@@ -11,7 +11,7 @@ vi.mock('./promptRunner.js', () => ({
   runPromptThroughProvider: (...args) => runPromptThroughProviderMock(...args),
 }));
 
-const { expandWorldTemplate, narrativeRepairTargets } = await import('./universeBuilderExpand.js');
+const { expandWorldTemplate, generateCategoryVariations, narrativeRepairTargets } = await import('./universeBuilderExpand.js');
 
 const provider = { id: 'codex-tui', name: 'Codex TUI', type: 'tui' };
 
@@ -35,6 +35,23 @@ beforeEach(() => {
   });
 });
 
+describe('Universe expansion provider response validation', () => {
+  it.each([
+    ['empty', '', 'Empty LLM response'],
+    ['wrong shape', '{"error":"try again"}', 'JSON did not match the expected shape'],
+  ])('rejects a %s response for expansion and variation generation', async (_label, text, reason) => {
+    runPromptThroughProviderMock.mockResolvedValue({ text, runId: 'run-invalid' });
+
+    const error = {
+      status: 502,
+      code: 'LLM_INVALID_JSON',
+      context: { details: { reason, preview: text } },
+    };
+    await expect(expandWorldTemplate({ starterPrompt: 'Example Universe' })).rejects.toMatchObject(error);
+    await expect(generateCategoryVariations({ category: 'landscapes', count: 1 })).rejects.toMatchObject(error);
+  });
+});
+
 describe('expandWorldTemplate reasoning effort', () => {
   it('forwards a caller effort override to the provider runner', async () => {
     await expandWorldTemplate({
@@ -54,9 +71,11 @@ describe('expandWorldTemplate reasoning effort', () => {
   });
 
   it('uses a narrative-only contract for foundation world repairs', async () => {
+    const failureReason = 'Previous attempt omitted the metabolic cost.';
+    const foundationDirective = 'x'.repeat(3_000 - failureReason.length) + failureReason;
     await expandWorldTemplate({
       starterPrompt: 'Example Universe',
-      foundationDirective: 'Define the relay hops and their metabolic cost.',
+      foundationDirective,
       providerId: 'codex-tui',
       model: 'gpt-5.6-sol',
       effort: 'ultra',
@@ -70,7 +89,7 @@ describe('expandWorldTemplate reasoning effort', () => {
       timeout: 900_000,
     });
     expect(call.prompt).toContain('exact costs');
-    expect(call.prompt).toContain('Define the relay hops and their metabolic cost.');
+    expect(call.prompt).toContain(foundationDirective);
     expect(call.prompt).toContain('Do not emit influences, categories, compositeSheets, characters, places, objects');
     expect(call.prompt).not.toContain('Generate 5-12 categories');
     expect(call.prompt).not.toContain('world_pitch_poster');
