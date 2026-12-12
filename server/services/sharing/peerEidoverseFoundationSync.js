@@ -31,6 +31,7 @@
  * with no other change still breaks the receiver's short-circuit. A tombstone names one
  * published body by content-addressed fingerprint without re-transmitting it.
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { createHash } from 'crypto';
 import { isPlainObject } from '../../lib/objects.js';
 import { isStr } from '../../lib/textUtils.js';
@@ -78,8 +79,6 @@ const eidoverseEnabled = async () => {
   const mod = await import('../instanceFeatures.js').catch(() => null);
   return (await mod?.isInstanceFeatureEnabled?.('eidoverse').catch(() => false)) === true;
 };
-
-const peerLabel = (peer) => peer.name || peer.instanceId;
 
 /** Content-address the offering so a receiver can short-circuit an unchanged one. Each
  * envelope carries a sha256 of its own body and the list is sorted by it, so hashing the
@@ -174,7 +173,7 @@ export async function syncEidoverseFoundationsFromPeer(peer) {
     const url = `${peerBaseUrl(peer)}/api/peer-sync/eidoverse-foundations`;
     const envelope = await fetchPeerJsonEnvelope(peer, url, {
       maxBytes: OFFERING_MAX_BYTES, timeoutMs: OFFERING_PULL_TIMEOUT_MS,
-      schema: peerEidoverseFoundationsSchema, label: 'eidoverse-foundations offering', peerName: peerLabel(peer),
+      schema: peerEidoverseFoundationsSchema, label: 'eidoverse-foundations offering',
     });
     if (!envelope.ok) return { inherited: 0, skipped: envelope.skipped };
     const payload = envelope.data;
@@ -182,7 +181,7 @@ export async function syncEidoverseFoundationsFromPeer(peer) {
         // than store a foundation shape it cannot interpret (the ledger has no re-fetch path to
         // correct a mis-applied envelope later).
     if (payload.schemaVersion > PLATFORM_SCHEMA_VERSIONS.eidoverseFoundations) {
-      console.log(`⏸️ peerSync: ${peerLabel(peer)} eidoverse-foundations offering is schema v${payload.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.eidoverseFoundations} — skipping until this instance updates`);
+      console.log(`⏸️ peerSync: ${peerLogLabel()} eidoverse-foundations offering is schema v${payload.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.eidoverseFoundations} — skipping until this instance updates`);
       return { inherited: 0, skipped: 'schema-ahead' };
     }
         // Unchanged short-circuit with a periodic forced re-pull, so a LOCAL loss (hand-deleted
@@ -201,13 +200,13 @@ export async function syncEidoverseFoundationsFromPeer(peer) {
     const applied = await applyOffering(payload.candidates, payload.tombstones, { peer, localInstanceId });
     if (applied.complete) lastOfferingListHash.set(peer.instanceId, payload.listHash);
     if (applied.inherited > 0) {
-      console.log(`📥 peerSync: eidoverse-foundations sweep from ${peerLabel(peer)} — inherited ${applied.inherited} foundation(s)`);
+      console.log(`📥 peerSync: eidoverse-foundations sweep from ${peerLogLabel()} — inherited ${applied.inherited} foundation(s)`);
     }
     if (applied.refused > 0) {
-      console.log(`⚠️ peerSync: eidoverse-foundations sweep from ${peerLabel(peer)} — refused ${applied.refused} candidate(s) at the accept-side gate`);
+      console.log(`⚠️ peerSync: eidoverse-foundations sweep from ${peerLogLabel()} — refused ${applied.refused} candidate(s) at the accept-side gate`);
     }
     if (applied.removed > 0) {
-      console.log(`🗑️ peerSync: eidoverse-foundations sweep from ${peerLabel(peer)} — dropped ${applied.removed} withdrawn foundation(s)`);
+      console.log(`🗑️ peerSync: eidoverse-foundations sweep from ${peerLogLabel()} — dropped ${applied.removed} withdrawn foundation(s)`);
     }
     return applied;
   } finally {
@@ -240,7 +239,7 @@ async function applyOffering(candidates, tombstones, { peer, localInstanceId }) 
   }).catch((err) => {
     // Still try candidates. The sender keeps advertising its tombstones for the next sweep.
     complete = false;
-    console.log(`⚠️ peerSync: eidoverse-foundations retraction from ${peerLabel(peer)} failed: ${err.message}`);
+    console.log(`⚠️ peerSync: eidoverse-foundations retraction from ${peerLogLabel()} failed: ${err.message}`);
     return null;
   })) || {};
   const held = new Set((await mod.listEidoverseFoundations()).foundations
@@ -255,7 +254,7 @@ async function applyOffering(candidates, tombstones, { peer, localInstanceId }) 
       localInstanceId,
     }).catch((err) => {
       complete = false;
-      console.log(`⚠️ peerSync: eidoverse-foundations inherit from ${peerLabel(peer)} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: eidoverse-foundations inherit from ${peerLogLabel()} failed: ${err.message}`);
       return null;
     });
     if (result?.outcome === 'inherited') inherited += 1;
@@ -272,7 +271,7 @@ export async function syncEidoverseFoundationsWithAllPeers() {
   const peers = await getPeers().catch(() => []);
   for (const peer of peers.filter((p) => p?.fullSync === true && p?.enabled !== false && p?.status !== 'offline' && isStr(p.instanceId))) {
     await syncEidoverseFoundationsFromPeer(peer).catch((err) => {
-      console.log(`⚠️ peerSync: eidoverse-foundations sweep for ${peerLabel(peer)} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: eidoverse-foundations sweep for ${peerLogLabel()} failed: ${err.message}`);
     });
   }
 }

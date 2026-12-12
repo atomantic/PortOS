@@ -1396,7 +1396,8 @@ describe('paired peer credential (#8356)', () => {
       expect((await withHeaders(request(app).get('/api/example'), basic(PEER_ID))).body.auth.method).toBe('basic');
     }
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('Example Peer');
+    expect(warn.mock.calls[0][0]).toContain('Paired peer authenticated with the instance password');
+    expect(warn.mock.calls[0][0]).not.toContain('Example Peer');
   });
 
   it('admits a paired peer relay handshake on the socket gate', async () => {

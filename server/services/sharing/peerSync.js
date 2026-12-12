@@ -21,6 +21,7 @@
  * `server/routes/peerSync.js`) via `peerFetch`. Receiver pulls missing assets
  * back over the sender's `/data/{images,image-refs,videos}/` static mounts.
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { SYNC_RESULT_REASON, syncHttpResultReason } from '../../lib/sharing/peerSyncResultReasons.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
 import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
@@ -145,12 +146,12 @@ export async function autoSubscribeRecordToAllPeers(recordKind, recordId) {
   await withBaseHashFlushBatch(async () => {
     for (const peer of targets) {
       const sub = await subscribePeer({ peerId: peer.instanceId, recordKind, recordId }, { awaitInitialPush: true }).catch((err) => {
-        logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peer.name || peer.instanceId} failed`, err);
+        logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peerLogLabel()} failed`, err);
         return null;
       });
       if (sub && sub.created) {
         created.push({ peerId: peer.instanceId, subscriptionId: sub.id });
-        console.log(`🔗 peerSync: auto-subscribed ${recordKind}/${recordId} → ${peer.name || peer.instanceId}`);
+        console.log(`🔗 peerSync: auto-subscribed ${recordKind}/${recordId} → ${peerLogLabel()}`);
       }
     }
   });
@@ -248,7 +249,7 @@ export async function autoSubscribePeerToAllRecords(peerId, recordKind) {
   const peer = peers.find(p => p.instanceId === peerId);
   if (!peer || !peerAllowsOutbound(peer) || !peerHasCategory(peer, recordKind)) return [];
   const records = await listRecordsForKind(recordKind).catch((err) => {
-    logFailureWithStack(`⚠️ peerSync: backfill inventory unavailable for ${recordKind} → ${peer.name || peerId}`, err);
+    logFailureWithStack(`⚠️ peerSync: backfill inventory unavailable for ${recordKind} → ${peerLogLabel()}`, err);
     return [];
   });
   if (records.length === 0) return [];
@@ -282,14 +283,14 @@ export async function autoSubscribePeerToAllRecords(peerId, recordKind) {
   await withBaseHashFlushBatch(async () => {
     for (const rec of missing) {
       const sub = await subscribePeer({ peerId, recordKind, recordId: rec.id }, { skipCursorInit: cursorInited, awaitInitialPush: true }).catch((err) => {
-        logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${recordKind}/${rec.id} → ${peerId} failed`, err);
+        logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${recordKind}/${rec.id} → ${peerLogLabel()} failed`, err);
         return null;
       });
       if (sub && sub.created) created.push({ recordId: rec.id, subscriptionId: sub.id });
     }
   });
   if (created.length > 0) {
-    console.log(`🔗 peerSync: backfill-subscribed ${created.length} ${recordKind} record(s) → ${peerId}`);
+    console.log(`🔗 peerSync: backfill-subscribed ${created.length} ${recordKind} record(s) → ${peerLogLabel()}`);
   }
   return created;
 }
@@ -582,7 +583,7 @@ function armPushRetry(peerId) {
   const timer = setTimeout(() => {
     if (state.timer === timer) state.timer = null;
     trackBackgroundOperation(runScheduledPushRetry(peerId).catch((err) => {
-      console.error(`❌ peerSync: scheduled push retry failed for ${peerId}: ${err?.message || err}`);
+      console.error(`❌ peerSync: scheduled push retry failed for ${peerLogLabel()}: ${err?.message || err}`);
     }));
   }, delay);
   if (typeof timer.unref === 'function') timer.unref();
@@ -649,7 +650,7 @@ export async function retryPendingPushesForPeer(peerId) {
     // pushed (genuine retries) so steady-state convergence runs stay quiet.
     const neverPushedCount = subs.filter(s => !s.lastPushedAt).length;
     if (neverPushedCount > 0) {
-      console.log(`🔄 peerSync: retrying ${neverPushedCount} pending push${neverPushedCount === 1 ? '' : 'es'} → ${peerId}`);
+      console.log(`🔄 peerSync: retrying ${neverPushedCount} pending push${neverPushedCount === 1 ? '' : 'es'} → ${peerLogLabel()}`);
     }
     // Track `walked` (subs we iterated) and `pushed` (HTTP call landed)
     // separately. `walked === pushed` would be misleading at steady state
@@ -705,7 +706,7 @@ export async function forcePushRecord(peerId, recordKind, recordId) {
   const existing = await findPeerSubscription(peerId, recordKind, recordId);
   const sub = existing || await subscribePeer({ peerId, recordKind, recordId });
   // Null the lastPushedHash to bypass the unchanged short-circuit in pushRecordToPeer.
-  console.log(`🔄 peerSync: force-push ${recordKind}/${recordId} → ${peerId}`);
+  console.log(`🔄 peerSync: force-push ${recordKind}/${recordId} → ${peerLogLabel()}`);
   return pushRecordToPeer({ ...sub, lastPushedHash: null }, { bypassSchemaCooldown: true });
 }
 
@@ -800,7 +801,7 @@ export async function pullRecordFromPeer(peerId, recordKind, recordId) {
     return { pulled: false, reason: SYNC_RESULT_REASON.INVALID_PAYLOAD };
   }
 
-  console.log(`🔄 peerSync: pull-record ${recordKind}/${recordId} ← ${peer.name || peerId}`);
+  console.log(`🔄 peerSync: pull-record ${recordKind}/${recordId} ← ${peerLogLabel()}`);
   const result = await applyIncomingPush(parsed.data, { pullPeerId: peer.id });
   return { pulled: true, missingAssets: result?.missingAssets?.length ?? 0 };
 }
@@ -874,7 +875,7 @@ export function installPeerSyncListener() {
         // subscribes every kind here.
         if (peerHasCategory(peer, kind)) {
           await autoSubscribePeerToAllRecords(peer.instanceId, kind).catch((err) => {
-            logFailureWithStack(`⚠️ peerSync: peer:online backfill failed for ${kind} → ${peer.name || peer.instanceId}`, err);
+            logFailureWithStack(`⚠️ peerSync: peer:online backfill failed for ${kind} → ${peerLogLabel()}`, err);
           });
         }
       }

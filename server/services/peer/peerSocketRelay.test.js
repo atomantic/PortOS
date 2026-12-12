@@ -59,6 +59,25 @@ afterEach(async () => {
 });
 
 describe('peer socket relay with hostile payloads', () => {
+  it('logs the socket path without the peer identity or network endpoint', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      let onSubscribed;
+      const subscribed = new Promise((resolve) => { onSubscribed = resolve; });
+      const port = await startHostilePeer(onSubscribed);
+
+      connectToPeer({ ...PEER, port });
+      await subscribed;
+
+      const connectionLogs = log.mock.calls
+        .map(([message]) => message)
+        .filter((message) => message.startsWith('🔗 Peer relay connected:'));
+      expect(connectionLogs).toEqual(['🔗 Peer relay connected: peer (/socket.io/)']);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('drops malformed agent events without throwing and still relays well-formed ones', async () => {
     const recorder = record();
     const done = new Promise((resolve) => instanceEvents.on('peer:agent:completed', function onDone({ agent }) {

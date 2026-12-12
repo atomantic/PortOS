@@ -1,4 +1,5 @@
 /** Read-through federation of numeric app audit evidence; never exports prose or relays peers. */
+import { peerLogLabel } from './instances/peerRecord.js';
 import { PATHS } from '../lib/paths.js';
 import { createHash } from 'node:crypto';
 import { z } from '../lib/schema/index.js';
@@ -243,7 +244,7 @@ function dropExpiredPeerPullState(now) {
 
 function rememberBackoff(peer, reason, deps) {
   peerBackoff.set(peer.id, { until: pullClock(deps) + PEER_FAILURE_TTL_MS, reason });
-  console.log(`⏳ Quality federation peer ${peer.id} unreachable; skipping pulls for ${PEER_FAILURE_TTL_MS / 1000}s`);
+  console.log(`⏳ Quality federation ${peerLogLabel()} unreachable; skipping pulls for ${PEER_FAILURE_TTL_MS / 1000}s`);
 }
 
 function backoffReason(peer, deps) {

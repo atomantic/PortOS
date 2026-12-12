@@ -1,5 +1,6 @@
 /** Projects video history snapshots and applies video rows and authorized tombstones. */
 
+import { peerLogLabel } from '../../instances/peerRecord.js';
 import { join } from 'path';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
@@ -240,7 +241,7 @@ async function authorizedSnapshotTombstones(tombstones, source) {
     peer, tombstone, localRow: rowsById.get(tombstone?.key) ?? null, hostedIndex, via: 'snapshot',
   }).allowed);
   const ignored = tombstones.length - accepted.length;
-  if (ignored > 0) console.log(`⏭️ VideoHistory snapshot from ${source?.peerId ?? 'unknown sender'}: ignored ${ignored} tombstone(s)`);
+  if (ignored > 0) console.log(`⏭️ VideoHistory snapshot from ${peerLogLabel()}: ignored ${ignored} tombstone(s)`);
   return accepted;
 }
 

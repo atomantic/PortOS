@@ -13,6 +13,7 @@ import { mergeVideoRows, applyRemoteVideoTombstones } from '../dataSync/categori
 import { mergeMediaTombstones } from '../mediaTombstones.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { listHostedEntries } from './peerHostedMedia.js';
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { stripMachineLocalFields } from './peerSyncEventBus.js';
 import { admitPeerImageTombstones } from '../imageGen/imageRecords.js';
 
@@ -90,7 +91,7 @@ async function applyImageEvent(peer, event, label) {
  * the next frame. Resolves `{ applied, reason }`; never rejects.
  */
 export async function applyPeerSyncEvent(peerRef, raw) {
-  const label = peerRef?.name || peerRef?.id || 'unknown peer';
+  const label = peerLogLabel();
   try {
     const parsed = peerSyncEventSchema.safeParse(raw);
     if (!parsed.success) return ignored(label, 'malformed frame');

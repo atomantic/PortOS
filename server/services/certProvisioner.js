@@ -130,7 +130,7 @@ export async function provisionTailscaleCert() {
   const httpsState = getHttpsEnabledAtBoot();
   const requiresRestart = !httpsState.value;
 
-  console.log(`🔒 Provisioned Tailscale cert for ${hostname} (new=${wroteNew}, restart=${requiresRestart})`);
+  console.log(`🔒 Provisioned Tailscale cert for this machine (new=${wroteNew}, restart=${requiresRestart})`);
 
   const apiPort = Number(process.env.PORT) || PORTS.API;
   const restartHint = requiresRestart

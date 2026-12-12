@@ -28,6 +28,7 @@
  * copy (`applyEidoverseFoundationTombstones()`).
  */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';
@@ -223,7 +224,7 @@ export async function adoptEidoverseFoundation(ref, { installedBy = 'user' } = {
 
   const result = await installEidoverseController(planned.plan.install, { installedBy, derivedFrom: planned.plan.derivedFrom });
   if (result.outcome !== 'installed') return { outcome: 'refused', install: null, reasons: result.reasons };
-  console.log(`🧬 Eidoverse: adopted foundation "${record.id}" from origin ${planned.plan.derivedFrom.originInstanceId} as disarmed controller "${result.install.id}"`);
+  console.log(`🧬 Eidoverse: adopted foundation "${record.id}" from ${peerLogLabel()} as disarmed controller "${result.install.id}"`);
   return { outcome: 'adopted', install: result.install, reasons: [] };
 }
 
@@ -441,7 +442,7 @@ export async function recordEidoverseFoundationInheritance(candidate, { sourceIn
     // Re-offering from the same peer stays an ordinary update.
     const held = foundations[key];
     if (held?.inheritance && held.inheritance.sourceInstanceId !== sourceInstanceId) {
-      console.warn(`⚠️ Eidoverse foundation "${built.foundation.id}" attributed to origin ${originInstanceId} is already held from peer ${held.inheritance.sourceInstanceId} — refusing the copy offered by peer ${sourceInstanceId} rather than overwriting it`);
+      console.warn(`⚠️ Eidoverse foundation "${built.foundation.id}" is already held from another ${peerLogLabel()} — refusing the duplicate offer`);
       return {
         outcome: 'refused',
         foundation: null,
@@ -527,7 +528,7 @@ export async function applyEidoverseFoundationTombstones(peerTombstones, { sourc
     if (doomed.length === 0) return { removed: 0 };
     for (const [key, entry] of doomed) {
       delete foundations[key];
-      console.log(`🗑️ Dropped inherited Eidoverse foundation "${entry.title}" — install ${entry.inheritance.originInstanceId} withdrew it`);
+      console.log(`🗑️ Dropped inherited Eidoverse foundation "${entry.title}" — the origin ${peerLogLabel()} withdrew it`);
     }
     await writeLedger({ foundations, tombstones });
     return { removed: doomed.length };

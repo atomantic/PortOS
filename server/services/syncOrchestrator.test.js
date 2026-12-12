@@ -429,8 +429,8 @@ describe('syncOrchestrator', () => {
       expect(result.memory).toMatchObject({ memorySeq: '20', totalApplied: 2 });
       const skips = lines.filter((line) => line.includes('invalid row'));
       expect(skips).toHaveLength(2);
-      expect(skips[0]).toContain(mockPeer.name);
-      expect(skips[0]).toContain('skipped 1 invalid');
+      expect(skips[0]).toContain('Memory sync from peer: skipped 1 invalid');
+      expect(skips[0]).not.toContain(mockPeer.name);
     });
 
     it('handles pagination loop with hasMore=true', async () => {

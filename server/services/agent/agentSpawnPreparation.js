@@ -12,7 +12,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { getAppWorkspace } from './agentPromptBuilder.js';
 import { publicReviewPostureForProfile, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../../lib/provider/providerVendors.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
-import { isClaimableBy, buildClaim, buildRelease, getClaimOwner, getTargetInstance, isTargetedElsewhere } from '../cos/cosTaskClaim.js';
+import { isClaimableBy, buildClaim, buildRelease, isTargetedElsewhere } from '../cos/cosTaskClaim.js';
 import { releaseAppReviewMarker } from '../appActivity.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
@@ -123,11 +123,11 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
   }
   context.instanceId = instanceId;
   if (isTargetedElsewhere(task.metadata, instanceId)) {
-    console.log(`📍 Task ${task.id} is assigned to instance ${getTargetInstance(task.metadata)} — skipping spawn on ${instanceId}`);
+    console.log(`📍 Task ${task.id} is assigned to another install — skipping spawn on this install`);
     return null;
   }
   if (!isClaimableBy(task.metadata, instanceId)) {
-    console.log(`🔒 Task ${task.id} is claimed by instance ${getClaimOwner(task.metadata)} (live lease) — skipping spawn on ${instanceId}`);
+    console.log(`🔒 Task ${task.id} has a live lease on another install — skipping spawn on this install`);
     return null;
   }
 
@@ -188,12 +188,12 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
       return null;
     }
     if (isTargetedElsewhere(freshTask.metadata, instanceId)) {
-      console.log(`📍 Task ${task.id} is assigned to instance ${getTargetInstance(freshTask.metadata)} — yielding on ${instanceId}`);
+      console.log(`📍 Task ${task.id} is assigned to another install — yielding on this install`);
       await context.cleanupOnError('assigned to another instance');
       return null;
     }
     if (!isClaimableBy(freshTask.metadata, instanceId)) {
-      console.log(`🔒 Task ${task.id} was claimed by instance ${getClaimOwner(freshTask.metadata)} during dispatch — yielding on ${instanceId}`);
+      console.log(`🔒 Task ${task.id} was claimed by another install during dispatch — yielding on this install`);
       await context.cleanupOnError('claimed by another instance');
       return null;
     }

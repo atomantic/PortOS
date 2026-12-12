@@ -97,7 +97,7 @@ export async function ensureSelf() {
         instanceId: crypto.randomUUID(),
         name: os.hostname()
       };
-      console.log(`🌐 Instance identity created: ${data.self.name} (${data.self.instanceId})`);
+      console.log(`🌐 Created this install’s identity`);
     }
     return data.self;
   });
@@ -151,7 +151,7 @@ export async function updateSelf(name, { defaultPeerFullSync } = {}) {
     if (!data.self) return null;
     if (typeof name === 'string' && name.trim()) {
       data.self.name = name.trim();
-      console.log(`🌐 Instance name updated: ${data.self.name}`);
+      console.log(`🌐 Updated this install’s name`);
     }
     // The default full-sync ("mirror everything") mode applied to NEW peers as
     // they're added. Existing peers are untouched — this only seeds addPeer.

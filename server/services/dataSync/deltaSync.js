@@ -3,6 +3,7 @@
  * detection for the peer sync orchestrator.
  */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
@@ -24,7 +25,7 @@ import {
  * Sync brain data from a peer (pull all changes since cursor, followed by
  * whole-brain anti-entropy checksum reconciliation for compacted entries).
  */
-export async function syncBrainFromPeer(peer, cursor) {
+export async function syncBrainFromPeer(peer, cursor, peerOrdinal) {
   let brainSeq = cursor.brainSeq ?? 0;
   let totalApplied = 0;
 
@@ -37,7 +38,7 @@ export async function syncBrainFromPeer(peer, cursor) {
     totalApplied += result.inserted + result.updated + result.deleted;
     // Guard against a peer that reports hasMore without advancing its cursor.
     if (!Number.isSafeInteger(data.maxSeq) || data.maxSeq <= brainSeq) {
-      console.warn(`⚠️ Brain sync from ${peer.name}: cursor did not advance past ${brainSeq} — stopping this pull`);
+      console.warn(`⚠️ Brain sync from ${peerLogLabel(peerOrdinal)}: cursor did not advance past ${brainSeq} — stopping this pull`);
       break;
     }
     brainSeq = data.maxSeq;
@@ -73,7 +74,7 @@ export async function syncBrainFromPeer(peer, cursor) {
 /**
  * Sync CoS memories from a peer (pull all changes since cursor).
  */
-export async function syncMemoryFromPeer(peer, cursor) {
+export async function syncMemoryFromPeer(peer, cursor, peerOrdinal) {
   let memorySeq = cursor.memorySeq ?? '0';
   let totalApplied = 0;
   let includesDeletions = cursor.memoryIncludesDeletions === true;
@@ -95,11 +96,11 @@ export async function syncMemoryFromPeer(peer, cursor) {
     const result = await memorySync.applyRemoteChanges(data.memories, data.schemaVersion ?? 0, data.deletedIds);
     totalApplied += result.inserted + result.updated + (result.deleted ?? 0);
     // Invalid rows are dropped, not fatal: the cursor still advances past them.
-    if (result.invalid) console.log(`⏭️ Memory sync from ${peer.name}: skipped ${result.invalid} invalid row(s) on this page`);
+    if (result.invalid) console.log(`⏭️ Memory sync from ${peerLogLabel(peerOrdinal)}: skipped ${result.invalid} invalid row(s) on this page`);
     // Peers older than v1.26.0 send the cursor as a number; newer ones send a string.
     const next = Number.isSafeInteger(data.maxSequence) && data.maxSequence >= 0 ? String(data.maxSequence) : data.maxSequence;
     if (typeof next !== 'string' || !/^\d+$/.test(next) || safeBigInt(next) <= safeBigInt(memorySeq)) {
-      console.warn(`⚠️ Memory sync from ${peer.name}: cursor did not advance past ${memorySeq} — stopping this pull`);
+      console.warn(`⚠️ Memory sync from ${peerLogLabel(peerOrdinal)}: cursor did not advance past ${memorySeq} — stopping this pull`);
       break;
     }
     memorySeq = next;
@@ -124,7 +125,7 @@ function catalogSinceQuery(catalogSeqs) {
  * PostgreSQL-only). Records schema-version mismatches on the peer record and
  * stops draining when blocked.
  */
-export async function syncCatalogFromPeer(peer, peerId, cursor) {
+export async function syncCatalogFromPeer(peer, peerId, cursor, peerOrdinal) {
   let catalogSeqs = isPlainObjectShallow(cursor.catalogSeqs) ? { ...cursor.catalogSeqs } : {};
   let totalApplied = 0;
   let blockedBySchema = null;
@@ -147,7 +148,7 @@ export async function syncCatalogFromPeer(peer, peerId, cursor) {
         if (typeof ours === 'string' && /^\d+$/.test(ours)
             && typeof peerMax === 'string' && /^\d+$/.test(peerMax)
             && BigInt(ours) > BigInt(peerMax)) {
-          console.log(`🔄 Catalog cursor reset for ${peer.name} (${kind}): cursor ${ours} > peer table max ${peerMax}`);
+          console.log(`🔄 Catalog cursor reset for ${peerLogLabel(peerOrdinal)} (${kind}): cursor ${ours} > peer table max ${peerMax}`);
           catalogSeqs[kind] = '0';
           rewound = true;
         }
@@ -201,7 +202,7 @@ export async function syncCatalogFromPeer(peer, peerId, cursor) {
  * Detect and reset stale cursors when peer's sequence has been reset
  * (e.g. database rebuild). Uses cached `remoteSyncSeqs` from periodic probing.
  */
-export function detectCursorReset(cursor, peer) {
+export function detectCursorReset(cursor, peer, peerOrdinal) {
   const corrected = { ...cursor };
   const remote = peer.remoteSyncSeqs;
   if (!remote) return corrected;
@@ -213,7 +214,7 @@ export function detectCursorReset(cursor, peer) {
   if (hasNumericRemoteBrain) {
     const cursorBrain = corrected.brainSeq ?? 0;
     if (cursorBrain > 0 && cursorBrain > remoteBrainRaw) {
-      console.log(`🔄 Brain cursor reset for ${peer.name}: cursor ${cursorBrain} > peer max ${remoteBrainRaw}`);
+      console.log(`🔄 Brain cursor reset for ${peerLogLabel(peerOrdinal)}: cursor ${cursorBrain} > peer max ${remoteBrainRaw}`);
       corrected.brainSeq = 0;
     }
   }
@@ -230,7 +231,7 @@ export function detectCursorReset(cursor, peer) {
     const cursorMem = safeBigInt(cursorMemStr);
     const peerMem = safeBigInt(remoteMemRaw);
     if (cursorMem > 0n && cursorMem > peerMem) {
-      console.log(`🔄 Memory cursor reset for ${peer.name}: cursor ${cursorMemStr} > peer max ${String(remoteMemRaw)}`);
+      console.log(`🔄 Memory cursor reset for ${peerLogLabel(peerOrdinal)}: cursor ${cursorMemStr} > peer max ${String(remoteMemRaw)}`);
       corrected.memorySeq = '0';
     }
   }

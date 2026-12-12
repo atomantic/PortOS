@@ -9,6 +9,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { authorizeIncomingPush } from './peerPushAuthorization.js';
 import { isPlainObject } from '../../lib/objects.js';
 import {
@@ -89,11 +90,11 @@ async function applyCatalogBundle(catalogBundle, portosMeta) {
  */
 const COLLECTION_PARENT_FIELD = { universe: 'universeId', series: 'seriesId' };
 
-async function bindLinkedCollection({ kind, record, linkedCollection, sourceInstanceId }) {
+async function bindLinkedCollection({ kind, record, linkedCollection }) {
   if (!isPlainObject(linkedCollection)) return null;
   const parentField = COLLECTION_PARENT_FIELD[kind];
   if (!parentField || linkedCollection[parentField] !== record.id) {
-    console.warn(`⚠️ peerSync: skipped unbound linkedCollection from ${sourceInstanceId} — not linked to ${kind} ${record.id}`);
+    console.warn(`⚠️ peerSync: skipped unbound linkedCollection from ${peerLogLabel()} — not linked to ${kind} ${record.id}`);
     return null;
   }
   // The merge overwrites the collection's own parent link by id, so a peer that
@@ -105,20 +106,20 @@ async function bindLinkedCollection({ kind, record, linkedCollection, sourceInst
   try {
     local = await loadOrNotFound(() => RECORD_KINDS.mediaCollection.load(linkedCollection.id));
   } catch (err) {
-    console.warn(`⚠️ peerSync: skipped linkedCollection from ${sourceInstanceId} — local collection lookup failed: ${err.message}`);
+    console.warn(`⚠️ peerSync: skipped linkedCollection from ${peerLogLabel()} — local collection lookup failed: ${err.message}`);
     return null;
   }
   // Parent field and id must both match: a local collection parented by a
   // series that shares this universe's id is still another category's record.
   const linkedElsewhere = local && (local.universeId || local.seriesId) && local[parentField] !== record.id;
   if (linkedElsewhere) {
-    console.warn(`⚠️ peerSync: skipped linkedCollection from ${sourceInstanceId} — local collection belongs to another parent`);
+    console.warn(`⚠️ peerSync: skipped linkedCollection from ${peerLogLabel()} — local collection belongs to another parent`);
     return null;
   }
   return linkedCollection;
 }
 
-async function bindCatalogBundle({ kind, record, catalogBundle, sourceInstanceId }) {
+async function bindCatalogBundle({ kind, record, catalogBundle }) {
   if (!isPlainObject(catalogBundle)) return null;
   const rawRefs = Array.isArray(catalogBundle.refs) ? catalogBundle.refs : [];
   const rawIngredients = Array.isArray(catalogBundle.ingredients) ? catalogBundle.ingredients : [];
@@ -126,7 +127,7 @@ async function bindCatalogBundle({ kind, record, catalogBundle, sourceInstanceId
   let ingredients = rawIngredients.filter((ing) => isPlainObject(ing) && refs.some((ref) => ref.ingredientId === ing.id));
   const dropped = (rawRefs.length - refs.length) + (rawIngredients.length - ingredients.length);
   if (dropped > 0) {
-    console.warn(`⚠️ peerSync: dropped ${dropped} catalog bundle rows from ${sourceInstanceId} not bound to ${kind} ${record.id}`);
+    console.warn(`⚠️ peerSync: dropped ${dropped} catalog bundle rows from ${peerLogLabel()} not bound to ${kind} ${record.id}`);
   }
   // A ref naming the pushed record proves nothing about an ingredient another
   // record already owns: the sender writes both. Only an ingredient with no
@@ -139,12 +140,12 @@ async function bindCatalogBundle({ kind, record, catalogBundle, sourceInstanceId
     try {
       ownership = await getLocalIngredientRefOwnership(named, kind, record.id);
     } catch (err) {
-      console.warn(`⚠️ peerSync: skipped catalog bundle from ${sourceInstanceId} — local ingredient lookup failed: ${err.message}`);
+      console.warn(`⚠️ peerSync: skipped catalog bundle from ${peerLogLabel()} — local ingredient lookup failed: ${err.message}`);
       return null;
     }
     const foreign = new Set(named.filter((id) => ownership.existing.has(id) && !ownership.linked.has(id)));
     if (foreign.size > 0) {
-      console.warn(`⚠️ peerSync: skipped ${foreign.size} catalog ingredients from ${sourceInstanceId} owned by another record`);
+      console.warn(`⚠️ peerSync: skipped ${foreign.size} catalog ingredients from ${peerLogLabel()} owned by another record`);
       refs = refs.filter((ref) => !foreign.has(ref.ingredientId));
       ingredients = ingredients.filter((ing) => !foreign.has(ing.id));
     }
@@ -167,7 +168,7 @@ async function bindCatalogBundle({ kind, record, catalogBundle, sourceInstanceId
  * (with the merge-dispatch ladder) needed to bring that function's
  * complexity down after collapsing the per-kind ladders to table lookups.
  */
-async function assertSchemaVersionGate({ kind, record, issues, linkedCollection, catalogBundle, linkedTrack, portosMeta, sourceInstanceId }) {
+async function assertSchemaVersionGate({ kind, record, issues, linkedCollection, catalogBundle, linkedTrack, portosMeta }) {
   const senderSchemaVersions = isPlainObject(portosMeta?.schemaVersions) ? portosMeta.schemaVersions : {};
   const senderPortosVersion = typeof portosMeta?.portosVersion === 'string' ? portosMeta.portosVersion : null;
   // Per-category gate, scoped to the categories THIS push actually writes a
@@ -236,7 +237,7 @@ async function assertSchemaVersionGate({ kind, record, issues, linkedCollection,
     senderV < (RECORD_SCHEMA_MIN_SENDER_VERSIONS[category] ?? senderV));
   if (versionDiff.ahead.length > 0 || senderTooOld) {
     console.log(
-      `⏸️ peerSync: rejecting push from ${sourceInstanceId} — ${formatVersionGap(versionDiff)} (sender PortOS ${senderPortosVersion || 'unknown'})`,
+      `⏸️ peerSync: rejecting push from ${peerLogLabel()} — ${formatVersionGap(versionDiff)} (sender PortOS ${senderPortosVersion || 'unknown'})`,
     );
     // Surface the receiver's PortOS version so the sender can show the user
     // *which* version their peer is on (the label the user thinks of as "the
@@ -374,7 +375,7 @@ async function reconcileWriterRoomBodies({ record, draftBodyManifest, bibleManif
   }
   if (missingDraftBodies.length > 0) {
     pullMissingWorkBodies(sourceInstanceId, missingDraftBodies).catch((err) => {
-      console.log(`⚠️ peerSync: draft-body pull from ${sourceInstanceId} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: draft-body pull from ${peerLogLabel()} failed: ${err.message}`);
     });
   }
   return missingDraftBodies;
@@ -465,7 +466,7 @@ export async function applyIncomingPush(payload, authorization) {
   // The gate sees the bundles as pushed: a schema-ahead sender is rejected even
   // when its bundle is later found unbound and skipped.
   const { senderSchemaVersions } = await assertSchemaVersionGate({
-    kind, record, issues, linkedCollection: pushedCollection, catalogBundle: pushedCatalog, linkedTrack: pushedTrack, portosMeta, sourceInstanceId,
+    kind, record, issues, linkedCollection: pushedCollection, catalogBundle: pushedCatalog, linkedTrack: pushedTrack, portosMeta,
   });
 
   // Look up the LOCAL record state BEFORE merging so we can detect the
@@ -506,10 +507,10 @@ export async function applyIncomingPush(payload, authorization) {
   // binds no bundles. Every bundle/asset/body step below gates on this.
   const bundlesMergeable = !localEphemeral && record.deleted !== true;
   const linkedCollection = bundlesMergeable
-    ? await bindLinkedCollection({ kind, record, linkedCollection: pushedCollection, sourceInstanceId })
+    ? await bindLinkedCollection({ kind, record, linkedCollection: pushedCollection })
     : null;
   const catalogBundle = bundlesMergeable
-    ? await bindCatalogBundle({ kind, record, catalogBundle: pushedCatalog, sourceInstanceId })
+    ? await bindCatalogBundle({ kind, record, catalogBundle: pushedCatalog })
     : null;
   let linkedTrack = null;
   // Merge into local state via the existing LWW path, dispatched through the
@@ -576,7 +577,7 @@ export async function applyIncomingPush(payload, authorization) {
   // can never schedule pulls for opted-out records.)
   if (missingAssets.length > 0) {
     pullMissingAssetsFromPeer(sourceInstanceId, missingAssets, { includeMismatched: mergeResult?.applied === true }).catch((err) => {
-      console.log(`⚠️ peerSync: asset pull from ${sourceInstanceId} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: asset pull from ${peerLogLabel()} failed: ${err.message}`);
     });
   }
 

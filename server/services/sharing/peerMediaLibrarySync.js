@@ -14,6 +14,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { dirname, join } from 'path';
 import { readdir, stat } from 'fs/promises';
 import { createHash } from 'crypto';
@@ -353,7 +354,7 @@ export async function syncMediaLibraryFromPeer(peer) {
     const headers = { [PEER_LIBRARY_TOMBSTONES_HEADER]: '1', ...(cursor ? { [PEER_LIBRARY_TOMBSTONES_SINCE_HEADER]: cursor } : {}) };
     const envelope = await fetchPeerJsonEnvelope(peer, url, {
       maxBytes: MEDIA_LIBRARY_MANIFEST_MAX_BYTES, timeoutMs: ASSET_PULL_TIMEOUT_MS, headers,
-      schema: peerLibraryManifestSchema, label: 'media-library manifest', peerName: peer.name || peer.instanceId,
+      schema: peerLibraryManifestSchema, label: 'media-library manifest',
     });
     if (!envelope.ok) return { pulled: 0, skipped: envelope.skipped };
     const manifest = envelope.data;
@@ -362,7 +363,7 @@ export async function syncMediaLibraryFromPeer(peer) {
     // rather than mis-pull against a contract we can't read. (Bytes are
     // version-agnostic, but a manifest-SHAPE bump means a new field we'd mishandle.)
     if (manifest.schemaVersion > PLATFORM_SCHEMA_VERSIONS.mediaLibrary) {
-      console.log(`⏸️ peerSync: ${peer.name || peer.instanceId} media-library manifest is schema v${manifest.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.mediaLibrary} — skipping until this instance updates`);
+      console.log(`⏸️ peerSync: ${peerLogLabel()} media-library manifest is schema v${manifest.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.mediaLibrary} — skipping until this instance updates`);
       return { pulled: 0, skipped: 'schema-ahead' };
     }
     // Unchanged-library short-circuit — but force a full re-diff every
@@ -382,8 +383,8 @@ export async function syncMediaLibraryFromPeer(peer) {
     // the copy here, and the diff skips every image tombstoned on this machine.
     if (manifest.tombstones?.length > 0) {
       const { removed, refused } = await admitPeerImageTombstones(peer, manifest.tombstones, { via: 'snapshot' });
-      if (removed > 0) console.log(`🗑️ peerSync: ${peer.name || peer.instanceId} library deletes removed ${removed} image(s) here`);
-      if (refused > 0) console.log(`⏭️ peerSync: ${peer.name || peer.instanceId} library manifest: ignored ${refused} image tombstone(s)`);
+      if (removed > 0) console.log(`🗑️ peerSync: ${peerLogLabel()} library deletes removed ${removed} image(s) here`);
+      if (refused > 0) console.log(`⏭️ peerSync: ${peerLogLabel()} library manifest: ignored ${refused} image tombstone(s)`);
       // Hold the cursor while any entry was refused so it is offered again once
       // the refusal clears (e.g. media deletes enabled for this peer).
       if (refused === 0) {
@@ -410,11 +411,11 @@ export async function syncMediaLibraryFromPeer(peer) {
     if (stillMissing.length === 0 && !libraryIndexRepairPending.has(peer.instanceId)) {
       // Full sweep, including index repair — safe to short-circuit future ticks on this manifestHash.
       lastLibraryManifestHash.set(peer.instanceId, manifest.manifestHash);
-      if (pulled > 0) console.log(`📥 peerSync: media-library sweep from ${peer.name || peer.instanceId} — pulled ${pulled} asset(s)`);
+      if (pulled > 0) console.log(`📥 peerSync: media-library sweep from ${peerLogLabel()} — pulled ${pulled} asset(s)`);
     } else if (stillMissing.length > 0) {
       // Partial pull — do NOT record the hash, so the next tick re-diffs and
       // retries the still-missing assets instead of being marked done.
-      console.log(`⚠️ peerSync: media-library sweep from ${peer.name || peer.instanceId} — pulled ${pulled}/${requested}, ${stillMissing.length} still missing; retrying next tick`);
+      console.log(`⚠️ peerSync: media-library sweep from ${peerLogLabel()} — pulled ${pulled}/${requested}, ${stillMissing.length} still missing; retrying next tick`);
     }
     return requested > 0 ? { pulled, missing: stillMissing.length } : { pulled };
   } finally {
@@ -447,7 +448,7 @@ export async function syncMediaLibraryWithAllPeers() {
     const fullSyncPeers = peers.filter((p) => p?.fullSync === true && p?.enabled !== false && p?.status !== 'offline' && isStr(p.instanceId));
     for (const peer of fullSyncPeers) {
       await syncMediaLibraryFromPeer(peer).catch((err) => {
-        console.log(`⚠️ peerSync: media-library sweep for ${peer.name || peer.instanceId} failed: ${err.message}`);
+        console.log(`⚠️ peerSync: media-library sweep for ${peerLogLabel()} failed: ${err.message}`);
       });
     }
     return { peers: fullSyncPeers.length };

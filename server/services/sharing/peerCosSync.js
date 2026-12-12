@@ -8,6 +8,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { isFederatableCosArchive, isMachineLocalCosTask } from '../../lib/cos/cosFederationPolicy.js';
 import { join } from 'path';
 import { mkdtemp, readFile, readdir, stat } from 'fs/promises';
@@ -212,13 +213,13 @@ async function pullMissingCosArchives(senderInstanceId, missing, stagingRoot) {
   if (!isStr(senderInstanceId) || !Array.isArray(missing) || missing.length === 0) return [];
   const peer = await findPeerById(senderInstanceId);
   if (!peer) {
-    console.error(`⚠️ peerSync: can't pull cos archives — peer ${senderInstanceId} not in registry`);
+    console.error(`⚠️ peerSync: can't pull cos archives — ${peerLogLabel()} not in registry`);
     return [];
   }
   const base = peerBaseUrl(peer);
   const results = await mapWithConcurrency(missing, COS_ARCHIVE_PULL_CONCURRENCY, (entry) =>
     pullOneCosArchiveFile(peer, base, entry, stagingRoot).catch((err) => {
-      logFailureWithStack(`⚠️ peerSync: cos-archive pull ${entry?.agentId}/${entry?.file} from ${peer.name || senderInstanceId} failed`, err);
+      logFailureWithStack(`⚠️ peerSync: cos-archive pull ${entry?.agentId}/${entry?.file} from ${peerLogLabel()} failed`, err);
       return null;
     }),
   );
@@ -302,14 +303,14 @@ export async function syncCosHistoryFromPeer(peer) {
     const url = `${peerBaseUrl(peer)}/api/peer-sync/cos-history-manifest`;
     const envelope = await fetchPeerJsonEnvelope(peer, url, {
       maxBytes: COS_HISTORY_MANIFEST_MAX_BYTES, timeoutMs: ASSET_PULL_TIMEOUT_MS,
-      schema: peerCosHistoryManifestSchema, label: 'cos-history manifest', peerName: peer.name || peer.instanceId,
+      schema: peerCosHistoryManifestSchema, label: 'cos-history manifest',
     });
     if (!envelope.ok) return { pulled: 0, skipped: envelope.skipped };
     const manifest = envelope.data;
     // Schema gate — GENTLE skip (not reject): wait for the local PortOS to
     // upgrade rather than mis-pull against a manifest shape we can't read.
     if (manifest.schemaVersion > PLATFORM_SCHEMA_VERSIONS.cosHistory) {
-      console.log(`⏸️ peerSync: ${peer.name || peer.instanceId} cos-history manifest is schema v${manifest.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.cosHistory} — skipping until this instance updates`);
+      console.log(`⏸️ peerSync: ${peerLogLabel()} cos-history manifest is schema v${manifest.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.cosHistory} — skipping until this instance updates`);
       return { pulled: 0, skipped: 'schema-ahead' };
     }
     // Unchanged short-circuit, with a periodic forced re-diff so a LOCAL file
@@ -347,7 +348,7 @@ export async function syncCosHistoryFromPeer(peer) {
               await atomicWrite(join(destDir, file), buffer);
               if (file === 'metadata.json') invalidate(agentId);
               peerSyncEvents.emit('asset-arrived', { filename: safeLabel, kind: 'cos-archive', peerId: peer.instanceId });
-              console.log(`📥 peerSync: pulled cos archive ${safeLabel} from ${peer.name || peer.instanceId} (${buffer.length} bytes)`);
+              console.log(`📥 peerSync: pulled cos archive ${safeLabel} from ${peerLogLabel()} (${buffer.length} bytes)`);
             } catch (err) {
               logFailureWithStack(`⚠️ peerSync: cos-archive publication ${safeLabel} failed`, err);
             }
@@ -368,10 +369,10 @@ export async function syncCosHistoryFromPeer(peer) {
           if (await reconcileCosHistoryIndex(manifest.entries)) {
             lastCosHistoryManifestHash.set(peer.instanceId, manifest.manifestHash);
           }
-          console.log(`📥 peerSync: cos-history sweep from ${peer.name || peer.instanceId} — pulled ${pulled} archive file(s)`);
+          console.log(`📥 peerSync: cos-history sweep from ${peerLogLabel()} — pulled ${pulled} archive file(s)`);
         } else {
           // Partial bytes remain unindexed and retryable on the next sweep.
-          console.error(`⚠️ peerSync: cos-history sweep from ${peer.name || peer.instanceId} — pulled ${pulled}/${missing.length}, ${stillMissing.length} still missing; retrying next tick`);
+          console.error(`⚠️ peerSync: cos-history sweep from ${peerLogLabel()} — pulled ${pulled}/${missing.length}, ${stillMissing.length} still missing; retrying next tick`);
         }
         return { pulled, missing: stillMissing.length };
       });
@@ -392,7 +393,7 @@ export async function syncCosHistoryWithAllPeers() {
   const fullSyncPeers = peers.filter((p) => p?.fullSync === true && p?.enabled !== false && p?.status !== 'offline' && isStr(p.instanceId));
   for (const peer of fullSyncPeers) {
     await syncCosHistoryFromPeer(peer).catch((err) => {
-      logFailureWithStack(`⚠️ peerSync: cos-history sweep for ${peer.name || peer.instanceId} failed`, err);
+      logFailureWithStack(`⚠️ peerSync: cos-history sweep for ${peerLogLabel()} failed`, err);
     });
   }
 }
@@ -536,14 +537,14 @@ export async function syncCosTasksFromPeer(peer) {
     const url = `${peerBaseUrl(peer)}/api/peer-sync/cos-tasks`;
     const envelope = await fetchPeerJsonEnvelope(peer, url, {
       maxBytes: COS_TASKS_MAX_BYTES, timeoutMs: ASSET_PULL_TIMEOUT_MS,
-      schema: peerCosTasksSchema, label: 'cos-tasks payload', peerName: peer.name || peer.instanceId,
+      schema: peerCosTasksSchema, label: 'cos-tasks payload',
     });
     if (!envelope.ok) return { merged: 0, skipped: envelope.skipped };
     const payload = envelope.data;
     // Schema gate — GENTLE skip (not reject): wait for the local PortOS to
     // upgrade rather than mis-merge against a payload shape we can't read.
     if (payload.schemaVersion > PLATFORM_SCHEMA_VERSIONS.cosTasks) {
-      console.log(`⏸️ peerSync: ${peer.name || peer.instanceId} cos-tasks payload is schema v${payload.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.cosTasks} — skipping until this instance updates`);
+      console.log(`⏸️ peerSync: ${peerLogLabel()} cos-tasks payload is schema v${payload.schemaVersion} > local v${PLATFORM_SCHEMA_VERSIONS.cosTasks} — skipping until this instance updates`);
       return { merged: 0, skipped: 'schema-ahead' };
     }
     // Unchanged short-circuit, with a periodic forced re-merge so a LOCAL task
@@ -564,7 +565,7 @@ export async function syncCosTasksFromPeer(peer) {
     if (complete) lastCosTasksListHash.set(peer.instanceId, payload.listHash);
     else lastCosTasksListHash.delete(peer.instanceId);
     if (changed > 0) {
-      console.log(`📥 peerSync: cos-tasks sweep from ${peer.name || peer.instanceId} — merged ${changed} task file(s)`);
+      console.log(`📥 peerSync: cos-tasks sweep from ${peerLogLabel()} — merged ${changed} task file(s)`);
     }
     return { merged: changed };
   } finally {
@@ -581,7 +582,7 @@ export async function syncCosTasksWithAllPeers() {
   const fullSyncPeers = peers.filter((p) => p?.fullSync === true && p?.enabled !== false && p?.status !== 'offline' && isStr(p.instanceId));
   for (const peer of fullSyncPeers) {
     await syncCosTasksFromPeer(peer).catch((err) => {
-      logFailureWithStack(`⚠️ peerSync: cos-tasks sweep for ${peer.name || peer.instanceId} failed`, err);
+      logFailureWithStack(`⚠️ peerSync: cos-tasks sweep for ${peerLogLabel()} failed`, err);
     });
   }
 }
