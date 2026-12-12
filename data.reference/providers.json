@@ -916,6 +916,73 @@
       "tuiPromptDelayMs": 2500,
       "tuiIdleTimeoutMs": 180000
     },
+    "atlara": {
+      "id": "atlara",
+      "name": "Atlara",
+      "type": "api",
+      "endpoint": "https://api.atlara.ai/v1",
+      "apiKey": "",
+      "models": [
+        "DeepSeek-V4.1-Flash",
+        "GLM-5.3",
+        "qwen/qwen3.8-27b"
+      ],
+      "defaultModel": "DeepSeek-V4.1-Flash",
+      "lightModel": "DeepSeek-V4.1-Flash",
+      "mediumModel": "DeepSeek-V4.1-Flash",
+      "heavyModel": "GLM-5.3",
+      "timeout": 300000,
+      "enabled": false,
+      "envVars": {},
+      "secretEnvVars": []
+    },
+    "opencode-atlara": {
+      "id": "opencode-atlara",
+      "name": "OpenCode Atlara",
+      "type": "cli",
+      "command": "opencode",
+      "args": [
+        "run"
+      ],
+      "endpoint": "https://api.atlara.ai/v1",
+      "gatewayBacked": "atlara",
+      "models": [
+        "DeepSeek-V4.1-Flash",
+        "GLM-5.3",
+        "qwen/qwen3.8-27b"
+      ],
+      "defaultModel": "DeepSeek-V4.1-Flash",
+      "timeout": 900000,
+      "enabled": false,
+      "envVars": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"atlara\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Atlara\",\"options\":{\"baseURL\":\"https://api.atlara.ai/v1\"}}}}"
+      },
+      "secretEnvVars": [],
+      "headlessArgs": []
+    },
+    "opencode-atlara-tui": {
+      "id": "opencode-atlara-tui",
+      "name": "OpenCode Atlara TUI",
+      "type": "tui",
+      "command": "opencode",
+      "args": [],
+      "endpoint": "https://api.atlara.ai/v1",
+      "gatewayBacked": "atlara",
+      "models": [
+        "DeepSeek-V4.1-Flash",
+        "GLM-5.3",
+        "qwen/qwen3.8-27b"
+      ],
+      "defaultModel": "DeepSeek-V4.1-Flash",
+      "timeout": 900000,
+      "enabled": false,
+      "envVars": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"atlara\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Atlara\",\"options\":{\"baseURL\":\"https://api.atlara.ai/v1\"}}}}"
+      },
+      "secretEnvVars": [],
+      "tuiPromptDelayMs": 2500,
+      "tuiIdleTimeoutMs": 180000
+    },
     "opencode-orcarouter-tui": {
       "id": "opencode-orcarouter-tui",
       "name": "OpenCode OrcaRouter TUI",

@@ -87,6 +87,8 @@ export function createAIToolkit(config) {
       'opencode-nvidia-nim-tui',
       'opencode-nodecode',
       'opencode-nodecode-tui',
+      'opencode-atlara',
+      'opencode-atlara-tui',
       'opencode-orcarouter-tui',
       'opencode-zen-cli',
       'opencode-zen-tui',

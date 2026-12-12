@@ -577,6 +577,31 @@ const TUPLES = [
     },
   },
   {
+    id: 'atlara', harnessId: 'direct', method: 'api', service: { definitionId: 'atlara', credentials: { apiKey: '' } },
+    overrides: {
+      name: 'Atlara', enabled: false,
+      models: ['DeepSeek-V4.1-Flash', 'GLM-5.3', 'qwen/qwen3.8-27b'], defaultModel: 'DeepSeek-V4.1-Flash', lightModel: 'DeepSeek-V4.1-Flash', mediumModel: 'DeepSeek-V4.1-Flash', heavyModel: 'GLM-5.3',
+      timeout: 300000, envVars: {}, apiKey: '',
+    },
+  },
+  {
+    id: 'opencode-atlara', harnessId: 'opencode', method: 'cli', service: { definitionId: 'atlara' },
+    overrides: {
+      name: 'OpenCode Atlara', enabled: false,
+      models: ['DeepSeek-V4.1-Flash', 'GLM-5.3', 'qwen/qwen3.8-27b'], defaultModel: 'DeepSeek-V4.1-Flash',
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('atlara', 'Atlara', 'https://api.atlara.ai/v1') },
+    },
+  },
+  {
+    id: 'opencode-atlara-tui', harnessId: 'opencode', method: 'tui', service: { definitionId: 'atlara' },
+    overrides: {
+      name: 'OpenCode Atlara TUI', enabled: false,
+      models: ['DeepSeek-V4.1-Flash', 'GLM-5.3', 'qwen/qwen3.8-27b'], defaultModel: 'DeepSeek-V4.1-Flash',
+      tuiIdleTimeoutMs: 180000,
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('atlara', 'Atlara', 'https://api.atlara.ai/v1') },
+    },
+  },
+  {
     id: 'opencode-zen', harnessId: 'direct', method: 'api', service: { definitionId: 'opencode-zen', credentials: { apiKey: '' } },
     overrides: {
       name: 'OpenCode Zen', enabled: false,
@@ -821,7 +846,7 @@ export const PROVIDER_ORDER = [
   'claude-sglang', 'claude-sglang-tui',
   'opencode-splash', 'opencode-splash-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
   'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
-  'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'opencode-orcarouter-tui',
+  'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
   'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
   'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
   'claude-code-tui', 'claude-code-tui-bedrock',

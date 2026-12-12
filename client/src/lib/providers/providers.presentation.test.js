@@ -140,6 +140,8 @@ describe('provider type predicates', () => {
     expect(gatewayForProvider({ id: 'opencode-nvidia-nim-tui', gatewayBacked: 'nvidia-nim' }).label).toBe('NVIDIA NIM');
     expect(gatewayForProvider({ id: 'opencode-nodecode', gatewayBacked: 'nodecode' }).id).toBe('nodecode');
     expect(gatewayForProvider({ id: 'opencode-nodecode-tui', gatewayBacked: 'nodecode' }).label).toBe('Nodecode');
+    expect(gatewayForProvider({ id: 'opencode-atlara', gatewayBacked: 'atlara' }).id).toBe('atlara');
+    expect(gatewayForProvider({ id: 'opencode-atlara-tui', gatewayBacked: 'atlara' }).label).toBe('Atlara');
     // A renamed wrapper that keeps the marker still inherits the sibling key.
     expect(isGatewayBackedProvider({ id: 'my-orca', orcarouterBacked: true })).toBe(true);
     // The sibling API provider itself is NOT gateway-backed (it owns the key).
