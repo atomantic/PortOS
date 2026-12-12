@@ -21,7 +21,7 @@ vi.mock('../../lib/db.js', async (importOriginal) => {
 });
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'list-test-local', UNKNOWN_INSTANCE_ID: 'unknown' }));
 
-const { checkHealth, close, ensureSchema, query } = await import('../../lib/db.js');
+const { checkHealth, close, ensureSchema, query, withTransaction } = await import('../../lib/db.js');
 const { requireDbOrSkip } = await import('../../lib/dbTestGate.js');
 const { listIngredients, getIngredientCards, setIngredientLock } = await import('./ingredients.js');
 const { HOMING_REF_KINDS_SQL, liveHomingTargetSql } = await import('./shared.js');
@@ -197,10 +197,14 @@ describe.skipIf(!ready)('listIngredients identity read views (#12989)', () => {
 
     const listed = await listSourcesForIngredient(ingredientIds[1]);
     expect(listed.map(row => row.ingredientId)).toEqual([ingredientIds[0]]);
-    const { rows: [explain] } = await query(`EXPLAIN (FORMAT JSON) SELECT s.ingredient_id
-      FROM catalog_ingredient_sources s
-      WHERE s.ingredient_id = ANY(catalog_identity_member_ids($1))`, [ingredientIds[1]]);
-    const [{ Plan: plan }] = explain['QUERY PLAN'];
+    const plan = await withTransaction(async (client) => {
+      // Test predicate pushdown regardless of the cost of scanning a tiny table.
+      await client.query('SET LOCAL enable_seqscan = off');
+      const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(`EXPLAIN (FORMAT JSON) SELECT s.ingredient_id
+        FROM catalog_ingredient_sources s
+        WHERE s.ingredient_id = ANY(catalog_identity_member_ids($1))`, [ingredientIds[1]]);
+      return Plan;
+    });
     expect(plan['Relation Name']).toBe('catalog_ingredient_sources');
     // A bitmap heap scan puts the index predicate on its bitmap index child.
     const indexPlan = plan['Node Type'] === 'Bitmap Heap Scan' ? plan.Plans[0] : plan;

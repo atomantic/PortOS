@@ -75,6 +75,7 @@ describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
         [targetTaskId],
       );
       await client.query('ANALYZE github_notifications');
+      await client.query('SET LOCAL enable_seqscan = off');
 
       const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(`EXPLAIN (FORMAT JSON) ${lookupSql}`, [targetTaskId]);
       const { rows: matchedRows } = await client.query(`${lookupSql} ORDER BY account_id, thread_id`, [targetTaskId]);
