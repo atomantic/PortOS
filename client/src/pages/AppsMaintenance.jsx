@@ -71,7 +71,7 @@ export default function AppsMaintenance() {
   const { pathname } = useLocation();
   const activeTab = tabForPath(pathname);
   const { apps, loaded: appsLoaded, error: appsError, refetch: refetchApps } = useSidebarAppsState();
-  const { lists, refresh, retryApp, onPullRequestMerged } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
+  const { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -167,6 +167,7 @@ export default function AppsMaintenance() {
               <IssueRows appId={app.id} appName={app.name} forge={data.forge} issues={items} embedded />
             ) : (
               <PullRequestsTab appId={app.id} appName={app.name} aggregateData={data} visiblePullRequests={items}
+                onAggregateRefresh={() => refreshPullRequests(app.id)}
                 onAggregateMerge={number => onPullRequestMerged(app.id, number)} />
             )}
           </section>

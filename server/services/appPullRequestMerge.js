@@ -109,8 +109,9 @@ async function mergeGithubCore({ cwd, env, repoSpec, number, method, deleteBranc
     : { ok: true };
 }
 
-async function mergeGitlabCore({ cwd, env, number, method, deleteBranch, timeoutMs }) {
+async function mergeGitlabCore({ cwd, env, number, method, deleteBranch, timeoutMs, expectedHeadSha }) {
   const tail = [...GLAB_METHOD_ARGS[method], ...(deleteBranch ? ['--remove-source-branch'] : [])];
+  if (expectedHeadSha) tail.push('--sha', expectedHeadSha);
   const run = args => execGlab(args, cwd, timeoutMs, { env, rejectOnError: true })
     .then(() => null, err => err);
 
@@ -144,19 +145,29 @@ async function mergeGitlabCore({ cwd, env, number, method, deleteBranch, timeout
  * @param {number|string} options.number
  * @param {'merge'|'squash'|'rebase'} [options.method='merge']
  * @param {boolean} [options.deleteBranch=false]
- * @param {string|null} [options.expectedHeadSha] - GitHub commit required at merge time
+ * @param {string|null} [options.expectedHeadSha] - source commit required at merge time
  * @param {number} [options.timeoutMs]
  * @returns {Promise<{ok:boolean, code?:string, error?:string}>}
  */
 export async function runForgeMerge({ cwd, env, forge, repoSpec = null, number, method = DEFAULT_MERGE_METHOD, deleteBranch = false, timeoutMs, expectedHeadSha = null } = {}) {
-  if (expectedHeadSha !== null && (forge !== 'github' || typeof expectedHeadSha !== 'string' || !/^[a-f0-9]{40}$/i.test(expectedHeadSha))) {
-    return { ok: false, code: 'invalid-head', error: 'A GitHub merge requires an exact reviewed head commit' };
+  if (expectedHeadSha !== null && ((forge !== 'github' && forge !== 'gitlab') ||
+      typeof expectedHeadSha !== 'string' || !/^[a-f0-9]{40}$/i.test(expectedHeadSha))) {
+    return { ok: false, code: 'invalid-head', error: 'Merging requires an exact reviewed head commit' };
   }
   if (!MERGE_METHODS.includes(method)) {
     return { ok: false, code: 'invalid-method', error: `Unsupported merge method '${method}'` };
   }
+  // glab forbids combining --sha and --rebase because a rebase replaces the
+  // source commit the caller pinned.
+  if (forge === 'gitlab' && method === 'rebase' && expectedHeadSha) {
+    return {
+      ok: false,
+      code: 'method-not-allowed',
+      error: 'GitLab cannot rebase and merge a pinned commit. Rebase the source branch separately, then review the new head before merging.',
+    };
+  }
   return forge === 'gitlab'
-    ? mergeGitlabCore({ cwd, env, number, method, deleteBranch, timeoutMs })
+    ? mergeGitlabCore({ cwd, env, number, method, deleteBranch, timeoutMs, expectedHeadSha })
     : mergeGithubCore({ cwd, env, repoSpec, number, method, deleteBranch, timeoutMs, expectedHeadSha });
 }
 
@@ -171,9 +182,10 @@ export async function runForgeMerge({ cwd, env, forge, repoSpec = null, number, 
  * @param {object} [options]
  * @param {'merge'|'squash'|'rebase'} [options.method='merge']
  * @param {boolean} [options.deleteBranch=false] - delete the source branch, unless it is long-lived
+ * @param {string} [options.expectedHeadSha] - head supplied by a caller that requires an exact revision
  * @returns {Promise<{ok:boolean, code?:string, error?:string, scopes?:string[], host?:string|null, method?:string, deletedBranch?:boolean}>}
  */
-export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_MERGE_METHOD, deleteBranch = false } = {}) {
+export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha } = {}) {
   if (!MERGE_METHODS.includes(method)) {
     return { ok: false, code: 'invalid-method', error: `Unsupported merge method '${method}'` };
   }
@@ -204,7 +216,8 @@ export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_M
     number: pullRequest.number,
     method,
     deleteBranch: deleting,
-    expectedHeadSha: target.forge === 'github' ? pullRequest.headSha ?? '' : null,
+    // Preserve GitLab rebase for older callers that did not request a pin.
+    expectedHeadSha: expectedHeadSha ?? (method === 'rebase' ? null : pullRequest.headSha ?? ''),
     timeoutMs: MERGE_TIMEOUT_MS,
   });
   // The host rides along on a missing-scope failure so the route can name the

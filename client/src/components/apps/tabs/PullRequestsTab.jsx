@@ -212,7 +212,7 @@ function actionRank(status) {
  * The cross-app list supplies its own data, filter and merge refresh. The
  * actions remain the same there, with the server's default run settings.
  */
-export default function PullRequestsTab({ appId, appName, aggregateData, visiblePullRequests, onAggregateMerge }) {
+export default function PullRequestsTab({ appId, appName, aggregateData, visiblePullRequests, onAggregateRefresh, onAggregateMerge }) {
   const embedded = aggregateData != null;
   const searchId = useId();
   const mergeId = useId();
@@ -466,16 +466,27 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   };
 
   // The one action that runs no agent: merge the request on the forge and drop
-  // it from the list. A failure deliberately leaves the confirm row open — a
-  // method the project forbids is answered by picking another one, not by
-  // starting over.
+  // it from the list. Keep the confirmation open for a refused method, but
+  // close it when the user needs to review a refreshed row.
   const confirmMerge = async pullRequest => {
-    const { number } = pullRequest;
+    const { number, headSha } = pullRequest;
+    if (!headSha) {
+      toast.error(`The commit for #${number} is unavailable. Refresh the list before merging.`);
+      return;
+    }
     setMerging(true);
     const result = await mergeAppPullRequest(appId, number, {
       method: mergeMethod,
       deleteBranch: deleteBranchOnMerge,
-    }).catch(err => {
+      expectedHeadSha: headSha,
+    }).catch(async err => {
+      if (err?.code === 'PULL_REQUEST_HEAD_CHANGED') {
+        cancelMerge();
+        setScopeFailure(null);
+        toast.error(err.message);
+        await (embedded ? onAggregateRefresh() : load());
+        return null;
+      }
       const scopeProblem = forgeScopeFailureFrom(err);
       if (scopeProblem) setScopeFailure(scopeProblem);
       else toast.error(err?.message || `Failed to merge #${number}`);

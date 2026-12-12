@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../components/ui/Toast');
 
 import toast from '../components/ui/Toast';
-import { handleSelfRestart, getApps, getApp, getAppRemovalPreview, deleteApp } from './apiApps';
+import { handleSelfRestart, getApps, getApp, getAppRemovalPreview, deleteApp, mergeAppPullRequest } from './apiApps';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -116,4 +116,17 @@ it('sends the unfinished-worktree override only when explicitly acknowledged', a
     ['/api/apps/app%2Fid', 'DELETE'],
     ['/api/apps/app%2Fid?acknowledgeWorktrees=true', 'DELETE'],
   ]);
+});
+
+it('sends the displayed head in the merge request body', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ merged: true }) });
+  vi.stubGlobal('fetch', fetch);
+  const merge = { method: 'squash', deleteBranch: false, expectedHeadSha: 'a'.repeat(40) };
+
+  await mergeAppPullRequest('app-1', 17, merge);
+
+  expect(fetch).toHaveBeenCalledWith('/api/apps/app-1/pull-requests/17/merge', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify(merge),
+  }));
 });

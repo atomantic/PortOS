@@ -328,11 +328,11 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
 // POST /api/apps/:id/pull-requests/:number/merge — merge one open request NOW,
 // with no agent and no model spend. The open set is re-read first, exactly as
 // `/resolve` does: a tab left open for an hour must not merge a request that has
-// since been closed, replaced, or turned into a draft.
+// since been closed, replaced, turned into a draft, or advanced to a new head.
 router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
-  const { method = DEFAULT_MERGE_METHOD, deleteBranch = false } =
+  const { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha } =
     validateRequest(pullRequestMergeSchema, req.body || {});
 
   const result = await listAppPullRequests(app);
@@ -345,8 +345,14 @@ router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req
       code: 'PULL_REQUEST_IS_DRAFT',
     });
   }
+  if (expectedHeadSha && pullRequest.headSha?.toLowerCase() !== expectedHeadSha) {
+    throw new ServerError(`Request #${number} has new commits or its current head is unavailable. Refresh the list and review the current request before merging.`, {
+      status: 409,
+      code: 'PULL_REQUEST_HEAD_CHANGED',
+    });
+  }
 
-  const merge = await mergeAppPullRequest(app, pullRequest, { method, deleteBranch });
+  const merge = await mergeAppPullRequest(app, pullRequest, { method, deleteBranch, expectedHeadSha });
   if (!merge.ok) {
     if (merge.code === 'missing-scope') throw forgeScopeMissingError(merge);
     const refused = merge.code === 'method-not-allowed';
