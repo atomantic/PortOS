@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -45,6 +45,35 @@ function seedHistoricalReservations() {
 }
 
 describe('automatic recovery for a waiting update', () => {
+  it('logs expected waits to stdout and unexpected errors to stderr once per message', async () => {
+    waitForUpdate();
+    let failure = Object.assign(new Error('PortOS has running work.'), { code: 'MAINTENANCE_STALE' });
+    const worker = __createAutomaticUpdateReservationRecovery({ gate, check: async () => { throw failure; },
+      isDead: pid => pid === oldPid, isAlive: pid => pid === process.pid });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await worker.run();
+      await worker.run();
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith('⏸️ Deferred update recovery is waiting: PortOS has running work.');
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+
+      failure = new Error('database unavailable');
+      await worker.run();
+      await worker.run();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('⚠️ Deferred update recovery check failed: database unavailable');
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it('retires finished same-process bookkeeping without claiming the output was saved', async () => {
     const permit = gate.admit('shell-job', 'completed-shell-job');
     permit.markUnsettled();

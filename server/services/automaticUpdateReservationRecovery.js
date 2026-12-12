@@ -100,7 +100,9 @@ function createAutomaticUpdateReservationRecovery({ gate = maintenance, check = 
       // Busy work and a racing journal are expected; retry without changing it.
       if (error.message !== lastError) {
         lastError = error.message;
-        console.warn(`⚠️ Deferred update recovery is waiting: ${error.message}`);
+        if (error.code === 'MAINTENANCE_STALE')
+          console.log(`⏸️ Deferred update recovery is waiting: ${error.message}`);
+        else console.warn(`⚠️ Deferred update recovery check failed: ${error.message}`);
       }
       return null;
     } finally { checking = false; }
