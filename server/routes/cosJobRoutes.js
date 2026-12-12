@@ -100,6 +100,9 @@ router.post('/jobs', writeOriginScope, asyncHandler(async (req, res) => {
   if (!parsedJob.success) failValidation(parsedJob);
   const jobData = parsedJob.data;
 
+  if (jobData.type === 'script') {
+    throw new ServerError('Script job types cannot be created through the jobs API', { status: 400, code: 'VALIDATION_ERROR' });
+  }
   if (jobData.type === 'shell' && !jobData.command?.trim()) {
     throw new ServerError('command is required for shell jobs', { status: 400, code: 'VALIDATION_ERROR' });
   }

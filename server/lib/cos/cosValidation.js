@@ -19,7 +19,7 @@ import { PR_COMPLETION_VALUES, PR_REVIEW_MODE_VALUES } from '../prDisposition.js
 import { ORCHESTRATION_MODES, ORCHESTRATION_ROLES } from '../orchestrationProfile.js';
 import { RUN_EVENT_READ_LIMITS } from '../agent/agentRunEvents.js';
 import { TASK_STATUS_VALUES, TASK_PRIORITY_VALUES } from '../taskParser.js';
-import { recurrenceRuleSchema } from '../recurrenceValidation.js';
+import { HHMM_RE, recurrenceRuleSchema } from '../recurrenceValidation.js';
 import { AUDIT_DOMAIN_ALIASES, auditDomainFor } from '../auditDomains.js';
 import { AUDIT_TASK_TYPE_LIST, DEPFREE_MODES } from '../auditCatalog.js';
 import { CLAIM_DRAIN_TASK_TYPES } from '../qualitySchedulePlan.js';
@@ -545,7 +545,7 @@ export const createCosJobSchema = z.object({
   // Null actively clears a pinned time/cron mode on update. The jobs UI has
   // always emitted null for the inactive mode; accepting it here lets updateJob
   // distinguish "clear this field" from an omitted field it should preserve.
-  scheduledTime: z.string().nullable().optional(),
+  scheduledTime: z.preprocess(emptyToNull, z.string().regex(HHMM_RE, 'must be HH:MM (24h)').nullable().optional()),
   // Local weekday (0-6, weekly/biweekly) or day of month (1-31, monthly) a clock
   // job stays on. Which range applies depends on the cadence, so updateJob checks
   // the fit; null asks the server to default it from the job's lastRun.

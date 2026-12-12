@@ -19,7 +19,7 @@ export const RECURRENCE_FREQUENCIES = Object.freeze([
 
 export const RECURRENCE_ORDINALS = Object.freeze(['first', 'second', 'third', 'fourth', 'last']);
 
-const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function isValidCalendarDate(value) {

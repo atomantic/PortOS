@@ -63,6 +63,17 @@ describe('autonomous job schema and CRUD parity', () => {
     }
   });
 
+  it('allows saving a stored script type but refuses type changes to or from script', async () => {
+    const stored = { ...sampleValues, id: 'stored-script', type: 'script', scriptHandler: 'goal-check-in' }
+    data = { jobs: [stored] }
+    const saved = await updateJob(stored.id, { type: 'script', name: 'Renamed script' })
+    expect(saved).toMatchObject({ type: 'script', name: 'Renamed script' })
+    await expect(updateJob(stored.id, { type: 'agent' })).rejects.toMatchObject({ status: 400 })
+
+    const agent = await createJob(createCosJobSchema.parse(sampleValues))
+    await expect(updateJob(agent.id, { type: 'script' })).rejects.toMatchObject({ status: 400 })
+  });
+
   it('preserves omitted fields and applies explicit null clears on update', async () => {
     const created = await createJob(createCosJobSchema.parse({
       ...sampleValues,

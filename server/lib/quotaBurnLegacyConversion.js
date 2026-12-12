@@ -74,7 +74,7 @@ export function legacyAgentTaskMetadata(params) {
 
 /**
  * The full custom-job RECORD a converted step references, every field `createJob` writes, so the migration (appends to `data/cos/autonomous-jobs.json` directly) and the runtime adapter (`createJob`)
- * produce the same job (`quotaBurnConversion.test.js` asserts it). `interval: 'on-demand'` keeps it off the clock (`getDueJobs` skips it) so conversion adds no second recurring automation, yet it stays `enabled`
+ * produce the same job (`quotaBurnConversion.test.js` asserts it). `interval: 'on-demand'` keeps it off the clock (the timer skips it) so conversion adds no second recurring automation, yet it stays `enabled`
  * (a disabled job resolves the step as unavailable). A step that could never have run (no target app or prompt) ships disabled so it stays non-runnable rather than going live against PortOS's own checkout.
  */
 export function buildQuotaBurnCustomJob({ id, familyId, stepId, label, appId, prompt, params, now }) {

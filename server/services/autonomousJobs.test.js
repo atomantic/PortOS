@@ -87,7 +87,6 @@ import {
   agentDataCleanup,
   getAllJobs,
   getJob,
-  getDueJobs,
   createJob,
   updateJob,
   deleteJob,
@@ -137,76 +136,6 @@ describe('autonomousJobs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     readJSONFile.mockResolvedValue(JSON.parse(JSON.stringify(mockJobsData)))
-  })
-
-  describe('getDueJobs', () => {
-    it('never-run enabled job is always due', async () => {
-      const due = await getDueJobs()
-
-      const testJob = due.find(j => j.id === 'job-test-1')
-      expect(testJob).toBeDefined()
-      expect(testJob.reason).toBe('never-run')
-      expect(testJob.overdueBy).toBeGreaterThan(0)
-    })
-
-    it('recently-run job is NOT due', async () => {
-      const now = new Date()
-      const oneHourAgo = new Date(now - 60 * 60 * 1000).toISOString()
-
-      readJSONFile.mockResolvedValue({
-        ...mockJobsData,
-        jobs: [{
-          ...mockJobsData.jobs[0],
-          lastRun: oneHourAgo
-        }]
-      })
-
-      const due = await getDueJobs()
-
-      expect(due.find(j => j.id === 'job-test-1')).toBeUndefined()
-    })
-
-    it('jobs sort by most overdue first', async () => {
-      const now = new Date()
-      const twoDaysAgo = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString()
-      const fourDaysAgo = new Date(now - 4 * 24 * 60 * 60 * 1000).toISOString()
-
-      readJSONFile.mockResolvedValue({
-        ...mockJobsData,
-        jobs: [
-          {
-            ...mockJobsData.jobs[0],
-            id: 'job-1',
-            name: 'Less Overdue',
-            lastRun: twoDaysAgo,
-            intervalMs: 86400000
-          },
-          {
-            ...mockJobsData.jobs[0],
-            id: 'job-2',
-            name: 'More Overdue',
-            lastRun: fourDaysAgo,
-            intervalMs: 86400000
-          }
-        ]
-      })
-
-      const due = await getDueJobs()
-
-      // Verify relative ordering: more overdue jobs should come first
-      const job2Idx = due.findIndex(j => j.id === 'job-2')
-      const job1Idx = due.findIndex(j => j.id === 'job-1')
-      expect(job2Idx).toBeGreaterThanOrEqual(0)
-      expect(job1Idx).toBeGreaterThanOrEqual(0)
-      expect(job2Idx).toBeLessThan(job1Idx)
-      expect(due[job2Idx].overdueBy).toBeGreaterThan(due[job1Idx].overdueBy)
-
-      // Verify only expected test jobs plus any default jobs are present
-      const testJobIds = new Set(['job-test-1', 'job-1', 'job-2'])
-      const defaultJobPrefixes = ['job-github-', 'job-brain-', 'job-daily-', 'job-jira-', 'job-autobiography-', 'job-system-', 'job-agent-', 'job-datadog-']
-      const unexpectedJobs = due.filter(j => !testJobIds.has(j.id) && !defaultJobPrefixes.some(p => j.id.startsWith(p)))
-      expect(unexpectedJobs).toHaveLength(0)
-    })
   })
 
   describe('generateTaskFromJob', () => {
@@ -396,16 +325,6 @@ describe('autonomousJobs', () => {
     it('does not fall through to DAY for a cadence outside the vocabulary', () => {
       // The old `default: return DAY` silently rescheduled a typo'd cadence daily.
       expect(resolveIntervalMs('dailyy')).toBeNull()
-    })
-
-    it('is never due — not when never run, and not after a week of elapsed time', async () => {
-      // loadJobs merges the shipped default jobs in, so assert on this job only.
-      readJSONFile.mockResolvedValue({ ...mockJobsData, jobs: [onDemandJob()] })
-      expect((await getDueJobs()).find(j => j.id === 'job-on-demand')).toBeUndefined()
-
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-      readJSONFile.mockResolvedValue({ ...mockJobsData, jobs: [onDemandJob({ lastRun: weekAgo })] })
-      expect((await getDueJobs()).find(j => j.id === 'job-on-demand')).toBeUndefined()
     })
 
     it('computeNextJobRun returns null rather than an Invalid Date', () => {
@@ -1103,19 +1022,6 @@ describe('autonomousJobs', () => {
       // Monday 20:00 UTC: nearest 03:00 slot is Tuesday.
       const defaulted = await updateJob('job-weekly-anchor', { scheduleAnchor: null })
       expect(defaulted.scheduleAnchor).toBe(2)
-    })
-
-    it('getDueJobs releases an anchored job on its anchor day even though lastRun + interval has not elapsed', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] })
-      try {
-        readJSONFile.mockResolvedValue({ ...mockJobsData, jobs: [weeklyJob({ scheduleAnchor: 1, lastRun: '2026-10-26T20:00:00.000Z' })] })
-        vi.setSystemTime(Date.parse('2026-11-02T03:00:30.000Z')) // Monday slot, 6d 7h after the run
-        expect((await getDueJobs()).map(j => j.id)).toContain('job-weekly-anchor')
-        vi.setSystemTime(Date.parse('2026-11-01T12:00:00.000Z')) // Sunday: not yet
-        expect((await getDueJobs()).map(j => j.id)).not.toContain('job-weekly-anchor')
-      } finally {
-        vi.useRealTimers()
-      }
     })
 
     it('initJobs anchors shipped and older-build weekly jobs from their lastRun', async () => {

@@ -189,6 +189,11 @@ async function updateJob(jobId, updates) {
     const data = await loadJobs()
     const job = data.jobs.find(j => j.id === jobId)
     if (!job) return null
+    if (updates.type !== undefined && updates.type !== job.type && (updates.type === 'script' || job.type === 'script')) {
+      const err = new Error('Script job types cannot be changed through the jobs API')
+      err.status = 400
+      throw err
+    }
 
     // Normalize falsy command values to empty string for consistent validation
     if (updates.command !== undefined && !updates.command) {
