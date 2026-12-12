@@ -4,6 +4,7 @@ import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import TabPills from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
+import ListLoadError from '../ui/ListLoadError';
 
 const LIBRARY_TABS = [
   { id: 'clips', label: 'Clips', icon: Film },
@@ -119,8 +120,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
       {libraryTab === 'stills' && <div>
         <label htmlFor="timeline-image-search" className="sr-only">Search images</label>
         <input id="timeline-image-search" value={imageQuery} onChange={event => setImageQuery(event.target.value)} placeholder="Search images…" className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded" />
-        {stills.error && <p role="alert">{stills.error} <button type="button" onClick={stills.retry}>Retry</button></p>}
-        {stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="min-h-[44px] text-port-accent">Show more ({stills.total - stills.items.length} remaining)</button>}
+        {stills.error && <ListLoadError what="images" error={stills.error} onRetry={stills.retry} />}
       </div>}
       {libraryTab === 'stills' && (stills.items.length === 0 ? (
         <div className="text-xs text-gray-500 px-1 py-4">No images. Generate some on the Image page.</div>
@@ -131,6 +131,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
           ))}
         </div>
       ))}
+      {libraryTab === 'stills' && stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
 
       {libraryTab === 'audio' && <audio ref={audioRef} preload="none" onEnded={stopAudition} />}
       {libraryTab === 'audio' && catalogNotice('music')}

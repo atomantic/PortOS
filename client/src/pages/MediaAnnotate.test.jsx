@@ -111,6 +111,13 @@ describe('MediaAnnotate re-render with annotations', () => {
     expect(navigate).toHaveBeenCalledWith('/media/history');
   });
 
+  it('links to model setup when local re-rendering is unavailable', async () => {
+    getRegenAvailability.mockResolvedValue({ available: false, reason: 'No local FLUX model.' });
+    await renderPage();
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Re-render this image guided by your annotations')));
+    expect(await screen.findByRole('link', { name: 'Set up a model' })).toHaveAttribute('href', '/models/media');
+  });
+
   it('shows the carried source negative prompt for a typed prompt, as the server previews it', async () => {
     previewRegenerate.mockResolvedValue({
       sentPrompt: 'typed words',

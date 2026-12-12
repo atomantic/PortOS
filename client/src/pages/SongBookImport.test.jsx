@@ -90,6 +90,19 @@ describe('SongBookImport', () => {
     expect(await screen.findByText('/songbook/new-song-1')).toBeInTheDocument();
   });
 
+  it('focuses and marks the title field when saving without a title', async () => {
+    clipboard.readClipboard.mockResolvedValue('C   G   Am');
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+    await screen.findByLabelText('Pasted tab content');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save song' })));
+    const title = screen.getByLabelText('Title');
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(title).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('Give the song a title.');
+    expect(api.createSong).not.toHaveBeenCalled();
+  });
+
   it('clamps ChordPro meta before sending: out-of-range capo dropped, long key sliced to 20', async () => {
     const sheet = '{key: ThisKeyNameIsWayTooLongForTheSchema}\n{capo: 13}\nC   G   Am\nInvented lyric line';
     await renderPage();

@@ -6,6 +6,11 @@ import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 
+const undoToastState = vi.hoisted(() => ({ onUndo: null }));
+vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({
+  showBoardUndoToast: (_message, onUndo) => { undoToastState.onUndo = onUndo; },
+}));
+
 // The editor's pure rules live in lib/videoTimelineModel.js and its blocks in
 // components/media/VideoTimelineLanes.jsx, both tested there. What only exists
 // here is the page's own wiring: which lanes render, what counts as a missing
@@ -81,6 +86,7 @@ const overlayEntry = { type: 'image', assetKind: 'images', assetFile: 'logo.png'
 const bedEntry = { assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
 
 beforeEach(() => {
+  undoToastState.onUndo = null;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   window.matchMedia = vi.fn((query) => ({
     matches: query === '(min-width: 64rem)' && window.innerWidth >= 1024,
@@ -127,6 +133,20 @@ const deferred = () => {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 };
+
+describe('timeline block removal undo', () => {
+  it('restores the removed block at its former position and selects it', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    renderEditorRoute();
+    await screen.findByRole('button', { name: 'Remove plate.png from timeline' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plate.png from timeline' }));
+    expect(screen.queryByRole('button', { name: 'Remove plate.png from timeline' })).not.toBeInTheDocument();
+    expect(undoToastState.onUndo).toBeTypeOf('function');
+    await act(async () => undoToastState.onUndo());
+    expect(await screen.findByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
+    expect(screen.getByText('still · 3.00s').closest('.border-port-accent')).not.toBeNull();
+  });
+});
 
 describe('route and refresh ownership', () => {
   it('keeps B lanes and its save token after a late A read completes', async () => {
@@ -331,9 +351,11 @@ describe('pending lane saves', () => {
     expect(pendingUnload.defaultPrevented).toBe(true);
 
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(1), { timeout: 1500 });
-    const savedUnload = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(savedUnload);
-    expect(savedUnload.defaultPrevented).toBe(false);
+    await waitFor(() => {
+      const savedUnload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(savedUnload);
+      expect(savedUnload.defaultPrevented).toBe(false);
+    });
     view.unmount();
   });
 
