@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { eidoverseControllerRecordSchema, summarizeControllerInstall } from '../../lib/eidoverse/eidoverseControllers.js';
+import { PEER_SOCKET_ROOM, setIo } from '../socketIo.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-eidoverse-controllers-'),
@@ -91,7 +92,11 @@ beforeEach(() => {
   sayInEidoverseWorldMock.mockReset();
 });
 
-afterEach(() => __resetEidoverseControllerRuntimeForTests());
+afterEach(() => {
+  __resetEidoverseControllerRuntimeForTests();
+  setIo(null);
+  vi.useRealTimers();
+});
 afterAll(cleanupTempDataRoots);
 
 describe('installing a controller', () => {
@@ -310,6 +315,37 @@ describe('a controller that goes wrong', () => {
     // does, so the supervisor stands itself down instead of waking every
     // minute to find nothing to do until the next restart.
     expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+  });
+
+  it('coalesces persisted changes into operator invalidations, including a supervisor disarm', async () => {
+    vi.useFakeTimers();
+    const emit = vi.fn(() => getEidoverseControllerInstall('plaza-beacon'));
+    const except = vi.fn(() => ({ emit }));
+    setIo({ except });
+    await install({ controllerId: 'broken-probe', armed: false, tickIntervalMs: MINUTE }, { resolveDefinition: resolveBroken });
+    await setEidoverseControllerArmed('plaza-beacon', true, { now: at(0) });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(emit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(except).toHaveBeenCalledWith(PEER_SOCKET_ROOM);
+    expect(emit.mock.calls).toEqual([['eidoverse:controllers', {}]]);
+    expect(await emit.mock.results[0].value).toMatchObject({ armed: true, tick: 0 });
+
+    await runSupervisorPasses(3, { resolveDefinition: resolveBroken });
+    expect(emit).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(await emit.mock.results[1].value).toMatchObject({
+      armed: false, tick: 3, disarmedReason: expect.stringContaining('3 consecutive failed ticks'),
+    });
+
+    await retireEidoverseController('plaza-beacon');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(emit).toHaveBeenCalledTimes(3);
+    expect(await emit.mock.results[2].value).toBeNull();
+    await runSupervisorPasses(1, { resolveDefinition: resolveBroken });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(emit).toHaveBeenCalledTimes(3);
   });
 
   it('disarms an install whose controller id this version no longer ships', async () => {

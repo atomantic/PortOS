@@ -8,6 +8,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import socket from '../../services/socket';
+
+vi.mock('../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 
 vi.mock('../../services/apiSystem.js', () => ({
   listEidoverseControllers: vi.fn(),
@@ -76,14 +82,43 @@ const renderPanel = async () => {
 afterEach(() => { vi.clearAllMocks(); });
 
 describe('the Eidoverse controllers panel', () => {
-  it('renders a supervisor-disarmed controller with its reason verbatim, and offers to re-arm it', async () => {
-    listEidoverseControllers.mockResolvedValue(listing([
-      install({ armed: false, disarmedReason: 'failed 3 consecutive ticks: step() threw a TypeError' }),
-    ]));
+  it('renders a supervisor disarm in the open panel and reconciles a missed re-arm on reconnect', async () => {
+    listEidoverseControllers.mockResolvedValue(listing([install()]));
     await renderPanel();
+    expect(screen.getByText('Armed')).toBeInTheDocument();
+
+    listEidoverseControllers.mockResolvedValue(listing([
+      install({
+        armed: false, tick: 4, lastTickOk: false, lastTickReason: 'step failed',
+        disarmedReason: 'failed 3 consecutive ticks: step() threw a TypeError',
+      }),
+    ]));
+    await act(async () => { socket.emit('eidoverse:controllers', {}); });
 
     expect(screen.getByText(/failed 3 consecutive ticks: step\(\) threw a TypeError/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Arm/ })).toBeInTheDocument();
+    expect(screen.getByText('Disarmed')).toBeInTheDocument();
+    expect(screen.getByText('Last tick failed: step failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arm' })).toBeInTheDocument();
+
+    listEidoverseControllers.mockResolvedValue(listing([install()]));
+    await act(async () => { socket.emit('connect'); });
+    expect(screen.getByText('Armed')).toBeInTheDocument();
+  });
+
+  it('reflects an arm from another tab and retains the list through a failed refresh', async () => {
+    listEidoverseControllers.mockResolvedValue(listing([install({ armed: false })]));
+    await renderPanel();
+    expect(screen.getByText('Disarmed')).toBeInTheDocument();
+
+    listEidoverseControllers.mockRejectedValueOnce(new Error('Request failed'));
+    await act(async () => { socket.emit('eidoverse:controllers', {}); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Request failed');
+    expect(screen.getByText('Disarmed')).toBeInTheDocument();
+
+    listEidoverseControllers.mockResolvedValue(listing([install()]));
+    await act(async () => { socket.emit('eidoverse:controllers', {}); });
+    expect(screen.getByText('Armed')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   // #7628: a step can succeed every tick while the world refuses everything
@@ -129,10 +164,8 @@ describe('the Eidoverse controllers panel', () => {
     expect(installEidoverseController).not.toHaveBeenCalled();
   });
 
-  it('installs a controller with deliverEffects off by default, and shows it in the list after refresh', async () => {
-    listEidoverseControllers
-      .mockResolvedValueOnce(listing([]))
-      .mockResolvedValueOnce(listing([install()]));
+  it('installs a controller with deliverEffects off by default and shows it from the response', async () => {
+    listEidoverseControllers.mockResolvedValue(listing([]));
     installEidoverseController.mockResolvedValue({ outcome: 'installed', install: install(), reasons: [] });
     // Installing opens the new row, which fetches its inspect detail.
     getEidoverseControllerInstall.mockResolvedValue(install());
@@ -145,7 +178,9 @@ describe('the Eidoverse controllers panel', () => {
     expect(installEidoverseController).toHaveBeenCalledWith(expect.objectContaining({
       id: 'tide-beacon', controllerId: 'resource-tick', deliverEffects: false,
     }), { silent: true });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'tide-beacon' })).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'tide-beacon' })).toBeInTheDocument();
+    expect(screen.getByText('1 installed · 1 armed · 0 delivering to the world')).toBeInTheDocument();
+    expect(listEidoverseControllers).toHaveBeenCalledTimes(1);
   });
 
   it('arms and disarms an installed controller from the list', async () => {
@@ -156,6 +191,14 @@ describe('the Eidoverse controllers panel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Disarm/ })); });
 
     expect(setEidoverseControllerArmed).toHaveBeenCalledWith('tide-beacon', false, { silent: true });
+    expect(screen.getByText('Disarmed')).toBeInTheDocument();
+    expect(screen.getByText('1 installed · 0 armed · 0 delivering to the world')).toBeInTheDocument();
+    expect(listEidoverseControllers).toHaveBeenCalledTimes(1);
+
+    setEidoverseControllerArmed.mockRejectedValueOnce(new Error('Could not arm this controller'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Arm' })); });
+    expect(screen.getByText('Could not arm this controller')).toBeInTheDocument();
+    expect(screen.getByText('Disarmed')).toBeInTheDocument();
   });
 
   // #7629: `summarizeControllerInstall`'s LIST projection never carries
@@ -177,11 +220,10 @@ describe('the Eidoverse controllers panel', () => {
   // #7629: "inherit and modify" — a mind or human editing an inherited
   // controller's config must not have to destroy its accumulated state to do
   // it, unlike a re-install.
-  it('changes config from the Details editor and reloads the inspected record, without an install/re-install', async () => {
+  it('changes config from the Details editor and displays the returned config', async () => {
     listEidoverseControllers.mockResolvedValue(listing([install()]));
     getEidoverseControllerInstall
-      .mockResolvedValueOnce({ ...install(), config: { rate: 1 }, state: { total: 4 } })
-      .mockResolvedValueOnce({ ...install(), config: { rate: 9 }, state: { total: 4 } });
+      .mockResolvedValue({ ...install(), config: { rate: 1 }, state: { total: 4 } });
     updateEidoverseControllerConfig.mockResolvedValue({ outcome: 'updated', install: { ...install(), config: { rate: 9 }, state: { total: 4 } }, reasons: [] });
     await renderPanel();
 
@@ -193,7 +235,9 @@ describe('the Eidoverse controllers panel', () => {
 
     expect(updateEidoverseControllerConfig).toHaveBeenCalledWith('tide-beacon', { rate: 9 }, { silent: true });
     expect(installEidoverseController).not.toHaveBeenCalled();
-    expect(getEidoverseControllerInstall).toHaveBeenCalledTimes(2);
+    expect(getEidoverseControllerInstall).toHaveBeenCalledTimes(1);
+    expect(listEidoverseControllers).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Config:').nextElementSibling).toHaveTextContent('"rate": 9');
   });
 
   it('retires an installed controller only after a second confirming click', async () => {
@@ -207,5 +251,7 @@ describe('the Eidoverse controllers panel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm retire' })); });
 
     expect(retireEidoverseController).toHaveBeenCalledWith('tide-beacon', { silent: true });
+    expect(screen.queryByRole('heading', { name: 'tide-beacon' })).not.toBeInTheDocument();
+    expect(listEidoverseControllers).toHaveBeenCalledTimes(1);
   });
 });
