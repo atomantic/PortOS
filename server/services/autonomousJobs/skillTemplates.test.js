@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_ISSUES_DELIVERY_SETTINGS } from '../../lib/auditCatalog.js';
+import { generatedJobTaskFields } from '../../lib/autonomousJobTask.js';
 import { cosJobTaskMetadataSchema, createCosJobSchema } from '../../lib/cos/cosValidation.js';
 import { PR_COMPLETIONS, resolvePrCompletion } from '../../lib/prDisposition.js';
+import { buildTaskMetadata } from '../cos/cosTaskIntake.js';
 import { generateTaskFromJob } from './skillTemplates.js';
 
 vi.mock('./notepad.js', () => ({ buildJobNotepadPromptSection: async () => '' }));
@@ -11,6 +13,9 @@ const JOB = { id: 'example-job', name: 'Example job', promptTemplate: 'Run the c
 const NON_FORWARDED_FIELDS = {
   fileIssues: 'Consumed by isExplicitFileIssuesRequest to apply the shared file-issues delivery settings.',
 };
+
+// These job descriptors are informational. Task readers use jobId to identify the job.
+const JOB_DESCRIPTOR_FIELDS = new Set(['jobName', 'jobCategory', 'autonomyLevel']);
 
 const FORWARDED_SAMPLES = {
   useWorktree: true,
@@ -52,6 +57,29 @@ describe('autonomous job task metadata', () => {
     const task = await generateValidatedTask({ useWorktree: true, openPR: true, prCompletion });
     expect(task.metadata.prCompletion).toBe(prCompletion);
     expect(resolvePrCompletion(task.metadata)).toBe(completion);
+  });
+
+  it.each([
+    { ...FORWARDED_SAMPLES, auditDepth: 'deep', deepAuditId: undefined, fileIssues: true, discardWorktree: true },
+    { ...FORWARDED_SAMPLES, auditWorkflow: undefined, fileIssues: false, discardWorktree: true },
+  ])('preserves generated metadata through queued task intake (fileIssues=$fileIssues)', async (taskMetadata) => {
+    // Extended Deep and a historical checkpoint cannot coexist in one job.
+    const job = createCosJobSchema.parse({
+      ...JOB,
+      category: 'example',
+      autonomyLevel: 'manager',
+      appId: 'example-app',
+      providerId: 'example-provider',
+      model: 'example-model',
+      effort: 'high',
+      executionOptions: { serviceTier: 'fast' },
+      taskMetadata,
+    });
+    const task = await generateTaskFromJob({ ...JOB, ...job });
+    const queued = buildTaskMetadata(generatedJobTaskFields(task), 'internal');
+    for (const [key, value] of Object.entries(task.metadata)) {
+      if (!JOB_DESCRIPTOR_FIELDS.has(key)) expect(queued).toHaveProperty(key, value);
+    }
   });
 
   it('omits an invalid PR completion value from a stored job', async () => {
