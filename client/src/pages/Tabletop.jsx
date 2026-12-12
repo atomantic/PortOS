@@ -123,7 +123,7 @@ function TabletopIndex() {
         {loadFailed ? (
           <LoadFailedState title="Could not load your board games." hint="Nothing was changed." onRetry={load} />
         ) : !games ? (
-          <PageSkeleton />
+          <PageSkeleton label="Loading board games" />
         ) : games.length ? (
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {games.map((game) => {
@@ -197,7 +197,7 @@ function TabletopEditor({ id }) {
     }
   };
 
-  if (loading && !game) return <PageSkeleton />;
+  if (loading && !game) return <PageSkeleton label="Loading board game" />;
 
   if (loadError) {
     return (
