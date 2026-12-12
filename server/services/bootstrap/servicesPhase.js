@@ -102,6 +102,7 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
         timestamp: Date.now(),
         context: {
           runId: metadata.id,
+          source: metadata.source,
           provider: metadata.providerName,
           providerId: metadata.providerId,
           model: metadata.model,

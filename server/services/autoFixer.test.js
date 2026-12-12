@@ -137,6 +137,20 @@ describe('autoFixer — defer + noteFallbackHandled', () => {
   });
 
   it.each([
+    ['cos-persistent-mind', ERROR_CATEGORIES.USAGE_LIMIT, 0],
+    ['cos-persistent-mind', ERROR_CATEGORIES.QUOTA_EXCEEDED, 0],
+    ['cos-persistent-mind', ERROR_CATEGORIES.AUTH_ERROR, 1],
+    ['devtools', ERROR_CATEGORIES.USAGE_LIMIT, 1],
+  ])('routes %s %s to %i investigation tasks', async (source, category, taskCount) => {
+    errorEvents.emit('error', {
+      code: 'AI_PROVIDER_EXECUTION_FAILED', severity: 'error', canAutoFix: true,
+      context: { source, provider: 'Example CLI', model: 'm-1', errorAnalysis: { category } },
+    });
+    await vi.advanceTimersByTimeAsync(5500);
+    expect(addTask).toHaveBeenCalledTimes(taskCount);
+  });
+
+  it.each([
     'AI_RUNTIME_BUDGET_EXHAUSTED', 'AI_OUTPUT_LIMIT_EXCEEDED', 'AI_PROVIDER_CONTENT_REFUSED', 'AI_PROVIDER_IMAGE_UNSUPPORTED',
   ])('does not investigate %s warnings', async (code) => {
     errorEvents.emit('error', {

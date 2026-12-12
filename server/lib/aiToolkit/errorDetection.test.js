@@ -154,6 +154,16 @@ describe('Error Detection', () => {
       expect(result.requiresFallback).toBe(true);
     });
 
+    it('reports the quota banner when a Claude sign-in notice precedes it', () => {
+      const warning = 'Warning: this sign-in ends between 2026-01-05 and 2026-01-08 (in 4 days at the earliest).';
+      const banner = "You've hit your monthly spend limit · your weekly limit resets Jan 4 at 9pm (UTC)";
+      expect(analyzeError(`${warning}\n${banner}\n`, 1)).toMatchObject({
+        category: ERROR_CATEGORIES.USAGE_LIMIT,
+        message: banner,
+        waitTime: null,
+      });
+    });
+
     // The STANDALONE short banner, which separates the limit from its reset
     // with a `·` instead of running them together as the long combined banner
     // above does. The pattern used to require `session limit resets` adjacent,

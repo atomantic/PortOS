@@ -56,7 +56,7 @@ const HARD_USAGE_LIMIT_EXTRA = new RegExp([
 
 function attachedCategory(errorOrMessage) {
   if (!errorOrMessage || typeof errorOrMessage !== 'object') return null;
-  const value = errorOrMessage.category || errorOrMessage.errorCategory || null;
+  const value = errorOrMessage.errorAnalysis?.category || errorOrMessage.category || errorOrMessage.errorCategory;
   return typeof value === 'string' && value ? value : null;
 }
 
