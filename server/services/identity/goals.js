@@ -970,8 +970,8 @@ export async function applyGoalOrganization(organization) {
 // Goal AI Check-In
 // =============================================================================
 
-export async function checkInGoal(goalId, { providerId, model } = {}) {
-  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS);
+export async function checkInGoal(goalId, { providerId, model, background = false } = {}) {
+  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
   const goal = goals.goals.find(g => g.id === goalId);
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
 
@@ -1031,12 +1031,13 @@ Respond with JSON only (no markdown fences). The response must be an object with
 - "recommendations": string[] — 2-4 specific, actionable next steps
 - "encouragement": string — 1 brief motivational sentence`;
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-check-in', max_tokens: 1000, temperature: 0.5 });
+  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-check-in', max_tokens: 1000, temperature: 0.5, background });
   if (result.error) throw new ServerError(`AI check-in failed: ${result.error}`, { status: 502, code: 'AI_ERROR' });
 
   let parsed;
   try {
     parsed = parseLLMJSON(result.text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected an object');
   } catch (e) {
     throw new ServerError(`AI returned invalid check-in data: ${e.message}`, { status: 502, code: 'AI_PARSE_ERROR' });
   }
