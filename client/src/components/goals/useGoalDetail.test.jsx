@@ -99,6 +99,18 @@ describe('useGoalDetail saveEdit', () => {
     expect(result.current.saving).toBe(false);
   });
 
+  it('keeps a concurrent feature-area edit when the local form has not changed that field', async () => {
+    const { result, rerender } = renderHook(
+      ({ goal }) => useGoalDetail({ goal, allGoals: [goal] }),
+      { initialProps: { goal: { ...GOAL, featureAreas: ['post'] } } },
+    );
+    act(() => { result.current.startEdit(); });
+    rerender({ goal: { ...GOAL, featureAreas: ['browser'] } });
+    await act(async () => { await result.current.saveEdit(); });
+
+    expect(updateGoal.mock.calls[0][1]).not.toHaveProperty('featureAreas');
+  });
+
   it('keeps edit mode and form data when saving fails', async () => {
     updateGoal.mockRejectedValue(new Error('server exploded'));
     const { result, onRefresh } = renderGoalDetail();
@@ -298,14 +310,16 @@ describe('useGoalDetail handleProgressChange', () => {
     updateGoalProgress.mockResolvedValue({});
   });
 
-  it('saves the value, refreshes, and reports success', async () => {
+  it('applies the server goal and reports success', async () => {
+    updateGoalProgress.mockResolvedValueOnce({ ...GOAL, progress: 85, updatedAt: '2026-01-01T00:00:00.000Z' });
     const { result, onRefresh } = renderGoalDetail();
 
     let outcome;
     await act(async () => { outcome = await result.current.handleProgressChange(85); });
 
     expect(updateGoalProgress).toHaveBeenCalledWith(GOAL.id, 85);
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(result.current.goal.progress).toBe(85);
+    expect(onRefresh).not.toHaveBeenCalled();
     expect(outcome).toBe(true);
   });
 
@@ -668,7 +682,7 @@ describe('useGoalDetail guarded mutations', () => {
     expect(acceptGoalPhases).toHaveBeenCalledTimes(2);
     await act(async () => { release({}); await first; });
     expect(result.current.proposedPhases).toBeNull();
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 
   it('handleAcceptDecomposition keeps the proposal on failure', async () => {

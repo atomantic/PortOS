@@ -44,8 +44,9 @@ const READING_PROVENANCE = {
     'Updating your health timeline, the goal\'s horizon or target date, or the activities linked to it shifts these readings.',
 };
 
-export default function GoalDetailPanel({ goal, allGoals, onClose, onRefresh }) {
-  const s = useGoalDetail({ goal, allGoals, onClose, onRefresh });
+export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onRefresh }) {
+  const s = useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh });
+  const { goal } = s;
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const panelRef = useRef(null);
