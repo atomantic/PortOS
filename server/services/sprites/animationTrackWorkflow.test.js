@@ -216,7 +216,10 @@ describe.each(TRACKS)('the generic workflow drives the $id track', (track) => {
     }
     await vi.waitFor(async () => {
       const { runs } = await getTrackState(track.id, id);
-      expect(runs.find(run => run.id === runId)).toMatchObject({ status: 'candidate' });
+      expect(runs.find(run => run.id === runId)).toMatchObject({
+        status: 'candidate',
+        sourceVideoSha256: createHash('sha256').update('grok-clip-bytes').digest('hex'),
+      });
     });
     expect(runWalkPostprocess).toHaveBeenCalledOnce();
   });

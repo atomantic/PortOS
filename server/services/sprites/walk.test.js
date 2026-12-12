@@ -985,8 +985,21 @@ describe('attachTuiWalkResult (grok-tui completion)', () => {
     }));
     const videoAbs = await landVideo(id, staleRunId, 'late');
     runWalkPostprocess.mockClear();
-    await attachTuiWalkResult(id, staleRunId, videoAbs);
-    expect(runWalkPostprocess).not.toHaveBeenCalled();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await attachTuiWalkResult(id, staleRunId, videoAbs);
+      expect(runWalkPostprocess).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('walk set is finalized'));
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('skips silently when the run record is missing', async () => {
