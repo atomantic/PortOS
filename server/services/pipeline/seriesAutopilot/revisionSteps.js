@@ -218,7 +218,15 @@ export async function runRevisionCycle(sId, record) {
   const cuts = await runAdversarialCuts(sId, record);
   if (cuts?.canceled) return { canceled: true };
   if (cuts?.pause) return cuts;
-  const issueSafeCuts = (cuts.safeComments || []).filter((c) => c.issueId === weakestId);
+  // The score and rollback snapshot cover exactly one stage. A hybrid
+  // manuscript can surface comic-script cuts while the judge reads prose.
+  // Keep panel directions advisory even on script-only issues: an apparently
+  // redundant description may be the only drawing reference on that page.
+  const canCut = preWeakest?.judged && !preWeakest.stale && Number.isFinite(preScore)
+    && preWeakest.stageId === 'prose';
+  const issueSafeCuts = canCut ? (cuts.safeComments || []).filter((c) => (
+    c.issueId === weakestId && c.stageId === stageId && !c.stale
+  )) : [];
 
   // Capture the weakest issue's pre-revision stage state for the keep/revert gate
   // (existing runHistory snapshotting handles the version event; we hold the exact

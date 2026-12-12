@@ -57,7 +57,7 @@ beforeEach(() => {
     ],
     weakest: [{ issueId: 'issue-a-000000' }],
   });
-  getReview.mockImplementation(async () => ({ comments: [{ issueId: 'issue-a-000000', type: 'REDUNDANT' }] }));
+  getReview.mockImplementation(async () => ({ comments: [{ issueId: 'issue-a-000000', stageId: 'prose', type: 'REDUNDANT' }] }));
   applyCuts.mockImplementation(async () => { stage.output = CUT; return { applied: 1 }; });
 });
 
@@ -112,6 +112,33 @@ describe('runRevisionCycle (#14430)', () => {
     expect(await runRevisionCycle(SERIES, run)).toEqual({});
     expect(events('revision:converged')).toEqual([{ type: 'revision:converged', reason: 'no-weakest', cycle: 0 }]);
     expect(applyCuts).not.toHaveBeenCalled();
+  });
+
+  it('limits automatic cuts to the fresh prose covered by the score and rollback', async () => {
+    const cut = { issueId: 'issue-a-000000', stageId: 'prose', subtype: 'REDUNDANT' };
+    getReview.mockResolvedValueOnce({ comments: [
+      cut, { ...cut, stageId: 'comicScript' }, { ...cut, stale: true },
+      { ...cut, stageId: null }, { ...cut, issueId: 'issue-b-000000' },
+    ] });
+    await runRevisionCycle(SERIES, record());
+    expect(applyCuts).toHaveBeenCalledWith(SERIES, [cut], { safeTypesOnly: true });
+    expect(events('revision:brief')[0].cuts).toBe(1);
+  });
+
+  it.each([
+    { stageId: 'comicScript' },
+    { stageId: 'prose', stale: true },
+    { stageId: 'prose', qualityScore: null },
+  ])('leaves cuts for manual review with a baseline of %j', async baseline => {
+    const issueId = 'issue-a-000000';
+    getSeriesJudge.mockResolvedValue({
+      scores: [{ issueId, judged: true, qualityScore: 6, ...baseline }],
+      weakest: [{ issueId }],
+    });
+    getReview.mockResolvedValueOnce({ comments: [{ issueId, stageId: baseline.stageId, subtype: 'REDUNDANT' }] });
+    await runRevisionCycle(SERIES, record());
+    expect(applyCuts).not.toHaveBeenCalled();
+    expect(events('revision:brief')[0].cuts).toBe(0);
   });
 
   it('keeps an improved revision after one billed re-judge', async () => {
