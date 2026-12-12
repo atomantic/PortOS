@@ -316,7 +316,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
           </button>
           {loop.isRunning ? (
             <>
-              <button type="button" disabled={actionDisabled} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Run now" aria-label="Run now">
+              <button type="button" disabled={actionDisabled || loop.isExecuting} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title={loop.isExecuting ? 'An iteration is running' : 'Run now'} aria-label="Run now">
                 <Zap size={14} />
               </button>
               <button type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
