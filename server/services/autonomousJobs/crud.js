@@ -10,8 +10,10 @@ import { CLAIM_WORKFLOW_AUDIT_ID, CLAIM_WORKFLOW_AUDIT_JOB } from './claimWorkfl
 
 import { v4 as uuidv4 } from '../../lib/uuid.js'
 import { validateCommand } from '../../lib/commandSecurity.js'
+import { ServerError } from '../../lib/http/serverError.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { withLock, resolveIntervalMs } from './constants.js'
+import { isBuiltInJob } from './defaults.js'
 import { loadJobs, saveJobs } from './store.js'
 import { getNextDueJob } from './scheduler.js'
 import { getUserTimezone } from '../userTimezone.js'
@@ -273,6 +275,12 @@ async function updateJob(jobId, updates) {
  * @returns {Promise<boolean>}
  */
 async function deleteJob(jobId) {
+  if (isBuiltInJob(jobId)) {
+    throw new ServerError("Built-in jobs can't be deleted. Turn the job off instead.", {
+      status: 400, code: 'BUILTIN_JOB_NOT_DELETABLE'
+    })
+  }
+
   return withLock(async () => {
     const data = await loadJobs()
     const idx = data.jobs.findIndex(j => j.id === jobId)

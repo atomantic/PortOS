@@ -486,9 +486,8 @@ function applyAdditiveFields(existing, defaultJob) {
       // (which preserves customization) or until a future release ships a new default
       // — at which point the snapshot comparison works normally.
       //
-      // Trade-off: existing installs may hold older defaults indefinitely. Users who
-      // want fresh shipped defaults can edit + revert the field via the UI, or delete
-      // the job entirely so the next merge re-seeds it from scratch.
+      // Existing installs may hold older defaults indefinitely. Users can edit
+      // the saved field if they want the current shipped value.
       existing._shippedDefaults[field] = defaultJob[field]
       changed = true
       continue
@@ -569,6 +568,10 @@ function mergeWithDefaults(loaded) {
   }
 
   return { data: loaded, dirty }
+}
+
+export function isBuiltInJob(jobId) {
+  return DEFAULT_JOBS.some(job => job.id === jobId)
 }
 
 export { DEFAULT_JOBS, createDefaultJobsData, applyAdditiveFields, mergeWithDefaults }

@@ -68,6 +68,17 @@ it('labels a disabled job without dimming the card or hiding its actions', () =>
   expect(card).toContainElement(screen.getByRole('button', { name: 'Edit' }));
 });
 
+it('shows how to stop a built-in job without offering deletion', () => {
+  renderCard({ ...SCRIPT_JOB, builtIn: true });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  expect(screen.getByText('Built-in job. Turn it off to stop it.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Enable job Legacy handler', pressed: true })).toBeEnabled();
+  expect(screen.getByText('Notepad')).toBeInTheDocument();
+});
+
 it('uses button types for card actions and exposes the briefing toggle state', () => {
   render(
     <form onSubmit={event => event.preventDefault()}>

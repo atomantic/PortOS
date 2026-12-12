@@ -8,6 +8,7 @@ import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';
 import { hasGate, getRegisteredGates } from '../services/jobGates.js';
+import { isBuiltInJob } from '../services/autonomousJobs/defaults.js';
 import { computeNextJobRun } from '../services/autonomousJobs/scheduler.js';
 import { getJobNotepad, getJobNote, setJobNote, deleteJobNote, clearJobNotes } from '../services/autonomousJobs/notepad.js';
 import { noteKeySchema, putNoteBodySchema } from '../lib/autonomousJobNotepadValidation.js';
@@ -69,6 +70,7 @@ router.get('/jobs', asyncHandler(async (req, res) => {
     const incident = openIncidentByJob.get(j.id);
     return {
       ...j,
+      builtIn: isBuiltInJob(j.id),
       hasGate: hasGate(j.id),
       openIncident: incident ? { ...incident, investigation: buildScheduledJobIncidentInvestigation(incident) } : null,
       nextRunAt: Number.isFinite(nextRun) ? new Date(nextRun).toISOString() : null
@@ -91,7 +93,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
   }
-  res.json(job);
+  res.json({ ...job, builtIn: isBuiltInJob(job.id) });
 }));
 
 // POST /api/cos/jobs - Create a new autonomous job
