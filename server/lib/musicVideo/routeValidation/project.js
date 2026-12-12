@@ -552,6 +552,7 @@ const musicVideoTitleCardSchema = z.object({
   title: z.string().max(TITLE_CARD_LIMITS.textMax).optional(),
   artist: z.string().max(TITLE_CARD_LIMITS.textMax).optional(),
   year: z.string().max(TITLE_CARD_LIMITS.yearMax).optional(),
+  romanYear: z.boolean().optional(),
   extra: z.string().max(TITLE_CARD_LIMITS.textMax).optional(),
   quoteTitle: z.boolean().optional(),
   startSec: z.number().min(0).max(TITLE_CARD_LIMITS.startMax).optional(),

@@ -143,6 +143,26 @@ describe('titleCardPrefill', () => {
       .toMatchObject({ enabled: true, title: 'Example Song Title', artist: 'Example Artist', year: '2026' });
   });
 
+  it('draws both MTV showings unquoted, with optional Roman numerals that preserve the stored year', () => {
+    const sandbox = {
+      innerWidth: 1280, innerHeight: 720,
+      document: { body: null, createElement: () => ({ getContext: () => ({ measureText: (text) => ({ width: text.length * 10 }) }) }) },
+    };
+    sandbox.window = sandbox;
+    const card = titleCardPrefill({ name: 'Example Song', audioAnalysis: { durationSec: 120 } }, { year: 2026 });
+    runInContext(titleCardRuntimeSource({ ...card, romanYear: true }), createContext(sandbox));
+    const overlay = sandbox.__portosTitleCard;
+    expect(overlay.card.year).toBe('2026');
+    expect(titleCardWindows(card)).toEqual([{ startSec: 2, endSec: 8 }, { startSec: 113, endSec: 119 }]);
+    expect(titleCardAlpha(card, 5)).toBe(1);
+    expect(titleCardAlpha(card, 116)).toBe(1);
+    expect(overlay.layout().map(({ text }) => text)).toEqual(['Example Song', 'MMXXVI']);
+    overlay.apply({ ...card, year: 'Circa 1984', romanYear: true });
+    expect(overlay.layout().map(({ text }) => text)).toContain('Circa 1984');
+    overlay.apply(card);
+    expect(overlay.layout().map(({ text }) => text)).toContain('2026');
+  });
+
   it('times a new card to leave the screen before the first sung line', () => {
     const window = (firstLyricSec) => {
       const { startSec, endSec } = titleCardPrefill({ name: 'Song' }, { firstLyricSec });

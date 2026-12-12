@@ -42,9 +42,17 @@ describe('buildProjectRecord', () => {
       trackId: 'track-9', uploadedAudioFilename: null, concept: null,
       videoSettings: { backend: 'local', modelId: null, grokDuration: 10 },
       audioAnalysis: null, midiTranscription: null, scenes: [], renderHistoryId: null,
+      titleCard: { enabled: true, title: 'Neon Nights', style: 'mtv', quoteTitle: false, outro: true, outroStartSec: null },
       deleted: false, deletedAt: null,
     });
     expect(p.createdAt).toBe(p.updatedAt);
+  });
+
+  it('keeps explicit title card choices and opt-outs at creation', () => {
+    const options = { id: 'mv-2', now: '2026-01-01T00:00:00.000Z' };
+    expect(buildProjectRecord({ name: 'A', titleCard: null }, options).titleCard).toBeNull();
+    expect(buildProjectRecord({ name: 'B', titleCard: { enabled: false, style: 'outline', quoteTitle: true, outro: false } }, options).titleCard)
+      .toMatchObject({ enabled: false, style: 'outline', quoteTitle: true, outro: false });
   });
 
   it('honors an explicit autonomous mode and concept', () => {
@@ -482,6 +490,17 @@ describe('setAudioAnalysis', () => {
     const next = setAudioAnalysis(baseProject(), analysis);
     expect(next.audioAnalysis).toEqual(analysis);
     expect(next.status).toBe('analyzed');
+  });
+
+  it('times a new end title card when the song is analyzed, preserving prior choices', () => {
+    const song = { ...analysis, durationSec: 120 };
+    const original = baseProject();
+    const timed = setAudioAnalysis(original, song).titleCard;
+    expect(timed).toMatchObject({ startSec: 2, endSec: 8, outroStartSec: 113, outroEndSec: 119 });
+    expect(setAudioAnalysis({ ...original, titleCard: timed }, { ...song, durationSec: 130 }).titleCard).toEqual(timed);
+    expect(setAudioAnalysis({ ...original, titleCard: null }, song).titleCard).toBeNull();
+    expect(setAudioAnalysis({ ...original, titleCard: { ...original.titleCard, outro: false } }, song).titleCard.outroStartSec).toBeNull();
+    expect(setAudioAnalysis(original, { ...analysis, durationSec: 5 }).titleCard.outroStartSec).toBeNull();
   });
 
   it('keeps a feature track through validation, drops it with the audio source, and leaves legacy analyses without one (#9073)', () => {

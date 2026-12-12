@@ -139,6 +139,11 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
               <label htmlFor="mv-title-card-year" className={labelCls}>Year</label>
               <input id="mv-title-card-year" value={field('year')} maxLength={TITLE_CARD_LIMITS.yearMax} inputMode="numeric"
                 onChange={(e) => edit({ year: e.target.value })} onBlur={() => commit()} className={inputCls} />
+              <label htmlFor="mv-title-card-roman-year" className="mt-1 inline-flex min-h-[44px] items-center gap-2 text-xs text-port-text-muted pointer-fine:sm:min-h-0">
+                <input id="mv-title-card-roman-year" type="checkbox" checked={card.romanYear}
+                  onChange={(e) => commit({ romanYear: e.target.checked })} className="h-4 w-4" />
+                Roman numerals
+              </label>
             </div>
             <div>
               <label htmlFor="mv-title-card-extra" className={labelCls}>Extra line</label>
@@ -196,7 +201,7 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
                 onChange={(e) => setOutro(e.target.checked)} className="h-4 w-4" />
               Also at the end · Optional
             </label>
-            {!canOutro && <p className="text-xs text-port-text-muted">Needs the song's length; analyze the song first.</p>}
+            {(!canOutro || (card.outro && card.outroStartSec == null && !songSec)) && <p className="text-xs text-port-text-muted">Needs the song's length; analyze the song first.</p>}
             {card.outro && (
               <div className="grid grid-cols-3 items-end gap-2">
                 <div>

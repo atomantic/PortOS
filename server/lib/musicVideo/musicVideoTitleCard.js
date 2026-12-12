@@ -23,7 +23,7 @@
  * its own canvas above the page, re-drawn for every seek. Two looks:
  *   - `outline` follows the shared lyric type (lyricType.js): cream fill with
  *     an ink outline, no plate, title first, so it reads like the lyrics;
- *   - `mtv` is the classic 80s lower third: artist over the quoted title in
+ *   - `mtv` is the classic 80s lower third: artist over the title in
  *     its own colour, then the extra line and year, on a dark plate with a
  *     coloured bar down its leading edge.
  * Both sit inside the same title-safe insets and shrink to fit the frame.
@@ -72,7 +72,7 @@ export const TITLE_CARD_LIMITS = Object.freeze({
   slideSecMin: 0.1, slideSecMax: 3, slidePctMin: 1, slidePctMax: 100,
 });
 export const TITLE_CARD_DEFAULTS = Object.freeze({
-  enabled: true, title: '', artist: '', year: '', extra: '', quoteTitle: true,
+  enabled: true, title: '', artist: '', year: '', extra: '', quoteTitle: true, romanYear: false,
   startSec: 2, endSec: 8, fadeSec: 0.8, fadeOutSec: 0.8, position: 'lower-left', font: 'display', size: 100, color: '#f3ead7',
   style: 'outline', titleColor: '', accentColor: '',
   outro: false, outroStartSec: null, outroEndSec: null,
@@ -112,6 +112,7 @@ export function normalizeTitleCard(input) {
     title: cleanText(input.title, L.textMax),
     artist: cleanText(input.artist, L.textMax),
     year: cleanText(input.year, L.yearMax),
+    romanYear: input.romanYear === true,
     extra: cleanText(input.extra, L.textMax),
     quoteTitle: typeof input.quoteTitle === 'boolean' ? input.quoteTitle : D.quoteTitle,
     startSec,
@@ -159,6 +160,15 @@ export function titleCardOutroWindow(card, songDurationSec) {
   return { outroStartSec: round3(Math.max(0, endSec - (card.endSec - card.startSec))), outroEndSec: endSec };
 }
 
+/** Fill a requested end showing once the master is timed, without changing authored windows. */
+export function timeUntimedTitleCardOutro(card, songDurationSec) {
+  if (!card?.outro || card.outroStartSec != null) return card;
+  const window = titleCardOutroWindow(card, songDurationSec);
+  // Don't add a second showing on top of the opener for a very short clip.
+  if (!window || window.outroEndSec - card.endSec < TITLE_CARD_LIMITS.windowMin) return card;
+  return { ...card, ...window, outroStartSec: Math.max(window.outroStartSec, card.endSec) };
+}
+
 /** True when the card would draw something (enabled, with at least one line). */
 export function titleCardVisible(card) {
   return !!(card && card.enabled && [card.title, card.artist, card.year, card.extra].some((line) => String(line || '').trim()));
@@ -185,10 +195,12 @@ function defaultTitleCardTiming(firstLyricSec = null) {
   return { startSec, endSec: round3(Math.max(startSec + 3, first - 0.5)) };
 }
 
-/** The defaults a freshly enabled card is filled from: song title (version suffix dropped), artist, year. */
+/** Defaults for freshly created cards only. Normalization preserves older, sparsely stored cards. */
 export function titleCardPrefill(project, { artist = '', year = new Date().getFullYear(), firstLyricSec = null } = {}) {
   const name = typeof project?.name === 'string' ? project.name.replace(/\s+v\d+$/i, '').trim() : '';
-  return normalizeTitleCard({ ...defaultTitleCardTiming(firstLyricSec), title: name, artist, year: year ? String(year) : '' });
+  const card = normalizeTitleCard({ ...defaultTitleCardTiming(firstLyricSec), title: name, artist, year: year ? String(year) : '',
+    style: 'mtv', quoteTitle: false, outro: true });
+  return timeUntimedTitleCardOutro(card, project?.audioAnalysis?.durationSec);
 }
 
 /* The four functions below are inlined into sandboxed pages by toString()
@@ -271,9 +283,22 @@ function titleCardLayout(card, { width, height, measure }) {
   const titleFill = card.titleColor || (mtv ? '#f5d33a' : color);
   const title = clean(card.title);
   const titleRow = title ? { text: card.quoteTitle ? `“${title}”` : title, role: 'title' } : null;
-  const meta = (key) => (clean(card[key]) ? { text: clean(card[key]), role: 'meta' } : null);
+  const meta = (text) => (text ? { text, role: 'meta' } : null);
   const artist = clean(card.artist) ? { text: clean(card.artist), role: mtv ? 'lead' : 'meta' } : null;
-  const rows = (mtv ? [artist, titleRow, meta('extra'), meta('year')] : [titleRow, artist, meta('year'), meta('extra')]).filter(Boolean);
+  const year = clean(card.year);
+  let yearText = year;
+  let n = /^[0-9]{1,4}$/.test(year) ? Number(year) : 0;
+  if (card.romanYear && n > 0 && n < 4000) {
+    yearText = '';
+    for (const [number, symbol] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+      [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) {
+      yearText += symbol.repeat(Math.floor(n / number));
+      n %= number;
+    }
+  }
+  const yearRow = meta(yearText);
+  const extra = meta(clean(card.extra));
+  const rows = (mtv ? [artist, titleRow, extra, yearRow] : [titleRow, artist, yearRow, extra]).filter(Boolean);
   if (!rows.length) return [];
   const unit = Math.min(width, height) / 1080;
   const scale = (Number(card.size) || 100) / 100;
