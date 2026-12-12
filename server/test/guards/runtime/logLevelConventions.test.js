@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
 import { matchBracket } from '../../../lib/sourceScan.js';
+import { findConsoleCalls, lineCounter, splitCallArgs } from '../../../../scripts/lib/consoleCallScan.js';
 import { blankLiterals } from '../../guardSources.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
@@ -22,19 +23,6 @@ const CROSS_MARK = String.fromCodePoint(0x274c);        // cross mark
 const NO_ENTRY = String.fromCodePoint(0x26d4);          // no entry
 const FAILURE_MARKERS = [CROSS_MARK, NO_ENTRY];
 
-// 1-based line of an ascending sequence of indexes, counting newlines
-// incrementally instead of re-splitting the prefix for every match.
-function lineCounter(src) {
-  let at = 0;
-  let line = 1;
-  return (index) => {
-    for (let nl = src.indexOf('\n', at); nl !== -1 && nl < index; nl = src.indexOf('\n', at)) {
-      line += 1;
-      at = nl + 1;
-    }
-    return line;
-  };
-}
 const CONSOLE_LOG_SHAPE = /\bconsole\s*\.\s*log\s*\(/;
 
 /** `line N: <excerpt>` for every console.log carrying a failure marker. */
@@ -50,25 +38,6 @@ export function findMislabeledFailureLogs(src) {
 // is the text emitLog writes, and the issue's rule is the message, not data.
 const EMIT_LOG_OPEN = /\bemitLog\s*\(/g;
 const QUIET_EMIT_LEVEL = /^\s*(['"`])(info|debug|success)\1\s*$/;
-
-function splitCallArgs(blanked, codeOnly, open, close) {
-  const end = close - 1;
-  const args = [];
-  let depth = 0;
-  let start = open + 1;
-  for (let i = open + 1; i < end; i++) {
-    const c = blanked[i];
-    if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (c === ',' && depth === 0) {
-      args.push(codeOnly.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  const last = codeOnly.slice(start, end).trim();
-  if (last) args.push(last);
-  return args;
-}
 
 /** `line N: <excerpt>` for every quiet emitLog whose message carries a failure marker. */
 export function findMislabeledEmitLogs(src) {
@@ -89,36 +58,16 @@ export function findMislabeledEmitLogs(src) {
   return hits;
 }
 
-const CONSOLE_CALL_OPEN = /\bconsole\s*\.\s*(log|warn|error|info|debug)\s*\(/g;
 const BARE_ERROR_ARG = /^(?:err|error|e|ex|reason)$/;
 // Shown to the reader of a failing marker scan — only literals whose first
 // character a lexer can see are judged (see the rule above).
 const LEADING_MARKER = /^\p{Extended_Pictographic}/u;
 
-/**
- * Every `console.<level>(…)` call, with both its full argument span and the
- * top-level arguments. Both keep literal text and blank comment bodies.
- * Argument boundaries come from the fully blanked copy, so a comma inside a
- * string or template cannot split an argument.
- */
 const consoleCallsBySource = new Map();
 function consoleCalls(src) {
   const cached = consoleCallsBySource.get(src);
   if (cached) return cached;
-  const { blanked, code: codeOnly } = blankLiterals(src, { includeCommentOnly: true });
-  const calls = [];
-  const lineAt = lineCounter(src);
-  for (const match of blanked.matchAll(CONSOLE_CALL_OPEN)) {
-    const open = blanked.indexOf('(', match.index);
-    const close = matchBracket(blanked, open);
-    if (close === -1) continue;
-    calls.push({
-      line: lineAt(match.index),
-      method: match[1],
-      rawArgs: codeOnly.slice(open + 1, close - 1),
-      args: splitCallArgs(blanked, codeOnly, open, close),
-    });
-  }
+  const calls = findConsoleCalls(src, blankLiterals(src, { includeCommentOnly: true }));
   consoleCallsBySource.set(src, calls);
   return calls;
 }

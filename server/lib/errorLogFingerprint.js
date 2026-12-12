@@ -40,7 +40,7 @@ export const TEMPLATE_MAX_CHARS = 300;
 const SEARCH_EXCERPT_MIN_CHARS = 20;
 
 /** `{ timestamp, body }` for one raw log line; `timestamp` is ISO or null. */
-function parseLogLine(line) {
+export function parseLogLine(line) {
   const text = String(line ?? '').replace(/\r$/, '');
   const match = PM2_LINE_PREFIX.exec(text);
   if (!match) return { timestamp: null, body: text };

@@ -1,14 +1,16 @@
-/** Stream PM2 stderr and group recent lines by privacy-safe diagnostic shape. */
+/** Stream PM2 stderr and attribute recent entries to source or redacted diagnostic shapes. */
 import { createReadStream } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { compose } from 'node:stream';
 import { createGunzip } from 'node:zlib';
-import { fingerprintEntry, groupStderrEntries } from '../../server/lib/errorLogFingerprint.js';
+import { fingerprintEntry, parseLogLine } from '../../server/lib/errorLogFingerprint.js';
+import { indexStderrSources, publicPm2Names } from './logSources.js';
 import { readEntries, runAudit, table } from './report.js';
 
-const PM2_ERROR = /-error(?:-\d+)?(?:__\d{4}-\d{2}-\d{2}T[\d_-]+)?\.log(?:\.gz)?$/;
+const PM2_ERROR = /^(.+)-error(?:-\d+)?(?:__\d{4}-\d{2}-\d{2}T[\d_-]+)?\.log(?:\.gz)?$/s;
+const STACK_FRAME = /^\s+at /;
 const NO_LOGS = 'no PM2 logs found';
 const QUOTED = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|“[^”]*”|‘[^’]*’/gu;
 const ABSOLUTE_PATH = /(?:\b\w+:\/\/[^\s]+|(?:[A-Za-z]:[\\/]|\\\\|(?<![\w/])\/)[^\s,;)}\]]*)/g;
@@ -28,8 +30,8 @@ const DIAGNOSTIC_WORDS = new Set(`
 `.trim().split(/\s+/));
 const PLACEHOLDERS = new Set(['<quoted>', '<path>', '<uuid>', '<id>', '<sha>', '<n>', '<time>', '<redacted>']);
 
-function shapeOf(entry) {
-  const head = entry.head.replace(QUOTED, '<quoted>').replace(ABSOLUTE_PATH, '<path>');
+function shapeOf(body) {
+  const head = body.replace(QUOTED, '<quoted>').replace(ABSOLUTE_PATH, '<path>');
   const { template } = fingerprintEntry({ head });
   const tokens = template.replace(/\[REDACTED\]/g, '<redacted>').replace(/-(?=<id>)/g, '')
     .toLowerCase().match(/<[a-z]+>|[\p{L}\p{N}_@.-]+|[=:]/gu) ?? [];
@@ -42,29 +44,76 @@ function shapeOf(entry) {
   return shape.join(' ') || '<text>';
 }
 
+function countEntry(groups, key, details, timestamp) {
+  const group = groups.get(key) ?? { ...details, count: 0, firstSeen: timestamp, lastSeen: timestamp, entriesWithStack: 0 };
+  group.count++;
+  if (timestamp < group.firstSeen) group.firstSeen = timestamp;
+  if (timestamp > group.lastSeen) group.lastSeen = timestamp;
+  groups.set(key, group);
+  return group;
+}
+
 async function collect({ since, now }) {
   const root = join(process.env.PM2_HOME || join(homedir(), '.pm2'), 'logs');
-  const files = (await readEntries(root)).filter(file => file.isFile() && PM2_ERROR.test(file.name));
-  const groups = new Map();
+  const files = (await readEntries(root)).filter(file => file.isFile() && PM2_ERROR.test(file.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const publicNames = files.length ? publicPm2Names() : new Set();
+  const countsByProcess = new Map();
+  const sourceGroups = new Map();
+  const shapeGroups = new Map();
+  const findSource = files.length ? indexStderrSources() : () => null;
+  let privateProcesses = 0;
   let linesWithoutTimestamp = 0;
   let unreadableLogs = 0;
+  let entriesWithStack = 0;
   for (const file of files) {
+    const [, stem] = PM2_ERROR.exec(file.name);
+    if (!countsByProcess.has(stem)) {
+      countsByProcess.set(stem, {
+        process: publicNames.has(stem) ? stem : `<process ${++privateProcesses}>`,
+        entries: 0,
+        linesWithoutTimestamp: 0,
+      });
+    }
+    const processCounts = countsByProcess.get(stem);
     const source = createReadStream(join(root, file.name));
     const input = file.name.endsWith('.gz') ? compose(source, createGunzip()) : source;
     const reader = createInterface({ input, crlfDelay: Infinity });
+    let anchored = false;
+    let group;
+    let hasStack = false;
     try {
       for await (const line of reader) {
-        const entry = groupStderrEntries(line)[0];
-        if (!entry) continue;
-        if (!entry.timestamp) { linesWithoutTimestamp++; continue; }
-        const time = Date.parse(entry.timestamp);
+        const { timestamp, body } = parseLogLine(line);
+        if (!body.trim()) continue;
+        const stack = STACK_FRAME.test(body);
+        if (anchored && (stack || !timestamp)) {
+          if (stack && group && !hasStack) {
+            hasStack = true;
+            entriesWithStack++;
+            group.entriesWithStack++;
+          }
+          continue;
+        }
+        if (!timestamp) {
+          linesWithoutTimestamp++;
+          processCounts.linesWithoutTimestamp++;
+          continue;
+        }
+        if (stack) continue;
+        anchored = true;
+        group = undefined;
+        hasStack = false;
+        const time = Date.parse(timestamp);
         if (time < since || time > now) continue;
-        const shape = shapeOf(entry);
-        const group = groups.get(shape) ?? { shape, count: 0, firstSeen: entry.timestamp, lastSeen: entry.timestamp };
-        group.count++;
-        if (entry.timestamp < group.firstSeen) group.firstSeen = entry.timestamp;
-        if (entry.timestamp > group.lastSeen) group.lastSeen = entry.timestamp;
-        groups.set(shape, group);
+        processCounts.entries++;
+        const site = findSource(body);
+        if (site) {
+          group = countEntry(sourceGroups, JSON.stringify(site), site, timestamp);
+        } else {
+          const shape = shapeOf(body);
+          group = countEntry(shapeGroups, shape, { shape }, timestamp);
+        }
       }
     } catch {
       unreadableLogs++;
@@ -73,26 +122,40 @@ async function collect({ since, now }) {
       input.destroy();
     }
   }
-  const shapes = [...groups.values()].sort((a, b) => b.count - a.count || a.shape.localeCompare(b.shape));
-  const status = !files.length ? 'missing' : shapes.length ? 'ok' : unreadableLogs ? 'unreadable' : 'no-matches';
+  const attributed = [...sourceGroups.values()]
+    .sort((a, b) => b.count - a.count || a.head.localeCompare(b.head) || a.locations[0].localeCompare(b.locations[0]));
+  const shapes = [...shapeGroups.values()].sort((a, b) => b.count - a.count || a.shape.localeCompare(b.shape));
+  const status = !files.length ? 'missing' : attributed.length || shapes.length ? 'ok' : unreadableLogs ? 'unreadable' : 'no-matches';
   const message = {
     missing: NO_LOGS,
-    unreadable: 'No readable timestamped stderr lines in the window.',
-    'no-matches': 'No timestamped stderr lines in the window.',
+    unreadable: 'No readable timestamped stderr entries in the window.',
+    'no-matches': 'No timestamped stderr entries in the window.',
   }[status];
-  return { status, ...(message && { message }), linesWithoutTimestamp, unreadableLogs, shapes };
+  return {
+    status, ...(message && { message }), entriesWithStack, linesWithoutTimestamp, unreadableLogs,
+    attributed, shapes, processes: [...countsByProcess.values()],
+  };
 }
 
 function markdown(report) {
-  const top = report.shapes.slice(0, 25);
+  const topSites = report.attributed.slice(0, 25);
+  const topShapes = report.shapes.slice(0, 25);
+  const counts = ({ count, firstSeen, lastSeen, entriesWithStack }) => [count, firstSeen, lastSeen, entriesWithStack];
+  const columns = ['Count', 'First seen (UTC)', 'Last seen (UTC)', 'With stack'];
   return [
     report.message,
-    top.length ? table(['Shape', 'Count', 'First seen (UTC)', 'Last seen (UTC)'],
-      top.map(({ shape, count, firstSeen, lastSeen }) => [shape, count, firstSeen, lastSeen])) : '',
-    report.shapes.length > top.length ? 'Showing the top 25 shapes. Use --json for all shapes.' : '',
+    topSites.length ? `## Attributed entries\n\n${table(['Source head', 'File:line', ...columns],
+      topSites.map(entry => [entry.head, entry.locations.join(', '), ...counts(entry)]))}` : '',
+    topShapes.length ? `## Unattributed entries\n\n${table(['Shape', ...columns],
+      topShapes.map(entry => [entry.shape, ...counts(entry)]))}` : '',
+    report.attributed.length > topSites.length || report.shapes.length > topShapes.length
+      ? 'Showing up to 25 rows per group table. Use --json for all rows.' : '',
+    report.processes.length ? `## PM2 processes\n\n${table(['Process', 'Entries in window', 'Untimestamped lines skipped'],
+      report.processes.map(({ process, entries, linesWithoutTimestamp }) => [process, entries, linesWithoutTimestamp]))}` : '',
+    report.entriesWithStack ? `${report.entriesWithStack} entries included stack frames.` : '',
     report.linesWithoutTimestamp ? `${report.linesWithoutTimestamp} lines without a usable timestamp skipped.` : '',
     report.unreadableLogs ? `${report.unreadableLogs} logs could not be read completely.` : '',
   ].filter(Boolean).join('\n\n');
 }
 
-await runAudit('PM2 stderr shapes', 3, collect, markdown);
+await runAudit('PM2 stderr entries', 3, collect, markdown);

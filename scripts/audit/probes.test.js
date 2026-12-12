@@ -88,10 +88,11 @@ describe('local audit CLI probes', () => {
     const last = new Date(Date.now() - 60 * 60_000).toISOString();
     const old = new Date(Date.now() - 4 * 86_400_000).toISOString();
     write('logs/portos-server-error.log', [
+      `Untimed ${privateText}`,
       `${last}: Failed to open 'Other Person' /var/private/testing job-5678 timeout 42 ${fakeToken} Other Person`,
       `${last}: EADDRINUSE: port 1234`,
       `${old}: Invalid JSON ${privateText}`,
-      `Untimed ${privateText}`,
+      `    at Example.malformed (${homePath}:7:9)`,
     ].join('\n'));
     write('logs/portos-server-error__2026-01-01T00-00-00.log.gz', gzipSync(
       `${first}: Failed to open '${fakeName}' ${homePath} job-1234 timeout 123 ${fakeToken} ${fakeName}\n`,
@@ -101,10 +102,54 @@ describe('local audit CLI probes', () => {
     const result = JSON.parse(cli('logs', '--days', '3', '--json'));
     expect(result).toMatchObject({ days: 3, status: 'ok', linesWithoutTimestamp: 1, unreadableLogs: 0 });
     expect(result.shapes).toEqual([
-      { shape: 'failed to open <quoted> <path> job <id> timeout <n> <redacted> <text>', count: 2, firstSeen: first, lastSeen: last },
-      { shape: 'eaddrinuse : port <n>', count: 1, firstSeen: last, lastSeen: last },
+      { shape: 'failed to open <quoted> <path> job <id> timeout <n> <redacted> <text>', count: 2, firstSeen: first, lastSeen: last, entriesWithStack: 0 },
+      { shape: 'eaddrinuse : port <n>', count: 1, firstSeen: last, lastSeen: last, entriesWithStack: 0 },
     ]);
-    expect(cli('logs')).toContain('failed to open &lt;quoted&gt; &lt;path&gt;');
+  });
+
+  it('formats unattributed placeholders and process counts in Markdown', () => {
+    const stamp = new Date(Date.now() - 60_000).toISOString();
+    write('logs/portos-server-error.log', `${stamp}: Failed to open '${fakeName}' ${homePath}`);
+    write('logs/portos-cos-error.log', `no timestamp ${privateText}`);
+    const markdown = cli('logs');
+    expect(markdown).toContain('failed to open &lt;quoted&gt; &lt;path&gt;');
+    expect(markdown).toContain('| portos-cos | 0 | 1 |');
+    expect(markdown).toContain('| portos-server | 1 | 0 |');
+  });
+
+  it('attributes media failures, folds multiline entries and tallies each process safely', () => {
+    const earlier = new Date(Date.now() - 120 * 60_000).toISOString();
+    const later = new Date(Date.now() - 60 * 60_000).toISOString();
+    const failure = stamp => `${stamp}: ❌ media-job [abc01234] local video failed: ${privateText}`;
+    write('logs/portos-server-error-1.log', [
+      `${later}:     at Example.orphan (${homePath}:1:8)`,
+      ...Array(29).fill(failure(later)),
+      `Additional diagnostic for ${privateText}`,
+      `    at Example.first (${homePath}:2:8)`,
+      `${later}:     at Example.second (${homePath}:3:8)`,
+      `${later}: ❌ media-job [abc01234] mediaJobQueue persist on archive prune failed: ${privateText}`,
+      `${later}: ❌ media-job queue change notification failed: ${privateText}`,
+    ].join('\n'));
+    write('logs/portos-server-error-1__2026-01-01T00-00-00.log.gz', gzipSync(failure(earlier)));
+    write('logs/portos-cos-error.log', `no timestamp ${privateText}\n    at Example.report (${homePath}:3:8)`);
+    write('logs/example-owner-model-error.log', `no timestamp ${privateText}`);
+
+    const result = JSON.parse(cli('logs', '--json'));
+    expect(result).toMatchObject({ status: 'ok', linesWithoutTimestamp: 3, unreadableLogs: 0, entriesWithStack: 1, shapes: [] });
+    expect(result.attributed).toEqual([
+      { head: '❌ media-job [', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
+        count: 30, firstSeen: earlier, lastSeen: later, entriesWithStack: 1 },
+      { head: '❌ media-job [', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
+        count: 1, firstSeen: later, lastSeen: later, entriesWithStack: 0 },
+      { head: '❌ media-job queue change notification failed: ', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
+        count: 1, firstSeen: later, lastSeen: later, entriesWithStack: 0 },
+    ]);
+    expect(result.attributed[0].locations).not.toEqual(result.attributed[1].locations);
+    expect(result.processes).toEqual([
+      { process: '<process 1>', entries: 0, linesWithoutTimestamp: 1 },
+      { process: 'portos-cos', entries: 0, linesWithoutTimestamp: 2 },
+      { process: 'portos-server', entries: 32, linesWithoutTimestamp: 0 },
+    ]);
   });
 
   it('counts canonical fixes, folds test files, and excludes merges and release preparations', () => {
