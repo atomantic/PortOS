@@ -4,12 +4,8 @@
  *
  * The record the render starts from takes the LEFT half and the chosen
  * partner the RIGHT half. Each half carries one large face, a short teeth
- * strip, a headless front view and a back view; the two back views stand
- * nearest the centre line on one floor line, so the pair's relative height
- * reads across the cut. Height labels sit above the back views' heads, and
- * each half has a ruler between its portraits and its standing figures (so it
- * reads as measuring the bodies, not the face), giving the image model a scale
- * to draw against while both halves keep one layout and their own ruler.
+ * strip, a headless front, a back view and its own full-body ruler. The two
+ * rulers flank an empty centre gutter, so each crop keeps its scale and labels.
  *
  * A finished sheet can be refined as a whole (refineComparisonSheet); the
  * edited version lands the same way, so both records get the new sheet and
@@ -92,20 +88,17 @@ export function buildCharacterComparisonSheetPrompt(universe, leftCharacter, rig
   const right = describe(rightCharacter);
   const L = left.common.name;
   const R = right.common.name;
-  const heightLabel = (person) => `${person.common.name}${person.height ? ` ${person.height.text}` : ''}`;
   const promptParts = [
     `TWO-CHARACTER COMPARISON REFERENCE SHEET: one wide studio reference page for two real people, ${L} and ${R}, photographed against one plain, even mid-grey seamless backdrop with no gradient, panels of colour or boxes behind the figures.`,
     universeAestheticLine(universe || {}) || DEFAULT_PHOTOGRAPHIC_SHEET_STYLE,
     imageMapLine(L, R, leftCount, rightCount),
     `Layout: the page is exactly twice as wide as it is tall and is split into two equal halves by an imaginary vertical line down the exact centre. The LEFT half belongs only to ${L} and the RIGHT half only to ${R}. The right half is the mirror image of the left half's layout. Nothing crosses or touches the centre line: leave an empty strip of plain backdrop along it, so the page can be cut in two and each half stands alone.`,
-    `Each half is a tight grid that uses the whole page with no unused margins. From the outer edge of each half toward the centre, in this order: (1) a portrait column that runs the full page height: FACE, one large head-and-shoulders portrait filling everything above the teeth strip, as big as the column allows, ${FACE_PORTRAIT_FRAMING}; and TEETH, a short wide close-up strip of the same person's mouth in a natural, unposed laugh with ordinary teeth, flush with the bottom edge directly under the face; (2) the ruler (below); (3) ${HEADLESS_FRONT_VIEW}; (4) ${BACK_VIEW}. So the two BACK views stand nearest the centre line, one on each side of it.`,
-    `The standing figures and rulers also use the full page height: one shared floor line near the bottom edge, leaving only a thin strip under the feet for their captions, and the tops of the rulers near the top edge, so the taller person's head sits a little below them with room above for the height caption. All four standing figures are drawn to one scale, feet on that floor line, arms relaxed at the sides, whole body visible from the top of the hair to the soles. ${heightRelationLine(left, right)}`.trim(),
-    `Height marks: above the head of each BACK view, in the clear space over the hair, a short horizontal line level with the top of the head and with that person's height on the ruler, with a small caption over it, "${heightLabel(left)}" over ${L} and "${heightLabel(right)}" over ${R}. The line and caption never touch the hair.`,
-    `Rulers: in each half one thin vertical ruler stands in clear backdrop between the portrait column and the FRONT view, on the inner side of the portraits and right beside the standing figures, so it reads as measuring the bodies and never the face. The right half's ruler mirrors the left half's at the same distance from the centre line. Each ruler touches nothing and rises from the shared floor line with zero at the floor. ${rulerScaleLine([left, right].map((person) => ({ name: person.common.name, height: person.height })))} There is no other ruler, scale bar or grid, and nothing at all along the centre line.`,
+    `Each half is a tight grid that uses the whole page with no unused margins. From the outer edge of each half toward the centre, in this order: (1) a portrait column that runs the full page height: FACE, one large head-and-shoulders portrait filling everything above the teeth strip, as big as the column allows, ${FACE_PORTRAIT_FRAMING}; and TEETH, a short wide close-up strip of the same person's mouth in a natural, unposed laugh with ordinary teeth, flush with the bottom edge directly under the face; (2) ${HEADLESS_FRONT_VIEW}; (3) ${BACK_VIEW}; (4) its full-body ruler nearest the centre gutter.`,
+    `The standing figures and rulers also use the full page height: one shared floor line near the bottom edge, leaving only a thin strip under the feet for their captions, and the tops of the rulers near the top edge, so the taller person's head sits a little below them. All four standing figures are drawn to one scale, feet on that floor line, arms relaxed at the sides, whole body visible from the top of the hair to the soles. ${heightRelationLine(left, right)}`.trim(),
+    `Rulers: one per half, just inside its inner edge next to its BACK view. The left half’s ruler is on its right; the right half’s ruler is on its left. Leave a blank centre gutter between the rulers at the exact midpoint. Keep each ruler, ticks, title, and labels entirely inside its own half, outside the gutter and clear of all figures and face portraits. ${rulerScaleLine([left, right].map((person) => ({ name: person.common.name, height: person.height })))} There is no other ruler, scale bar or grid, and nothing at all along the centre line.`,
     `Captions, small plain sans-serif, never covering a person: "${L}" in the top outer corner of the left face panel and "${R}" in the top outer corner of the right face panel; under the feet of each standing view "${L} FRONT", "${L} BACK", "${R} BACK", "${R} FRONT".`,
     personBlock('LEFT', left),
     personBlock('RIGHT', right),
-    'Before finishing, check the page against the rulers: every head top level with its own height on its ruler and its height line, never above it, and every ruler interval the same length.',
     'The same lighting, exposure, colour and camera height across the whole page. Hands empty unless a carried item is listed above. One face per person and no other faces: no extra angles, no expression rows, no other people. No film borders, light leaks, scratches or frame edges.',
   ].filter(Boolean);
   return {
@@ -208,7 +201,7 @@ export async function refineComparisonSheet(item, source, input, { preview = fal
   const target = await refine.resolveCatalogImageTarget(left.id);
   const additions = [
     promptAddition('reference-guidance-heading', 'Editing guidance heading', 'Editing guidance:'),
-    promptAddition('comparison-edit', 'Comparison sheet refinement', `Refine the attached two-character comparison sheet as a new version: ${left.name} on the LEFT half, ${right.name} on the RIGHT half. Change only what the editing guidance asks. Keep everything else exactly as it is: both people's faces, hair, bodies, clothes and relative heights, the mirrored layout of the two halves, and the empty strip of plain backdrop down the exact vertical centre that nothing crosses, so the page still cuts cleanly into two halves. Keep any rulers' intervals equal and every head level with its own height on its ruler. No watermark.`),
+    promptAddition('comparison-edit', 'Comparison sheet refinement', `Refine the attached two-character comparison sheet as a new version: ${left.name} on the LEFT half, ${right.name} on the RIGHT half. Change only what the editing guidance asks. Keep everything else exactly as it is: both people's faces, hair, bodies, clothes and relative heights, the mirrored layout of the two halves, and the empty strip of plain backdrop down the exact vertical centre that nothing crosses, so the page still cuts cleanly into two halves. Keep each ruler and all its tick marks and labels intact on its own side of the cut. Keep intervals equal and align any height label to that person's standing BACK view, never to the face portrait. No watermark.`),
     promptAddition('reference-style', 'Universe visual style', target.universe ? universeAestheticLine(target.universe) : ''),
   ].filter(Boolean);
   const body = {

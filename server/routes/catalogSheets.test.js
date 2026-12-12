@@ -499,11 +499,11 @@ describe('catalog sheet routes', () => {
     expect(sent).toContain('the first 1 attached image shows Example Hero; the next 1 attached image shows Example Rival');
     expect(sent).toContain('The LEFT half belongs only to Example Hero and the RIGHT half only to Example Rival');
     expect(sent).toContain('Example Hero is 15 cm (about 6 in) taller than Example Rival');
-    expect(sent).toContain('"Example Hero 180 cm" over Example Hero and "Example Rival 165 cm" over Example Rival');
-    expect(sent).toContain('between the portrait column and the FRONT view, on the inner side of the portraits');
-    expect(sent).toContain('The right half\'s ruler mirrors the left half\'s');
-    expect(sent).toContain('Each ruler runs from 0 at the floor line to 200 cm');
-    expect(sent).toContain('Example Rival\'s head top sits at 165 cm');
+    expect(sent).toContain('The left half’s ruler is on its right; the right half’s ruler is on its left.');
+    expect(sent).toContain('Keep each ruler, ticks, title, and labels entirely inside its own half');
+    expect(sent).toContain('Each ruler is visibly titled "FULL-BODY HEIGHT (ft / in)"');
+    expect(sent).toContain('"Example Hero: 5 ft 11 in"');
+    expect(sent).toContain('"Example Rival: 5 ft 5 in"');
     expect(sent).toContain('Each half is a tight grid that uses the whole page with no unused margins');
     expect(sent).toContain('a portrait column that runs the full page height');
     expect(sent).toContain('nothing at all along the centre line');

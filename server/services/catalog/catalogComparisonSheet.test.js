@@ -52,6 +52,36 @@ describe('comparison sheet', () => {
     await expect(cut('missing.png')).rejects.toMatchObject({ status: 404 });
   });
 
+  it('keeps both ruler columns and their floor marks when splitting at the blank gutter', async () => {
+    const width = 200;
+    const height = 100;
+    // Two synthetic standing views, a shared floor y=90, and a blank 8px seam.
+    // The blue bars beside the ticks represent the labels extending toward it.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      <rect width="200" height="100" fill="#ffffff"/>
+      <path fill="#444444" d="M62 35h12v55H62z M126 45h12v45h-12z"/>
+      <path fill="#000000" d="M82 10h2v81h-2z M116 10h2v81h-2z M82 90h8v2h-8z M110 90h8v2h-8z"/>
+      <path fill="#0000ff" d="M88 12h8v2h-8z M88 35h8v2h-8z M104 12h8v2h-8z M104 45h8v2h-8z"/>
+    </svg>`;
+    await sharp(Buffer.from(svg)).png().toFile(join(files.dir, 'sheet-rulers.png'));
+    const saved = [];
+    const saveImage = async (base64) => {
+      saved.push(await sharp(Buffer.from(base64, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true }));
+      return { filename: `ruler-half-${saved.length}.png` };
+    };
+    await publishComparisonSheet({ ingredientId: 'a', partnerId: 'b', filename: 'sheet-rulers.png' }, { db: openDb, saveImage });
+    expect(saved.map(({ info }) => [info.width, info.height])).toEqual([[100, 100], [100, 100]]);
+    const pixel = (half, x, y) => [...half.data.subarray((y * half.info.width + x) * 3, (y * half.info.width + x) * 3 + 3)];
+    const [left, right] = saved;
+    for (const [half, body, label, floor, seam, y] of [[left, 65, 95, 83, 99, 35], [right, 30, 4, 16, 0, 45]]) {
+      expect(pixel(half, body, 70)).toEqual([68, 68, 68]);
+      expect(pixel(half, label, 12)).toEqual([0, 0, 255]);
+      expect(pixel(half, label, y)).toEqual([0, 0, 255]);
+      expect(pixel(half, floor, 90)).toEqual([0, 0, 0]);
+      expect(pixel(half, seam, 90)).toEqual([255, 255, 255]);
+    }
+  });
+
   // Three images from one render: the whole sheet on the partner too, and each
   // record's own half. A repeated completion must not cut and file them twice.
   it('files the shared sheet on the partner and one half on each record, once', async () => {
@@ -131,18 +161,19 @@ describe('comparison sheet', () => {
 
   // An image model told only "even ticks, a little above the taller person"
   // drew uneven marks and heads above their stated heights; the rulers' range
-  // and each head's place on them are stated outright, in the captions' units.
+  // and the standing height labels stay on the same imperial scale.
   it('states each ruler as whole equal intervals reaching past the taller person', () => {
     const person = (name, height) => ({ name, ...(height ? { stats: [{ label: 'Height', value: height }] } : {}) });
     const sheet = (a, b) => buildCharacterComparisonSheetPrompt(null, a, b).prompt;
     const feet = sheet(person('Example Lead', '5 ft 6 in'), person('Example Partner', '6 ft'));
-    expect(feet).toContain('from 0 at the floor line to 7 ft');
-    expect(feet).toContain('7 one-foot intervals of exactly equal length, the first (0 to 1 ft) the same as every other');
-    expect(feet).toContain("Example Lead's head top sits at 5 ft 6 in, 5.5 of the 7 intervals");
-    expect(feet).toContain("Example Partner's head top sits at 6 ft, 6 of the 7 intervals");
+    expect(feet).toContain('from 0 ft at the shared floor line to 7 ft');
+    expect(feet).toContain('7 equal one-foot intervals');
+    expect(feet).toContain('"Example Lead: 5 ft 6 in" label at 5.5 of the 7 intervals');
+    expect(feet).toContain('"Example Partner: 6 ft" label at 6 of the 7 intervals');
     const metric = sheet(person('Example Lead', '180 cm'), person('Example Partner', '165 cm'));
-    expect(metric).toContain('to 200 cm');
-    expect(metric).toContain("Example Lead's head top sits at 180 cm, 3.6 of the 4 intervals");
-    expect(sheet(person('Example Lead'), person('Example Partner'))).toContain('Every ruler interval is the same length');
+    expect(metric).toContain('from 0 ft at the shared floor line to 7 ft');
+    expect(metric).toContain('"Example Lead: 5 ft 11 in"');
+    expect(metric).toContain('"Example Partner: 5 ft 5 in"');
+    expect(sheet(person('Example Lead'), person('Example Partner'))).not.toContain('Standing height labels:');
   });
 });

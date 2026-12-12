@@ -31,7 +31,13 @@ describe('Cast & Sets neutral people sheets', () => {
       expect(standard[key].prompt).toContain('with the head absent');
       expect(standard[key].prompt).toContain('it is the only face on the sheet');
       expect(standard[key].prompt).not.toContain('Five views');
+      expect(standard[key].prompt).toContain('just to the right of the full-body BACK view');
+      expect(standard[key].prompt).toContain('"FULL-BODY HEIGHT (ft / in)"');
+      expect(older[key].prompt).not.toContain('FULL-BODY HEIGHT');
       expect(older[key].prompt).toContain('Five views: FRONT, 3/4, PROFILE, BACK full-body, plus a FACE close-up');
+    }
+    for (const key of ['expressions', 'face:ben', 'looks']) {
+      expect(standard[key].prompt).not.toContain('FULL-BODY HEIGHT');
     }
   });
 

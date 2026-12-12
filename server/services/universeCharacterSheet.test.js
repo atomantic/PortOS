@@ -199,16 +199,18 @@ describe('universeCharacterSheet — single-character standard sheet', () => {
     const built = build({}, person);
     expect(built.prompt).toMatch(/it is the only face on the page/);
     expect(built.prompt).toMatch(/One face only: no extra angles, no expression rows/);
-    expect(built.prompt).toContain('The ruler runs from 0 at the floor line to 7 ft');
-    expect(built.prompt).toContain("Ana's head top sits at 5 ft 6 in, 5.5 of the 7 intervals up from the floor");
-    expect(built.prompt).toContain('"Ana 5 ft 6 in"');
+    expect(built.prompt).toContain('at the far right, in clear space just to the right of the full-body BACK view');
+    expect(built.prompt).toContain('"FULL-BODY HEIGHT (ft / in)"');
+    expect(built.prompt).toContain('from 0 ft at the shared floor line to 7 ft');
+    expect(built.prompt).toContain('"Ana: 5 ft 6 in" label at 5.5 of the 7 intervals');
     expect(built.negativePrompt).toBe('');
     expect(built.width / built.height).toBe(1.5);
   });
 
   it('draws no height mark it cannot measure', () => {
     const { prompt } = build({}, { name: 'Bo' });
-    expect(prompt).not.toMatch(/Height mark|height caption|head top sits/);
-    expect(prompt).toMatch(/Draw both standing figures against this ruler/);
+    expect(prompt).not.toContain('Standing height labels:');
+    expect(prompt).toContain('Do not add a person-specific height label for any unmeasured figure.');
+    expect(prompt).toContain('"FULL-BODY HEIGHT (ft / in)"');
   });
 });

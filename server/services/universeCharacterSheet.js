@@ -28,7 +28,7 @@ import { catalogFamilyRenderContext, familyImagesAddition } from './catalog/cata
 import { characterSheetEditBase, characterSheetReferenceCandidates, resolveCharacterSheetReferences } from '../lib/characterSheetReferences.js';
 import { characterHeightStat } from '../lib/catalog/catalogAppearance.js';
 import { formatHeight, resolveHeight } from '../lib/characterHeight.js';
-import { BACK_VIEW, FACE_PORTRAIT_FRAMING, HEADLESS_FRONT_VIEW, rulerScaleLine, sheetPersonBlock } from '../lib/characterSheetLayout.js';
+import { BACK_VIEW, FACE_PORTRAIT_FRAMING, HEADLESS_FRONT_VIEW, RIGHT_BODY_RULER, rulerScaleLine, sheetPersonBlock } from '../lib/characterSheetLayout.js';
 import { runwayImagePreservesSourceFrame } from '../lib/runwayImageModels.js';
 import { enqueueJob, getJob, mediaJobEvents } from './mediaJobQueue/index.js';
 import { buildUniverseRunTag } from './universeRunTag.js';
@@ -435,13 +435,11 @@ function buildCharacterStandardSheetPrompt(universe, character) {
   const promptParts = [
     `STANDARD CHARACTER REFERENCE SHEET: one wide studio reference page for ONE real person, ${name}, photographed against one plain, even mid-grey seamless backdrop with no gradient, panels of colour or boxes behind the figures.`,
     universeAestheticLine(universe) || DEFAULT_PHOTOGRAPHIC_SHEET_STYLE,
-    `Layout: a tight grid that uses the whole page with no unused margins. From the left edge to the right, in this order: (1) FACE, one large head-and-shoulders portrait filling the full page height, as big as its column allows, ${FACE_PORTRAIT_FRAMING}; it is the only face on the page; (2) the ruler (below); (3) ${HEADLESS_FRONT_VIEW}; (4) ${BACK_VIEW}.`,
-    `The standing figures and the ruler also use the full page height: one shared floor line near the bottom edge, leaving only a thin strip under the feet for captions, and the top of the ruler near the top edge, so the head sits a little below it${height ? ' with room above for the height caption' : ''}. Both standing figures are drawn to one scale, feet on that floor line, arms relaxed at the sides, whole body visible from the top of the hair to the soles. Both views are dead-on: shoulders and hips square to the lens and level, weight even across both feet; the BACK view from directly behind with no glance back.`,
-    height ? `Height mark: above the head of the BACK view, in the clear space over the hair, a short horizontal line level with the top of the head and with ${name}'s height on the ruler, with a small caption over it, "${name} ${height.text}". The line and caption never touch the hair.` : '',
-    `Ruler: one thin vertical ruler stands in clear backdrop between the FACE portrait and the FRONT view, right beside the standing figures, so it reads as measuring the bodies and never the face. It touches nothing and rises from the floor line with zero at the floor. ${rulerScaleLine([{ name, height }])} There is no other ruler, scale bar or grid.`,
+    `Layout: a tight grid that uses the whole page with no unused margins. From the left edge to the right, in this order: (1) FACE, one large head-and-shoulders portrait filling the full page height, as big as its column allows, ${FACE_PORTRAIT_FRAMING}; it is the only face on the page; (2) ${HEADLESS_FRONT_VIEW}; (3) ${BACK_VIEW}; (4) the ruler (below).`,
+    `The standing figures and the ruler also use the full page height: one shared floor line near the bottom edge, leaving only a thin strip under the feet for captions, and the top of the ruler near the top edge, so the head sits a little below it. Both standing figures are drawn to one scale, feet on that floor line, arms relaxed at the sides, whole body visible from the top of the hair to the soles. Both views are dead-on: shoulders and hips square to the lens and level, weight even across both feet; the BACK view from directly behind with no glance back.`,
+    `${RIGHT_BODY_RULER} ${rulerScaleLine([{ name, height }])} There is no other ruler, scale bar or grid.`,
     `Captions, small plain sans-serif, never covering the person: "${name}" in the top outer corner of the face panel; "FRONT" and "BACK" under the feet of the standing views.`,
     sheetPersonBlock(`${name}.`, { common, height }),
-    height ? 'Before finishing, check the page against the ruler: the head top level with its own height on the ruler and its height line, never above it, and every ruler interval the same length.' : '',
     'The same lighting, exposure, colour and camera height across the whole page. Hands empty unless a carried item is listed above. One face only: no extra angles, no expression rows, no other people. No film borders, light leaks, scratches or frame edges.',
   ].filter(Boolean);
   return {
