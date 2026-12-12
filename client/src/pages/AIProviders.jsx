@@ -249,10 +249,13 @@ export default function AIProviders() {
         providersFailed = true;
         return null;
       }),
-      getProviderStatuses({ silent: true }).catch(() => ({ providers: {} })),
+      getProviderStatuses({ silent: true }).catch(() => null),
     ]);
     if (!observationMounted.current) return;
-    if (statusRevision === observationRevision.current.status) setStatuses(statusData.providers || {});
+    if (statusRevision === observationRevision.current.status) {
+      setObservationUnavailable(previous => ({ ...previous, status: !statusData?.providers }));
+      if (statusData?.providers) setStatuses(statusData.providers);
+    }
     if (readRevision !== providerListRevision.current.read) return;
     // A successful in-place mutation is newer than this snapshot. Keep its
     // immediate result and reconcile the rest of the list from a fresh read.

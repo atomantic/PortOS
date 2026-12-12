@@ -61,6 +61,16 @@ describe('DefaultModelWidget', () => {
     view.unmount();
   });
 
+  it('reopening and saving a blank model keeps Provider default', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({ providerId: 'provider-a', model: '', effort: 'medium' }));
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /this browser/ }));
+    expect(await screen.findByLabelText('Model')).toHaveValue('');
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-a', model: '' });
+    view.unmount();
+  });
+
   it('keeps a pick to this browser without touching the system default', async () => {
     const view = render(<DefaultModelWidget />);
     fireEvent.click(await screen.findByRole('button', { name: /system default/ }));

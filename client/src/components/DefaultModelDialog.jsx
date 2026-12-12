@@ -27,7 +27,7 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
     preferInitialProvider: (list) => list.find((p) => p.id === snapshot.providerId),
   });
   const [modelTouched, setModelTouched] = useState(false);
-  const model = modelTouched || selectedProviderId !== snapshot.providerId ? selectedModel : snapshot.model || selectedModel;
+  const model = modelTouched || selectedProviderId !== snapshot.providerId ? selectedModel : snapshot.model;
 
   const save = async () => {
     setSaving(true);
