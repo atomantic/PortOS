@@ -6,6 +6,9 @@
  */
 
 import { useEffect, useState } from 'react';
+import { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
+
+export const PROOF_NOTES_LIMIT = 4000;
 
 const EMPTY_PLAYBACK = { timecodedNotes: '' };
 
@@ -28,12 +31,14 @@ export default function useMusicVideoProofReview({ project, review, ready, block
   // Without a current proof the next thing to do is render one, so its controls lead the box.
   const needsRender = !excerpt || ['error', 'canceled'].includes(excerpt.status)
     || (project.productionReview?.proof?.basis && ready?.basis.proof && project.productionReview.proof.basis !== ready.basis.proof);
-  const approvalDisabled = blocked || ready?.proof.approved || !!ready?.proof.problems.length || playbackBlocked;
+  const notesOverLimit = isTextOverLimit(playback.timecodedNotes, PROOF_NOTES_LIMIT);
+  const approvalDisabled = notesOverLimit || blocked || ready?.proof.approved || !!ready?.proof.problems.length || playbackBlocked;
   // Machine reviews are agent-only (API); the human form always records playback.
   const approvalLabel = 'Approve proof — watched with sound';
   const approvalBlocker = () => {
     if (review.proof.active) return 'Wait for the proof to finish rendering.';
     if (playbackBlocked) return needsRender ? 'Render a 10–45 second chorus proof, then watch it with sound.' : 'Play the proof below with sound first.';
+    if (notesOverLimit) return 'Shorten the playback notes before approving.';
     return null;
   };
   const approvalPayload = () => ({ method: 'playback', watchedWithAudio: true,

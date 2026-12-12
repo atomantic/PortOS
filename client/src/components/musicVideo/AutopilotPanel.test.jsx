@@ -230,6 +230,24 @@ describe('AutopilotPanel production run', () => {
     listeners.clear();
   });
 
+  it('keeps a production directive 500 characters over the limit and blocks Start', () => {
+    render(<ProductionHarness initial={{ id: 'p1', productionRuns: [] }} />);
+    const directive = screen.getByRole('textbox', { name: 'Production directive' });
+    const start = screen.getByRole('button', { name: 'Start production' });
+    expect(start).toBeEnabled();
+    expect(directive).not.toHaveAttribute('maxLength');
+    const overLimit = 'x'.repeat(4500);
+    fireEvent.change(directive, { target: { value: overLimit } });
+    expect(directive).toHaveValue(overLimit);
+    expect(directive).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('4,500 / 4,000 · 500 characters over the limit')).toHaveClass('text-port-error');
+    expect(start).toBeDisabled();
+    fireEvent.click(start);
+    expect(api.startMusicVideoProduction).not.toHaveBeenCalled();
+    fireEvent.change(directive, { target: { value: 'x'.repeat(4000) } });
+    expect(start).toBeEnabled();
+  });
+
   it('shows the rendered clip review retry on its production step', () => {
     const clip = { key: 'clip:s1:base:1', kind: 'clip', status: 'completed', reviewRetry: true,
       route: { kind: 'video', mode: 'local', model: null } };

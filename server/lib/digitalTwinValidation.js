@@ -299,13 +299,22 @@ export const tasteSectionEnum = z.enum([
   'movies', 'music', 'visual_art', 'architecture', 'food', 'fashion', 'digital'
 ]);
 
+const tasteContextSourceSchema = z.object({
+  name: z.string().min(1).max(1000),
+  chars: z.number().int().positive(),
+  sentChars: z.number().int().nonnegative(),
+}).refine(({ chars, sentChars }) => sentChars <= chars, {
+  path: ['sentChars'],
+  message: 'Characters sent cannot exceed the source length',
+});
+
 export const tasteAnswerInputSchema = z.object({
   section: tasteSectionEnum,
   questionId: z.string().min(1),
   answer: z.string().min(1).max(10000),
   source: z.enum(['core', 'follow_up', 'personalized']).optional(),
   generatedQuestion: z.string().max(2000).optional(),
-  identityContextUsed: z.array(z.string().max(1000)).max(50).optional()
+  identityContextUsed: z.array(z.union([z.string().max(1000), tasteContextSourceSchema])).max(50).optional()
 });
 
 export const tasteSkipInputSchema = z.object({

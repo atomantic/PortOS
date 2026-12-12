@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Loader2, MessageSquareText, Sparkles } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { FormField } from '../ui/FormField.jsx';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

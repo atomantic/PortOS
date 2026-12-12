@@ -1,5 +1,6 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { proposeMusicVideoShotSheet } from '../../../services/apiMusicVideo.js';
@@ -8,6 +9,9 @@ import { SHOT_SHEET_PROPOSE_BATCH, mergeShotSheetBackfill, normalizeShotSheet, s
 const button = 'min-h-[44px] rounded border border-port-border px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';
 const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs';
 const FIELD_LABELS = { cameraId: 'Camera', holder: 'Held by', view: 'View', location: 'Location', timeOfDay: 'Time of day', light: 'Light', characters: 'Who', action: 'Action', emotion: 'Emotion', notes: 'Notes' };
+
+const PROPOSED_PROMPT_LIMIT = 8000;
+const AI_INSTRUCTION_LIMIT = 4000;
 
 const chunks = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, at) => items.slice(at * size, (at + 1) * size));
 
@@ -34,7 +38,7 @@ function SplitReview({ item, scene, cameras, disabled, onEdit }) {
       <div className="grid min-w-0 gap-2 text-xs sm:grid-cols-2">
         <div className="min-w-0"><p className="font-medium">Frame prompt now</p><p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-port-text-muted">{scene?.framePrompt || 'None'}</p></div>
         <label className="block min-w-0"><span className="font-medium">General prompt proposed</span>
-          <textarea aria-label={`${item.label} General prompt proposed`} rows={6} maxLength={8000} value={item.generalPrompt} disabled={disabled} onChange={(event) => onEdit(event.target.value)} className={input} />
+          <LimitedTextarea aria-label={`${item.label} General prompt proposed`} rows={6} limit={PROPOSED_PROMPT_LIMIT} value={item.generalPrompt} disabled={disabled} onChange={(event) => onEdit(event.target.value)} className={input} />
         </label>
       </div>
     </div>
@@ -49,7 +53,7 @@ function PromptReview({ item, scene, disabled, onEdit }) {
       <div key={field} className="grid min-w-0 gap-2 text-xs sm:grid-cols-2">
         <div className="min-w-0"><p className="font-medium">{name} now</p><p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-port-text-muted">{scene?.[field] || 'None'}</p></div>
         <label className="block min-w-0"><span className="font-medium">{name} proposed</span>
-          <textarea aria-label={`${item.label} ${name} proposed`} rows={6} maxLength={8000} value={item.proposed[field]} disabled={disabled} onChange={(event) => onEdit(field, event.target.value)} className={input} />
+          <LimitedTextarea aria-label={`${item.label} ${name} proposed`} rows={6} limit={PROPOSED_PROMPT_LIMIT} value={item.proposed[field]} disabled={disabled} onChange={(event) => onEdit(field, event.target.value)} className={input} />
         </label>
       </div>
     );
@@ -171,29 +175,34 @@ export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyi
     }
   };
 
+  const instructionOverLimit = isTextOverLimit(instruction, AI_INSTRUCTION_LIMIT);
+  const proposalOverLimit = review?.items.some(item => item.selected && (
+    review.direction === 'split' ? isTextOverLimit(item.generalPrompt, PROPOSED_PROMPT_LIMIT)
+      : ['prompt', 'framePrompt'].some(field => isTextOverLimit(item.proposed?.[field], PROPOSED_PROMPT_LIMIT))
+  ));
   const selectedCount = review?.items.filter((item) => item.selected).length || 0;
   return (
     <section aria-label="AI help" className="min-w-0 space-y-2 rounded border border-port-border p-2">
       <p className="text-xs text-port-text-muted">Works on the shots listed below. Nothing saves until you review it and press Apply, and AI never ticks Done.</p>
       <DefaultModelRunsOn />
-      <textarea aria-label="Note for the AI" rows={2} maxLength={4000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Optional note for the AI" className={input} />
+      <LimitedTextarea aria-label="Note for the AI" rows={2} limit={AI_INSTRUCTION_LIMIT} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Optional note for the AI" className={input} />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={button} disabled={busy || disabled || !backfillRows.length} onClick={() => run('from-prompts')}>
+        <button type="button" className={button} disabled={busy || disabled || instructionOverLimit || !backfillRows.length} onClick={() => run('from-prompts')}>
           Fill empty columns from prompts ({backfillRows.length} not done)
         </button>
-        <button type="button" className={button} disabled={busy || disabled || !promptRows.length} onClick={() => run('to-prompts')}>
+        <button type="button" className={button} disabled={busy || disabled || instructionOverLimit || !promptRows.length} onClick={() => run('to-prompts')}>
           Propose prompts from sheet ({promptRows.length} checked)
         </button>
-        <button type="button" className={button} disabled={busy || disabled || !splitRows.length} onClick={() => run('split')}>
+        <button type="button" className={button} disabled={busy || disabled || instructionOverLimit || !splitRows.length} onClick={() => run('split')}>
           Split frame prompts into details ({splitRows.length})
         </button>
-        <button type="button" className={button} disabled={busy || disabled || !tightenRows.length} onClick={() => run('tighten')}>
+        <button type="button" className={button} disabled={busy || disabled || instructionOverLimit || !tightenRows.length} onClick={() => run('tighten')}>
           Tighten prompts ({tightenRows.length})
         </button>
-        <button type="button" className={button} disabled={busy || !backfillRows.length} onClick={() => preview('from-prompts')}>Preview fill prompt</button>
-        <button type="button" className={button} disabled={busy || !splitRows.length} onClick={() => preview('split')}>Preview split prompt</button>
-        <button type="button" className={button} disabled={busy || !promptRows.length} onClick={() => preview('to-prompts')}>Preview shot prompt</button>
-        <button type="button" className={button} disabled={busy || !tightenRows.length} onClick={() => preview('tighten')}>Preview tighten prompt</button>
+        <button type="button" className={button} disabled={busy || instructionOverLimit || !backfillRows.length} onClick={() => preview('from-prompts')}>Preview fill prompt</button>
+        <button type="button" className={button} disabled={busy || instructionOverLimit || !splitRows.length} onClick={() => preview('split')}>Preview split prompt</button>
+        <button type="button" className={button} disabled={busy || instructionOverLimit || !promptRows.length} onClick={() => preview('to-prompts')}>Preview shot prompt</button>
+        <button type="button" className={button} disabled={busy || instructionOverLimit || !tightenRows.length} onClick={() => preview('tighten')}>Preview tighten prompt</button>
         {busy && progress && (
           <>
             <span role="status" className="text-xs text-port-text-muted">{progress}</span>
@@ -207,7 +216,7 @@ export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyi
         <div className="min-w-0 space-y-2">
           {review.items.length === 0 && !busy && <p className="text-xs text-port-text-muted">Nothing to change.</p>}
           {review.items.length > 0 && (
-            <button type="button" className={button} disabled={busy || !selectedCount} onClick={apply}>Apply {selectedCount} selected</button>
+            <button type="button" className={button} disabled={busy || !selectedCount || proposalOverLimit} onClick={apply}>Apply {selectedCount} selected</button>
           )}
           <ul className="min-w-0 space-y-2">
             {review.items.map((item) => (

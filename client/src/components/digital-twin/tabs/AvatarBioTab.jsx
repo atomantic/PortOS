@@ -17,7 +17,7 @@ import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import BrailleSpinner from '../../BrailleSpinner';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard';
 
 const LENGTHS = [

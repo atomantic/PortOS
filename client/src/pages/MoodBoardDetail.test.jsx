@@ -382,6 +382,22 @@ describe('MoodBoardDetail render event during the first load', () => {
 });
 
 describe('MoodBoardDetail private Pinterest import', () => {
+  it('reports the server error when the PortOS browser is stopped', async () => {
+    const message = 'The PortOS browser is not running';
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
+    mockImportMoodBoardPinterest.mockRejectedValueOnce(new Error(message));
+    renderPage();
+    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+
+    openTool('Import');
+    fireEvent.change(screen.getByLabelText('Pin or board URL'), {
+      target: { value: 'https://www.pinterest.com/pin/9999999999999999999/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import pins' }));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledExactlyOnceWith(message));
+  });
+
   it('imports a single Pin through the signed-in PortOS browser action', async () => {
     const boardUrl = 'https://www.pinterest.com/pin/9999999999999999999/';
     const importedBoard = {
@@ -459,7 +475,8 @@ describe('MoodBoardDetail X post import', () => {
 
   it('toasts an error and keeps the typed URL on failure', async () => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
-    mockImportMoodBoardXPost.mockRejectedValueOnce(new Error('boom'));
+    const message = 'That post has no photos or video attached';
+    mockImportMoodBoardXPost.mockRejectedValueOnce(new Error(message));
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
@@ -467,7 +484,7 @@ describe('MoodBoardDetail X post import', () => {
     fireEvent.change(screen.getByLabelText('Post URL'), { target: { value: 'https://x.com/user/status/1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Could not import that post — check the URL or try again'));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledExactlyOnceWith(message));
     expect(screen.getByLabelText('Post URL')).toHaveValue('https://x.com/user/status/1');
   });
 });
@@ -619,10 +636,11 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     expect(screen.getAllByRole('button', { name: /^Prompt from media for / })).toHaveLength(1);
   });
 
-  it('persists a run onto the item and flips the card to its analyzed state', async () => {
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [galleryImageItem] });
+  it.each([null, 'Keep this caption'])('persists only analysis when the caption is %j', async (caption) => {
+    const item = { ...galleryImageItem, caption };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
     const analyzedItem = {
-      ...galleryImageItem,
+      ...item,
       analysis: {
         prompt: 'a moody castle at dusk',
         negativePrompt: 'blurry',
@@ -649,8 +667,6 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
           providerId: 'openai',
           model: 'gpt-4o',
         },
-        // The caption mirrors the analysis prompt when the item had none.
-        caption: 'a moody castle at dusk',
       }, { silent: true });
     });
 
@@ -658,6 +674,12 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     // the modal now shows the stored analysis.
     await screen.findByRole('button', { name: /^View prompt from media for / });
     expect(screen.getByLabelText('Saved analysis prompt')).toHaveValue('a moody castle at dusk');
+    if (caption) {
+      expect(screen.getByTitle(`Caption: ${caption}`)).toBeInTheDocument();
+      expect(screen.queryByText('Default caption')).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText('Default caption')).toBeInTheDocument();
+    }
   });
 
   it('removes a stored analysis only after confirming in the modal', async () => {
@@ -771,7 +793,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       item: { id: 'analyzed', type: 'image', analysis: { prompt: 'Original', negativePrompt: 'blur' }, caption: 'Original' },
       label: 'Analyzed prompt',
       maxLength: '8000',
-      patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two', caption: 'Updated line one\nUpdated line two' },
+      patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'explicit prompt with a separate caption',
@@ -784,14 +806,14 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       name: 'gallery caption used as a prompt',
       item: { id: 'gallery', type: 'image', mediaKey: 'image:example.png', caption: 'Original' },
       label: 'Item prompt',
-      maxLength: '2000',
+      maxLength: '10000',
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'caption',
       item: { id: 'caption', type: 'text', text: 'A note', caption: 'Original' },
       label: 'Item caption',
-      maxLength: '2000',
+      maxLength: '10000',
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
     {
@@ -799,7 +821,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       item: { id: 'empty', type: 'text', text: 'A note', caption: null },
       label: 'Item caption',
       initial: '',
-      maxLength: '2000',
+      maxLength: '10000',
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
   ])('edits the $name as multiline text and saves only on a changed blur', async ({ item, label, initial = 'Original', maxLength, patch }) => {
@@ -824,7 +846,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
   it('keeps an edited card draft when the board rerenders or its save fails', async () => {
     const item = { id: 'prompt', type: 'image', prompt: 'Original' };
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
-    mockUpdateMoodBoardItem.mockRejectedValueOnce(new Error('Save failed'));
+    mockUpdateMoodBoardItem.mockRejectedValueOnce(new Error('This pin was removed from the board'));
     renderPage();
     const field = await screen.findByLabelText('Item prompt');
 
@@ -832,7 +854,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed board' } });
     expect(field).toHaveValue('Draft\nsecond line');
     fireEvent.blur(field);
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Failed to update'));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('This pin was removed from the board'));
     expect(field).toHaveValue('Draft\nsecond line');
   });
 });
@@ -1069,7 +1091,7 @@ it('keeps one visible item when the gallery returns an already pinned asset', as
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   expect(screen.getAllByRole('button', { name: /^Preview image / })).toHaveLength(1);
-  expect(screen.getByLabelText('Item prompt')).toHaveAttribute('maxlength', '2000');
+  expect(screen.getByLabelText('Item prompt')).toHaveAttribute('maxlength', '10000');
 });
 
 it('accepts a >2048-char data:image URL without input truncation and surfaces server error messages when pinning fails', async () => {

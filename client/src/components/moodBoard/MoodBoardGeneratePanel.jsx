@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ResolutionField from '../media/ResolutionField';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import SentPromptPanel from '../media/SentPromptPanel';

@@ -475,7 +475,6 @@ function finalizeLocalFailure({ jobId, job, model }, { code, signal, processErro
   const errorText = userMessage
     ? `${userMessage}\n\n(diagnostic) ${reason}`
     : `Generation failed: ${reason}\n${tail}`;
-  console.error(`❌ Image generation failed [${jobId.slice(0, 8)}]: ${userMessage || reason}`);
   job.error = userMessage || errorText;
   job.errorKind = userKind;
   job.errorRepo = userRepo;
@@ -599,14 +598,12 @@ async function finalizeLocalExit(render, exit) {
     }
     const emptyFrame = await rejectDegenerateFrame(outputPath);
     if (emptyFrame) {
-      console.error(`❌ Image generation failed [${jobId.slice(0, 8)}]: ${emptyFrame}`);
       reportLocalError(render, emptyFrame, { inputProcessSettled: true });
     } else {
       await finalizeLocalSuccess(render);
     }
   } catch (err) {
     const reason = err?.message || String(err);
-    console.error(`❌ Image generation post-exit handler failed [${jobId.slice(0, 8)}]: ${reason}`);
     await Promise.all([outputPath, join(outputDir, `${jobId}.metadata.json`)].map(path => unlinkGuarded(path).catch(() => {})));
     reportLocalError(render, reason, { inputProcessSettled: true });
   } finally {
@@ -626,7 +623,6 @@ function wireLocalChild(render, child, stepwiseDir) {
     finalized = true;
     job.status = 'error';
     const reason = `Failed to spawn ${bin}: ${err.message}`;
-    console.error(`❌ Image generation spawn error [${jobId.slice(0, 8)}]: ${reason}`);
     void releaseHeavyClaim();
     stopWatching();
     void removeStepwise();

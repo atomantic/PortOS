@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
+import { INSTANCE_FEATURES_CHANGED } from '../../../constants/events.js';
+import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+
+const mock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  getPostConfig: vi.fn(),
+  getPostRecommendations: vi.fn(),
+}));
+
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostStats: mock.getPostStats,
+  getPostConfig: mock.getPostConfig,
+  getPostRecommendations: mock.getPostRecommendations,
+}));
+// useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: mock.getInstanceFeatures,
+}));
+
+import DailyPostWidget from './DailyPostWidget';
+
+describe('DailyPostWidget', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetInstanceFeatureCache();
+    mock.getInstanceFeatures.mockResolvedValue({
+      features: [{ id: 'post', enabled: false }],
+    });
+  });
+
+  it('offers a retry instead of a zero streak when stats fail', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockRejectedValue(new Error('Offline'));
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('0 days')).not.toBeInTheDocument();
+    mock.getPostStats.mockResolvedValue({ currentStreak: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('2 days')).toBeInTheDocument();
+  });
+
+  it('does not collect or render POST metrics when the feature is disabled', async () => {
+    const { container } = render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    await waitFor(() => expect(mock.getInstanceFeatures).toHaveBeenCalledWith({ silent: true }));
+    expect(mock.getPostStats).not.toHaveBeenCalled();
+    expect(mock.getPostConfig).not.toHaveBeenCalled();
+    expect(mock.getPostRecommendations).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('does not collect POST metrics when feature participation cannot be read', async () => {
+    mock.getInstanceFeatures.mockRejectedValue(new Error('offline'));
+
+    const { container } = render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    await waitFor(() => expect(mock.getInstanceFeatures).toHaveBeenCalledWith({ silent: true }));
+    expect(mock.getPostStats).not.toHaveBeenCalled();
+    expect(mock.getPostConfig).not.toHaveBeenCalled();
+    expect(mock.getPostRecommendations).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('refreshes the mounted widget after POST participation changes', async () => {
+    mock.getInstanceFeatures
+      .mockResolvedValueOnce({ features: [{ id: 'post', enabled: true }] })
+      .mockResolvedValueOnce({ features: [{ id: 'post', enabled: false }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+
+    const { container } = render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+    await waitFor(() => expect(mock.getPostStats).toHaveBeenCalled());
+
+    act(() => window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
+      detail: { featureId: 'post', enabled: false },
+    })));
+
+    await waitFor(() => expect(mock.getInstanceFeatures).toHaveBeenCalledTimes(2));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('ignores an in-flight POST read that started before opt-out', async () => {
+    let resolveStats;
+    const stats = new Promise((resolve) => { resolveStats = resolve; });
+    mock.getInstanceFeatures
+      .mockResolvedValueOnce({ features: [{ id: 'post', enabled: true }] })
+      .mockResolvedValueOnce({ features: [{ id: 'post', enabled: false }] });
+    mock.getPostStats.mockReturnValue(stats);
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+
+    const { container } = render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+    await waitFor(() => expect(mock.getPostStats).toHaveBeenCalled());
+
+    act(() => window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
+      detail: { featureId: 'post', enabled: false },
+    })));
+    await waitFor(() => expect(mock.getInstanceFeatures).toHaveBeenCalledTimes(2));
+
+    await act(async () => { resolveStats({ completedToday: false, currentStreak: 9 }); });
+    expect(container).toBeEmptyDOMElement();
+  });
+});

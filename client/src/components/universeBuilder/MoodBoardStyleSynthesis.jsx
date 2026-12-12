@@ -16,7 +16,7 @@ import { Loader2, Sparkles, Wand2, X } from '../icons';
 import { synthesizeMoodBoardStyle } from '../../services/apiMoodBoard.js';
 import useMounted from '../../hooks/useMounted';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
 import StyleDiffPreview from './StyleDiffPreview';

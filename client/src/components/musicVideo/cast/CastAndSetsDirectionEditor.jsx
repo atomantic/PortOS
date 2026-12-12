@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { inputClass } from '../controlClasses.js';
 import { useState } from 'react';
 import { Pencil, Save } from '../../icons';
@@ -61,6 +62,8 @@ export default function CastAndSetsDirectionEditor({ project, direction, busy, o
   const [draft, setDraft] = useState(() => draftFrom(direction));
   const edits = editsFrom(direction, draft);
   const dirty = Object.keys(edits).length > 0;
+  const overLimit = [['protagonist', PROTAGONIST_FIELDS], ['world', WORLD_FIELDS]].some(([group, fields]) =>
+    fields.some(([key, , limit, multiline]) => multiline && isTextOverLimit(draft[group][key], limit)));
   const idFor = (name) => `mv-cs-edit-${project.id}-${name}`;
   const setField = (group, key, value) => setDraft((d) => ({ ...d, [group]: { ...d[group], [key]: value } }));
 
@@ -71,7 +74,7 @@ export default function CastAndSetsDirectionEditor({ project, direction, busy, o
       <div key={`${group}-${key}`} className={long ? 'sm:col-span-2' : ''}>
         <label htmlFor={id} className="text-xs">{label}</label>
         {long
-          ? <textarea id={id} rows={2} maxLength={max} className={inputClass} value={draft[group][key]} onChange={onChange} />
+          ? <LimitedTextarea id={id} rows={2} limit={max} className={inputClass} value={draft[group][key]} onChange={onChange} />
           : <input id={id} type="text" maxLength={max} className={inputClass} value={draft[group][key]} onChange={onChange} />}
       </div>
     );
@@ -124,7 +127,7 @@ export default function CastAndSetsDirectionEditor({ project, direction, busy, o
       )}
       <p className="text-xs text-port-text-muted">Saving revises this check-in. Only images whose prompt changes are re-rendered.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!dirty || draft.renderingMedium.length > 500} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className="flex items-center gap-1 rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 bg-port-accent text-white disabled:opacity-50">
+        <button type="button" disabled={!dirty || overLimit || draft.renderingMedium.length > 500} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className="flex items-center gap-1 rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 bg-port-accent text-white disabled:opacity-50">
           <Save size={14} aria-hidden="true" /> Save direction
         </button>
         <button type="button" onClick={() => { setDraft(draftFrom(direction)); setOpen(false); }} className="rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 text-port-text-muted">Cancel</button>

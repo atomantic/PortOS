@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import NotificationDropdown from './NotificationDropdown';
-import ReviewHubCard from './ReviewHubCard';
-import DailyActionsWidget from './DailyActionsWidget';
-import ProactiveAlertsWidget from './ProactiveAlertsWidget';
+import ReviewHubCard from './dashboard/widgets/ReviewHubCard';
+import DailyActionsWidget from './dashboard/widgets/DailyActionsWidget';
+import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 

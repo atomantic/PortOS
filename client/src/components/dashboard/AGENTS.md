@@ -20,7 +20,7 @@ Register widgets in `widgetRegistry.jsx`. The dashboard renders the active layou
 **Order.** The grid owns position. Only reorder when the layout editor explicitly reports a reorder against its unmoved baseline, since legacy widget arrays can disagree with grid order.
 
 **Adding a widget:**
-1. Add an entry to `WIDGETS` in `widgetRegistry.jsx` with a stable kebab-case `id` (stored in layouts) and a rough `defaultH`.
+1. Place the component in `dashboard/widgets/` and add an entry to `WIDGETS` in `widgetRegistry.jsx` with a stable kebab-case `id` (stored in layouts) and a rough `defaultH`.
 2. Read dashboard data (apps/health) from the `dashboardState` prop rather than fetching it again, and list the streams it or its `gate` reads in `needs`; only widgets that declare `needs` get the prop, and the page fetches only the streams the active layout needs.
 3. Add `gate: (state) => boolean` if it only makes sense sometimes.
 4. Add its id to the built-in `default` layout in `server/services/dashboardLayouts.js` if it should appear out of the box.

@@ -62,6 +62,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
+| `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `voice/` | Voice source routes, source cards, and UI text bounds. |
 

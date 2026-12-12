@@ -10,13 +10,16 @@ import AutoSizeTextarea from './AutoSizeTextarea.jsx';
  * original event. While focused the draft wins over `value`; after blur `value` shows
  * again, which the parent has updated from `onCommit`.
  */
-const BlurCommitTextarea = forwardRef(function BlurCommitTextarea({ value, onCommit, onBlur, ...rest }, ref) {
+const BlurCommitTextarea = forwardRef(function BlurCommitTextarea({ value, onCommit, canCommit, onChange, onBlur, ...rest }, ref) {
   const [draft, setDraft] = useState(null);
   return (
     <AutoSizeTextarea ref={ref} {...rest} value={draft ?? value}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange?.(e);
+      }}
       onBlur={(e) => {
-        if (draft !== null) { onCommit?.(draft); setDraft(null); }
+        if (draft !== null && canCommit?.(draft) !== false) { onCommit?.(draft); setDraft(null); }
         onBlur?.(e);
       }} />
   );

@@ -169,16 +169,21 @@ export function capContextOverhead({
  * marker. Within budget passes through; a 0/negative budget yields ''.
  */
 export function trimContextToBudget(text, maxChars) {
+  return trimContextWithUsage(text, maxChars).text;
+}
+
+/** Like trimContextToBudget, with the number of original characters sent. */
+export function trimContextWithUsage(text, maxChars) {
   const s = String(text ?? '');
   const cap = Math.max(0, Math.floor(maxChars));
-  if (s.length <= cap) return s;
-  if (cap <= CONTEXT_TRIM_MARKER.length) return '';
+  if (s.length <= cap) return { text: s, sentChars: s.length };
+  if (cap <= CONTEXT_TRIM_MARKER.length) return { text: '', sentChars: 0 };
   const bodyBudget = cap - CONTEXT_TRIM_MARKER.length;
   const slice = s.slice(0, bodyBudget);
   // Cut at the last newline unless that discards most of the budget.
   const lastNl = slice.lastIndexOf('\n');
   const body = lastNl > bodyBudget * 0.5 ? slice.slice(0, lastNl) : slice;
-  return `${body}${CONTEXT_TRIM_MARKER}`;
+  return { text: `${body}${CONTEXT_TRIM_MARKER}`, sentChars: body.length };
 }
 
 /**

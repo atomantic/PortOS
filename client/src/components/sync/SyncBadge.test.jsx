@@ -9,6 +9,13 @@ describe('SyncBadge', () => {
     expect(screen.getByRole('button').className).toMatch(/port-success/);
   });
 
+  it('shows how many configured peers are in parity when some could not report', () => {
+    render(<SyncBadge status="in-parity" configuredPeerCount={2} reportedPeerCount={1} />);
+    expect(screen.getByRole('button', { name: 'In sync with 1 of 2 peers' })).toHaveAttribute(
+      'title', 'In sync with 1 of 2 peers',
+    );
+  });
+
   it('renders "Diverged" for diverged status', () => {
     render(<SyncBadge status="diverged" onClick={() => {}} />);
     expect(screen.getByRole('button', { name: /diverged/i })).toBeInTheDocument();

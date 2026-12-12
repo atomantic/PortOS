@@ -1,7 +1,7 @@
 // Renders responsive navigation with desktopNav, collapsed state, and mobile open controls.
 
 import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
-import DefaultModelWidget from './DefaultModelWidget';
+import DefaultModelWidget from './models/DefaultModelWidget';
 import { NavLink, useLocation } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,

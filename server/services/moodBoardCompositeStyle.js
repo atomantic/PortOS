@@ -16,11 +16,8 @@ import { isVisionCapableCliProvider } from '../lib/localModelHeuristics.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { moodBoardStyleSchema } from '../lib/moodBoardValidation.js';
 import { assertProvider, runPromptThroughProvider } from './promptRunner.js';
-import { trimTo } from '../lib/textUtils.js';
 import { collectBoardStyleContext, moodBoardItemCaption } from './moodBoard/styleContext.js';
 
-const PROMPT_MAX = 8000;
-const REASON_MAX = 1200;
 
 // An imported pin's caption is someone else's text, so it never counts.
 const hasItemPrompt = (it) => Boolean((it?.analysis && typeof it.analysis.prompt === 'string' && it.analysis.prompt.trim())
@@ -44,10 +41,6 @@ function withAnalysesFirst(board) {
   }
   return { ...board, items: [...analyzed, ...rest] };
 }
-
-const contentPrompt = (text) => trimTo(text, PROMPT_MAX)
-  .replace(/^(?:please\s+)?(?:create|generate|render|make)\s+(?:(?:an?|the)\s+(?:image|picture|poster)\s+(?:of|showing|depicting)\s+)?/i, '')
-  .trim();
 
 function buildCompositeStylePrompt({ context, analyzedItemCount }) {
   const payload = JSON.stringify({ board: context, analyzedItemCount });
@@ -146,26 +139,17 @@ export async function composeBoardPrompt({ board, sourceBoards, providerId, mode
     });
   }
 
-  // Combined styles are validated as generated, never silently shortened or rewritten.
-  const combined = sourceBoards ? moodBoardStyleSchema.safeParse(parsed) : null;
-  if (combined && !combined.success) {
-    throw new ServerError('The model returned an invalid or oversized combined style. Try again.', {
+  const style = moodBoardStyleSchema.safeParse(parsed);
+  if (!style.success) {
+    throw new ServerError('The model returned an invalid or oversized board style. Try again.', {
       status: 502, code: 'COMPOSITE_BAD_JSON',
     });
   }
-  const prompt = combined ? combined.data.prompt : contentPrompt(parsed?.prompt);
-  if (!prompt) {
-    throw new ServerError('The model returned an empty board style prompt', {
-      status: 502,
-      code: 'COMPOSITE_BAD_JSON',
-    });
-  }
-  const negative = combined ? combined.data.negativePrompt : trimTo(parsed?.negativePrompt, PROMPT_MAX);
 
   return {
-    prompt,
-    negativePrompt: negative || null,
-    rationale: (combined ? combined.data.rationale : trimTo(parsed?.rationale, REASON_MAX)) || null,
+    prompt: style.data.prompt,
+    negativePrompt: style.data.negativePrompt ?? null,
+    rationale: style.data.rationale ?? null,
     analyzedItemCount: fed,
     providerId: result.provider?.id || provider.id || null,
     model: result.model || null,

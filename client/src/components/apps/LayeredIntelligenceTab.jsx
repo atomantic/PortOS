@@ -1,9 +1,10 @@
 import { Plus, Trash2, Brain } from '../icons';
 import Banner from '../ui/Banner';
+import Pill from '../ui/Pill';
 import AppProviderPin from '../cos/AppProviderPin';
 import { providerPinPatch } from '../cos/constants';
 import LayeredIntelligenceOutcomes from './LayeredIntelligenceOutcomes';
-import { timeAgo } from '../../lib/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import { formatLiReason, liReasonTone } from '../../lib/layeredIntelligenceReasons';
 import { INPUT_CLASS } from './constants';
 import { cronFromIntervalMs } from '../../lib/cronHelpers';
@@ -51,9 +52,7 @@ export const LI_INTERVAL_PRESETS = [
 
 // Compact prose for a stored last-run outcome, keyed by the handler's action +
 // reason (persisted on the effective config as lastRunAction / lastRunReason).
-// The loop files a tracker issue and spawns no visible agent, so this durable
-// line — not the transient toast — is how a user (esp. on mobile) learns WHY a
-// run produced nothing. The reason→prose gloss + tone come from the shared
+// The durable line explains why a run produced no issue. The gloss and tone come from the shared
 // layeredIntelligenceReasons module so a filed run reads as success (with its
 // ref) while every non-filed reason renders identically here and in the toast.
 // Returns { tone, text, when } or null when it's never run.
@@ -63,6 +62,9 @@ export function describeLastRun(li) {
   const action = li.lastRunAction || null;
   const reason = li.lastRunReason || null;
 
+  if (action === 'refused') {
+    return { tone: 'warn', text: `Run refused. ${reason || 'Input exceeds the model budget.'}`, when };
+  }
   if (action === 'filed') {
     return { tone: 'success', text: `filed an improvement issue${li.lastRunRef ? ` (${li.lastRunRef})` : ''}`, when };
   }
@@ -261,14 +263,30 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
       <div className="flex items-start gap-2">
         <Brain size={16} className="text-port-accent mt-0.5 shrink-0" />
         <p className="text-xs text-gray-500">
-          The Layered Intelligence Loop perpetually reviews this app&apos;s telemetry and files improvement proposals via CoS. Off by default — it runs on the schedule below only when enabled. It files a tracker issue rather than spawning a visible agent, so a run that produces nothing reports why here.
+          The Layered Intelligence Loop perpetually reviews this app&apos;s telemetry and files improvement proposals via CoS. Enable it to run on the schedule below.
         </p>
       </div>
 
       {lastRun && (
-        <div className="text-xs bg-port-bg border border-port-border rounded-lg px-3 py-2">
+        <div className="text-xs bg-port-bg border border-port-border rounded-lg px-3 py-2 break-words">
           <span className="text-gray-500">Last run {lastRun.when}: </span>
-          <span className={LAST_RUN_TONE_CLASS[lastRun.tone] || 'text-gray-400'}>{lastRun.text}.</span>
+          <span className={LAST_RUN_TONE_CLASS[lastRun.tone] || 'text-gray-400'}>{lastRun.text}{lastRun.text.endsWith('.') ? '' : '.'}</span>
+          {Array.isArray(li.lastRunSources) && li.lastRunSources.length > 0 && (
+            <details className="mt-2 text-gray-400">
+              <summary className="cursor-pointer">Source details</summary>
+              <ul className="mt-2 space-y-1">
+                {li.lastRunSources.map(({ name, chars, sentChars }) => (
+                  <li key={name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>{name}</span>
+                    <span>{formatCount(chars)} read · {formatCount(sentChars)} sent</span>
+                    {li.lastRunAction !== 'refused' && chars !== sentChars && (
+                      <Pill tone="warning" size="xs">Shortened</Pill>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       )}
 

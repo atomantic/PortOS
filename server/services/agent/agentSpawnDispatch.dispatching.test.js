@@ -9,6 +9,9 @@ const f = vi.hoisted(() => ({ prompt: 'example prompt', registerGate: null, prep
 const releasePreflight = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock('../releasePreflight.js', () => ({ releasePreflight, describeReleasePreflightHold: ({ reason }) => `described ${reason}` }));
 vi.mock('../cos/cos.js', () => ({}));
+vi.mock('../apps.js', async (importOriginal) => ({
+  ...await importOriginal(), updateAppLayeredIntelligence: vi.fn(async () => {}),
+}));
 vi.mock('../cos/cosState.js', () => ({ getConfig: async () => ({}) }));
 vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => f.updateResult) }));
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
@@ -79,6 +82,7 @@ import { getAccount, resolveGitHubAccountEnv } from '../github/githubAccounts.js
 import { execGh } from '../github/github.js';
 import { createAgentRun } from './agentRunTracking.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
+import { updateAppLayeredIntelligence } from '../apps.js';
 import { updateTask } from '../cos/cosTaskStore.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
@@ -105,6 +109,33 @@ beforeEach(() => {
   f.resolution = {};
 });
 
+
+it('records an oversized Layered Intelligence run and never launches its resolved model', async () => {
+  const context = newContext();
+  const sourceSizes = [
+    { name: 'GOALS.md', chars: 14000, sentChars: 14000 },
+    { name: 'Custom cmd source 1', chars: 20000, sentChars: 8000 },
+  ];
+  context.task = { ...task, metadata: { analysisType: 'layered-intelligence', app: 'app-example', model: 'configured-model', liSourceSizes: sourceSizes } };
+  f.provider = { ...f.provider, contextWindow: 8192 };
+  f.resolution = { selectedModel: 'resolved-model' };
+  f.prompt = { userPrompt: 'x'.repeat(22000), systemPrompt: 'y'.repeat(1000) };
+  const spawnViaRunner = vi.fn();
+
+  await dispatchAgentRun(context, { spawnViaRunner });
+
+  const reason = expect.stringMatching(/resolved-model.*GOALS.md \(14000 characters\).*Custom cmd source 1 \(20000 read, 8000 prepared\)/);
+  expect(context.blockAndBail).toHaveBeenCalledWith({ reason, category: 'layered-intelligence-input-budget' });
+  expect(updateAppLayeredIntelligence).toHaveBeenCalledWith('app-example', expect.objectContaining({
+    lastRunAction: 'refused',
+    lastRunReason: reason,
+    lastRunSources: sourceSizes.map(source => ({ ...source, sentChars: 0 })),
+  }));
+  expect(createAgentRun).not.toHaveBeenCalled();
+  expect(spawnViaRunner).not.toHaveBeenCalled();
+  expect(spawnDirectly).not.toHaveBeenCalled();
+  expect(spawnTuiAgent).not.toHaveBeenCalled();
+});
 
 it.each([
   ['orchestrated', undefined, 'high'],

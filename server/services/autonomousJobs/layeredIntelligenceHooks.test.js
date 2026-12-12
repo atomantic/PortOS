@@ -326,7 +326,7 @@ describe('buildTaskInput', () => {
     expect(li.gatherSources).toHaveBeenCalledWith(
       APP,
       expect.anything(),
-      { tracker: { filer: 'forge', forgeCli: 'gh', cwd: '/repo', jira: null }, isPortos: expect.any(Boolean) }
+      { tracker: { filer: 'forge', forgeCli: 'gh', cwd: '/repo', jira: null }, isPortos: expect.any(Boolean), customSourceSizes: expect.any(Map) }
     );
   });
 
@@ -337,7 +337,7 @@ describe('buildTaskInput', () => {
     expect(li.gatherSources).toHaveBeenCalledWith(
       jiraApp,
       expect.anything(),
-      { tracker: expect.objectContaining({ filer: 'jira', jira: expect.objectContaining({ instanceId: 'i1', projectKey: 'PROJ' }) }), isPortos: expect.any(Boolean) }
+      { tracker: expect.objectContaining({ filer: 'jira', jira: expect.objectContaining({ instanceId: 'i1', projectKey: 'PROJ' }) }), isPortos: expect.any(Boolean), customSourceSizes: expect.any(Map) }
     );
   });
 
@@ -568,6 +568,13 @@ describe('buildTaskInput', () => {
 describe('processTaskOutput', () => {
   beforeEach(() => {
     apps.getAppById.mockResolvedValue(APP);
+  });
+
+  it('records the source counts carried by the reasoner task', async () => {
+    const sourceSizes = [{ name: 'Custom cmd source 1', chars: 20000, sentChars: 8000 }];
+    apps.getAppById.mockResolvedValue(APP);
+    await processTaskOutput({ appId: APP.id, success: true, payload: { proposal: null }, task: { metadata: { liSourceSizes: sourceSizes } } });
+    expect(apps.updateAppLayeredIntelligence).toHaveBeenCalledWith(APP.id, expect.objectContaining({ lastRunSources: sourceSizes }));
   });
 
   it('records a no-op when the agent failed', async () => {

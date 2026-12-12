@@ -11,7 +11,7 @@ import { useNavigate, useLocation } from '../lib/router/index.js';
 import { Sparkles, Loader2, CheckCircle2, AlertCircle, ArrowLeft, RotateCcw, Circle, Upload, Link2, FileText, Mic, Square } from '../components/icons';
 import { formatCount } from '../lib/formatters';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';

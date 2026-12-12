@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { execGit } from '../../lib/execGit.js';
+import { buildPrompt } from './prompt.js';
 import { extractTaskType } from '../taskLearning/store.js';
 import {
   readLiTaskMetrics,
@@ -141,14 +143,41 @@ describe('gatherSources custom file confinement', () => {
     warn.mockRestore();
   });
 
-  it('runs an allowlisted custom cmd source and captures stdout (#2515)', async () => {
-    // Real allowlisted `echo` through the shell:false runner — deterministic.
-    const out = await gatherSources(
-      { repoPath: dir },
-      { sources: { custom: [{ type: 'cmd', cmd: 'echo hello-source' }] } },
-      { trustShellSources: false }
-    );
-    expect(out['custom:cmd:echo hello-source']).toBe('hello-source');
+  it('sends repository documents whole, including literal placeholders and whitespace', async () => {
+    const tail = '{appName} final section\n';
+    const document = `  ${'g'.repeat(14000 - 2 - tail.length)}${tail}`;
+    const custom = { type: 'file', ref: 'telemetry.md' };
+    const config = { sources: { goals: true, appMetrics: true, planMd: true, healthReport: true, custom: [custom] } };
+    for (const file of ['GOALS.md', 'METRICS.md', 'PLAN.md', 'HEALTH_REPORT.md', custom.ref]) {
+      await writeFile(join(dir, file), document);
+    }
+    const app = { repoPath: dir, name: 'App' };
+    const customSourceSizes = new Map();
+    const sources = await gatherSources(app, config, { customSourceSizes });
+    const sourceSizes = [];
+    const prompt = buildPrompt({ app, config, sources, customSourceSizes, sourceSizes });
+    for (const name of ['goals', 'appMetrics', 'planMd', 'healthReport', 'custom:telemetry.md']) {
+      expect(prompt).toContain(`### ${name}\n${document}`);
+    }
+    expect(sourceSizes).toHaveLength(5);
+    expect(sourceSizes.every(({ chars, sentChars }) => chars === document.length && chars === sentChars)).toBe(true);
+  });
+
+  it.each([20000, 80000])('discloses an 8,000-character prefix of a %i-character allowlisted command result', async (chars) => {
+    // git is available on both supported platforms. Read the indexed file through shell:false.
+    await writeFile(join(dir, 'telemetry.txt'), `${'a'.repeat(8000)}${'é'.repeat(chars - 8000)}`);
+    for (const args of [['init'], ['add', '--', 'telemetry.txt']]) {
+      await execGit(args, dir);
+    }
+    const app = { repoPath: dir, name: 'App' };
+    const config = { sources: { custom: [{ type: 'cmd', cmd: 'git show :telemetry.txt' }] } };
+    const customSourceSizes = new Map();
+    const sources = await gatherSources(app, config, { trustShellSources: false, customSourceSizes });
+    const sourceSizes = [];
+    const prompt = buildPrompt({ app, config, sources, customSourceSizes, sourceSizes });
+    expect(prompt).toContain(`### custom:cmd:git show :telemetry.txt\n${'a'.repeat(8000)}\n(showing the first 8,000 of ${chars.toLocaleString('en-US')} characters)\n`);
+    expect(prompt).not.toContain('é'.repeat(100));
+    expect(sourceSizes).toEqual([{ name: 'Custom cmd source 1', chars, sentChars: 8000 }]);
   });
 });
 

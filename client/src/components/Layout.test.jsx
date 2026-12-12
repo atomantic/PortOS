@@ -54,7 +54,7 @@ vi.mock('./ThemeContext', () => ({
 // --- Heavy child widgets: render nothing so they don't open sockets / fetch. ---
 vi.mock('./Logo', () => ({ default: () => null }));
 // The default model widget reads the active provider; its own test owns that.
-vi.mock('./DefaultModelWidget', () => ({ default: ({ variant }) => <span data-testid={`default-model-${variant || 'chip'}`} /> }));
+vi.mock('./models/DefaultModelWidget', () => ({ default: ({ variant }) => <span data-testid={`default-model-${variant || 'chip'}`} /> }));
 vi.mock('./NotificationBell.jsx', () => ({
   NotificationBellProvider: ({ children }) => children,
   NotificationBell: ({ position = 'above' }) => (

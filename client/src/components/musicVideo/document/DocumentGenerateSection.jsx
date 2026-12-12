@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from '../controlClasses.js';
 import { musicVideoDocumentRenderer } from '../../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { useEffect, useId, useState } from 'react';
@@ -7,7 +8,7 @@ import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { Film, RotateCcw } from '../../icons';
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn, describeDefaultModel } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn, describeDefaultModel } from '../../models/DefaultModelWidget';
 import CompositionPreviewPlayer from '../CompositionPreviewPlayer.jsx';
 import VectorMarksPanel from '../VectorMarksPanel.jsx';
 import FilmStylePicker from '../../codeAnimation/FilmStylePicker.jsx';
@@ -95,8 +96,8 @@ function DirectorNoteInput({ label, value, onChange, disabled }) {
   return (
     <div className="min-w-0 grow sm:max-w-md">
       <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label} (optional)</label>
-      <textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2}
-        maxLength={MUSIC_VIDEO_DIRECTOR_NOTE_MAX} disabled={disabled} className={`${inputCls} w-full`} />
+      <LimitedTextarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2}
+        limit={MUSIC_VIDEO_DIRECTOR_NOTE_MAX} disabled={disabled} className={`${inputCls} w-full`} />
     </div>
   );
 }
@@ -163,7 +164,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
         <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
         <div className="flex flex-wrap items-end gap-2">
           <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />
-          <button type="button" className={`${buttonCls} bg-port-accent text-white`} disabled={authoringBlocked} onClick={generate}>
+          <button type="button" className={`${buttonCls} bg-port-accent text-white`} disabled={authoringBlocked || isTextOverLimit(documentNote, MUSIC_VIDEO_DIRECTOR_NOTE_MAX)} onClick={generate}>
             <Film size={14} /> {busy === 'generate' ? <>Generating… <ElapsedSeconds /></> : candidate?.source ? 'Regenerate document' : musicVideoDocumentRenderer(project) === 'three' ? 'Generate authored 3D composition' : 'Generate mixed-media composition'}
           </button>
         </div>
@@ -177,13 +178,13 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
               </select>
             </div>
             {selectedSectionValid && <DirectorNoteInput label="Section director note" value={sectionNote} onChange={setSectionNote} disabled={!!busy} />}
-            <button type="button" className={buttonCls} disabled={authoringBlocked || !selectedSectionValid || candidate.stale} onClick={regenerate}>
+            <button type="button" className={buttonCls} disabled={authoringBlocked || !selectedSectionValid || candidate.stale || isTextOverLimit(sectionNote, MUSIC_VIDEO_DIRECTOR_NOTE_MAX)} onClick={regenerate}>
               <RotateCcw size={14} /> {busy === 'regenerate' ? <>Regenerating… <ElapsedSeconds /></> : 'Regenerate section'}
             </button>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {candidate.eventRevisionAvailable && <DirectorNoteInput label="Events director note" value={eventNote} onChange={setEventNote} disabled={!!busy} />}
-            <button type="button" className={buttonCls} disabled={authoringBlocked || !candidate.eventRevisionAvailable} onClick={reviseEvents}>
+            <button type="button" className={buttonCls} disabled={authoringBlocked || !candidate.eventRevisionAvailable || isTextOverLimit(eventNote, MUSIC_VIDEO_DIRECTOR_NOTE_MAX)} onClick={reviseEvents}>
               {busy === 'event-revision' ? 'Revising events…' : 'Revise events only'}
             </button>
           </div>

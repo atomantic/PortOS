@@ -20,7 +20,7 @@ import EditorialCustomCheckForm from '../components/pipeline/editorial/Editorial
 import EditorialFindingsTriage from '../components/pipeline/editorial/EditorialFindingsTriage';
 import EditorialHealthPanel from '../components/pipeline/editorial/EditorialHealthPanel';
 import SeriesSeverityConfig from '../components/pipeline/editorial/SeriesSeverityConfig';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';

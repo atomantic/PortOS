@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MessageSquareText, Send } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { formatDateShort } from '../../lib/formatters.js';
 

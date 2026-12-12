@@ -21,7 +21,7 @@ import { useState } from 'react';
 import { Music2, Plus, Trash2, Wand2, Loader2, ChevronDown, ChevronRight, AlertTriangle } from '../icons';
 import toast from '../ui/Toast';
 import ScoreSheet from './ScoreSheet.jsx';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { deriveRoundParts } from '../../services/apiRounds.js';
 import { HARMONY_PARTS, harmonyPartLabel, harmonyPartOrder } from '../../lib/songCraft';

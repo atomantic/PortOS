@@ -141,6 +141,23 @@ describe('TasteTab session transitions', () => {
     expect(screen.getByRole('heading', { name: MUSIC.text })).toBeInTheDocument();
   });
 
+  it.each([6000, 4000])('shows source usage for a personalized question with %i characters sent', async (sentChars) => {
+    const user = userEvent.setup();
+    const identityContextUsed = [{ name: 'BOOKS.md', chars: 6000, sentChars }];
+    const question = { ...MOVIE, isPersonalized: true, identityContextUsed };
+    getPersonalizedTasteQuestion.mockResolvedValue({ question });
+    render(<TasteTab />);
+
+    await openMovies(user);
+    await user.click(await screen.findByRole('button', { name: 'Go Deeper' }));
+    expect(await screen.findByRole('list', { name: 'Context sources' })).toHaveTextContent('BOOKS.md');
+    if (sentChars < 6000) {
+      expect(screen.getByTestId('twin-context-chip')).toHaveTextContent('context shortened');
+    } else {
+      expect(screen.queryByTestId('twin-context-chip')).not.toBeInTheDocument();
+    }
+  });
+
   it('discards a late personalized question after switching sections', async () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers();

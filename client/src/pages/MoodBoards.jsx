@@ -252,16 +252,16 @@ export default function MoodBoards() {
     // click can't mint two boards.
     if (creating) return;
     setCreating(true);
-    const board = await createMoodBoard({ name: 'Untitled board' }, { silent: true }).catch(() => null);
+    const board = await createMoodBoard({ name: 'Untitled board' }).catch(() => null);
     setCreating(false);
-    if (!board) { toast.error('Failed to create board'); return; }
+    if (!board) return;
     navigate(`/mood-boards/${board.id}`);
   };
 
   const handleDelete = async (id) => {
     setConfirmingId(null);
-    const ok = await deleteMoodBoard(id, { silent: true }).then(() => true).catch(() => false);
-    if (!ok) { toast.error('Failed to delete board'); return; }
+    const ok = await deleteMoodBoard(id).then(() => true).catch(() => false);
+    if (!ok) return;
     setBoards((prev) => prev.filter((b) => b.id !== id));
     toast.success('Board deleted');
   };

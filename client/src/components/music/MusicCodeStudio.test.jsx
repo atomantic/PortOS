@@ -19,7 +19,7 @@ vi.mock('./CodePanel', () => ({
     );
   },
 }));
-vi.mock('../DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>runs on</span> }));
+vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>runs on</span> }));
 vi.mock('../../hooks/useDefaultModel', () => ({
   default: () => ({}),
   defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),

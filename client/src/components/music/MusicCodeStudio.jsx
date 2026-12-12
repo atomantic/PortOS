@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { scoreStarter } from './studio/scoreStarters';
 import { useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
 import CodePanel from './CodePanel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { FIELD_CLASS } from './designerStyles';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';

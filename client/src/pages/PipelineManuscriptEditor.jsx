@@ -39,7 +39,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import useMounted from '../hooks/useMounted';
 import { locateAnchors } from '../lib/manuscriptAnchors';

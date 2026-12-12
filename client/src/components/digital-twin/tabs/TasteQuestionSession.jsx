@@ -5,6 +5,7 @@ import MarkdownOutput from '../../cos/MarkdownOutput';
 import ListLoadError from '../../ui/ListLoadError';
 import { iconBadgeClasses } from '../constants';
 import TasteProviderNotice, { NO_API_PROVIDER_TITLE } from './TasteProviderNotice';
+import TasteContextSources from './TasteContextSources';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteQuestionSession({
@@ -149,6 +150,7 @@ export default function TasteQuestionSession({
               </span>
             )}
             <h3 className="text-xl text-white mt-2">{currentQuestion?.text}</h3>
+            <TasteContextSources sources={currentQuestion?.identityContextUsed} />
           </div>
 
           <div className="mb-6">

@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 import { useState } from 'react';
 import { CheckCircle2, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
@@ -8,6 +9,8 @@ import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
 import { timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
 import { DEV_ARTIFACT_KIND_LABELS, devArtifactStatus } from './DevArtifactsPanel.jsx';
+
+const NOTE_LIMIT = 2000;
 
 /** What a Cast & Sets note can point at: the sheet's images, or the direction as a whole. */
 function castAndSetsTargets(stage) {
@@ -133,10 +136,10 @@ export default function DevArtifactDrawer({
                 </select>
               </>
             )}
-            <textarea id={`${idPrefix}-note`} rows={3} maxLength={2000} value={noteText} onChange={(e) => setNoteText(e.target.value)}
+            <LimitedTextarea id={`${idPrefix}-note`} rows={3} limit={NOTE_LIMIT} value={noteText} onChange={(e) => setNoteText(e.target.value)}
               placeholder={targets ? 'What should change? e.g. a different jacket, a wider shot of the set' : 'What should change?'}
               className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm" />
-            <button type="button" disabled={busy || !noteText.trim()} onClick={addNote} className={`${buttonClass} border border-port-border`}>
+            <button type="button" disabled={busy || !noteText.trim() || isTextOverLimit(noteText, NOTE_LIMIT)} onClick={addNote} className={`${buttonClass} border border-port-border`}>
               <MessageSquarePlus size={14} aria-hidden="true" /> Add note
             </button>
           </div>

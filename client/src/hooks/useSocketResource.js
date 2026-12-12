@@ -21,11 +21,12 @@ import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketRe
  * { reconcilePending: true } to replace a superseded read. enabled=false releases
  * subscriptions and cancels reads for closed or otherwise inactive consumers.
  * subscribeWhen gates room membership on the current data while keeping reads active.
+ * Pass subscribeConnect to customize global connection reconciliation.
  * Optional coalesceMs batches socket events arriving across multiple turns.
  * Optional requestTimeoutMs bounds a read; navigation/unmount aborts its signal
  * even without a timeout.
  */
-export function useSocketResource(fetchFn, { namespace, events, resourceKey = null, matchesEvent = () => true, compare, enabled = true, subscribeWhen, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
+export function useSocketResource(fetchFn, { namespace, events, subscribeConnect, resourceKey = null, matchesEvent = () => true, compare, enabled = true, subscribeWhen, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
   const [state, setState] = useState({ key: resourceKey, data: null, loading: true, error: null });
   const hasSubscriptionGate = Boolean(subscribeWhen);
   const roomEnabled = enabled && (!subscribeWhen || subscribeWhen(state.key === resourceKey ? state.data : null));
@@ -134,7 +135,7 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
       burst.push(change);
       flushBurst();
     }));
-    const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace || hasSubscriptionGate });
+    const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace || hasSubscriptionGate, subscribeConnect });
     if (immediate && visible()) read();
     return () => {
       disposed = true;
@@ -144,7 +145,7 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
       unsubscribe.forEach(stop => stop());
       stopReconcile();
     };
-  }, [namespace, events, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate, hasSubscriptionGate]);
+  }, [namespace, events, subscribeConnect, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate, hasSubscriptionGate]);
 
   // Cover changes between the initial snapshot and joining a data-gated room.
   useEffect(() => {

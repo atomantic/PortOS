@@ -1,9 +1,10 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { formatTimecode } from '../../lib/formatters.js';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
 import TreatmentShotList from './TreatmentShotList.jsx';
@@ -22,12 +23,14 @@ const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1.
 // One brief text field: buffered locally, committed on blur as a per-field patch.
 function BriefField({ id, label, value, onCommit, multiline = false, maxLength, placeholder }) {
   const draft = useFieldDraft(value, onCommit);
-  const Tag = multiline ? 'textarea' : 'input';
   return (
     <div>
       <label htmlFor={id} className="block text-xs text-port-text-muted mb-1">{label}</label>
-      <Tag id={id} value={draft.value} onChange={draft.onChange} onBlur={draft.onBlur}
-        maxLength={maxLength} placeholder={placeholder} rows={multiline ? 2 : undefined} className={inputCls} />
+      {multiline
+        ? <LimitedTextarea id={id} value={draft.value} onChange={draft.onChange} onBlur={draft.onBlur}
+            limit={maxLength} placeholder={placeholder} rows={2} className={inputCls} />
+        : <input id={id} value={draft.value} onChange={draft.onChange} onBlur={draft.onBlur}
+            maxLength={maxLength} placeholder={placeholder} className={inputCls} />}
     </div>
   );
 }
@@ -37,7 +40,7 @@ function BeatObjective({ beat, idFor, onSave }) {
   return (
     <>
       <label htmlFor={idFor(`beat-${beat.id}`)} className="sr-only">Objective for {beat.label}</label>
-      <textarea id={idFor(`beat-${beat.id}`)} rows={2} maxLength={1000} value={draft.value}
+      <LimitedTextarea id={idFor(`beat-${beat.id}`)} rows={2} limit={1000} value={draft.value}
         onChange={draft.onChange} onBlur={draft.onBlur} className={inputCls} />
     </>
   );

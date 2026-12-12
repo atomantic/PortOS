@@ -264,7 +264,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
 
   it('fits card prompt text as it wraps, changes, and rewraps at a narrower width', async () => {
     const initial = 'Silver lanterns illuminate a winding forest path beneath distant mountains. '.repeat(3).trim();
-    const item = { id: 'prompt-pin', type: 'image', prompt: initial, caption: initial };
+    const item = { id: 'prompt-pin', type: 'image', prompt: initial };
     const { page, boards, state } = await openBoard(fixture, { width: 1440, height: 900 }, undefined, [item]);
     try {
       await page.locator('summary').filter({ hasText: /^Prompt text$/ }).click();
@@ -322,8 +322,8 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await field.fill(edited);
       expect(state.updates).toEqual([]);
       await field.blur();
-      await vi.waitFor(() => expect(state.updates).toEqual([{ id: item.id, patch: { prompt: edited, caption: edited } }]));
-      expect(boards.a.items[0].prompt).toBe(edited);
+      await vi.waitFor(() => expect(state.updates).toEqual([{ id: item.id, patch: { prompt: edited } }]));
+      expect(boards.a.items[0]).toEqual({ ...item, prompt: edited });
       expect(state.errors).toEqual([]);
     } finally { await page.close(); }
   });

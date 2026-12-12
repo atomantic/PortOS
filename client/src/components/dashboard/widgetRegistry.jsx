@@ -3,23 +3,23 @@ import { lazyWithReload } from '../../lib/lazyWithReload';
 // Widgets are lazy-loaded so a layout only downloads the widgets it actually
 // uses. The Dashboard render path wraps each <Component> in <Suspense> with a
 // per-cell skeleton so a slow widget can't stall sibling cells in the grid.
-const BackupWidget          = lazyWithReload(() => import('../BackupWidget'));
-const NetworkExposureWidget = lazyWithReload(() => import('../NetworkExposureWidget'));
-const SystemHealthWidget    = lazyWithReload(() => import('../SystemHealthWidget'));
-const CosDashboardWidget    = lazyWithReload(() => import('../CosDashboardWidget'));
-const GoalProgressWidget    = lazyWithReload(() => import('../GoalProgressWidget'));
-const UpcomingTasksWidget   = lazyWithReload(() => import('../UpcomingTasksWidget'));
-const DecisionLogWidget     = lazyWithReload(() => import('../DecisionLogWidget'));
-const DeathClockWidget      = lazyWithReload(() => import('../DeathClockWidget'));
-const DailyPostWidget       = lazyWithReload(() => import('../DailyPostWidget'));
-const TribeCareWidget       = lazyWithReload(() => import('../TribeCareWidget'));
-const ProactiveAlertsWidget = lazyWithReload(() => import('../ProactiveAlertsWidget'));
-const QuickBrainCapture     = lazyWithReload(() => import('../QuickBrainCapture'));
-const QuickIdeaCapture      = lazyWithReload(() => import('../QuickIdeaCapture'));
-const QuickImagePrompt      = lazyWithReload(() => import('../QuickImagePrompt'));
-const QuickTaskWidget       = lazyWithReload(() => import('../QuickTaskWidget'));
-const ReviewHubCard         = lazyWithReload(() => import('../ReviewHubCard'));
-const WhileAwayWidget        = lazyWithReload(() => import('../WhileAwayWidget'));
+const BackupWidget          = lazyWithReload(() => import('./widgets/BackupWidget'));
+const NetworkExposureWidget = lazyWithReload(() => import('./widgets/NetworkExposureWidget'));
+const SystemHealthWidget    = lazyWithReload(() => import('./widgets/SystemHealthWidget'));
+const CosDashboardWidget    = lazyWithReload(() => import('./widgets/CosDashboardWidget'));
+const GoalProgressWidget    = lazyWithReload(() => import('./widgets/GoalProgressWidget'));
+const UpcomingTasksWidget   = lazyWithReload(() => import('./widgets/UpcomingTasksWidget'));
+const DecisionLogWidget     = lazyWithReload(() => import('./widgets/DecisionLogWidget'));
+const DeathClockWidget      = lazyWithReload(() => import('./widgets/DeathClockWidget'));
+const DailyPostWidget       = lazyWithReload(() => import('./widgets/DailyPostWidget'));
+const TribeCareWidget       = lazyWithReload(() => import('./widgets/TribeCareWidget'));
+const ProactiveAlertsWidget = lazyWithReload(() => import('./widgets/ProactiveAlertsWidget'));
+const QuickBrainCapture     = lazyWithReload(() => import('./widgets/QuickBrainCapture'));
+const QuickIdeaCapture      = lazyWithReload(() => import('./widgets/QuickIdeaCapture'));
+const QuickImagePrompt      = lazyWithReload(() => import('./widgets/QuickImagePrompt'));
+const QuickTaskWidget       = lazyWithReload(() => import('./widgets/QuickTaskWidget'));
+const ReviewHubCard         = lazyWithReload(() => import('./widgets/ReviewHubCard'));
+const WhileAwayWidget        = lazyWithReload(() => import('./widgets/WhileAwayWidget'));
 const AppsGridWidget        = lazyWithReload(() => import('./builtins/AppsGridWidget'));
 const QuickStatsWidget      = lazyWithReload(() => import('./builtins/QuickStatsWidget'));
 const FeedsWidget           = lazyWithReload(() => import('./builtins/FeedsWidget'));
@@ -30,7 +30,7 @@ const TodayAgendaWidget     = lazyWithReload(() => import('./builtins/TodayAgend
 const OnThisDayWidget       = lazyWithReload(() => import('./builtins/OnThisDayWidget'));
 const OpenThreadsWidget     = lazyWithReload(() => import('./builtins/OpenThreadsWidget'));
 const ActiveProcessingWidget = lazyWithReload(() => import('./ActiveProcessingWidget'));
-const DailyActionsWidget   = lazyWithReload(() => import('../DailyActionsWidget'));
+const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActionsWidget'));
 
 const postFeatureEnabled = (state) => state?.instanceFeatures?.features?.some(
   (feature) => feature.id === 'post' && feature.enabled === true

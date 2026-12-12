@@ -91,10 +91,10 @@ describe('runVideoStitch', () => {
     expect(cancel('j2')).toBe(false);
   });
 
-  it('logs an encode failure to stderr', async () => {
+  it('leaves the encode failure log to the queue', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     state.stitch = async () => { throw new Error('Encode failed'); };
     await runVideoStitch({ jobId: 'j3', videoIds: ['a', 'b'] });
-    expect(error).toHaveBeenCalledWith('❌ Video stitch failed [j3]: Encode failed');
+    expect(error).not.toHaveBeenCalled();
   });
 });

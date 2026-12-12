@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ArrowLeft, Box, Code2, Download, LoaderCircle, RefreshCw, Trash2 } from '../components/icons';
 import { Link, useParams } from '../lib/router/index.js';
 import ModelReferencePanel from '../components/threejsModels/ModelReferencePanel';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
 import ThreejsModelPreview from '../components/threejsModels/ThreejsModelPreview';

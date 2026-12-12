@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import CodePanel from '../music/CodePanel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { ensureCodeAnimationSoundtrackTrack } from '../../services/apiCodeAnimation.js';
 import { formatCount } from '../../lib/formatters';

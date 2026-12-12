@@ -81,10 +81,10 @@ describe('runVideoVertical', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('logs an encode failure to stderr', async () => {
+  it('leaves the encode failure log to the queue', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     state.run = async () => { throw new Error('Encode failed'); };
     await runVideoVertical({ jobId: 'j3', historyId: 'v1', ratio: '9:16' });
-    expect(error).toHaveBeenCalledWith('❌ Vertical export failed [j3]: Encode failed');
+    expect(error).not.toHaveBeenCalled();
   });
 });
