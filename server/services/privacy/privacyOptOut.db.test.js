@@ -146,6 +146,26 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
     expect(item.optoutUrl).toBe('https://test-optout.example/optout');
   });
 
+  it('checks a web-form request marked done once the submission recheck is due', async () => {
+    const kase = await brokers.getCaseForBroker(brokerId);
+    const submitted = await brokers.transitionCase(kase.id, 'submitted', { now: new Date('2026-01-02T00:00:00Z') });
+    const probed = [];
+    const removalProbe = async (broker) => {
+      probed.push(broker.id);
+      return { verdict: 'not_found' };
+    };
+    const options = { draftsProvider: async () => drafts, removalProbe };
+
+    await svc.runVerificationPass({ ...options, now: new Date('2026-01-04T23:59:59Z') });
+    expect(probed).toEqual([]);
+    expect(await brokers.getCaseForBroker(brokerId)).toMatchObject(submitted);
+
+    const result = await svc.runVerificationPass({ ...options, now: new Date('2026-01-05T00:00:00Z') });
+    expect(probed).toEqual([brokerId]);
+    expect(result.confirmed).toEqual([{ caseId: kase.id, brokerId }]);
+    expect((await brokers.getCaseForBroker(brokerId)).state).toBe('confirmed_removed');
+  });
+
   it('verification advances submitted → verification_pending → confirmed_removed', async () => {
     const kase = await brokers.getCaseForBroker(emailBrokerId);
     const draft = drafts.find(d => d.id === kase.evidence.draftId);

@@ -468,10 +468,10 @@ async function advanceEmailCases(cases, { draftsProvider, messagesProvider, now 
 /**
  * Poll the synced inbox for a broker confirmation for each `submitted` case and
  * advance it to `verification_pending` (anti-phishing gated). Then a verifying
- * re-scan of `verification_pending`/`awaiting_processing` cases decides
- * `confirmed_removed` (not_found) — the ONLY path to that state — leaving a
- * still-listed case in place or transitioning it to `awaiting_processing` /
- * `human_task_queued` (optout_unfulfilled) after max recheck attempts.
+ * re-scan of `verification_pending`, `awaiting_processing`, and due `submitted`
+ * cases decides `confirmed_removed` (not_found) — the ONLY path to that state.
+ * Still-listed cases go to `awaiting_processing` or, at the recheck limit,
+ * `human_task_queued` (optout_unfulfilled).
  * Due confirmed_removed cases are also re-probed: a hit reopens removal work,
  * absence renews the 30-day check, and inconclusive probes preserve the case.
  * Deps injectable (no network in tests).
@@ -491,10 +491,11 @@ export async function runVerificationPass({
   const confirmed = [];
   const unfulfilled = [];
   const reappeared = [];
-  // Verify pending removals and monitor settled removals once their recheck is due.
+  // Give submissions time to be processed and recheck settled removals periodically.
   const toVerify = (await listBrokerCases({ subjectId: resolvedSubjectId })).filter((c) =>
     c.state === 'verification_pending' || c.state === 'awaiting_processing' ||
-    (c.state === 'confirmed_removed' && (!c.nextRecheckAt || new Date(c.nextRecheckAt).getTime() <= now.getTime())));
+    ((c.state === 'submitted' || c.state === 'confirmed_removed') &&
+      (!c.nextRecheckAt || new Date(c.nextRecheckAt).getTime() <= now.getTime())));
   if (toVerify.length) {
     const scanValues = await listScanEligibleValues({ subjectId: resolvedSubjectId });
     const vectors = buildSearchVectors(scanValues);

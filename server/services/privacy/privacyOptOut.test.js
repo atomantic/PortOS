@@ -367,7 +367,9 @@ describe('runOptOutPass', () => {
 });
 
 describe('runVerificationPass', () => {
-  const kase = { id: 'case-1', brokerId: 'broker', subjectId: 'subject-1', channel: 'email', state: 'submitted', evidence: { draftId: 'draft-1', to: 'broker@example.com' } };
+  const dueAt = '2026-01-05T00:00:00Z';
+  const kase = { id: 'case-1', brokerId: 'broker', subjectId: 'subject-1', channel: 'email', state: 'submitted',
+    nextRecheckAt: dueAt, evidence: { draftId: 'draft-1', to: 'broker@example.com' } };
   const draft = {
     id: 'draft-1', generatedBy: 'privacy-optout', sendVia: 'api', status: 'sent', accountId: 'acct-1', to: ['broker@example.com'], cc: [],
     privacyMeta: { caseId: 'case-1', subjectId: 'subject-1' }, sendAttemptId: 'attempt-1',
@@ -381,7 +383,8 @@ describe('runVerificationPass', () => {
     getBroker.mockResolvedValue({ id: 'broker', urls: { home: 'https://example.com' } });
     listBrokerCases.mockResolvedValueOnce(cases).mockResolvedValueOnce([]);
     const messagesProvider = vi.fn(async () => ({ messages }));
-    const result = await runVerificationPass({ draftsProvider: async () => drafts, messagesProvider });
+    const now = new Date('2026-01-02T01:00:00Z');
+    const result = await runVerificationPass({ now, draftsProvider: async () => drafts, messagesProvider });
     return { result, messagesProvider };
   }
 
@@ -417,6 +420,42 @@ describe('runVerificationPass', () => {
     expect(result.advanced).toEqual([]);
     expect(transitionCase).not.toHaveBeenCalled();
   });
+  it.each([
+    ['a browser-sent request', { ...draft, sendVia: 'playwright' }],
+    ['a Gmail API request without a threaded reply', draft],
+  ])('checks removal for %s once its recheck is due', async (_label, sentDraft) => {
+    getBroker.mockResolvedValue({ id: kase.brokerId });
+    listBrokerCases.mockResolvedValue([kase]);
+    const messagesProvider = vi.fn(async () => ({ messages: [] }));
+    const removalProbe = vi.fn(async () => ({ verdict: 'not_found' }));
+    const options = { draftsProvider: async () => [sentDraft], messagesProvider, removalProbe };
+
+    await runVerificationPass({ ...options, now: new Date('2026-01-04T23:59:59Z') });
+    expect(removalProbe).not.toHaveBeenCalled();
+    const result = await runVerificationPass({ ...options, now: new Date(dueAt) });
+
+    expect(removalProbe).toHaveBeenCalledTimes(1);
+    expect(messagesProvider).toHaveBeenCalledTimes(sentDraft.sendVia === 'api' ? 2 : 0);
+    expect(result.confirmed).toEqual([{ caseId: kase.id, brokerId: kase.brokerId }]);
+    expect(transitionCase).toHaveBeenCalledExactlyOnceWith(kase.id, 'confirmed_removed', expect.objectContaining({ viaRescan: true }));
+  });
+  it.each([
+    [2, 'awaiting_processing', undefined, []],
+    [1, 'human_task_queued', 'optout_unfulfilled', [{ caseId: kase.id, brokerId: kase.brokerId }]],
+  ])('counts the first still-listed submitted probe with a limit of %i', async (limit, state, reason, unfulfilled) => {
+    const now = new Date(dueAt);
+    getBroker.mockResolvedValue({ id: kase.brokerId });
+    listBrokerCases.mockResolvedValue([kase]);
+    const removalProbe = vi.fn(async () => ({ verdict: 'found' }));
+
+    const result = await runVerificationPass({ now, maxVerificationRechecks: limit, removalProbe });
+
+    expect(removalProbe).toHaveBeenCalledTimes(1);
+    expect(result.unfulfilled).toEqual(unfulfilled);
+    const evidence = { ...kase.evidence, verificationRechecks: 1 };
+    const patch = reason ? { reason, evidence: { ...evidence, unfulfilledAt: now.toISOString() }, now } : { evidence, now };
+    expect(transitionCase).toHaveBeenCalledExactlyOnceWith(kase.id, state, patch);
+  });
   it('confirms removal only when a read-only re-scan returns not_found', async () => {
     const broker = { id: 'spokeo', urls: { search: 'https://www.spokeo.com/{firstName}-{lastName}/{state}' } };
     getBroker.mockResolvedValue(broker);
@@ -450,17 +489,17 @@ describe('runVerificationPass', () => {
     getBroker.mockResolvedValue(broker);
     const vault = await import('./privacyVault.js');
     vault.listScanEligibleValues.mockResolvedValue(SCAN_VALUES);
-    listBrokerCases.mockResolvedValue(['verification_pending', 'awaiting_processing'].map(state => ({
-      id: state, brokerId: broker.id, state,
+    listBrokerCases.mockResolvedValue(['submitted', 'verification_pending', 'awaiting_processing'].map(state => ({
+      id: state, brokerId: broker.id, state, nextRecheckAt: dueAt,
       evidence: { verificationRechecks: 2, listing_urls: ['https://broker.example.com/listing'] },
     })));
     const browserFetch = vi.fn(async () => rendered);
     const result = await runVerificationPass({
-      maxVerificationRechecks: 3,
+      now: new Date(dueAt), maxVerificationRechecks: 3,
       probeDeps: { fetchImpl: async () => ({ status, text: async () => html }), browserFetch, urlSafe: async () => true },
     });
 
-    expect(browserFetch).toHaveBeenCalledTimes(browsed ? 2 : 0);
+    expect(browserFetch).toHaveBeenCalledTimes(browsed ? 3 : 0);
     expect(transitionCase).not.toHaveBeenCalled();
     expect(result).toEqual({ advanced: [], confirmed: [], unfulfilled: [], reappeared: [] });
   });

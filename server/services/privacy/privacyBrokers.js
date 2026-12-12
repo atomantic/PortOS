@@ -64,7 +64,7 @@ const STATE_TRANSITIONS = Object.freeze({
   not_found: ['found', 'indirect_exposure', 'blocked'],
   blocked: ['found', 'not_found', 'indirect_exposure', 'optout_in_progress'],
   optout_in_progress: ['submitted'],
-  submitted: ['verification_pending'],
+  submitted: ['verification_pending', 'awaiting_processing'],
   verification_pending: ['awaiting_processing'],
   awaiting_processing: ['human_task_queued', 'found'],
   // Post-removal / requeue paths resume opt-out work.
@@ -115,7 +115,7 @@ export function assertTransition(from, to, { viaRescan = false } = {}) {
         { status: 400, code: 'CONFIRMED_REQUIRES_RESCAN' },
       );
     }
-    if (!['verification_pending', 'awaiting_processing', 'human_task_queued'].includes(from)) {
+    if (!['submitted', 'verification_pending', 'awaiting_processing', 'human_task_queued'].includes(from)) {
       throw new ServerError(
         `Invalid transition ${from} → confirmed_removed`,
         { status: 400, code: 'INVALID_STATE_TRANSITION' },

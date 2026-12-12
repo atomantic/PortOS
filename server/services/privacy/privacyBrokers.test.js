@@ -79,6 +79,7 @@ describe('assertTransition — valid paths', () => {
       ['found', 'optout_in_progress'],
       ['optout_in_progress', 'submitted'],
       ['submitted', 'verification_pending'],
+      ['submitted', 'awaiting_processing'],
       ['verification_pending', 'awaiting_processing'],
     ];
     for (const [from, to] of chain) expect(() => assertTransition(from, to)).not.toThrow();
@@ -102,14 +103,12 @@ describe('assertTransition — confirmed_removed is rescan-only', () => {
       .toThrowError(/only reachable from a verifying re-scan/i);
   });
 
-  it('accepts confirmed_removed from awaiting_processing WITH viaRescan', () => {
-    expect(() => assertTransition('awaiting_processing', 'confirmed_removed', { viaRescan: true })).not.toThrow();
+  it.each(['submitted', 'awaiting_processing'])('accepts confirmed_removed from %s via a rescan', (from) => {
+    expect(() => assertTransition(from, 'confirmed_removed', { viaRescan: true })).not.toThrow();
   });
 
-  it('rejects confirmed_removed from a submission state even with viaRescan', () => {
-    // A submission page can never confirm removal — only verification_pending /
-    // awaiting_processing / human_task_queued may.
-    expect(() => assertTransition('submitted', 'confirmed_removed', { viaRescan: true }))
+  it('rejects confirmed_removed before a request has been submitted even with viaRescan', () => {
+    expect(() => assertTransition('optout_in_progress', 'confirmed_removed', { viaRescan: true }))
       .toThrowError(/invalid transition/i);
   });
 
