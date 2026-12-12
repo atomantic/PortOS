@@ -689,6 +689,29 @@ describe('autopilot conductor', () => {
     expect(descs.some((d) => /canonVerify-stalled/.test(d))).toBe(false);
   });
 
+  it('gates only the pilot when later issues are still outlines', async () => {
+    const { seriesId, seasonId, issueId } = await seedComplete();
+    const later = await issuesSvc.createIssue({ seriesId, seasonId, title: 'Later', number: 2 });
+    await issuesSvc.updateStage(later.id, 'idea', ready('later beats'));
+    await autopilot.startSeriesAutopilot(seriesId, { productionScope: 'first-issue', includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(checkSeriesCanonReadiness).toHaveBeenCalledWith(seriesId, { sourceStages: ['comicScript'], issueId });
+    expect(visualSpies.enqueueComicCover).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports missing scripts instead of zero undescribed nouns', async () => {
+    const { seriesId, issueId } = await seedComplete();
+    state.canonReady = false;
+    state.canonBlockingIssues = [{ issueId, number: 1, none: [], missingSourceStages: ['comicScript'] }];
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', reason: expect.stringContaining('Missing visual scripts'),
+      residualFindings: [expect.objectContaining({ problem: expect.stringContaining('comicScript') })],
+    });
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
   it('proceeds to visuals once canon is ready', async () => {
     state.canonReady = true;
     const { seriesId } = await seedComplete();

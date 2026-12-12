@@ -332,7 +332,10 @@ export function resolveNextStep(series, issues, runState = {}, options = {}) {
   // can't render a name). Runs once per run; the gate blocks (pauses) on
   // undescribed drawn nouns. Only relevant when visuals will be produced.
   if (VISUAL_DRAFT_ENABLED && wantsVisual(options) && wantsComic(series, options) && !runState.canonVerified) {
-    return { kind: 'canonVerify', reason: 'canon descriptive integrity not yet verified this run' };
+    return {
+      kind: 'canonVerify', reason: 'canon descriptive integrity not yet verified this run',
+      ...(options.productionScope === 'first-issue' && production.length ? { issueId: production[0].id } : {}),
+    };
   }
 
   // STEP 6 — draft visuals (cover + back + all interior pages).

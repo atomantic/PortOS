@@ -59,7 +59,7 @@ export async function dispatchStep(sId, step, record) {
     case 'revisionCycle':
       return runRevisionCycle(sId, record);
     case 'canonVerify':
-      return runCanonVerify(sId, record);
+      return runCanonVerify(sId, record, step.issueId);
     case 'visualDraft':
       return runVisualDraft(sId, step.issueId, record);
     case 'produceTeaser':

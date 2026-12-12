@@ -285,10 +285,14 @@ export async function checkIssueCanonReadiness(issueId, {
  * series-level roll-up: `ready` (no issue has an undescribed drawn noun),
  * `blockingIssues[]`, and the de-duplicated `undescribed[]` noun list.
  */
-export async function checkSeriesCanonReadiness(seriesId, { thinChars = CANON_THIN_CHARS, sourceStages = null } = {}) {
+export async function checkSeriesCanonReadiness(seriesId, { thinChars = CANON_THIN_CHARS, sourceStages = null, issueId = null } = {}) {
   const series = await getSeries(seriesId);
   const canon = await getSeriesCanon(series).catch(() => ({ characters: [], places: [], objects: [] }));
-  const issues = await listIssues({ seriesId });
+  const all = await listIssues({ seriesId });
+  // A pilot gates only the issue the resolver will draw. A deleted/moved
+  // issue must never turn a scoped readiness check into an empty success.
+  const issues = issueId == null ? all : all.filter((issue) => issue.id === issueId);
+  if (issueId != null && !issues.length) throw new Error('Visual production issue no longer belongs to this series');
   const perIssue = [];
   for (const issue of issues) {
     perIssue.push(await checkIssueCanonReadiness(issue.id, {
