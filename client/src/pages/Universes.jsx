@@ -247,6 +247,8 @@ export default function Universes() {
                         </Link>
                         <SyncBadge
                           status={syncBadgeStatus(sync, u.id)}
+                          configuredPeerCount={sync.configuredPeerCount}
+                          reportedPeerCount={sync.byPeer?.get(u.id)?.length}
                           onClick={() => navigate(`/universes/${encodeURIComponent(u.id)}/sync`)}
                         />
                       </div>
@@ -297,6 +299,8 @@ export default function Universes() {
                   <SyncToPeerButton recordKind="universe" recordId={u.id} compact />
                   <SyncBadge
                     status={syncBadgeStatus(sync, u.id)}
+                    configuredPeerCount={sync.configuredPeerCount}
+                    reportedPeerCount={sync.byPeer?.get(u.id)?.length}
                     onClick={() => navigate(`/universes/${encodeURIComponent(u.id)}/sync`)}
                   />
                 </div>

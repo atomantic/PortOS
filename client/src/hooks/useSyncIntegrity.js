@@ -1,5 +1,5 @@
 /**
- * Fetches per-kind integrity diff from every eligible online peer.
+ * Fetches per-kind integrity diff from every online peer configured for the category.
  *
  * Reduces to worst-case `statusById` + `byPeer` breakdown maps. Use when: Federated media sync
  * integrity UI — badges, drawers, peer breakdown.
@@ -55,6 +55,7 @@ function worstStatus(a, b) {
  * @returns {{
  *   loading: boolean,
  *   error: Error|null,
+ *   configuredPeerCount: number|null,
  *   noSyncingPeers: boolean,
  *   integrityUnavailable: boolean,
  *   statusById: Map<string, string>,
@@ -65,7 +66,7 @@ function worstStatus(a, b) {
  *
  * `statusById`  — Map<recordId, worst status across all queried peers>
  * `byPeer`      — Map<recordId, [{peerId, peerName, status}, …]> for drawer breakdowns
- * `noSyncingPeers` — true when no online peer has the matching category enabled
+ * `noSyncingPeers` — true when no peer is configured for the matching category
  * `unavailablePeers` — per-peer reasons for peers that could not report
  *   integrity, e.g. peer-unreachable vs peer-too-old.
  * `integrityUnavailable` — true when eligible peers DO exist but none returned
@@ -105,7 +106,7 @@ export function syncBadgeStatus(sync, recordId) {
 export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [noSyncingPeers, setNoSyncingPeers] = useState(false);
+  const [configuredPeerCount, setConfiguredPeerCount] = useState(null);
   const [integrityUnavailable, setIntegrityUnavailable] = useState(false);
   const [statusById, setStatusById] = useState(() => new Map());
   const [byPeer, setByPeer] = useState(() => new Map());
@@ -129,12 +130,11 @@ export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
         peers = data?.peers ?? [];
       }
 
-      // Filter to online peers that have the matching sync category enabled.
+      // Filter to configured peers that have the matching sync category enabled.
       const category = KIND_TO_CATEGORY[kind];
       const eligiblePeers = (peers || []).filter(
         (p) =>
           p.enabled !== false &&
-          p.status === 'online' &&
           p.syncEnabled !== false &&
           p.instanceId &&
           category &&
@@ -146,7 +146,7 @@ export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
       if (gen !== genRef.current) return; // stale
 
       if (eligiblePeers.length === 0) {
-        setNoSyncingPeers(true);
+        setConfiguredPeerCount(0);
         setIntegrityUnavailable(false);
         setStatusById(new Map());
         setByPeer(new Map());
@@ -155,13 +155,14 @@ export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
         return;
       }
 
-      setNoSyncingPeers(false);
-
-      // Fetch integrity from all eligible peers in parallel. Failures for
+      // Fetch integrity from online eligible peers in parallel. Failures for
       // individual peers are swallowed (fetchSyncIntegrity is silent; unavailable
       // peers surface via the `available:false` payload rather than throwing).
       const results = await Promise.all(
         eligiblePeers.map(async (peer) => {
+          if (peer.status !== 'online') {
+            return { peer, data: { available: false, reason: 'peer-unreachable' } };
+          }
           try {
             const data = recordId
               ? await fetchSyncIntegrity(peer.instanceId, kind, recordId)
@@ -212,6 +213,7 @@ export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
       // too-old / unreachable / fetch-failed). Without flagging this, every
       // statusById.get(id) is undefined and the badge silently disappears even
       // though sync IS configured — callers render a neutral badge off this.
+      setConfiguredPeerCount(eligiblePeers.length);
       setIntegrityUnavailable(!anyAvailable);
       setStatusById(newStatusById);
       setByPeer(newByPeer);
@@ -228,5 +230,5 @@ export function useSyncIntegrity(kind, { peers: peersProp, recordId } = {}) {
     run();
   }, [run]);
 
-  return { loading, error, noSyncingPeers, integrityUnavailable, statusById, byPeer, unavailablePeers, refresh: run };
+  return { loading, error, configuredPeerCount, noSyncingPeers: configuredPeerCount === 0, integrityUnavailable, statusById, byPeer, unavailablePeers, refresh: run };
 }

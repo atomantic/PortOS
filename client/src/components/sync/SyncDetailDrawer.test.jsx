@@ -125,6 +125,20 @@ describe('SyncDetailDrawer', () => {
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 
+  it('explains why a pull that exceeds the size limit was refused', async () => {
+    mockUseSyncIntegrity.mockReturnValue(defaultHookState({
+      byPeer: buildByPeer([{ peerId: 'peer-a', peerName: 'void', status: 'peer-only' }]),
+    }));
+    mockPullRecordFromPeer.mockResolvedValue({ pulled: false, reason: 'payload-too-large' });
+
+    render(<SyncDetailDrawer kind="mediaCollection" recordId={RECORD_ID} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /pull from peer/i }));
+
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(
+      'Nothing pulled from void — the record exceeds the sync size limit',
+    ));
+  });
+
   it('offers BOTH pull and push for an assets-missing record (ambiguous direction)', async () => {
     mockUseSyncIntegrity.mockReturnValue(defaultHookState({
       byPeer: buildByPeer([{ peerId: 'peer-a', peerName: 'void', status: 'assets-missing' }]),
@@ -245,6 +259,18 @@ describe('SyncDetailDrawer', () => {
     expect(screen.getByText(/sync status unavailable/i)).toBeInTheDocument();
     expect(screen.getByText(/peer offline or unreachable/i)).toBeInTheDocument();
     expect(screen.queryByText(/no peer data for this record/i)).not.toBeInTheDocument();
+  });
+
+  it('lists offline peers alongside peers that reported parity', () => {
+    mockUseSyncIntegrity.mockReturnValue(defaultHookState({
+      byPeer: buildByPeer([{ peerId: 'peer-b', peerName: 'null', status: 'in-parity' }]),
+      unavailablePeers: [{ peerId: 'peer-a', peerName: 'void', reason: 'peer-unreachable' }],
+    }));
+    render(<SyncDetailDrawer kind="mediaCollection" recordId={RECORD_ID} onClose={() => {}} />);
+    expect(screen.getByText('void')).toBeInTheDocument();
+    expect(screen.getByText(/peer offline or unreachable/i)).toBeInTheDocument();
+    expect(screen.getByText('In parity')).toBeInTheDocument();
+    expect(screen.queryByText(/enable it for a peer/i)).not.toBeInTheDocument();
   });
 
   it('shows per-peer breakdown from useSyncIntegrity', async () => {
