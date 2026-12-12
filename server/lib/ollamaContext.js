@@ -16,6 +16,10 @@ export const OLLAMA_AGENT_MIN_CONTEXT = 65536
 /** Ollama's own env knob for the daemon-wide default window. */
 export const OLLAMA_CONTEXT_ENV_VAR = 'OLLAMA_CONTEXT_LENGTH'
 
+// Native Ollama binds to IPv4 loopback by default. A hostname lookup for
+// localhost can reach a different daemon published on IPv6 at the same port.
+const DEFAULT_MANAGED_OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+
 const positiveInt = (value) => {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null
@@ -40,7 +44,7 @@ export function resolveOllamaContextLength(provider, env = process.env) {
  */
 export function managedOllamaBaseUrl(env = process.env) {
   const raw = String(env?.OLLAMA_URL || env?.OLLAMA_HOST || '').trim()
-  return raw || 'http://localhost:11434'
+  return raw || DEFAULT_MANAGED_OLLAMA_BASE_URL
 }
 
 /**
@@ -51,7 +55,7 @@ export function managedOllamaBaseUrl(env = process.env) {
 export function normalizeOllamaBaseUrl(raw) {
   let url = String(raw || '').trim().replace(/\/+$/, '').replace(/\/v1$/, '')
   if (url && !/^https?:\/\//i.test(url)) url = `http://${url}`
-  return url || 'http://localhost:11434'
+  return url || DEFAULT_MANAGED_OLLAMA_BASE_URL
 }
 
 /**

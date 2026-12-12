@@ -228,7 +228,7 @@ describe('resolveLlmEndpoint', () => {
   it('falls back to the default local backend for CLI/TUI providers', async () => {
     getProviderById.mockResolvedValue({ id: 'claude-code', type: 'cli', command: 'claude' });
     const ep = await resolveLlmEndpoint('claude-code');
-    expect(ep.apiBase).toBe('http://localhost:11434/v1');
+    expect(ep.apiBase).toBe('http://127.0.0.1:11434/v1');
     expect(ep.providerName).toBe('Ollama');
     expect(ep.apiKey).toBe('');
     expect(ep.defaultModel).toBeNull();
@@ -284,7 +284,7 @@ describe('resolveLlmEndpoint', () => {
     getProviderById.mockResolvedValue(null);
     const ep = await resolveLlmEndpoint();
     expect(getProviderById).toHaveBeenCalledWith('ollama');
-    expect(ep.apiBase).toBe('http://localhost:11434/v1');
+    expect(ep.apiBase).toBe('http://127.0.0.1:11434/v1');
   });
 });
 

@@ -72,7 +72,7 @@ beforeEach(() => {
 describe('Stacker News analysis endpoint', () => {
   it.each([
     [{ OLLAMA_HOST: '127.0.0.1:11500' }, 'http://127.0.0.1:11500/api/chat'],
-    [{}, 'http://localhost:11434/api/chat'],
+    [{}, 'http://127.0.0.1:11434/api/chat'],
   ])('posts to the configured Ollama daemon %j', async (env, url) => {
     const saved = { OLLAMA_URL: process.env.OLLAMA_URL, OLLAMA_HOST: process.env.OLLAMA_HOST };
     delete process.env.OLLAMA_URL; delete process.env.OLLAMA_HOST;
