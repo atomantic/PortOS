@@ -25,12 +25,11 @@ import { pickActiveLayoutId, recordManualLayoutPick } from '../lib/timeWindow.js
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
+const HEALTH_EVENTS = ['system:health:changed'];
 const APP_EVENTS = ['apps:changed'];
 
 // Optional dashboardState streams, fetched only when a visible widget `needs`
-// one. Health (the header status) and the Daily Driver read (it records the
-// first-visit-of-day signal, #2666) are always fetched; apps has its own error
-// and settled tracking below.
+// one. The Daily Driver read records the first-visit-of-day signal (#2666).
 const OPTIONAL_STREAMS = {
   tribeCare: () => getTribeCareSummary({ silent: true }),
   feeds: () => getFeedStats({ silent: true }),
@@ -53,8 +52,6 @@ export default function Dashboard() {
   // null means the first apps read has not completed. Keep that distinct from
   // a successful empty response so the Apps tile cannot flash its empty-state
   // CTA while an existing installation is still being read.
-  // undefined = first read pending; null = read failed; object = online.
-  const [health, setHealth] = useState(undefined);
   const [streams, setStreams] = useState({});
   const [dailyDriver, setDailyDriver] = useState(null);
   const [layoutsError, setLayoutsError] = useState(null);
@@ -94,17 +91,6 @@ export default function Dashboard() {
     [instanceFeatureList],
   );
 
-  const refreshHealth = useCallback(async () => {
-    // Keep the last good snapshot visible when a manual refresh hits a
-    // transient failure; only a failed FIRST read marks the server offline.
-    const data = await getSystemHealth({ silent: true }).catch(() => undefined);
-    if (data) setHealth(data);
-    else setHealth((prev) => (prev === undefined ? null : prev));
-    return data;
-  }, []);
-
-  // Health and the Daily Driver are always-on reads, and apps has its own
-  // fetcher, so names without an OPTIONAL_STREAMS entry are skipped here.
   const fetchStreams = useCallback((names) => Promise.all(names
     .filter((name) => Object.hasOwn(OPTIONAL_STREAMS, name))
     .map((name) => OPTIONAL_STREAMS[name]()
@@ -187,6 +173,12 @@ export default function Dashboard() {
   neededRef.current = neededStreams;
   const fetchedStreamsRef = useRef(new Set());
 
+  const needsHealth = neededStreams.includes('health');
+  const { data: health, loading: healthLoading, refetch: refreshHealth } = useSocketResource(
+    ({ signal }) => getSystemHealth({ silent: true, signal }),
+    { namespace: 'readiness', events: HEALTH_EVENTS, enabled: needsHealth, resourceKey: needsHealth }
+  );
+
   const { data: apps, loading: appsLoading, error: appsFailure, refetch: fetchApps } = useSocketResource(
     () => getApps(), { events: APP_EVENTS, enabled: neededStreams.includes('apps') }
   );
@@ -231,7 +223,7 @@ export default function Dashboard() {
     const needed = neededRef.current;
     needed.forEach((name) => fetchedStreamsRef.current.add(name));
     await Promise.all([
-      refreshHealth(),
+      includeApps && needed.includes('health') ? refreshHealth() : null,
       // GET records the first-visit-of-day signal (issue #2666); a failure just
       // hides the Daily Driver card via its gate. No LLM calls here.
       getDailyDriverState().catch(() => null).then(setDailyDriver),
@@ -388,7 +380,7 @@ export default function Dashboard() {
 
   // Grey while the first health read is pending, so a slow read on a phone
   // doesn't flash "offline" red at a server that is up.
-  const healthLabel = health ? 'Server online' : health === undefined ? 'Checking server' : 'Server offline';
+  const healthLabel = health ? 'Server online' : healthLoading ? 'Checking server' : 'Server offline';
 
   return (
     <div className="space-y-6">
@@ -400,12 +392,12 @@ export default function Dashboard() {
         title="Dashboard"
         actions={(
           <>
-            <span
+            {(!layoutKnown || needsHealth) && <span
               role="status"
-              className={`text-sm ${health ? 'text-port-success' : health === undefined ? 'text-gray-400' : 'text-port-error'}`}
+              className={`text-sm ${health ? 'text-port-success' : healthLoading ? 'text-gray-400' : 'text-port-error'}`}
             >
               {healthLabel}
-            </span>
+            </span>}
             {layoutsConfirmed && layouts.length > 0 && !editingGrid && (
               <LayoutPicker
                 layouts={layouts}

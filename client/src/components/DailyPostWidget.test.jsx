@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
@@ -31,6 +31,20 @@ describe('DailyPostWidget', () => {
     mock.getInstanceFeatures.mockResolvedValue({
       features: [{ id: 'post', enabled: false }],
     });
+  });
+
+  it('offers a retry instead of a zero streak when stats fail', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockRejectedValue(new Error('Offline'));
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('0 days')).not.toBeInTheDocument();
+    mock.getPostStats.mockResolvedValue({ currentStreak: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('2 days')).toBeInTheDocument();
   });
 
   it('does not collect or render POST metrics when the feature is disabled', async () => {

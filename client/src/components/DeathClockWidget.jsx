@@ -1,26 +1,26 @@
 // Shows the configured death-clock countdown on the dashboard.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { Link } from '../lib/router/index.js';
 import { Skull } from './icons';
 import { getDeathClock } from '../services/apiMeatspace.js';
 import DeathClockCountdown from './DeathClockCountdown';
+import WidgetUnavailable from './dashboard/WidgetUnavailable.jsx';
+
+const EVENTS = ['meatspace:death-clock:changed'];
 
 export default function DeathClockWidget() {
-  const [deathData, setDeathData] = useState(null);
-  const [loaded, setLoaded] = useState(false);
+  const { data: deathData, error, refetch } = useSocketResource(
+    ({ signal }) => getDeathClock({ silent: true, signal }), { events: EVENTS }
+  );
 
-  const fetchData = useCallback(async () => {
-    const data = await getDeathClock({ silent: true }).catch(() => null);
-    setDeathData(data);
-    setLoaded(true);
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  if (!loaded || deathData?.error || !deathData?.deathDate) return null;
+  if (error && !deathData) return (
+    <div className="bg-port-card border border-port-border rounded-xl p-4">
+      <h2 className="mb-2 text-sm font-semibold text-white">Meatspace Time Remaining</h2>
+      <WidgetUnavailable onRetry={refetch} />
+    </div>
+  );
+  if (deathData?.error || !deathData?.deathDate) return null;
 
   return (
     <Link

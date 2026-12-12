@@ -11,6 +11,7 @@ import { getGoals } from '../../../services/apiGoals.js';
 import { getPostRecommendations, getPostStats } from '../../../services/apiMeatspace.js';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
+import WidgetUnavailable from '../WidgetUnavailable.jsx';
 
 // Resolve a feature-area icon NAME (kept as a string in goalFeatureMap so that
 // module stays React-free and server-mirrorable) to a lucide component.
@@ -30,6 +31,7 @@ const AREA_ICONS = {
 // `!handledToday`, so a handled day removes the card (no reserved empty cell).
 // "Dismiss" / "all done" marks the day handled and refetches so the gate hides it.
 export default function DailyDriverWidget({ dashboardState }) {
+  const [attempt, setAttempt] = useState(0);
   const [post, setPost] = useState(null);
   const [topRec, setTopRec] = useState(null);
   const [autobiography, setAutobiography] = useState(null);
@@ -87,7 +89,7 @@ export default function DailyDriverWidget({ dashboardState }) {
     return () => {
       active = false;
     };
-  }, [postEnabled, autobiographyEnabled]);
+  }, [postEnabled, autobiographyEnabled, attempt]);
 
   // Mark the day handled, then refetch dashboard state so the registry gate
   // drops the card (which unmounts this widget). On failure, re-enable the
@@ -133,7 +135,12 @@ export default function DailyDriverWidget({ dashboardState }) {
 
       <div className="flex-1 overflow-y-auto space-y-3">
         {/* ① Daily POST — omitted entirely when this install does not use POST. */}
-        {postEnabled && (
+        {postEnabled && (!post ? (
+          <div className="p-2 rounded-lg border border-port-border">
+            <div className="text-sm font-medium text-white">Daily POST</div>
+            <WidgetUnavailable onRetry={() => setAttempt(n => n + 1)} />
+          </div>
+        ) : (
           <Link
             to="/post/launcher"
             className="flex items-center gap-2 p-2 rounded-lg border border-port-border hover:border-gray-600 transition-colors"
@@ -157,7 +164,7 @@ export default function DailyDriverWidget({ dashboardState }) {
               </span>
             )}
           </Link>
-        )}
+        ))}
 
         {autobiographyEnabled && autobiography?.enabled && (
           <Link

@@ -7,6 +7,7 @@ import { getPostStats, getPostConfig, getPostRecommendations } from '../services
 import { streakGlyph } from '../lib/streakGlyph.js';
 import { computeGoalProgress } from './meatspace/post/constants';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import WidgetUnavailable from './dashboard/WidgetUnavailable.jsx';
 
 // Surfaces the daily POST cognitive self-test on the dashboard: today's
 // completion status, the current practice streak, the top "what to practice
@@ -14,6 +15,7 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 // launcher. Self-fetches (the dashboardState payload doesn't carry POST data),
 // mirroring DeathClockWidget.
 export default function DailyPostWidget() {
+  const [attempt, setAttempt] = useState(0);
   const [stats, setStats] = useState(null);
   const [statsWeek, setStatsWeek] = useState(null);
   const [config, setConfig] = useState(null);
@@ -54,11 +56,18 @@ export default function DailyPostWidget() {
     return () => {
       active = false;
     };
-  }, [featureEnabled]);
+  }, [featureEnabled, attempt]);
 
   if (!loaded || loadedForFeature !== featureEnabled || !featureEnabled) return null;
 
-  const streak = stats?.currentStreak ?? 0;
+  if (!stats) return (
+    <div className="bg-port-card border border-port-border rounded-xl p-4">
+      <h2 className="mb-2 text-sm font-semibold text-white">Daily POST</h2>
+      <WidgetUnavailable onRetry={() => setAttempt(n => n + 1)} />
+    </div>
+  );
+
+  const streak = stats.currentStreak ?? 0;
   const longest = stats?.longestStreak ?? 0;
   const completedToday = !!stats?.completedToday;
   const todayScore = stats?.todayScore;
@@ -68,7 +77,7 @@ export default function DailyPostWidget() {
   // unavailable, so those simply don't render on the compact widget).
   const goalRows = computeGoalProgress(config?.goals, {
     currentStreak: streak,
-    weekSessions: statsWeek?.sessionCount ?? 0,
+    weekSessions: statsWeek?.sessionCount,
   }).slice(0, 2);
 
   return (
