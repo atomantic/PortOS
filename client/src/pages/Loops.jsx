@@ -28,6 +28,18 @@ import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 
+function formatLoopInterval(ms) {
+  const formatted = formatDurationMs(ms);
+  return formatted.replace(/\s+0\s*(?:ms|s|m|h|d)$/, '');
+}
+
+function formatCustomInterval(ms) {
+  for (const [unit, multiplier] of [['d', 86_400_000], ['h', 3_600_000], ['m', 60_000], ['s', 1_000]]) {
+    if (ms % multiplier === 0) return `${ms / multiplier}${unit}`;
+  }
+  return `${ms}ms`;
+}
+
 const INTERVAL_PRESETS = [
   { value: '30s', ms: 30_000 },
   { value: '1m', ms: 60_000 },
@@ -59,7 +71,7 @@ function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
   const editing = Boolean(loop);
   const [initial] = useState(() => ({
     prompt: loop?.prompt ?? '',
-    interval: loop ? INTERVAL_PRESETS.find(preset => preset.ms === loop.intervalMs)?.value ?? `${loop.intervalMs}ms` : '10m',
+    interval: loop ? INTERVAL_PRESETS.find(preset => preset.ms === loop.intervalMs)?.value ?? formatCustomInterval(loop.intervalMs) : '10m',
     name: loop?.name ?? '',
     cwd: loop?.cwd ?? '',
     providerId: loop?.providerId ?? '',
@@ -157,9 +169,10 @@ function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
                 value={customInterval}
                 onChange={e => setCustomInterval(e.target.value)}
                 placeholder="custom"
-                className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+                className="w-24 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
               />
             </div>
+            <p className="mt-1 text-xs text-gray-500">e.g. 45s, 15m, 2h, 1d</p>
           </div>
 
           <div className="flex-1 min-w-[150px]">
@@ -297,11 +310,13 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
           aria-expanded={expanded}
           aria-label={loop.name}
         />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-gray-200 truncate">{loop.name}</span>
+        <div className="flex-1 min-w-0 @container/card">
+          <div className="min-w-0">
+            <span className="block text-sm font-medium text-gray-200 line-clamp-2 break-words" title={loop.name}>{loop.name}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
             <StatusBadge loop={loop} />
-            <span className="text-xs text-gray-500">every {formatDurationMs(loop.intervalMs)}</span>
+            <span className="text-xs text-gray-500">every {formatLoopInterval(loop.intervalMs)}</span>
           </div>
           <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-500">
             <span>#{loop.currentIteration || 0} iterations</span>
@@ -310,7 +325,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2 pointer-events-none [&_button]:pointer-events-auto">
+        <div className="relative z-10 flex flex-wrap items-center gap-2 pointer-events-none [&_button]:pointer-events-auto @min-[12rem]/card:ml-auto @max-[12rem]/card:w-full @max-[12rem]/card:justify-start">
           <button type="button" disabled={actionDisabled} onClick={() => setEditing(true)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Edit" aria-label="Edit">
             <Pencil size={14} />
           </button>
