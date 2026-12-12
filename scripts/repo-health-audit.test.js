@@ -73,7 +73,7 @@ describe('repository health audit', () => {
     write('client/src/components/Incomplete.jsx', 'export default <div>');
     write('client/src/components/Unreferenced.jsx');
     expect((await audit(root, 'hygiene')).hygiene).toEqual({
-      status: 'partial', testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
+      status: 'partial', testSupport: [], testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
       unreadable: ['client/src/components/Incomplete.jsx'], staleDeclarations: [],
     });
   });
@@ -97,7 +97,7 @@ describe('repository health audit', () => {
       spawn(process.execPath, [fileURLToPath(new URL('./runner.test.fixture.mjs', import.meta.url))]);
     `);
     expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
-      status: 'complete', testOnly: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
+      status: 'complete', testOnly: [], testSupport: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
     });
   });
 

@@ -175,6 +175,10 @@ async function runAreaDiscovery(query) {
     const isDirectory = lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory();
     if (relativeFile && isDirectory) {
       const tracked = trackedFiles(ROOT, [`:(top,glob)${file}/**`]);
+      if (!tracked.length) {
+        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        return 1;
+      }
       const counts = new Map(FEATURE_AREAS.map(({ id }) => [id, 0]));
       let shared = 0;
       for (const path of tracked) {
@@ -189,6 +193,10 @@ async function runAreaDiscovery(query) {
       return 0;
     }
     if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file) || isDirectory !== false) {
+      if (query.includes('/') || query.includes('\\')) {
+        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        return 1;
+      }
       const matches = FEATURE_AREAS.filter(({ id, label, codeGlobs }) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
       for (const { id, label } of matches) console.log(`${id} — ${label}`);
       console.log('Run --area alone to list all feature areas.');

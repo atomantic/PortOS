@@ -198,7 +198,7 @@ describe('repository discovery from the CLI', () => {
     expect(result.stdout.trim()).toBe('shared code: no feature area (server/lib/featureAreas.js)');
   });
 
-  it.each(['server/services/xSavedNotTracked.js', 'server/services/persistent', 'server/services/xSaved*', '../outside.js'])(
+  it.each(['server/services/xSavedNotTracked.js', 'server/services/xSaved*', '../outside.js'])(
     'reports %s as an invalid tracked-file lookup',
     (file) => {
       const result = run('--area', file);
@@ -216,6 +216,12 @@ describe('repository discovery from the CLI', () => {
       expect(result.stderr).toContain('Usage:');
     },
   );
+
+  it('reports area ownership counts for tracked directories', () => {
+    const result = run('--area', 'server/services/persistent');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/cos — Chief of Staff: \d+ files/);
+  });
 
   it('lists feature areas and suggests matching ids for unknown terms', () => {
     const list = spawnSync(process.execPath, [SCRIPT, '--area'], { encoding: 'utf8' });
