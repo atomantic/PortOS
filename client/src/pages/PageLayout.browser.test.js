@@ -8,6 +8,7 @@ import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
+import { ASYNC_UTIL_TIMEOUT_MS } from '../test/timeouts.js';
 
 const chrome = resolveTestChrome();
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -203,10 +204,14 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await initial.evaluate(element => element.focus({ preventScroll: true }));
       const strip = page.getByRole('tablist');
       await strip.evaluate(element => {
-        window.tabScrollEnd = new Promise(resolve => element.addEventListener('scrollend', resolve, { once: true }));
+        window.tabScrollEnded = false;
+        element.addEventListener('scrollend', () => { window.tabScrollEnded = true; }, { once: true });
       });
       await page.keyboard.press('End');
-      await page.evaluate(() => window.tabScrollEnd);
+      await expect.poll(() => page.evaluate(() => window.tabScrollEnded), {
+        message: 'Expected the tab strip to finish scrolling after End',
+        timeout: ASYNC_UTIL_TIMEOUT_MS,
+      }).toBe(true);
       const selected = page.getByRole('tab', { name: 'Example section 11', selected: true, exact: true });
       expect(await tabIsInsideStrip(selected)).toBe(true);
       expect(await selected.textContent()).toBe('Example section 11');
