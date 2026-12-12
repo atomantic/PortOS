@@ -34,11 +34,10 @@ export const isGuardTest = (relPath) => GUARD_TEST_RE.test(relPath);
  * The structural guard runners and the directory each loads its checks from
  * (#16996). A check is a `*.test.js` module in one of those directories; the
  * Vitest configs exclude them, so a check runs only inside its runner, in one
- * worker over one shared corpus (guardCorpus.js). The server checks are split by
- * subject into three runners of similar cost, so they fill the pool's workers in
- * parallel (three locally under the agent budget, four on hosted CI); the client
- * pool has two workers and two runners. A new check goes in the directory whose
- * subject it scans, and its placement is its registration.
+ * worker over one shared corpus (guardCorpus.js). Vitest schedules the three
+ * server runners in its exclusive project (#22825). The client pool has two
+ * workers and two runners. A new check goes in the directory whose subject it
+ * scans, and its placement is its registration.
  */
 export const GUARD_CHECK_DIRS = Object.freeze([
   // Conventions over runtime source: rejection ownership, logging, spawning, timers, parameters,

@@ -212,6 +212,21 @@ describe('vitestRunnerSelection', () => {
     }
   });
 
+  it('collects the aggregate server guards only in the exclusive group, including in focused runs', () => {
+    const guards = [
+      'test/guards/modules.guard.test.js',
+      'test/guards/repo.guard.test.js',
+      'test/guards/runtime.guard.test.js',
+    ];
+    for (const include of [null, ['lib/a.test.js', ...guards]]) {
+      const [parallel, capture] = vitestCaptureProjects({ include: include ?? ['**/*.test.js'], exclude: [] },
+        { selection: { include, exclude: [] } });
+      expect(parallel.test.exclude).toEqual(expect.arrayContaining(guards));
+      expect(capture.test.include).toEqual(include === null ? expect.arrayContaining(guards) : guards);
+      expect(capture.test.fileParallelism).toBe(false);
+    }
+  });
+
   it('refuses a selection it cannot read rather than widening to the whole suite', () => {
     dir = mkdtempSync(join(tmpdir(), 'portos-selection-'));
     const path = join(dir, 'selection.json');

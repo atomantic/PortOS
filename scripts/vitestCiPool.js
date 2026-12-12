@@ -97,6 +97,11 @@ export const EXCLUSIVE_TESTS = [
   'lib/workTracker.trackerInstructions.test.js',
   // The planner's real-tree walks and nested CLI runs need the quiet worker.
   '../scripts/ci-test-plan.test.js',
+  // Whole-tree scans compete for filesystem and CPU time with ordinary suites.
+  // Let each aggregate guard keep its existing deadlines on the quiet worker.
+  'test/guards/modules.guard.test.js',
+  'test/guards/repo.guard.test.js',
+  'test/guards/runtime.guard.test.js',
   // Three real nested runners need quiet startup, with owned cancellation.
   '../scripts/workspaceCaches.test.js',
   // Real nested launchers and Git subprocess workflows exceeded their existing
