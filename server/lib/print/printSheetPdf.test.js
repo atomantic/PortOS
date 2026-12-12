@@ -1,7 +1,8 @@
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { buildPrintSheetPdf } from './printSheetPdf.js';
-import { mmToPt } from './printLayout.js';
-import { summarizePdf, textRuns } from '../../test/pdfStructure.js';
+import { PRINT_COPIES_MAX, mmToPt } from './printLayout.js';
+import { readPdf, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
 
 const art = { 'front.png': PDF_IMAGE_FIXTURES['rgb8.png'], 'back.png': PDF_IMAGE_FIXTURES['rgb8.png'] };
@@ -65,5 +66,46 @@ describe('print sheet PDF', () => {
     expect(pages).toBeGreaterThanOrEqual(1);
     const text = summarizePdf(bytes).pages.flatMap((p) => textRuns(p).map((t) => t.text));
     expect(text).toEqual(expect.arrayContaining(['Test game', 'Setup', 'Scoring', 'Most points wins.']));
+  });
+
+  it('rejects a run past the piece cap and a negative copy count prints nothing', async () => {
+    const items = Array.from({ length: 50 }, (_, i) => card({ name: `Card ${i}`, copies: PRINT_COPIES_MAX, backImageRef: null, imageRef: null }));
+    await expect(build({ sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items }] })).rejects.toMatchObject({ code: 'PRINT_TOO_LARGE' });
+    const empty = await build({ sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [card({ copies: -4, backImageRef: null, imageRef: null })] }] });
+    expect(textRuns(summarizePdf(empty.bytes).pages[0]).map((t) => t.text)).toContain('Nothing to print.');
+  });
+
+  it('skips a PNG whose header claims more pixels than a sheet can use', async () => {
+    const bomb = Buffer.alloc(64);
+    bomb.writeUInt32BE(0x89504e47, 0);
+    bomb.writeUInt32BE(0x0d0a1a0a, 4);
+    bomb.writeUInt32BE(90_000, 16);
+    bomb.writeUInt32BE(90_000, 20);
+    const read = async (name) => (name === 'bomb.png' ? bomb : readImage(name));
+    const { missingArt, unreadableArt } = await buildPrintSheetPdf({
+      paper: 'letter',
+      sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [card({ name: 'Bomb', imageRef: 'bomb.png', backImageRef: null })] }],
+    }, { readImage: read });
+    expect(unreadableArt).toEqual(['bomb.png']);
+    expect(missingArt).toEqual(['Bomb']);
+  });
+
+  it('keeps crop marks on the page and shortens a caption that would run off it', async () => {
+    const label = 'N'.repeat(400);
+    const { bytes } = await build({
+      bleedMm: 2.8,
+      marginMm: 5,
+      sections: [{ label, widthMm: 63, heightMm: 88, items: [card({ backImageRef: null })] }],
+    });
+    const doc = readPdf(bytes);
+    const pages = doc.resolve(doc.resolve(doc.resolve(doc.trailer.Root).entries.Pages).entries.Kids);
+    const content = inflateSync(doc.resolve(doc.resolve(pages[0]).entries.Contents).data).toString('latin1');
+    const coords = [...content.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) [ml]/g)].map((match) => [Number(match[1]), Number(match[2])]);
+    expect(coords.length).toBeGreaterThan(0);
+    const media = summarizePdf(bytes).pages[0].mediaBox.split(' ').map(Number);
+    expect(coords.every(([x, y]) => x >= -0.01 && y >= -0.01 && x <= media[2] + 0.01 && y <= media[3] + 0.01)).toBe(true);
+    const caption = textRuns(summarizePdf(bytes).pages[0]).find((run) => run.text.endsWith('...'));
+    expect(caption?.text.startsWith('N')).toBe(true);
+    expect(caption.x).toBeLessThan(20);
   });
 });

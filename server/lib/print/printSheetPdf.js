@@ -17,12 +17,14 @@
  * item on that page has a back.
  */
 
+import { ServerError } from '../errorHandler.js';
 import { createPdf, rgb } from '../pdfWriter.js';
 import { readImageFromMedia, embedImageBytes } from '../pdfImageEmbed.js';
 import { wrapToWidth } from '../pdfTextWrap.js';
 import {
-  PRINT_DEFAULTS, PRINT_LARGE_MODE, mmToPt, printBoxCropMarks, printDuplexFlip, printGridCell, printGridCropMarks,
-  printGridLayout, printPaperSize, printTileLayout,
+  PRINT_DEFAULTS, PRINT_LARGE_MODE, PRINT_PAGES_MAX, PRINT_PIECES_MAX, clampPrintMark, mmToPt, printBoxCropMarks,
+  printCopyCount, printDuplexFlip, printGridCell, printGridCropMarks, printGridLayout, printPaperSize, printRunCount,
+  printRunSlots, printTileLayout,
 } from './printLayout.js';
 
 const GREY = rgb(0.6, 0.6, 0.6);
@@ -31,16 +33,67 @@ const WHITE = rgb(1, 1, 1);
 const MARK_PT = 0.3;
 const READ_OPTS = { subject: 'print artwork' };
 const EMBED_OPTS = { unsupportedCode: 'PRINT_PDF_UNSUPPORTED_IMAGE' };
+// One image, and the whole sheet, stay bounded. A PNG bomb is a small file
+// with a huge header; a real card render is a few megabytes.
+const IMAGE_BYTES_MAX = 32 * 1024 * 1024;
+const IMAGE_PIXELS_MAX = 80_000_000;
+const IMAGE_TOTAL_BYTES_MAX = 256 * 1024 * 1024;
 
-// Copies per item are capped so a 500-token stack cannot build a
-// thousand-page file by accident; the caller reports the cap.
-export const PRINT_COPIES_MAX = 200;
+const asBuffer = (bytes) => (Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+
+// PNG width and height sit in IHDR, 16 bytes into a well-formed file.
+function pngPixels(bytes) {
+  const buf = asBuffer(bytes);
+  if (buf.length < 24 || buf[0] !== 0x89 || buf.toString('latin1', 1, 4) !== 'PNG') return null;
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  if (!width || !height || width > 100_000 || height > 100_000) return IMAGE_PIXELS_MAX + 1;
+  return width * height;
+}
+
+function assertPrintBudget(description, opts) {
+  let pieces = 0;
+  let pages = 0;
+  for (const section of description.sections || []) {
+    if (!section.items?.length) continue;
+    const count = printRunCount(section.items);
+    pieces += count;
+    const layout = printGridLayout({
+      trimWidthMm: section.widthMm, trimHeightMm: section.heightMm, paper: opts.paper, bleedMm: opts.bleedMm, marginMm: opts.marginMm,
+    });
+    if (layout) {
+      const sheets = count > 0 ? Math.ceil(count / layout.perPage) : 0;
+      const backs = opts.backs && section.items.some((item) => item.backImageRef && printCopyCount(item.copies) > 0);
+      pages += sheets * (backs ? 2 : 1);
+    } else if (opts.largeMode === PRINT_LARGE_MODE.SINGLE) {
+      pages += count;
+    } else {
+      const tiling = printTileLayout({
+        widthMm: section.widthMm, heightMm: section.heightMm, paper: opts.paper, marginMm: opts.marginMm, overlapMm: opts.overlapMm,
+      });
+      if (tiling.tooMany) {
+        throw new ServerError(
+          'A piece is too large to tile onto this paper. Choose a larger sheet or one oversize page.',
+          { status: 400, code: 'PRINT_TOO_LARGE' },
+        );
+      }
+      pages += count * tiling.tiles.length;
+    }
+  }
+  if (pieces > PRINT_PIECES_MAX || pages > PRINT_PAGES_MAX) {
+    throw new ServerError(
+      `This print is ${pieces} pieces (${pages} pages), over the limit of ${PRINT_PIECES_MAX} pieces and ${PRINT_PAGES_MAX} pages.`,
+      { status: 400, code: 'PRINT_TOO_LARGE' },
+    );
+  }
+}
 
 /**
  * @returns {Promise<{ bytes: Uint8Array, pages: number, missingArt: string[], unreadableArt: string[] }>}
  */
 export async function buildPrintSheetPdf(description, { readImage = (f) => readImageFromMedia(f, READ_OPTS) } = {}) {
   const opts = { ...PRINT_DEFAULTS, ...description };
+  assertPrintBudget(description, opts);
   const pdf = createPdf();
   pdf.setTitle(opts.title || 'Print sheet');
   pdf.setCreator('PortOS');
@@ -49,6 +102,9 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
   const imageCache = new Map();
   const missingArt = new Set();
   const unreadableArt = new Set();
+  let embeddedBytes = 0;
+  let budgetNoted = false;
+  let pagesBuilt = 0;
 
   // Each gallery file is read and embedded once, however many copies use it.
   async function image(filename) {
@@ -56,9 +112,25 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
     if (!imageCache.has(filename)) {
       imageCache.set(filename, (async () => {
         try {
-          return await embedImageBytes(pdf, await readImage(filename), filename, EMBED_OPTS);
+          const bytes = asBuffer(await readImage(filename));
+          const pixels = pngPixels(bytes);
+          if (bytes.length > IMAGE_BYTES_MAX || (pixels != null && pixels > IMAGE_PIXELS_MAX)) {
+            throw Object.assign(new Error('image is too large to print'), { code: 'PRINT_IMAGE_TOO_LARGE' });
+          }
+          if (embeddedBytes + bytes.length > IMAGE_TOTAL_BYTES_MAX) {
+            if (!budgetNoted) {
+              budgetNoted = true;
+              console.log('🖨️ print sheet: skipped further art after the embed budget');
+            }
+            throw Object.assign(new Error('print image budget reached'), { code: 'PRINT_IMAGE_BUDGET' });
+          }
+          const embedded = await embedImageBytes(pdf, bytes, filename, EMBED_OPTS);
+          embeddedBytes += bytes.length;
+          return embedded;
         } catch (err) {
-          console.log(`🖨️ print sheet: skipped unreadable art ${filename} (${err.code || err.message})`);
+          if (err.code !== 'PRINT_IMAGE_BUDGET') {
+            console.log(`🖨️ print sheet: skipped unreadable art ${filename} (${err.code || err.message})`);
+          }
           unreadableArt.add(filename);
           return null;
         }
@@ -69,6 +141,13 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
 
   // Page helper with a top-left millimetre origin.
   function page(widthMm, heightMm) {
+    pagesBuilt += 1;
+    if (pagesBuilt > PRINT_PAGES_MAX) {
+      throw new ServerError(
+        `This print runs past ${PRINT_PAGES_MAX} pages. Print fewer copies or a smaller piece.`,
+        { status: 400, code: 'PRINT_TOO_LARGE' },
+      );
+    }
     const p = pdf.addPage([mmToPt(widthMm), mmToPt(heightMm)]);
     const H = heightMm;
     const box = (b) => ({ x: mmToPt(b.x), y: mmToPt(H - b.y - b.height), width: mmToPt(b.width), height: mmToPt(b.height) });
@@ -90,6 +169,31 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
       },
       widthMm: (str, size, face = font) => (face.widthOfTextAtSize(str, size) * 25.4) / 72,
     };
+  }
+
+  // Sheet caption in the top margin. A white band keeps it readable where a
+  // tight grid's crop marks reach the top, and a long name is shortened so
+  // it stays on the page.
+  function paintCaption(pg, pageWidthMm, text) {
+    const maxMm = Math.max(8, pageWidthMm - 4);
+    let size = 7;
+    let shown = String(text);
+    while (size > 5 && pg.widthMm(shown, size) > maxMm) size -= 0.5;
+    if (pg.widthMm(shown, size) > maxMm) {
+      while (shown.length > 1 && pg.widthMm(`${shown}...`, size) > maxMm) shown = shown.slice(0, -1);
+      shown = `${shown}...`;
+    }
+    const width = Math.min(pg.widthMm(shown, size) + 1.2, pageWidthMm - 3);
+    const height = (size * 25.4) / 72 + 1;
+    pg.rect({ x: 1.4, y: 0.5, width, height }, { color: WHITE });
+    pg.text(shown, 2, 0.7, size);
+  }
+
+  function paintMarks(pg, marks, pageWidthMm, pageHeightMm) {
+    for (const mark of marks) {
+      const clipped = clampPrintMark(mark, pageWidthMm, pageHeightMm);
+      if (clipped) pg.line(clipped);
+    }
   }
 
   // Name and rules text over the bottom of a piece, or the name alone in an
@@ -130,16 +234,17 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
   }
 
   async function gridSection(section, layout) {
-    const copies = section.items.flatMap((item) => Array.from({ length: Math.min(item.copies ?? 1, PRINT_COPIES_MAX) }, () => item));
-    for (let start = 0; start < copies.length; start += layout.perPage) {
-      const onPage = copies.slice(start, start + layout.perPage);
+    const total = printRunCount(section.items);
+    const sheets = total > 0 ? Math.ceil(total / layout.perPage) : 0;
+    for (let sheet = 0; sheet < sheets; sheet += 1) {
+      const onPage = printRunSlots(section.items, (sheet + 1) * layout.perPage).slice(sheet * layout.perPage);
       const front = page(layout.pageWidthMm, layout.pageHeightMm);
       for (const [i, item] of onPage.entries()) {
         const cell = printGridCell(layout, i);
         await piece(front, cell.bleed, cell.trim, item, item.imageRef);
       }
-      if (opts.cropMarks) printGridCropMarks(layout).forEach((m) => front.line(m));
-      front.text(`${section.label} — sheet ${start / layout.perPage + 1} front`, layout.originXMm, 2, 7);
+      if (opts.cropMarks) paintMarks(front, printGridCropMarks(layout), layout.pageWidthMm, layout.pageHeightMm);
+      paintCaption(front, layout.pageWidthMm, `${section.label} — sheet ${sheet + 1} front`);
       if (opts.backs && onPage.some((item) => item.backImageRef)) {
         const back = page(layout.pageWidthMm, layout.pageHeightMm);
         for (const [i, item] of onPage.entries()) {
@@ -147,15 +252,15 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
           const cell = printGridCell(layout, i, { mirror: true });
           await piece(back, cell.bleed, cell.trim, item, item.backImageRef);
         }
-        if (opts.cropMarks) printGridCropMarks(layout).forEach((m) => back.line(m));
-        back.text(`${section.label} — sheet ${start / layout.perPage + 1} back (print double-sided, ${printDuplexFlip(layout)})`, layout.originXMm, 2, 7);
+        if (opts.cropMarks) paintMarks(back, printGridCropMarks(layout), layout.pageWidthMm, layout.pageHeightMm);
+        paintCaption(back, layout.pageWidthMm, `${section.label} — sheet ${sheet + 1} back (print double-sided, ${printDuplexFlip(layout)})`);
       }
     }
   }
 
   async function largeSection(section) {
     for (const item of section.items) {
-      const copies = Math.min(item.copies ?? 1, PRINT_COPIES_MAX);
+      const copies = printCopyCount(item.copies);
       for (let n = 0; n < copies; n += 1) {
         if (opts.largeMode === PRINT_LARGE_MODE.SINGLE) {
           // One oversize page: trim plus bleed, nothing else — what a print shop expects.
@@ -166,6 +271,12 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
           continue;
         }
         const tiling = printTileLayout({ widthMm: section.widthMm, heightMm: section.heightMm, paper: opts.paper, marginMm: opts.marginMm, overlapMm: opts.overlapMm });
+        if (tiling.tooMany) {
+          throw new ServerError(
+            `"${item.name}" is too large to tile onto this paper. Choose a larger sheet or one oversize page.`,
+            { status: 400, code: 'PRINT_TOO_LARGE' },
+          );
+        }
         const img = await image(item.imageRef);
         if (!img) missingArt.add(item.name);
         for (const tile of tiling.tiles) {
@@ -178,8 +289,8 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
           } else {
             pg.rect(area, { borderColor: GREY, borderWidth: MARK_PT });
           }
-          if (opts.cropMarks) printBoxCropMarks(area).forEach((m) => pg.line(m));
-          pg.text(`${item.name} — tile ${tile.label} of ${tiling.rows}×${tiling.cols} (overlap ${tiling.overlapMm} mm)`, tiling.marginMm, 2, 7);
+          if (opts.cropMarks) paintMarks(pg, printBoxCropMarks(area), tiling.pageWidthMm, tiling.pageHeightMm);
+          paintCaption(pg, tiling.pageWidthMm, `${item.name} — tile ${tile.label} of ${tiling.rows}×${tiling.cols} (overlap ${tiling.overlapMm} mm)`);
         }
       }
     }

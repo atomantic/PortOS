@@ -56,6 +56,14 @@ export const PRINT_PRESETS = Object.freeze({
 
 export const PRINT_LIMITS = Object.freeze({ BLEED_MAX_MM: 6, MARGIN_MIN_MM: 5, MARGIN_MAX_MM: 30, OVERLAP_MAX_MM: 30 });
 
+// A stack of tokens and a whole deck both print, but a request cannot
+// materialise every copy of every component into one file. Per-item copies,
+// total pieces and pages, and tiles of one oversized piece are all capped.
+export const PRINT_COPIES_MAX = 200;
+export const PRINT_PIECES_MAX = 8000;
+export const PRINT_PAGES_MAX = 2000;
+export const PRINT_TILES_MAX = 64;
+
 // Print resolution at the piece's printed size. 300 dpi is print-shop
 // quality; under 150 the art visibly softens.
 export const PRINT_DPI_GOOD = 300;
@@ -87,6 +95,7 @@ function gridOn(page, cellW, cellH, marginMm) {
 export function printGridLayout({ trimWidthMm, trimHeightMm, paper = PRINT_DEFAULTS.paper, bleedMm = PRINT_DEFAULTS.bleedMm, marginMm = PRINT_DEFAULTS.marginMm }) {
   const cellWidthMm = trimWidthMm + 2 * bleedMm;
   const cellHeightMm = trimHeightMm + 2 * bleedMm;
+  if (!(cellWidthMm > 0 && cellHeightMm > 0) || !Number.isFinite(cellWidthMm) || !Number.isFinite(cellHeightMm)) return null;
   let best = null;
   for (const landscape of [false, true]) {
     const page = printPaperSize(paper, landscape);
@@ -206,6 +215,18 @@ export function printTileLayout({ widthMm, heightMm, paper = PRINT_DEFAULTS.pape
     const rows = Math.max(1, Math.ceil((heightMm - overlapMm) / stepH - 1e-9));
     if (!best || cols * rows < best.cols * best.rows) best = { page, landscape, areaW, areaH, stepW, stepH, cols, rows };
   }
+  const base = {
+    pageWidthMm: best.page.widthMm,
+    pageHeightMm: best.page.heightMm,
+    landscape: best.landscape,
+    marginMm,
+    overlapMm,
+  };
+  // Computed before the tile loop: a huge piece with a 1 mm step would
+  // otherwise allocate millions of tile records.
+  if (!Number.isFinite(best.cols) || !Number.isFinite(best.rows) || best.cols * best.rows > PRINT_TILES_MAX) {
+    return { ...base, cols: Number.isFinite(best.cols) ? best.cols : 0, rows: Number.isFinite(best.rows) ? best.rows : 0, tiles: [], tooMany: true };
+  }
   const tiles = [];
   for (let row = 0; row < best.rows; row += 1) {
     for (let col = 0; col < best.cols; col += 1) {
@@ -219,16 +240,61 @@ export function printTileLayout({ widthMm, heightMm, paper = PRINT_DEFAULTS.pape
       });
     }
   }
-  return {
-    pageWidthMm: best.page.widthMm,
-    pageHeightMm: best.page.heightMm,
-    landscape: best.landscape,
-    cols: best.cols,
-    rows: best.rows,
-    marginMm,
-    overlapMm,
-    tiles,
+  return { ...base, cols: best.cols, rows: best.rows, tiles, tooMany: false };
+}
+
+/** Copies of one piece that actually print: missing means one, nonsense means none, and a stack stops at `PRINT_COPIES_MAX`. */
+export function printCopyCount(copies) {
+  if (copies == null || copies === '') return 1;
+  const n = Math.floor(Number(copies));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, PRINT_COPIES_MAX);
+}
+
+/** Total printed copies across items. */
+export function printRunCount(items) {
+  return (Array.isArray(items) ? items : []).reduce((n, item) => n + printCopyCount(item?.copies), 0);
+}
+
+/** The first `limit` printed copies, in order, without building the copies past the limit. */
+export function printRunSlots(items, limit) {
+  const slots = [];
+  const cap = limit == null ? Infinity : limit;
+  for (const item of Array.isArray(items) ? items : []) {
+    const n = printCopyCount(item?.copies);
+    for (let i = 0; i < n && slots.length < cap; i += 1) slots.push(item);
+    if (slots.length >= cap) break;
+  }
+  return slots;
+}
+
+/**
+ * Keep an axis-aligned crop mark inside the page. Marks are born in the
+ * margin and a tight grid can push them past the edge; the part that remains
+ * is returned, or null when nothing visible is left.
+ */
+export function clampPrintMark(mark, pageWidthMm, pageHeightMm) {
+  if (!mark || !(pageWidthMm > 0 && pageHeightMm > 0)) return null;
+  const span = (a, b, lo, hi) => {
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    const c0 = Math.max(start, lo);
+    const c1 = Math.min(end, hi);
+    return c1 - c0 >= 0.4 ? [c0, c1] : null;
   };
+  if (mark.x1 === mark.x2) {
+    if (!(mark.x1 >= 0 && mark.x1 <= pageWidthMm)) return null;
+    const ys = span(mark.y1, mark.y2, 0, pageHeightMm);
+    if (!ys) return null;
+    return { x1: mark.x1, x2: mark.x1, y1: ys[0], y2: ys[1] };
+  }
+  if (mark.y1 === mark.y2) {
+    if (!(mark.y1 >= 0 && mark.y1 <= pageHeightMm)) return null;
+    const xs = span(mark.x1, mark.x2, 0, pageWidthMm);
+    if (!xs) return null;
+    return { y1: mark.y1, y2: mark.y1, x1: xs[0], x2: xs[1] };
+  }
+  return null;
 }
 
 /** Effective dots per inch of an image printed at `widthMm × heightMm` (the lower of the two axes). */

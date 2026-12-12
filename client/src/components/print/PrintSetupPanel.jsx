@@ -7,13 +7,14 @@
  * parent so the download and the preview read one set of values.
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download } from '../icons';
 import toast from '../ui/Toast';
 import { downloadBlob } from '../../lib/downloadBlob';
+import useMounted from '../../hooks/useMounted';
 import {
-  PRINT_CARD_TRIMS, PRINT_LARGE_MODE, PRINT_PAPERS, PRINT_PAPER_IDS, PRINT_PRESETS, printDuplexFlip, printGridCell,
-  printGridLayout, printGridPages, printReadiness, printTileLayout,
+  PRINT_CARD_TRIMS, PRINT_DEFAULTS, PRINT_LARGE_MODE, PRINT_PAPERS, PRINT_PAPER_IDS, PRINT_PRESETS, printDuplexFlip,
+  printCopyCount, printGridCell, printGridLayout, printGridPages, printReadiness, printRunCount, printRunSlots, printTileLayout,
 } from '../../lib/printLayout.js';
 
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
@@ -76,31 +77,35 @@ function SheetPreview({ layout, items, back = false, label }) {
 }
 
 function SectionPlan({ section, settings }) {
-  const copies = section.items.flatMap((item) => Array.from({ length: Math.max(1, item.copies || 1) }, () => item));
+  const total = printRunCount(section.items);
   const layout = printGridLayout({ trimWidthMm: section.widthMm, trimHeightMm: section.heightMm, paper: settings.paper, bleedMm: settings.bleedMm, marginMm: settings.marginMm });
   if (!layout) {
-    const tiling = printTileLayout({ widthMm: section.widthMm, heightMm: section.heightMm, paper: settings.paper, marginMm: settings.marginMm });
+    const tiling = printTileLayout({
+      widthMm: section.widthMm, heightMm: section.heightMm, paper: settings.paper, marginMm: settings.marginMm, overlapMm: settings.overlapMm ?? PRINT_DEFAULTS.overlapMm,
+    });
     return (
       <div className="rounded-lg border border-port-border p-3">
         <div className="font-medium text-white break-words">{section.label}</div>
         <p className="mt-1 text-sm text-gray-400">
-          {copies.length} × larger than the paper —{' '}
+          {total} × larger than the paper —{' '}
           {settings.largeMode === PRINT_LARGE_MODE.SINGLE
             ? 'each prints on one oversize page (trim plus bleed) for a print shop.'
-            : `each tiles across ${tiling.tiles.length} sheets (${tiling.rows} × ${tiling.cols}) that overlap ${tiling.overlapMm} mm for trimming and taping.`}
+            : tiling.tooMany
+              ? 'too large to tile onto this paper. Choose a larger sheet or one oversize page.'
+              : `each tiles across ${tiling.tiles.length} sheets (${tiling.rows} × ${tiling.cols}) that overlap ${tiling.overlapMm} mm for trimming and taping.`}
         </p>
       </div>
     );
   }
-  const sheets = printGridPages(layout, copies.length);
-  const hasBacks = settings.backs && copies.some((item) => item.backImageRef);
-  const first = copies.slice(0, layout.perPage);
+  const sheets = printGridPages(layout, total);
+  const hasBacks = settings.backs && section.items.some((item) => item.backImageRef && printCopyCount(item.copies) > 0);
+  const first = printRunSlots(section.items, layout.perPage);
   return (
     <div className="space-y-3 rounded-lg border border-port-border p-3">
       <div>
         <div className="font-medium text-white break-words">{section.label}</div>
         <p className="mt-1 text-sm text-gray-400">
-          {copies.length} to print · {layout.perPage} per {PRINT_PAPERS[settings.paper]?.label || ''} sheet{layout.landscape ? ' (landscape)' : ''} · {sheets} sheet{sheets === 1 ? '' : 's'}
+          {total} to print · {layout.perPage} per {PRINT_PAPERS[settings.paper]?.label || ''} sheet{layout.landscape ? ' (landscape)' : ''} · {sheets} sheet{sheets === 1 ? '' : 's'}
           {hasBacks ? `, each followed by its back — print double-sided and ${printDuplexFlip(layout)}` : ''}
         </p>
       </div>
@@ -134,16 +139,23 @@ function Check({ ok, children }) {
  */
 export default function PrintSetupPanel({ idPrefix, description, settings, onChange, checks = [], showRulebook = false, showTrim = false, download }) {
   const [downloading, setDownloading] = useState(false);
+  const mounted = useMounted();
+  const runLock = useRef(false);
   const readiness = useMemo(() => printReadiness(description), [description]);
   const set = (patch) => onChange({ ...settings, ...patch });
   const preset = Object.entries(PRINT_PRESETS).find(([, p]) => p.bleedMm === settings.bleedMm && p.marginMm === settings.marginMm)?.[0] || '';
-  const pieces = description.sections.reduce((n, s) => n + s.items.length, 0);
+  const pieces = (description.sections || []).reduce((n, s) => n + (s.items?.length || 0), 0);
   const anyLarge = description.sections.some((s) => !printGridLayout({ trimWidthMm: s.widthMm, trimHeightMm: s.heightMm, paper: settings.paper, bleedMm: settings.bleedMm, marginMm: settings.marginMm }));
 
   const run = async () => {
+    if (runLock.current) return;
+    runLock.current = true;
     setDownloading(true);
     const file = await download(printQuery(settings)).catch((err) => { toast.error(`Print PDF failed: ${err.message}`); return null; });
-    setDownloading(false);
+    runLock.current = false;
+    // The file was requested; save it even if the panel has since unmounted.
+    // Only the busy flag is component state.
+    if (mounted.current) setDownloading(false);
     if (file) downloadBlob(file.blob, file.filename, 'application/pdf');
   };
 
@@ -241,7 +253,7 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
       </section>
 
       <section className="space-y-3" aria-label="Sheet preview">
-        {description.sections.map((section) => <SectionPlan key={section.label} section={section} settings={settings} />)}
+        {(description.sections || []).map((section) => <SectionPlan key={section.label} section={section} settings={settings} />)}
         {showRulebook && settings.rulebook && description.rulebook.length ? (
           <p className="text-sm text-gray-400">Then {description.rulebook.length} rulebook section{description.rulebook.length === 1 ? '' : 's'} on {PRINT_PAPERS[settings.paper]?.label} pages.</p>
         ) : null}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PRINT_CARD_TRIMS, printDpi, printGridCell, printReadiness, printGridCropMarks, printGridLayout, printGridPages, printTileLayout,
+  PRINT_CARD_TRIMS, PRINT_COPIES_MAX, clampPrintMark, printCopyCount, printDpi, printGridCell, printReadiness, printGridCropMarks,
+  printGridLayout, printGridPages, printRunCount, printTileLayout,
 } from './printLayout.js';
 
 const poker = { trimWidthMm: PRINT_CARD_TRIMS.poker.widthMm, trimHeightMm: PRINT_CARD_TRIMS.poker.heightMm };
@@ -61,6 +62,35 @@ describe('board tiling', () => {
     const [a, b] = tiling.tiles;
     expect(a.src.x + a.src.width - b.src.x).toBeCloseTo(10, 6);
     expect(tiling.tiles.map((t) => t.label).slice(0, 2)).toEqual(['A1', 'A2']);
+    expect(tiling.tooMany).toBe(false);
+  });
+
+  it('refuses to build a tile list that would not fit in memory', () => {
+    const tiling = printTileLayout({ widthMm: 100_000, heightMm: 100_000, paper: 'letter' });
+    expect(tiling.tooMany).toBe(true);
+    expect(tiling.tiles).toEqual([]);
+  });
+});
+
+describe('print copy counts', () => {
+  it('caps a stack and ignores a negative count', () => {
+    expect(printCopyCount(undefined)).toBe(1);
+    expect(printCopyCount(PRINT_COPIES_MAX + 50)).toBe(PRINT_COPIES_MAX);
+    expect(printCopyCount(-3)).toBe(0);
+    expect(printRunCount([{ copies: 2 }, { copies: -1 }, {}])).toBe(3);
+  });
+});
+
+describe('crop marks on a tight sheet', () => {
+  it('clamps a mark that runs off the page back onto it', () => {
+    expect(clampPrintMark({ x1: 10, y1: -2, x2: 10, y2: 4 }, 200, 280)).toEqual({ x1: 10, x2: 10, y1: 0, y2: 4 });
+    expect(clampPrintMark({ x1: -8, y1: 3, x2: -1, y2: 3 }, 200, 280)).toBeNull();
+    const layout = printGridLayout({ ...poker, paper: 'letter', bleedMm: 2.8, marginMm: 5 });
+    const offPage = printGridCropMarks(layout).some((mark) => mark.x1 < 0 || mark.y1 < 0 || mark.x2 < 0 || mark.y2 < 0);
+    expect(offPage).toBe(true);
+    const clamped = printGridCropMarks(layout).map((mark) => clampPrintMark(mark, layout.pageWidthMm, layout.pageHeightMm)).filter(Boolean);
+    expect(clamped.length).toBeGreaterThan(0);
+    expect(clamped.every((mark) => mark.x1 >= 0 && mark.y1 >= 0 && mark.x2 <= layout.pageWidthMm && mark.y2 <= layout.pageHeightMm)).toBe(true);
   });
 });
 
