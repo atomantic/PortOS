@@ -63,6 +63,27 @@ describe('spawnPrDoReviewTask', () => {
     });
   });
 
+  it('uses slashdo’s native write gate in an isolated scratch clone and does not queue a second completion owner', async () => {
+    const headSha = 'a'.repeat(40);
+    await queue({ delivery: { repoSpec: 'github.com/acme/widget', headSha, login: 'alice' } });
+    const task = queuedTask();
+    expect(task.slashdoArgs).toBe('https://github.com/acme/widget/pull/17 --apply --merge');
+    expect(task.context).toContain(headSha);
+    expect(task.context).toContain('independent scratch clone');
+    expect(task.context).toContain('without --merge');
+    expect(task.context).toContain('Never request admin merge');
+    expect(task).toMatchObject({
+      useWorktree: false, openPR: false, noCodeOutput: false, reviewLoop: false,
+      metadata: { externalRepositoryOutput: true, targetPullRequest: 17 },
+    });
+  });
+
+  it('cannot give automated notification runs the managed-app delivery posture', async () => {
+    await queue({ immediate: false, delivery: { repoSpec: 'github.com/acme/widget', headSha: 'a'.repeat(40), login: 'alice' } });
+    expect(queuedTask().slashdoArgs).toContain('--no-apply');
+    expect(queuedTask().metadata).not.toHaveProperty('externalRepositoryOutput');
+  });
+
   it('pins the run to the PR with the tree\'s shared target key and no contributor prose', async () => {
     await queue({ provider: 'claude-code', model: 'claude-opus-5', effort: 'high' });
 

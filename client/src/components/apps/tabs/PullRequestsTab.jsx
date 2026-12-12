@@ -40,7 +40,7 @@ const ACTION_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blo
 // than a duplicated block of hooks.
 //   resolve   — the review-loop follow-up that fixes and merges the branch.
 //   review    — `pr-reviewer` narrowed to this one request.
-//   doReview  — the bundled `/do:review` workflow, review-only, on any GitHub row.
+//   doReview  — the bundled `/do:review` workflow, on any GitHub row.
 // `field` is where the GET response carries this kind's server-side state, and
 // `queued` reads the same record out of the POST response (defaulting to the
 // same `field`). `eligibleField` is the server's own per-row verdict on whether
@@ -102,7 +102,7 @@ const ACTION_KINDS = {
     body: wholePanelBody,
     call: (appId, number, body) => doReviewAppPullRequest(appId, number, body),
     title: (forgeLabel, number, appName) =>
-      `Run the /do:review workflow against ${forgeLabel} request #${number} for ${appName} and post an inline review`,
+      `Run the /do:review workflow against ${forgeLabel} request #${number} for ${appName} and deliver the review`,
     // Shares `targetPullRequest` with the pr-reviewer match above — one
     // vocabulary for "this task targets PR #N" — and is told apart by the
     // slashdo command it carries.
@@ -421,7 +421,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   // status a socket update already advanced.
   const queueAction = async (kind, pullRequest) => {
     const { number } = pullRequest;
-    const { verb, call, body } = ACTION_KINDS[kind];
+    const { verb: defaultVerb, call, body } = ACTION_KINDS[kind];
     setAction(kind, number, { status: 'queuing', taskId: null });
     const result = await call(appId, number, body({ providerSettings, reviewSettings, applyRunWithToPrReview }))
       .catch(err => {
@@ -455,6 +455,9 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
     // a task (no agent slots, daemon stopped) is not a failure, but it is not a
     // success claim either, so it gets the neutral toast. `started` is absent for
     // the one queue-only action, which leaves it on the success path.
+    const verb = kind === 'doReview' && result.deliveryMode === 'fix-and-merge'
+      ? 'review, fix, and merge when ready:'
+      : defaultVerb;
     const target = `${forgeLabel} #${number}`;
     if (result.duplicate === true) {
       toast.success(`An agent is already queued to ${verb} ${target}`);
@@ -590,7 +593,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
         )}
         {offersKind('doReview') && (
           <p>
-            Do:Review runs the <span className="font-mono">/do:review</span> workflow against one request and posts the findings as an inline review. It is review-only — nothing is committed, pushed, or merged — and it is offered on every open request, including the code-contributor PRs the pr-reviewer task skips.
+            Do:Review runs <span className="font-mono">/do:review</span> on one request. When this app is configured to merge, it can fix and merge verified, writable same-repo requests from trusted authors after required checks pass. Other requests get an inline review only.
           </p>
         )}
       </CollapsibleSection>

@@ -39,6 +39,24 @@ export function resolveAgentCliCwd({ workspacePath, fallbackRoot, task, agentId 
   return workspacePath && typeof workspacePath === 'string' ? workspacePath : fallbackRoot;
 }
 
+/** An authorized Do:Review delivery must not start in the managed checkout. */
+export function usesDoReviewScratchCwd(task) {
+  const meta = task?.metadata;
+  return meta?.slashdoCommand === 'review' && isTruthyMeta(meta.externalRepositoryOutput)
+    && !isTruthyMeta(meta.readOnly) && !isTruthyMeta(meta.useWorktree);
+}
+
+export function doReviewScratchCwd(agentId) {
+  if (typeof agentId !== 'string' || !/^agent-[a-z0-9_-]+$/i.test(agentId)) {
+    throw new Error('doReviewScratchCwd requires an agent id');
+  }
+  return join(tmpdir(), 'portos-do-review-cwd', agentId);
+}
+
+export async function removeDoReviewScratchCwd(agentId) {
+  await rm(doReviewScratchCwd(agentId), { recursive: true, force: true });
+}
+
 /**
  * Resolve the working directory for a spawned run or agent.
  *

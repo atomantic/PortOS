@@ -620,6 +620,60 @@ describe('app pull-request routes', () => {
     });
   });
 
+  it('authorizes delivery for a verified same-repo trusted PR when the app explicitly opts into merge', async () => {
+    appsService.getAppById.mockResolvedValue({ ...APP, defaultPrCompletion: 'review-then-merge' });
+    listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [{ ...PULL_REQUEST, author: 'bob', isCrossRepository: false }] });
+    resolvePrReviewerTargetScope.mockResolvedValue({
+      ok: true, hostname: 'github.com', repoFullName: 'acme/widget', defaultBranch: 'main',
+      selfLogin: 'bob', actorTrust: { isTrusted: async (login) => login === 'bob', canPush: async () => true },
+    });
+    spawnPrDoReviewTask.mockResolvedValueOnce({
+      task: { id: 'task-delivery', status: 'pending', metadata: { externalRepositoryOutput: true } },
+      duplicate: false, dispatch: { started: true },
+    });
+
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/do-review');
+    expect(response.status).toBe(202);
+    expect(response.body.deliveryMode).toBe('fix-and-merge');
+    expect(spawnPrDoReviewTask).toHaveBeenCalledWith(expect.objectContaining({
+      delivery: { repoSpec: 'github.com/acme/widget', headSha: PULL_REQUEST.headSha, login: 'bob' },
+    }));
+  });
+
+  it.each([
+    [{ author: 'outside' }, {}],
+    [{ isCrossRepository: true, maintainerCanModify: true }, {}],
+    [{ isDraft: true }, {}],
+    [{}, { defaultPrCompletion: 'leave-open' }],
+    [{}, { defaultUseWorktree: false }],
+    [{ url: 'https://outside.example/acme/widget/pull/17' }, {}],
+    [{}, {}, false],
+  ])('keeps review-only for adverse or unauthorized delivery evidence (%j, %j)', async (pr, appSettings, canPush = true) => {
+    appsService.getAppById.mockResolvedValue({ ...APP, defaultPrCompletion: 'review-then-merge', ...appSettings });
+    listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [{ ...PULL_REQUEST, author: 'bob', isCrossRepository: false, ...pr }] });
+    resolvePrReviewerTargetScope.mockResolvedValue({
+      ok: true, hostname: 'github.com', repoFullName: 'acme/widget', defaultBranch: 'main',
+      selfLogin: 'bob', actorTrust: { isTrusted: async (login) => login === 'bob', canPush: async () => canPush },
+    });
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/do-review');
+    expect(response.status).toBe(202);
+    expect(response.body.deliveryMode).toBe('review-only');
+    expect(spawnPrDoReviewTask.mock.calls[0][0]).not.toHaveProperty('delivery');
+  });
+
+  it('prevents a second delivery owner while Do:Review is active', async () => {
+    getAllTasks.mockResolvedValue({
+      user: { tasks: [{ id: 'task-delivery', status: 'pending',
+        metadata: { app: APP.id, slashdoCommand: 'review', targetPullRequest: 17, externalRepositoryOutput: true },
+      }] },
+      cos: { tasks: [] },
+    });
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/resolve');
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('PULL_REQUEST_DELIVERY_IN_PROGRESS');
+    expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
+  });
+
   it('threads the Run with pin into the /do:review task', async () => {
     const response = await request(app)
       .post('/api/apps/app-001/pull-requests/17/do-review')

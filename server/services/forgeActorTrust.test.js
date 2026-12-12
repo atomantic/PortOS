@@ -18,6 +18,17 @@ describe('repository actor trust', () => {
     expect(runGh.mock.calls.every(([args]) => args.includes('forge.example.com'))).toBe(true);
   });
 
+  it('checks the signed-in token’s repository push permission without trusting a collaborator grant', async () => {
+    const runGh = vi.fn().mockResolvedValue(JSON.stringify({ permissions: { push: true } }));
+    const scope = await createGithubActorTrust({ runGh, host: 'forge.example.com', repoFullName: 'example/project', currentUser: 'writer' });
+    expect(await scope.canPush()).toBe(true);
+    expect(runGh).toHaveBeenCalledWith(['api', '--hostname', 'forge.example.com', '--method', 'GET', 'repos/example/project']);
+    runGh.mockResolvedValue(JSON.stringify({ permissions: { push: 'true' } }));
+    expect(await scope.canPush()).toBe(false);
+    runGh.mockRejectedValue(new Error('unavailable'));
+    expect(await scope.canPush()).toBe(false);
+  });
+
   it('fails closed on unavailable/malformed/mismatched permission and refreshes between gathers', async () => {
     const runGh = vi.fn().mockRejectedValue(new Error('unavailable'));
     const options = { runGh, host: 'github.com', repoFullName: 'example/project', currentUser: null };

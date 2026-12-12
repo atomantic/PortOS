@@ -1,13 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+vi.mock('../../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-external-prompt-') }));
+afterAll(cleanupTempDataRoots);
 
 vi.mock('os', async (importOriginal) => ({ ...await importOriginal(), homedir: () => '/nonexistent-test-home' }));
 vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
+vi.mock('../cos/cos.js', () => ({ forceSpawnTask: vi.fn().mockResolvedValue({}) }));
 vi.mock('../memory/memoryRetriever.js', () => ({ getMemorySection: vi.fn().mockResolvedValue(null) }));
 vi.mock('../digitalTwin/digital-twin.js', () => ({ getDigitalTwinForPrompt: vi.fn().mockResolvedValue(null) }));
 vi.mock('../tools.js', () => ({ getToolsSummaryForPrompt: vi.fn().mockResolvedValue('') }));
 vi.mock('../codeReview.js', () => ({ getCodeReviewDefaults: vi.fn().mockResolvedValue({ reviewers: [] }) }));
 
 import { addTask } from '../cos/cosTaskStore.js';
+import { spawnPrDoReviewTask } from '../prDoReviewTask.js';
+import { applySlashdoInvocation } from '../promptSections/slashdo.js';
 import { buildQueuedTask } from '../cos/cosTaskIntake.js';
 import { queueSecurityFixTask } from './githubSecurityFixTask.js';
 import { queueNotificationResolveTask } from './githubNotificationResolveTask.js';
@@ -48,6 +57,25 @@ beforeEach(() => vi.mocked(addTask).mockReset().mockResolvedValue({ id: 'task-ex
 
 for (const [path, render] of Object.entries(compose)) {
   describe(`${path} external repository completion`, () => {
+    it('carries a managed Do:Review write gate through final prompt composition without a second completion owner', async () => {
+      const headSha = 'b'.repeat(40);
+      const task = await queued(() => spawnPrDoReviewTask({
+        app: { id: 'example-app', name: 'Example' },
+        repoFullName: repo,
+        pullRequest: { number: 7, url: `https://github.com/${repo}/pull/7` },
+        delivery: { repoSpec: `github.com/${repo}`, headSha, login: account.login },
+        selfReview: true,
+      }));
+      const withWorkflow = await applySlashdoInvocation(task, { providerId: 'codex', hasFileTools: true });
+      const prompt = await render(withWorkflow);
+      assertExternalContract(prompt);
+      expect(prompt).toContain('--apply --merge --review-with none');
+      expect(prompt).toContain(headSha);
+      expect(prompt).toContain('independent scratch clone');
+      expect(prompt).toContain('Do not open a new PR.');
+      expect(prompt).toContain('required checks');
+    });
+
     it.each([
       ['repository security alerts', () => queueSecurityFixTask({ account, repo })],
       ['global advisory security alerts', () => queueSecurityFixTask({ account, advisories: ['GHSA-8r9p-f939-6h3c'] })],

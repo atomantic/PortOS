@@ -1,12 +1,11 @@
 /**
  * Queue the bundled `/do:review` workflow against ONE open pull request: the
  * install's review roster pointed at any open GitHub PR, delivering an inline
- * review and nothing else.
+ * review; a manually authorized managed-app run may also deliver fixes.
  *
- *  - **Review only.** The invocation carries `--no-apply`. slashdo's default
- *    (`auto`) would `gh pr checkout` the head branch in the app's LIVE checkout
- *    (a report-shaped workflow gets no worktree) and switch it out from under
- *    whoever is working there.
+ *  - **No checkout in the live app.** The ordinary invocation carries
+ *    `--no-apply`. A managed-app delivery run uses an independent scratch clone,
+ *    since slashdo's automatic write path checks out the existing PR head.
  *  - **Reviewers are NOT resolved here.** The task carries the bare command;
  *    `promptSections/slashdo.js` resolves the roster from task metadata over
  *    Code Review Defaults at prompt build. Rendering `--review-with` at queue
@@ -42,13 +41,26 @@ export const isDoReviewTask = (metadata) => metadata?.slashdoCommand === DO_REVI
  * The task's agent-facing framing: which request, and that it is evidence rather
  * than instruction. Procedure lives in the inlined `/do:review` body.
  */
-function renderContext({ number, url, repoLabel, selfReview }) {
+function renderDeliveryContext(delivery) {
+  const { repoSpec, headSha, login } = delivery;
+  const host = repoSpec.split('/')[0];
+  return [
+    'This is a managed-app review and delivery run. The bundled workflow owns the review, any narrow fixes and the final merge. Do not open a new PR.',
+    `Before running the review workflow, verify with \`gh api --hostname ${host} user --jq .login\` that gh is acting as \`${login}\` on this host and the PR is still open, not draft, same-repository, and at \`${headSha}\`. If any evidence is unavailable or has changed, stop and report the gate. Do not silently change accounts or targets.`,
+    `Use a fresh, independent scratch clone: \`dir=$(mktemp -d) && gh repo clone ${repoSpec} "$dir/repo"\`. Run the entire slashdo workflow there, never in the managed checkout or a shared Git worktree. A scratch clone separates Git state, not host privileges.`,
+    'The workflow must repeat the branch write-access probe. If its explicit --apply gate now refuses, do not change or merge the PR; if the same head is still current, rerun as --no-apply without --merge and post the findings instead. Push only the scoped, tested fixes to this exact PR head branch, following the workflow’s lease checks. On push refusal, preserve any unpushed fixes and post actionable findings; never guess another target.',
+    'Review the complete final diff and verify the reviewed SHA before accepting it. Do not approve or merge with unresolved accepted findings, an incomplete review, or failing required checks. Merge only using normal protections on the exact reviewed head. Never request admin merge, change protections, or delete the PR branch.',
+    'Report pushed commits, the exact-head review outcome and the verified merge status, or the first blocking gate. Retain the scratch clone if it contains unpushed fixes; otherwise remove it when done.',
+  ].join('\n');
+}
+
+function renderContext({ number, url, repoLabel, selfReview, delivery }) {
   return [
     `Review pull request #${number} in ${repoLabel} (${url}) and publish the result as a review on that pull request.`,
     '',
     UNTRUSTED_PULL_REQUEST_NOTICE,
     '',
-    'This run is review-only. The invocation carries `--no-apply`: publish findings as an inline review and do not commit, push, check the branch out, or merge. Landing the PR is a separate action the user triggers themselves.',
+    delivery ? renderDeliveryContext(delivery) : 'This run is review-only. The invocation carries `--no-apply`: publish findings as an inline review and do not commit, push, check the branch out, or merge. Landing the PR is a separate action the user triggers themselves.',
     ...(selfReview ? [
       '',
       'The invocation also carries `--review-with none`: YOU are the reviewer. Do not spawn, shell out to, or request any other review agent — your own pass is the whole review, so read the diff with the care you would otherwise delegate.',
@@ -71,17 +83,19 @@ function renderContext({ number, url, repoLabel, selfReview }) {
  * `reviewerConfig` is an already-sanitized override persisted for the prompt
  * layer; ignored under `selfReview`. `githubAccount` is the concrete viewer
  * selected (an implicit account may have a null login). `immediate: false`
- * leaves the task to the normal queue, for automation.
+ * leaves the task to the normal queue, for automation. `delivery` is a
+ * server-verified managed-app allowance, never accepted from request JSON.
  * @returns {Promise<{task: Object|null, duplicate: boolean, dispatch: {started: boolean, reason: string|null}}>}
  */
 export async function spawnPrDoReviewTask({
   app, pullRequest, repoFullName = '', provider, model, effort,
   selfReview = false, reviewerConfig = null, immediate = true,
-  githubAccount = null, notificationAccount = null, notificationOrigin = 'user',
+  githubAccount = null, notificationAccount = null, notificationOrigin = 'user', delivery = null,
 } = {}) {
   const { addTask } = await import('./cos/cosTaskStore.js');
   const { forceSpawnTask } = await import('./cos/cos.js');
   const { number, url } = pullRequest;
+  const managedDelivery = immediate && app && !notificationAccount && !githubAccount ? delivery : null;
   const appLabel = app ? String(app.name || app.id).replace(/\s+/g, ' ').trim() : repoFullName;
   const repoLabel = repoFullName || appLabel;
 
@@ -89,24 +103,26 @@ export async function spawnPrDoReviewTask({
     description: `Review PR #${number} for ${appLabel}`,
     ...(app ? { app: app.id } : {}),
     priority: 'HIGH',
-    context: renderContext({ number, url, repoLabel, selfReview }),
+    context: renderContext({ number, url, repoLabel, selfReview, delivery: managedDelivery }),
     slashdoCommand: DO_REVIEW_COMMAND,
-    // The URL puts slashdo into PR mode; see the module doc for why only
-    // self-review rides the invocation.
-    slashdoArgs: `${url} --no-apply${selfReview ? ' --review-with none' : ''}`,
+    // The URL selects PR mode. --apply is a second native write-access gate
+    // at execution; --merge alone can otherwise merge a clean inline review.
+    slashdoArgs: `${url} ${managedDelivery ? '--apply --merge' : '--no-apply'}${selfReview ? ' --review-with none' : ''}`,
     provider, model, effort,
     // Spread as top-level fields so `buildTaskMetadata` normalizes them like every
     // other dispatch surface; absent means the prompt layer uses Code Review Defaults.
     ...(selfReview ? {} : (reviewerConfig || {})),
     // The catalog's own posture for `review`, read so catalog changes reach here.
     ...getSlashdoWorkflow(DO_REVIEW_COMMAND).settings,
-    // PR mode with `--no-apply` publishes a review, so commit/push/PR instructions are stripped.
-    noCodeOutput: true,
+    // Historical report runs suppress commit/push guidance. Delivery instead
+    // owns remote changes in its scratch clone, not in the app checkout.
+    noCodeOutput: !managedDelivery,
     // Each `/do:*` body owns its own review sequence; a CoS loop on top would
     // review the review.
     reviewLoop: false,
     metadata: {
       targetPullRequest: number,
+      ...(managedDelivery ? { externalRepositoryOutput: true } : {}),
       ...(githubAccount ? { githubAccount } : {}),
       ...(notificationAccount ? { githubNotificationAccount: notificationAgentAccountBinding(notificationAccount, notificationOrigin) } : {}),
     },
