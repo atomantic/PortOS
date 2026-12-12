@@ -65,6 +65,9 @@ const scoreHarness = vi.hoisted(() => {
     setIntensity: vi.fn(),
     intensity: vi.fn(() => 0.7),
     setTrackLevel: vi.fn(),
+    setLoop: vi.fn(),
+    setSilent: vi.fn(),
+    trackPeaks: vi.fn(() => null),
     mix: vi.fn(),
     analyser: vi.fn(() => null),
     record: vi.fn(async () => new ArrayBuffer(64)),
@@ -1087,6 +1090,7 @@ describe('strudelFrame controller', () => {
   });
 
   it('saves an untouched score take at the exact song length, not the rounded one the field shows', async () => {
+    renderTrackCode.mockResolvedValue({ track: { id: 'new-track' }, filename: 'music-x.wav', durationSec: 4 });
     const whole = scoreHarness.score.seconds;
     scoreHarness.score.seconds = 8.5;
     const resolveTrackId = vi.fn(async () => 'new-track');
@@ -1118,6 +1122,7 @@ describe('strudelFrame controller', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
     expect(scoreHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function));
     await waitFor(() => expect(renderTrackCode).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save as take' })).toBeEnabled());
     expect(scoreHarness.session.record).toHaveBeenCalledBefore(resolveTrackId);
     const [id, form] = renderTrackCode.mock.calls[0];
     expect(id).toBe('new-track');
@@ -1127,6 +1132,7 @@ describe('strudelFrame controller', () => {
 
   it('saves an accepted song from the parent player and skips a broken edit', async () => {
     const source = 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });';
+    renderTrackCode.mockResolvedValue({ track: { id: 'track-1' }, filename: 'music-x.wav', durationSec: 4 });
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'PortOS Synth' }));
     const save = screen.getByRole('button', { name: 'Save as take' });
@@ -1157,6 +1163,7 @@ describe('strudelFrame controller', () => {
     posted.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
     await waitFor(() => expect(renderTrackCode).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save as take' })).toBeEnabled());
     expect(posted).not.toHaveBeenCalled();
     expect(scoreHarness.session.record).toHaveBeenCalledWith(4, expect.any(Function));
     const [, form] = renderTrackCode.mock.calls[0];
@@ -1167,6 +1174,7 @@ describe('strudelFrame controller', () => {
     expect(form.get('tempoBpm')).toBe('120');
 
     renderTrackCode.mockClear();
+    renderTrackCode.mockResolvedValue({ track: { id: 'track-1' }, filename: 'music-x.wav', durationSec: 4 });
     scoreHarness.session.record.mockClear();
     fireEvent.change(screen.getByLabelText(/PortOS Synth code/i), { target: { value: 'broken' } });
     await waitFor(() => expect(posted.mock.calls.some((call) => call[0]?.code === 'broken')).toBe(true));
@@ -1185,6 +1193,7 @@ describe('strudelFrame controller', () => {
     expect(renderTrackCode).not.toHaveBeenCalled();
 
     writeMusicCode.mockClear();
+    writeMusicCode.mockResolvedValue({ code: source });
     fireEvent.click(screen.getByRole('button', { name: /Revise code/ }));
     await waitFor(() => expect(writeMusicCode).toHaveBeenCalled());
     expect(writeMusicCode.mock.calls[0][0]).toMatchObject({

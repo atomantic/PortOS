@@ -950,8 +950,8 @@ export function song(options, tracks) {
 /** Everything a song module can use, by name. */
 export const SONG_SYNTH_API = Object.freeze({ note, sound, chord, stack, song, sine, saw, tri, square, rand });
 
-/** Module names a song may import from; the import line is optional. */
-const MODULE_NAME = /^(?:portos-synth|portos|synth|walzerjs)$/;
+/** Module names a song may import from; keep this compiler source import-free for the sandbox frame. */
+export const SONG_SYNTH_MODULE_NAMES = Object.freeze(['portos-synth', 'portos', 'synth', 'walzerjs']);
 
 /**
  * Compiles a song module's source into a score. The module may open with
@@ -965,7 +965,7 @@ export function compileSongSynth(source) {
   // Rewrites keep every line in place so error line numbers stay true.
   const body = source
     .replace(/^([ \t]*)import\s*\{[^}]*\}\s*from\s*["']([^"']+)["'];?/gm, (line, indent, name) => {
-      if (!MODULE_NAME.test(name)) fail(`A song can only import from "portos-synth", not "${name}".`);
+      if (!SONG_SYNTH_MODULE_NAMES.includes(name)) fail(`A song can only import from "portos-synth", not "${name}".`);
       return `${indent}${line.slice(indent.length).replace(/[^\n]/g, ' ')}`;
     })
     .replace(/^([ \t]*)export\s+default\s+/m, (_line, indent) => { sawExport = true; return `${indent}return `; });

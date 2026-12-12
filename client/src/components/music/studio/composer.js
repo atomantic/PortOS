@@ -1,4 +1,7 @@
+import { MUSIC_CODE_MAX } from '../../../../../server/lib/musicCodeLimits.js';
 import { findStudioSections } from './studioCode';
+import { barTime } from './scoreLanes';
+import { trimSectionTrailingComments } from './trackWindows';
 
 /** Compare validated scores so a changed shared constant cannot silently alter a locked lane. */
 export function checkRevision(original, candidate, { locked, target, range }) {
@@ -18,7 +21,7 @@ export function checkRevision(original, candidate, { locked, target, range }) {
       const outside = (item) => ({
         intensity: item.intensity,
         layers: item.layers.map(({ notes, bus }) => ({
-          bus, notes: notes.filter(({ t, d }) => t < (original.barTimes?.[range[0]] ?? range[0] * original.barSeconds) || t + d > (original.barTimes?.[range[1]] ?? range[1] * original.barSeconds) + 1e-6),
+          bus, notes: notes.filter(({ t, d }) => t < barTime(original, range[0]) || t + d > barTime(original, range[1]) + 1e-6),
         })),
       });
       if (!same(outside(track), outside(next))) return `Revision changed ${track.name} outside the selected bars or altered a shared effect.`;
@@ -55,8 +58,7 @@ export function isolateLane(original, proposed, name) {
     const matches = findStudioSections(text).filter((section) => section.name === name);
     if (matches.length !== 1) return null;
     const { startLine, endLine } = matches[0];
-    let last = endLine;
-    while (last > startLine && /^\s*(?:\/\/.*)?$/.test(lines[last])) last -= 1;
+    const last = trimSectionTrailingComments(lines, startLine, endLine);
     const declaration = lines.slice(startLine, last + 1).join('\n');
     if (!/^const\s+/.test(declaration) || !/^[^;]+;\s*$/.test(declaration)) return null;
     return { lines, startLine, last, declaration };
@@ -66,5 +68,5 @@ export function isolateLane(original, proposed, name) {
   if (!before || !after || before.declaration === after.declaration) return null;
   before.lines.splice(before.startLine, before.last - before.startLine + 1, after.declaration);
   const source = before.lines.join('\n');
-  return source.length <= 20000 ? source : null;
+  return source.length <= MUSIC_CODE_MAX ? source : null;
 }

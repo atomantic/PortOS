@@ -1,4 +1,4 @@
-import { barIndex } from './scoreLanes';
+import { barIndex, barTime } from './scoreLanes';
 
 /** Portable monitor-independent mix settings carried on the first line of a Synth take. */
 const PREFIX = '// PortOS mix ';
@@ -36,7 +36,7 @@ export function analyzeSong(score) {
         const i = Math.min(bars.length - 1, barIndex(score.barTimes, score.barSeconds, note.t + 1e-6));
         const end = Math.min(score.seconds, note.t + note.d);
         last = Math.max(last, end);
-        const at = (n) => score.barTimes?.[n] ?? n * score.barSeconds;
+        const at = (n) => barTime(score, n);
         bars[i].attacks.push([track.name, Math.round((note.t - at(i)) / (at(i + 1) - at(i)) * 96), note.n, note.s]);
         for (let j = i; j < bars.length && at(j) < end - 1e-6; j += 1) {
           bars[j].active.add(track.name);

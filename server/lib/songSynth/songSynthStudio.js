@@ -4,6 +4,10 @@ import { validateSongSynthScore } from './songSynthScore.js';
 
 const MARKER = '// @synth-studio ';
 
+export const STUDIO_CURVE_NAMES = Object.freeze(['volume', 'buslpf', 'delay', 'room']);
+export const STUDIO_EFFECT_NAMES = Object.freeze(['chorus', 'saturate', 'wow']);
+export const STUDIO_VOICE_NAMES = Object.freeze(['attack', 'decay', 'sustain', 'release', 'lpf', 'pan', 'morph', 'damping', 'gain']);
+
 export function readStudio(source) {
   const line = source?.trimEnd().split('\n').at(-1);
   if (!line?.startsWith(MARKER)) return {};
@@ -31,14 +35,14 @@ export function validateStudioScore(raw, source) {
       const layer = Number.isInteger(patch.layer) && track?.layers[patch.layer];
       if (!layer) throw new Error('A studio patch targets a missing layer.');
       for (const [name, curve] of Object.entries(patch.curves ?? {})) {
-        if (!['volume', 'buslpf', 'delay', 'room'].includes(name)) throw new Error('Unknown automation destination.');
+        if (!STUDIO_CURVE_NAMES.includes(name)) throw new Error('Unknown automation destination.');
         layer.bus[name] = { curve, bars: checked.score.bars };
       }
       for (const [name, value] of Object.entries(patch.effects ?? {})) {
-        if (!['chorus', 'saturate', 'wow'].includes(name) || !Number.isFinite(value)) throw new Error('Invalid inspector effect.');
+        if (!STUDIO_EFFECT_NAMES.includes(name) || !Number.isFinite(value)) throw new Error('Invalid inspector effect.');
         layer.bus[name] = value;
       }
-      if (patch.voice && Object.keys(patch.voice).some((key) => !['attack', 'decay', 'sustain', 'release', 'lpf', 'pan', 'morph', 'damping', 'gain'].includes(key))) throw new Error('Unknown voice parameter.');
+      if (patch.voice && Object.keys(patch.voice).some((key) => !STUDIO_VOICE_NAMES.includes(key))) throw new Error('Unknown voice parameter.');
       if (patch.notes && Object.keys(patch.notes).some((key) => !Object.hasOwn(layer.notes, key) || !/^\d+$/.test(key))) throw new Error('A patched note is missing.');
       for (const [index, note] of layer.notes.entries()) {
         const edit = patch.notes?.[index];

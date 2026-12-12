@@ -1,3 +1,4 @@
+import { barTime } from './scoreLanes';
 import { useMemo, useState } from 'react';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { GHOST_BTN } from '../designerStyles';
@@ -28,7 +29,7 @@ export default function StemAndAnalysis({ score, controls, disabled }) {
         <div className="mt-2 flex flex-wrap gap-1">
           {hints.map(({ bar, text }) => (
             <button key={`${bar}-${text}`} className={`${GHOST_BTN} max-w-full whitespace-normal break-words text-left`} type="button"
-              onClick={() => controls.seek(score.barTimes?.[bar] ?? bar * score.barSeconds)}>Bar {bar + 1} · {text}</button>
+              onClick={() => controls.seek(barTime(score, bar))}>Bar {bar + 1} · {text}</button>
           ))}
           {!hints.length && <p>No gaps, repeated runs, dense bars or shared bass registers detected.</p>}
         </div>

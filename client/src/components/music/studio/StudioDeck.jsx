@@ -36,6 +36,7 @@ import {
   SCORE_DEFAULT_INTENSITY as DEFAULT_INTENSITY,
   clampScoreIntensity as clampIntensity,
   readScorePreview,
+  barTime,
   scoreBarAt as barAt,
   scoreSeekSeconds as seekSeconds,
 } from './scoreLanes';
@@ -362,7 +363,7 @@ export default function StudioDeck({
     if (!playing && !paused) setClock(clockOf(controlsRef.current));
   }, [playing, paused]);
 
-  const timeAt = (index) => preview.barTimes?.[index] ?? index * preview.barSeconds;
+  const timeAt = (index) => barTime(preview, index);
   const seekTo = (seconds) => {
     if (loop && (seconds < timeAt(loop[0]) || seconds >= timeAt(loop[1]))) {
       setRange(null);

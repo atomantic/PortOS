@@ -33,6 +33,12 @@ export function parseTrackWindows(text) {
   return windows;
 }
 
+export function trimSectionTrailingComments(lines, startLine, endLine) {
+  let end = endLine;
+  while (end > startLine && /^\s*(?:\/\/.*)?$/.test(lines[end])) end -= 1;
+  return end;
+}
+
 const sameWindows = (a, b) => !!a && !!b && a.length === b.length
   && a.every((pair, index) => Math.abs(pair[0] - b[index][0]) < 1e-6 && Math.abs(pair[1] - b[index][1]) < 1e-6);
 
@@ -87,8 +93,7 @@ export function writeTrackWindows(code, name, current, next, bars) {
   if (!section || !Array.isArray(next) || !next.length) return null;
   const lines = source.split('\n');
   // A section runs up to the next declaration, so it ends with that one's leading comment: leave it out.
-  let endLine = section.endLine;
-  while (endLine > section.startLine && /^\s*(?:\/\/.*)?$/.test(lines[endLine])) endLine -= 1;
+  const endLine = trimSectionTrailingComments(lines, section.startLine, section.endLine);
   const before = lines.slice(0, section.startLine).join('\n');
   const body = lines.slice(section.startLine, endLine + 1).join('\n');
   const after = lines.slice(endLine + 1).join('\n');

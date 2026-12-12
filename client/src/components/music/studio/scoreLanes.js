@@ -1,9 +1,7 @@
 /**
  * Lane picture for a validated song score.
  *
- * Occupancy comes from the score's own events (which bars each named track
- * sounds in), not from a second render. Tracks keep source order. A track
- * with no name is skipped so an unreadable score never grows invented lanes.
+ * Tracks keep source order. A track with no name is skipped so an unreadable score never grows invented lanes.
  * Intensity groups are the tracks that carry a numeric entry threshold.
  */
 
@@ -12,21 +10,12 @@ export const SCORE_DEFAULT_INTENSITY = 0.7;
 
 const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-/**
- * One hue per lane, shared by its name and the bars it occupies.
- * The step is coprime with 360 so neighboring parts stay distinct.
- */
-export function scoreLaneColor(index) {
-  const hue = (Math.max(0, index) * 47) % 360;
-  return `hsl(${hue} 62% 52%)`;
-}
-
 export function clampScoreIntensity(value) {
   return finite(value) === null ? SCORE_DEFAULT_INTENSITY : Math.min(1, Math.max(0, value));
 }
 
 /**
- * Read the transport timing and per-track occupancy of a validated score.
+ * Read the transport timing and named lanes of a validated score.
  * Returns `readable: false` when tempo or length cannot be trusted; lanes
  * stay empty in that case.
  */
@@ -55,32 +44,17 @@ export function readScorePreview(score) {
   const barCount = Math.max(1, Math.round(bars));
   const barSeconds = seconds / bars;
   const tracks = Array.isArray(score.tracks) ? score.tracks : [];
-  const events = Array.isArray(score.events) ? score.events : [];
   const lanes = [];
 
   tracks.forEach((track, trackIndex) => {
     const name = typeof track?.name === 'string' ? track.name.trim() : '';
     if (!name) return;
-    const occupied = Array(barCount).fill(false);
-    for (const event of events) {
-      if (event?.track !== trackIndex) continue;
-      const start = finite(event.t);
-      if (start === null) continue;
-      const end = start + Math.max(0, finite(event.d) ?? 0);
-      const first = barIndex(score.barTimes, barSeconds, start);
-      const last = barIndex(score.barTimes, barSeconds, Math.max(start, end - 1e-6));
-      for (let bar = first; bar <= last; bar += 1) {
-        if (bar >= 0 && bar < barCount) occupied[bar] = true;
-      }
-    }
     lanes.push({
       name,
       trackIndex,
       intensity: finite(track.intensity),
       // The bars the whole track plays in, when the score says so: what dragging a lane edits.
       windows: Array.isArray(track.windows) ? track.windows : null,
-      occupied,
-      color: scoreLaneColor(lanes.length),
     });
   });
 
@@ -95,6 +69,10 @@ export function readScorePreview(score) {
     seconds,
     barSeconds,
   };
+}
+
+export function barTime(score, bar) {
+  return score.barTimes?.[bar] ?? bar * score.barSeconds;
 }
 
 export function barIndex(times, seconds, time) {
