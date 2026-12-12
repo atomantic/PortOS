@@ -25,7 +25,7 @@ import {
   rowIdentityKeys,
   ROW_TOMBSTONES_KEY,
 } from '../../lib/meatspaceRowIdentity.js';
-import { recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
+import { isTombstoned, recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
 import { userLocalToday } from '../userTimezone.js';
 import {
   isMortalLoomEnabled,
@@ -569,12 +569,15 @@ export async function removeBloodPressureReading(date) {
   return target;
 }
 
+// Independent imports of the same date share this identity across peers.
+const clinicalBloodRowId = (date) => `clinical-${date}`;
+
 // `snapshots` maps each pre-import row object (by reference: mergeBloodTests
 // mutates matching rows in place, and id-less rows have no other handle) to a
 // shallow copy taken before the merge.
 function stampImportedBloodRow(row, snapshots, now) {
   const prior = snapshots.get(row);
-  if (!prior) return { ...row, id: randomUUID(), createdAt: now };
+  if (!prior) return { ...row, id: clinicalBloodRowId(row.date), createdAt: now };
   if (canonicalStringify(prior) === canonicalStringify(row)) return row;
   // Analytes added in place are an edit: without a newer `updatedAt` the peer's
   // pre-import copy ties on the stamp and wins the merge, dropping the labs.
@@ -607,9 +610,8 @@ async function mergeLocalReferenceRanges(fhirRanges) {
  * `mergeBloodTests` stays in the clinical module (this file must not import
  * it — that module already imports here). A row that gains analytes is stamped
  * `updatedAt` (an edit); an untouched row is left byte-identical; only a
- * brand-new date is minted an id and `createdAt`. Tombstones
- * already on the file are preserved. MortalLoom, when on, is updated in place
- * and is never written back over the local file.
+ * brand-new date gets a deterministic id and `createdAt`. The local store
+ * skips tombstoned dates. MortalLoom panels are merged in the shared store.
  */
 export async function commitClinicalBloodImport(fhirData, mergeBloodTests) {
   const fhirTests = Array.isArray(fhirData?.tests) ? fhirData.tests : [];
@@ -617,22 +619,29 @@ export async function commitClinicalBloodImport(fhirData, mergeBloodTests) {
   if (await isMortalLoomEnabled()) {
     const merged = await mlMergeClinicalBloodTests(fhirTests);
     const referenceRanges = await queueHealthWrite(() => mergeLocalReferenceRanges(fhirRanges));
-    return { tests: merged.tests, referenceRanges, newDates: merged.newDates };
+    return { tests: merged.tests, referenceRanges, newDates: merged.newDates, skippedDates: 0 };
   }
   return queueHealthWrite(async () => {
     const data = await loadLocalRowUnionQueued(BLOOD_TESTS_FILE, 'tests');
     if (!Array.isArray(data.tests)) throw new Error('Blood tests malformed');
     const existingDates = new Set(data.tests.map(row => row?.date));
     const snapshots = new Map(data.tests.filter(isPlainObject).map(row => [row, { ...row }]));
-    const merged = mergeBloodTests(data, { tests: fhirTests, referenceRanges: fhirRanges });
+    const importable = fhirTests.filter(({ date }) => (
+      !isTombstoned(data[ROW_TOMBSTONES_KEY], clinicalBloodRowId(date), undefined, 'id')
+    ));
+    const merged = mergeBloodTests(data, { tests: importable, referenceRanges: fhirRanges });
     const now = new Date().toISOString();
     const tests = merged.tests.map(row => stampImportedBloodRow(row, snapshots, now));
-    const next = { ...data, tests, referenceRanges: merged.referenceRanges };
-    await writeLocal(BLOOD_TESTS_FILE, next);
+    const referenceRanges = merged.referenceRanges;
+    // Stamping returns a new object for each added or edited row.
+    const rowsChanged = tests.length !== data.tests.length || tests.some((row, index) => row !== data.tests[index]);
+    const rangesChanged = canonicalStringify(data.referenceRanges ?? {}) !== canonicalStringify(referenceRanges);
+    if (rowsChanged || rangesChanged) await writeLocal(BLOOD_TESTS_FILE, { ...data, tests, referenceRanges });
     return {
       tests,
-      referenceRanges: next.referenceRanges,
+      referenceRanges,
       newDates: tests.filter(row => !existingDates.has(row.date)).length,
+      skippedDates: fhirTests.length - importable.length,
     };
   });
 }

@@ -1,10 +1,25 @@
-import { describe, it, expect } from 'vitest';
-import {
+import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import { mkdir, readFile, rm, stat, utimes, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+
+const { makeProxy, cleanup, tempRoot } = mockPathsDataRoot({ prefix: 'portos-clinical-import-' });
+
+vi.mock('../lib/fileUtils.js', async (original) => makeProxy(await original()));
+
+const {
   toSnakeCase,
   parseFhirLabResult,
   processClinicalRecords,
-  mergeBloodTests
-} from './appleHealthClinical.js';
+  mergeBloodTests,
+  importClinicalRecords
+} = await import('./appleHealthClinical.js');
+const { getBloodTests, removeBloodTest } = await import('./meatspace/meatspaceHealth.js');
+
+const meatspaceDir = join(tempRoot, 'meatspace');
+const bloodTestsFile = join(meatspaceDir, 'blood-tests.json');
+
+afterAll(cleanup);
 
 // === Test Helpers ===
 
@@ -259,5 +274,51 @@ describe('mergeBloodTests', () => {
     const result = mergeBloodTests(existing, fhir);
     expect(result.tests[0].date).toBe('2024-01-01');
     expect(result.tests[1].date).toBe('2025-06-01');
+  });
+});
+
+describe('importClinicalRecords local blood store', () => {
+  const date = '2025-01-15';
+  const glucose = makeFhirObservation({ code: '2345-7', display: 'Glucose', value: 95, refLow: 70, refHigh: 99 });
+
+  beforeEach(async () => {
+    await rm(meatspaceDir, { recursive: true, force: true });
+    await mkdir(meatspaceDir, { recursive: true });
+  });
+
+  it('skips a deleted date and still imports a later panel', async () => {
+    const laterDate = '2025-02-15';
+    const later = makeFhirObservation({
+      code: '2345-7', display: 'Glucose', value: 97, date: `${laterDate}T10:30:00Z`,
+    });
+
+    await importClinicalRecords([glucose]);
+    const [panel] = (await getBloodTests()).tests;
+    await removeBloodTest(panel.id);
+
+    const summary = await importClinicalRecords([glucose, later]);
+    expect((await getBloodTests()).tests).toMatchObject([{ id: `clinical-${laterDate}`, date: laterDate, glucose: 97 }]);
+    expect(summary).toMatchObject({ newDates: 1, skippedDates: 1, totalDates: 1 });
+  });
+
+  it('leaves the file untouched when the same labs are imported twice', async () => {
+    await importClinicalRecords([glucose]);
+    const bytes = await readFile(bloodTestsFile, 'utf8');
+    const priorTime = new Date('2025-01-20T00:00:00Z');
+    await utimes(bloodTestsFile, priorTime, priorTime);
+    const { mtimeMs } = await stat(bloodTestsFile);
+
+    const summary = await importClinicalRecords([glucose]);
+    expect(await readFile(bloodTestsFile, 'utf8')).toBe(bytes);
+    expect((await stat(bloodTestsFile)).mtimeMs).toBe(mtimeMs);
+    expect(summary).toMatchObject({ newDates: 0, skippedDates: 0, totalDates: 1 });
+  });
+
+  it('merges into a pre-existing random-id panel and keeps its identity', async () => {
+    const original = { id: 'ffe33ac9-3e96-4f23-89d1-b3e87dc056ed', date, createdAt: '2025-01-16T00:00:00Z' };
+    await writeFile(bloodTestsFile, JSON.stringify({ tests: [original], referenceRanges: {} }));
+
+    expect(await importClinicalRecords([glucose])).toMatchObject({ newDates: 0, skippedDates: 0, totalDates: 1 });
+    expect((await getBloodTests()).tests).toEqual([{ ...original, glucose: 95, updatedAt: expect.any(String) }]);
   });
 });
