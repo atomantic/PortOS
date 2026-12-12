@@ -660,16 +660,27 @@ function prepareContextBudget({ maxChars, mindId, identity, instructions, latest
   // In the smallest windows only the trusted prefix can be clipped. Account
   // for every later section before joining so no data fence is ever sliced.
   const prefixBudget = cap - trajectoryOverhead;
-  const identitySection = `# Persistent mind identity\nmindId=${mindId}${identityText ? `\n${identityText}` : ''}`.slice(0, prefixBudget);
-  const instructionsSection = `# Operating instructions\n${instructionsText || '(none)'}`
-    .slice(0, Math.max(0, prefixBudget - identitySection.length - 2));
+  const fullIdentity = `# Persistent mind identity\nmindId=${mindId}${identityText ? `\n${identityText}` : ''}`;
+  const fullInstructions = `# Operating instructions\n${instructionsText || '(none)'}`;
+  const identitySection = fullIdentity.slice(0, prefixBudget);
+  const instructionsSection = fullInstructions.slice(0, Math.max(0, prefixBudget - identitySection.length - 2));
   const trustedPrefix = [identitySection, instructionsSection].filter(Boolean).join('\n\n');
 
   const available = cap - trustedPrefix.length - trajectoryOverhead;
   const candidate = latestInput ? renderPersistentMindContextEvent(latestInput) : '';
-  const latestLine = candidate.length <= available ? candidate : '';
+  const latestInputOmitted = Boolean(latestInput) && candidate.length > available;
+  const latestLine = latestInputOmitted ? '' : candidate;
+  const identityClipped = identitySection.length < fullIdentity.length;
+  const instructionsClipped = instructionsSection.length < fullInstructions.length;
+  const inputOverflows = [];
+  if (identityClipped) inputOverflows.push({ section: 'Identity', required: fullIdentity.length, limit: identitySection.length });
+  if (instructionsClipped) inputOverflows.push({ section: 'Operating instructions', required: fullInstructions.length, limit: instructionsSection.length });
+  if (latestInputOmitted) inputOverflows.push({ section: 'Latest input', required: candidate.length, limit: Math.max(0, available) });
 
-  return { cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine };
+  return {
+    cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine,
+    latestInputOmitted, instructionsClipped, inputOverflows,
+  };
 }
 
 /**
@@ -713,8 +724,10 @@ export function assemblePersistentMindContext({
   const recentHeading = '# Recent trajectory\n';
   const trajectoryOverhead = olderHeading.length + recentHeading.length + 4 + optionalSectionCost(continuitySection);
   const latestInput = recent.findLast(isHumanInput);
-  const { cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine } =
-    prepareContextBudget({ maxChars, mindId, identity, instructions, latestInput, trajectoryOverhead });
+  const {
+    cap, identityText, instructionsText, identitySection, instructionsSection, trustedPrefix, available, latestLine,
+    latestInputOmitted, instructionsClipped, inputOverflows,
+  } = prepareContextBudget({ maxChars, mindId, identity, instructions, latestInput, trajectoryOverhead });
 
   // The caller renders current and settled journal entries. Importing the
   // journal renderer here would add it to every suite that needs our constants.
@@ -748,6 +761,9 @@ export function assemblePersistentMindContext({
     journalActiveCount: journalDigest?.activeCount ?? 0,
     identityChars: identityText.length,
     instructionsChars: instructionsText.length,
+    latestInputOmitted,
+    instructionsClipped,
+    inputOverflows,
     // Rendered section lengths drive the context-window breakdown. Memory
     // origin counts describe the records before fencing and bounding the body.
     sectionChars: {
