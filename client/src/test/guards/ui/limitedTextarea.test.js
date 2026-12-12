@@ -19,7 +19,6 @@ function cappedTextareas(source) {
 const remaining = new Map([
   ['src/components/GenericIngredientFields.jsx', 1],
   ['src/components/PaletteActionForm.jsx', 1],
-  ['src/components/QuickBrainCapture.jsx', 1],
   ['src/components/VoiceExemplarEditor.jsx', 1],
   ['src/components/apps/EditAppDrawer.jsx', 1],
   ['src/components/apps/LaunchVideoPanel.jsx', 2],

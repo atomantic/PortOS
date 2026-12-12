@@ -17,8 +17,11 @@ import useRepoStudyConfig from '../../../hooks/useRepoStudyConfig';
 import { useFailedCaptures } from '../../../hooks/useFailedCaptures';
 import FailedCaptureList from '../../brain/FailedCaptureList';
 import ProgressBar from '../../ui/ProgressBar';
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import ToggleChip from '../../ui/ToggleChip';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+
+const LINK_NOTE_LIMIT = 2000;
 
 export default function QuickBrainCapture() {
   const [input, setInput] = useState('');
@@ -44,6 +47,7 @@ export default function QuickBrainCapture() {
   const [workMode, setWorkMode] = useState('issues');
   const [tagsInput, setTagsInput] = useState('');
   const [linkNote, setLinkNote] = useState('');
+  const noteOverLimit = isUrl && isTextOverLimit(linkNote, LINK_NOTE_LIMIT);
   const repoIntake = useRepoIntake(input, linkNote);
 
   // Server-side defaults for the checkboxes, so a user who always wants audio
@@ -101,8 +105,8 @@ export default function QuickBrainCapture() {
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const text = input.trim();
-    if (!text || submittingRef.current) return;
-    const note = linkNote.trim();
+    if (!text || submittingRef.current || noteOverLimit) return;
+    const note = isUrl ? linkNote.trim() : '';
 
     if (isYoutube) {
       // One ingest at a time; a thought is never held up by it.
@@ -274,7 +278,7 @@ export default function QuickBrainCapture() {
         )}
         <button
           type="submit"
-          disabled={!input.trim() || isSubmitting || (isYoutube && (ingest.active || !settingsReady))}
+          disabled={!input.trim() || isSubmitting || noteOverLimit || (isYoutube && (ingest.active || !settingsReady))}
           aria-label="Capture"
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[40px]"
         >
@@ -287,10 +291,10 @@ export default function QuickBrainCapture() {
           <label htmlFor="quick-brain-note" className="block text-xs text-gray-400 mb-1">
             Why are you saving this link? <span className="text-gray-600">(optional)</span>
           </label>
-          <textarea
+          <LimitedTextarea
             id="quick-brain-note"
             rows={2}
-            maxLength={2000}
+            limit={LINK_NOTE_LIMIT}
             value={linkNote}
             onChange={e => setLinkNote(e.target.value)}
             placeholder="e.g. Read later, share with the team, or turn into a future task"
