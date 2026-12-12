@@ -33,7 +33,6 @@ export function createDerivedJobRunner({ label, events, run, started }) {
     } catch (err) {
       failure = signal.aborted ? 'Canceled while running' : (err?.message || `${label} failed`);
       if (signal.aborted) console.log(`🛑 ${label} canceled [${jobId.slice(0, 8)}]: ${failure}`);
-      else console.error(`❌ ${label} failed [${jobId.slice(0, 8)}]: ${failure}`);
     } finally {
       active.delete(jobId);
     }

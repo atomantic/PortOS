@@ -900,7 +900,6 @@ async function startPreparedLocalVideo({
     } else {
       job.status = 'error';
       const reason = err.message || 'Failed to prepare video generation';
-      console.error(`❌ Video generation preparation error [${jobId.slice(0, 8)}]: ${reason}`);
       broadcastSse(job, { type: 'error', error: reason });
       videoGenEvents.emit('failed', { generationId: jobId, error: reason, failure: normalizeVideoFailure(err, { prompts: [meta.prompt, meta.negativePrompt] }) });
     }

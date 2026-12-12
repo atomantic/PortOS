@@ -336,7 +336,13 @@ describe('createJobFailureFinalizer', () => {
     activeJobs.set('j1', { id: 'j1' });
     activeSlots.set('j1', proc);
 
-    finalize(job, 'j1', proc, 'boom');
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      finalize(job, 'j1', proc, 'boom');
+      expect(stderr).not.toHaveBeenCalled();
+    } finally {
+      stderr.mockRestore();
+    }
 
     expect(job.status).toBe('error');
     expect(activeSlots.has('j1')).toBe(false);

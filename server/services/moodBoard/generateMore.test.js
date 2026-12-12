@@ -195,6 +195,29 @@ describe('generate more workflow', () => {
     expect(mocks.board.items).toHaveLength(1);
   });
 
+  it('logs an unavailable writer as a refusal and malformed provider output as a failure', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const id = mocks.board.id;
+      mocks.provider.mockResolvedValueOnce(null);
+      await startGenerateJob(id, input());
+      const refused = await settled(id);
+      expect(refused.error).toContain('no longer exists');
+      expect(log).toHaveBeenCalledWith(`⚠️ Mood board generation refused: ${refused.error}`);
+      expect(error).not.toHaveBeenCalled();
+
+      mocks.run.mockResolvedValueOnce({ text: '{"prompts": []}' });
+      await startGenerateJob(id, input());
+      const failed = await settled(id);
+      expect(failed.error).toContain('did not return');
+      expect(error).toHaveBeenCalledExactlyOnceWith(`❌ Mood board generation failed: ${failed.error}`);
+    } finally {
+      error.mockRestore();
+      log.mockRestore();
+    }
+  });
+
   it('refuses a disabled renderer before the LLM and a disabled writer without substitution', async () => {
     const id = mocks.board.id;
     await startGenerateJob(id, input({ render: { mode: 'codex' } }));

@@ -353,8 +353,7 @@ describe('imageGen/fal — generateImage', () => {
       const job = await fal.generateImage({ prompt });
       const event = await waitForTerminal(job.jobId);
       expect(event).toMatchObject({ type: 'failed', mode: 'fal', error: expect.stringContaining(error) });
-      expect(log).toHaveBeenCalledWith(expect.stringContaining(job.jobId.slice(0, 8)));
-      expect(log.mock.calls.flat().join('\n')).not.toMatch(/alice@example\.com|Example portrait|example-secret|example\.com/);
+      expect(log).not.toHaveBeenCalled();
       expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
       expect(existsSync(join(FAKE_IMAGES_DIR, `${job.jobId}.png`))).toBe(false);
     } finally {
