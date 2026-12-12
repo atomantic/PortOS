@@ -1042,9 +1042,7 @@ describe('spawnTuiAgent runtime', () => {
     await flushMicrotasks();
 
     const started = vi.getRealSystemTime();
-    // Once startup has settled, fire every timer through the silent period
-    // without a real event-loop yield for each provider poll.
-    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     await flushMicrotasks();
     if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ OpenCode 24-hour fake clock: ${vi.getRealSystemTime() - started}ms`);
 
