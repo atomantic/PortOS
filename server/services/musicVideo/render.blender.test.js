@@ -118,6 +118,8 @@ beforeEach(async () => {
 });
 
 it('refuses the final render until every shot has a complete, current final render, then joins them with the song as the project\'s final', async () => {
+  // Without an overlay the final picture should still be joined by stream copy.
+  await projects.updateProject(id, { titleCard: null });
   await expect(renderMusicVideo(id)).rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_BLENDER_SHOTS_NOT_READY', context: { missing: ['s010', 's020', 's030'], stale: [] } });
   // Previews do not count: the final video is made of final renders.
   await renderShots('preview');
