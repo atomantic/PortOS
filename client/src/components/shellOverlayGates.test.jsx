@@ -66,6 +66,16 @@ describe('lazy shell overlay gates (#17007)', () => {
 
     fireEvent.keyDown(document, { key: '?' });
     expect(await screen.findByText('Keyboard Shortcuts')).toBeInTheDocument();
+    const panel = screen.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+    const header = screen.getByRole('heading', { name: 'Keyboard Shortcuts' });
+    const footer = screen.getByText(/Press/).closest('div');
+    const list = panel.querySelector('.overflow-y-auto');
+    expect(panel.className).toContain('flex-col');
+    expect(list.className).toContain('min-h-0');
+    expect(list.className).not.toContain('max-h-');
+    expect(header).toBeInTheDocument();
+    expect(footer).toBeInTheDocument();
+    expect(list.textContent).toContain('Move focus out of the terminal');
 
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByText('Keyboard Shortcuts')).not.toBeInTheDocument());

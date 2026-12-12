@@ -76,9 +76,9 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
       zIndexClassName="z-[9999]"
       backdropClassName="bg-black/60"
       ariaLabelledBy="keyboard-help-title"
-      panelClassName="bg-port-card rounded-xl border border-port-border shadow-2xl overflow-hidden"
+      panelClassName="flex flex-col overflow-hidden bg-port-card rounded-xl border border-port-border shadow-2xl"
     >
-      <div>
+      <div className="flex min-h-0 flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-port-border">
           <div className="flex items-center gap-2.5">
@@ -96,7 +96,7 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
         </div>
 
         {/* Sections */}
-        <div className="max-h-[60vh] overflow-y-auto p-5 space-y-5">
+        <div className="min-h-0 overflow-y-auto p-5 space-y-5">
           {SHORTCUT_SECTIONS.map(section => (
             <div key={section.title}>
               <h3 className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2.5">

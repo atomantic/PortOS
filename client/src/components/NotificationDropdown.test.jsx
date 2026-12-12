@@ -150,6 +150,7 @@ describe('NotificationDropdown', () => {
       openPanel();
       const btn = screen.getByRole('button', { name: /^Unread: Notification 0/ });
       expect(btn.textContent).toContain('Critical');
+      expect(btn).toHaveAccessibleName('Unread: Notification 0 Critical Description 0 11mo ago');
       expect(btn.textContent).toContain('Description 0');
       expect(btn.getAttribute('aria-label')).toBeNull();
     });

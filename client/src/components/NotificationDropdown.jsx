@@ -276,6 +276,7 @@ export default function NotificationDropdown({
                             <span className="block text-sm font-medium break-words text-white">
                               <span className="sr-only">Unread: </span>
                               {notification.title}
+                              {PRIORITY_LABELS[notification.priority] && ' '}
                               {PRIORITY_LABELS[notification.priority] && (
                                 <span className={`ml-2 align-middle rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${PRIORITY_LABELS[notification.priority].cls}`}>
                                   {PRIORITY_LABELS[notification.priority].text}
