@@ -44,6 +44,7 @@ function normalizePlatforms(stored) {
   return Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS.map((target) => {
     const entry = source[target] && typeof source[target] === 'object' ? source[target] : {};
     const platform = { enabled: entry.enabled === true, account: cleanAccount(entry.account) };
+    if (target === 'distrokid') platform.fillMandatoryChecks = entry.fillMandatoryChecks === true;
     if (REMEMBERED[target]) platform.defaults = cleanDefaults(target, entry.defaults);
     return [target, platform];
   }));
@@ -63,6 +64,9 @@ export async function updatePublishPlatforms(patch = {}) {
     for (const [target, change] of Object.entries(patch || {})) {
       if (!platforms[target] || !change || typeof change !== 'object') continue;
       if (typeof change.enabled === 'boolean') platforms[target].enabled = change.enabled;
+      if (target === 'distrokid' && typeof change.fillMandatoryChecks === 'boolean') {
+        platforms[target].fillMandatoryChecks = change.fillMandatoryChecks;
+      }
       if ('account' in change) platforms[target].account = cleanAccount(change.account);
       // Per key: a value saves it, an empty one forgets it.
       if (REMEMBERED[target] && change.defaults && typeof change.defaults === 'object') {

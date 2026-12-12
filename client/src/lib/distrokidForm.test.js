@@ -2,7 +2,7 @@
 // browser through page.evaluate, so they are tested here, against a fixture of
 // the upload form's fields (#10337), in the client's DOM environment.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { discloseDistrokidAi, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../server/lib/distrokidForm.js';
+import { discloseDistrokidAi, fillDistrokidChecks, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../server/lib/distrokidForm.js';
 
 const radios = (name, values) => values.map((v) => `<label><input type="radio" name="${name}" value="${v}">${v}</label>`).join('');
 const options = (values) => values.map((v) => `<option value="${v}">${v}</option>`).join('');
@@ -74,9 +74,67 @@ describe('DistroKid form recipe', () => {
     expect(missed).toEqual(['genre (Electronic)', 'Apple Music credits (or untick Apple Music and iTunes)']);
   });
 
-  it('leaves the Apple credits for the director when no performer role was given and none is selected', () => {
+  it('opens collapsed Apple credits, replaces the unselected sentinel and verifies the searchable role', () => {
+    const select = $('#track-1-performer-1-role');
+    select.innerHTML = '<option value="unselected">Select a role</option><option>Other instrument</option>';
+    select.insertAdjacentHTML('afterend', '<div><input class="dk-searchable-select__input"></div>');
+    const combo = $('.dk-searchable-select__input');
+    document.body.insertAdjacentHTML('beforeend', '<div id="requirements-credits"><button class="requirements-item-title"></button></div>');
+    const section = $('#requirements-credits');
+    const toggle = $('.requirements-item-title');
+    toggle.onclick = () => section.classList.toggle('open');
+    const plan = { ...PLAN, credits: { ...PLAN.credits, performerRole: null } };
+    select.onchange = () => { combo.value = select.value; };
+    expect(fillDistrokidFields(plan).missed).toEqual([]);
+    expect(section.classList.contains('open')).toBe(true);
+    expect(combo.value).toBe('Other instrument');
+    select.onchange = null;
+    combo.value = '';
+    expect(fillDistrokidFields(plan).missed).toContain('Apple Music credits (or untick Apple Music and iTunes)');
+    expect(section.classList.contains('open')).toBe(true);
+  });
+
+  it('reports incomplete Apple credits if Other instrument is unavailable', () => {
     const { missed } = fillDistrokidFields({ ...PLAN, credits: { ...PLAN.credits, performerRole: null } });
     expect(missed).toEqual(['Apple Music credits (or untick Apple Music and iTunes)']);
+  });
+
+  it('checks only the five recognized rows, preserves existing answers and reports other visible requirements', () => {
+    const rows = {
+      youtube: 'I selected "YouTube Music".', promoservices: 'No promo services that guarantee streams or playlisting',
+      recorded: 'I recorded this music, and am authorized to sell it worldwide and collect all royalties.',
+      otherartist: "I’m not using any other artist’s name without their approval.",
+      tandc: 'I have read and agree to the terms of the DistroKid Distribution Agreement',
+      snap: 'Separate store grant',
+    };
+    document.body.insertAdjacentHTML('beforeend', '<input type="checkbox" id="chkgoogle" checked>' +
+      Object.entries(rows).map(([key, label]) => `<div class="label-flex-container"><div><input type="checkbox" class="areyousure" id="areyousure${key}"></div>${label}</div>`).join(''));
+    const youtube = $('#areyousureyoutube');
+    const snap = $('#areyousuresnap');
+    const terms = $('#areyousuretandc');
+    const promo = $('#areyousurepromoservices');
+    promo.checked = true;
+    let clicks = 0;
+    promo.onclick = () => { clicks++; };
+    snap.hidden = true;
+    expect(fillDistrokidChecks()).toEqual([]);
+    expect(['youtube', 'promoservices', 'recorded', 'otherartist', 'tandc'].every(key => $('#areyousure' + key).checked)).toBe(true);
+    expect(clicks).toBe(0);
+    expect(snap.checked).toBe(false);
+    terms.checked = false;
+    terms.onclick = () => { promo.checked = false; };
+    expect(fillDistrokidChecks()).toEqual(['promotion services']);
+    terms.onclick = null;
+    expect($('[value=distrovid]').checked).toBe(false);
+    snap.hidden = false;
+    youtube.checked = false;
+    $('#chkgoogle').checked = false;
+    youtube.hidden = true;
+    terms.checked = false;
+    terms.closest('.label-flex-container').lastChild.textContent = 'Different agreement';
+    $('#areyousurerecorded').remove();
+    expect(fillDistrokidChecks()).toEqual(['recording rights', 'distribution agreement', 'additional mandatory checkboxes']);
+    expect([terms.checked, snap.checked, youtube.checked]).toEqual([false, false, false]);
   });
 
   it('discloses AI vocals as all of the audio, and AI music under a human voice as part of it', () => {
