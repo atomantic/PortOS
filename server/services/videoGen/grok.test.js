@@ -160,6 +160,39 @@ afterEach(async () => {
 describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
   beforeEach(() => { catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.unified); });
 
+  it.each([
+    ['Could not read /private/input.png. No video was generated.', 'could not read the source frame', 1],
+    ['Failed to save generated video: permission denied /private/output.mp4', 'could not save the clip', 0],
+  ])('explains restricted tool failure without exposing paths (%s)', async (reason, expected, code) => {
+    const failed = vi.fn();
+    videoGenEvents.on('failed', failed);
+    grok._internals.setHarvestTimeoutForTests(1);
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    const { child, args } = spawnCalls[0];
+    expect(args[args.indexOf('--output-format') + 1]).toBe('streaming-json');
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+    const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: reason } }] };
+    child.stdout.emit('data', Buffer.from(`truncated\n${JSON.stringify(event)}\n{"type":"end"}\n`));
+    if (code) child.stderr.emit('data', Buffer.from('Max turns reached\n'));
+    await closeChild(0, code);
+    const error = failed.mock.calls[0][0].error;
+    expect(error).toContain(expected);
+    expect(error).not.toContain('/private/');
+    if (code) expect(error).toContain('Max turns reached');
+  });
+
+  it('ignores a failed attempt when the last tool succeeded', async () => {
+    const failed = vi.fn();
+    videoGenEvents.on('failed', failed);
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    const { child } = spawnCalls[0];
+    const failure = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated video: permission denied' } }] };
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(failure)}\n{"type":"tool_call_update","status":"completed"}\n`));
+    child.stderr.emit('data', Buffer.from('Max turns reached\n'));
+    await closeChild();
+    expect(failed.mock.calls[0][0].error).not.toContain('could not save');
+  });
+
   it('builds the storyboard first frame with GenerateImage reference_image_paths, never image_edit', async () => {
     const panel = join(TEST_ROOT, 'panel.png');
     const cast = join(TEST_ROOT, 'cast.png');

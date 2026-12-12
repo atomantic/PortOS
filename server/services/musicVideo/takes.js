@@ -241,10 +241,14 @@ function appendToScene(project, scene, inputs, now) {
 export function setSceneLastFailure(project, sceneId, failure) {
   const idx = findSceneIndex(project, sceneId);
   const { lastFailure: _previous, ...rest } = project.scenes[idx];
+  // A CLI can print a long compatibility warning between its exit status and
+  // the actual error. Keep both ends in the shot card's bounded message.
+  const message = String(failure?.error || '').replace(/\s+/g, ' ').trim() || 'Render failed';
+  const half = Math.floor((MAX_FAILURE_ERROR_CHARS - 3) / 2);
   const scene = failure
     ? { ...rest, lastFailure: {
       lane: failure.lane === 'video' ? 'video' : 'image',
-      error: trimTo(String(failure.error || '').replace(/\s+/g, ' ').trim(), MAX_FAILURE_ERROR_CHARS) || 'Render failed',
+      error: message.length > MAX_FAILURE_ERROR_CHARS ? `${message.slice(0, half)} … ${message.slice(-half)}` : message,
       at: failure.at || new Date().toISOString(),
       ...(failure.lane === 'video' && isMusicVideoRenderTier(failure.tier) ? { tier: failure.tier } : {}),
     } }
