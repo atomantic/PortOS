@@ -24,10 +24,7 @@ export default function PersistentMindSandboxControls({ capabilities, disabled, 
   const renderRoute = (route, key, change) => {
     const provider = providers.find((entry) => entry.id === route?.providerId);
     const models = provider?.models || [];
-    const available = route?.providerId && !provider
-      ? [...providers, { id: route.providerId, name: `${route.providerId} (unavailable)`, models: [] }]
-      : providers;
-    return <ProviderModelSelector id={`${id}-${key}`} providers={available}
+    return <ProviderModelSelector id={`${id}-${key}`} providers={providers}
       selectedProviderId={route?.providerId || ''} selectedModel={route?.model || ''}
       availableModels={route?.model && !models.includes(route.model) ? [route.model, ...models] : models}
       label={key === 'evaluator' ? 'Evaluator provider' : `Worker ${Number(key.split('-')[1]) + 1} provider`}

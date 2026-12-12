@@ -7,8 +7,13 @@ const getToolUseModels = vi.fn();
 vi.mock('../services/apiLocalLlm', () => ({ getToolUseModels: (...a) => getToolUseModels(...a) }));
 
 vi.mock('../services/apiCore.js', () => ({ request: vi.fn().mockResolvedValue({ options: [] }) }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getProviders: vi.fn().mockResolvedValue({ providers: [] }),
+}));
 
 import { request } from '../services/apiCore.js';
+import { getProviders } from '../services/apiProviders.js';
 import ProviderModelSelector from './ProviderModelSelector';
 import { __resetToolUseModelIdsCache } from '../hooks/useToolUseModelIds.js';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog.js';
@@ -397,7 +402,25 @@ describe('ProviderModelSelector', () => {
     });
     const providerSelect = screen.getAllByRole('combobox')[0];
     const labels = presetOptions(providerSelect).map((o) => o.textContent);
-    expect(labels).toEqual(['Provider One', 'Provider Two']);
+    expect(labels).toEqual(['Provider One', 'Provider Two (disabled)']);
+    expect(providerSelect).toHaveValue('p2');
+    expect(screen.getByRole('option', { name: 'Provider Two (disabled)' })).toBeDisabled();
+  });
+
+  it.each([
+    { providers: [{ id: 'saved', name: 'Saved provider', enabled: false }], label: 'Saved provider (disabled)' },
+    { providers: [], label: 'saved (not available on this install)' },
+  ])('keeps the saved preset selected for $label', async ({ providers, label }) => {
+    getProviders.mockResolvedValueOnce({ providers });
+    const onProviderChange = vi.fn();
+    renderSelector({ selectedProviderId: 'saved', emptyProviderOption: 'Default (active provider)', onProviderChange });
+    const providerSelect = screen.getByLabelText('Provider');
+    expect(providerSelect).toHaveValue('saved');
+    expect(await screen.findByRole('option', { name: label })).toBeDisabled();
+    expect(providerSelect).toHaveValue('saved');
+    expect(onProviderChange).not.toHaveBeenCalled();
+    fireEvent.change(providerSelect, { target: { value: 'p2' } });
+    expect(onProviderChange).toHaveBeenCalledExactlyOnceWith('p2');
   });
 
   it('applies one selection policy to providers, models, and effort options', async () => {

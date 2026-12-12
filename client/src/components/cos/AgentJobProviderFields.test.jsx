@@ -8,6 +8,7 @@ const apiLocalLlm = vi.hoisted(() => ({
   getToolUseModels: vi.fn(),
 }));
 
+vi.mock('../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: PROVIDERS }) }));
 vi.mock('../../services/apiLocalLlm', () => apiLocalLlm);
 
 const PROVIDERS = [

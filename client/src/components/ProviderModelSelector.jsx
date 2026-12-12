@@ -19,9 +19,8 @@
  * @param {Array} props.providers - Provider list from useProviderModels(). Disabled
  *   providers (`enabled === false`) are filtered out of the dropdown automatically,
  *   except the currently-selected one (so a pinned-but-disabled provider still shows
- *   its value). This is the single source of truth for "enabled only" pickers — a
- *   caller that already filtered (e.g. via the hook's default `enabled` filter) is
- *   unaffected since re-filtering enabled entries is idempotent.
+ *   its value). A saved id absent from the caller's list remains visible as
+ *   an unavailable option while the user chooses a replacement.
  * @param {string} props.selectedProviderId - Currently selected provider ID
  * @param {string} [props.effectiveProviderId] - The provider a blank selection
  *   actually resolves to at run time (the install's active provider). The select
@@ -132,7 +131,7 @@ import {
   modelOptionState,
   providerOptionState,
 } from './providers/providerSelectorModel.js';
-import { useProviderSelectorRouting, useSelectablePresets } from './providers/useProviderSelectorRouting.js';
+import { useMissingPreset, useProviderSelectorRouting, useSelectablePresets } from './providers/useProviderSelectorRouting.js';
 
 const SELECT_CLASS =
   'w-full px-3 py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-white text-sm';
@@ -172,11 +171,13 @@ export default function ProviderModelSelector(props) {
 
   const { providerList, lookupId, rememberPreset } = useSelectablePresets(props);
   const listedProvider = providerList.find((p) => p.id === lookupId);
-  // A composite the caller's list cannot name is looked up in the shared
-  // catalog — fetched only in that case, so preset-only pickers never pay for it.
-  const needsCatalog = !listedProvider && isCompositeProviderId(lookupId);
-  const catalog = useProviderCatalog(needsCatalog);
-  const selectedProvider = listedProvider || (needsCatalog ? catalog.resolveRef(lookupId) : undefined) || undefined;
+  // Composites resolve the route. Missing presets only need a display name.
+  const needsComposite = !listedProvider && isCompositeProviderId(lookupId);
+  const missingPresetId = !loading && selectedProviderId && !isCompositeProviderId(selectedProviderId)
+    && !providerList.some((p) => p.id === selectedProviderId) ? selectedProviderId : null;
+  const presetLookup = useMissingPreset(missingPresetId);
+  const catalog = useProviderCatalog(needsComposite);
+  const selectedProvider = listedProvider || (needsComposite ? catalog.resolveRef(lookupId) : undefined) || undefined;
   // A blank model ("Default model") runs the provider's own defaultModel, which
   // can be a non-tool model, so warnings and the effort ladder use the EFFECTIVE model.
   const effectiveModel = effectiveModelFor(selectedProvider, selectedModel);
@@ -197,12 +198,12 @@ export default function ProviderModelSelector(props) {
   const capability = capabilityOptions({ annotateToolUse, annotateVision, toolUseIdsByProvider, visionIdsByProvider });
 
   const derived = deriveProviderSelectorModel({
-    providerList, selectedProviderId, selectedProvider, selectedModel, effectiveModel, availableModels, catalog,
+    providerList, selectedProviderId, selectedProvider, selectedModel, effectiveModel, availableModels, catalog, presetLookup,
     providerFromCatalog: Boolean(selectedProvider) && !listedProvider,
     includeDefaultModel, selectionPolicy, effort, onModelChange, onEffortChange, alwaysShowModel,
     compose, loading, composeMethods,
   });
-  const { presetGroups, selectedComposite, composeEnabled, allowedComposeMethods, modelOptions, unlistedModel, showModel, showEffort } = derived;
+  const { presetGroups, selectedComposite, missingPreset, composeEnabled, allowedComposeMethods, modelOptions, unlistedModel, showModel, showEffort } = derived;
 
   const handleModelChange = (value) => {
     beginSelection();
@@ -248,6 +249,7 @@ export default function ProviderModelSelector(props) {
           {loading
             ? <option value="">Loading providers…</option>
             : emptyProviderOption != null && <option value="">{emptyProviderLabel({ emptyProviderOption, effectiveProviderId, selectedProvider })}</option>}
+          {missingPreset && <ProviderOption provider={missingPreset} />}
           {presetGroups.map((group) => (
             <optgroup key={group.harnessId} label={group.label}>{group.providers.map(optionFor)}</optgroup>
           ))}

@@ -47,7 +47,7 @@ export function upsertSavedPreset(list, preset) {
 export function providerOptionState(provider, providerAllowed) {
   const hardwareUnavailable = !isProviderHardwareCompatible(provider);
   const policyDisallowed = Boolean(providerAllowed && !providerAllowed(provider));
-  const reason = provider.unavailableReason;
+  const reason = provider.unavailableReason || (provider.enabled === false ? 'disabled' : null);
   return {
     unavailable: hardwareUnavailable || policyDisallowed || Boolean(reason),
     suffix: formatUnavailableSuffix({ hardwareUnavailable, policyDisallowed, reason }),
@@ -110,13 +110,17 @@ function deriveShowEffort({ selectedProvider, effectiveModel, effort, effortAllo
   return !!onEffortChange && (hasVisibleLevel || selectedDisallowed);
 }
 
-// The Custom group's saved composite. Unresolvable ids keep the raw id on
-// screen rather than blanking a stored selection.
-function deriveSelectedComposite({ selectedProviderId, selectedRecord, catalog }) {
-  if (!isCompositeProviderId(selectedProviderId)) return null;
-  if (selectedRecord) return selectedRecord;
-  const unavailableReason = catalog.loading ? null : catalog.error ? 'catalog unavailable' : 'not available on this install';
-  return { id: selectedProviderId, name: selectedProviderId, unavailableReason };
+// Keep a saved id visible while resolving its label and when it is no longer
+// offered by the caller or the install.
+function unavailableProvider(id, { record, loading, error }, lookupFailure) {
+  if (record) return {
+    ...record,
+    name: record.name || id,
+    unavailableReason: record.unavailableReason || (record.enabled === false ? 'disabled' : 'not permitted here'),
+  };
+  const unavailableReason = loading ? 'loading provider details'
+    : error ? lookupFailure : 'not available on this install';
+  return { id, name: id, unavailableReason };
 }
 
 // Fail closed under a provider policy the compose flow cannot honor: a
@@ -136,7 +140,7 @@ export function deriveProviderSelectorModel(input) {
   const {
     providerList, selectedProviderId, selectedProvider, providerFromCatalog, selectedModel, effectiveModel,
     availableModels, includeDefaultModel, selectionPolicy, effort, onModelChange, onEffortChange,
-    alwaysShowModel, catalog,
+    alwaysShowModel, catalog, presetLookup = {},
   } = input;
   const providerAllowed = selectionPolicy?.provider;
   const modelAllowed = selectionPolicy?.model;
@@ -147,10 +151,15 @@ export function deriveProviderSelectorModel(input) {
   const presetGroups = groupProvidersByHarness(visibleProviders.filter((p) => !isCompositeProviderId(p.id)));
   const selectedRecord = providerList.find((p) => p.id === selectedProviderId)
     ?? (selectedProvider?.id === selectedProviderId ? selectedProvider : null);
+  const composite = isCompositeProviderId(selectedProviderId);
+  const lookup = composite ? catalog : presetLookup;
+  const missingProvider = selectedProviderId && !selectedRecord
+    ? unavailableProvider(selectedProviderId, lookup, composite ? 'catalog unavailable' : 'provider list unavailable') : null;
   const { modelOptions, unlistedModel } = deriveModelOptions({ availableModels, providerFromCatalog, selectedProvider, includeDefaultModel, selectedModel, modelAllowed });
   return {
     presetGroups,
-    selectedComposite: deriveSelectedComposite({ selectedProviderId, selectedRecord, catalog }),
+    selectedComposite: composite ? selectedRecord ?? missingProvider : null,
+    missingPreset: composite ? null : missingProvider,
     ...deriveCompose({ ...input, providerAllowed }),
     modelOptions,
     unlistedModel,

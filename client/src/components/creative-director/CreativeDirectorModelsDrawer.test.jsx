@@ -6,6 +6,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   getAiAssignments: vi.fn(),
   updateAiAssignment: vi.fn(),
 }));
+vi.mock('../../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: ASSIGNMENTS.providers }) }));
 vi.mock('../../services/apiCreativeDirector.js', () => ({ updateCreativeDirectorProject: vi.fn() }));
 vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
 vi.mock('../ui/Toast');

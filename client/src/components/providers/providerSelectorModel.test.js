@@ -96,11 +96,26 @@ describe('deriveProviderSelectorModel', () => {
     expect(deriveProviderSelectorModel(base({ compose: false })).composeEnabled).toBe(false);
     expect(deriveProviderSelectorModel(base({ loading: true })).composeEnabled).toBe(false);
   });
-  it('keeps an unresolvable composite on screen with a reason', () => {
-    const id = 'claude.cli@anthropic';
+  it.each(['missing', 'claude.cli@anthropic'])('keeps an unresolvable saved id %s visible', (id) => {
     const out = deriveProviderSelectorModel(base({ selectedProviderId: id, selectedProvider: undefined, providerList: [] }));
-    expect(out.selectedComposite).toEqual({ id, name: id, unavailableReason: 'not available on this install' });
+    const option = out.selectedComposite ?? out.missingPreset;
+    expect(option).toEqual({ id, name: id, unavailableReason: 'not available on this install' });
+    expect(providerOptionState(option).unavailable).toBe(true);
+  });
+
+  it('names a disabled preset from the full catalog', () => {
+    const record = { id: 'p2', name: 'P2', enabled: false };
+    const out = deriveProviderSelectorModel(base({
+      selectedProviderId: record.id,
+      presetLookup: { record },
+    }));
+    expect(out.missingPreset).toMatchObject(record);
+    expect(providerOptionState(out.missingPreset)).toEqual({ unavailable: true, suffix: ' (disabled)' });
+  });
+
+  it('keeps a pending composite visible while loading catalog details', () => {
+    const id = 'claude.cli@anthropic';
     const loading = deriveProviderSelectorModel(base({ selectedProviderId: id, selectedProvider: undefined, providerList: [], catalog: { loading: true } }));
-    expect(loading.selectedComposite.unavailableReason).toBeNull();
+    expect(loading.selectedComposite.unavailableReason).toBe('loading provider details');
   });
 });
