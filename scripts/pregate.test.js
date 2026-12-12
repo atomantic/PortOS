@@ -565,7 +565,7 @@ describe('pregate hidden-content invocation', () => {
     expect(selections).not.toContain(clientGuard);
   });
 
-  it('combines focused guards and tests per workspace without guard timing advisories', () => {
+  it('runs each focused guard and test once without guard timing advisories', () => {
     prepareGuardFixture();
     for (const path of [
       'server/test/guards/modules.guard.test.js',
@@ -587,17 +587,34 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
+    const repoGuard = 'server/test/guards/repo.guard.test.js';
+    const serverFiles = [
+      'scripts/ensure-deps.test.js',
+      'scripts/generate-prompt-stage-call-sites.test.js',
+      'server/lib/expensive.test.js',
+      'server/lib/moduleSummaries.test.js',
+      'server/test/guards/modules.guard.test.js',
+      'server/test/guards/runtime.guard.test.js',
+    ];
+    const clientFiles = [clientTest, clientGuard];
+    const sharedSlot = process.platform === 'darwin' && !process.env.CI;
+    const expectedSelections = sharedSlot
+      ? [[repoGuard], serverFiles, clientFiles]
+      : [[...serverFiles, repoGuard], clientFiles];
+    const expectedStages = ['hidden-content scan', 'repository hygiene'];
+    if (sharedSlot) expectedStages.push('server structural guards');
+    expectedStages.push('client/server lint', 'server tests', 'client tests');
+
     for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene, client/server lint, server tests, client tests.');
+      expect(result.stdout).toContain(`Pregate passed: ${expectedStages.join(', ')}.`);
       expect(result.stdout).not.toContain('🐢');
-      const serverGuard = 'server/lib/moduleSummaries.test.js';
       const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
-      expect(selections).toHaveLength(2 * runNumber);
-      expect(selections.slice(-2).map(files => files.sort())).toEqual([
-        ['scripts/ensure-deps.test.js', 'scripts/generate-prompt-stage-call-sites.test.js', 'server/lib/expensive.test.js', serverGuard, 'server/test/guards/modules.guard.test.js', 'server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'], [clientTest, clientGuard],
-      ]);
+      expect(selections).toHaveLength(expectedSelections.length * runNumber);
+      expect(selections.slice(-expectedSelections.length).map(files => files.sort())).toEqual(
+        expectedSelections.map(files => files.toSorted()),
+      );
       const events = readFileSync(join(root, '.cache/events'), 'utf8').trim().split('\n');
       expect(events.filter(event => event === 'catalog')).toHaveLength(runNumber);
       expect(events.filter(event => event === 'lint')).toHaveLength(runNumber);
