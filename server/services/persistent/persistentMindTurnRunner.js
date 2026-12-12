@@ -36,6 +36,7 @@ import {
 } from '../../lib/persistent/persistentMindUsageLimit.js';
 import {
   contextBudgetPauseReasonFrom,
+  formatContextBudgetPauseReason,
   isContextBudgetFitnessError,
 } from '../../lib/persistent/persistentMindContextBudget.js';
 import { markProviderUsageLimit } from '../provider/providerStatus.js';
@@ -667,6 +668,7 @@ export function createPersistentMindTurnRunner({
       ...(Number.isInteger(prepared.contextMaxChars) && prepared.contextMaxChars > 0 ? { maxChars: prepared.contextMaxChars } : {}),
       providerId: target.providerId,
       model: target.model,
+      requireCompleteInput: true,
       summarize: typeof runtime.adapter.summarize === 'function'
         ? (input) => runtime.adapter.summarize({ ...input, ...providerCall() })
         : null,
@@ -676,6 +678,9 @@ export function createPersistentMindTurnRunner({
         : null,
     });
     if (!await alive()) return;
+    if (context.inputOverflows?.length) {
+      return await parkActiveTurn(turn.id, formatContextBudgetPauseReason(context), 'paused');
+    }
     await appendMindEvent({
       kind: 'mind.model.request',
       mindId,
