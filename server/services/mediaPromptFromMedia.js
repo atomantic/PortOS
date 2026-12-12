@@ -33,6 +33,7 @@ import {
 } from './promptRunner.js';
 import { getProviderById } from './provider/providers.js';
 import { loadHistory } from './videoGen/history.js';
+import { OPENAI_NATIVE_VIDEO_MODEL, runOpenAiNativeVideo } from './mediaPrompt/nativeVideo.js';
 
 const MAX_PROMPT_LEN = 8000;
 const MAX_REASON_LEN = 1200;
@@ -54,10 +55,10 @@ export const PROMPT_FROM_MEDIA_TARGETS = Object.freeze(['image', 'video']);
  * must fill; `mediaKind` + `frameCount` tell it whether it's looking at a
  * still or a chronological frame set.
  */
-export function buildPromptFromMediaPrompt({ targets, mediaKind, frameCount, maxVideoPromptLength }) {
+export function buildPromptFromMediaPrompt({ targets, mediaKind, frameCount, maxVideoPromptLength, nativeVideo = false }) {
   const wantImage = targets.includes('image');
   const wantVideo = targets.includes('video');
-  const lookingAt = mediaKind === 'video'
+  const lookingAt = nativeVideo ? 'a full video clip with its original soundtrack, if present' : mediaKind === 'video'
     ? (frameCount > 1
       ? `${frameCount} frames sampled in chronological order from a short video`
       : 'a representative frame from a short video')
@@ -89,6 +90,9 @@ export function buildPromptFromMediaPrompt({ targets, mediaKind, frameCount, max
     '- Capture the EMOTION and FEEL, not just the literal content. A flat machine label ("a woman with her fingers near her lips") is a failure; read expression, gaze, posture, gesture tension, and atmosphere, and say what they convey ("a woman overcome with passion, her fingers pressing awkwardly into her lips, eyes half-lost"). Name the mood in evocative, concrete language (longing, unease, tenderness, restless energy) and tie it to the visual choices that produce it (color temperature, contrast, grain, softness, framing).',
     '- Do not invent brands, logos, or named characters that are not visible.',
   ];
+  if (nativeVideo) {
+    rules.push('- Use the video reader to inspect the clip across time, including its audio if present. Look for brief changes and sounds. Include only observed events, and describe audible details in videoPrompt when requested.');
+  }
   if (wantImage) {
     rules.push('- imagePrompt: a still-image prompt (composition, lighting, textures, lens/look). No motion language.');
   }
@@ -221,7 +225,7 @@ async function sampleVideoFrames(videoPath, extractId) {
   return { mediaKind: 'video', screenshots };
 }
 
-async function resolveVideoSource(videoId) {
+async function resolveVideoSource(videoId, expectedFilename) {
   if (!VIDEO_ID_RE.test(videoId)) {
     throw new ServerError('Invalid video id', { status: 400, code: 'VALIDATION_ERROR' });
   }
@@ -230,11 +234,16 @@ async function resolveVideoSource(videoId) {
   if (!item) {
     throw new ServerError('Video not found', { status: 404, code: 'NOT_FOUND' });
   }
+  if (expectedFilename && item.filename !== expectedFilename) {
+    throw new ServerError('The gallery video has changed. Select it again before sending it to OpenAI.', {
+      status: 409, code: 'NATIVE_VIDEO_SOURCE_CHANGED',
+    });
+  }
   const videoPath = safeUnder(PATHS.videos, item.filename);
   if (!videoPath || !existsSync(videoPath)) {
     throw new ServerError('Video file not found on disk', { status: 404, code: 'NOT_FOUND' });
   }
-  return sampleVideoFrames(videoPath, `pfm-${videoId}`);
+  return { videoPath, extractId: `pfm-${videoId}` };
 }
 
 // A mood-board video item (#4188) references its clip by on-disk FILENAME
@@ -257,7 +266,7 @@ async function resolveVideoFilename(filename) {
     throw new ServerError('Video file not found on disk', { status: 404, code: 'NOT_FOUND' });
   }
   const stem = filename.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
-  return sampleVideoFrames(videoPath, `pfm-vf-${stem}`);
+  return { videoPath, extractId: `pfm-vf-${stem}` };
 }
 
 async function resolveUploadSource(filename) {
@@ -282,7 +291,10 @@ async function resolveUploadSource(filename) {
 
 async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
   if (sourceKind === 'image') return resolveImagePath(filename);
-  if (sourceKind === 'video') return videoId ? resolveVideoSource(videoId) : resolveVideoFilename(filename);
+  if (sourceKind === 'video') {
+    const { videoPath, extractId } = await (videoId ? resolveVideoSource(videoId) : resolveVideoFilename(filename));
+    return sampleVideoFrames(videoPath, extractId);
+  }
   if (sourceKind === 'upload') return resolveUploadSource(filename);
   throw new ServerError(`Unsupported sourceKind "${sourceKind}"`, {
     status: 400,
@@ -367,12 +379,30 @@ export async function promptFromMedia({
     screenshots,
   });
 
+  return buildAnalysisResult({
+    text, wanted, mediaKind, frameCount: screenshots.length, maxVideoPromptLength,
+    providerId: ranProvider.id || provider.id, model: ranModel || selectedModel,
+  });
+}
+
+export async function promptFromNativeVideo({ filename, videoId, targets, maxVideoPromptLength }, { signal } = {}) {
+  const { videoPath } = await (videoId ? resolveVideoSource(videoId, filename) : resolveVideoFilename(filename));
+  const prompt = buildPromptFromMediaPrompt({ targets, mediaKind: 'video', maxVideoPromptLength, nativeVideo: true });
+  const text = await runOpenAiNativeVideo({ videoPath, prompt, signal });
+  return buildAnalysisResult({
+    text, wanted: targets, mediaKind: 'video', frameCount: 0, maxVideoPromptLength,
+    providerId: 'openai', model: OPENAI_NATIVE_VIDEO_MODEL, redactParseError: true,
+  });
+}
+
+function buildAnalysisResult({ text, wanted, mediaKind, frameCount, maxVideoPromptLength, providerId, model, redactParseError = false }) {
   let parsed;
   try {
     parsed = parsePromptFromMediaJson(text || '', wanted);
-  } catch (e) {
-    console.warn(`⚠️ media-prompt-from-media [${provider.id}/${selectedModel || 'default'}] parse failed: ${e.message} (response size: ${(text || '').length} chars)`);
-    throw new ServerError(e.message, { status: 502, code: 'PROMPT_FROM_MEDIA_BAD_JSON' });
+  } catch (error) {
+    const message = redactParseError ? 'OpenAI returned an invalid media prompt.' : error.message;
+    console.warn(`⚠️ media-prompt-from-media [${providerId}/${model || 'default'}] parse failed: ${message} (response size: ${(text || '').length} chars)`);
+    throw new ServerError(message, { status: 502, code: 'PROMPT_FROM_MEDIA_BAD_JSON' });
   }
 
   // Same contract as the prompt refiner: instruct, then clamp, then SAY the
@@ -385,9 +415,9 @@ export async function promptFromMedia({
     ...parsed,
     ...(parsed.videoPrompt ? { videoPrompt, videoPromptTruncated } : {}),
     mediaKind,
-    frameCount: screenshots.length,
+    frameCount,
     targets: wanted,
-    providerId: ranProvider.id || provider.id,
-    model: ranModel || selectedModel,
+    providerId,
+    model,
   };
 }

@@ -26,6 +26,7 @@ vi.mock('../../hooks/useVisionModelIds', () => ({
 
 vi.mock('../../services/apiMediaJobs', () => ({
   promptFromMedia: vi.fn(),
+  promptFromNativeVideo: vi.fn(),
   listMediaPromptExaminations: vi.fn(async () => ({ items: [], hasMore: false })),
   getMediaPromptExamination: vi.fn(),
 }));
@@ -112,6 +113,32 @@ describe('PromptFromMedia', () => {
       }));
     });
     expect(screen.getByText('the camera dollies past the subject')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try native video' })).not.toBeInTheDocument();
+  });
+
+  it('discloses the destination and sends only after explicit consent for each native run', async () => {
+    vi.mocked(api.promptFromNativeVideo).mockResolvedValue({ videoPrompt: 'A blue field with a single chime' });
+    renderPanel({
+      offerNativeVideo: true,
+      kindDefault: 'video',
+      initialSource: { kind: 'video', id: 'upload-00000000', filename: 'clip.mp4' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try native video' }));
+    expect(screen.getByText(/full clip and its audio to OpenAI \(api.openai.com\)/i)).toBeInTheDocument();
+    expect(api.promptFromNativeVideo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    expect(api.promptFromNativeVideo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try native video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send clip to OpenAI' }));
+    expect(await screen.findByText('A blue field with a single chime')).toBeInTheDocument();
+    expect(api.promptFromNativeVideo).toHaveBeenCalledExactlyOnceWith({
+      sourceKind: 'video', videoId: 'upload-00000000', filename: 'clip.mp4', targets: ['video'],
+      maxVideoPromptLength: undefined, cloudMediaConsent: true,
+    }, { signal: expect.any(AbortSignal) });
+    expect(api.promptFromMedia).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Send clip to OpenAI' })).not.toBeInTheDocument();
   });
 
   it('notifies the host via onResult and sends a filename-only clip without a videoId (#4188)', async () => {

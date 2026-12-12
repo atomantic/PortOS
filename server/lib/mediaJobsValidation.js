@@ -15,7 +15,7 @@ const optionalTrimmed = z.string().max(256).optional().transform((s) => {
   return v.length > 0 ? v : undefined;
 });
 
-export const promptFromMediaSchema = z.object({
+const promptFromMediaFields = z.object({
   sourceKind: z.enum(['image', 'video', 'upload']),
   filename: z.string().trim().min(1).max(256).optional(),
   videoId: z.string().trim().min(1).max(64).optional(),
@@ -32,7 +32,9 @@ export const promptFromMediaSchema = z.object({
   // rejects an over-length prompt (reactor.inc fast-h3). The image prompt has
   // no equivalent cap on any current backend.
   maxVideoPromptLength: z.number().int().positive().max(8000).optional(),
-}).superRefine((data, ctx) => {
+});
+
+export const promptFromMediaSchema = promptFromMediaFields.superRefine((data, ctx) => {
   // A gallery video resolves by history id (the gallery flow) OR by on-disk
   // filename (a mood-board video item's `video:<filename>` ref — #4188).
   if (data.sourceKind === 'video' && !data.videoId && !data.filename) {
@@ -42,6 +44,15 @@ export const promptFromMediaSchema = z.object({
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'filename is required', path: ['filename'] });
   }
 });
+
+export const nativeVideoPromptFromMediaSchema = promptFromMediaFields
+  .omit({ providerId: true, model: true, effort: true })
+  .extend({ sourceKind: z.literal('video'), cloudMediaConsent: z.literal(true) })
+  .strict()
+  .refine(({ filename, videoId }) => Boolean(filename || videoId), {
+    message: 'videoId or filename is required for a gallery video',
+    path: ['videoId'],
+  });
 
 export const resumeHoldParamsSchema = z.object({ holdId: z.string().uuid() });
 

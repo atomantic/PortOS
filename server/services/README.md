@@ -55,6 +55,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
+| `mediaPrompt/` | Provider transport for manual prompt analysis of a full video clip. |
 | `moodBoard/` | Mood board analysis, collages, composites, and image generation. |
 | `mortalLoom/` | MortalLoom iCloud materialization and change watcher, domain record helpers, and status/PortOS importer. |
 | `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |

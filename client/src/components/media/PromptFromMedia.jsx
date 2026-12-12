@@ -12,7 +12,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
-import { promptFromMedia, listMediaPromptExaminations, getMediaPromptExamination } from '../../services/apiMediaJobs';
+import { promptFromMedia, promptFromNativeVideo, listMediaPromptExaminations, getMediaPromptExamination } from '../../services/apiMediaJobs';
 import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
@@ -30,6 +30,8 @@ const HISTORY_EVENTS = ['media-prompt-history:changed'];
 const LS_KEY_PROVIDER = 'portos_prompt_from_media_provider';
 const LS_KEY_MODEL = 'portos_prompt_from_media_model';
 const LS_KEY_EFFORT = 'portos_prompt_from_media_effort';
+const secondaryAction = 'min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:bg-port-border/50 focus-visible:outline-port-accent disabled:opacity-50';
+const primaryAction = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 min-h-[36px]';
 
 const visionProviderFilter = (p) => p.enabled && (p.type === 'api' || isVisionCapableCliProvider(p) || isVisionCapableCodexTuiProvider(p));
 
@@ -81,6 +83,7 @@ export default function PromptFromMedia({
   alwaysOpen = false,
   showHistory = !initialSource && !setPrompt,
   preferLocal = false,
+  offerNativeVideo = false,
   onResult,
 }) {
   const navigate = useNavigate();
@@ -93,6 +96,9 @@ export default function PromptFromMedia({
   const [detailError, setDetailError] = useState('');
   const [isOpen, setIsOpen] = useState(!!initialSource || alwaysOpen);
   const [source, setSource] = useState(() => sourceFromItem(initialSource));
+  const [nativeConsentSource, setNativeConsentSource] = useState(null);
+  const [nativeRunning, setNativeRunning] = useState(false);
+  const nativeRun = useRef(null);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [videoPickerOpen, setVideoPickerOpen] = useState(false);
   const [wantImage, setWantImage] = useState(kindDefault !== 'video');
@@ -146,6 +152,7 @@ export default function PromptFromMedia({
   );
 
   useEffect(() => {
+    nativeRun.current?.abort();
     if (!examinationId) {
       setSource(sourceFromItem(initialSource));
       setResult(null);
@@ -163,6 +170,8 @@ export default function PromptFromMedia({
     }).catch(() => { if (active) setDetailError('Saved examination could not be loaded.'); });
     return () => { active = false; };
   }, [examinationId, initialSource]);
+
+  useEffect(() => () => nativeRun.current?.abort(), []);
 
   const persistProvider = (id) => {
     if (id) safeWriteStorage(LS_KEY_PROVIDER, id);
@@ -197,9 +206,13 @@ export default function PromptFromMedia({
     ...(wantVideo ? ['video'] : []),
   ];
   const canRun = !!source && targets.length > 0 && !!selectedProviderId && !running && !disabled;
+  const canOfferNative = offerNativeVideo && source?.sourceKind === 'video' && /\.mp4$/i.test(source.filename || '');
+  const canSendNative = canOfferNative && targets.length > 0 && !running && !disabled;
 
-  const handleGenerate = async () => {
-    if (!canRun) {
+  const handleGenerate = async (useNative = false) => {
+    if (useNative) {
+      if (!canSendNative || nativeConsentSource !== source || nativeRun.current) return;
+    } else if (!canRun) {
       if (!source) toast.error('Pick an image or video first');
       else if (!targets.length) toast.error('Choose at least one of image or video prompt');
       else if (!selectedProviderId) toast.error('Select a vision-capable AI provider');
@@ -212,16 +225,27 @@ export default function PromptFromMedia({
       filename: source.filename,
       videoId: source.videoId,
       targets,
-      providerId: selectedProviderId,
-      model: selectedModel || undefined,
-      effort: effort || undefined,
       maxVideoPromptLength: maxVideoPromptLength > 0 ? maxVideoPromptLength : undefined,
     };
     const requestedExamination = examinationId;
-    const data = await promptFromMedia(payload).catch(() => null);
+    const controller = useNative ? new AbortController() : null;
+    let data;
+    if (controller) {
+      nativeRun.current = controller;
+      setNativeRunning(true);
+      setNativeConsentSource(null);
+      data = await promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, { signal: controller.signal }).catch(() => null);
+      nativeRun.current = null;
+    } else {
+      setNativeConsentSource(null);
+      data = await promptFromMedia({
+        ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
+      }).catch(() => null);
+    }
     if (!mounted.current) return;
     setRunning(false);
-    if (!data || activeExamination.current !== requestedExamination) return;
+    setNativeRunning(false);
+    if (!data || controller?.signal.aborted || activeExamination.current !== requestedExamination) return;
     setResult(data);
     // Name the trim rather than letting a cut prompt read as a thin analysis.
     if (data.videoPromptTruncated) {
@@ -388,12 +412,37 @@ export default function PromptFromMedia({
             <p className="text-xs text-port-warning">No vision-capable providers are enabled. Add an API VLM or a Claude/Codex CLI in {PROVIDERS_PAGE_BREADCRUMB}.</p>
           )}
 
-          <div className="flex justify-end">
+          {canOfferNative && nativeConsentSource === source && (
+            <div className="space-y-2 rounded-lg border border-port-border p-3 text-xs text-gray-300">
+              <p>Send this full clip and its audio to OpenAI (api.openai.com) for GPT-6.3 Astra analysis. Your OpenAI project may incur charges.</p>
+              <p>PortOS requests deletion of the uploaded file after the run. OpenAI may retain processing copies under its data controls.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={primaryAction} disabled={!canSendNative} onClick={() => handleGenerate(true)}>
+                  Send clip to OpenAI
+                </button>
+                <button type="button" className={secondaryAction} onClick={() => setNativeConsentSource(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            {canOfferNative && !nativeRunning && nativeConsentSource !== source && (
+              <button type="button" className={secondaryAction} disabled={!canSendNative} onClick={() => setNativeConsentSource(source)}>
+                Try native video
+              </button>
+            )}
+            {nativeRunning && (
+              <button type="button" className={secondaryAction} onClick={() => nativeRun.current?.abort()}>
+                Cancel native analysis
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleGenerate}
+              onClick={() => handleGenerate()}
               disabled={!canRun}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 min-h-[36px]"
+              className={primaryAction}
             >
               {running ? <><BrailleSpinner /><span>Reading media…</span></> : <><ScanEye className="w-3.5 h-3.5" /><span>Create prompt</span></>}
             </button>
