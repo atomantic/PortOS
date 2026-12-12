@@ -212,6 +212,14 @@ describe('vector drawing', () => {
   it('refuses a line with no thickness', () => {
     expect(() => createPdf().addPage([10, 10]).drawLine({ start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, thickness: 0 })).toThrow(/thickness/);
   });
+
+  it('refuses a zero rectangle border and a non-positive clip', async () => {
+    const pdf = createPdf();
+    const page = pdf.addPage([10, 10]);
+    expect(() => page.drawRectangle({ x: 0, y: 0, width: 4, height: 4, borderColor: rgb(0, 0, 0), borderWidth: 0 })).toThrow(/border width/);
+    const image = await pdf.embedPng(PDF_IMAGE_FIXTURES['rgb8.png']);
+    expect(() => page.drawImage(image, { clip: { x: 0, y: 0, width: 0, height: 4 } })).toThrow(/Clip size/);
+  });
 });
 
 describe('the structure reader the parity snapshots rely on', () => {

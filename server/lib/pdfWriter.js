@@ -185,6 +185,9 @@ export function createPdf() {
       drawImage(image, { x = 0, y = 0, width: w = image?.width, height: h = image?.height, clip = null } = {}) {
         const record = images.get(image);
         if (!record) throw new Error('drawImage needs an image from this document’s embedPng() or embedJpg()');
+        if (clip && !(clip.width > 0 && clip.height > 0)) {
+          throw new RangeError(`Clip size must be positive, got ${clip.width} x ${clip.height}`);
+        }
         const clipOps = clip ? `${num(clip.x)} ${num(clip.y)} ${num(clip.width)} ${num(clip.height)} re W n\n` : '';
         page.ops.push(`q\n${clipOps}${num(w)} 0 0 ${num(h)} ${num(x)} ${num(y)} cm\n/${record.key} Do\nQ`);
         page.images.add(record);
@@ -199,6 +202,8 @@ export function createPdf() {
       // A filled and/or stroked rectangle; omit `color` for outline only.
       drawRectangle({ x = 0, y = 0, width: w, height: h, color = null, borderColor = null, borderWidth = 1 } = {}) {
         if (!color && !borderColor) return;
+        // A zero line width is a device hairline in PDF, not "no stroke".
+        if (borderColor && !(borderWidth > 0)) throw new RangeError(`Rectangle border width must be positive, got ${borderWidth}`);
         const ops = ['q'];
         if (color) ops.push(`${num(color.red)} ${num(color.green)} ${num(color.blue)} rg`);
         if (borderColor) ops.push(`${num(borderColor.red)} ${num(borderColor.green)} ${num(borderColor.blue)} RG`, `${num(borderWidth)} w`);
