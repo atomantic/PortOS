@@ -315,6 +315,7 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'scripts/runCiTestsClientFixture.test.js': 1,
   'scripts/workspaceCaches.test.js': 1,
   'server/routes/musicVideoBlender.test.js': 1,
+  'server/services/agent/agentTuiSpawning.test.js': 1,
   'server/services/backup.authority.test.js': 1,
   'server/services/creativeDirector/videoAssembly.test.js': 1,
   'server/services/musicVideo/cast/castAndSetsService.test.js': 1,

@@ -1339,6 +1339,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/routes/musicVideoBlender.test.js': 12.25,
       'server/routes/musicVideoDcp.test.js': 10.14,
       'server/scripts/run-local-code-review.test.js': 5.96,
+      'server/services/agent/agentTuiSpawning.test.js': 1.51,
       'server/services/backup.authority.test.js': 9.43,
       'server/services/claimBranchCleanup.integration.test.js': 21.19,
       'server/services/creativeDirector/videoAssembly.test.js': 0.02,
