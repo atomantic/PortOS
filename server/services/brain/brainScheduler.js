@@ -14,6 +14,8 @@
 import { schedule } from '../eventScheduler.js';
 import * as storage from './brainStorage.js';
 import { runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED } from './brain.js';
+import { redactOutput } from '../../lib/commandSecurity.js';
+import { redactPii } from '../../lib/piiRedactionPatterns.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
 import { addLocalDays, getLocalParts, isLocalDay, todayInTimezone } from '../../lib/timezone.js';
@@ -96,11 +98,9 @@ function isDailyDigestMissed(settings, now, parts, timezone) {
   // Only consider catch-up once local wall-clock time is past today's target
   if (parts.hour * 60 + parts.minute <= hours * 60 + minutes) return false;
 
-  // Never run before — catch up now
-  if (!settings.lastDailyDigest) return true;
-
-  // Last run was on an earlier local day — catch up
-  return !isLocalDay(settings.lastDailyDigest, timezone, todayInTimezone(timezone, now));
+  const today = todayInTimezone(timezone, now);
+  return !isLocalDay(settings.lastDailyDigest, timezone, today) &&
+         !isLocalDay(settings.lastDailyDigestSkippedAt, timezone, today);
 }
 
 /**
@@ -135,9 +135,21 @@ function isWeeklyReviewMissed(settings, now, parts, timezone) {
 // A provider that cannot run tool-free is a deliberate policy refusal (the user
 // must pick another provider), not a defect, so it stays off stderr.
 function logRunFailure(err, label, isCatchUp) {
-  const refused = err.code === TOOL_FREE_REQUIRED;
+  const refused = err?.code === TOOL_FREE_REQUIRED;
   const log = refused ? console.log : console.error;
-  log(`🧠 Scheduler: ${refused ? '🚫 ' : ''}${label} ${refused ? 'skipped' : 'failed'}: ${err.message}${isCatchUp ? ' (no retry until restart)' : ''}`);
+  log(`🧠 Scheduler: ${refused ? '🚫 ' : ''}${label} ${refused ? 'skipped' : 'failed'}: ${err?.message ?? err}${isCatchUp ? ' (no retry until restart)' : ''}`);
+}
+
+function recordRunFailure(field, err, at) {
+  return storage.updateMeta({
+    [field]: {
+      at: at.toISOString(),
+      code: typeof err?.code === 'string' ? err.code.slice(0, 128) : 'RUN_FAILED',
+      message: redactPii(redactOutput(String(err?.responseMessage || err?.message || err || 'Brain run failed'))).slice(0, 500)
+    }
+  }).catch(writeError => {
+    console.error(`🧠 Scheduler: Could not save run failure: ${writeError.message}`);
+  });
 }
 
 // A maintenance hold (every update boots into one) refuses the run before any
@@ -162,7 +174,8 @@ async function checkSchedule() {
   if (settings.scheduledReviewsEnabled !== true) return;
 
   // Check for daily digest
-  if (!dailyRunning && (isDailyDigestTime(settings, parts) || isDailyDigestMissed(settings, now, parts, timezone))) {
+  const dailySkippedToday = isLocalDay(settings.lastDailyDigestSkippedAt, timezone, todayInTimezone(timezone, now));
+  if (!dailyRunning && !dailySkippedToday && (isDailyDigestTime(settings, parts) || isDailyDigestMissed(settings, now, parts, timezone))) {
     const isCatchUp = !isDailyDigestTime(settings, parts);
     console.log(`🧠 Scheduler: Running ${isCatchUp ? 'missed ' : ''}daily digest${isCatchUp ? ' (catch-up)' : ''}...`);
     dailyRunning = true;
@@ -176,6 +189,7 @@ async function checkSchedule() {
         }
         lastDailyFailure = new Date();
         logRunFailure(err, `${isCatchUp ? 'Catch-up d' : 'D'}aily digest`, isCatchUp);
+        return recordRunFailure('lastDailyDigestError', err, lastDailyFailure);
       })
       .finally(() => { dailyRunning = false; });
   }
@@ -195,6 +209,7 @@ async function checkSchedule() {
         }
         lastWeeklyFailure = new Date();
         logRunFailure(err, `${isCatchUp ? 'Catch-up w' : 'W'}eekly review`, isCatchUp);
+        return recordRunFailure('lastWeeklyReviewError', err, lastWeeklyFailure);
       })
       .finally(() => { weeklyRunning = false; });
   }

@@ -520,7 +520,7 @@ describe('socket.js — initSocket', () => {
     expect(reviewEvents.emit).toHaveBeenCalledWith('queue:changed');
   });
 
-  it('forwards persisted Brain changes as bounded invalidations', () => {
+  it('forwards Brain record invalidations and publishes only schedule status from metadata', () => {
     const dispatch = (event, payload) => {
       const listener = queueListeners.brain.find(([name]) => name === event)?.[1];
       expect(listener).toBeTypeOf('function');
@@ -534,9 +534,13 @@ describe('socket.js — initSocket', () => {
     ]);
     io.emitted.length = 0;
     dispatch('record:changed', { type: 'links', id: 'remote-link' });
-    dispatch('meta:changed', { defaultProvider: 'example' });
+    const lastDailyDigestError = { at: '2026-01-01T00:00:00Z', code: 'RUN_FAILED', message: 'Unavailable' };
+    dispatch('meta:changed', { defaultProvider: 'example', lastDailyDigestError });
     expect(io.emitted).toContainEqual(['brain:links:changed', { id: 'remote-link' }]);
-    expect(io.emitted).toContainEqual(['brain:changed', { type: 'meta', id: undefined }]);
+    expect(io.emitted).toContainEqual(['brain:changed', {
+      type: 'meta',
+      scheduleStatus: { lastDailyDigest: null, lastWeeklyReview: null, lastDailyDigestError, lastWeeklyReviewError: null },
+    }]);
   });
 
   beforeEach(() => {

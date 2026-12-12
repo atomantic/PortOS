@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const loadMeta = vi.hoisted(() => vi.fn());
+const updateMeta = vi.hoisted(() => vi.fn());
 const runDailyDigest = vi.hoisted(() => vi.fn());
 const runWeeklyReview = vi.hoisted(() => vi.fn());
 const getUserTimezone = vi.hoisted(() => vi.fn());
 const held = vi.hoisted(() => vi.fn(() => false));
 const checkDueSourceWatches = vi.hoisted(() => vi.fn());
-vi.mock('./brainStorage.js', () => ({ loadMeta }));
+vi.mock('./brainStorage.js', () => ({ loadMeta, updateMeta }));
 vi.mock('./brain.js', () => ({ runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED: 'TOOL_FREE_REQUIRED' }));
 vi.mock('../userTimezone.js', () => ({ getUserTimezone }));
 vi.mock('../sourceWatches.js', () => ({ checkDueSourceWatches }));
@@ -22,6 +23,7 @@ describe('brainScheduler opt-in', () => {
     vi.setSystemTime(new Date(2026, 9, 17, 12, 0, 0));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    updateMeta.mockReset().mockResolvedValue({});
     runDailyDigest.mockReset().mockResolvedValue({});
     runWeeklyReview.mockReset().mockResolvedValue({});
     getUserTimezone.mockReset().mockResolvedValue('UTC');
@@ -55,6 +57,10 @@ describe('brainScheduler opt-in', () => {
     await flush();
     expect(runDailyDigest).toHaveBeenCalledTimes(1);
     expect(runWeeklyReview).toHaveBeenCalledTimes(1);
+
+    expect(updateMeta).toHaveBeenCalledExactlyOnceWith({
+      lastDailyDigestError: { at: new Date().toISOString(), code: 'RUN_FAILED', message: 'provider down' }
+    });
 
     // Past the 30 minute cooldown: still no second catch-up this boot.
     for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(60000);
@@ -189,6 +195,21 @@ describe('brainScheduler opt-in', () => {
     expect(runDailyDigest).not.toHaveBeenCalled();
   });
 
+  it('does not rerun the digest at or after its local slot once a no-data skip covered today', async () => {
+    getUserTimezone.mockResolvedValue('Asia/Tokyo');
+    vi.setSystemTime(new Date('2026-10-18T02:00:00Z'));
+    loadMeta.mockResolvedValue(meta({
+      scheduledReviewsEnabled: true,
+      dailyDigestTime: '11:00',
+      lastDailyDigest: '2026-10-16T16:00:00Z',
+      lastDailyDigestSkippedAt: '2026-10-17T16:00:00Z'
+    }));
+    startBrainScheduler();
+    await flush();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(runDailyDigest).not.toHaveBeenCalled();
+  });
+
   it('skips a run refused for a tool-capable provider without crashing or logging an error', async () => {
     loadMeta.mockResolvedValue(meta({ scheduledReviewsEnabled: true }));
     const refusal = Object.assign(new Error("Brain provider 'x' cannot run without tools"), { code: 'TOOL_FREE_REQUIRED' });
@@ -200,5 +221,8 @@ describe('brainScheduler opt-in', () => {
     expect(runWeeklyReview).toHaveBeenCalledTimes(1);
     expect(console.error).not.toHaveBeenCalled();
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('skipped'));
+    const status = { at: new Date().toISOString(), code: refusal.code, message: refusal.message };
+    expect(updateMeta).toHaveBeenCalledWith({ lastDailyDigestError: status });
+    expect(updateMeta).toHaveBeenCalledWith({ lastWeeklyReviewError: status });
   });
 });

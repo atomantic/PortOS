@@ -19,6 +19,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import YoutubeIngestSettings from '../YoutubeIngestSettings';
 import ListLoadError from '../../ui/ListLoadError';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useListResource from '../../../hooks/useListResource';
 import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
 
@@ -35,10 +36,28 @@ const DAYS_OF_WEEK = [
 // Module-level so useListResource sees a stable fetcher; the pickers own the error UI.
 const fetchProviders = async () => (await getProviders({ silent: true }))?.providers || [];
 
+function ScheduleError({ error }) {
+  if (!error) return null;
+  return (
+    <div className="flex items-start gap-2 text-amber-400" role="status">
+      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+      <span className="min-w-0 break-words">
+        {error.message}
+        {error.code === 'TOOL_FREE_REQUIRED' && ' In Brain Config, change AI Provider & Model → Default Provider to one that can run without tools.'}
+      </span>
+    </div>
+  );
+}
+
 export default function ConfigTab({ onRefresh }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(null);
+  const [liveScheduleStatus, setLiveScheduleStatus] = useState(null);
+  const scheduleStatus = liveScheduleStatus ?? settings;
+  useSocketEvent('brain:changed', ({ type, scheduleStatus: status }) => {
+    if (type === 'meta' && status) setLiveScheduleStatus(status);
+  });
   // A failed read must not render hard-coded defaults as the stored values.
   const [settingsFailed, setSettingsFailed] = useState(false);
   const { items: providers, state: providersState, error: providersError, retry: retryProviders } = useListResource(fetchProviders);
@@ -413,28 +432,30 @@ export default function ConfigTab({ onRefresh }) {
           <div className="space-y-2 text-sm text-gray-300">
             {scheduledReviewsEnabled ? (
               <>
-            <div className="flex items-center gap-2">
-              <CheckCircle size={14} className="text-port-accent" />
-              <span>Daily digest at {dailyDigestTime}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle size={14} className="text-port-accent-2" />
-              <span>Weekly review on {weeklyReviewDay.charAt(0).toUpperCase() + weeklyReviewDay.slice(1)}s at {weeklyReviewTime}</span>
-            </div>
+                <div className="flex items-center gap-2">
+                  {!scheduleStatus.lastDailyDigestError && <CheckCircle size={14} className="text-port-accent" />}
+                  <span>Daily digest at {dailyDigestTime}</span>
+                </div>
+                <ScheduleError error={scheduleStatus.lastDailyDigestError} />
+                <div className="flex items-center gap-2">
+                  {!scheduleStatus.lastWeeklyReviewError && <CheckCircle size={14} className="text-port-accent-2" />}
+                  <span>Weekly review on {weeklyReviewDay.charAt(0).toUpperCase() + weeklyReviewDay.slice(1)}s at {weeklyReviewTime}</span>
+                </div>
+                <ScheduleError error={scheduleStatus.lastWeeklyReviewError} />
               </>
             ) : (
               <div className="text-gray-400">Scheduled reviews are off</div>
             )}
-            {settings.lastDailyDigest && (
+            {scheduleStatus.lastDailyDigest && (
               <div className="flex items-center gap-2 text-gray-500">
                 <Clock size={14} />
-                <span>Last digest: {formatDateTime(settings.lastDailyDigest)}</span>
+                <span>Last digest: {formatDateTime(scheduleStatus.lastDailyDigest)}</span>
               </div>
             )}
-            {settings.lastWeeklyReview && (
+            {scheduleStatus.lastWeeklyReview && (
               <div className="flex items-center gap-2 text-gray-500">
                 <Clock size={14} />
-                <span>Last review: {formatDateTime(settings.lastWeeklyReview)}</span>
+                <span>Last review: {formatDateTime(scheduleStatus.lastWeeklyReview)}</span>
               </div>
             )}
           </div>

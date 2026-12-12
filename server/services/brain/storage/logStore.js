@@ -187,7 +187,7 @@ export async function createDigest(digest) {
 
   await queueLogWrite(async () => {
     await appendJsonl('digests', record);
-    await patchMeta({ lastDailyDigest: record.generatedAt });
+    await patchMeta({ lastDailyDigest: record.generatedAt, lastDailyDigestError: null });
   });
 
   console.log(`🧠 Created daily digest: ${record.id}`);
@@ -227,7 +227,7 @@ export async function createReview(review) {
 
   await queueLogWrite(async () => {
     await appendJsonl('reviews', record);
-    await patchMeta({ lastWeeklyReview: record.generatedAt });
+    await patchMeta({ lastWeeklyReview: record.generatedAt, lastWeeklyReviewError: null });
   });
 
   console.log(`🧠 Created weekly review: ${record.id}`);

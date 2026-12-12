@@ -6336,7 +6336,7 @@
   },
   "brain:changed": {
    "direction": "server-to-client",
-   "summary": "Invalidate Brain summary/settings after a persisted change.",
+   "summary": "Invalidate Brain summary and deliver updated schedule status after a persisted metadata change.",
    "payloadSchema": {
     "type": "object",
     "properties": {
@@ -6345,6 +6345,80 @@
      },
      "id": {
       "type": "string"
+     },
+     "scheduleStatus": {
+      "type": "object",
+      "properties": {
+       "lastDailyDigest": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "lastWeeklyReview": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "lastDailyDigestError": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "properties": {
+         "at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "code": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "at",
+         "code",
+         "message"
+        ],
+        "additionalProperties": false
+       },
+       "lastWeeklyReviewError": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "properties": {
+         "at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "code": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "at",
+         "code",
+         "message"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "required": [
+       "lastDailyDigest",
+       "lastWeeklyReview",
+       "lastDailyDigestError",
+       "lastWeeklyReviewError"
+      ],
+      "additionalProperties": false
      }
     },
     "required": [
