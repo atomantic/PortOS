@@ -81,6 +81,9 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
 // timeouts or drop their assertions.
 export const EXCLUSIVE_TESTS = [
   ...EXCLUSIVE_CAPTURE_TESTS,
+  // The peer receipt boundary rebuilds and relays >10,000 real files. Keep
+  // other server fixture I/O out of its existing 30-second budget.
+  'services/peer/peerUsage.test.js',
   'services/databaseMaintenanceCutover.test.js',
   // The generated shell/curl ownership proof retains its native process
   // deadlines; run it after parallel fixture work instead of sharing that load.

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { RECEIPT_MANIFEST_BYTES, RECEIPT_SEGMENT_BYTES } from '../../lib/usageReceiptSegments.js';
@@ -1096,7 +1096,8 @@ describe('segmented fleet image history', () => {
       const nextFingerprint = next.instances[origin].imageReceiptProjection;
       expect(await getUsageReceiptPart({ slot: origin, fingerprint: first.instances[origin].imageReceiptProjection })).toBeNull();
       if (signal.aborted) return;
-      await rm(directory, { recursive: true });
+      // Retire the source ledger from this case's active path without timing deletion of 10,001 files.
+      await rename(directory, join(tempRoot, 'forwarded-image-render-usage'));
       self.instanceId = 'forwarder';
       await applyUsageRemote(legacy.data);
       expect((await getFleetUsage({ from: oldest, to: oldest })).imageRenders.incomplete).toBe(true);
