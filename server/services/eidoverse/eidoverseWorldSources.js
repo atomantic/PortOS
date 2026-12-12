@@ -62,9 +62,9 @@ function waitWithSignal(promise, signal) {
   });
 }
 
-async function getDiskUsagePercent() {
+async function getDiskUsage() {
   const stats = await statfs(PATHS.data).catch(() => null);
-  return parseFilesystemStats(stats)?.usagePercent ?? null;
+  return parseFilesystemStats(stats);
 }
 
 async function projectedJira(appConfig, featuresState) {
@@ -104,7 +104,7 @@ export async function collectEidoverseWorldSources({ signal, includeAttentionRea
     getCharacter({ withSkills: false, withMetrics: false }).catch(() => null),
     getVoiceConfig().catch(() => null),
     getMemoryStats().catch(() => null),
-    getDiskUsagePercent(),
+    getDiskUsage(),
     getTodayActivity().catch(() => null),
     getActivityCalendar(12).catch(() => null),
     getGoals().catch(() => null),
@@ -112,7 +112,7 @@ export async function collectEidoverseWorldSources({ signal, includeAttentionRea
     getInboxLogCounts().catch(() => null),
     getDataIntrospection().catch(() => null),
   ]), signal);
-  const [apps, appConfig, agents, taskState, cosStatus, review, featuresState, peers, backupState, notifications, character, voiceConfig, memory, diskPercent, todayActivity, activityCalendar, goalsData, memoryGraph, inboxCounts, introspection] = reads;
+  const [apps, appConfig, agents, taskState, cosStatus, review, featuresState, peers, backupState, notifications, character, voiceConfig, memory, disk, todayActivity, activityCalendar, goalsData, memoryGraph, inboxCounts, introspection] = reads;
 
   const travel = await import('./eidoverseTravel.js').then((service) => service.listEidoverseDestinations()).catch(() => ({ destinations: [] }));
   const destinations = new Set(travel.destinations.map((entry) => entry.peerId));
@@ -120,7 +120,8 @@ export async function collectEidoverseWorldSources({ signal, includeAttentionRea
 
   return buildEidoverseWorldSignals({
     apps, agents, taskState, cosStatus, review, featuresState, peers,
-    backupState, notifications, character, voiceConfig, memory, diskPercent,
+    backupState, notifications, character, voiceConfig, memory,
+    diskPercent: disk?.usagePercent ?? null, diskFreeBytes: disk?.freeBytes ?? null,
     todayActivity, activityCalendar, goalsData, memoryGraph,
     inboxCounts, introspection, jira, destinations,
   }, { includeAttentionReasons });

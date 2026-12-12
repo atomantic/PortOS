@@ -19,11 +19,12 @@ import { localPromptCharLimit } from '../../lib/persistent/persistentMindPromptB
 
 const FILE = join(PATHS.cos, 'maintainer-inference.json');
 const writeQueue = createFileWriteQueue();
-const emptyDay = date => ({ date, calls: 0, paidCalls: 0, reservedMs: 0 });
+const emptyDay = date => ({ date, calls: 0, paidCalls: 0, reservedMs: 0, remoteCalls: 0, remoteReservedMs: 0 });
 const nextUtcReset = now => new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1)).toISOString();
 const ledgerSchema = z.object({ schemaVersion: z.literal(1),
   day: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value),
-    calls: z.number().int().nonnegative(), paidCalls: z.number().int().nonnegative(), reservedMs: z.number().int().nonnegative() }),
+    calls: z.number().int().nonnegative(), paidCalls: z.number().int().nonnegative(), reservedMs: z.number().int().nonnegative(), remoteCalls: z.number().int().nonnegative().optional(),
+    remoteReservedMs: z.number().int().nonnegative().optional() }),
   turn: z.object({ id: z.string().min(1).max(200), calls: z.number().int().nonnegative() }),
   lastReservation: z.object({ lane: z.enum(['local-curation', 'selected-route', 'authorized-escalation']), turnId: z.string(),
     at: z.string().datetime(), timeoutMs: z.number().int().positive(), costUsd: z.null(), usage: z.literal('unknown'),
@@ -98,9 +99,15 @@ export async function reserveMaintainerInference({ turnId, lane, policy, now = (
     // cannot resume after another is admitted; retrying creates a new id.
     const turn = stored?.turn.id === turnId ? { ...stored.turn } : { id: turnId, calls: 0 };
     if (turn.calls >= policy.maxCallsPerTurn) return { ok: false, reason: 'Maintainer per-turn inference allowance exhausted.', code: 'turn-exhausted', disposition: 'hold', status: 'waiting' };
-    if (day.calls >= policy.maxCallsPerDay || day.reservedMs + policy.maxCallMs > policy.maxReservedMsPerDay) return { ok: false, reason: 'Maintainer daily inference allowance exhausted.', code: 'day-exhausted', disposition: 'reset-wait', retryAt: nextUtcReset(now()), status: 'waiting' };
+    const remote = lane !== 'local-curation';
+    // Old ledgers cannot distinguish local from remote usage. Carry the
+    // conservative total until the next UTC reset rather than reopening spend.
+    day.remoteCalls ??= day.calls;
+    day.remoteReservedMs ??= day.reservedMs;
+    if (remote && (day.remoteCalls >= policy.maxCallsPerDay || day.remoteReservedMs + policy.maxCallMs > policy.maxReservedMsPerDay)) return { ok: false, reason: 'Maintainer daily inference allowance exhausted.', code: 'day-exhausted', disposition: 'reset-wait', retryAt: nextUtcReset(now()), status: 'waiting' };
     if (lane === 'authorized-escalation' && day.paidCalls >= policy.maxPaidCallsPerDay) return { ok: false, reason: 'Maintainer paid escalation allowance exhausted.', code: 'paid-day-exhausted', disposition: 'reset-wait', retryAt: nextUtcReset(now()), status: 'waiting' };
     day.calls += 1; day.reservedMs += policy.maxCallMs; turn.calls += 1;
+    if (remote) { day.remoteCalls += 1; day.remoteReservedMs += policy.maxCallMs; }
     if (lane === 'authorized-escalation') day.paidCalls += 1;
     const reservation = { lane, turnId, at: new Date(now()).toISOString(), timeoutMs: policy.maxCallMs,
       costUsd: null, usage: 'unknown', dayCall: day.calls, turnCall: turn.calls };

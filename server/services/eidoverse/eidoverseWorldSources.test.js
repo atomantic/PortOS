@@ -23,7 +23,7 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
   ...await importOriginal(),
   statfs: vi.fn(async () => ({
     blocks: 100,
-    bsize: 1,
+    bsize: sources.diskBlockSize ?? 1,
     bavail: 100 - sources.diskPercent,
   })),
 }));
@@ -97,6 +97,7 @@ beforeEach(() => {
     voiceConfig: { enabled: false },
     memory: { total: 100, used: 10 },
     diskPercent: 10,
+    diskBlockSize: 1,
     todayActivity: null,
     activityCalendar: { weeks: [] },
     goalsData: { goals: [] },
@@ -122,6 +123,8 @@ describe('Eidoverse world source aggregation', () => {
 
   it.each([
     ['critical disk usage', { diskPercent: 95 }, 'error'],
+    ['96% used with ample headroom', { diskPercent: 96, diskBlockSize: 10 * 1024 ** 3 }, 'healthy'],
+    ['96% used with 16 GiB free', { diskPercent: 96, diskBlockSize: 4 * 1024 ** 3 }, 'attention'],
     ['failed backup', { backupState: { status: 'failed' } }, 'error'],
     ['warning disk usage', { diskPercent: 85 }, 'attention'],
     ['stopped app', { apps: [{ id: 'app-example', overallStatus: 'stopped' }] }, 'attention'],

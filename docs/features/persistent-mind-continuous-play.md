@@ -34,7 +34,10 @@ tools for those apps. Any Mind provider can run the role; a local API model
 keeps curation free, and the Mind never switches itself to a paid route.
 Configure coding access separately. Check the effective context and watchdog before
 leaving it unattended. Role enablement itself grants no tools or inference
-fallback. The config stays local to this install.
+fallback. Local inference has no daily call or reserved-time cap. Per-turn
+limits, request timeouts and context checks still apply. Remote inference still
+uses the daily allowance and any separate paid escalation allowance. The config
+stays local to this install.
 
 For GitHub work, configure the managed app's **claim-issue** scheduled task
 and the master Improve switch. The maintainer hands off through the existing
@@ -45,7 +48,12 @@ failures, blocked work, software updates and a connected Eidoverse world. The Mi
 can choose something else or wait; the shortlist does not grant tools. Its
 activity records the checks, decision and verified outcome, not a second alert for
 unchanged evidence. Eidoverse stewardship remains in scope when the relevant
-tools and connection are available.
+tools and connection are available. Mind drops previously reported Nexus review
+alerts from its working priorities when a fresh read confirms none are pending.
+This does not modify Review Hub or erase history; a failed read is unverified.
+Nexus still shows disk usage, but a high percentage alone does not raise an
+alert when free space is known. At 85% used it needs 20 GiB or less free to warn;
+at 95% used it needs 5 GiB or less free to show critical.
 
 The watchdog's recovery follow-up count measures distinct review follow-ups,
 investigations and recovery tasks in the scoped CoS working set, including
