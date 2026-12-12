@@ -28,7 +28,7 @@ import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getReview } from './manuscriptReview.js';
 import { DEFAULT_SEVERITY_WEIGHTS } from '../../lib/editorial/severityConfig.js';
 import { READINESS_GATES, DEFAULT_READINESS_GATE } from '../../lib/editorial/severityConfig.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 export { READINESS_GATES, DEFAULT_READINESS_GATE };
 

@@ -56,7 +56,7 @@ import { normalizeComposition } from './composition.js';
 import { hookKey, hookLines, cueWordOnsets } from './hookTypography.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { applyShotSheetMedium, sheetDirectionOverlay } from '../../lib/musicVideo/musicVideoShotSheet.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const TREATMENT_VERSION = 1;
 

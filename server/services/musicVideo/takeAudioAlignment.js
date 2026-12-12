@@ -26,7 +26,7 @@ import { existsSync } from 'fs';
 import { PATHS } from '../../lib/fileUtils.js';
 import { hasAudioStream, safeUnder } from '../../lib/ffmpeg.js';
 import { computeRmsEnvelope, envelopeOffsetSec, FINGERPRINT_RATE_HZ } from '../../lib/audioFingerprint.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 export const TAKE_ALIGNMENT_VERSION = 1;
 // Under a frame at 24 fps the planned points already sit on the song.

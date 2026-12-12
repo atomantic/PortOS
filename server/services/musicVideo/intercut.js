@@ -27,7 +27,7 @@
  */
 
 import { cueWordOnsets, hookKey, hookLines } from './hookTypography.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const EPS = 1e-6;
 const MIN_PIECE_SEC = 0.4;

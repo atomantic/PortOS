@@ -7,7 +7,7 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { STT_TIMEOUT_MS } from '../../voice/stt.js';
 import { lyricKey, lyricTokens } from '../timedText.js';
-import { round3 } from '../../../lib/roundNumber.js';
+import { round3 } from '../../../lib/primitives/roundNumber.js';
 
 const LYRIC_ALIGN_SAMPLE_RATE = 16000;
 const LYRIC_ALIGN_CHUNK_SEC = 20;

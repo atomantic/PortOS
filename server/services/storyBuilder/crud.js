@@ -16,7 +16,7 @@ import { createUniverse, deleteUniverse } from '../universeBuilder.js';
 import { createSeries } from '../pipeline/series.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 export const ERR_NOT_FOUND = 'STORY_BUILDER_NOT_FOUND';
 export const ERR_VALIDATION = 'STORY_BUILDER_VALIDATION';

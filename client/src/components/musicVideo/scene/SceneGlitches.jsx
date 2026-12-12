@@ -6,7 +6,7 @@ import {
   MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS, MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { round3 } from '../../../../../server/lib/roundNumber.js';
+import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 
 // The time slider moves a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;

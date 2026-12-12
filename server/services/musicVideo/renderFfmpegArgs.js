@@ -13,7 +13,7 @@ import { STILL_PAN_TRAVEL, STILL_PUSH_ZOOM } from '../../lib/musicVideo/musicVid
 import { imageEffectGlitchFrames, mergeGlitchFrames, musicVideoTransitionFilter, shotGlitchFrames, transitionGlitchFrames } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { musicVideoWipeFilter, wipeCuts } from '../../lib/musicVideo/musicVideoWipes.js';
 import { buildSongAudioMix, clipSoundVoices } from './clipSoundMix.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 // The frame for a composed render with no footage to take dimensions from.
 const DEFAULT_CANVAS = Object.freeze({ width: 1280, height: 720, fps: 24 });

@@ -20,7 +20,7 @@
  * for the length a source clip must cover.
  */
 
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 const EPS = 1e-6;
 // Same bounds as CLIP_LENGTH_SEC_RANGE. Duplicated so this module stays free of shot timing.

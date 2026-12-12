@@ -19,7 +19,7 @@ import {
   sanitizeSession,
   getStorySession,
 } from './crud.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const store = () => getStoryBuilderStore(sanitizeSession);
 

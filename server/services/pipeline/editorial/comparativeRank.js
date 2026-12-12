@@ -34,7 +34,7 @@ import { listIssues } from '../issues.js';
 import { pickJudgeContent } from '../pipelineJudge.js';
 import { computeSourceContentHash } from '../readerPanelDigest.js';
 import { isSourceHashStale } from '../sourceHashStale.js';
-import { nowIso } from '../../../lib/nowIso.js';
+import { nowIso } from '../../../lib/primitives/nowIso.js';
 
 const STAGE = 'pipeline-judge-compare';
 

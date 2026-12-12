@@ -61,7 +61,7 @@ import { buildSongAudioMix, clipSoundVoice } from './clipSoundMix.js';
 
 import { safeUnder, findFfmpeg, runFfmpegProcess, H264_ENCODE_ARGS, probeVideoGeometry, probeVideoAudioPresence, edgeFadeFilter } from '../../lib/ffmpeg.js';
 import { htmlCompositionContractSchemaFor } from '../../lib/htmlCompositionValidation.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 export { documentRenderClock, documentSongDuration } from './documentTiming.js';
 // The frame each project aspect renders at (the composition browser's sizes).
 export const DOCUMENT_FRAME_SIZES = Object.freeze({

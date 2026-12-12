@@ -90,7 +90,7 @@ export {
   rankFoundationCharacters,
   seriesFoundationCharacters,
 } from './foundationJudgeContext.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const STAGE = 'pipeline-judge-foundation';
 

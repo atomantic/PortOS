@@ -12,7 +12,7 @@
 import { randomUUID } from 'crypto';
 import { lyricTokens } from './timedText.js';
 import { DEFAULT_MAX_SHOT_SEC } from './shots/shotPlan.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const EPS = 1e-6;
 const isTime = (v) => typeof v === 'number' && Number.isFinite(v);

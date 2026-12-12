@@ -26,7 +26,7 @@ import { discardUnpublishedVideo } from './videoGen/generateVideoHelpers.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { cutVideoSegment, generateThumbnail, probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
 import { omitDerivedRenderFields } from '../lib/renderTiming.js';
-import { round3 } from '../lib/roundNumber.js';
+import { round3 } from '../lib/primitives/roundNumber.js';
 
 // A provider clip may end a frame short of its requested length; more than that is a short clip.
 const END_TOLERANCE_SEC = 0.05;

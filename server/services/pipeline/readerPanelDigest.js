@@ -17,7 +17,7 @@ import { pickAnalyzableContent } from './editorialAnalysis.js';
 import { getSceneSegmentation } from './reverseOutline.js';
 import { listIssues } from './issues.js';
 import { getSeries } from './series.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const OPENING_WORDS = 150;
 const CLOSING_WORDS = 150;

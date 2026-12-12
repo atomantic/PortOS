@@ -23,7 +23,7 @@ import { randomUUID } from 'crypto';
 import { sanitizeCoverLike } from './renderSlot.js';
 import { ARC_LIMITS, SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS, TICKING_CLOCK_KINDS } from './storyArcLimits.js';
 import { isStr, trimTo, trimToClause } from './textUtils.js';
-import { nowIso } from './nowIso.js';
+import { nowIso } from './primitives/nowIso.js';
 export { ARC_LIMITS, TICKING_CLOCK_KINDS } from './storyArcLimits.js';
 
 export const ARC_STATUSES = Object.freeze(['draft', 'verified']);

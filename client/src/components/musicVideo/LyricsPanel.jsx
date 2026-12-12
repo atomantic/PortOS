@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { ListMusic, Plus, Trash2, Upload } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
-import { round3 } from '../../../../server/lib/roundNumber.js';
+import { round3 } from '../../../../server/lib/primitives/roundNumber.js';
 
 // Client-minted ids keep a freshly added row addressable across saves without
 // waiting for the server (crypto.randomUUID is unavailable on the plain-HTTP

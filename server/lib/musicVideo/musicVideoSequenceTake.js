@@ -23,7 +23,7 @@ import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS } from './musicVideoLayers.js';
-import { round3 } from '../roundNumber.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 export const SEQUENCE_TAKE_MIN_SHOTS = 2;
 export const SEQUENCE_TAKE_MAX_SHOTS = 6;

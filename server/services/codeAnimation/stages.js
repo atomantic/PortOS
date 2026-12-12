@@ -36,7 +36,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById } from '../provider/providers.js';
 import { extractAnimationHtml } from './prompt.js';
 import { htmlCompositionContractSchema } from '../../lib/htmlCompositionValidation.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 export const STAGE_RUN_KIND = 'production-stages';
 const STYLE_POINTS = [0.1, 0.5, 0.9];

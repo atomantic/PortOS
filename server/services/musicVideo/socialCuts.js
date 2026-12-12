@@ -8,7 +8,7 @@
  * non-overlapping few. Pure: project in, suggestions out.
  */
 
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 // Use the same VBV cap for fitted and natively rendered social exports.
 export const SOCIAL_VIDEO_ARGS = Object.freeze([

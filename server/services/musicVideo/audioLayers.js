@@ -31,7 +31,7 @@ import {
   MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME as AUDIO_LAYER_MAX_VOLUME,
 } from '../../lib/musicVideo/musicVideoLimits.js';
 import { audioLayerSpanSec, audioLayerTrim } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
-import { round3 } from '../../lib/roundNumber.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 
 export { AUDIO_LAYER_LIMIT };
 const LABEL_MAX = 120;

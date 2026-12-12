@@ -33,7 +33,7 @@ import {
 } from '../../lib/editorial/panelDisagreement.js';
 import { renderDigestText } from './readerPanelDigest.js';
 import { seedReviewFromFindings } from './manuscriptReview.js';
-import { nowIso } from '../../lib/nowIso.js';
+import { nowIso } from '../../lib/primitives/nowIso.js';
 
 const CONSENSUS_CHECK_ID = 'reader-panel.consensus';
 
