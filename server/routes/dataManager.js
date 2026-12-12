@@ -4,6 +4,7 @@ import {
   recordingPurgeSchema,
   recordingPinSchema,
   storageMeasureQuerySchema,
+  storageOverviewQuerySchema,
 } from '../lib/dataManagerValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -57,7 +58,8 @@ router.get('/cos/storage/recording/:date/:id', asyncHandler(async (req, res) => 
 
 // GET /api/data — overview of all data categories
 router.get('/', asyncHandler(async (req, res) => {
-  const overview = await getDataOverview();
+  const { refresh } = validateRequest(storageOverviewQuerySchema, req.query);
+  const overview = await getDataOverview({ refresh: refresh === '1' });
   res.json(overview);
 }));
 

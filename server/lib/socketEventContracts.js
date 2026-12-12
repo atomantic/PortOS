@@ -651,6 +651,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate backup status and snapshots after lifecycle or configuration changes.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'data:overview:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate the Data Manager overview after a background storage measurement completes.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'cos:decisions:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate the decision summary after an appended or collapsed decision.',

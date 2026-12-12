@@ -75,7 +75,7 @@ export function setupCosBridge(subscribers) {
     .catch((error) => console.log(`⚠️ Mind wake-signal updates unavailable: ${error?.message || error}`));
 
   // Dashboard invalidations deliberately omit decisions, prompts and settings.
-  for (const event of ['goals:changed', 'backup:changed']) {
+  for (const event of ['goals:changed', 'backup:changed', 'data:overview:changed']) {
     dashboardEvents.on(event, () => emitToOperators(event, {}));
   }
   for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed', 'cos:automation-optimizer:changed']) {

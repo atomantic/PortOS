@@ -12,3 +12,5 @@ export const recordingPurgeSchema = z.object({ token: z.string().uuid(), confirm
 export const recordingPinSchema = recordingLocator.extend({ pinned: z.boolean() }).strict();
 
 export const storageMeasureQuerySchema = z.object({ measure: z.literal('1').optional() });
+
+export const storageOverviewQuerySchema = z.object({ refresh: z.literal('1').optional() }).strict();

@@ -13,9 +13,8 @@ import {
   purgeDataCategory,
   deleteDataBackup,
 } from '../services/apiSystem.js';
-import { formatBytes, formatCount, formatDateNumeric } from '../lib/formatters';
+import { formatBytes, formatCount, formatDateNumeric, formatDateTime, timeAgo } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
-import PageSkeleton from '../components/ui/PageSkeleton';
 import { SkeletonRegion, SkeletonRows } from '../components/ui/Skeleton';
 import toast from '../components/ui/Toast';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -33,6 +32,7 @@ import RetiredFeatureDataSection from '../components/dataManager/RetiredFeatureD
 import { DATA_KINDS, DATA_KIND_ORDER, HATCH_STYLE, dataKindOf } from '../components/dataManager/dataKinds';
 
 const MediaLightbox = lazyWithReload(() => import('../components/media/MediaLightbox.jsx'));
+const OVERVIEW_EVENTS = ['data:overview:changed'];
 
 function waitingSentence(refusedLabel) {
   return `Still waiting on ${refusedLabel}. Open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`;
@@ -220,7 +220,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
         </div>
         <div className="text-right shrink-0 ml-2">
           <div className="text-sm font-mono text-white">{formatBytes(cat.size)}</div>
-          <div className="text-xs text-gray-500">{cat.fileCount == null ? 'File count unavailable — refresh to retry' : pluralize(cat.fileCount, 'file').replace(/^\d+/, formatCount(cat.fileCount))}</div>
+          <div className="text-xs text-gray-500">{cat.fileCount == null ? 'File count unknown' : pluralize(cat.fileCount, 'file').replace(/^\d+/, formatCount(cat.fileCount))}</div>
         </div>
       </button>
 
@@ -323,7 +323,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
                             </div>
                           </div>
                           <div role="cell" className="p-2 text-right text-gray-400 font-mono">{formatBytes(item.size)}</div>
-                          <div role="cell" className="p-2 pr-3 text-right text-gray-500">{item.type === 'directory' ? (item.fileCount == null ? 'Unavailable' : formatCount(item.fileCount)) : '—'}</div>
+                          <div role="cell" className="p-2 pr-3 text-right text-gray-500">{item.type === 'directory' ? (item.fileCount == null ? 'Unknown' : formatCount(item.fileCount)) : '—'}</div>
                           {cat.deletable && (
                             <div role="cell" className="p-2 pr-3 text-right">
                               {mixedCache && !item.canPurge ? (
@@ -386,17 +386,17 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
 
 function BackupsSection({ backups, loading, onDelete }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-  if (loading) return null;
-  if (!backups?.length) return null;
+  if (!loading && !backups) return null;
 
   return (
     <div className="mt-6">
       <div className="flex items-center gap-2 mb-3">
         <Package size={16} className="text-port-accent" />
         <h2 className="text-sm font-semibold text-white">Backup Archives</h2>
-        <span className="text-xs text-gray-500">{backups.length} archives</span>
+        {backups && <span className="text-xs text-gray-500">{formatCount(backups.length)} archives</span>}
       </div>
-      <div className="border border-port-border rounded-lg overflow-hidden overflow-x-auto">
+      {!backups && <SkeletonRegion label="Loading backup archives"><SkeletonRows rows={2} /></SkeletonRegion>}
+      {backups?.length > 0 && <div className="border border-port-border rounded-lg overflow-hidden overflow-x-auto">
         <table className="w-full text-xs min-w-[480px]">
           <thead>
             <tr className="text-gray-500 border-b border-port-border/30 bg-port-card/30">
@@ -438,20 +438,17 @@ function BackupsSection({ backups, loading, onDelete }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }
 
 export default function DataManager() {
   const reducedMotion = usePrefersReducedMotion();
-  const [overview, setOverview] = useState(null);
   const [backups, setBackups] = useState(null);
-  const [overviewError, setOverviewError] = useState(false);
   const [backupsError, setBackupsError] = useState(false);
-  const [overviewPending, setOverviewPending] = useState(false);
-  const [backupsPending, setBackupsPending] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [overviewActionPending, setOverviewActionPending] = useState(false);
+  const [backupsPending, setBackupsPending] = useState(true);
   const [expandedCat, setExpandedCat] = useState(null);
   const [detail, setDetail] = useState(null);
   const [videoPreview, setVideoPreview] = useState(null);
@@ -472,23 +469,27 @@ export default function DataManager() {
   const maintenanceInFlightRef = useRef(false);
 
   const overviewRequestRef = useRef(0);
+  const overviewActionRef = useRef(0);
+  const overviewRefreshRef = useRef(false);
   const overviewReadRef = useRef(null);
   const backupsRequestRef = useRef(0);
-  const fetchStorageOverview = useCallback(() => {
-    const token = ++overviewRequestRef.current;
-    setOverviewPending(true);
-    const read = getDataOverview({ silent: true }).then(data => {
-      if (token !== overviewRequestRef.current) return;
-      setOverview(data);
-      setOverviewError(false);
-    }, () => {
-      if (token === overviewRequestRef.current) setOverviewError(true);
-    }).finally(() => {
-      if (token === overviewRequestRef.current) setOverviewPending(false);
-    });
+  const { data: overview, error: overviewError, loading: overviewLoading, refetch: refetchOverview, updateData: updateOverview } = useSocketResource(({ signal }) => {
+    overviewRequestRef.current++;
+    const refresh = overviewRefreshRef.current;
+    overviewRefreshRef.current = false;
+    const read = getDataOverview({ silent: true, signal, ...(refresh && { refresh }) });
     overviewReadRef.current = read;
     return read.finally(() => { if (overviewReadRef.current === read) overviewReadRef.current = null; });
-  }, []);
+  }, { events: OVERVIEW_EVENTS });
+  const overviewPending = overviewLoading || overviewActionPending;
+
+  const fetchStorageOverview = useCallback(async ({ refresh = false } = {}) => {
+    const token = ++overviewActionRef.current;
+    overviewRefreshRef.current ||= refresh;
+    setOverviewActionPending(true);
+    await refetchOverview();
+    if (token === overviewActionRef.current) setOverviewActionPending(false);
+  }, [refetchOverview]);
 
   const fetchBackups = useCallback(() => {
     const token = ++backupsRequestRef.current;
@@ -504,17 +505,18 @@ export default function DataManager() {
     });
   }, []);
 
-  const fetchOverview = useCallback(() => Promise.all([
-    fetchStorageOverview(), fetchBackups()
-  ]).then(() => setLoading(false)), [fetchStorageOverview, fetchBackups]);
+  const fetchOverview = useCallback((options) => Promise.all([
+    fetchStorageOverview(options), fetchBackups()
+  ]), [fetchStorageOverview, fetchBackups]);
 
   useEffect(() => {
-    fetchOverview();
+    fetchBackups();
     return () => {
       overviewRequestRef.current++;
+      overviewActionRef.current++;
       backupsRequestRef.current++;
     };
-  }, [fetchOverview]);
+  }, [fetchBackups]);
 
   // Detail fetches are per-row and can land out of order — expanding A then B,
   // or an archive/purge on A finishing after the user moved to B, could leave
@@ -568,7 +570,7 @@ export default function DataManager() {
   const reconcileCosStorage = useCallback(async () => {
     // Let full reads publish unrelated fields (including new backup exports)
     // before this narrower measurement. A later full read still supersedes it.
-    while (overviewReadRef.current) await overviewReadRef.current;
+    while (overviewReadRef.current) await overviewReadRef.current.catch(() => null);
     const token = ++overviewRequestRef.current;
     const detailToken = expandedCatRef.current === 'cos' ? ++detailRequestRef.current : null;
     const refreshed = await getDataCategory('cos', { measure: true, silent: true }).catch(() => null);
@@ -577,21 +579,23 @@ export default function DataManager() {
       setDetail(refreshed);
     }
     const measurement = refreshed.measurement;
-    setOverview(previous => {
+    updateOverview(previous => {
       if (!previous) return previous;
       const old = previous.categories.find(category => category.key === 'cos');
       if (!old) return previous;
+      const categories = previous.categories.map(category => category.key === 'cos'
+        ? { ...category, size: measurement.size, fileCount: measurement.fileCount } : category);
       return {
         ...previous,
         totalSize: Math.max(0, previous.totalSize - old.size + measurement.size),
-        totalFileCount: previous.totalFileCount == null || old.fileCount == null || measurement.fileCount == null
-          ? null : previous.totalFileCount - old.fileCount + measurement.fileCount,
+        totalFileCount: previous.totalFileCount == null ? previous.totalFileCount
+          : previous.totalFileCount - (old.fileCount ?? 0) + (measurement.fileCount ?? 0),
+        totalFileCountPartial: categories.some(category => category.fileCount == null),
         disk: measurement.disk,
-        categories: previous.categories.map(category => category.key === 'cos'
-          ? { ...category, size: measurement.size, fileCount: measurement.fileCount } : category),
+        categories,
       };
     });
-  }, []);
+  }, [updateOverview]);
 
   const handleArchive = async (key) => {
     if (maintenanceInFlightRef.current) return;
@@ -641,30 +645,13 @@ export default function DataManager() {
     // the archive still on disk stays visible and the user can retry (#8922).
     const deleted = await deleteDataBackup(filename).then(() => true, () => false);
     deletingBackupsRef.current.delete(filename);
-    if (deleted) setBackups(prev => prev.filter(b => b.name !== filename));
+    if (deleted) {
+      backupsRequestRef.current++;
+      setBackupsPending(false);
+      setBackups(prev => prev.filter(b => b.name !== filename));
+      fetchStorageOverview();
+    }
   };
-
-  // `fullHeight` + `padded` + the `p-4` bar/body mirror the loaded shell below,
-  // and stay correct now that `/data` renders in FullWidthMain — its `<main>`
-  // supplies neither the scroll container nor the padding.
-  if (loading) {
-    return (
-      <PageSkeleton
-        header="bar"
-        label="Loading data manager"
-        fullHeight
-        padded
-        barClassName="p-4"
-        bodyClassName="p-4"
-        titleWidthClass="w-40"
-        showSubtitle
-        subtitleOnMobile
-        layout="grid"
-        gridColsClass="grid-cols-2 sm:grid-cols-4"
-        cards={4}
-      />
-    );
-  }
 
   const categories = overview?.categories || [];
   const maxSize = categories[0]?.size || 1;
@@ -690,13 +677,13 @@ export default function DataManager() {
           subtitle="Storage visibility, archiving, and cleanup"
           actions={(
             <>
-              <div className="hidden sm:block text-right">
-                <div className="text-lg font-mono font-bold text-white">{overview ? formatBytes(overview.totalSize) : 'Storage unavailable'}</div>
-                <div className="text-xs text-gray-500">total in <code className="text-gray-400">{overview?.dataDir}/</code></div>
-              </div>
+              {overview && <div className="hidden sm:block text-right">
+                <div className="text-lg font-mono font-bold text-white">{formatBytes(overview.totalSize)}</div>
+                <div className="text-xs text-gray-500">total in <code className="text-gray-400">{overview.dataDir}/</code></div>
+              </div>}
               <button
-                onClick={fetchOverview}
-                disabled={overviewPending || backupsPending}
+                onClick={() => fetchOverview({ refresh: true })}
+                disabled={overviewPending || overview?.refreshing}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white hover:bg-port-card rounded transition-colors"
                 title="Refresh" aria-label="Refresh"
               >
@@ -723,12 +710,14 @@ export default function DataManager() {
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] items-start">
           <div className="min-w-0 space-y-3">
             {/* Totals + kind legend */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            {overview && <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
               <span className="text-gray-300">
-                <span className="font-mono text-white">{overview ? formatBytes(overview.totalSize) : 'Storage unavailable'}</span>
-                {' · '}{totalFiles == null ? 'File count unavailable' : pluralize(totalFiles, 'file').replace(/^\d+/, formatCount(totalFiles))}
-                {' · '}{overview ? `${formatCount(categories.length)} categories` : 'Category count unavailable'}
-                {' · '}{backups ? `${formatCount(backups.length)} backups` : 'Backup count unavailable'}
+                <span className="font-mono text-white">{formatBytes(overview.totalSize)}</span>
+                {' · '}{totalFiles == null ? 'File count unknown' : pluralize(totalFiles, 'file').replace(/^\d+/, formatCount(totalFiles))}
+                {totalFiles != null && overview.totalFileCountPartial && ' (partial)'}
+                {' · '}{formatCount(categories.length)} categories
+                {backups && ` · ${formatCount(backups.length)} backups`}
+                {backupsError && !backups && ' · Backup count unavailable'}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:ml-auto">
                 {presentKinds.map((k) => (
@@ -738,7 +727,15 @@ export default function DataManager() {
                   </span>
                 ))}
               </span>
-            </div>
+            </div>}
+            {overview?.measuredAt && (
+              <div className="flex flex-wrap gap-x-3 text-xs text-gray-400">
+                <time dateTime={overview.measuredAt} title={formatDateTime(overview.measuredAt)}>
+                  Measured {timeAgo(overview.measuredAt)}
+                </time>
+                {overview.refreshing && <span role="status">Measuring storage…</span>}
+              </div>
+            )}
 
             {/* Disk-usage map — click a tile to select it and nest its entries */}
             {overview && <DataTreemap
@@ -750,6 +747,12 @@ export default function DataManager() {
             />}
 
             {/* Category list — the action surface for the selection */}
+            {!overview && overviewPending && (
+              <SkeletonRegion label="Measuring storage" className="space-y-2">
+                <p className="text-xs text-gray-400">Measuring storage…</p>
+                <SkeletonRows rows={4} heightClass="h-5" />
+              </SkeletonRegion>
+            )}
             <div className="space-y-2">
               {categories.map(cat => (
                 <CategoryRow
@@ -778,7 +781,7 @@ export default function DataManager() {
             {/* Backups section */}
             <BackupsSection
               backups={backups}
-              loading={loading}
+              loading={backupsPending}
               onDelete={handleDeleteBackup}
             />
           </div>
