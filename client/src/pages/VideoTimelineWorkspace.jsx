@@ -51,15 +51,21 @@ export default function VideoTimelineWorkspace({
   const playheadSec = Math.min(t, total);
 
   return (
-    <div className="order-1 lg:order-2 space-y-3 min-w-0">
+    <div className="space-y-3 min-w-0">
       {/* The preview adopts the CANONICAL render canvas, not a fixed 16:9
           box — overlay x/y/width are normalized against that canvas, so a
           portrait or square project would otherwise place them somewhere
           the export does not. */}
-      <div className="bg-black rounded-lg overflow-hidden relative" style={{ aspectRatio: canvasAspect }}>
+      <div
+        className="mx-auto w-(--timeline-preview-width) bg-black rounded-lg overflow-hidden relative"
+        style={{
+          aspectRatio: canvasAspect,
+          '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${canvasAspect}))`,
+        }}
+      >
         <video
           ref={videoRef}
-          className={`w-full h-full ${activeStillSrc ? 'invisible' : ''}`}
+          className={`absolute inset-0 w-full h-full ${activeStillSrc ? 'invisible' : ''}`}
           playsInline
           preload="auto"
         />
