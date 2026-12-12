@@ -254,40 +254,79 @@ export function updateComponent(id, componentId, patch) {
   });
 }
 
+const sourceKey = (source) => (source?.deckId && source?.cardKey ? `${source.deckId}\u0000${source.cardKey}` : null);
+
+// Keep the designer's text, notes and an approval of the same image. A new
+// active image is a different review: the incoming status (approved only when
+// that exact image was signed off) replaces the stale one. The active image
+// is placed last so a capped history cannot drop it.
+function refreshImported(existing, entry) {
+  const incoming = Array.isArray(entry.imageRefs) ? entry.imageRefs.filter((ref) => typeof ref === 'string' && ref) : [];
+  const primary = typeof entry.primaryImageRef === 'string' && entry.primaryImageRef ? entry.primaryImageRef : null;
+  const nextPrimary = primary || existing.primaryImageRef || null;
+  const imageRefs = [...new Set([...existing.imageRefs, ...incoming].filter((ref) => ref && ref !== nextPrimary))];
+  if (nextPrimary) imageRefs.push(nextPrimary);
+  const imageChanged = nextPrimary !== (existing.primaryImageRef || null);
+  return {
+    ...existing,
+    name: entry.name || existing.name,
+    group: entry.group ?? existing.group,
+    cardBack: entry.cardBack === undefined ? existing.cardBack : entry.cardBack === true,
+    imageRefs,
+    primaryImageRef: nextPrimary,
+    status: imageChanged && entry.status ? entry.status : existing.status,
+  };
+}
+
 /**
  * Add or refresh imported components. An entry whose `source` matches an
- * existing component refreshes that component's imported fields (name, group,
- * art, back flag) and keeps the designer's own text, notes and curation;
- * anything else is added. Returns `{ game, added, updated }`.
+ * existing component refreshes that component in place (so a second import
+ * does not duplicate it, even twice in one batch) and keeps the designer's
+ * rules text and notes. Returns `{ components, added, updated }`.
+ */
+export function mergeImportedComponents(components, entries, makeId = () => newId('cmp')) {
+  const next = components.map((component) => ({ ...component }));
+  const bySource = new Map();
+  next.forEach((component, index) => {
+    const key = sourceKey(component.source);
+    if (!key) return;
+    const at = bySource.get(key);
+    if (at) at.push(index);
+    else bySource.set(key, [index]);
+  });
+  let added = 0;
+  let updated = 0;
+  for (const entry of entries) {
+    const key = sourceKey(entry.source);
+    const indexes = key ? bySource.get(key) : undefined;
+    if (!indexes) {
+      next.push({ status: TABLETOP_ITEM_STATUS.DRAFT, ...entry, id: makeId(), render: null });
+      if (key) bySource.set(key, [next.length - 1]);
+      added += 1;
+      continue;
+    }
+    for (const at of indexes) next[at] = refreshImported(next[at], entry);
+    updated += 1;
+  }
+  return { components: next, added, updated };
+}
+
+/**
+ * Add or refresh imported components on a saved game. See `mergeImportedComponents`.
+ * Returns `{ game, added, updated }`.
  */
 export async function importComponents(id, entries) {
   let added = 0;
   let updated = 0;
   const game = await mutateTabletop(id, (current) => {
-    const components = [...current.components];
-    const bySource = new Map(components.flatMap((c, i) => (c.source ? [[`${c.source.deckId}\u0000${c.source.cardKey}`, i]] : [])));
-    for (const entry of entries) {
-      const at = entry.source ? bySource.get(`${entry.source.deckId}\u0000${entry.source.cardKey}`) : undefined;
-      if (at === undefined) {
-        components.push({ status: TABLETOP_ITEM_STATUS.DRAFT, ...entry, id: newId('cmp'), render: null });
-        added += 1;
-        continue;
-      }
-      const existing = components[at];
-      components[at] = {
-        ...existing,
-        name: entry.name,
-        group: entry.group,
-        cardBack: entry.cardBack,
-        imageRefs: [...new Set([...existing.imageRefs, ...(entry.imageRefs || [])])],
-        primaryImageRef: entry.primaryImageRef || existing.primaryImageRef,
-      };
-      updated += 1;
-    }
-    if (components.length > L.COMPONENTS_MAX) {
+    const merged = mergeImportedComponents(current.components, entries);
+    added = merged.added;
+    updated = merged.updated;
+    if (!added && !updated) return null;
+    if (merged.components.length > L.COMPONENTS_MAX) {
       throw new ServerError(`A game holds at most ${L.COMPONENTS_MAX} components`, { status: 400, code: 'TABLETOP_COMPONENTS_FULL' });
     }
-    return { ...current, components };
+    return { ...current, components: merged.components };
   });
   return { game, added, updated };
 }
