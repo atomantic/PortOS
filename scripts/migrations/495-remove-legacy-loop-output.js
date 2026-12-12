@@ -1,7 +1,7 @@
 /** Remove obsolete per-iteration output copies. Provider runs retain their output. */
 
 import { join } from 'node:path';
-import { removeLegacyLoopOutput } from '../../server/lib/legacyLoopOutput.js';
+import { removeLegacyLoopOutput } from '../../server/lib/loops/legacyOutput.js';
 
 export default {
   up({ rootDir }) {

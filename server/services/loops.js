@@ -1,6 +1,6 @@
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { removeLegacyLoopOutput } from '../lib/legacyLoopOutput.js';
+import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
 /**
  * Loops Service
  *

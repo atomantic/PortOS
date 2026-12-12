@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createTempDataRoot } from '../../server/lib/mockPathsDataRoot.js';
-import migration from './494-remove-legacy-loop-output.js';
+import migration from './495-remove-legacy-loop-output.js';
 
 let rootDir;
 const data = (...parts) => join(rootDir, 'data', ...parts);

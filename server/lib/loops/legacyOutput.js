@@ -2,7 +2,7 @@
 
 import { lstat, readdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { unlinkGuarded } from './fileCore.js';
+import { unlinkGuarded } from '../fileCore.js';
 
 const LEGACY_LOOP_OUTPUT = /^([0-9a-f]{8})-[1-9]\d*\.txt$/;
 
