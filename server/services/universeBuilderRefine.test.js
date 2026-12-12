@@ -1,6 +1,16 @@
-import { describe, it, expect } from "vitest";
-import { __testing } from "./universeBuilderRefine.js";
+import { describe, it, expect, vi } from "vitest";
+import { __testing, refineWorldPrompts } from "./universeBuilderRefine.js";
+import { runPromptThroughProvider } from "./promptRunner.js";
 import { mergeInfluencesWithLocksAdditive } from "./universeBuilder.js";
+
+vi.mock("./promptRunner.js", async (importActual) => ({
+  ...await importActual(),
+  resolveProviderAndModel: vi.fn().mockResolvedValue({
+    provider: { id: "test-provider", type: "api", enabled: true },
+    selectedModel: "test-model",
+  }),
+  runPromptThroughProvider: vi.fn(),
+}));
 
 const {
   buildWorldRefinePrompt,
@@ -241,6 +251,81 @@ describe("universeBuilderRefine.buildWorldRefinePrompt — structure-aware path"
     expect(out).not.toContain("STRUCTURE RULES");
     expect(out).not.toContain('"categories"');
     expect(out).not.toContain('"compositeSheets"');
+  });
+});
+
+describe("refineWorldPrompts structure merge", () => {
+  const lockedVariation = { id: "var-locked", label: "Night watch", prompt: "blue ink", imageRefs: [], locked: true };
+  const unlockedVariation = { id: "var-unlocked", label: "Day watch", prompt: "sepia ink", imageRefs: [], locked: false };
+  const lockedSheet = {
+    id: "sheet-locked", kind: "world_pitch_poster", label: "Pitch", prompt: "original pitch", imageRefs: [], locked: true,
+  };
+  const unlockedSheet = {
+    id: "sheet-unlocked", kind: "reference_sheet", label: "Uniforms", prompt: "old uniforms", imageRefs: [], locked: false,
+  };
+  const originals = {
+    starterPrompt: "A city on the edge of a salt flat",
+    feedback: "tighten the logline",
+    logline: "Old logline",
+    premise: "Old premise",
+    styleNotes: "Old style notes",
+    categories: {
+      factions: { kind: "other", variations: [lockedVariation, unlockedVariation] },
+      vistas: { kind: "places", variations: [unlockedVariation] },
+    },
+    compositeSheets: [lockedSheet, unlockedSheet],
+  };
+
+  function refineWith(modelFields) {
+    runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ starterPrompt: originals.starterPrompt, ...modelFields }),
+      runId: "test-run",
+    });
+    return refineWorldPrompts(originals);
+  }
+
+  it.each([
+    ["omitted", {}],
+    ["malformed", { categories: [], compositeSheets: { label: "Invalid list" } }],
+  ])("preserves all structure when structure keys are %s", async (_label, modelFields) => {
+    const result = await refineWith({ logline: "New logline", ...modelFields });
+
+    expect(result.logline).toBe("New logline");
+    expect(result.categories.factions).toEqual(originals.categories.factions);
+    expect(result.categories.vistas).toEqual(originals.categories.vistas);
+    expect(result.compositeSheets).toEqual(originals.compositeSheets);
+  });
+
+  it.each([
+    ["omits", {}],
+    ["returns a malformed variation list for", { vistas: { variations: null } }],
+  ])("keeps an existing bucket the model %s while applying explicit empty lists", async (_label, modelBuckets) => {
+    const result = await refineWith({
+      categories: { Factions: { variations: [] }, ...modelBuckets },
+      compositeSheets: [],
+    });
+
+    expect(result.categories.factions.variations).toEqual([lockedVariation]);
+    expect(result.categories.vistas).toEqual(originals.categories.vistas);
+    expect(result.compositeSheets).toEqual([lockedSheet]);
+  });
+
+  it("round-trips locked rows and drops model rows reusing their labels", async () => {
+    const result = await refineWith({
+      categories: { factions: { variations: [{ label: " NIGHT WATCH ", prompt: "replacement" }] } },
+      compositeSheets: [{ label: " PITCH ", prompt: "replacement", kind: "reference_sheet" }],
+    });
+
+    expect(result.categories.factions.variations).toEqual([lockedVariation]);
+    expect(result.compositeSheets).toEqual([lockedSheet]);
+  });
+
+  it("keeps malformed scalar fields and applies a valid empty string", async () => {
+    const result = await refineWith({ logline: 42, premise: { text: "invalid" }, styleNotes: "" });
+
+    expect(result.logline).toBe(originals.logline);
+    expect(result.premise).toBe(originals.premise);
+    expect(result.styleNotes).toBe("");
   });
 });
 

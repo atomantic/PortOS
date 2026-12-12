@@ -7,14 +7,14 @@
  * The LLM gets the originals + a free-form feedback string and returns:
  *   { starterPrompt, logline, premise, styleNotes, influences, rationale, changes? }
  *
- * The caller (route → UI) presents the refined fields for review before they
- * overwrite the draft, so the LLM never silently mutates a saved universe.
+ * The UI applies the refined fields to the draft and saves the result.
  */
 
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { runCreativeRefinement } from "./creativeRefinement.js";
 import { ServerError } from "../lib/errorHandler.js";
 import { extractNonPlaceholderJson } from "../lib/jsonExtract.js";
+import { isPlainObject } from "../lib/objects.js";
 import { assertProvider, resolveProviderAndModel, resolveEffectiveModel, assertVisionRunUsedImages } from "./promptRunner.js";
 import { resolveAPIProvider } from './aiProvider.js';
 import {
@@ -208,12 +208,9 @@ ${feedback}`;
 }
 
 // Lock semantics for categories + composites are the same: locked items
-// round-trip verbatim from the originals; LLM output is taken for everything
-// else, but any LLM entry whose label collides with a locked one is dropped
-// (we never let the LLM "rewrite" a locked item by re-using its label).
+// round-trip verbatim from the originals. A supplied list replaces unlocked
+// items, and model rows whose labels collide with locked ones are dropped.
 const mergeCategoriesWithLocks = (originalCategories, llmCategories) => {
-  const orig = originalCategories || {};
-  const fresh = (llmCategories && typeof llmCategories === "object") ? llmCategories : {};
   const merged = {};
 
   // Build normalized-key lookups so the merge can find a fresh entry whose
@@ -226,18 +223,24 @@ const mergeCategoriesWithLocks = (originalCategories, llmCategories) => {
     }
     return out;
   };
-  const origByNorm = buildLookup(orig);
-  const freshByNorm = buildLookup(fresh);
+  const origByNorm = buildLookup(originalCategories);
+  const freshByNorm = buildLookup(llmCategories);
   const allKeys = new Set([...Object.keys(origByNorm), ...Object.keys(freshByNorm)]);
 
   for (const key of allKeys) {
-    const origVars = Array.isArray(origByNorm[key]?.variations) ? origByNorm[key].variations : [];
-    const llmVars = Array.isArray(freshByNorm[key]?.variations) ? freshByNorm[key].variations : [];
+    const original = origByNorm[key];
+    const fresh = freshByNorm[key];
+    if (!Array.isArray(fresh?.variations)) {
+      if (original) merged[key] = original;
+      continue;
+    }
+
+    const origVars = Array.isArray(original?.variations) ? original.variations : [];
     const lockedOrig = origVars.filter((v) => v?.locked === true);
     const lockedLabels = new Set(lockedOrig.map((v) => normalizeLabelKey(v.label)));
 
     const out = [...lockedOrig];
-    for (const v of llmVars) {
+    for (const v of fresh.variations) {
       if (!v || typeof v !== "object") continue;
       const label = typeof v.label === "string" ? v.label.trim() : "";
       if (!label || lockedLabels.has(normalizeLabelKey(label))) continue;
@@ -245,7 +248,7 @@ const mergeCategoriesWithLocks = (originalCategories, llmCategories) => {
     }
     // Preserve the bucket's tab assignment; sanitizeCategories would otherwise
     // reset every non-built-in key to DEFAULT_CATEGORY_KIND ('other').
-    const kind = origByNorm[key]?.kind ?? freshByNorm[key]?.kind;
+    const kind = original?.kind ?? fresh.kind;
     merged[key] = { ...(kind ? { kind } : {}), variations: out };
   }
 
@@ -253,13 +256,11 @@ const mergeCategoriesWithLocks = (originalCategories, llmCategories) => {
 };
 
 const mergeCompositesWithLocks = (originalSheets, llmSheets) => {
-  const orig = Array.isArray(originalSheets) ? originalSheets : [];
-  const fresh = Array.isArray(llmSheets) ? llmSheets : [];
-  const lockedOrig = orig.filter((s) => s?.locked === true);
+  const lockedOrig = originalSheets.filter((s) => s?.locked === true);
   const lockedLabels = new Set(lockedOrig.map((s) => normalizeLabelKey(s.label)));
 
   const merged = [...lockedOrig];
-  for (const s of fresh) {
+  for (const s of llmSheets) {
     if (!s || typeof s !== "object") continue;
     const label = typeof s.label === "string" ? s.label.trim() : "";
     if (!label || lockedLabels.has(normalizeLabelKey(label))) continue;
@@ -443,25 +444,14 @@ export async function refineWorldPrompts({
     styleNotes: STYLE_NOTES_MAX,
   };
 
-  // Scalar fields: if locked, echo the original; otherwise take the LLM's
-  // value, distinguishing "key absent / null" (fall back to original) from
-  // an intentional "" (apply — the user asked to clear it). Mirrors the
-  // expand merge's pick semantics so an unlocked field like negativePrompt
-  // can actually be cleared by refine. Influences uses per-list locks and is
-  // handled separately below.
+  // Only strings can replace unlocked scalar fields. An empty string can clear a field.
   const refined = {};
   for (const key of LOCKABLE_FIELDS) {
     if (isInfluenceLockField(key)) continue;
-    if (safeLocked[key]) {
-      refined[key] = originals[key];
-      continue;
-    }
     const raw = parsed[key];
-    if (raw === null || raw === undefined) {
-      refined[key] = originals[key];
-    } else {
-      refined[key] = trimTo(raw, FIELD_CAPS[key]);
-    }
+    refined[key] = !safeLocked[key] && typeof raw === "string"
+      ? trimTo(raw, FIELD_CAPS[key])
+      : originals[key];
   }
   // Refine path uses APPEND-ONLY semantics for locked influence lists — the
   // user wants "lock = don't rebuild, but you may append". Expand still calls
@@ -501,14 +491,12 @@ export async function refineWorldPrompts({
   };
 
   if (hasStructure) {
-    result.categories = mergeCategoriesWithLocks(
-      originals.categories || {},
-      parsed.categories,
-    );
-    result.compositeSheets = mergeCompositesWithLocks(
-      originals.compositeSheets || [],
-      parsed.compositeSheets,
-    );
+    result.categories = isPlainObject(parsed.categories)
+      ? mergeCategoriesWithLocks(originals.categories, parsed.categories)
+      : originals.categories;
+    result.compositeSheets = Array.isArray(parsed.compositeSheets)
+      ? mergeCompositesWithLocks(originals.compositeSheets, parsed.compositeSheets)
+      : originals.compositeSheets;
   }
 
   return result;
