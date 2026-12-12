@@ -69,6 +69,8 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/ensure-ffmpeg.js',
   'scripts/install-slashdo.js',
   'scripts/portos-acp.js',
+  // The impact planner loads this only when it needs to count cold candidates.
+  'scripts/lib/testMemoRunner.js',
 ];
 
 const BUILTINS = new Set(builtinModules);

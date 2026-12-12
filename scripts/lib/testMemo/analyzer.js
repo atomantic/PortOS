@@ -52,10 +52,10 @@ const knownCollectionFixtureSource = a => fileHash(a, COLLECTION_FIXTURE_SOURCE)
 const usesCollectionFixtureInventory = (a, testRel, rel) =>
   testRel === COLLECTION_FIXTURE_TEST && rel === COLLECTION_FIXTURE_SOURCE && knownCollectionFixtureSource(a);
 
-function lockedClientPackages(fs) {
-  if (fs.kind('client/node_modules') !== null) return null;
+function lockedPackages(fs, workspace) {
+  if (fs.kind(`${workspace}/node_modules`) !== null) return null;
   try {
-    const lock = JSON.parse(fs.read(CLIENT_LOCKFILE)?.toString('utf8'));
+    const lock = JSON.parse(fs.read(`${workspace}/package-lock.json`)?.toString('utf8'));
     return lock.lockfileVersion === 3 && lock.packages?.[''] ? lock.packages : null;
   } catch {
     return null;
@@ -84,7 +84,7 @@ function lockedClientPackages(fs) {
  * earlier run when a file's bytes, the setup's replaced sources and every
  * cross-file constant it looked up are unchanged; null extracts every file.
  */
-export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = null, factsCache = null }) {
+export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = null, factsCache = null }) {
   const host = { nodeVersion, platform, arch };
   const a = {
     fs,
@@ -92,7 +92,8 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
     workspaceRel,
     toolVersion,
     requireToolVersions,
-    clientPackages: planBeforeClientSetup ? lockedClientPackages(fs) : null,
+    clientPackages: planBeforeClientSetup ? lockedPackages(fs, 'client') : null,
+    serverPackages: planBeforeServerSetup ? lockedPackages(fs, 'server') : null,
     listFiles,
     hashes: new Map(),
     facts: new Map(),
@@ -112,6 +113,7 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
   };
   return {
     analyzeTest: (testRel, options) => analyzeTest(a, testRel, options),
+    relatedSelectionInfo: (testRel, options) => relatedSelectionInfo(a, testRel, options),
     closureOf: (entry, testRel, stop, options) => closureOf(a, entry, testRel, stop, options),
     fileHash: (rel) => fileHash(a, rel),
     moduleDigest: (rel) => moduleDigest(a, rel),
@@ -389,12 +391,13 @@ function packageVersion(a, fromRel, spec) {
   for (const root of roots) {
     const bytes = a.fs.read(`${root === '' ? '' : `${root}/`}${packagePath}/package.json`);
     if (bytes === null) {
-      const locked = root === 'client' ? a.clientPackages?.[packagePath] : null;
+      const locked = root === 'client' ? a.clientPackages?.[packagePath]
+        : root === 'server' ? a.serverPackages?.[packagePath] : null;
       // An npm ci from this lock can be predicted only for unconditional,
       // integrity-pinned packages. Execution always reads installed manifests.
       if (typeof locked?.version !== 'string' || !locked.version || typeof locked.integrity !== 'string'
         || !locked.integrity || locked.link || locked.optional || locked.devOptional || locked.os || locked.cpu || locked.libc) continue;
-      found = { name, version: locked.version, client: true };
+      found = { name, version: locked.version, client: root === 'client' };
       break;
     }
     try { found = { name, version: String(JSON.parse(bytes.toString('utf8')).version ?? ''), client: root === 'client' }; } catch { found = null; }
@@ -745,7 +748,7 @@ function reachesChrome(a, roots, walk) {
 }
 
 /** Fold the facts of `members` (and, when walking, of everything they reach) into one verdict. */
-function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = true, served = null }) {
+function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = true, served = null, stopOnUncertainty = false }) {
   const g = {
     members: new Set(),
     inputs: new Set(),
@@ -801,6 +804,11 @@ function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = 
     if ((visited.get(rel) ?? 0) & context) continue;
     visited.set(rel, (visited.get(rel) ?? 0) | context);
     g.members.add(rel);
+    // Both flags are monotonic and each selects a cold related test on its own.
+    // A sizing pass can skip the rest of the closure once either is known.
+    if (stopOnUncertainty && (f.unresolvedEdges.length > 0 || f.openReads.size > 0)) {
+      return { members: g.members, inputs: g.inputs, unresolvedEdges: f.unresolvedEdges, hasOpenReads: f.openReads.size > 0 };
+    }
     for (const side of f.sideModules) {
       if (f.dataModules.has(side) && f.unresolvedEdges.length === 0) g.inputs.add(side);
       else stack.push({ rel: side, walkEdges: true, configEdge });
@@ -957,8 +965,8 @@ function addBrowserInputs(a, g, testRel, served) {
   }
 }
 
-function closureOf(a, entry, testRel = entry, stop = null, { followMockOnly = true } = {}) {
-  return gather(a, [entry], { walk: true, testRel, stop, followMockOnly });
+function closureOf(a, entry, testRel = entry, stop = null, { followMockOnly = true, stopOnUncertainty = false } = {}) {
+  return gather(a, [entry], { walk: true, testRel, stop, followMockOnly, stopOnUncertainty });
 }
 
 // ---------------------------------------------------------------------------
@@ -1216,6 +1224,12 @@ function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null,
   };
 }
 
+/** Selection facts without constructing memo keys or the workspace floor. */
+function relatedSelectionInfo(a, testRel, { stopOnUncertainty }) {
+  const { members, inputs, unresolvedEdges, hasOpenReads } = closureOf(a, testRel, testRel, null, { stopOnUncertainty });
+  return { closure: members, inputs, edgesResolved: unresolvedEdges.length === 0, hasOpenReads };
+}
+
 function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage) {
   const outside = recorded.find(outsideRepository);
   if (outside !== undefined) return { key: null, memoizable: false, reason: `loaded a module outside the repository: ${outside}`, reasons: [] };
@@ -1251,8 +1265,9 @@ export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, a
  * non-JS inputs it reaches (a JSON or CSS import, a fixture), or when its
  * closure has unresolved edges or unbounded reads (it may reach anything).
  */
-export function relatedTests(keys, sources) {
+export function createRelatedTestMatcher(sources) {
   const changed = new Set(sources);
+  const collectionChanged = sources.some((rel) => rel.startsWith('server/') || rel.startsWith('lib/'));
   const reaches = (set) => {
     if (changed.size <= set.size) {
       for (const rel of changed) {
@@ -1265,12 +1280,15 @@ export function relatedTests(keys, sources) {
     }
     return false;
   };
-  return [...keys.entries()]
-    .filter(([test, info]) => (test === COLLECTION_FIXTURE_TEST && sources.some(rel => rel.startsWith('server/') || rel.startsWith('lib/')))
-      || (info.narrowed
-        ? info.narrowed.failClosed !== null || reaches(info.narrowed.reach)
-        : !info.edgesResolved || info.hasOpenReads || reaches(info.closure) || reaches(info.inputs)))
-    .map(([test]) => test);
+  return (test, info) => (test === COLLECTION_FIXTURE_TEST && collectionChanged)
+    || (info.narrowed
+      ? info.narrowed.failClosed !== null || reaches(info.narrowed.reach)
+      : !info.edgesResolved || info.hasOpenReads || reaches(info.closure) || reaches(info.inputs));
+}
+
+export function relatedTests(keys, sources) {
+  const matches = createRelatedTestMatcher(sources);
+  return [...keys.entries()].filter(([test, info]) => matches(test, info)).map(([test]) => test);
 }
 
 /** A disk-backed `fs` for `createTestMemoAnalyzer`, rooted at `repoRoot`. */

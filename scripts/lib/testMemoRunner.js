@@ -47,11 +47,12 @@ import { getAlwaysRunTests, isGateToolingTest } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { isGuardTest } from './guardScanners.js';
 import { isClientBrowserSuite } from './importReach.js';
-import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
+import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer } from './testMemo.js';
+import { createRelatedTestMatcher } from './testMemo/analyzer.js';
 import { createReadCoverageCheck } from './testMemo/readCoverage.js';
 import { loadFactsCache } from './testMemo/factsCache.js';
 import { memoDirs, pruneMemoStore, readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
-import { TEST_SCOPES, listWorkspaceTests, toRepoPath, toWorkspacePath, workspaceOf } from './workspaceTests.js';
+import { TEST_SCOPES, listWorkspaceTests, serverTestSelectors, toRepoPath, toWorkspacePath, workspaceOf } from './workspaceTests.js';
 
 const uniqueSorted = (values) => [...new Set(values)].sort();
 const VIRTUAL_MODULE = /(?:^|\/)@vite\/|^\0|^virtual:/;
@@ -141,6 +142,39 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
   return { candidates, owned };
 }
 
+function createLauncherRelatedMatcher(sources) {
+  const matches = createRelatedTestMatcher(sources);
+  // An unresolved edge or open read would select a tooling test on any diff.
+  // Include it in the related walk only if the diff reaches its real inputs.
+  return (test, info) => matches(test, info) && (!isGateToolingTest(test) || reachesClosure(info, sources));
+}
+
+/**
+ * Count the cold selection before dependencies or memo records. Stop once
+ * the matrix has enough evidence to fan out; omitted candidates can only add
+ * to the count. An uncapped caller can measure the whole selection.
+ */
+export function countServerRelatedTests({ sources, files }, repoRoot, limit = Infinity) {
+  const env = { PORTOS_CI_BROWSER_OWNER: 'unit' };
+  const repoFiles = serverTestSelectors(files, env);
+  const explicit = new Set(repoFiles);
+  let selected = explicit.size;
+  if (selected >= limit) return selected;
+  const { candidates } = sliceTestCandidates({ scope: 'server', mode: 'related', repoFiles, repoRoot, env });
+  const analyzer = createTestMemoAnalyzer({
+    fs: createDiskFs(repoRoot, nodeFs, nodePath), workspaceRel: 'server', planBeforeServerSetup: true,
+    listFiles: () => listRepositoryFiles(repoRoot),
+  });
+  const matches = createLauncherRelatedMatcher(sources);
+  for (const test of candidates) {
+    if (explicit.has(test)) continue;
+    const info = analyzer.relatedSelectionInfo(test, { stopOnUncertainty: !isGateToolingTest(test) });
+    if (matches(test, info)) selected += 1;
+    if (selected >= limit) break;
+  }
+  return selected;
+}
+
 /**
  * The runner's selection and memo verdicts for one workspace. Verdicts cover
  * only owned candidates. For related plans, selection is also local to the
@@ -187,11 +221,8 @@ export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, rep
   if (mode === 'related') {
     const ownedTests = new Set(owned);
     const explicit = repoFiles.filter((test) => ownedTests.has(test));
-    // An unresolved edge or open read would select a tooling test on any diff.
-    // Include it in the related walk only if the diff reaches its real inputs.
-    // The heavyweight suites also have explicit selectors from the planner.
-    const reached = relatedTests(verdicts, repoSources)
-      .filter((test) => !isGateToolingTest(test) || reachesClosure(verdicts.get(test), repoSources));
+    const matches = createLauncherRelatedMatcher(repoSources);
+    const reached = [...verdicts].filter(([test, info]) => matches(test, info)).map(([test]) => test);
     selected = uniqueSorted([...reached, ...explicit]);
   }
   const slice = mode === 'related' ? selected : owned;

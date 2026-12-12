@@ -7,9 +7,10 @@ import { pathToFileURL } from 'url';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync, existsSync, lstatSync, utimesSync } from 'fs';
 import { tmpdir } from 'os';
 import { cp } from 'fs/promises';
-import { delimiter, dirname, join } from 'path';
+import { delimiter, dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../server/lib/gitTestRepo.js';
+import { staticImportClosure, toModuleKey } from '../server/lib/staticImportGraph.js';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
 import { getAlwaysRunTests, WINDOWS_CONTRACT_TESTS } from './lib/ciPlanRules.js';
@@ -235,7 +236,9 @@ describe('pregate hidden-content invocation', () => {
     git('config', 'gc.auto', '0');
     // Copy the real builtin-only entrypoints so REPO_ROOT targets this fixture.
     // Docs-only changes select no test owners; full plans still have a native inventory.
-    for (const path of [
+    // Full local planning can also size a scoped server plan through the launcher.
+    const { files: launcherModules } = staticImportClosure(join(REPO_ROOT, 'scripts/lib/testMemoRunner.js'));
+    for (const path of new Set([
       'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js', 'scripts/lib/githubActionsApi.js',
       'scripts/ci-test-plan.js', 'scripts/release-version-change.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
       'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
@@ -244,7 +247,8 @@ describe('pregate hidden-content invocation', () => {
       'server/lib/diffHiddenContentScan.js', 'server/lib/modelAbuseGuard.js',
       'server/lib/textUtils.js',
       'server/lib/workspaceTestCacheRoots.js',
-    ]) {
+      ...[...launcherModules].map((path) => toModuleKey(relative(REPO_ROOT, path))),
+    ])) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       copyFileSync(join(REPO_ROOT, path), join(root, path));
     }

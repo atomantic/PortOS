@@ -17,8 +17,7 @@ import { readMemoReads } from './lib/testMemo/readCoverage.js';
 import { loadFactsCache, saveFactsCache } from './lib/testMemo/factsCache.js';
 import { hasMemoEntries, memoDirs, resolveMemoDir } from './lib/testMemoStore.js';
 import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
-import { browserOwnerExcludes, TEST_SCOPES, workspaceOf } from './lib/workspaceTests.js';
-import { resolveDbTestFiles } from './lib/dbTestFiles.js';
+import { serverTestSelectors, TEST_SCOPES, workspaceOf } from './lib/workspaceTests.js';
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
@@ -138,13 +137,9 @@ function parseLauncherInput(cliArgs, env) {
   const inputFiles = JSON.parse(env.CI_TEST_FILES || '[]');
   // Explicit planner selectors must respect the same browser and DB ownership as
   // workspace discovery and Vitest.
-  const browserExcludes = new Set(scope === 'server'
-    ? browserOwnerExcludes({ env }).map(path => `server/${path}`) : []);
-  const dbExcludes = new Set(scope === 'server'
-    ? resolveDbTestFiles(inputFiles) : []);
   const profile = env.PORTOS_BROWSER_TEST_PROFILE;
   const profileFiles = profile !== undefined ? browserTestProfileFiles(profile, inputFiles) : inputFiles;
-  const repoFiles = profileFiles.filter(path => !browserExcludes.has(path) && !dbExcludes.has(path));
+  const repoFiles = scope === 'server' ? serverTestSelectors(profileFiles, env) : profileFiles;
   const repoSources = JSON.parse(env.CI_TEST_SOURCES || '[]');
   const selectedFiles = repoFiles.map((path) => toRunnerPath(workspace, path));
 

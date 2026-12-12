@@ -10,12 +10,15 @@ import {
   CLIENT_BROWSER_FANOUT_SUITES,
   CLIENT_BROWSER_STEPPED_SHARDS,
   CLIENT_FANOUT_TEST_FILES,
+  MAX_TARGETED_TEST_FILES,
   shardIndexes,
 } from './ciPlanOutput.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { BROWSER_SUITES } from './browserSuites.js';
 import { isRouteOnlyAppDiff, LINUX_CONTAINMENT_TESTS } from './ciPlanRules.js';
 import { collectPlanInputs } from './ciPlanInputs.js';
+import { planTestMemo } from './testMemoRunner.js';
+import { serverTestSelectors } from './workspaceTests.js';
 
 it('narrows a shared basename to tests that can mean the changed copy, and keeps a unique one by name (#11870)', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-basenames-'));
@@ -199,6 +202,80 @@ it('resolves local client imports of present untracked modules and still fails c
     const missing = inspect();
     expect(missing.full).toBe(true);
     expect(missing.reason).toBe('client dependency discovery unresolved');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('sizes server related shards for uncertain closures and explicit files before npm ci (#22653)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'portos-ci-server-reach-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (path, source) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), source);
+  };
+  const source = 'server/services/sizingTarget.js';
+  const direct = 'server/routes/direct.test.js';
+  const explicit = 'server/routes/explicit.test.js';
+  const db = 'server/routes/explicit.db.test.js';
+  const unknown = Array.from({ length: MAX_TARGETED_TEST_FILES - 1 }, (_, i) => `server/routes/uncertain${i}.test.js`);
+  const changedFiles = [source, explicit, db];
+  const unitEnv = { PORTOS_CI_BROWSER_OWNER: 'unit' };
+  const inspect = () => {
+    const output = join(root, 'impact-output');
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [join(import.meta.dirname, '..', 'ci-test-plan.js')], {
+      cwd: root,
+      env: {
+        ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false', CI_CHANGED_FILES: JSON.stringify(changedFiles),
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '',
+      },
+    });
+    const entries = readFileSync(output, 'utf8').trim().split('\n');
+    return Object.fromEntries(entries.map((line) => {
+      const separator = line.indexOf('=');
+      return [line.slice(0, separator), JSON.parse(line.slice(separator + 1))];
+    }));
+  };
+  try {
+    git('init', '-q');
+    write(source, 'export const target = 1;\n');
+    write(direct, "import '../services/sizingTarget.js';\n");
+    write(explicit, 'export const explicit = true;\n');
+    write(db, 'export const db = true;\n');
+    write('server/routes/unrelated.test.js', "import { it } from 'vitest';\n");
+    write('server/package-lock.json', JSON.stringify({
+      lockfileVersion: 3, packages: { '': {}, 'node_modules/vitest': { version: '5.0.0', integrity: 'sha512-fixture' } },
+    }));
+    write('server/routes/uncertain.js', 'export const load = (specifier) => import(specifier);\n');
+    for (const file of unknown) write(file, "import './uncertain.js';\n");
+    git('add', '--all');
+
+    const inputs = collectPlanInputs({ baseSha: 'HEAD', changedFiles, cwd: root });
+    const importOnly = buildCiTestPlan(changedFiles, inputs);
+    expect(inputs.serverReach.selected).toBe(1);
+    expect(importOnly.shards.server).toEqual([1]);
+
+    const broad = inspect();
+    const matrix = shardIndexes('full', FULL_SUITE_SHARDS.server);
+    expect(broad.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [source] });
+    expect(broad.plan.suite_reasons.server).toContain(`cold related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
+    expect(broad.server_shards).toEqual(matrix);
+
+    // The launcher runs after setup, with installed package metadata.
+    write('server/node_modules/vitest/package.json', '{"version":"5.0.0"}\n');
+    const select = (shard = null) => planTestMemo({
+      scope: 'server', mode: 'related', repoRoot: root, repoSources: broad.plan.server_sources,
+      repoFiles: serverTestSelectors(broad.plan.server_files, unitEnv), memoDir: null, env: unitEnv, shard,
+    }).selected;
+    expect(select().sort()).toEqual([direct, explicit, ...unknown].sort());
+    expect(matrix.flatMap((index) => select({ index, count: matrix.length })).sort()).toEqual(select());
+
+    rmSync(join(root, 'server/node_modules'), { recursive: true });
+    write('server/routes/uncertain.js', 'export const load = () => null;\n');
+    const narrow = inspect();
+    expect(narrow.plan.server_mode).toBe('related');
+    expect(narrow.server_shards).toEqual([1]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
