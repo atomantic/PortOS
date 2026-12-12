@@ -259,3 +259,21 @@ describe('directive composer pickers', () => {
     expect(listPipelineSeriesNames.mock.calls.length).toBe(seriesCalls);
   });
 });
+
+it('shows a recoverable tool-catalog error and restores approval and mode after retry', async () => {
+  getCreativeToolCatalog.mockRejectedValueOnce(new Error('Catalog offline'))
+    .mockResolvedValueOnce({ ...CATALOG, mode: 'dry-run' });
+  renderTab(directiveProject({ plan: { steps: [
+    { stepId: 'cleanup', toolName: 'universe_delete', status: 'blocked' },
+    { stepId: 'missing', toolName: 'missing_tool', status: 'pending' },
+  ] } }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the creative tool catalog');
+  expect(screen.getByText(/Approval requirements are unavailable/)).toBeInTheDocument();
+  expect(screen.getByText('cleanup')).toBeInTheDocument();
+  expect(screen.queryByText('unknown tool')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: 'Approve' })).toBeEnabled();
+  expect(screen.getByText('dry-run')).toBeInTheDocument();
+  expect(screen.getByText('unknown tool')).toBeInTheDocument();
+});

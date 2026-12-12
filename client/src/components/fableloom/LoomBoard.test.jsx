@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { expect, it, vi } from 'vitest';
 import LoomBoard from './LoomBoard';
@@ -16,11 +16,15 @@ it('does not show another episode’s storyboard links while the current list is
   api.listStoryboards.mockResolvedValueOnce([
     { id: 'sb-first', name: 'First episode board', source: { kind: 'fableloom', loomId: 'loom-1', episodeId: 'ep-1' } },
   ]);
-  let failRead;
-  api.listStoryboards.mockImplementationOnce(() => new Promise((_, reject) => { failRead = reject; }));
+  api.listStoryboards.mockRejectedValueOnce(new Error('List unavailable'));
   const view = render(<MemoryRouter><LoomBoard {...props} episode={episode('ep-1')} /></MemoryRouter>);
   expect(await screen.findByRole('link', { name: 'First episode board' })).toBeInTheDocument();
   view.rerender(<MemoryRouter><LoomBoard {...props} episode={episode('ep-2')} /></MemoryRouter>);
-  await act(async () => { failRead(new Error('List unavailable')); });
   expect(screen.queryByRole('link', { name: 'First episode board' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load storyboards');
+  api.listStoryboards.mockResolvedValueOnce([
+    { id: 'sb-second', name: 'Second episode board', source: { kind: 'fableloom', loomId: 'loom-1', episodeId: 'ep-2' } },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('link', { name: 'Second episode board' })).toHaveAttribute('href', '/storyboards/sb-second');
 });

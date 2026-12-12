@@ -657,6 +657,20 @@ describe('Code Animation page', () => {
     expect(buildCodeAnimationPrompt.mock.calls[0][0].moodBoardId).toBe('');
   });
 
+  it('shows an error in the track picker and restores choices on retry', async () => {
+    const user = userEvent.setup();
+    listTracks.mockRejectedValueOnce(new Error('Tracks offline')).mockResolvedValueOnce({ tracks: [
+      { id: 'example-track', title: 'Example track', audioFilename: 'example.mp3' },
+    ] });
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: /pick from music library/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load tracks');
+    expect(screen.queryByText('No matching tracks.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select track' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: 'Select Example track' })).toBeEnabled();
+  });
+
   it('picks a track from the music library, shows library badge, and sends track audio in brief', async () => {
     const user = userEvent.setup();
     listTracks.mockResolvedValue([

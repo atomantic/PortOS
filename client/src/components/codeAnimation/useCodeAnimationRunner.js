@@ -3,6 +3,7 @@ import { useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { buildCodeAnimationPrompt, cancelCodeAnimationGeneration, generateCodeAnimationBrief, getCodeAnimationJob, getCodeAnimationOptions, startCodeAnimationGeneration } from '../../services/apiCodeAnimation.js';
+import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
 import { listTracks } from '../../services/apiTracks.js';
 import { uploadFile } from '../../services/apiMedia.js';
@@ -13,6 +14,11 @@ import { validateImageFile } from '../../lib/fileUpload';
 import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFromJob } from './codeAnimationDraft';
 
 const JOB_EVENTS = ['code-animation:changed'];
+
+const fetchTracks = async () => {
+  const data = await listTracks({ silent: true });
+  return Array.isArray(data) ? data : data?.tracks;
+};
 
 const readAudioDuration = (file) => new Promise((resolve) => {
   const url = URL.createObjectURL(file);
@@ -32,14 +38,8 @@ async function uploadOrToast(file) {
 }
 
 function useReferenceAssets({ draft, setDraft, update, options, limits }) {
-  const [libraryTracks, setLibraryTracks] = useState([]);
+  const trackResource = useListResource(fetchTracks);
   const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    listTracks({ silent: true })
-      .then((rows) => setLibraryTracks(Array.isArray(rows) ? rows : rows?.tracks || []))
-      .catch(() => {});
-  }, []);
 
   // A reference video is studied as a contact sheet plus keyframes, which
   // occupy reference-image slots.
@@ -73,7 +73,8 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
     referenceImages: prev.referenceImages.map((ref) => (ref.filename === filename ? { ...ref, ...patch } : ref)),
   }));
 
-  const playableTracks = useMemo(() => libraryTracks.filter((t) => Boolean(t.audioFilename)), [libraryTracks]);
+  const { items } = trackResource;
+  const playableTracks = useMemo(() => items.filter((track) => track.audioFilename), [items]);
 
   const handlePickTrack = (track) => {
     if (!track) return;
@@ -101,7 +102,7 @@ function useReferenceAssets({ draft, setDraft, update, options, limits }) {
 
   return {
     maxRefs, handleImages, uploading, updateReference, videoRoom, audioAccept, handleAudio,
-    playableTracks, handlePickTrack,
+    playableTracks, trackResource, handlePickTrack,
   };
 }
 

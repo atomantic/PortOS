@@ -25,6 +25,9 @@ vi.mock('../components/creative-director/CreativeDirectorModelsDrawer.jsx', () =
 vi.mock('../components/ui/Toast');
 
 import * as cdApi from '../services/apiCreativeDirector.js';
+import { listCatalogIngredientsByIds } from '../services/apiCatalog.js';
+import { listVideoModels } from '../services/apiImageVideo.js';
+import toast from '../components/ui/Toast';
 import CreativeDirector from './CreativeDirector';
 
 const MENU_LABEL = 'More Creative Director actions';
@@ -293,5 +296,62 @@ describe('CreativeDirector failed list read', () => {
     expect(screen.queryByText(/All projects/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'Open Existing project' })).toBeInTheDocument();
+  });
+});
+
+describe('CreativeDirector project picker reads', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cdApi.listCreativeDirectorProjects.mockResolvedValue([]);
+    cdApi.createCreativeDirectorProject.mockResolvedValue({ id: 'created', name: 'Example project', status: 'draft' });
+  });
+
+  it('blocks creation while the model read has failed and restores the default on retry', async () => {
+    listVideoModels.mockRejectedValueOnce(new Error('Models offline'));
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: 'New project' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load video models');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Example project');
+    const create = screen.getByRole('button', { name: 'Create' });
+    expect(create).toBeDisabled();
+    await user.click(create);
+    expect(cdApi.createCreativeDirectorProject).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: 'Model A' })).toBeInTheDocument();
+    await user.click(create);
+    expect(cdApi.createCreativeDirectorProject).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'model-a' }), { silent: true });
+  });
+
+  it('shows the actual empty-model message after a successful empty read', async () => {
+    listVideoModels.mockResolvedValueOnce([]);
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(toast.error).toHaveBeenCalledWith('No video model available');
+  });
+
+  it.each([false, true])('shows Retry after a failed remix read and only submits visible ingredients (retry %s)', async (retry) => {
+    listCatalogIngredientsByIds.mockRejectedValueOnce(new Error('Catalog offline'));
+    if (retry) listCatalogIngredientsByIds.mockResolvedValueOnce([{ id: 'example-source', name: 'Example source' }]);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[{ pathname: '/creative-director', state: { remix: { ingredientIds: ['example-source', 'missing-source'] } } }]}>
+      <CreativeDirector />
+    </MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load remix ingredients');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Example project');
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    expect(retryButton).toBeEnabled();
+    expect(screen.queryByText('Example source')).not.toBeInTheDocument();
+    if (retry) {
+      await user.click(retryButton);
+      expect(await screen.findByText('Example source')).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    const [payload] = cdApi.createCreativeDirectorProject.mock.lastCall;
+    if (retry) expect(payload.catalogIngredientIds).toEqual(['example-source']);
+    else expect(payload).not.toHaveProperty('catalogIngredientIds');
   });
 });
