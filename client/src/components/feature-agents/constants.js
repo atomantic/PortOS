@@ -11,10 +11,8 @@ export const TABS = [
 ];
 
 export const AUTONOMY_OPTIONS = [
+  { value: 'scheduled', label: 'Scheduled - Runs on its schedule' },
   { value: 'standby', label: 'Standby - Only when triggered' },
-  { value: 'assistant', label: 'Assistant - Follows instructions closely' },
-  { value: 'manager', label: 'Manager - Makes independent decisions' },
-  { value: 'yolo', label: 'YOLO - Full autonomy' },
 ];
 
 export const PRIORITY_OPTIONS = [
@@ -65,7 +63,7 @@ export function describeFeatureAgentSchedule(schedule) {
 
 export const AUTONOMY_LABELS = {
   standby: 'Standby',
-  assistant: 'Assistant',
-  manager: 'Manager',
-  yolo: 'YOLO'
+  assistant: 'Scheduled',
+  manager: 'Scheduled',
+  yolo: 'Scheduled'
 };

@@ -33,6 +33,24 @@ beforeEach(() => {
 });
 
 describe('Feature agent AI provider controls', () => {
+  it('offers scheduled and standby run modes and preserves legacy scheduled values on save', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      autonomyLevel: 'yolo', schedule: { mode: 'interval', intervalMs: 86400000 },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+
+    const runMode = screen.getByLabelText('Run mode');
+    expect(runMode).toHaveValue('scheduled');
+    expect([...runMode.options].map(option => option.textContent)).toEqual([
+      'Scheduled - Runs on its schedule', 'Standby - Only when triggered',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
+      autonomyLevel: 'yolo',
+    })));
+  });
+
   it('uses the shared provider/model/effort selectors and persists their choices', async () => {
     render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} />);
 
@@ -61,7 +79,7 @@ describe('Feature agent AI provider controls', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Improve the example app' } });
     fireEvent.change(screen.getByLabelText('App'), { target: { value: 'app-example' } });
     if (mode === 'standby') {
-      fireEvent.change(screen.getByLabelText('Autonomy Level'), { target: { value: 'standby' } });
+      fireEvent.change(screen.getByLabelText('Run mode'), { target: { value: 'standby' } });
     } else {
       fireEvent.click(screen.getByRole('checkbox', { name: /start after creating/i }));
     }
