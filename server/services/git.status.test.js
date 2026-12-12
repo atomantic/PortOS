@@ -3,7 +3,10 @@ import { appendFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
-import { getBranchComparison, getCommits, getGitInfo, getStatus, stageFiles, unstageFiles } from './git.js';
+import {
+  checkout, checkoutRemoteBranch, commit, getBranchComparison, getCommits,
+  getGitInfo, getStatus, mergeBranch, push, stageFiles, unstageFiles
+} from './git.js';
 
 // Real git: what these pin is how git itself spells subjects and paths.
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
@@ -39,6 +42,45 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
     expect(renamed).toMatchObject({ staged: true, origPath: 'my file.txt' });
     await unstageFiles(repo, [renamed.path, renamed.origPath]);
     expect((await getStatus(repo)).staged).toBe(0);
+  });
+
+  it('reports a conflicting merge with exact paths and leaves the merge available for resolution', async () => {
+    const path = 'café notes.txt';
+    await writeFile(join(repo, path), 'base\n');
+    await git('add', '--', path);
+    await git('commit', '-m', 'base');
+    await git('checkout', '-b', 'feature');
+    await writeFile(join(repo, path), 'feature edit\n');
+    await git('commit', '-am', 'feature edit');
+    await git('checkout', 'main');
+    await writeFile(join(repo, path), 'local edit\n');
+
+    await expect(checkout(repo, 'feature')).rejects.toMatchObject({
+      status: 409, code: 'GIT_CHECKOUT_FAILED', message: expect.stringContaining('would be overwritten by checkout')
+    });
+    await git('commit', '-am', 'main edit');
+
+    await expect(mergeBranch(repo, 'feature')).rejects.toMatchObject({
+      status: 409,
+      code: 'GIT_MERGE_CONFLICT',
+      message: expect.stringContaining(`"${path}". Resolve the conflicts and commit, or run git merge --abort.`),
+      context: { conflicted: [path] }
+    });
+    expect(await getGitInfo(repo)).toMatchObject({
+      pendingOperations: ['merge'],
+      status: { clean: false, files: [expect.objectContaining({ path })] }
+    });
+  });
+
+  it.each([
+    ['empty commit', repo => commit(repo, 'empty'), 'GIT_COMMIT_FAILED', 'nothing to commit'],
+    ['push without a remote', repo => push(repo), 'GIT_PUSH_FAILED', 'No configured push destination'],
+    ['missing local branch', repo => checkout(repo, 'missing'), 'GIT_CHECKOUT_FAILED', 'did not match any file'],
+    ['missing remote branch', repo => checkoutRemoteBranch(repo, 'missing'), 'GIT_CHECKOUT_FAILED', 'origin/missing'],
+    ['missing path', repo => stageFiles(repo, ['missing.txt']), 'GIT_STAGE_FAILED', 'did not match any files'],
+    ['missing merge ref', repo => mergeBranch(repo, 'missing'), 'GIT_MERGE_FAILED', 'not something we can merge']
+  ])('reports the Git diagnostic for %s', async (_scenario, run, code, diagnostic) => {
+    await expect(run(repo)).rejects.toMatchObject({ status: 409, code, message: expect.stringContaining(diagnostic) });
   });
 
   it('counts staged changes in the branch summary', async () => {
