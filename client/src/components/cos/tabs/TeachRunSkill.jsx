@@ -68,7 +68,7 @@ export default function TeachRunSkill({ runId, appId, transcript }) {
 
   const [correctionText, setCorrectionText] = useState('');
   const correctionOverLimit = isTextOverLimit(correctionText, EXAMPLE_LIMIT);
-  const exampleOverLimit = [draft.positiveExample, draft.negativeExample].some(text => isTextOverLimit(text, EXAMPLE_LIMIT));
+  const exampleOverLimit = [draft?.positiveExample, draft?.negativeExample].some(text => isTextOverLimit(text, EXAMPLE_LIMIT));
   const create = (event) => {
     event.preventDefault();
     if (correctionOverLimit) return;

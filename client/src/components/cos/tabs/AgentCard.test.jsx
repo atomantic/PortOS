@@ -103,6 +103,13 @@ it('teaches a local completed run with selected excerpts and requires a fresh pr
   const enable = screen.getByRole('button', { name: 'Save & enable' });
   const preview = screen.getByRole('button', { name: 'Preview applicability' });
   expect(enable).toBeDisabled();
+  const example = screen.getByLabelText('Task that should match');
+  const longExample = 'x'.repeat(2500);
+  fireEvent.change(example, { target: { value: longExample } });
+  expect(example).toHaveValue(longExample);
+  expect(example).toHaveAccessibleDescription(/500 characters over the limit/);
+  expect(preview).toBeDisabled();
+  fireEvent.change(example, { target: { value: draft.positiveExample } });
   fireEvent.click(preview);
   await waitFor(() => expect(enable).toBeEnabled());
   const edited = `${draft.content}\nRecord the result.`;
