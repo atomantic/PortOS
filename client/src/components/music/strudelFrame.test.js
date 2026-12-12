@@ -111,10 +111,30 @@ it.each(frames)('runs the $name document with its pinned policy and message prot
     ]) {
       await send({ type: 'play', code: broken });
       expect(replies.splice(0)).toEqual([
-        { source, type: 'error', message: expect.stringMatching(/^Unexpected .+ \(line 2\)$/) },
+        { source, type: 'error', message: expect.stringMatching(/^Unexpected .+/) },
         { source, type: 'state', state: 'stopped' },
       ]);
     }
     expect(transport.start).toHaveBeenCalledTimes(2);
+
+    const diagnostic = new EventTarget();
+    diagnostic.terminate = vi.fn();
+    sandbox.Worker = function Worker() { return diagnostic; };
+    sandbox.clearTimeout = clearTimeout;
+    await send({ type: 'play', code: 'const broken = ;' });
+    expect(replies).toEqual([]);
+    await send({ type: 'stop' });
+    await send({ type: 'play', code });
+    const error = new Event('error', { cancelable: true });
+    error.lineno = 3;
+    diagnostic.dispatchEvent(error);
+    await drain();
+    expect(error.defaultPrevented).toBe(true);
+    expect(diagnostic.terminate).toHaveBeenCalledOnce();
+    expect(replies.splice(0)).toEqual([
+      { source, type: 'state', state: 'stopped' },
+      { source, type: 'state', state: 'playing' },
+    ]);
+    expect(transport.start).toHaveBeenCalledTimes(3);
   }
 });
