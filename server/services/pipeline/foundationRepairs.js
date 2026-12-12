@@ -488,7 +488,9 @@ export async function repairCharacters(series, issues, universe, finding, option
     const latestCharacters = Array.isArray(latest?.characters) ? latest.characters : [];
     for (const [id, original] of overflowOriginals) {
       if (JSON.stringify(latestCharacters.find((character) => character.id === id)) !== JSON.stringify(original)) {
-        throw new Error('Character foundation overflow repair source changed during validation; no edits applied.');
+        throw Object.assign(new Error('Character foundation overflow repair source changed during validation. No edits applied.'), {
+          code: 'CHARACTER_REPAIR_INVALID',
+        });
       }
     }
     let changed = false;

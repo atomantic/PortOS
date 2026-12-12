@@ -1383,7 +1383,9 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
       universeBuilder.updateUniverse.mockImplementation(async (_id, mutator) => mutator({
         ...universe, characters: [{ ...original, background: 'A concurrent authored revision' }],
       }));
-      await expect(applyFoundationFix('ser-1', 'character', { finding: { gap: 'Lead fear' } })).rejects.toThrow('source changed');
+      await expect(applyFoundationFix('ser-1', 'character', { finding: { gap: 'Lead fear' } })).rejects.toMatchObject({
+        code: 'CHARACTER_REPAIR_INVALID', message: expect.stringContaining('source changed'),
+      });
       expect(saved).toBeUndefined();
       expect(seriesSvc.updateSeries).not.toHaveBeenCalled();
     });
