@@ -774,7 +774,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           transition-all duration-300 ease-in-out
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
           ${collapsed ? 'lg:w-16' : 'lg:w-64'}
-          w-64
+          w-64 short-viewport:overflow-y-auto
         `}
       >
         {/* Header with logo and collapse toggle */}
@@ -820,7 +820,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         </div>
 
         {/* Nav items */}
-        <nav aria-label="Primary navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden min-w-0">
+        <nav aria-label="Primary navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden min-w-0 short-viewport:flex-none short-viewport:overflow-visible">
           {!sidebarCollapsed && (pinned.length > 0 || recent.length > 0) && (
             <div className="mb-2">
               {pinned.length > 0 && (
