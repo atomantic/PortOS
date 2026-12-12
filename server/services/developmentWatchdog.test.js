@@ -524,17 +524,35 @@ describe('development watchdog scan bookkeeping', () => {
   it('lists readable recovery work by kind', async () => {
     m.tasks = [
       { id: 'r1', status: 'pending', metadata: { app: 'app', reviewLoopFollowUp: true, sourceAgentId: 'agent-1', sourceTaskId: 'task-1' } },
-      { id: 'i1', status: 'completed', metadata: { app: 'app', isInvestigation: true } },
-      { id: 'd1', status: 'blocked', metadata: { taskApp: 'app', diagnostics: { exitCode: 1 }, blockedCategory: 'max-spawns' } },
+      { id: 'i1', status: 'completed', metadata: { app: 'app', isInvestigation: 'true', affectedTasks: ['task-1'] } },
+      { id: 'c1', status: 'blocked', metadata: { taskApp: 'app', isRecovery: true, blockedCategory: 'max-spawns',
+        recoveryOrigin: { parentAgentId: 'agent-1', parentTaskId: 'task-1' } } },
+      { id: 'task-1', status: 'completed', metadata: { app: 'app', analysisType: 'claim-issue', diagnostics: { exitCode: 1 } } },
+      { id: 'r2', status: 'pending', metadata: { app: 'app', reviewLoopFollowUp: 'true' } },
       { id: 'o1', status: 'pending', metadata: { app: 'elsewhere', sourceAgentId: 'agent-2' } },
-      { id: 'n1', status: 'pending', metadata: { app: 'app' } },
+      { id: 'n1', status: 'pending', metadata: { app: 'app', isInvestigation: 'false', sourceAgentId: 'agent-2' } },
     ];
+    m.tasks.push(m.tasks[0]);
     const receipt = await runDevelopmentWatchdog({ force: true });
     expect(receipt.recovery).toEqual([
-      { taskId: 'r1', status: 'pending', sourceAgentId: 'agent-1', sourceTaskId: 'task-1', kind: 'review-follow-up', blockedReason: null },
-      { taskId: 'i1', status: 'completed', sourceAgentId: null, sourceTaskId: null, kind: 'investigation', blockedReason: null },
-      { taskId: 'd1', status: 'blocked', sourceAgentId: null, sourceTaskId: null, kind: 'recovery', blockedReason: 'max-spawns' },
+      { appId: 'app', taskId: 'r1', status: 'pending', sourceAgentId: 'agent-1', sourceTaskId: 'task-1', kind: 'review-follow-up', jobType: 'claim-issue', blockedReason: null },
+      { appId: 'app', taskId: 'i1', status: 'completed', sourceAgentId: null, sourceTaskId: 'task-1', kind: 'investigation', jobType: 'claim-issue', blockedReason: null },
+      { appId: 'app', taskId: 'c1', status: 'blocked', sourceAgentId: 'agent-1', sourceTaskId: 'task-1', kind: 'recovery', jobType: 'claim-issue', blockedReason: 'max-spawns' },
+      { appId: 'app', taskId: 'r2', status: 'pending', sourceAgentId: null, sourceTaskId: null, kind: 'review-follow-up', jobType: 'unknown', blockedReason: null },
     ]);
+    expect(receipt.recoveryByApp).toEqual({ app: { total: 4, completed: 1,
+      byKind: { 'review-follow-up': 2, investigation: 1, recovery: 1 }, byJobType: { 'claim-issue': 3, unknown: 1 } } });
+    expect((await runDevelopmentWatchdog()).id).toBe(receipt.id);
+    expect((await runDevelopmentWatchdog({ force: true })).recoveryByApp).toEqual(receipt.recoveryByApp);
+  });
+
+  it('counts the working set even when the recovery detail rows are capped', async () => {
+    m.tasks = Array.from({ length: 31 }, (_, i) => ({ id: `recovery-${i}`, status: 'completed',
+      metadata: { app: 'app', isRecovery: true } }));
+    const receipt = await runDevelopmentWatchdog({ force: true });
+    expect(receipt.recovery).toHaveLength(30);
+    expect(receipt.recoveryRowsTruncated).toBe(true);
+    expect(receipt.recoveryByApp.app).toMatchObject({ total: 31, completed: 31 });
   });
 
   it('retires terminal follow-ups only on a mutating scan with complete peer ownership', async () => {

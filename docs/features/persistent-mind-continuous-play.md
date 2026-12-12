@@ -47,6 +47,16 @@ activity records the checks, decision and verified outcome, not a second alert f
 unchanged evidence. Eidoverse stewardship remains in scope when the relevant
 tools and connection are available.
 
+The watchdog's recovery follow-up count measures distinct review follow-ups,
+investigations and recovery tasks in the scoped CoS working set, including
+retained completions. The same task can appear in several receipts, including
+after a refresh. The total describes the receipt's inventory and has no
+daily target. The breakdown uses the originating scheduled job type when the
+parent task is retained in the same app, and reports unknown otherwise.
+The operator receipt contains up to 30 detail rows with available lineage.
+An older baseline from the capped sample, which could include diagnostics
+on the source task itself, is replaced by the first comparable measurement.
+
 **Priority classifier → Jev (compare only)** is an optional experiment. It sends
 bounded status observations to an already-running local Jev sidecar and records
 its suggestion or abstention alongside the wake. It does not start Jev, replace
