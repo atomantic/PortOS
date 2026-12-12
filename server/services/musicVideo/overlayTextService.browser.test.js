@@ -74,12 +74,13 @@ globalThis.portosComposition = { durationSec: 4, fps: 12, width: 1280, height: 7
 `;
 
 describe.skipIf(!canRun)('overlay text check (headless Chrome)', () => {
+  // These fixtures isolate template and document text from optional project title cards.
   it('flags each text problem once, names the shot, and passes outlined or plated type', async () => {
     const source = join(PATHS.data, 'overlay-doc');
     await mkdir(source, { recursive: true });
     await writeFile(join(source, 'index.html'), PAGE);
     await writeFile(join(source, 'app.js'), APP);
-    const created = await projects.createProject({ name: 'Overlay', composition: { mode: 'document' } });
+    const created = await projects.createProject({ name: 'Overlay', titleCard: null, composition: { mode: 'document' } });
     await projects.mutateProjectRecord(created.id, (current) => ({ project: { ...current,
       audioAnalysis: { durationSec: 4, beats: [], downbeats: [], sections: [] },
       lyricCues: [{ id: 'l1', text: 'whole species bloom', startSec: 0.5, endSec: 3, words: [] }] } }));
@@ -118,7 +119,7 @@ describe.skipIf(!canRun)('overlay text check (headless Chrome)', () => {
     const { default: sharp } = await import('sharp');
     await mkdir(PATHS.images, { recursive: true });
     await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#f1ece0' } }).png().toFile(join(PATHS.images, 'pale.png'));
-    const created = await projects.createProject({ name: 'Layered', composition: { mode: 'document' } });
+    const created = await projects.createProject({ name: 'Layered', titleCard: null, composition: { mode: 'document' } });
     await projects.mutateProjectRecord(created.id, (current) => ({ project: { ...current,
       audioAnalysis: { durationSec: 12, beats: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], downbeats: [1, 5, 9], sections: [{ label: 'Verse', startSec: 0, endSec: 6 }, { label: 'Chorus', startSec: 6, endSec: 12 }] },
       scenes: [{ sceneId: 's1', order: 0, label: 'One', startSec: 0, endSec: 6, textZone: 'lower-left', referenceImageId: 'pale.png' }, { sceneId: 's2', order: 1, label: 'Two', startSec: 6, endSec: 12, textZone: 'upper-right', lyricRole: 'data', referenceImageId: 'pale.png' }],

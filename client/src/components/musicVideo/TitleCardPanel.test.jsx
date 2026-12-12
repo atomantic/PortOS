@@ -26,14 +26,30 @@ beforeEach(() => {
 describe('TitleCardPanel', () => {
   it('turns on prefilled with the song title, the DistroKid artist, this year and a window ending before the first sung line', async () => {
     const onSave = vi.fn().mockResolvedValue({});
-    render(<Harness initial={base} onSave={onSave} />);
+    render(<Harness initial={{ ...base, audioAnalysis: { durationSec: 120 } }} onSave={onSave} />);
     fireEvent.click(screen.getByLabelText(/Off/));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0][0].titleCard).toMatchObject({
       enabled: true, title: 'Example Song', artist: 'Example Artist', year: String(new Date().getFullYear()), startSec: 1.5, endSec: 6.5, position: 'lower-left',
+      style: 'mtv', quoteTitle: false, outro: true, outroStartSec: 114, outroEndSec: 119,
     });
     expect(await screen.findByLabelText('Song title')).toHaveValue('Example Song');
+    expect(screen.getByLabelText('Quote the title')).not.toBeChecked();
+    expect(screen.getByLabelText(/Also at the end/)).toBeChecked();
+    expect(screen.getByLabelText('Look')).toHaveValue('mtv');
     expect(screen.queryByText(/A sung line starts/)).toBeNull();
+  });
+
+  it('toggles Roman numeral display without replacing the editable year', () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    render(<Harness initial={{ ...base, titleCard: { enabled: true, title: 'Example Song', year: '2026' } }} onSave={onSave} />);
+    const toggle = screen.getByLabelText('Roman numerals');
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ year: '2026', romanYear: true }) });
+    expect(screen.getByLabelText('Year')).toHaveValue('2026');
+    fireEvent.click(toggle);
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ year: '2026', romanYear: false }) });
   });
 
   it('re-enables the switch when the first save fails', async () => {

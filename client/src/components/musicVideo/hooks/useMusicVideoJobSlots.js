@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import toast from '../../ui/Toast';
+import { timeUntimedTitleCardOutro } from '../../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import {
   analyzeMusicVideoProject,
   getMusicVideoActiveJobs,
@@ -57,7 +58,11 @@ export default function useMusicVideoJobSlots({
     if (refresh) retimingAfterReplace.current.add(projectId);
     return prepareMusicVideoSong(projectId, { silent: true, ...(refresh ? { refresh } : {}) })
       .then(({ project, analyzed, alignJobId }) => {
-        if (analyzed) patchProject(projectId, { audioAnalysis: project.audioAnalysis, updatedAt: project.updatedAt });
+        if (analyzed) patchProject(projectId, (current) => {
+          const titleCard = timeUntimedTitleCardOutro(current.titleCard, project.audioAnalysis?.durationSec);
+          return { audioAnalysis: project.audioAnalysis, updatedAt: project.updatedAt,
+            ...(titleCard !== current.titleCard ? { titleCard } : {}) };
+        });
         if (alignJobId) lyricAlign.attach(alignJobId, projectId);
         // A re-analysis with nothing to re-time is done; the aligned callback covers the rest.
         else if (refresh) { retimingAfterReplace.current.delete(projectId); reloadProject(projectId); }

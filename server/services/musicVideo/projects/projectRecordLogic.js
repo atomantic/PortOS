@@ -32,7 +32,7 @@ import { normalizeFilmLook } from '../../../lib/filmLook.js';
 import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, normalizeTemplateEffects } from '../../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { normalizeOverscan } from '../../../lib/musicVideo/musicVideoFilmLook.js';
 import { normalizeProductionMedium } from '../../../lib/musicVideo/musicVideoProductionMedium.js';
-import { normalizeTitleCard } from '../../../lib/musicVideo/musicVideoTitleCard.js';
+import { normalizeTitleCard, timeUntimedTitleCardOutro, titleCardPrefill } from '../../../lib/musicVideo/musicVideoTitleCard.js';
 import { normalizeStatsOutro } from '../../../lib/musicVideo/musicVideoStatsOutro.js';
 import { normalizeCreditsOutro } from '../../../lib/musicVideo/musicVideoCreditsOutro.js';
 import { carryTreatmentThroughSceneOrder, remapTreatmentForClone, scenesFingerprint } from '../treatment.js';
@@ -129,6 +129,8 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     videoSettings = {},
   } = input;
   const overscan = normalizeOverscan(input.overscan);
+  const lyricCues = Array.isArray(input.lyricCues) ? normalizeLyricCues(input.lyricCues) : [];
+  const firstLyricSec = lyricCues.reduce((first, cue) => Number.isFinite(cue.startSec) ? Math.min(first, cue.startSec) : first, Infinity);
   return {
     id,
     name,
@@ -165,7 +167,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     // #8964 — editable timed lyric cues + phrase annotations (timed against
     // the current audio source) and the shot planner's pacing range.
     ...(typeof input.lyricOverlayEnabled === 'boolean' ? { lyricOverlayEnabled: input.lyricOverlayEnabled } : {}),
-    lyricCues: Array.isArray(input.lyricCues) ? normalizeLyricCues(input.lyricCues) : [],
+    lyricCues,
     // Section headers + stage directions read off the lyric sheet, anchored to
     // cue indices (lyricMarkers.js). Present only when the sheet had any, so a
     // record without them keeps its shape.
@@ -193,8 +195,10 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     ...(overscan != null ? { overscan } : {}),
     // The handmade medium (stepped holds, compositor-only lettering); null = none.
     ...(normalizeProductionMedium(input.productionMedium) ? { productionMedium: normalizeProductionMedium(input.productionMedium) } : {}),
-    // The opening title card (song, artist, year over the opener); null = none.
-    titleCard: normalizeTitleCard(input.titleCard),
+    // Stamp new card defaults on create; explicit settings and clears still win.
+    titleCard: input.titleCard === undefined
+      ? titleCardPrefill(input, { year: new Date(now).getUTCFullYear(), firstLyricSec })
+      : normalizeTitleCard(input.titleCard),
     // The cutting room floor outro after the song; null = off.
     statsOutro: normalizeStatsOutro(input.statsOutro),
     // The film credits after the song (and after the floor); null = never set up.
@@ -533,7 +537,9 @@ export function setAudioAnalysis(project, analysis, sourceProject) {
   }
   const validated = musicVideoAudioAnalysisSchema.parse(analysis);
   const status = project.status === 'draft' ? 'analyzed' : project.status;
-  return touchProjectRecord(project, { audioAnalysis: validated, status });
+  const titleCard = timeUntimedTitleCardOutro(project.titleCard, validated.durationSec);
+  return touchProjectRecord(project, { audioAnalysis: validated, status,
+    ...(titleCard !== project.titleCard ? { titleCard } : {}) });
 }
 
 /**

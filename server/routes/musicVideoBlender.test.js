@@ -939,6 +939,8 @@ runpy.run_path(driver, run_name="__main__")
 describe('Blender film cuts, notes and media', () => {
   it('assembles a cut with black frames for a shot that has no video, lays the song under it and serves it', async () => {
     await scaffold();
+    // Verify the plain cut/mux path independently of the new title overlay defaults.
+    await projects.updateProject(project.id, { titleCard: null });
     await syncFilm();
     await renderAll('preview', { shotIds: ['s010', 's030'] });
     blender.ffmpeg.length = 0;
