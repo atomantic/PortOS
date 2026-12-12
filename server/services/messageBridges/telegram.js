@@ -9,7 +9,7 @@
  */
 import { MemoryStorage, tl } from '@mtcute/core';
 import { TelegramClient } from '@mtcute/core/client.js';
-import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { chatBridgeMessage } from './chatBridgeMessage.js';
 import { createNodeCryptoProvider, createNodePlatform, createTcpTransport } from './telegramRuntime.js';
 
 const MAX_TEXT_LENGTH = 4_096;
@@ -51,27 +51,28 @@ export function telegramMessageRow(message, now = new Date()) {
   const sender = message.sender;
   const outgoing = message.isOutgoing === true;
   const chatId = String(chat.id);
-  return {
-    id: uuidv4(),
-    externalId: telegramExternalId(chatId, message.id),
-    providerMessageId: String(message.id),
-    threadId: telegramThreadId(chatId),
-    chatId,
+  const participant = peer => ({
+    name: peer?.displayName || peer?.title,
+    handle: peer?.username ? `@${peer.username}` : undefined,
+  });
+  return chatBridgeMessage({
+    source: 'telegram',
+    identity: {
+      externalId: telegramExternalId(chatId, message.id),
+      providerMessageId: String(message.id),
+      threadId: telegramThreadId(chatId),
+      chatId,
+      ...(message.replyToMessage?.id ? { inReplyToProviderId: String(message.replyToMessage.id) } : {}),
+    },
+    outgoing,
+    author: participant(sender),
+    recipients: chat.type === 'user' ? [participant(chat)] : [],
     chatType: chat.type === 'user' ? 'direct' : 'group',
-    from: { name: peerName(sender), email: '', ...(sender?.username ? { handle: `@${sender.username}` } : {}) },
-    to: [],
-    cc: [],
     subject: peerName(chat),
     bodyText,
-    bodyFull: true,
-    date: (message.date instanceof Date ? message.date : now).toISOString(),
-    ...(message.replyToMessage?.id ? { inReplyToProviderId: String(message.replyToMessage.id) } : {}),
-    // `SENT` is the direction signal the activity timeline reads (same label Gmail uses).
-    labels: outgoing ? ['SENT'] : [],
-    source: 'telegram',
-    syncMethod: 'bridge',
-    syncedAt: now.toISOString(),
-  };
+    date: message.date instanceof Date ? message.date : now,
+    now,
+  });
 }
 
 /** Split normalized rows into inbox rows and the user's own sent rows. */

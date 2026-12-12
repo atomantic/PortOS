@@ -30,6 +30,7 @@
  * The pure mappers (instant conversion, candidate mapping) are exported and
  * unit-tested with fixtures — no real Signal DB required.
  */
+import { chatActivityCandidate, chatTouchpointsByDay } from './messageBridges/chatActivity.js';
 import { readBlocklist, filterBlockedMessages, handleKey, signalAci, signalChatKey, withSignalPrivacyLock, writeBlocklist } from './signalPrivacy.js';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
@@ -40,7 +41,7 @@ import { readSyncCursorState, readSyncCursorStateForStatus } from '../lib/syncCu
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { decryptSafeStorageValue, isRawHexKey } from '../lib/signalCrypto.js';
-import { shortSummary, localDayKey, recordEvents } from './humanActivity.js';
+import { shortSummary, recordEvents } from './humanActivity.js';
 import { withConsistentSnapshot } from './signalSnapshot.js';
 import { listAccounts } from './messageAccounts.js';
 import { getSettings } from './settings.js';
@@ -136,21 +137,20 @@ export function signalActivityCandidate(msg) {
     .map(identityFromHandle)
     .filter((p) => p && (p.email || p.phone));
   const counterpart = isFromMe ? '' : (msg.handles?.[0] || '');
-  return {
+  return chatActivityCandidate({
     source: 'signal',
-    accountId: null,
-    kind,
+    outgoing: isFromMe,
     happenedAt: msg.at.toISOString(),
     title: msg.conversationName || counterpart || 'Signal',
     summary: shortSummary(msg.text || ''),
     participants,
     dedupeKey: `signal:${msg.messageId}`,
+    handle: counterpart,
     metadata: {
       conversationId: msg.conversationId || null,
-      handle: counterpart || null,
       rowid: msg.rowid ?? null,
     },
-  };
+  });
 }
 
 export function signalActivityCandidates(messages = []) {
@@ -164,41 +164,20 @@ export function signalActivityCandidates(messages = []) {
  * `signal:<conversationId>:<localDay>` (mirrors the `imsg:`/`msg:` convention).
  */
 export function signalTouchpointCandidates(messages = [], timezone) {
-  const byKey = new Map();
-  for (const msg of messages || []) {
-    if (!(msg?.at instanceof Date) || Number.isNaN(msg.at.getTime())) continue;
-    if (!msg.conversationId) continue;
-    // System rows (verified-change, group-v2-change, call-history, …) are not a
-    // conversation — they must not log contact history (#8766).
-    if (!signalActivityKind(msg.type, msg.isFromMe)) continue;
-    const day = localDayKey(msg.at, timezone);
-    if (!day) continue;
-    const key = `${msg.conversationId}\u0000${day}`;
-    let entry = byKey.get(key);
-    if (!entry) {
-      entry = { conversationId: msg.conversationId, day, at: msg.at, name: msg.conversationName || '', handles: new Set() };
-      byKey.set(key, entry);
-    }
-    for (const h of msg.handles || []) if (h) entry.handles.add(h);
-    if (msg.at > entry.at) entry.at = msg.at;
-  }
-  const out = [];
-  for (const entry of byKey.values()) {
-    const identities = [...entry.handles]
-      .map(identityFromHandle)
-      .filter((p) => p && (p.email || p.phone));
-    if (identities.length === 0) continue;
-    out.push({
+  return chatTouchpointsByDay(messages, timezone, {
+    conversationId: msg => signalActivityKind(msg.type, msg.isFromMe) ? msg.conversationId : null,
+    title: msg => msg.conversationName,
+    handles: msg => msg.handles,
+    candidate: ({ id, day, at, title, identities }) => ({
       identities,
       source: 'signal',
-      happenedAt: entry.at.toISOString(),
+      happenedAt: at.toISOString(),
       channel: 'Signal',
-      summary: entry.name || 'Signal conversation',
-      dedupeKey: `signal:${entry.conversationId}:${entry.day}`,
-      metadata: { conversationId: entry.conversationId, day: entry.day },
-    });
-  }
-  return out;
+      summary: title || 'Signal conversation',
+      dedupeKey: `signal:${id}:${day}`,
+      metadata: { conversationId: id, day },
+    }),
+  });
 }
 
 // ---------------------------------------------------------------------------

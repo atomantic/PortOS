@@ -1,5 +1,5 @@
 // Adapts a linked Signal account to the Messages bridge contract over the local signal-cli daemon.
-import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { chatBridgeMessage } from './chatBridgeMessage.js';
 import { SIGNAL_RPC_CLOSED_BEFORE_WRITE } from './signalRpc.js';
 import { connectSignalRpc } from './signalDaemon.js';
 
@@ -31,26 +31,24 @@ export function signalMessageRow(envelope, now = new Date()) {
   const name = (!sent && envelope.sourceName) || (PHONE.test(handle) ? handle : 'Signal contact');
   const bodyText = message.message || (message.attachments?.length ? '[Attachment]' : '');
   if (typeof bodyText !== 'string' || !bodyText) return null;
-  const counterpart = { name, email: '', ...(PHONE.test(handle) ? { phone: handle, handle } : {}) };
-  return {
-    id: uuidv4(),
-    externalId: `signal:${chatId}:${author}:${message.timestamp}`,
-    providerMessageId: String(message.timestamp),
-    threadId: `signal:${chatId}`,
-    chatId,
+  const counterpart = { name: !sent ? envelope.sourceName : undefined, ...(PHONE.test(handle) ? { phone: handle, handle } : {}) };
+  return chatBridgeMessage({
+    source: 'signal',
+    identity: {
+      externalId: `signal:${chatId}:${author}:${message.timestamp}`,
+      providerMessageId: String(message.timestamp),
+      threadId: `signal:${chatId}`,
+      chatId,
+    },
+    outgoing: Boolean(sent),
+    author: counterpart,
+    recipients: [groupId ? { ...counterpart, name: 'Signal group' } : counterpart],
     chatType: groupId ? 'group' : 'direct',
-    from: sent ? { name: 'You', email: '' } : counterpart,
-    to: sent ? [counterpart] : [],
-    cc: [],
     subject: groupId ? 'Signal group' : name,
     bodyText,
-    bodyFull: true,
-    date: date.toISOString(),
-    labels: sent ? ['SENT'] : [],
-    source: 'signal',
-    syncMethod: 'bridge',
-    syncedAt: now.toISOString(),
-  };
+    date,
+    now,
+  });
 }
 
 export const isSignalSession = isAddress;

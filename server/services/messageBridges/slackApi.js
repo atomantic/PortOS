@@ -15,7 +15,7 @@ const ERRORS = {
   not_in_channel: 'The Slack user is no longer in that conversation.',
 };
 
-export async function slackApi(method, { token, credentials, fields = {}, form = false, read = false } = {}) {
+export async function slackApi(method, { token, credentials, fields = {}, form = false, read = false, includeScopes = false } = {}) {
   const authorization = credentials
     ? `Basic ${Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString('base64')}`
     : `Bearer ${token}`;
@@ -52,5 +52,6 @@ export async function slackApi(method, { token, credentials, fields = {}, form =
     }
     throw new Error(error);
   }
+  if (includeScopes) return { ...result, grantedScopes: response.headers?.get('x-oauth-scopes') };
   return result;
 }

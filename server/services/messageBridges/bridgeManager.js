@@ -28,6 +28,7 @@ async function slackAppCredentials() {
 const ADAPTERS = {
   telegram: {
     label: 'Telegram',
+    pairingSteps: ['start', 'code', 'password'],
     credentialMissing: { code: 'TELEGRAM_API_CREDENTIAL_MISSING', error: 'Add your Telegram API ID and hash under Settings > Credentials first.' },
     async credentials() {
       const [{ getSettings }, { parseTelegramApiCredential }] = await Promise.all([import('../settings.js'), import('./telegram.js')]);
@@ -44,6 +45,11 @@ const ADAPTERS = {
   },
   slack: {
     label: 'Slack',
+    pairingSteps: ['slack-start', 'slack-callback'],
+    channelSelection: true,
+    replyChatId: target => target?.providerMessageId ? target.chatId : null,
+    replyToken: target => target?.inReplyToProviderId ?? target?.providerMessageId,
+    pinConnection: true,
     credentialMissing: { code: 'SLACK_APP_CREDENTIAL_MISSING', error: 'Add a Slack app profile under Settings > Credentials first.' },
     async credentials({ profile, appToken }) {
       const app = (await slackAppCredentials()).find(item => item.name === profile);
@@ -60,6 +66,13 @@ const ADAPTERS = {
   },
   whatsapp: {
     label: 'WhatsApp',
+    pairingSteps: ['qr', 'finish'],
+    unlink: {
+      reuseConnection: true,
+      refusal: 'WhatsApp could not unlink this device. Reconnect and retry.',
+      code: 'WHATSAPP_UNPAIR_FAILED',
+    },
+    rollbackLogin: () => true,
     async credentials() { return {}; },
     async create(account, _creds, _onMessage, live) {
       const { createWhatsappBridge } = await import('./whatsapp.js');
@@ -72,6 +85,14 @@ const ADAPTERS = {
   },
   signal: {
     label: 'Signal',
+    pairingSteps: ['qr', 'finish'],
+    unlink: {
+      refusal: 'Signal could not unlink and remove the local device. Retry when the sidecar is available.',
+      code: 'SIGNAL_UNPAIR_FAILED',
+    },
+    rollbackLogin: error => error.status !== 409,
+    pairingConflict: 'SIGNAL_LOGIN_ALREADY_PAIRED',
+    pinConnection: true,
     async credentials() { return {}; },
     async create(_account, _creds, onMessage, live) {
       const { createSignalBridge } = await import('./signal.js');
@@ -82,6 +103,14 @@ const ADAPTERS = {
     pairingError: (error) => error.code === 'SIGNAL_RUNTIME_UNAVAILABLE' ? error.message : 'Signal pairing failed. Start again and scan the new code.',
     connectionError: (error) => (error instanceof ServerError || error.code === 'SIGNAL_RUNTIME_UNAVAILABLE') ? error.message : 'Signal could not connect to its linked device.',
   },
+  imessage: {
+    label: 'iMessage',
+    appLabel: 'Messages',
+    sync: async account => (await import('./imessage.js')).syncImessageBridge(account),
+    replyChatId: async target => (await import('./imessage.js')).imessageReplyChatId(target),
+    prepare: async (draft, chatId, replyToId) => (await import('./imessage.js')).prepareImessageDelivery(draft, chatId, replyToId),
+    send: async (account, draft, delivery) => (await import('./imessage.js')).sendImessageDraft(account, draft, delivery),
+  },
 };
 
 // accountId → { status, identity, error, bridge, pairing: { timer } | null, retry: { timer, attempt } | null }
@@ -89,7 +118,7 @@ const runtime = new Map();
 const queueLifecycle = createRecordWriteQueue();
 let io = null;
 
-const adapterFor = (type) => ADAPTERS[type] ?? null;
+const adapterFor = type => Object.hasOwn(ADAPTERS, type) ? ADAPTERS[type] : null;
 
 const publicStatus = (accountId) => {
   const entry = runtime.get(accountId);
@@ -117,7 +146,7 @@ async function dropBridge(accountId) {
 
 /** Runtime connection status merged onto an account row for the API (never session material). */
 export function withBridgeStatus(account) {
-  if (!account?.isBridge || account.type === 'imessage') return account;
+  if (!account?.isBridge || !adapterFor(account.type)?.create) return account;
   const live = publicStatus(account.id);
   const status = live?.status ?? (account.bridge?.paired ? (account.enabled === false ? 'disabled' : 'disconnected') : 'unpaired');
   return { ...account, bridgeStatus: { status, ...(live?.error ? { error: live.error } : {}) } };
@@ -132,7 +161,7 @@ const liveMessageHandler = (accountId) => (row, { sent }) => {
 async function requireBridgeAccount(accountId) {
   const account = await getAccount(accountId);
   if (!account) throw new ServerError('Account not found', { status: 404 });
-  if (!isBridgeAccountType(account.type) || account.type === 'imessage') throw new ServerError('This account type does not pair', { status: 400, code: 'NOT_A_BRIDGE_ACCOUNT' });
+  if (!adapterFor(account.type)?.pairingSteps) throw new ServerError('This account type does not pair', { status: 400, code: 'NOT_A_BRIDGE_ACCOUNT' });
   return account;
 }
 
@@ -173,7 +202,7 @@ async function finishPairing(account, adapter, entry, creds, result) {
     }
   } catch (error) {
     // A refused Signal binding may refer to a device already owned by another account.
-    if (account.type === 'whatsapp' || (account.type === 'signal' && error.status !== 409)) {
+    if (adapter.rollbackLogin?.(error)) {
       await entry.bridge.logOut().catch(() => console.error('❌ Could not remove an unfinished linked device'));
     }
     await dropBridge(account.id);
@@ -218,8 +247,7 @@ export function pairBridgeAccount(accountId, body) {
   return queueLifecycle(accountId, async () => {
     const account = await requireBridgeAccount(accountId);
     const adapter = adapterFor(account.type);
-    const pairingTypes = body.step.startsWith('slack-') ? ['slack'] : ['qr', 'finish'].includes(body.step) ? ['signal', 'whatsapp'] : ['telegram'];
-    if (!pairingTypes.includes(account.type)) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
+    if (!adapter.pairingSteps.includes(body.step)) throw new ServerError('This pairing step is for a different account type.', { status: 400 });
     if (account.enabled === false) throw new ServerError('Enable the account before pairing.', { status: 400 });
     let entry = runtime.get(accountId);
     const starting = ['start', 'qr', 'slack-start'].includes(body.step);
@@ -249,7 +277,7 @@ export function pairBridgeAccount(accountId, body) {
     } catch (error) {
       // Telegram codes and passwords can be retried with the same login.
       if (starting || body.step === 'finish') await dropBridge(accountId);
-      if (account.type === 'signal' && error.code === 'SIGNAL_LOGIN_ALREADY_PAIRED') {
+      if (adapter.pairingConflict && error.code === adapter.pairingConflict) {
         throw new ServerError(error.message, { status: 409, code: error.code });
       }
       throw new ServerError(await adapter.pairingError(error), { status: 400, code: 'BRIDGE_PAIRING_FAILED' });
@@ -272,28 +300,19 @@ export function cancelBridgePairing(accountId) {
 
 async function unpair(accountId, account) {
   const entry = runtime.get(accountId);
-  if (account?.type === 'whatsapp' && account.bridge?.paired) {
-    const connected = entry?.status === 'connected' && entry.bridge;
-    if (!connected) await dropBridge(accountId);
+  const adapter = adapterFor(account?.type);
+  const unlink = adapter?.unlink;
+  if (unlink && account.bridge?.paired) {
+    const connected = unlink.reuseConnection && entry?.status === 'connected' && entry.bridge;
+    if (unlink.reuseConnection && !connected) await dropBridge(accountId);
     const stored = connected ? null : await readBridgeSession(accountId);
-    const bridge = connected || await adapterFor(account.type).create(account, {}, null);
+    const bridge = connected || await adapter.create(account, {}, () => {});
     try {
       await bridge.logOut(stored?.session);
     } catch {
-      throw new ServerError('WhatsApp could not unlink this device. Reconnect and retry.', { status: 503, code: 'WHATSAPP_UNPAIR_FAILED' });
+      throw new ServerError(unlink.refusal, { status: 503, code: unlink.code });
     } finally {
       if (!connected) await bridge.destroy();
-    }
-  } else if (account?.type === 'signal' && account.bridge?.paired) {
-    const stored = await readBridgeSession(accountId);
-    const adapter = adapterFor(account.type);
-    const bridge = await adapter.create(account, {}, () => {});
-    try {
-      await bridge.logOut(stored?.session);
-    } catch {
-      throw new ServerError('Signal could not unlink and remove the local device. Retry when the sidecar is available.', { status: 503, code: 'SIGNAL_UNPAIR_FAILED' });
-    } finally {
-      await bridge.destroy();
     }
   } else if (entry?.bridge && entry.status === 'connected') {
     await entry.bridge.logOut().catch(err => console.log(`⚠️ Bridge sign-out for ${accountId} did not complete; the session file is still deleted: ${messageLogError(err)}`));
@@ -326,7 +345,7 @@ export function connectBridgeAccount(accountId, { attempt = 0 } = {}) {
 
 async function connectBridge(accountId, attempt) {
   const account = await getAccount(accountId);
-  if (!account?.isBridge || account.enabled === false || !account.bridge?.paired) return publicStatus(accountId);
+  if (!account?.isBridge || !adapterFor(account.type)?.create || account.enabled === false || !account.bridge?.paired) return publicStatus(accountId);
   const existing = runtime.get(accountId);
   if (existing?.bridge && ['connected', 'connecting', 'pairing'].includes(existing.status)) return publicStatus(accountId);
   const adapter = adapterFor(account.type);
@@ -388,7 +407,7 @@ export function removeBridgeAccount(accountId) {
       await deleteBridgeSession(accountId);
       return;
     }
-    if (!account.isBridge || account.type === 'imessage') return;
+    if (!account.isBridge || !adapterFor(account.type)?.create) return;
     await unpair(accountId, account);
     runtime.delete(accountId);
   });
@@ -407,7 +426,7 @@ async function connectedBridge(account) {
 /** Only safe channel labels and IDs leave the adapter. */
 export async function listSlackBridgeChannels(accountId) {
   const account = await requireBridgeAccount(accountId);
-  if (account.type !== 'slack') throw new ServerError('This account is not a Slack workspace.', { status: 400 });
+  if (!adapterFor(account.type)?.channelSelection) throw new ServerError('This account is not a Slack workspace.', { status: 400 });
   const bridge = await connectedBridge(account);
   if (!bridge) throw new ServerError('Connect the Slack account first.', { status: 409 });
   return bridge.listChannels();
@@ -415,10 +434,8 @@ export async function listSlackBridgeChannels(accountId) {
 
 /** Provider sync for `messageSync.syncAccount`: recent chat messages, with the user's own as sent rows. */
 export async function syncBridgeAccount(account) {
-  if (account.type === 'imessage') {
-    const { syncImessageBridge } = await import('./imessage.js');
-    return syncImessageBridge(account);
-  }
+  const adapter = adapterFor(account.type);
+  if (adapter?.sync) return adapter.sync(account);
   if (!account.bridge?.paired) return { messages: [], status: 'error', error: 'Pair this account first.' };
   const bridge = await connectedBridge(account);
   if (!bridge) return { messages: [], status: 'error', error: publicStatus(account.id)?.error ?? 'The bridge is not connected.' };
@@ -427,7 +444,8 @@ export async function syncBridgeAccount(account) {
 }
 
 export function bridgeChatApp(type) {
-  return type === 'imessage' ? 'Messages' : ADAPTERS[type]?.label;
+  const adapter = adapterFor(type);
+  return adapter?.appLabel ?? adapter?.label;
 }
 
 /** Resolve the actual target from this account's cache without connecting or sending. */
@@ -437,12 +455,10 @@ export async function resolveBridgeDraftTarget(account, draft) {
   const replyTarget = draft.replyToMessageId ? await getMessage(account.id, draft.replyToMessageId) : null;
   if (draft.replyToMessageId && !replyTarget) return null;
 
+  const adapter = adapterFor(account.type);
   let chatId = replyTarget?.chatId;
-  if (account.type === 'imessage') {
-    const { imessageReplyChatId } = await import('./imessage.js');
-    chatId = imessageReplyChatId(replyTarget);
-  } else if (account.type === 'slack') {
-    if (!replyTarget?.providerMessageId) return null;
+  if (adapter.replyChatId) {
+    chatId = await adapter.replyChatId(replyTarget);
   } else if (chatId == null && typeof draft.threadId === 'string' && draft.threadId.startsWith(`${account.type}:`)) {
     chatId = draft.threadId.slice(account.type.length + 1);
   }
@@ -455,7 +471,7 @@ export async function resolveBridgeDraftTarget(account, draft) {
   return {
     destination: {
       accountLabel: account.name,
-      transport: account.type === 'imessage' ? 'iMessage' : ADAPTERS[account.type].label,
+      transport: adapter.label,
       chatId,
       chatName: (typeof cachedChat.subject === 'string' && cachedChat.subject.trim()) || chatId,
       chatType: cachedChat.chatType ?? null,
@@ -466,10 +482,8 @@ export async function resolveBridgeDraftTarget(account, draft) {
 
 /** Validate live delivery for the same cached target shown to the approver. */
 export async function prepareBridgeDelivery(account, draft, { destination: { chatId }, replyTarget }) {
-  if (account.type === 'imessage') {
-    const { prepareImessageDelivery } = await import('./imessage.js');
-    return prepareImessageDelivery(draft, chatId, replyTarget.providerMessageId);
-  }
+  const adapter = adapterFor(account.type);
+  if (adapter?.prepare) return adapter.prepare(draft, chatId, replyTarget.providerMessageId);
   if (!String(draft.body ?? '').trim()) return { refusal: { success: false, status: 400, code: 'DRAFT_BODY_EMPTY', error: 'The draft is empty.' } };
   const bridge = await connectedBridge(account);
   if (!bridge) return { refusal: { success: false, status: 503, code: 'BRIDGE_NOT_CONNECTED', error: publicStatus(account.id)?.error ?? 'The bridge is not connected. Check the account under Messages > Config.' } };
@@ -485,10 +499,9 @@ export async function prepareBridgeDelivery(account, draft, { destination: { cha
   const refusal = textLimitRefusal(draft);
   if (refusal) return { refusal };
   if (!(await bridge.resolveChat(chatId, account))) return { refusal: { success: false, status: 404, code: 'BRIDGE_CHAT_NOT_FOUND', error: 'That chat is not in this account any more.' } };
-  const slack = account.type === 'slack';
-  const replyRoot = slack ? replyTarget?.inReplyToProviderId : null;
+  const replyToId = adapter.replyToken?.(replyTarget) ?? replyTarget?.providerMessageId ?? null;
   return {
-    delivery: { chatId, replyToId: replyRoot ?? replyTarget?.providerMessageId ?? null, ...(slack || account.type === 'signal' ? { bridge } : {}) },
+    delivery: { chatId, replyToId, ...(adapter.pinConnection ? { bridge } : {}) },
     // The draft can be edited and re-approved while the chat resolves.
     validateClaim: claimed => {
       const invalid = textLimitRefusal(claimed);
@@ -499,10 +512,8 @@ export async function prepareBridgeDelivery(account, draft, { destination: { cha
 
 /** Send an approved draft over the account's bridge. Throws only after dispatch began (delivery unknown). */
 export async function sendBridgeDraft(account, draft, delivery) {
-  if (account.type === 'imessage') {
-    const { sendImessageDraft } = await import('./imessage.js');
-    return sendImessageDraft(account, draft, delivery);
-  }
+  const adapter = adapterFor(account.type);
+  if (adapter?.send) return adapter.send(account, draft, delivery);
   const current = delivery.bridge ? await getAccount(account.id) : account;
   const bridge = current && await connectedBridge(current);
   if (!bridge || (delivery.bridge && bridge !== delivery.bridge)) {

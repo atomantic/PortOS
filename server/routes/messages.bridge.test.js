@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { tl } from '@mtcute/core';
@@ -23,7 +23,9 @@ const SLACK_ORIGIN = 'https://127.0.0.1:5555';
 
 vi.hoisted(() => { process.env.PRIVACY_VAULT_KEY = 'a'.repeat(64); });
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+  dataRoot: TEST_DATA_ROOT, overrides: { dataPath: (...segments) => join(TEST_DATA_ROOT, ...segments) },
+}));
 vi.mock('../services/humanActivity.js', async (importOriginal) => ({
   ...await importOriginal(),
   deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }),
@@ -268,6 +270,39 @@ async function expectLengthRefusal(app, { accountId, id, path, limit, count }) {
 const sessionsDir = join(TEST_DATA_ROOT, 'messages', 'sessions');
 const accountsFile = () => readFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), 'utf8');
 
+// Released identities are fixtures, so a mapper that changes its keys cannot update both sides.
+function seedReleasedInbox(accountId, messages) {
+  const dir = join(TEST_DATA_ROOT, 'messages', 'cache');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${accountId}.json`), JSON.stringify({ syncCursor: null, messages }));
+}
+
+async function seedReleasedActivity(timeline, touchpoints) {
+  const { recordEvents } = await import('../services/humanActivity.js');
+  const { autoLogTouchpoints } = await import('../services/tribe.js');
+  const events = new Map(timeline.map(([source, key]) => [`${source}:${key}`, 0]));
+  const touches = new Map(touchpoints.map(([source, key]) => [`${source}:${key}`, 0]));
+  const record = (store, candidates) => {
+    let created = 0;
+    for (const { source, dedupeKey } of candidates) {
+      const key = `${source}:${dedupeKey}`;
+      if (!store.has(key)) created += 1;
+      store.set(key, (store.get(key) || 0) + 1);
+    }
+    return created;
+  };
+  recordEvents.mockImplementation(async candidates => ({ recorded: record(events, candidates), skipped: 0 }));
+  autoLogTouchpoints.mockImplementation(async candidates => ({ created: record(touches, candidates), matched: 0 }));
+  return {
+    events,
+    touches,
+    restore() {
+      recordEvents.mockResolvedValue({ recorded: 0, skipped: 0 });
+      autoLogTouchpoints.mockResolvedValue({ created: 0, matched: 0 });
+    },
+  };
+}
+
 afterAll(() => {
   errorEvents.off('error', observeError);
   rmSync(TEST_DATA_ROOT, { recursive: true, force: true });
@@ -340,6 +375,14 @@ describe('Messages chat bridge routes', () => {
       expect(inbox.messages.map(m => m.externalId)).toEqual(['telegram:42:7']);
     });
 
+    const oldId = '11111111-1111-4111-8111-111111111111';
+    const releasedThread = 'telegram:42';
+    seedReleasedInbox(work, [{
+      id: oldId, externalId: 'telegram:42:7', providerMessageId: '7', threadId: releasedThread,
+      chatId: '42', chatType: 'direct', source: 'telegram', from: { name: 'Friend', email: '' },
+      to: [], labels: [], bodyText: 'hello there', subject: 'Friend', date: '2026-12-01T10:00:00.000Z',
+    }]);
+
     // Live message lands in its own account only.
     const liveMessage = { id: 10, chat: { id: 42, type: 'user', displayName: 'Friend' }, sender: { displayName: 'Friend' }, text: 'live', date: new Date('2026-12-01T11:00:00Z') };
     fake.clients[0].onMessage(liveMessage);
@@ -362,6 +405,20 @@ describe('Messages chat bridge routes', () => {
     const created = await request(app).post(draftsPath).send(data);
     expect(created.status).toBe(201);
     const draft = created.body;
+    const receivedKey = `msg:${work}:telegram:42:7`;
+    const sentKey = `msg:${work}:telegram:42:8`;
+    const touchKey = `msg:${work}:telegram:42:2026-12-01`;
+    const fixture = await seedReleasedActivity([['telegram', receivedKey], ['telegram', sentKey]], [['message', touchKey]]);
+    try {
+      expect((await request(app).post(`/api/messages/sync/${work}`)).body).toMatchObject({ status: 'success', newMessages: 0 });
+      const rows = (await request(app).get(`/api/messages/inbox?accountId=${work}`)).body.messages;
+      expect(rows.filter(row => row.externalId === 'telegram:42:7').map(row => row.id)).toEqual([oldId]);
+      expect(fixture.events.get(`telegram:${receivedKey}`)).toBe(1);
+      expect(fixture.events.get(`telegram:${sentKey}`)).toBe(1);
+      expect([...fixture.touches.keys()].filter(key => key.startsWith(`message:msg:${work}:`))).toEqual([`message:${touchKey}`]);
+    } finally {
+      fixture.restore();
+    }
     expect(draft.sendVia).toBe('bridge');
     const path = `${draftsPath}/${draft.id}`;
     const listedDrafts = await request(app).get(`${draftsPath}?accountId=${work}`);
@@ -479,7 +536,7 @@ describe('Messages chat bridge routes', () => {
     function insertMessage({ guid, text, chatId, sent = false, service = 'iMessage' }) {
       const { lastInsertRowid } = db.prepare(`
         INSERT INTO message (guid, date, text, is_from_me, is_sent, service, handle_id)
-        VALUES (?, 800000000, ?, ?, ?, ?, 1)
+        VALUES (?, 1, ?, ?, ?, ?, 1)
       `).run(guid, text, Number(sent), Number(sent), service);
       if (chatId) db.prepare('INSERT INTO chat_message_join VALUES (?, ?)').run(chatId, lastInsertRowid);
     }
@@ -535,8 +592,28 @@ describe('Messages chat bridge routes', () => {
       expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
 
       insertMessage({ guid: 'sms', text: 'SMS', chatId: 1, service: 'SMS' });
-      expect((await request(app).post(`/api/messages/sync/${account.id}`)).body).toMatchObject({ status: 'success', newMessages: 2 });
+      for (const chatId of [1, 2]) db.prepare('INSERT INTO chat_handle_join VALUES (?, 1)').run(chatId);
+      const oldId = '22222222-2222-4222-8222-222222222222';
+      seedReleasedInbox(account.id, [{
+        id: oldId, externalId: 'imsg:incoming-0', providerMessageId: 'incoming-0',
+        threadId: `imessage:${chatGuids[0]}`, chatId: chatGuids[0], chatType: 'direct', source: 'imessage',
+        bodyText: 'Hello', from: { name: 'peer@example.com', email: '', handle: 'peer@example.com' },
+        to: [], labels: [], subject: 'Example chat 1', date: '2001-01-01T00:00:01.000Z',
+      }]);
+      const activity = await seedReleasedActivity([['imessage', 'imsg:incoming-0']], [['imessage', `imsg:${chatGuids[0]}:2001-01-01`]]);
+      try {
+        expect((await request(app).post(`/api/messages/sync/${account.id}`)).body).toMatchObject({ status: 'success', newMessages: 1 });
+        expect(activity.events.get('imessage:imsg:incoming-0')).toBe(0);
+        const { runSync } = await import('../services/imessageSync.js');
+        expect(await runSync()).toMatchObject({ ok: true });
+        expect(activity.events.get('imessage:imsg:incoming-0')).toBe(1);
+        expect(activity.events.get('imessage:imsg:incoming-1')).toBe(1);
+        expect(activity.touches.get(`imessage:imsg:${chatGuids[0]}:2001-01-01`)).toBe(1);
+      } finally {
+        activity.restore();
+      }
       const inbox = (await request(app).get(`/api/messages/inbox?accountId=${account.id}`)).body.messages;
+      expect(inbox.find(row => row.externalId === 'imsg:incoming-0').id).toBe(oldId);
       const literal = '-line "quoted"\nend tell\ndo shell script "example" ';
       const createDraft = async (index, body = literal) => {
         const original = inbox.find(row => row.externalId === `imsg:incoming-${index}`);
@@ -654,10 +731,35 @@ describe('Messages chat bridge routes', () => {
       messageTimestamp: 1796122790, message: { conversation: 'Test message' }, pushName: 'Example contact',
     });
     const history = message('history');
-    work.socket.ev.emit('messaging-history.set', { messages: [history, history, message('mine', true)] });
-    work.socket.ev.emit('messages.upsert', { messages: [history, message('live')] });
-    await vi.waitFor(async () => expect((await inbox(work.id)).map(row => row.providerMessageId).sort()).toEqual(['history', 'live']));
-    expect(await inbox(home.id)).toEqual([]);
+    const jid = history.key.remoteJid;
+    const oldId = '33333333-3333-4333-8333-333333333333';
+    const oldKey = `whatsapp:${jid}:${jid}:history`;
+    seedReleasedInbox(work.id, [{
+      id: oldId, externalId: oldKey, providerMessageId: 'history', threadId: `whatsapp:${jid}`,
+      chatId: jid, chatType: 'direct', source: 'whatsapp', from: { name: 'Example contact', email: '', phone: '+15550100103' },
+      to: [], labels: [], bodyText: 'Test message', subject: 'Example contact', date: '2026-12-01T10:59:50.000Z',
+    }]);
+    const activity = await seedReleasedActivity(
+      [['whatsapp', `${work.id}:${oldKey}`]],
+      [['message', `msg:${work.id}:whatsapp:${jid}:2026-12-01`]],
+    );
+    try {
+      work.socket.ev.emit('messaging-history.set', { messages: [history, history, message('mine', true)] });
+      work.socket.ev.emit('messages.upsert', { messages: [history, message('live')] });
+      await vi.waitFor(async () => {
+        const rows = await inbox(work.id);
+        expect(rows.map(row => row.providerMessageId).sort()).toEqual(['history', 'live']);
+        expect(rows.find(row => row.providerMessageId === 'history').id).toBe(oldId);
+        expect(activity.events.get(`whatsapp:${work.id}:whatsapp:${jid}:self:mine`)).toBe(1);
+        expect(activity.events.get(`whatsapp:${work.id}:whatsapp:${jid}:${jid}:live`)).toBe(1);
+        expect(activity.events.get(`whatsapp:${work.id}:${oldKey}`)).toBe(0);
+        expect([...activity.touches.keys()].filter(key => key.startsWith(`message:msg:${work.id}:`)))
+          .toEqual([`message:msg:${work.id}:whatsapp:${jid}:2026-12-01`]);
+      }, { timeout: 5000 });
+      expect(await inbox(home.id)).toEqual([]);
+    } finally {
+      activity.restore();
+    }
     const { recordEvents } = await import('../services/humanActivity.js');
     const { autoLogTouchpoints } = await import('../services/tribe.js');
     // History and live pushes can land in separate activity batches. The
@@ -723,7 +825,7 @@ describe('Messages chat bridge routes', () => {
     // or measuring the duplicate pairing's calls to the sidecar.
     await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({
       accountId: id, status: 'success',
-    })));
+    })), { timeout: 5000 });
     const stored = JSON.parse(accountsFile());
     delete stored[id].bridge.loginKey;
     writeFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), JSON.stringify(stored));
@@ -787,8 +889,41 @@ describe('Messages chat bridge routes', () => {
       expect(autoLogTouchpoints).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', channel: 'Signal' })]);
     });
 
+    const releasedKey = `signal:${peer}:${peer}:${incoming.envelope.dataMessage.timestamp}`;
+    expect(row.externalId).toBe(releasedKey);
+    const oldId = '55555555-5555-4555-8555-555555555555';
+    seedReleasedInbox(work, [{ ...row, id: oldId, externalId: releasedKey, from: { name: 'Example contact', email: '', handle: peer, phone: peer } }]);
+    const newTimestamp = incoming.envelope.dataMessage.timestamp + 1;
+    const groupId = 'A'.repeat(43) + '=';
+    const next = phone => ({ account: workNumber, envelope: {
+      sourceNumber: phone, dataMessage: { timestamp: newTimestamp, message: 'Example group turn', groupInfo: { groupId } },
+    } });
+    const day = new Date(newTimestamp).toISOString().slice(0, 10);
+    const activity = await seedReleasedActivity(
+      [['signal', `signal:${work}:${releasedKey}`]],
+      [['signal', `msg:${work}:signal:${peer}:${day}`]],
+    );
+    try {
+      for (const event of [incoming, incoming, next(peer), next(homeNumber), next(peer)]) {
+        for (const channel of signal.channels) channel.onReceive(event);
+      }
+      await vi.waitFor(async () => {
+        const rows = await inbox(work);
+        expect(rows).toHaveLength(3);
+        expect(rows.find(item => item.externalId === releasedKey).id).toBe(oldId);
+        for (const author of [peer, homeNumber]) {
+          expect(activity.events.get(`signal:signal:${work}:signal:group:${groupId}:${author}:${newTimestamp}`)).toBe(1);
+        }
+        expect(activity.events.get(`signal:signal:${work}:${releasedKey}`)).toBe(0);
+        expect(activity.touches.has(`signal:msg:${work}:signal:group:${groupId}:${day}`)).toBe(true);
+      }, { timeout: 5000 });
+      expect(await inbox(home)).toEqual([]);
+    } finally {
+      activity.restore();
+    }
+
     const draft = (await request(app).post('/api/messages/drafts').send({
-      accountId: work, replyToMessageId: row.id, threadId: row.threadId, body: 'Example reply',
+      accountId: work, replyToMessageId: oldId, threadId: row.threadId, body: 'Example reply',
     })).body;
     const draftPath = `/api/messages/drafts/${draft.id}`;
     expect((await request(app).post(`${draftPath}/send`)).status).toBe(409);
@@ -799,7 +934,7 @@ describe('Messages chat bridge routes', () => {
       { method: 'send', params: { account: workNumber, recipient: [peer], message: 'Example reply' } },
     ]);
 
-    const { path } = await approvedDraft(app, { accountId: work, replyToMessageId: row.id });
+    const { path } = await approvedDraft(app, { accountId: work, replyToMessageId: oldId });
     const [{ socket }] = signal.channels;
     socket.writable = false;
     await expectEditableRefusal(app, path, await request(app).post(`${path}/send`), {
@@ -837,7 +972,7 @@ describe('Messages chat bridge routes', () => {
 });
 
 describe('Slack workspace bridge routes', () => {
-  const setupSlack = ({ socketAppId = 'AAPP', postMessage } = {}) => {
+  const setupSlack = ({ socketAppId = 'AAPP', postMessage, profiles = 'absent' } = {}) => {
     const sockets = [];
     const posts = [];
     const revoked = [];
@@ -903,7 +1038,17 @@ describe('Slack workspace bridge routes', () => {
       const key = Object.keys(workspaces).find(workspace => token === `${SLACK_USER_TOKEN}-${workspace}`);
       const workspace = workspaces[key];
       expect(workspace).toBeDefined();
-      if (method === 'auth.test') return ok({ user_id: workspace.user, team_id: workspace.team });
+      if (method === 'auth.test') {
+        const granted = profiles === 'absent' ? SLACK_USER_SCOPES : [...SLACK_USER_SCOPES, 'users:read'];
+        return Response.json({ ok: true, user_id: workspace.user, team_id: workspace.team }, { headers: { 'x-oauth-scopes': granted.join(',') } });
+      }
+      if (method === 'users.list') {
+        expect(profiles).not.toBe('absent');
+        if (profiles === 'failure') return Response.json({ ok: false, error: 'missing_scope' });
+        return ok({ members: [{
+          id: 'UREMOTE', name: 'example-handle', ...(profiles === 'name' ? { profile: { display_name: 'Example Contact' } } : {}),
+        }] });
+      }
       if (method === 'conversations.list') {
         if (url.searchParams.get('types') === 'im,mpim') return ok({ channels: [dm, group] });
         if (url.searchParams.has('cursor')) return ok({ channels: [firstChannel] });
@@ -1041,6 +1186,35 @@ describe('Slack workspace bridge routes', () => {
     expect((await request(app).delete(`/api/messages/accounts/${accountId}`)).status).toBe(204);
   });
 
+  it.each([
+    ['name', 'Example Contact', 'example-handle', 1],
+    ['handle', null, 'example-handle', 1],
+    ['absent', null, undefined, 0],
+    ['failure', null, undefined, 1],
+  ])('uses only existing Slack profile permission (%s)', async (profiles, name, handle, reads) => {
+    const { slack } = setupSlack({ profiles });
+    const { app, io } = createApp();
+    __setBridgeIo(io);
+    const id = await makeAccount(app, 'Slack profile fixture');
+    try {
+      const state = stateFrom(await start(app, id));
+      expect((await bridgeRequest(app, id, { step: 'slack-callback', code: 'work', state })).status).toBe(200);
+      await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({
+        accountId: id, status: 'success',
+      })), { timeout: 5000 });
+      for (let i = 0; i < 2; i += 1) {
+        expect((await request(app).post(`/api/messages/sync/${id}`)).body.status).toBe('success');
+        const rows = await inbox(app, id);
+        expect(rows).toHaveLength(2);
+        expect(rows.every(row => row.from.name === name && row.from.handle === handle)).toBe(true);
+        expect(JSON.stringify(rows)).not.toContain('UREMOTE');
+      }
+      expect(slack.mock.calls.filter(([url]) => url.pathname.endsWith('/users.list'))).toHaveLength(reads);
+    } finally {
+      await request(app).delete(`/api/messages/accounts/${id}`);
+    }
+  });
+
   it('pairs two workspaces, isolates history and live events, sends an approved reply, then reconnects and deletes one login', async () => {
     const { slack, sockets, posts, revoked, workspaces } = setupSlack();
     const { app, io } = createApp();
@@ -1094,6 +1268,30 @@ describe('Slack workspace bridge routes', () => {
       expect(liveIds).toEqual(['slack:DDM:1720000003.000001']);
     });
     expect((await inbox(app, home)).every(row => row.bodyText === 'From home')).toBe(true);
+
+    const legacyRows = await inbox(app, work);
+    const prior = legacyRows.find(row => row.externalId === 'slack:DDM:1720000000.000001');
+    prior.id = '44444444-4444-4444-8444-444444444444';
+    prior.from = { name: 'UREMOTE', email: '' };
+    prior.subject = 'UREMOTE';
+    seedReleasedInbox(work, legacyRows);
+    const released = (await inbox(app, work)).find(row => row.id === prior.id);
+    expect(released).toMatchObject({ subject: 'Slack member', from: { name: null } });
+    const legacyDraft = await request(app).post('/api/messages/drafts').send({ accountId: work, replyToMessageId: prior.id, body: 'Old reply' });
+    expect(legacyDraft.status).toBe(201);
+    const activity = await seedReleasedActivity(
+      [['slack', `msg:${work}:slack:DDM:1720000000.000001`]],
+      [['message', `msg:${work}:slack:DDM:2024-07-03`]],
+    );
+    try {
+      expect((await request(app).post(`/api/messages/sync/${work}`)).body).toMatchObject({ status: 'success', newMessages: 0 });
+      expect((await inbox(app, work)).filter(row => row.externalId === prior.externalId).map(row => row.id)).toEqual([prior.id]);
+      const drafts = (await request(app).get(`/api/messages/drafts?accountId=${work}`)).body;
+      expect(drafts.find(row => row.id === legacyDraft.body.id).destination.chatId).toBe('DDM');
+      expect(activity.events.get(`slack:msg:${work}:slack:DDM:1720000000.000001`)).toBe(1);
+    } finally {
+      activity.restore();
+    }
 
     const original = (await inbox(app, work)).find(row => row.bodyText === 'New Slack message');
     const draft = (await request(app).post('/api/messages/drafts').send({ accountId: work, replyToMessageId: original.id, body: 'Test reply' })).body;

@@ -5,6 +5,8 @@
  * never federated; timeline events stay in PostgreSQL. Browser rows carry additive identity fields that
  * retain established timeline keys; older caches stay readable and are reconciled lazily.
  */
+import { chatActivityCandidate } from './messageBridges/chatActivity.js';
+import { chatBridgeCounterparts } from './messageBridges/chatBridgeMessage.js';
 import { emitToOperators, emitToOperatorsOn } from './socketIo.js';
 import { messageLogError } from '../lib/messageLogError.js';
 
@@ -14,7 +16,7 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, safeDate, safeJSONParse, UUID_RE, tryReadFile } from '../lib/fileUtils.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
-import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, syncModesForAccountType } from '../lib/messageTransport.js';
+import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -107,7 +109,7 @@ function messageSummary(message) {
     externalId: message.externalId,
     threadId: message.threadId,
     subject: message.subject,
-    from: message.from && { name: message.from.name, email: message.from.email },
+    from: message.from && { name: message.from.name, email: message.from.email, ...(message.from.handle ? { handle: message.from.handle } : {}) },
     date: message.date,
     source: message.source,
     isRead: message.isRead,
@@ -182,6 +184,17 @@ async function saveCache(accountId, cache) {
   invalidateSummary(accountId);
 }
 
+// v5.0.0 Slack rows can carry provider IDs in display fields until their next sync.
+function presentMessage(row) {
+  if (!MESSAGE_ACCOUNT_TRANSPORT[row.source]?.channelSelection) return row;
+  const from = row.from || {};
+  return {
+    ...row,
+    from: { ...from, name: !from.name || SLACK_MEMBER_ID_PATTERN.test(from.name) ? null : from.name },
+    subject: SLACK_MEMBER_ID_PATTERN.test(row.subject) || !row.subject ? 'Slack member' : row.subject,
+  };
+}
+
 export async function getMessages(options = {}) {
   const { accountId, search, unevaluatedOnly, messageIds, summary = false, forModel = false, limit = 50, offset = 0 } = options;
   const accountTypes = forModel ? new Map((await listAccounts()).map(account => [account.id, account.type])) : null;
@@ -221,7 +234,8 @@ export async function getMessages(options = {}) {
     result = aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, limit, offset });
   }
   // Search keeps its full-body semantics; only the selected page is projected.
-  const page = summary && search ? { ...result, messages: result.messages.map(messageSummary) } : result;
+  const messages = result.messages.map(presentMessage);
+  const page = { ...result, messages: summary && search ? messages.map(messageSummary) : messages };
   return forModel ? { ...page, googleAccountsExcluded, chatAccountTypesExcluded } : page;
 }
 
@@ -239,21 +253,20 @@ export async function purgeBridgeCache(type, isBlocked) {
   }
 }
 
+const bridgePrivacy = {
+  signal: work => withSignalPrivacyLock(async () => {
+    const { readSignalBridgeBlocklist } = await import('./signalSync.js');
+    const { blocklist, backfilled } = await readSignalBridgeBlocklist();
+    const matcher = createSignalBlockMatcher(blocklist);
+    const isBlocked = row => matcher(signalBridgeMessageKeys(row));
+    if (backfilled) await purgeBridgeCache('signal', isBlocked);
+    return work(isBlocked);
+  }),
+  imessage: work => withImessagePrivacyLock(async () => work(createImessageBridgeBlockMatcher((await readImessageBlocklist()).handles))),
+};
+
 function withBridgePrivacy(type, work) {
-  if (type === 'signal') {
-    return withSignalPrivacyLock(async () => {
-      const { readSignalBridgeBlocklist } = await import('./signalSync.js');
-      const { blocklist, backfilled } = await readSignalBridgeBlocklist();
-      const matcher = createSignalBlockMatcher(blocklist);
-      const isBlocked = row => matcher(signalBridgeMessageKeys(row));
-      if (backfilled) await purgeBridgeCache('signal', isBlocked);
-      return work(isBlocked);
-    });
-  }
-  if (type === 'imessage') {
-    return withImessagePrivacyLock(async () => work(createImessageBridgeBlockMatcher((await readImessageBlocklist()).handles)));
-  }
-  return work();
+  return Object.hasOwn(bridgePrivacy, type) ? bridgePrivacy[type](work) : work();
 }
 
 /** Remove only a confirmed action target, serialized with sync/refresh writes. */
@@ -285,7 +298,7 @@ export async function getMessage(accountId, messageId) {
   const cache = await loadCache(accountId);
   const msg = cache.messages.find(m => m.id === messageId);
   if (!msg) return null;
-  return { ...msg, accountId: msg.accountId || accountId };
+  return presentMessage({ ...msg, accountId: msg.accountId || accountId });
 }
 
 /**
@@ -296,7 +309,7 @@ export async function getThread(accountId, threadId) {
   const cache = await loadCache(accountId);
   return cache.messages
     .filter(m => m.threadId === threadId)
-    .map(m => ({ ...m, accountId: m.accountId || accountId }))
+    .map(m => presentMessage({ ...m, accountId: m.accountId || accountId }))
     .sort((a, b) => safeDate(a.date) - safeDate(b.date));
 }
 
@@ -389,6 +402,7 @@ export async function syncAccount(accountId, io, options = {}) {
           for (const key of ['externalId', 'browserMessageKind', 'providerMessageId', 'browserMemberDisambiguator', 'browserSummaryExternalId', 'from', 'date', 'subject', 'rfcMessageId']) {
             if (msg[key] !== undefined && (key !== 'providerMessageId' || msg[key])) existing[key] = msg[key];
           }
+          if (isBridgeAccountType(account.type) && msg.to) existing.to = msg.to;
           // Update flags and provider identity on existing message
           if (msg.providerRowId) existing.providerRowId = msg.providerRowId;
           if (msg.isUnread !== undefined) existing.isUnread = msg.isUnread;
@@ -437,7 +451,7 @@ export async function syncAccount(accountId, io, options = {}) {
       // adding a person's email AFTER their messages synced still backfills, and a
       // prior auto-log failure self-heals on the next sync. Deduped per thread+day
       // (partial unique index), so re-scanning already-logged messages is a no-op.
-      if (account.type !== 'signal' && account.type !== 'imessage') await logMessageTouchpoints(account, cache.messages).catch((err) =>
+      if (!MESSAGE_ACCOUNT_TRANSPORT[account.type]?.bridgeActivityOwner) await logMessageTouchpoints(account, cache.messages).catch((err) =>
         console.error(`🤝 Tribe auto-log failed for account ${accountId}: ${messageLogError(err)}`));
 
       // Apply + persist the owner's Gmail send-as aliases (#2831) BEFORE the activity
@@ -478,7 +492,7 @@ export async function syncAccount(accountId, io, options = {}) {
       // Sent mail (activity-only, #2796) is fed IN ADDITION to the cached inbox mail
       // so it records `message.sent` events without ever entering the inbox cache.
       let activityIngestFailed = false;
-      if (account.type !== 'signal' && account.type !== 'imessage') await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
+      if (!MESSAGE_ACCOUNT_TRANSPORT[account.type]?.bridgeActivityOwner) await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
         activityIngestFailed = true;
         console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`);
       });
@@ -540,8 +554,9 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
     if (!account || account.enabled === false) return { added: 0 };
     const cache = await loadCache(accountId);
     // Channel opt-in and transport exclusions apply to socket events too.
-    const allowsMessage = row => !isBlocked?.(row) && (row.source !== 'slack' || row.chatType !== 'channel'
-      || account.syncConfig?.slackChannelIds?.includes(row.chatId));
+    const channelSelection = MESSAGE_ACCOUNT_TRANSPORT[account.type]?.channelSelection;
+    const allowsMessage = row => !isBlocked?.(row) && (!channelSelection || row.chatType !== 'channel'
+      || account.syncConfig?.[channelSelection]?.includes(row.chatId));
     const previous = cache.messages.length;
     if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
     const known = new Set(cache.messages.map(messageIngestionIdentity));
@@ -567,14 +582,15 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
 }
 
 async function recordLiveActivity(account, rows) {
-  if (account.type === 'signal') {
+  const owner = MESSAGE_ACCOUNT_TRANSPORT[account.type]?.bridgeActivityOwner;
+  if (owner === 'live') {
     const { recordSignalBridgeActivity } = await import('./messageBridges/signalActivity.js');
     return recordSignalBridgeActivity(account.id, rows);
   }
   // The iMessage Desktop reader owns activity and touchpoints.
-  if (account.type === 'imessage') return;
+  if (owner === 'reader') return;
   await recordMessageActivity(account, rows);
-  if (account.type === 'whatsapp') await logMessageTouchpoints(account, rows);
+  await logMessageTouchpoints(account, rows);
 }
 
 function mergeRefreshedMessage(cache, accountId, source, message, detail) {
@@ -717,8 +733,8 @@ export async function logMessageTouchpoints(account, messages = []) {
   };
   const candidates = [];
   for (const message of messages) {
-    const participants = account.type === 'whatsapp' && message.labels?.includes('SENT')
-      ? message.to || [] : [message.from, ...(message.to || []), ...(message.cc || [])];
+    const participants = isBridgeAccountType(account.type)
+      ? chatBridgeCounterparts(message) : [message.from, ...(message.to || []), ...(message.cc || [])];
     const identities = participants
       .map(toIdentity)
       .filter((identity) => {
@@ -758,10 +774,33 @@ export async function logMessageTouchpoints(account, messages = []) {
 // humanActivity is imported dynamically to keep this hook lazy (mirrors the tribe
 // auto-log path) and off the module graph for callers that never sync.
 export async function recordMessageActivity(account, messages = []) {
-  const { messageActivityCandidates, recordEvents } = await import('./humanActivity.js');
-  const candidates = account.type === 'whatsapp'
-    ? (await import('./messageBridges/whatsappMessages.js')).whatsappActivityCandidates(account, messages)
-    : messageActivityCandidates(account, messages);
+  const { messageActivityCandidates, recordEvents, shortSummary } = await import('./humanActivity.js');
+  const transport = MESSAGE_ACCOUNT_TRANSPORT[account.type];
+  let candidates;
+  if (transport?.bridgeActivityFormat === 'chat-export') {
+    const { whatsappActivityCandidates } = await import('./messageBridges/whatsappMessages.js');
+    candidates = whatsappActivityCandidates(account, messages);
+  } else if (transport?.bridge) {
+    candidates = messages.flatMap(row => {
+      const happenedAt = row.date || row.happenedAt;
+      const externalId = row.activityIdentity || messageIngestionIdentity(row);
+      if (!happenedAt || !externalId) return [];
+      return [chatActivityCandidate({
+        source: account.type,
+        accountId: account.id,
+        dedupeKey: `msg:${account.id || 'x'}:${externalId}`,
+        outgoing: row.labels?.includes('SENT') === true,
+        happenedAt,
+        title: row.subject || '(no subject)',
+        summary: shortSummary(row.bodyText || row.snippet || ''),
+        participants: chatBridgeCounterparts(row),
+        handle: row.from?.phone || row.from?.handle || row.from?.email,
+        metadata: { threadId: row.threadId || null, externalId, channel: account.type },
+      })];
+    });
+  } else {
+    candidates = messageActivityCandidates(account, messages);
+  }
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
   return recordEvents(candidates);
 }
