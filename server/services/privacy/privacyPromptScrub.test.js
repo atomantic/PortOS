@@ -45,7 +45,7 @@ vi.mock('../../lib/fileUtils.js', async actual => {
 });
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: work => work() }));
 vi.mock('../messageDrafts.js', () => ({ erasePrivacyDrafts: vi.fn(async () => ({})), scrubLegacyPrivacyDraftValues: vi.fn(async () => 0) }));
-vi.mock('./privacyBrokers.js', () => ({ clearSubjectIdentityEvidence: vi.fn() }));
+vi.mock('./privacyBrokers.js', () => ({ clearSubjectIdentityEvidence: vi.fn(), listOptOutDraftCases: async () => [] }));
 
 const fact = 'Skylar Example';
 const survivor = 'independent test content';

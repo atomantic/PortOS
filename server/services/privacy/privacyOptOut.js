@@ -50,6 +50,7 @@ import {
   listBrokers, getBroker, listBrokerCases, transitionCase,
 } from './privacyBrokers.js';
 import { listScanEligibleValues } from './privacyVault.js';
+import { recoverMissingOptOutDrafts } from './privacyDraftErasure.js';
 import { buildSearchVectors, probeBroker, onBrokerFetchFailure } from './privacyScan.js';
 import { parseCityState } from '../../lib/cityState.js';
 import { optOutMessageId } from '../../lib/emailMessageId.js';
@@ -371,7 +372,7 @@ export async function emailLane(broker, kase, {
 
     if (autoApprove) await draftApprover(draft.id);
     const prepared = await transitionCase(kase.id, 'optout_in_progress', {
-      channel: 'email', disclosedFields,
+      channel: 'email', disclosedFields, reason: null,
       evidence: { lane: 'email', to, template: templateName, draftId: draft.id, autoApproved: autoApprove, disclosed: disclosedFields },
       now,
     });
@@ -565,6 +566,9 @@ export async function runOptOutPass({
   // refused (403) here in the service, not merely in the UI.
   const resolvedSubjectId = resolveSubjectId(subjectId);
   await assertSubjectConsent(resolvedSubjectId, { scope: 'broker_optout', action: 'broker opt-out pass' });
+  const cases = await recoverMissingOptOutDrafts(
+    await listBrokerCases({ subjectId: resolvedSubjectId, includeIdentity: true }), now,
+  );
   const settings = await settingsProvider();
   const recheck = settings?.privacy?.recheck || {};
   const autoApprove = recheck.autoApproveOptOutEmails === true;
@@ -576,7 +580,7 @@ export async function runOptOutPass({
     return { submitted: [], skipped: 0, verification: null, subjectId: resolvedSubjectId, reason: 'no_disclosure_identity' };
   }
 
-  const [brokers, cases] = await Promise.all([listBrokers({ enabled: true }), listBrokerCases({ subjectId: resolvedSubjectId, includeIdentity: true })]);
+  const brokers = await listBrokers({ enabled: true });
   const brokerById = new Map(brokers.map((b) => [b.id, b]));
   const casesWithBroker = cases
     .map((c) => ({ case: c, broker: brokerById.get(c.brokerId) }))

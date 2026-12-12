@@ -32,7 +32,7 @@ vi.mock('./privacySubjects.js', () => ({
   recordConsent: recordConsentMock,
 }));
 vi.mock('./privacyPromptScrub.js', () => ({ scrubRevokedPrivacyFacts: promptScrubMock }));
-vi.mock('./privacyBrokers.js', () => ({ clearSubjectIdentityEvidence: clearEvidenceMock }));
+vi.mock('./privacyBrokers.js', () => ({ clearSubjectIdentityEvidence: clearEvidenceMock, listOptOutDraftCases: async () => [] }));
 
 // Separate binding from promptScrubMock: one module scope cannot declare the same name twice.
 const { eraseMock, draftScrubMock } = vi.hoisted(() => ({ eraseMock: vi.fn(async () => ({})), draftScrubMock: vi.fn(async () => 0) }));
@@ -245,14 +245,14 @@ describe('updateVaultRecord', () => {
     const [predicate] = eraseMock.mock.calls[0];
     expect(predicate({ privacyMeta: { vaultRecordIds: ['r1'] } })).toBe(true);
     expect(predicate({ privacyMeta: { vaultRecordIds: ['x'] } })).toBe(false);
-    expect(draftScrubMock).toHaveBeenCalledWith(['555-0100']);
+    expect(draftScrubMock).toHaveBeenCalledWith(['555-0100'], { optOutRecipient: expect.any(Function) });
   });
 
   it('adds parsed city and city+state scrub needles when an address is overwritten', async () => {
     draftScrubMock.mockClear();
     mockLockedRow({ id: 'r1', type: 'address', subject_id: SELF, value_enc: encryptValue('1 Main St, Portland, OR 97201') });
     await updateVaultRecord('r1', { value: '9 Oak Ave, Salem, OR 97301' });
-    expect(draftScrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR']);
+    expect(draftScrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR'], { optOutRecipient: expect.any(Function) });
   });
 
   it('does not touch drafts for a label-only update or decrypt a sensitive value', async () => {
@@ -262,7 +262,7 @@ describe('updateVaultRecord', () => {
     expect(eraseMock).not.toHaveBeenCalled();
     mockLockedRow({ id: 'r2', type: 'ssn', subject_id: SELF, value_enc: 'v1:not-decryptable' });
     await updateVaultRecord('r2', { value: '000-00-0001' });
-    expect(draftScrubMock).toHaveBeenCalledWith([]);
+    expect(draftScrubMock).toHaveBeenCalledWith([], { optOutRecipient: expect.any(Function) });
   });
 
   it('re-encrypts and re-masks when value changes', async () => {
@@ -311,7 +311,7 @@ describe('deleteVaultRecord — privacy draft erasure (#17233)', () => {
     expect(predicate({ privacyMeta: { vaultRecordIds: ['x', 'r1'] } })).toBe(true);
     expect(predicate({ privacyMeta: { vaultRecordIds: ['x'] } })).toBe(false);
     expect(predicate({})).toBe(false);
-    expect(draftScrubMock).toHaveBeenCalledWith(['555-0100']);
+    expect(draftScrubMock).toHaveBeenCalledWith(['555-0100'], { optOutRecipient: expect.any(Function) });
   });
 
   it('adds parsed city and city+state scrub needles for a deleted address', async () => {
@@ -321,7 +321,7 @@ describe('deleteVaultRecord — privacy draft erasure (#17233)', () => {
     }] })) };
     withTransactionMock.mockImplementation(async (fn) => fn(client));
     await deleteVaultRecord('r3');
-    expect(draftScrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR']);
+    expect(draftScrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR'], { optOutRecipient: expect.any(Function) });
   });
 
   it('never decrypts a sensitive-type value for the legacy scrub', async () => {
@@ -331,6 +331,6 @@ describe('deleteVaultRecord — privacy draft erasure (#17233)', () => {
     }] })) };
     withTransactionMock.mockImplementation(async (fn) => fn(client));
     await deleteVaultRecord('r2');
-    expect(draftScrubMock).toHaveBeenCalledWith([]);
+    expect(draftScrubMock).toHaveBeenCalledWith([], { optOutRecipient: expect.any(Function) });
   });
 });

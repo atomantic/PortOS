@@ -29,13 +29,42 @@ export function draftScrubNeedlesForRows(rows) {
   });
 }
 
+// Case links are local metadata. Retain delivery routing only for the exact
+// request recorded on a case, so edited or unrelated recipients are erased.
+function optOutRecipientFor(cases) {
+  const byDraft = new Map(cases.map(c => [c.evidence.draftId, c]));
+  return draft => {
+    const linked = byDraft.get(draft.id);
+    const { caseId, subjectId } = metaOf(draft);
+    if (linked && linked.id === caseId && linked.subjectId === subjectId) return linked.evidence.to;
+  };
+}
+
+export async function recoverMissingOptOutDrafts(cases, now = new Date()) {
+  const candidates = cases.filter(c => c.state === 'optout_in_progress' && c.channel === 'email' && c.evidence?.draftId);
+  if (!candidates.length) return cases;
+  const store = await drafts();
+  const draftIds = new Set((await store.listDrafts()).map(d => d.id));
+  const { transitionCase } = await import('./privacyBrokers.js');
+  const recovered = new Map();
+  for (const c of candidates) {
+    const draftId = c.evidence.draftId;
+    if (draftIds.has(draftId)) continue;
+    const result = await transitionCase(c.id, 'found', {
+      expectedState: c.state, expectedDraftId: draftId, clearDraftId: true, reason: 'optout_draft_removed', now,
+    });
+    if (!result.skipped) recovered.set(c.id, { ...c, ...result });
+  }
+  return cases.map(c => recovered.get(c.id) ?? c);
+}
+
 async function eraseSelectedDrafts(predicate, options, legacyValues) {
   const store = await drafts();
   const result = await store.erasePrivacyDrafts(predicate, options);
   // Invalidate open Comms views after each durable change, including when
   // the subsequent scrub of drafts without provenance fails.
   if (result.deleted || result.redacted) emitToOperators('messages:changed', {});
-  if (legacyValues && await store.scrubLegacyPrivacyDraftValues(legacyValues)) emitToOperators('messages:changed', {});
+  if (legacyValues && await store.scrubLegacyPrivacyDraftValues(legacyValues, options)) emitToOperators('messages:changed', {});
   return result;
 }
 
@@ -43,12 +72,23 @@ export function eraseSubjectDrafts(subjectId, legacyValues = []) {
   return eraseSelectedDrafts(d => metaOf(d).subjectId === subjectId, undefined, legacyValues);
 }
 
-export function revokeOptOutDrafts(subjectId) {
-  return eraseSelectedDrafts(d => metaOf(d).subjectId === subjectId, { onlyUnsent: true, generatedBy: ['privacy-optout'] });
+export async function revokeOptOutDrafts(subjectId) {
+  const { listOptOutDraftCases } = await import('./privacyBrokers.js');
+  const cases = await listOptOutDraftCases(subjectId);
+  await eraseSelectedDrafts(d => metaOf(d).subjectId === subjectId, {
+    onlyUnsent: true, generatedBy: ['privacy-optout'], optOutRecipient: optOutRecipientFor(cases),
+  });
+  await recoverMissingOptOutDrafts(cases);
 }
 
-export function eraseVaultRecordDrafts(vaultRecordId, legacyValues = []) {
-  return eraseSelectedDrafts(d => (metaOf(d).vaultRecordIds || []).includes(vaultRecordId), undefined, legacyValues);
+export async function eraseVaultRecordDrafts(vaultRecordId, legacyValues, { subjectId, client } = {}) {
+  let options;
+  if (subjectId) {
+    const { listOptOutDraftCases } = await import('./privacyBrokers.js');
+    const cases = await listOptOutDraftCases(subjectId, { client });
+    options = { optOutRecipient: optOutRecipientFor(cases) };
+  }
+  return eraseSelectedDrafts(d => (metaOf(d).vaultRecordIds || []).includes(vaultRecordId), options, legacyValues);
 }
 
 export function eraseCaseDrafts(caseId, draftId = null) {

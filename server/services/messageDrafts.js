@@ -294,30 +294,40 @@ const isPrivacyDraft = d => PRIVACY_GENERATORS.includes(d.generatedBy);
 const isSendLocked = d => ['sending', 'delivery_unknown'].includes(d.status);
 const ATTEMPT_AUDIT_FIELDS = ['id', 'startedAt', 'outcome', 'finishedAt', 'interruptedAt', 'reconciliation', 'reconciledAt'];
 
-// Keep only the mailbox and attempt metadata needed to resolve delivery. A live
-// dispatcher owns the snapshot returned at claim time and finishes by attempt ID.
-function erasedPrivacyDraft(draft) {
+// A live dispatcher owns its claim snapshot and finishes by attempt ID.
+function erasedPrivacyDraft(draft, optOutRecipient) {
+  const { caseId, subjectId } = draft.privacyMeta ?? {};
+  // Comms can edit addresses. Keep the case's public broker address only if
+  // it was the sole actual destination before removing the recipient lists.
+  const keepDestination = draft.generatedBy === 'privacy-optout' && caseId && subjectId
+    && optOutRecipient && draft.to?.length === 1 && draft.to[0] === optOutRecipient && !draft.cc?.length;
   return {
     id: draft.id, accountId: draft.accountId, status: draft.status, generatedBy: draft.generatedBy,
     sendAttemptId: draft.sendAttemptId,
     sendAttempts: draft.sendAttempts?.map(attempt =>
       Object.fromEntries(Object.entries(attempt).filter(([key]) => ATTEMPT_AUDIT_FIELDS.includes(key)))),
     createdAt: draft.createdAt, updatedAt: new Date().toISOString(), privacyErased: true,
-    to: [], cc: [], subject: PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE, body: PRIVACY_DRAFT_REDACTION_NOTICE
+    to: keepDestination ? [optOutRecipient] : [], cc: [],
+    ...(keepDestination ? { privacyMeta: { caseId, subjectId }, sendVia: draft.sendVia } : {}),
+    subject: PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE, body: PRIVACY_DRAFT_REDACTION_NOTICE
   };
 }
 
 /** Delete queued matches, redact outstanding attempts, and keep settled sent drafts on consent withdrawal. */
-export async function erasePrivacyDrafts(predicate, { onlyUnsent = false, generatedBy = PRIVACY_GENERATORS } = {}) {
+export async function erasePrivacyDrafts(predicate, {
+  onlyUnsent = false, generatedBy = PRIVACY_GENERATORS, optOutRecipient,
+} = {}) {
   return queueWrite(async () => {
     const drafts = await loadDrafts({ ensure: false });
     const result = { deleted: 0, redacted: 0, skipped: 0 };
     const remaining = [];
     for (const d of drafts) {
-      if (d.privacyErased || !isPrivacyDraft(d) || !generatedBy.includes(d.generatedBy) || !predicate(d)) { remaining.push(d); continue; }
+      // A case or subject erase also removes previously retained routing.
+      const alreadyErased = d.privacyErased && (!d.privacyMeta || optOutRecipient);
+      if (alreadyErased || !isPrivacyDraft(d) || !generatedBy.includes(d.generatedBy) || !predicate(d)) { remaining.push(d); continue; }
       if (UNSENT_STATUSES.includes(d.status)) { result.deleted += 1; continue; }
       if (!onlyUnsent || isSendLocked(d)) {
-        remaining.push(erasedPrivacyDraft(d));
+        remaining.push(erasedPrivacyDraft(d, optOutRecipient?.(d)));
         result.redacted += 1;
       } else {
         remaining.push(d);
@@ -337,7 +347,7 @@ export async function erasePrivacyDrafts(predicate, { onlyUnsent = false, genera
  * (opt-out drafts disclose several fields). Mirrors
  * privacyPromptScrub: whole-token match, `[redacted]` replacement.
  */
-export async function scrubLegacyPrivacyDraftValues(values) {
+export async function scrubLegacyPrivacyDraftValues(values, { optOutRecipient } = {}) {
   const needles = [...new Set((values || []).filter(v => typeof v === 'string' && v.trim()))];
   if (needles.length === 0) return 0;
   const alternatives = needles.sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
@@ -360,8 +370,8 @@ export async function scrubLegacyPrivacyDraftValues(values) {
       const cc = scrubRecipients(d.cc);
       if (body === d.body && subject === d.subject && isDeepStrictEqual(to, d.to) && isDeepStrictEqual(cc, d.cc)) continue;
       changed += 1;
-      if (isSendLocked(d)) {
-        drafts[index] = erasedPrivacyDraft(d);
+      if (isSendLocked(d) || (d.generatedBy === 'privacy-optout' && d.status === 'sent')) {
+        drafts[index] = erasedPrivacyDraft(d, optOutRecipient?.(d));
         continue;
       }
       Object.assign(d, { body, subject, to, cc });

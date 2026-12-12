@@ -5,13 +5,21 @@
  * are proven against the actual DB constraints. Skips cleanly when no test DB is
  * reachable. Runs via `npm run test:db` (→ portos_test) ONLY.
  *
- * Message drafts + accounts are injected (not the file-backed real ones) so the
- * suite touches only Postgres. Cleans up its own broker + cases.
+ * The draft recovery tests use the real draft store under a temporary data
+ * root. No mail provider is contacted.
  */
 
-import { describe, it, expect, afterAll, beforeAll } from 'vitest';
+import { describe, it, expect, vi, afterAll, beforeAll, afterEach, beforeEach } from 'vitest';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { optOutMessageId } from '../../lib/emailMessageId.js';
+
+const account = { id: 'acct-test', type: 'gmail', canSend: true };
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'privacy-optout-' });
+vi.mock('../../lib/fileUtils.js', async importOriginal => makeProxy(await importOriginal()));
+vi.mock('../messageAccounts.js', () => ({ listAccounts: async () => [account] }));
+afterAll(cleanup);
 
 const originalKey = process.env.PRIVACY_VAULT_KEY;
 
@@ -37,13 +45,15 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
   let svc; // privacyOptOut
   let brokers; // privacyBrokers
   let vault;
+  let subjects;
+  let draftStore;
   let scanSources;
+  let buildSearchVectors;
   const brokerId = 'test-optout-broker';
   const emailBrokerId = 'test-optout-email';
   const createdVaultIds = [];
   let optOutGrantId = null;
 
-  const account = { id: 'acct-test', type: 'gmail', canSend: true };
   const injectedAccounts = async () => [account];
   const drafts = [];
   const injectedDraftCreator = async (d) => { const draft = { id: `draft-${drafts.length + 1}`, status: 'draft', ...d }; drafts.push(draft); return draft; };
@@ -57,7 +67,8 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
     vault = await import('./privacyVault.js');
     // The removal workflow needs an explicit broker_optout grant (#8332) — the
     // seeded `self` row holds only local-vault consent. Removed in afterAll.
-    const subjects = await import('./privacySubjects.js');
+    subjects = await import('./privacySubjects.js');
+    draftStore = await import('../messageDrafts.js');
     optOutGrantId = (await subjects.recordConsent({ scope: 'broker_optout', method: 'self', note: 'privacyOptOut.db.test' })).id;
     // Clean slate for cases so cross-suite ordering can't leak state in.
     await query(`DELETE FROM privacy_broker_cases`).catch(() => {});
@@ -77,7 +88,7 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
     createdVaultIds.push(rec.id);
     const addr = await vault.createVaultRecord({ type: 'address', label: 'Home', value: 'Portland, OR', useForScans: true });
     createdVaultIds.push(addr.id);
-    const { buildSearchVectors } = await import('./privacyScan.js');
+    ({ buildSearchVectors } = await import('./privacyScan.js'));
     scanSources = buildSearchVectors(await vault.listScanEligibleValues()).sources;
   });
 
@@ -177,5 +188,102 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
     });
     expect(confirm.confirmed.some((c) => c.brokerId === emailBrokerId)).toBe(true);
     expect((await brokers.getCaseForBroker(emailBrokerId)).state).toBe('confirmed_removed');
+  });
+
+  describe('draft recovery through opt-out and verification passes', () => {
+    let subjectId;
+    let nameId;
+    let initialDraftId;
+    const originalName = 'Alex Example';
+    const correctedName = 'Taylor Example';
+    const brokerEmail = 'privacy@test-optout.example';
+    const runOptOut = () => svc.runOptOutPass({ subjectId, runVerification: false, settingsProvider: async () => ({}) });
+    const getCase = () => brokers.getCaseForBroker(emailBrokerId, { subjectId });
+
+    beforeEach(async () => {
+      subjectId = (await subjects.createSubject({ displayName: 'Example', consentMethod: 'verbal' })).id;
+      await subjects.recordConsent({ subjectId, scope: 'broker_optout', method: 'verbal' });
+      nameId = (await vault.createVaultRecord({
+        subjectId, type: 'legal_name', label: 'Legal name', value: originalName, useForScans: true,
+      })).id;
+      const subjectSources = buildSearchVectors(await vault.listScanEligibleValues({ subjectId })).sources;
+      await brokers.recordScanVerdict(emailBrokerId, 'found', { subjectId, found: true, scanSources: subjectSources });
+      const { submitted: [prepared] } = await runOptOut();
+      initialDraftId = prepared.draftId;
+    });
+
+    afterEach(async () => {
+      if (subjectId) await subjects.deleteSubject(subjectId);
+      subjectId = null;
+    });
+
+    it('replaces an erased request with the corrected vault value in the same pass', async () => {
+      await vault.updateVaultRecord(nameId, { value: correctedName });
+      expect(await draftStore.getDraft(initialDraftId)).toBeNull();
+      const { submitted: [replacement] } = await runOptOut();
+      expect(replacement.draftId).not.toBe(initialDraftId);
+      expect((await draftStore.getDraft(replacement.draftId)).body).toContain(correctedName);
+      expect((await draftStore.getDraft(replacement.draftId)).body).not.toContain(originalName);
+      expect(await getCase()).toMatchObject({ state: 'optout_in_progress', evidence: { draftId: replacement.draftId } });
+    });
+
+    it('keeps an existing unsent request and replaces it after deletion in Comms', async () => {
+      expect((await runOptOut()).submitted).toEqual([]);
+      expect(await getCase()).toMatchObject({ state: 'optout_in_progress', evidence: { draftId: initialDraftId } });
+      expect(await draftStore.deleteDraft(initialDraftId)).toBe(true);
+      const { submitted: [replacement] } = await runOptOut();
+      expect(replacement.draftId).not.toBe(initialDraftId);
+      expect(await getCase()).toMatchObject({ state: 'optout_in_progress', evidence: { draftId: replacement.draftId } });
+    });
+
+    it('returns the case to found on withdrawal and waits for renewed consent', async () => {
+      await subjects.revokeConsent({ subjectId, scope: 'broker_optout' });
+      const reset = await getCase();
+      expect(reset).toMatchObject({ state: 'found', reason: 'optout_draft_removed' });
+      expect(reset.evidence).not.toHaveProperty('draftId');
+      expect(await draftStore.getDraft(initialDraftId)).toBeNull();
+      await expect(runOptOut()).rejects.toMatchObject({ code: 'SUBJECT_CONSENT_REQUIRED' });
+      expect((await draftStore.listDrafts()).filter(d => d.privacyMeta?.subjectId === subjectId)).toEqual([]);
+      await subjects.recordConsent({ subjectId, scope: 'broker_optout', method: 'verbal' });
+      const { submitted: [replacement] } = await runOptOut();
+      expect(replacement.draftId).not.toBe(initialDraftId);
+      expect(await getCase()).toMatchObject({ state: 'optout_in_progress', evidence: { draftId: replacement.draftId } });
+    });
+
+    it.each([
+      ['the broker alone', {}, true],
+      ['an edited recipient', { to: ['other@example.com'] }, false],
+      ['an added CC recipient', { cc: ['other@example.com'] }, false],
+    ])('retains delivery evidence after erasure only for a send to %s', async (_label, addressing, verified) => {
+      await draftStore.updateDraft(initialDraftId, { ...addressing, status: 'approved' });
+      const claimed = await draftStore.claimDraftForSend(initialDraftId);
+      try {
+        await draftStore.finishDraftSend(initialDraftId, claimed.sendAttemptId, true);
+      } finally {
+        draftStore.releaseDraftSend(initialDraftId, claimed.sendAttemptId);
+      }
+      await vault.updateVaultRecord(nameId, { value: correctedName });
+      const redacted = await draftStore.getDraft(initialDraftId);
+      expect(redacted).toMatchObject({
+        privacyErased: true, status: 'sent', to: verified ? [brokerEmail] : [], cc: [],
+        subject: draftStore.PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE, body: draftStore.PRIVACY_DRAFT_REDACTION_NOTICE,
+      });
+      if (verified) {
+        expect(redacted.privacyMeta).toEqual({ caseId: (await getCase()).id, subjectId });
+        expect(redacted.sendVia).toBe('api');
+      } else {
+        expect(redacted).not.toHaveProperty('privacyMeta');
+      }
+      const verification = { subjectId, removalProbe: async () => ({ skipped: true }) };
+      await svc.runVerificationPass({ ...verification, messagesProvider: async () => ({ messages: [] }) });
+      expect((await getCase()).state).toBe(verified ? 'submitted' : 'optout_in_progress');
+      const reply = {
+        id: 'example-reply', accountId: account.id, labels: ['INBOX'],
+        inReplyTo: optOutMessageId(claimed.sendAttemptId), date: new Date().toISOString(),
+        subject: 'Confirm your opt-out request', bodyText: 'Click https://test-optout.example/confirm to complete your removal.',
+      };
+      await svc.runVerificationPass({ ...verification, messagesProvider: async () => ({ messages: [reply] }) });
+      expect((await getCase()).state).toBe(verified ? 'verification_pending' : 'optout_in_progress');
+    });
   });
 });
