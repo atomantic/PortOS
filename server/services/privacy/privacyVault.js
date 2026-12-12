@@ -179,7 +179,7 @@ export async function updateVaultRecord(id, patch) {
     // Row lock: label PATCH + value PATCH from different UI affordances can
     // race a read-modify-write; FOR UPDATE serializes writes to one record.
     const sel = await client.query(
-      `SELECT id, type, subject_id, value_enc FROM privacy_vault_records WHERE id = $1 FOR UPDATE`, [id],
+      `SELECT id, type, subject_id, value_enc, use_for_scans FROM privacy_vault_records WHERE id = $1 FOR UPDATE`, [id],
     );
     const existing = sel.rows[0];
     if (!existing) throw new ServerError('Vault record not found', { status: 404, code: 'NOT_FOUND' });
@@ -222,6 +222,9 @@ export async function updateVaultRecord(id, patch) {
     if (patch.value !== undefined) {
       const { eraseVaultRecordDrafts } = await import('./privacyDraftErasure.js');
       await eraseVaultRecordDrafts(id, await draftScrubNeedles(existing), { subjectId: existing.subject_id, client });
+    } else if (existing.use_for_scans && !rows[0].use_for_scans) {
+      const { eraseVaultRecordOptOutDrafts } = await import('./privacyDraftErasure.js');
+      await eraseVaultRecordOptOutDrafts(id, { subjectId: existing.subject_id, client });
     }
     console.log(`🔐 Updated vault record ${id} (type=${existing.type})`);
     return rowToRecord(rows[0]);

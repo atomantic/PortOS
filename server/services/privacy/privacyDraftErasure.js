@@ -81,14 +81,23 @@ export async function revokeOptOutDrafts(subjectId) {
   await recoverMissingOptOutDrafts(cases);
 }
 
-export async function eraseVaultRecordDrafts(vaultRecordId, legacyValues, { subjectId, client } = {}) {
-  let options;
+async function eraseDraftsCitingVaultRecord(vaultRecordId, { subjectId, client }, options, legacyValues) {
   if (subjectId) {
     const { listOptOutDraftCases } = await import('./privacyBrokers.js');
     const cases = await listOptOutDraftCases(subjectId, { client });
-    options = { optOutRecipient: optOutRecipientFor(cases) };
+    options = { ...options, optOutRecipient: optOutRecipientFor(cases) };
   }
   return eraseSelectedDrafts(d => (metaOf(d).vaultRecordIds || []).includes(vaultRecordId), options, legacyValues);
+}
+
+export function eraseVaultRecordDrafts(vaultRecordId, legacyValues, scope = {}) {
+  return eraseDraftsCitingVaultRecord(vaultRecordId, scope, undefined, legacyValues);
+}
+
+export function eraseVaultRecordOptOutDrafts(vaultRecordId, scope) {
+  return eraseDraftsCitingVaultRecord(vaultRecordId, scope, {
+    onlyUnsent: true, generatedBy: ['privacy-optout'],
+  });
 }
 
 export function eraseCaseDrafts(caseId, draftId = null) {
