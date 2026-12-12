@@ -198,9 +198,10 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=0`);
       const main = page.locator('#fixture-main');
       await main.evaluate(element => { element.scrollTop = 300; });
-      const selected = page.getByRole('tab', { selected: true });
-      await selected.evaluate(element => element.focus({ preventScroll: true }));
+      const initial = page.getByRole('tab', { selected: true });
+      await initial.evaluate(element => element.focus({ preventScroll: true }));
       await page.keyboard.press('End');
+      const selected = page.getByRole('tab', { name: 'Example section 11', selected: true, exact: true });
       await expect.poll(() => tabIsInsideStrip(selected)).toBe(true);
       expect(await selected.textContent()).toBe('Example section 11');
       expect(await main.evaluate(element => element.scrollTop)).toBe(300);
