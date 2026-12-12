@@ -164,7 +164,12 @@ export const layeredIntelligenceConfigSchema = z.object({
   handoff: z.object({
     enabled: z.boolean().optional()
   }).optional(),
-  lastRunAt: z.string().nullable().optional()
+  lastRunAt: z.string().nullable().optional(),
+  lastRunSources: z.array(z.object({
+    name: z.string(),
+    chars: z.number().int().nonnegative(),
+    sentChars: z.number().int().nonnegative()
+  })).nullable().optional()
 });
 
 // Install-level Layered Intelligence settings (data/settings.json, distinct from

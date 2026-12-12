@@ -11,6 +11,13 @@ import { MANDATORY_DISPATCH_HINT_GUIDANCE } from '../../lib/dispatchLabels.js';
 import { isScopeAllowed } from './config.js';
 import { extractSlugFromBody } from './dedup.js';
 
+const DOCUMENT_NAMES = {
+  goals: 'GOALS.md',
+  appMetrics: 'METRICS.md',
+  planMd: 'PLAN.md',
+  healthReport: 'HEALTH_REPORT.md',
+};
+
 // Source keys that buildPrompt renders as their OWN dedicated block (with tailored
 // guidance) instead of dumping into the generic "### <key>\n<value>" source list.
 // Keeping them in one named set — rather than accreting `&& k !== 'x'` clauses on the
@@ -40,22 +47,32 @@ const BESPOKE_SOURCE_BLOCK_KEYS = new Set(['plannedWork', 'productMetrics', 'sco
  * appended: the a-priori scope/task-type/goal rule set LI needs from run one, before
  * any per-app outcome data exists.
  */
-export function buildPrompt({ app, config, sources = {}, openIssues = [], isPortos = false, outcomesReport = '', selfEvalReport = '', deliveryThrottleReport = '', proposalExecutionReport = '', crossReferenceReport = '', hardExclusionNotice = '' }) {
+export function buildPrompt({ app, config, sources = {}, openIssues = [], isPortos = false, outcomesReport = '', selfEvalReport = '', deliveryThrottleReport = '', proposalExecutionReport = '', crossReferenceReport = '', hardExclusionNotice = '', customSourceSizes, sourceSizes = [] }) {
   const allowed = (config.allowedScopes || []).filter(s =>
     isScopeAllowed({ scope: s, allowedScopes: config.allowedScopes, isPortos })
   );
   const scopeLines = allowed.map(s => `  - ${s}`).join('\n');
+  const recordSource = (name, body, chars = body.length) => {
+    sourceSizes.push({ name, chars, sentChars: body.length });
+    return body;
+  };
   // plannedWork renders as its OWN block (below) rather than inside the generic
   // source list, so the cross-reference guidance is guaranteed to sit directly
   // under the committed backlog it refers to instead of drifting to wherever
   // object key order happens to put it.
   const sourceBlocks = Object.entries(sources)
-    .filter(([k]) => !BESPOKE_SOURCE_BLOCK_KEYS.has(k))
-    .filter(([, v]) => typeof v === 'string' && v.trim())
-    .map(([k, v]) => `### ${k}\n${v.trim()}`)
+    .filter(([k, v]) => !BESPOKE_SOURCE_BLOCK_KEYS.has(k) && typeof v === 'string' && v.length)
+    .map(([key, body]) => {
+      const custom = customSourceSizes?.get(key);
+      const text = recordSource(custom?.name ?? DOCUMENT_NAMES[key] ?? key, body, custom?.chars);
+      const marker = custom?.chars > text.length
+        ? `\n(showing the first ${text.length.toLocaleString('en-US')} of ${custom.chars.toLocaleString('en-US')} characters)`
+        : '';
+      return `### ${key}\n${text}${marker}`;
+    })
     .join('\n\n');
   const openList = openIssues.length
-    ? openIssues.map(i => `- #${i.number ?? '?'} [${i.slug || extractSlugFromBody(i.body) || 'no-slug'}] ${i.title || ''}`).join('\n')
+    ? recordSource('openIssues', openIssues.map(i => `- #${i.number ?? '?'} [${i.slug || extractSlugFromBody(i.body) || 'no-slug'}] ${i.title || ''}`).join('\n'))
     : '(none)';
 
   // Nudge a managed app with no own-performance signal (no METRICS.md gathered)
@@ -79,20 +96,20 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // dropping an unavailable read would look identical to "this app has nothing
   // planned" and license a proposal straight into committed work.
   const plannedWorkBlock = (typeof sources.plannedWork === 'string' && sources.plannedWork.trim())
-    ? `\n### plannedWork\n${sources.plannedWork.trim()}\n\n${PLANNED_WORK_GUIDANCE}\n`
+    ? `\n### plannedWork\n${recordSource('plannedWork', sources.plannedWork.trim())}\n\n${PLANNED_WORK_GUIDANCE}\n`
     : '';
 
   // PortOS product-success telemetry: keep the interpretation next to the
   // aggregate signal so inactivity is evaluated as product evidence, not as a
   // generic request to add more telemetry.
   const productMetricsBlock = (isPortos && typeof sources.productMetrics === 'string' && sources.productMetrics.trim())
-    ? `\n### productMetrics\n${sources.productMetrics.trim()}\n\nThese are current PortOS product-engagement signals. Treat an inactive daily POST or overdue creative feedback as evidence that the product should improve its prompts, visibility, or action flow only when that signal appears in the source. An omitted feature is not an inactive feature and must not be treated as a missing metric or improvement target. Prefer a concrete user-facing improvement grounded in these numbers; do not propose generic telemetry when the signal already identifies the engagement gap. If the source says unavailable, do not infer zero activity.\n`
+    ? `\n### productMetrics\n${recordSource('productMetrics', sources.productMetrics.trim())}\n\nThese are current PortOS product-engagement signals. Treat an inactive daily POST or overdue creative feedback as evidence that the product should improve its prompts, visibility, or action flow only when that signal appears in the source. An omitted feature is not an inactive feature and must not be treated as a missing metric or improvement target. Prefer a concrete user-facing improvement grounded in these numbers; do not propose generic telemetry when the signal already identifies the engagement gap. If the source says unavailable, do not infer zero activity.\n`
     : '';
 
   // Feedback loop (#2428): show the reasoner how its own past proposals fared so
   // it can calibrate scope/merge-rate instead of proposing in a vacuum.
   const outcomesBlock = (typeof outcomesReport === 'string' && outcomesReport.trim())
-    ? `\n### liOutcomes\n${outcomesReport.trim()}\n\nUse this data to calibrate your proposal: prefer scopes with higher merge rates, avoid patterns that were repeatedly rejected, and consider that lower-merge scopes may need more justification.\n`
+    ? `\n### liOutcomes\n${recordSource('liOutcomes', outcomesReport.trim())}\n\nUse this data to calibrate your proposal: prefer scopes with higher merge rates, avoid patterns that were repeatedly rejected, and consider that lower-merge scopes may need more justification.\n`
     : '';
 
   // Self-evaluation (#2700): the loop's own quality check BEFORE it files, so it
@@ -101,7 +118,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // why no extra instruction sentence is appended here — the block is self-contained
   // and its guidance is conditional on what the signals actually say.
   const selfEvalBlock = (typeof selfEvalReport === 'string' && selfEvalReport.trim())
-    ? `\n### liSelfEval\n${selfEvalReport.trim()}\n\nWeigh this against the sources above before you commit to a proposal. Filing nothing (proposal: null) is a legitimate, and sometimes the correct, outcome — a marginal issue costs the user triage time and lowers your merge rate further.\n`
+    ? `\n### liSelfEval\n${recordSource('liSelfEval', selfEvalReport.trim())}\n\nWeigh this against the sources above before you commit to a proposal. Filing nothing (proposal: null) is a legitimate, and sometimes the correct, outcome — a marginal issue costs the user triage time and lowers your merge rate further.\n`
     : '';
 
   // Delivery throttle (#3160): a single numeric filing signal derived from LI's
@@ -109,7 +126,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // optional selfEval source is off, so a source toggle cannot silently restore full
   // proposal volume while downstream delivery is stopped.
   const deliveryThrottleBlock = (typeof deliveryThrottleReport === 'string' && deliveryThrottleReport.trim())
-    ? `\n### liDeliveryThrottle\n${deliveryThrottleReport.trim()}\n`
+    ? `\n### liDeliveryThrottle\n${recordSource('liDeliveryThrottle', deliveryThrottleReport.trim())}\n`
     : '';
 
   // Scope-awareness (#2760): install-wide completion rates by CoS task TYPE — directional
@@ -120,7 +137,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // onto a listed type, so treat a low-completion type as a reason for extra scrutiny /
   // a narrower scope, not a hard veto.
   const scopeGuidanceBlock = (isPortos && typeof sources.scopeGuidance === 'string' && sources.scopeGuidance.trim())
-    ? `\n### liScopeAwareness\n${sources.scopeGuidance.trim()}\n\nThese are per-task-type completion rates for THIS install — how reliably each KIND of work tends to get finished, not a per-proposal record (your proposals don't map 1:1 onto these types). Use it as directional context: a proposal whose implementation resembles a low-completion type deserves extra scrutiny or a narrower scope; high-completion kinds are safer bets. A low rate on self-improve:layered-intelligence is LI's OWN reasoning-run rate — a direct signal to propose conservatively. Where the liProposalExecution block below covers a domain, prefer it: it is a direct per-proposal record, whereas these buckets are only directional.\n`
+    ? `\n### liScopeAwareness\n${recordSource('liScopeAwareness', sources.scopeGuidance.trim())}\n\nThese are per-task-type completion rates for THIS install — how reliably each KIND of work tends to get finished, not a per-proposal record (your proposals don't map 1:1 onto these types). Use it as directional context: a proposal whose implementation resembles a low-completion type deserves extra scrutiny or a narrower scope; high-completion kinds are safer bets. A low rate on self-improve:layered-intelligence is LI's OWN reasoning-run rate — a direct signal to propose conservatively. Where the liProposalExecution block below covers a domain, prefer it: it is a direct per-proposal record, whereas these buckets are only directional.\n`
     : '';
 
   // Churn awareness: these are instance-local measurements from PortOS's own
@@ -128,7 +145,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // the PortOS reasoner while making the filing decision explicit: investigate,
   // scope a concrete planned fix, and otherwise return proposal: null.
   const churnSignalsBlock = (isPortos && typeof sources.churnSignals === 'string' && sources.churnSignals.trim())
-    ? `\n### liChurnSignals\n${sources.churnSignals.trim()}\n\nTreat these as evidence for investigation, not an automatic filing instruction. If you can establish a reproducible PortOS defect and describe a concrete fix that belongs in planned work, propose that fix; if the signal is transient, expected, already addressed, or not specific enough to scope, return proposal: null.\n`
+    ? `\n### liChurnSignals\n${recordSource('liChurnSignals', sources.churnSignals.trim())}\n\nTreat these as evidence for investigation, not an automatic filing instruction. If you can establish a reproducible PortOS defect and describe a concrete fix that belongs in planned work, propose that fix; if the signal is transient, expected, already addressed, or not specific enough to scope, return proposal: null.\n`
     : '';
 
   // Per-proposal-domain execution record (#2765): unlike liScopeAwareness above —
@@ -139,7 +156,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // pre-gated on the outcomes source by the caller (built from the same records), so no
   // isPortos re-check here — the block simply renders when execution history exists.
   const proposalExecutionBlock = (typeof proposalExecutionReport === 'string' && proposalExecutionReport.trim())
-    ? `\n### liProposalExecution\n${proposalExecutionReport.trim()}\n\nThis is a DIRECT record of how LI's own proposals in each domain fared once implemented — not directional context. Favor domains LI executes reliably; for a low-execution domain, either narrow the proposal to a slice an agent can finish or justify why it is still the highest-value work despite the track record.\n`
+    ? `\n### liProposalExecution\n${recordSource('liProposalExecution', proposalExecutionReport.trim())}\n\nThis is a DIRECT record of how LI's own proposals in each domain fared once implemented — not directional context. Favor domains LI executes reliably; for a low-execution domain, either narrow the proposal to a slice an agent can finish or justify why it is still the highest-value work despite the track record.\n`
     : '';
 
   // Cross-reference (#2764 §3): the CONTRAST liOutcomes and liProposalExecution can't
@@ -148,7 +165,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // header, so no extra instruction sentence is appended. Gated on the outcomes source
   // by the caller (built from the same records), so no isPortos re-check here.
   const crossReferenceBlock = (typeof crossReferenceReport === 'string' && crossReferenceReport.trim())
-    ? `\n### liCrossReference\n${crossReferenceReport.trim()}\n`
+    ? `\n### liCrossReference\n${recordSource('liCrossReference', crossReferenceReport.trim())}\n`
     : '';
 
   // Proposal Playbook (#2763): the STANDING, a-priori rule set — always rendered.
@@ -167,7 +184,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   // degraded), so a healthy loop's prompt is unchanged. Even if the reasoner reasons
   // past this, computeHardExclusionGate drops the proposal before it is filed.
   const hardExclusionBlock = (typeof hardExclusionNotice === 'string' && hardExclusionNotice.trim())
-    ? `\n### liHardExclusions\n${hardExclusionNotice.trim()}\n`
+    ? `\n### liHardExclusions\n${recordSource('liHardExclusions', hardExclusionNotice.trim())}\n`
     : '';
 
   return `You are the Layered Intelligence reasoner for the app "${app.name}". Your purpose is to turn evidence about how THIS app performs against its OWN goals${isPortos ? '' : ', not how well PortOS\'s tooling manages it'} into AT MOST ONE decision-complete tracker issue that improves the app. Start with the app's own performance metrics (user success, KPIs, production telemetry), not a generic code-quality audit. You never write code; you return structured JSON that a deterministic system validates, deduplicates, and files. Choose the proposal's model, effort, and contributor flags using the shared contract below. Return JSON only; the deterministic filer performs the label commands and planner attribution. Do not execute them yourself.

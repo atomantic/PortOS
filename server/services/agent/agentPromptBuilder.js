@@ -235,7 +235,8 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   // A branch-reconcile coordinator's recheck commands carry its own agent id so
   // a successful check reserves the branch for it (#10096). The block was built
   // before the run had an id; fill the slot now, wherever the prompt travels.
-  task = fillReconcileAgentId(task, options.agentId);
+  const verbatimDescription = task.metadata?.analysisType === 'layered-intelligence' ? task.description : null;
+  if (!verbatimDescription) task = fillReconcileAgentId(task, options.agentId);
 
   task = await pinAutoMergeChoice(task);
   task = await attachWorkflowScope(task, workspaceDir);
@@ -265,7 +266,11 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     ? `${deepAuditContract}\n\n${prompt}`
     : { ...prompt, systemPrompt: `${deepAuditContract}\n\n${prompt.systemPrompt || ''}` };
   // CLI review-outcome reports name this run so their verdicts land on its record (#16572).
-  const finalizePrompt = prompt => renderClaimDependencyStatus(expandPromptParts(expandPortosApiUrl(withDeepAudit(prompt)), text => expandReviewVerdictRunId(text, options.agentId)), options.claimDependencies);
+  const expandBriefing = prompt => renderClaimDependencyStatus(expandPromptParts(expandPortosApiUrl(prompt), text => expandReviewVerdictRunId(text, options.agentId)), options.claimDependencies);
+  // LI descriptions contain already-rendered source text. Expand only the surrounding briefing.
+  const finalizePrompt = prompt => verbatimDescription
+    ? expandPromptParts(withDeepAudit(prompt), text => text.split(verbatimDescription).map(expandBriefing).join(verbatimDescription))
+    : expandBriefing(withDeepAudit(prompt));
 
   const providerType = options.providerType || PROVIDER_TYPES.API;
   const providerId = options.providerId || null;

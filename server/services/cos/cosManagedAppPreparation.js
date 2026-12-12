@@ -530,7 +530,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     : '';
   const scoped = await buildScopedTaskDescription({
     app, taskType, promptTaskType, metadata, interval, appOverride, preflightCardId,
-    promptTemplate, modeInstructions, scheduledPreflight, trackerFiling,
+    promptTemplate, hookPrompt, modeInstructions, scheduledPreflight, trackerFiling,
     blocks: {
       referenceData: referenceDataBlock,
       prData: prDataBlock,
@@ -668,17 +668,20 @@ async function applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues 
  */
 async function buildScopedTaskDescription({
   app, taskType, promptTaskType, metadata, interval, appOverride, preflightCardId,
-  promptTemplate, modeInstructions, scheduledPreflight, trackerFiling, blocks,
+  promptTemplate, hookPrompt, modeInstructions, scheduledPreflight, trackerFiling, blocks,
 }) {
   let baseDescription;
   try {
-    baseDescription = await buildImprovementTaskDescription({
-      promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
-      app, promptTaskType, metadata,
-      reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
-      commentsClear: scheduledPreflight?.commentsClear === true,
-      blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
-    });
+    // A rendered LI prompt contains repository text that may use template placeholders literally.
+    baseDescription = taskType === 'layered-intelligence' && hookPrompt
+      ? hookPrompt
+      : await buildImprovementTaskDescription({
+        promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
+        app, promptTaskType, metadata,
+        reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
+        commentsClear: scheduledPreflight?.commentsClear === true,
+        blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
+      });
   } catch (err) {
     if (err.code !== 'REVIEWER_IDENTITY_NOT_FOUND') throw err;
     emitLog('info', err.message, { appId: app.id, analysisType: taskType });

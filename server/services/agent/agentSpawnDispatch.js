@@ -263,6 +263,13 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     codexArchiveBinding = await prepareCodexChatBinding({ enabled: true, provider: runProvider, workspacePath, headless: d.spawnHeadless });
     prompt = codexArchivePrompt(codexArchiveBinding, prompt);
   }
+  if (resolveTaskHookType(task) === 'layered-intelligence') {
+    const { checkLayeredIntelligenceInputBudget } = await import('../autonomousJobs/layeredIntelligenceInputBudget.js');
+    const reason = await checkLayeredIntelligenceInputBudget({ task, provider: runProvider, model: selectedModel, prompt, systemPrompt });
+    if (reason) {
+      return { exit: { value: await context.blockAndBail({ reason, category: 'layered-intelligence-input-budget' }) } };
+    }
+  }
   const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const localEndpoint = localEndpointOfProvider(provider);
   const localPromptBudget = localEndpoint

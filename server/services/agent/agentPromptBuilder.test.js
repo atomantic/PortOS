@@ -1859,6 +1859,15 @@ describe('{portosApiUrl} spawn-time expansion (#12405)', () => {
     expect(JSON.stringify(parts)).not.toContain('{portosApiUrl}');
   });
 
+  it('preserves literal tokens in a rendered Layered Intelligence briefing', async () => {
+    const description = '### goals\n  Use {portosApiUrl} and CLAIM_DEPENDENCY_PROVISIONING_STATUS in examples.\n\nEnd of source';
+    const parts = await buildAgentPrompt(
+      makeTask({ description, metadata: { analysisType: 'layered-intelligence' } }),
+      {}, '/repo', null, { providerType: 'tui', providerCommand: 'claude', split: true },
+    );
+    expect(parts.userPrompt).toContain(description);
+  });
+
   it('expands a token that arrives through the queued metadata.prompt', async () => {
     setHttpsEnabledAtBoot(true);
     const prompt = await buildAgentPrompt(
