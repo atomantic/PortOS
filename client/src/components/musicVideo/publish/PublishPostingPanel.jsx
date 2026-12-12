@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { inputXsFullClass as inputCls } from '../controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
@@ -350,7 +351,7 @@ function PostFeedback({ idFor, label, post, onSave }) {
           </button>
         ))}
       </div>
-      <textarea id={idFor('notes')} aria-label={`Notes on the ${label} post`} value={notes} rows={2} maxLength={2000}
+      <LimitedTextarea id={idFor('notes')} aria-label={`Notes on the ${label} post`} value={notes} rows={2} limit={2000}
         placeholder="What worked or didn't (feeds the next copy draft)"
         onChange={(e) => setNotes(e.target.value)}
         onBlur={() => { if (notes.trim() !== (post.notes || '')) onSave({ notes: notes.trim() || null }); }}

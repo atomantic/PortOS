@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import PublishFramePicker from './PublishFramePicker.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from '../../icons';
@@ -9,6 +10,8 @@ import { YOUTUBE_THUMBNAIL_SIZE, canvasCoverWidths, coverOverlaySvg, normalizeCo
 import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
 import ListLoadError from '../../ui/ListLoadError';
+
+const PAINT_NOTE_LIMIT = 1500;
 
 const MAX_SOURCES = 24;
 // YouTube's Test & Compare runs up to three thumbnails on a published video.
@@ -209,11 +212,11 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
         <summary className="cursor-pointer flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"><Brush size={13} /> Paint the title with the image model</summary>
         <p className="text-port-text-muted">Redraws the picked image with the title painted in as bold lettering. The result becomes the thumbnail when it lands.</p>
         <label htmlFor={idFor('paint-notes')} className="block text-[11px] text-port-text-muted">Lettering direction (optional)</label>
-        <textarea id={idFor('paint-notes')} value={paintNotes} maxLength={1500} rows={2} onChange={(e) => setPaintNotes(e.target.value)}
+        <LimitedTextarea id={idFor('paint-notes')} value={paintNotes} limit={PAINT_NOTE_LIMIT} rows={2} onChange={(e) => setPaintNotes(e.target.value)}
           onBlur={() => setSentNotes(paintNotes.trim())} placeholder="Chrome 80s movie-poster letters with a hot pink glow"
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
         {paintPreview && <SentPromptPanel prompt={sentNotes} sentPrompt={paintPreview.prompt} additions={paintPreview.promptAdditions || []} />}
-        <button type="button" onClick={paint} disabled={!source || busy || painting || !paintTitle} className={button}>
+        <button type="button" onClick={paint} disabled={!source || busy || painting || !paintTitle || isTextOverLimit(paintNotes, PAINT_NOTE_LIMIT)} className={button}>
           <Brush size={13} /> {publishKit.paintingThumbnail ? 'Queuing…' : thumb.pending ? 'Painting…' : 'Paint the title into this image'}
         </button>
         {!source && <p className="text-port-text-muted">Pick an image above first.</p>}

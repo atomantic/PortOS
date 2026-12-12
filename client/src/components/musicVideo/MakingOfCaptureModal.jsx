@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Bookmark, Check, Plus, X } from '../icons';
 import Modal from '../ui/Modal.jsx';
@@ -84,9 +85,10 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
 
   const previewSrc = mediaPreviewUrl(kind, assetId);
 
+  const noteOverLimit = isTextOverLimit(note, MAKING_OF_STORY_LIMITS.noteMaxLength);
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (saving || !projectId) return;
+    if (saving || !projectId || noteOverLimit) return;
     setSaving(true);
     setError('');
     try {
@@ -203,7 +205,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
 
         <div className="space-y-1">
           <label htmlFor={idFor('note')} className="block text-xs text-port-text-muted">Story note / caption context</label>
-          <textarea id={idFor('note')} rows={3} value={note} maxLength={MAKING_OF_STORY_LIMITS.noteMaxLength}
+          <LimitedTextarea id={idFor('note')} rows={3} value={note} limit={MAKING_OF_STORY_LIMITS.noteMaxLength}
             onChange={(e) => setNote(e.target.value)}
             placeholder="What went wrong, what fixed it, or why this clip belongs in the Making Of…"
             className={inputCls} />
@@ -246,7 +248,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
             className="min-h-[44px] rounded border border-port-border px-3 py-1.5 text-sm pointer-fine:sm:min-h-[34px]">
             Cancel
           </button>
-          <button type="submit" disabled={saving || (postId === '__new__' && !newPostTitle.trim())}
+          <button type="submit" disabled={saving || noteOverLimit || (postId === '__new__' && !newPostTitle.trim())}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[34px]">
             {isEditing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
             {saving ? 'Saving…' : isEditing ? 'Save changes' : 'Save to Making Of'}

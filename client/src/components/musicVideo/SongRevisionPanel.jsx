@@ -1,9 +1,13 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { saveMusicVideoSongRevision, actOnMusicVideoSongRevision, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { formatCount } from '../../lib/formatters.js';
+
+const STYLE_LIMIT = 1000;
+const LYRICS_LIMIT = 5000;
 
 /** A saved draft never changes the current master. Only a listened-to candidate may replace it. */
 export default function SongRevisionPanel({ project, tracks = [], onUpdated, onFork, disabled }) {
@@ -54,6 +58,7 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
   };
   const action = (name, extra = {}) => run(() => actOnMusicVideoSongRevision(project.id, name, { revisionId: revision.id, ...extra }, { silent: true }));
   const settled = ['review', 'failed'].includes(revision?.status);
+  const overLimit = isTextOverLimit(fields.style, STYLE_LIMIT) || isTextOverLimit(fields.lyrics, LYRICS_LIMIT);
   const canDraft = !revision || ['draft', 'canceled', 'failed'].includes(revision.status);
   const hasSong = !!(project.trackId || project.uploadedAudioFilename || track?.audioFilename);
   const hasLyrics = !!(track?.lyrics || (project.lyricCues || []).length > 0 || project.songRevision?.fields?.lyrics);
@@ -72,10 +77,10 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
     {project.parentProjectId && <>
       <fieldset disabled={busy || disabled || !canDraft} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         <div><label htmlFor="song-revision-title" className="block text-xs">Song title</label><input id="song-revision-title" value={fields.title} maxLength={80} onChange={(e) => editFields({ ...fields, title: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
-        <div><label htmlFor="song-revision-style" className="block text-xs">Suno musical style</label><textarea id="song-revision-style" value={fields.style} maxLength={1000} onChange={(e) => editFields({ ...fields, style: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
-        <div className="sm:col-span-2"><label htmlFor="song-revision-lyrics" className="block text-xs">Revision lyrics</label><textarea id="song-revision-lyrics" rows={6} value={fields.lyrics} maxLength={5000} onChange={(e) => editFields({ ...fields, lyrics: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
+        <div><label htmlFor="song-revision-style" className="block text-xs">Suno musical style</label><LimitedTextarea id="song-revision-style" value={fields.style} limit={STYLE_LIMIT} onChange={(e) => editFields({ ...fields, style: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
+        <div className="sm:col-span-2"><label htmlFor="song-revision-lyrics" className="block text-xs">Revision lyrics</label><LimitedTextarea id="song-revision-lyrics" rows={6} value={fields.lyrics} limit={LYRICS_LIMIT} onChange={(e) => editFields({ ...fields, lyrics: e.target.value })} className="w-full rounded border border-port-border bg-port-bg p-2" /></div>
         <label className="flex items-center gap-2 text-xs" htmlFor="song-revision-instrumental"><input id="song-revision-instrumental" type="checkbox" checked={fields.instrumental} onChange={(e) => editFields({ ...fields, instrumental: e.target.checked })} />Instrumental</label>
-        <button type="button" disabled={!dirty || !fields.title.trim() || !fields.style.trim() || (!fields.instrumental && !fields.lyrics.trim())} onClick={() => run(() => saveMusicVideoSongRevision(project.id, fields, { silent: true })).then(next => { if (next) { localEdited.current = false; setFields(next.songRevision.fields); } })} className="min-h-[44px] text-sm text-port-accent">Save song draft</button>
+        <button type="button" disabled={!dirty || overLimit || !fields.title.trim() || !fields.style.trim() || (!fields.instrumental && !fields.lyrics.trim())} onClick={() => run(() => saveMusicVideoSongRevision(project.id, fields, { silent: true })).then(next => { if (next) { localEdited.current = false; setFields(next.songRevision.fields); } })} className="min-h-[44px] text-sm text-port-accent">Save song draft</button>
       </fieldset>
       {revision && <>
         <p role="status" className="text-sm">Song revision: {revision.status}</p>

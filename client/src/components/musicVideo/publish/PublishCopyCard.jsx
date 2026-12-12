@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
 import { Copy, Sparkles } from '../../icons';
@@ -6,6 +7,8 @@ import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
+
+const COPY_NOTE_LIMIT = 8000;
 
 // What each platform's copy is made of; `max` shows a live count against the platform's own ceiling.
 export const PUBLISH_FIELDS = [
@@ -153,7 +156,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       )}
       <div className="space-y-0.5">
         <label htmlFor={idFor('notes')} className="text-[11px] text-port-text-muted">Making-of notes (your story, in your words)</label>
-        <textarea id={idFor('notes')} value={notes} maxLength={8000} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
+        <LimitedTextarea id={idFor('notes')} value={notes} limit={COPY_NOTE_LIMIT} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
           onBlur={() => fields.commit('notes', value => save({ notes: value }))}
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
       </div>
@@ -196,7 +199,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       </fieldset>
       <div className="flex flex-wrap items-end gap-2">
         <DefaultModelRunsOn />
-        <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace}
+        <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
           className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Sparkles size={13} /> {publishKit.drafting ? 'Drafting…' : (kit.copy ? 'Redraft copy' : 'Draft copy')}
         </button>
@@ -204,7 +207,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       {confirmReplace && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/50 bg-port-warning/10 p-2">
           <span className="flex-1 min-w-[12rem]">Drafting replaces the posts you wrote or edited below.</span>
-          <button type="button" disabled={publishKit.saving} onClick={() => { setConfirmReplace(false); draft(true); }}
+          <button type="button" disabled={publishKit.saving || isTextOverLimit(notes, COPY_NOTE_LIMIT)} onClick={() => { setConfirmReplace(false); draft(true); }}
             className="bg-port-warning/20 text-port-warning rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Replace them</button>
           <button type="button" onClick={() => setConfirmReplace(false)}
             className="text-port-text-muted px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Keep mine</button>

@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { inputClass as input } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import { DefaultModelRunsOn } from '../DefaultModelWidget';
@@ -6,7 +7,12 @@ import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultMo
 import { applyMusicVideoStory, applyMusicVideoStoryBeats, getMusicVideoStoryContext, proposeMusicVideoStory, saveMusicVideoStorySummary } from '../../services/apiMusicVideo.js';
 import { STORYBOARD_LIMITS, STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS } from '../../../../server/lib/storyboardVocabulary.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
-import { formatCount } from '../../lib/formatters.js';
+
+const SUMMARY_LIMIT = 20000;
+const INSTRUCTION_LIMIT = 16000;
+const BEAT_LIMITS = { title: STORYBOARD_LIMITS.beatTitle, what: STORYBOARD_LIMITS.beatText, why: STORYBOARD_LIMITS.beatText, emotion: STORYBOARD_LIMITS.emotion };
+const PANEL_LIMITS = { action: STORYBOARD_LIMITS.panelText, dialogue: STORYBOARD_LIMITS.panelText, camera: STORYBOARD_LIMITS.camera };
+const fieldsOverLimit = (fields, limits) => Object.entries(fields || {}).some(([key, value]) => isTextOverLimit(value, limits[key]));
 
 const button = 'min-h-[44px] rounded border border-port-border px-3 py-1.5 text-sm text-port-accent disabled:opacity-50';
 const display = (value) => typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
@@ -72,6 +78,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
   const save = () => {
     if (saveFlight.current) return saveFlight.current;
     const notes = summaryRef.current;
+    if (isTextOverLimit(notes, SUMMARY_LIMIT)) return Promise.resolve(false);
     const baseSummary = savedRef.current;
     if (notes === baseSummary) return Promise.resolve(true);
     setSaving(true); setError(''); setNotice('');
@@ -95,7 +102,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
     return pending;
   };
   const run = async (preview = false) => {
-    if (flight.current || disabled || (!summary.trim() && !instruction.trim())) return;
+    if (flight.current || !canRun) return;
     flight.current = true; setBusy(true); setError(''); setNotice('');
     do {
       if (!(await save())) { flight.current = false; setBusy(false); return; }
@@ -135,9 +142,14 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
     if (subjects.length) next.subjects = subjects;
     return next;
   };
+  const patch = selectedProject();
+  const projectOverLimit = fieldsOverLimit(patch.concept, fieldLimits) || fieldsOverLimit(patch.brief, fieldLimits)
+    || patch.subjects?.some(subject => isTextOverLimit(subject.description, MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX));
+  const selectedBeats = (proposal?.beats || []).filter((_, i) => selected[`beat.${i}`]);
+  const beatsOverLimit = selectedBeats.some(beat => fieldsOverLimit(beat, BEAT_LIMITS)
+    || beat.panels?.some(panel => fieldsOverLimit(panel, PANEL_LIMITS)));
   const applyProject = async () => {
-    const patch = selectedProject();
-    if (!context || !Object.keys(patch).length) return;
+    if (!context || projectOverLimit || !Object.keys(patch).length) return;
     setBusy(true); setError(''); setNotice('');
     const result = await applyMusicVideoStory(project.id, { basis: context.basis, proposal: patch }, { silent: true })
       .catch((err) => { setError(err?.message || 'Could not apply the proposal.'); return null; });
@@ -158,10 +170,9 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
     setBusy(false);
   };
   const applyBeats = async () => {
-    const beats = (proposal?.beats || []).filter((_, i) => selected[`beat.${i}`]);
-    if (!context?.board || context.board.id !== project.storyboardId || !beats.length) return;
+    if (!context?.board || context.board.id !== project.storyboardId || !selectedBeats.length || beatsOverLimit) return;
     setBusy(true); setError(''); setNotice('');
-    const result = await applyMusicVideoStoryBeats(project.id, { boardId: context.board.id, boardBasis: context.board.basis, basis: context.basis, beats }, { silent: true })
+    const result = await applyMusicVideoStoryBeats(project.id, { boardId: context.board.id, boardBasis: context.board.basis, basis: context.basis, beats: selectedBeats }, { silent: true })
       .catch((err) => { setError(err?.message || 'Could not apply storyboard beats.'); return null; });
     if (!result) { setBusy(false); return; }
     onBoardChanged?.();
@@ -177,16 +188,17 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
   const tick = (key, label) => <input id={`mv-story-select-${key}`} type="checkbox" aria-label={label} checked={!!selected[key]} onChange={(e) => setSelected((old) => ({ ...old, [key]: e.target.checked }))} />;
   // Keep blur's saving indicator from moving the tapped button before click; run saves the notes itself.
   const keepNotesFocused = (event) => { if (document.activeElement?.id === 'mv-story-summary') event.preventDefault(); };
-  const canRun = !disabled && !busy && !!(summary.trim() || instruction.trim());
+  const summaryOverLimit = isTextOverLimit(summary, SUMMARY_LIMIT);
+  const canRun = !disabled && !busy && !summaryOverLimit && !isTextOverLimit(instruction, INSTRUCTION_LIMIT) && !!(summary.trim() || instruction.trim());
   return <section aria-label="Develop the story" aria-busy={busy} className="space-y-3 rounded-lg border border-port-border bg-port-card p-3">
     <fieldset disabled={busy} className="min-w-0 space-y-3">
     <h3 className="text-sm font-semibold">Develop the story</h3>
     {disabled && <p className="text-xs text-port-text-muted">Finish editing or saving story inputs before developing or applying a proposal.</p>}
     <label htmlFor="mv-story-summary" className="block text-xs text-port-text-muted">Story in your own words</label>
-    <textarea id="mv-story-summary" className={input} rows={5} maxLength={20000} value={summary} onChange={(e) => { summaryRef.current = e.target.value; setSummary(e.target.value); }} onBlur={save}
+    <LimitedTextarea id="mv-story-summary" className={input} rows={5} limit={SUMMARY_LIMIT} value={summary} onChange={(e) => { summaryRef.current = e.target.value; setSummary(e.target.value); }} onBlur={save}
       placeholder="Describe who is there, what happens, and how it ends — rough notes are welcome." />
-    <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted"><span>{summary.length} / 20,000 characters · {saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}</span>
-      {dirty && <button type="button" className={button} disabled={saving} onClick={save}>Save story notes</button>}</div>
+    <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted"><span>{saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}</span>
+      {dirty && <button type="button" className={button} disabled={saving || summaryOverLimit} onClick={save}>Save story notes</button>}</div>
     {latestSummary !== null && <div className="space-y-2 rounded border border-port-warning p-2 text-sm"><p>The saved summary changed elsewhere.</p>
       <p className="whitespace-pre-wrap break-words"><strong>Current:</strong> {latestSummary}</p><p className="whitespace-pre-wrap break-words"><strong>Yours:</strong> {summary}</p>
       <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={() => { onProject({ storySummary: latestSummary }); summaryRef.current = latestSummary; savedRef.current = latestSummary; setSummary(latestSummary); setSaved(latestSummary); setLatestSummary(null); setError(''); }}>Use current</button>
@@ -196,7 +208,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
       {messages.map((message, i) => <p key={i} className="whitespace-pre-wrap text-sm"><strong>{message.role === 'user' ? 'You' : 'Creative assistant'}:</strong> {message.content}</p>)}
     </div>
     <label htmlFor="mv-story-instruction" className="block text-xs text-port-text-muted">Direction or follow-up</label>
-    <textarea id="mv-story-instruction" className={input} rows={2} maxLength={16000} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="What should the assistant develop or change?" />
+    <LimitedTextarea id="mv-story-instruction" className={input} rows={2} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="What should the assistant develop or change?" />
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={!canRun || messages.length >= 40} onPointerDown={keepNotesFocused} onClick={() => run()}>{busy ? 'Working…' : proposal ? 'Refine story' : 'Develop story'}</button>
       <button type="button" className={button} disabled={!canRun || messages.length >= 40} onPointerDown={keepNotesFocused} onClick={() => run(true)}>Preview prompt and context</button></div>
     {error && <p role="alert" className="text-sm text-port-error">{error}</p>}{notice && <p role="status" className="text-sm text-port-text-muted">{notice}</p>}
@@ -210,7 +222,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
         <p className="whitespace-pre-wrap break-words text-xs text-port-text-muted">Current: {display(context?.inputs?.[group]?.[key] || '')}</p>
         {key === 'aspectRatio' ? <select aria-label={`Proposed ${title(key)}`} className={input} value={value || ''} onChange={(e) => setField(group, key, e.target.value || null)}>
           <option value="">Any</option>{aspectRatios.map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
-        </select> : <textarea aria-label={`Proposed ${title(key)}`} className={input} rows={2} maxLength={fieldLimits[key]} value={value ?? ''} onChange={(e) => setField(group, key, e.target.value)} />}
+        </select> : <LimitedTextarea aria-label={`Proposed ${title(key)}`} className={input} rows={2} limit={fieldLimits[key]} value={value ?? ''} onChange={(e) => setField(group, key, e.target.value)} />}
       </div>))}
       {(proposal.subjects || []).map((subject, i) => {
         const existing = context?.inputs?.concept?.subjects?.find((item) => item.id === subject.id);
@@ -221,28 +233,27 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
           <label className="text-xs">Name<input className={input} value={subject.name} maxLength={120} onChange={(e) => setArray('subjects', i, { name: e.target.value })} /></label></div>
         {subject.kind === 'character' && <label className="block text-xs">Role<select className={input} value={effective(subject, existing, 'role') || ''} onChange={(e) => setArray('subjects', i, { role: e.target.value })}><option value="" disabled>Not specified</option><option value="protagonist">Protagonist</option><option value="band">Band</option><option value="supporting">Supporting</option></select></label>}
         <div><label className="block text-xs" htmlFor={`mv-story-subject-description-${i}`}>Description</label>
-          <textarea id={`mv-story-subject-description-${i}`} aria-describedby={`mv-story-subject-count-${i}`} className={input} value={effective(subject, existing, 'description') || ''} maxLength={MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX} onChange={(e) => setArray('subjects', i, { description: e.target.value })} />
-          <p id={`mv-story-subject-count-${i}`} className="text-xs text-port-text-muted">{formatCount((effective(subject, existing, 'description') || '').length)} / {formatCount(MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX)} characters</p>
+          <LimitedTextarea id={`mv-story-subject-description-${i}`} className={input} value={effective(subject, existing, 'description') || ''} limit={MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX} onChange={(e) => setArray('subjects', i, { description: e.target.value })} />
         </div>
       </div>; })}
-      <button type="button" className={button} disabled={disabled || busy || !Object.keys(selectedProject()).length} onClick={applyProject}>Apply selected direction and cast</button>
+      <button type="button" className={button} disabled={disabled || busy || projectOverLimit || !Object.keys(patch).length} onClick={applyProject}>Apply selected direction and cast</button>
       {(proposal.beats || []).map((beat, i) => {
         const existing = context?.board?.beats?.find((item) => item.id === beat.id);
         return <div key={`beat-${i}`} className="space-y-1 rounded border border-port-border p-2">
         <label htmlFor={`mv-story-select-beat.${i}`} className="flex items-center gap-2 text-sm">{tick(`beat.${i}`, beat.id ? 'Update beat' : 'Add beat')} {beat.id ? 'Update beat' : 'Add beat'}</label>
         {beat.id && <p className="whitespace-pre-wrap break-words text-xs text-port-text-muted">Current: {currentBeatSummary(beat, existing)}</p>}
-        {['title', 'what', 'why', 'emotion'].map((key) => <label key={key} className="block text-xs">{title(key)}<textarea className={input} rows={key === 'what' ? 2 : 1} maxLength={key === 'title' ? STORYBOARD_LIMITS.beatTitle : key === 'emotion' ? STORYBOARD_LIMITS.emotion : STORYBOARD_LIMITS.beatText} value={effective(beat, existing, key) || ''} onChange={(e) => setArray('beats', i, { [key]: e.target.value })} /></label>)}
+        {Object.keys(BEAT_LIMITS).map((key) => <label key={key} className="block text-xs">{title(key)}<LimitedTextarea className={input} rows={key === 'what' ? 2 : 1} limit={BEAT_LIMITS[key]} value={effective(beat, existing, key) || ''} onChange={(e) => setArray('beats', i, { [key]: e.target.value })} /></label>)}
         <label className="block text-xs">Musical role<select className={input} value={effective(beat, existing, 'musicalRole') || ''} onChange={(e) => setArray('beats', i, { musicalRole: e.target.value || null })}><option value="">Not set</option>{STORYBOARD_MUSICAL_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}</select></label>
         {(beat.panels || []).map((panel, j) => {
           const savedPanel = existing?.panels?.find((item) => item.id === panel.id);
           return <div key={`panel-${j}`} className="rounded border border-port-border p-2"><p className="text-xs">{panel.id ? 'Existing panel' : 'New panel'} {j + 1}</p>
-          {['action', 'dialogue', 'camera'].map((key) => <label key={key} className="block text-xs">{title(key)}<textarea className={input} rows={1} maxLength={key === 'camera' ? STORYBOARD_LIMITS.camera : STORYBOARD_LIMITS.panelText} value={effective(panel, savedPanel, key) || ''} onChange={(e) => setArray('beats', i, { panels: beat.panels.map((item, n) => n === j ? { ...item, [key]: e.target.value } : item) })} /></label>)}
+          {Object.keys(PANEL_LIMITS).map((key) => <label key={key} className="block text-xs">{title(key)}<LimitedTextarea className={input} rows={1} limit={PANEL_LIMITS[key]} value={effective(panel, savedPanel, key) || ''} onChange={(e) => setArray('beats', i, { panels: beat.panels.map((item, n) => n === j ? { ...item, [key]: e.target.value } : item) })} /></label>)}
           <label className="block text-xs">Framing<select className={input} value={effective(panel, savedPanel, 'framing') || ''} onChange={(e) => setArray('beats', i, { panels: beat.panels.map((item, n) => n === j ? { ...item, framing: e.target.value || null } : item) })}><option value="">Not set</option>{STORYBOARD_PANEL_FRAMINGS.map((framing) => <option key={framing} value={framing}>{framing}</option>)}</select></label>
           <label className="block text-xs">Estimated seconds<input className={input} type="number" min="0.01" max="600" value={effective(panel, savedPanel, 'seconds') ?? ''} onChange={(e) => setArray('beats', i, { panels: beat.panels.map((item, n) => n === j ? { ...item, seconds: e.target.value ? Number(e.target.value) : null } : item) })} /></label>
         </div>; })}
       </div>; })}
       {(proposal.beats || []).length > 0 && <div className="space-y-1"><p className="text-xs text-port-text-muted">{context?.board && context.board.id === project.storyboardId ? `Destination: ${context.board.name}` : 'Link or create a storyboard below, then review current values.'}</p>
-        <button type="button" className={button} disabled={disabled || busy || !context?.board || context.board.id !== project.storyboardId || !(proposal.beats || []).some((_, i) => selected[`beat.${i}`])} onClick={applyBeats}>Apply selected beats to storyboard</button></div>}
+        <button type="button" className={button} disabled={disabled || busy || !context?.board || context.board.id !== project.storyboardId || beatsOverLimit || !selectedBeats.length} onClick={applyBeats}>Apply selected beats to storyboard</button></div>}
       <button type="button" className={button} disabled={busy} onClick={() => { setProposal(null); setSelected({}); setMessages([]); setSent(null); setContext(null); setError(''); setNotice(''); }}>Discard proposal</button>
     </div>}
     </fieldset>

@@ -1,7 +1,8 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { Bot, Clapperboard, Pause, Play, X } from '../icons';
-import AutomationBriefFields from './AutomationBriefFields.jsx';
+import AutomationBriefFields, { AUTOMATION_GUIDANCE_LIMIT } from './AutomationBriefFields.jsx';
 import Pill from '../ui/Pill.jsx';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
@@ -16,6 +17,9 @@ import {
 import { RESUMABLE_RUN_STATUSES, boardJobEstimate, currentProductionRun, productionReviewStopGuidance } from '../../lib/musicVideoStages.js';
 import { formatCount, formatUsd } from '../../lib/formatters.js';
 import { RUN_STATUS_LABELS, RUN_STATUS_TONES } from '../../lib/musicVideoRunStatus.js';
+
+const DIRECTIVE_LIMIT = 4000;
+const PILOT_NOTE_LIMIT = 1000;
 
 const POOL_TOOLS = MUSIC_VIDEO_AUTOMATION_TOOLS.filter((t) => t.group === 'image' || t.group === 'video');
 const POOL_TOOL_IDS = new Set(POOL_TOOLS.map((t) => t.id));
@@ -60,20 +64,22 @@ const acceptedByLabel = (by) => (by === 'orchestrator' ? 'the orchestrator' : by
 function PilotAcceptForm({ run, pilot, production }) {
   const [note, setNote] = useState('');
   const [watched, setWatched] = useState(false);
+  const noteOverLimit = isTextOverLimit(note, PILOT_NOTE_LIMIT);
   const id = `production-pilot-${run.id}-${pilot.sceneId}`;
   return (
     <form aria-label={`Accept pilot ${pilot.sceneId}`} className="space-y-1" onSubmit={(e) => {
       e.preventDefault();
+      if (noteOverLimit) return;
       production.acceptPilot(run.id, pilot.sceneId, { reviewRunId: pilot.reviewRunId, note: note.trim(), watchedWithAudio: true });
     }}>
       <label htmlFor={`${id}-note`} className="block">Acceptance note</label>
-      <textarea id={`${id}-note`} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
+      <LimitedTextarea id={`${id}-note`} rows={2} limit={PILOT_NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)}
         className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
       <label htmlFor={`${id}-watched`} className="flex items-center gap-2 min-h-[44px] pointer-fine:sm:min-h-0">
         <input id={`${id}-watched`} type="checkbox" checked={watched} onChange={(e) => setWatched(e.target.checked)} />
         I watched this pilot with audio
       </label>
-      <button type="submit" disabled={production.busy || !watched || !note.trim()}
+      <button type="submit" disabled={production.busy || !watched || !note.trim() || noteOverLimit}
         className="border border-port-border rounded px-3 py-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1 disabled:opacity-50">
         Accept pilot
       </button>
@@ -231,7 +237,7 @@ function StartForm({ project, production }) {
   const hasImage = pool.some((id) => id.startsWith('image:'));
   const hasVideo = pool.some((id) => id.startsWith('video:'));
   const routesValid = assets ? (!assets.requiredRoutes.image || hasImage) && (!assets.requiredRoutes.video || hasVideo) : hasImage && hasVideo;
-  const valid = routesValid && (!assets || (project.scenes?.length > 0 && assets.conflicts.length === 0 && supportsToolFreeOneShot(author.providers.find((entry) => entry.id === author.selectedProviderId)) && author.selectedProviderId && author.selectedModel))
+  const valid = !isTextOverLimit(directive, DIRECTIVE_LIMIT) && routesValid && (!assets || (project.scenes?.length > 0 && assets.conflicts.length === 0 && supportsToolFreeOneShot(author.providers.find((entry) => entry.id === author.selectedProviderId)) && author.selectedProviderId && author.selectedModel))
     && Number.isInteger(maxGenerations) && maxGenerations >= 1 && maxGenerations <= 500
     && Number.isInteger(maxReviewAttempts) && maxReviewAttempts >= 1 && maxReviewAttempts <= 10
     && (capValue == null || (Number.isFinite(capValue) && capValue >= 0));
@@ -273,7 +279,7 @@ function StartForm({ project, production }) {
       </fieldset>
       <div>
         <label htmlFor={idFor('directive')} className="block text-[10px] text-port-text-muted">Production directive</label>
-        <textarea id={idFor('directive')} rows={2} maxLength={4000} value={directive} onChange={(e) => setDirective(e.target.value)}
+        <LimitedTextarea id={idFor('directive')} rows={2} limit={DIRECTIVE_LIMIT} value={directive} onChange={(e) => setDirective(e.target.value)}
           placeholder="What to make and what to avoid — steers the plan when the board is empty."
           className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs" />
       </div>
@@ -361,7 +367,7 @@ function BriefSection({ project, onSave, onKickoff, onCancelKickoff, kickoffBusy
       <fieldset disabled={saving} className="space-y-3 min-w-0">
         <AutomationBriefFields idPrefix={`mv-auto-${project.id}`} draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={save} className="bg-port-accent text-white rounded px-3 py-2 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
+          <button type="button" onClick={save} disabled={isTextOverLimit(draft.guidance, AUTOMATION_GUIDANCE_LIMIT)} className="bg-port-accent text-white rounded px-3 py-2 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
             {saving ? 'Saving…' : 'Save brief'}
           </button>
           <button type="button" onClick={() => setDraft(null)} className="text-sm min-h-[44px] pointer-fine:sm:min-h-0">Cancel</button>

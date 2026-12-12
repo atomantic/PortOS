@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Clapperboard, Plus, RotateCcw, X } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
@@ -47,7 +48,7 @@ function TextField({ id, label, value, placeholder = '', list, onCommit, multili
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label}</label>
-      {multiline ? <textarea id={id} {...props} rows={2} maxLength={CREDITS_OUTRO_LIMITS.blockTextMax} />
+      {multiline ? <LimitedTextarea id={id} {...props} rows={2} limit={CREDITS_OUTRO_LIMITS.blockTextMax} />
         : <input id={id} {...props} type="text" maxLength={maxLength} list={list}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />}
     </div>

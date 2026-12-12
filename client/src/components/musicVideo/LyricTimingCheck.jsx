@@ -1,7 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { formatTimecode } from '../../lib/formatters.js';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
+
+const TIMING_NOTE_LIMIT = 4000;
 
 const EMPTY_DRAFT = { cast: '', environments: '', visualLanguage: '', motionLanguage: '', guideArtifactId: null,
   lyricsMode: 'vocal', timingStatus: 'provisional', timingNotes: '', storyboard: [] };
@@ -156,19 +159,19 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
           <label htmlFor={notesId} className="block text-xs text-port-text-muted">
             Notes (optional)
           </label>
-          <textarea id={notesId} rows={2} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)}
+          <LimitedTextarea id={notesId} rows={2} limit={TIMING_NOTE_LIMIT} value={notes} onChange={(e) => setNotes(e.target.value)}
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm" />
           {stale && mode === 'vocal' && (
             <p role="status" className="text-xs text-port-warning">The master or the word times changed since you verified them. Listen again, then re-verify.</p>
           )}
           {mode === 'vocal' ? (
             <button type="button" className={buttonClass}
-              disabled={busy || lyrics.lines === 0 || !playable}
+              disabled={busy || lyrics.lines === 0 || !playable || isTextOverLimit(notes, TIMING_NOTE_LIMIT)}
               onClick={() => (stale ? reverify() : write({ lyricsMode: 'vocal', timingStatus: 'verified', timingNotes: notes.trim() }))}>
               {stale ? 'Timing still looks right' : 'Timing looks right'}
             </button>
           ) : (
-            <button type="button" className={buttonClass} disabled={busy}
+            <button type="button" className={buttonClass} disabled={busy || isTextOverLimit(notes, TIMING_NOTE_LIMIT)}
               onClick={() => write({ lyricsMode: 'instrumental', timingNotes: notes.trim() })}>
               Confirm instrumental
             </button>

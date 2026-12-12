@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { uploadGalleryImage } from '../../services/apiImageVideo.js';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +16,8 @@ import { MUSIC_VIDEO_MAX_REFERENCES, pullUniverseCanonReferences } from '../../l
 import { uuidv4 } from '../../lib/uuid.js';
 import MoodBoardReferenceStrip from '../moodBoard/MoodBoardReferenceStrip.jsx';
 import toast from '../ui/Toast';
+
+const CAPTION_LIMIT = 500;
 
 const ROLES = [
   ['mood', 'Mood'], ['character', 'Character'], ['wardrobe', 'Wardrobe'],
@@ -267,7 +270,7 @@ export default function LookReferencesPanel({ project, onSave, onSaveSpec, onAdd
               <div className="min-w-0 flex-1 space-y-1">
                 <span className="block text-[11px] text-port-text-muted">Style upload</span>
                 <label htmlFor={idFor(`caption-${index}`)} className="sr-only">Style caption {index + 1}</label>
-                <textarea id={idFor(`caption-${index}`)} value={ref.caption || ''} maxLength={500} rows={2}
+                <LimitedTextarea id={idFor(`caption-${index}`)} value={ref.caption || ''} limit={CAPTION_LIMIT} rows={2}
                   placeholder="Palette, lighting, lens, grain"
                   onChange={(e) => changeUploads(uploads.map((item, i) => (i === index ? { ...item, caption: e.target.value } : item)))}
                   className="block w-full min-w-0 max-w-full rounded border border-port-border bg-port-bg p-1 text-sm" />
@@ -307,7 +310,7 @@ export default function LookReferencesPanel({ project, onSave, onSaveSpec, onAdd
             onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ''; upload(files); }}
             className="block w-full min-w-0 max-w-full text-sm min-h-[44px]" />
         </label>
-        <button type="button" disabled={!dirty || busy} onClick={saveUploads} className="min-h-[44px] rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save style uploads'}</button>
+        <button type="button" disabled={!dirty || busy || uploads.some(ref => isTextOverLimit(ref.caption, CAPTION_LIMIT))} onClick={saveUploads} className="min-h-[44px] rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save style uploads'}</button>
       </fieldset>
       {dirty && <p className="text-xs text-port-warning">Save the style uploads before starting generation.</p>}
     </section>

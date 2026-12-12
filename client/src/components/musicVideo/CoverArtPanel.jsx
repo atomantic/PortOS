@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import PublishFramePicker from './publish/PublishFramePicker.jsx';
 import { useEffect, useState } from 'react';
 import { Download, Image as ImageIcon, Images, Sparkles } from '../icons';
@@ -5,6 +6,8 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';
 import CoverLetteringPanel from './CoverLetteringPanel.jsx';
 import PublishCard from './publish/PublishCard.jsx';
+
+const DIRECTION_LIMIT = 1500;
 
 const MAX_SOURCES = 24;
 
@@ -155,16 +158,16 @@ export default function CoverArtPanel({ project, publishKit }) {
         <label htmlFor={idFor('notes')} className="block text-[11px] text-port-text-muted">
           {art.design ? 'Adjust the style or the image (optional)' : 'Style direction for this song (optional)'}
         </label>
-        <textarea id={idFor('notes')} value={notes} maxLength={1500} rows={2} onChange={(e) => setNotes(e.target.value)}
+        <LimitedTextarea id={idFor('notes')} value={notes} limit={DIRECTION_LIMIT} rows={2} onChange={(e) => setNotes(e.target.value)}
           placeholder={art.design ? 'Bigger title, warmer light, less contrast' : 'Grainy black and white, tiny lowercase type'}
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={restyle} disabled={busy}
+          <button type="button" onClick={restyle} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
             className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
             <Sparkles size={13} /> {publishKit.designing ? 'Designing…' : (art.design ? 'Restyle the lettering' : 'Design the cover')}
           </button>
           {/* Disabled only while this click is in flight, never by `pending`: the server tells a live render from one a restart lost. */}
-          <button type="button" onClick={generate} disabled={busy}
+          <button type="button" onClick={generate} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
             className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
             <ImageIcon size={13} /> {publishKit.requestingImage ? (art.design ? 'Queuing the image…' : 'Designing, then queuing…') : 'Make a new image'}
           </button>

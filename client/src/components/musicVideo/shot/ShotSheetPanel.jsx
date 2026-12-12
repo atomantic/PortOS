@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { inputXsShrinkClass as inputCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from '../../icons';
@@ -5,7 +6,6 @@ import ColorMatchBoard from '../ColorMatchBoard.jsx';
 import StageSection from '../StageSection.jsx';
 import ShotSheetAi from './ShotSheetAi.jsx';
 import ScenePoster from '../scene/ScenePoster.jsx';
-import AutoSizeTextarea from '../../ui/AutoSizeTextarea.jsx';
 import { musicVideoImageSrc, scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { uuidv4 } from '../../../lib/uuid.js';
@@ -26,7 +26,7 @@ function SheetText({ label, value = '', rows = 2, disabled, onCommit, maxLength 
   // A save or an AI fill elsewhere replaces what's shown.
   if (value !== saved) { setSaved(value); setDraft(value); }
   return (
-    <AutoSizeTextarea aria-label={label} rows={rows} value={draft} disabled={disabled} maxLength={maxLength}
+    <LimitedTextarea autoSize aria-label={label} rows={rows} value={draft} disabled={disabled} limit={maxLength}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => { if (draft !== value) onCommit(draft); }}
       className={inputCls} />

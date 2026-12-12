@@ -1,9 +1,13 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { bareButtonClass as buttonClass, inputClass } from './controlClasses.js';
 import { useState } from 'react';
 import { Pencil, Plus, Save, Trash2 } from '../icons';
 
 // Caps mirror musicVideoCastAndSetsDirectionTextEditSchema / CAST_SETS_LIMITS.
 const MAX = { rules: 6, expressions: 8, props: 6, elements: 4 };
+
+const TEXT_LIMITS = { look: 500, signature: 1000, summary: 1000 };
+const DESCRIPTION_LIMIT = 1000;
 
 const draftFrom = (direction = {}) => {
   const d = direction || {};
@@ -68,10 +72,13 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
     );
   }
 
-  const textField = (key, label, max, rows = 2) => (
+  const overLimit = Object.entries(TEXT_LIMITS).some(([key, limit]) => isTextOverLimit(draft[key], limit))
+    || [...draft.props, ...draft.elements].some(item => isTextOverLimit(item.description, DESCRIPTION_LIMIT));
+
+  const textField = (key, label, rows = 2) => (
     <div className="sm:col-span-2">
       <label htmlFor={idFor(key)} className="text-xs">{label}</label>
-      <textarea id={idFor(key)} rows={rows} maxLength={max} className={inputClass} value={draft[key]} onChange={(e) => set(key, e.target.value)} />
+      <LimitedTextarea id={idFor(key)} rows={rows} limit={TEXT_LIMITS[key]} className={inputClass} value={draft[key]} onChange={(e) => set(key, e.target.value)} />
     </div>
   );
   const itemRows = (list, label, withOwner) => draft[list].map((item, index) => (
@@ -88,7 +95,7 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
       )}
       <div className="sm:col-span-2">
         <label htmlFor={idFor(`${list}-${index}-description`)} className="text-xs">Description</label>
-        <textarea id={idFor(`${list}-${index}-description`)} rows={2} maxLength={1000} className={inputClass} value={item.description} onChange={(e) => setItem(list, index, 'description', e.target.value)} />
+        <LimitedTextarea id={idFor(`${list}-${index}-description`)} rows={2} limit={DESCRIPTION_LIMIT} className={inputClass} value={item.description} onChange={(e) => setItem(list, index, 'description', e.target.value)} />
       </div>
       <button type="button" onClick={() => removeItem(list, index)} aria-label={`Remove ${label.toLowerCase()} ${index + 1}`} className={`${buttonClass} text-port-text-muted`}>
         <Trash2 size={14} aria-hidden="true" /> Remove
@@ -100,10 +107,10 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
     <fieldset disabled={busy} className="w-full min-w-0 space-y-3 rounded border border-port-border p-2">
       <legend className="px-1 text-xs text-port-text-muted">Edit direction text</legend>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {textField('look', 'Look', 500)}
-        {textField('signature', 'Protagonist signature', 1000)}
-        {textField('rules', `Protagonist rules (one per line, up to ${MAX.rules})`, undefined, 3)}
-        {textField('expressions', `Expressions (one per line, up to ${MAX.expressions})`, undefined, 3)}
+        {textField('look', 'Look')}
+        {textField('signature', 'Protagonist signature')}
+        {textField('rules', `Protagonist rules (one per line, up to ${MAX.rules})`, 3)}
+        {textField('expressions', `Expressions (one per line, up to ${MAX.expressions})`, 3)}
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium">Props</p>
@@ -115,7 +122,7 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
         )}
       </div>
       <div className="space-y-2">
-        {textField('summary', 'Overlay concept', 1000)}
+        {textField('summary', 'Overlay concept')}
         {itemRows('elements', 'Overlay element', false)}
         {draft.elements.length < MAX.elements && (
           <button type="button" onClick={() => addItem('elements', { name: '', description: '' })} className={`${buttonClass} border border-port-border`}>
@@ -125,7 +132,7 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
       </div>
       <p className="text-xs text-port-text-muted">Saving changes only these words: nothing re-renders and the approval stays. A prop or element without a name and description is left out. Rebuild the guide to show the new text.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!dirty} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className={`${buttonClass} bg-port-accent text-white`}>
+        <button type="button" disabled={!dirty || overLimit} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className={`${buttonClass} bg-port-accent text-white`}>
           <Save size={14} aria-hidden="true" /> Save direction text
         </button>
         <button type="button" onClick={() => { setDraft(draftFrom(direction)); setOpen(false); }} className={`${buttonClass} text-port-text-muted`}>Cancel</button>

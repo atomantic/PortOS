@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import Drawer from '../../Drawer.jsx';
 import MediaImage from '../../MediaImage.jsx';
@@ -89,7 +90,7 @@ function RefineForm({ data, projectId, sceneId, sourceId, onClose }) {
       {!model?.enabled && <p className="text-port-warning">Sign in to Gemini in PortOS Browser or configure a fal.ai key in Settings to refine this clip.</p>}
       <label htmlFor={`${fieldId}-prompt`} className="block space-y-1">
         <span className="font-medium">Edit prompt</span>
-        <textarea id={`${fieldId}-prompt`} className={field} rows={4} value={prompt} maxLength={maxPromptChars} disabled={pending}
+        <LimitedTextarea id={`${fieldId}-prompt`} className={field} rows={4} value={prompt} limit={maxPromptChars} disabled={pending}
           placeholder="Keep the camera movement and change only the color of the bike…"
           onChange={(event) => setPrompt(event.target.value)} />
       </label>

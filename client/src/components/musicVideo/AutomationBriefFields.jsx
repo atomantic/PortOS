@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { inputClass } from './controlClasses.js';
 import AutomationToolChips from './AutomationToolChips.jsx';
 import MusicVideoLlmPicker from './MusicVideoLlmPicker.jsx';
@@ -6,6 +7,8 @@ import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS } from '../../lib/musicVideoAutomation.
 
 // The LLM stages a saved project runs from its brief. The brief and lyric
 // stages belong to an autonomous run, which keeps its own pins on the run.
+export const AUTOMATION_GUIDANCE_LIMIT = 8000;
+
 const PROJECT_LLM_STAGES = ['castAndSets', 'plan', 'authoring'];
 /** Tool picker + guidance + direction LLM + budget for an automation-first music video. */
 export default function AutomationBriefFields({ idPrefix, draft, onChange }) {
@@ -32,10 +35,10 @@ export default function AutomationBriefFields({ idPrefix, draft, onChange }) {
       </fieldset>
       <div>
         <label htmlFor={`${idPrefix}-guidance`} className="block text-xs text-port-text-muted mb-1">Guidance</label>
-        <textarea
+        <LimitedTextarea
           id={`${idPrefix}-guidance`}
           rows={3}
-          maxLength={8000}
+          limit={AUTOMATION_GUIDANCE_LIMIT}
           value={draft.guidance}
           onChange={(e) => onChange({ guidance: e.target.value })}
           placeholder="Story, tone, pacing, what to avoid — the agent plans every shot against this."

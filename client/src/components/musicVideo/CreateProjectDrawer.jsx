@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react';
 import ListLoadError from '../ui/ListLoadError';
 import Drawer from '../Drawer.jsx';
 import YoutubeImportControls from './YoutubeImportControls.jsx';
-import AutomationBriefFields from './AutomationBriefFields.jsx';
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import AutomationBriefFields, { AUTOMATION_GUIDANCE_LIMIT } from './AutomationBriefFields.jsx';
 import MoodBoardReferenceStrip from '../moodBoard/MoodBoardReferenceStrip.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { formatDurationSec } from '../../lib/formatters.js';
@@ -86,7 +87,10 @@ export default function CreateProjectDrawer({
       closeOnEsc={false}
       closeOnBackdrop={false}
     >
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={event => {
+        if (isTextOverLimit(form.automation?.guidance, AUTOMATION_GUIDANCE_LIMIT)) event.preventDefault();
+        else onSubmit(event);
+      }} className="space-y-4">
         {/* 1. Track selection — first element in the creation flow */}
         <div className="space-y-2 bg-port-bg/40 border border-port-border rounded-lg p-3">
           <label htmlFor="mv-track" className="block text-xs font-medium text-port-text">
@@ -251,7 +255,7 @@ export default function CreateProjectDrawer({
         {/* 6. Submit Button */}
         <button
           type="submit"
-          disabled={youtube.createJob.active || submitting || !form.name.trim() || !!universeRefusal}
+          disabled={youtube.createJob.active || submitting || !form.name.trim() || !!universeRefusal || isTextOverLimit(form.automation?.guidance, AUTOMATION_GUIDANCE_LIMIT)}
           className="w-full flex items-center justify-center gap-1 bg-port-accent text-white rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50"
         >
           <Plus size={16} /> {submitting ? 'Creating…' : (autopilot ? 'Create autopilot project' : 'Create')}

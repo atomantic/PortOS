@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useState } from 'react';
 import { Sparkles } from '../../icons';
@@ -9,6 +10,8 @@ import { proposeMusicVideoPrevizEdit } from '../../../services/apiMusicVideo.js'
 import { saveCatalogWorld } from '../../../services/apiCatalog.js';
 import { formatCount, plural } from '../../../lib/formatters.js';
 import { worldClockText } from '../../../../../server/lib/worldMap.js';
+
+const INSTRUCTION_LIMIT = 4000;
 
 const inputCls = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs';
 const PART_ORDER = ['world', 'timeline', 'vehicles', 'cuts', 'pawnColors', 'cameraStyles'];
@@ -104,13 +107,13 @@ export default function PrevizAi({ project, world, worldId, places, previz, disa
   return (
     <section aria-label="Edit the previz with AI" className="min-w-0 space-y-2 rounded border border-port-border p-2 text-xs">
       <DefaultModelRunsOn />
-      <textarea aria-label="What to change in the previz" rows={3} maxLength={4000} value={instruction} onChange={(event) => setInstruction(event.target.value)}
+      <LimitedTextarea aria-label="What to change in the previz" rows={3} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(event) => setInstruction(event.target.value)}
         placeholder="e.g. Put the station at the far east end of the main road, and in shot 1 have the friend walk on the lead's right while the lead turns the camera to them" className={inputCls} />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={buttonCls} disabled={busy || disabled || !instruction.trim()} onClick={() => ask(false)}>
+        <button type="button" className={buttonCls} disabled={busy || disabled || !instruction.trim() || isTextOverLimit(instruction, INSTRUCTION_LIMIT)} onClick={() => ask(false)}>
           <Sparkles size={12} aria-hidden="true" /> {busy ? 'Asking…' : 'Propose changes'}
         </button>
-        <button type="button" className={buttonCls} disabled={busy || !instruction.trim()} onClick={() => ask(true)}>Show full prompt</button>
+        <button type="button" className={buttonCls} disabled={busy || !instruction.trim() || isTextOverLimit(instruction, INSTRUCTION_LIMIT)} onClick={() => ask(true)}>Show full prompt</button>
         <span className="text-port-text-muted">Nothing saves until you review it and press Apply.</span>
       </div>
       {error && <p role="alert" className="text-port-error">{error}</p>}
