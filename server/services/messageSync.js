@@ -776,28 +776,31 @@ export async function logMessageTouchpoints(account, messages = []) {
 export async function recordMessageActivity(account, messages = []) {
   const { messageActivityCandidates, recordEvents, shortSummary } = await import('./humanActivity.js');
   const transport = MESSAGE_ACCOUNT_TRANSPORT[account.type];
-  const exportIdentity = transport?.bridgeActivityFormat === 'chat-export';
-  const candidates = transport?.bridge ? messages.flatMap(row => {
-    const happenedAt = row.date || row.happenedAt;
-    const externalId = exportIdentity ? row.externalId : row.activityIdentity || messageIngestionIdentity(row);
-    if (!happenedAt || !externalId) return [];
-    const outgoing = row.labels?.includes('SENT') === true;
-    const conversationId = `${account.id}:${row.chatId}`;
-    return [chatActivityCandidate({
-      source: account.type,
-      accountId: account.id,
-      dedupeKey: exportIdentity ? `${account.id}:${externalId}` : `msg:${account.id || 'x'}:${externalId}`,
-      outgoing,
-      happenedAt,
-      title: row.subject || '(no subject)',
-      summary: exportIdentity ? row.bodyText.slice(0, 300) : shortSummary(row.bodyText || row.snippet || ''),
-      participants: chatBridgeCounterparts(row),
-      handle: row.from?.phone || row.from?.handle || row.from?.email,
-      metadata: exportIdentity
-        ? { chatTitle: row.subject, chatScope: conversationId, conversationId, sender: row.from?.name, direction: outgoing ? 'sent' : 'received' }
-        : { threadId: row.threadId || null, externalId, channel: account.type },
-    })];
-  }) : messageActivityCandidates(account, messages);
+  let candidates;
+  if (transport?.bridgeActivityFormat === 'chat-export') {
+    const { whatsappActivityCandidates } = await import('./messageBridges/whatsappMessages.js');
+    candidates = whatsappActivityCandidates(account, messages);
+  } else if (transport?.bridge) {
+    candidates = messages.flatMap(row => {
+      const happenedAt = row.date || row.happenedAt;
+      const externalId = row.activityIdentity || messageIngestionIdentity(row);
+      if (!happenedAt || !externalId) return [];
+      return [chatActivityCandidate({
+        source: account.type,
+        accountId: account.id,
+        dedupeKey: `msg:${account.id || 'x'}:${externalId}`,
+        outgoing: row.labels?.includes('SENT') === true,
+        happenedAt,
+        title: row.subject || '(no subject)',
+        summary: shortSummary(row.bodyText || row.snippet || ''),
+        participants: chatBridgeCounterparts(row),
+        handle: row.from?.phone || row.from?.handle || row.from?.email,
+        metadata: { threadId: row.threadId || null, externalId, channel: account.type },
+      })];
+    });
+  } else {
+    candidates = messageActivityCandidates(account, messages);
+  }
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
   return recordEvents(candidates);
 }

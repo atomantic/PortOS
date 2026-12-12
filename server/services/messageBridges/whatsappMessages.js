@@ -1,5 +1,6 @@
 // Maps WhatsApp chat deliveries into the account inbox and the WhatsApp activity format used by chat exports.
-import { chatBridgeMessage } from './chatBridgeMessage.js';
+import { chatActivityCandidate } from './chatActivity.js';
+import { chatBridgeCounterparts, chatBridgeMessage } from './chatBridgeMessage.js';
 
 const directJid = /^\d+@(s\.whatsapp\.net|lid)$/;
 const groupJid = /^[\d-]+@g\.us$/;
@@ -40,4 +41,23 @@ export function whatsappMessageBatch(items) {
     (fromMe ? sentMessages : messages).push(row);
   }
   return { messages, sentMessages };
+}
+
+export function whatsappActivityCandidates(account, rows) {
+  return rows.map(row => {
+    const outgoing = row.labels.includes('SENT');
+    const conversationId = `${account.id}:${row.chatId}`;
+    return chatActivityCandidate({
+      source: 'whatsapp',
+      accountId: account.id,
+      dedupeKey: `${account.id}:${row.externalId}`,
+      outgoing,
+      happenedAt: row.date,
+      title: row.subject,
+      summary: row.bodyText.slice(0, 300),
+      participants: chatBridgeCounterparts(row),
+      handle: row.from?.phone || row.from?.handle,
+      metadata: { chatTitle: row.subject, chatScope: conversationId, conversationId, sender: row.from?.name, direction: outgoing ? 'sent' : 'received' },
+    });
+  });
 }
