@@ -69,6 +69,33 @@ describe('LayeredIntelligenceTab last-run status', () => {
     expect(screen.getByText(/no usable answer/i)).toBeInTheDocument();
   });
 
+  it('shows the read and sent counts and marks a source shortened', () => {
+    const run = li({
+      lastRunAt: '2026-07-09T20:29:05.000Z',
+      lastRunAction: 'no-op',
+      lastRunSources: [{ name: 'Custom cmd source 1', chars: 20000, sentChars: 8000 }],
+    });
+    render(<LayeredIntelligenceTab li={run} onChange={noop} providers={[]} isPortos loaded />);
+    fireEvent.click(screen.getByText('Source details'));
+    expect(screen.getByText('Custom cmd source 1')).toBeVisible();
+    expect(screen.getByText('20,000 read · 8,000 sent')).toBeVisible();
+    expect(screen.getByText('Shortened')).toBeVisible();
+  });
+
+  it('shows a refused run and its source sizes in the last-run summary', () => {
+    const run = li({
+      lastRunAt: '2026-07-09T20:29:05.000Z',
+      lastRunAction: 'refused',
+      lastRunReason: 'Input exceeds the budget for example-model. Sources: GOALS.md (14000 characters).',
+      lastRunSources: [{ name: 'GOALS.md', chars: 14000, sentChars: 0 }],
+    });
+    render(<LayeredIntelligenceTab li={run} onChange={noop} providers={[]} isPortos loaded />);
+    expect(screen.getByText(/Run refused.*GOALS.md/)).toBeVisible();
+    fireEvent.click(screen.getByText('Source details'));
+    expect(screen.getByText('14,000 read · 0 sent')).toBeVisible();
+    expect(screen.queryByText('Shortened')).not.toBeInTheDocument();
+  });
+
   it('omits the last-run line before the loop has ever run', () => {
     render(<LayeredIntelligenceTab li={li()} onChange={noop} providers={[]} isPortos loaded />);
     expect(screen.queryByText(/Last run/i)).not.toBeInTheDocument();

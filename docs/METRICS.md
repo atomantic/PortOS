@@ -134,3 +134,10 @@ Intelligence):
 
 That keeps `METRICS.md` as the human-readable map while the loop reasons over fresh
 numbers each run.
+
+Layered Intelligence includes enabled repository documents in full, including
+custom file sources. HTTP and command sources contribute up to 8,000 characters
+each, and their prompt blocks state the original length when shortened. If the
+assembled prompt exceeds the resolved model's input budget, the run stops before
+dispatch. **Last run** in the app's Intelligence tab shows the refusal and source
+sizes. **Source details** shows how many characters the run read and sent.

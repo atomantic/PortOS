@@ -249,7 +249,7 @@ export async function buildTaskInput({ app } = {}) {
   // record the last-run outcome HERE (mirrors the old handler's settle()) so the
   // Intelligence tab's "Last run: parked / skipped" explanation stays accurate.
   const skip = async (action, reason) => {
-    await recordRun(app, { action, reason })
+    await recordRun(app.id, { action, reason })
     return { skip: { reason } }
   }
 
@@ -291,8 +291,9 @@ export async function buildTaskInput({ app } = {}) {
   // The resolved tracker coords flow into gatherSources so the plannedWork source
   // (#2698) can read the app's committed backlog off the SAME tracker the loop
   // files to — gatherSources has no other way to know where work lives.
+  const customSourceSizes = new Map()
   const [sources, issuesRead] = await Promise.all([
-    gatherSources(app, config, { tracker: { filer, forgeCli, cwd, jira }, isPortos }),
+    gatherSources(app, config, { tracker: { filer, forgeCli, cwd, jira }, isPortos, customSourceSizes }),
     readIssues({ filer, forgeCli, cwd, jira, config })
   ])
   const { openIssues, existingIssues, trackerReadFailed } = issuesRead
@@ -418,13 +419,14 @@ export async function buildTaskInput({ app } = {}) {
     computeLiExecutionHealth(liTaskStats, noticeOutcomes)
   )
 
-  const prompt = buildPrompt({ app, config, sources, openIssues, isPortos, outcomesReport, selfEvalReport, deliveryThrottleReport, proposalExecutionReport, crossReferenceReport, hardExclusionNotice }) + buildCompletionContract()
+  const sourceSizes = []
+  const prompt = buildPrompt({ app, config, sources, openIssues, isPortos, outcomesReport, selfEvalReport, deliveryThrottleReport, proposalExecutionReport, crossReferenceReport, hardExclusionNotice, customSourceSizes, sourceSizes }) + buildCompletionContract()
   // Option A: surface the fully-resolved LI agent provider/model (from
   // resolveLiAgentProvider — per-app override, else the resolved schedule pin) so
   // the generator pins the AGENT to it. Resolving the pin HERE (not delegating it
   // to the generator's interval.providerId) keeps this hook the single source of
   // truth for LI's provider.
-  return { prompt, providerId: agent.providerId, model: agent.model }
+  return { prompt, providerId: agent.providerId, model: agent.model, hookMetadata: { liSourceSizes: sourceSizes } }
 }
 
 /**
@@ -497,15 +499,16 @@ function filedRef(key, number) {
  * Re-reads the current stored config and merges only these fields so a mid-run
  * user config edit isn't clobbered.
  */
-async function recordRun(app, outcome = {}) {
+export async function recordRun(appId, outcome = {}) {
   const patch = {
     lastRunAt: new Date().toISOString(),
     lastRunAction: outcome.action ?? null,
     lastRunReason: outcome.reason ?? null,
-    lastRunRef: filedRef(outcome.filedKey, outcome.filedNumber)
+    lastRunRef: filedRef(outcome.filedKey, outcome.filedNumber),
+    lastRunSources: outcome.sourceSizes ?? null
   }
-  await updateAppLayeredIntelligence(app.id, patch).catch((err) => {
-    console.error(`❌ Layered Intelligence: failed to record run for ${app.id}: ${err.message}`)
+  await updateAppLayeredIntelligence(appId, patch).catch((err) => {
+    console.error(`❌ Layered Intelligence: failed to record run for ${appId}: ${err.message}`)
   })
 }
 
@@ -542,14 +545,14 @@ async function defaultEnqueueHandoff(taskData) {
  * agent, and records the run. Every terminal path records an outcome so the UI's
  * last-run status matches what happened. Injectable deps for tests.
  */
-export async function processTaskOutput({ appId, success, payload, agentId } = {}, deps = {}) {
+export async function processTaskOutput({ appId, success, payload, agentId, task } = {}, deps = {}) {
   const { enqueueHandoff = defaultEnqueueHandoff, now = Date.now() } = deps
   if (!appId) return { action: 'no-op', reason: 'no-app' }
   const app = await getAppById(appId).catch(() => null)
   if (!app) return { action: 'no-op', reason: 'app-not-found' }
 
   const settle = async (outcome) => {
-    await recordRun(app, outcome)
+    await recordRun(app.id, { ...outcome, sourceSizes: task?.metadata?.liSourceSizes })
     return { app: app.id, ...outcome }
   }
 

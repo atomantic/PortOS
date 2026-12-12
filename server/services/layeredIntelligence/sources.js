@@ -8,6 +8,7 @@
 
 import { join, resolve, relative, isAbsolute } from 'path';
 import { existsSync } from 'fs';
+import { StringDecoder } from 'node:string_decoder';
 import { realpath } from 'fs/promises';
 import { tryReadFile, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
@@ -269,9 +270,10 @@ export function renderChurnSignals(metricsByType, { maxItems = CHURN_SIGNAL_MAX_
  * Missing files degrade to omitted keys, never throws. `openIssues` is gathered
  * separately by the handler (it shells out to the forge). `tracker`
  * (`{ filer, forgeCli, cwd, jira }`, resolved by the caller) enables the
- * plannedWork source — absent, that source is simply skipped.
+ * plannedWork source — absent, that source is simply skipped. An optional
+ * customSourceSizes map records original sizes for the prompt builder.
  */
-export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShellSources, tracker = null, isPortos = false } = {}) {
+export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShellSources, tracker = null, isPortos = false, customSourceSizes } = {}) {
   const out = {};
   const src = config.sources || {};
   const repo = app.repoPath;
@@ -287,14 +289,14 @@ export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShe
 
   if (src.goals && repo) {
     const goals = await tryReadFile(join(repo, 'GOALS.md'));
-    if (goals) out.goals = goals.slice(0, 8000);
+    if (goals) out.goals = goals;
   }
   if (src.appMetrics && repo) {
     // The app's own success/performance metrics doc (the METRICS.md convention,
     // see docs/METRICS.md) — where a managed app records what "performing well"
     // means. Absent → omitted (the reasoner may then propose adding one).
     const metrics = await tryReadFile(join(repo, 'METRICS.md'));
-    if (metrics) out.appMetrics = metrics.slice(0, 8000);
+    if (metrics) out.appMetrics = metrics;
   }
   if (src.productMetrics && isPortos) {
     // Product-success signals come from PortOS's local stores rather than a
@@ -306,11 +308,11 @@ export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShe
   }
   if (src.planMd && repo) {
     const plan = await tryReadFile(join(repo, 'PLAN.md'));
-    if (plan) out.planMd = plan.slice(0, 8000);
+    if (plan) out.planMd = plan;
   }
   if (src.healthReport && repo) {
     const health = await tryReadFile(join(repo, 'HEALTH_REPORT.md'));
-    if (health) out.healthReport = health.slice(0, 8000);
+    if (health) out.healthReport = health;
   }
   if (src.plannedWork && tracker) {
     // The committed backlog (#2698). Unlike the file sources above, an EMPTY or
@@ -398,24 +400,46 @@ export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShe
       if (churnSignals) out.churnSignals = churnSignals;
     }
   }
-  for (const custom of src.custom || []) {
+  for (const [index, custom] of (src.custom || []).entries()) {
     const key = customSourceKey(custom);
     if (!key) continue;
+    let sent;
+    let chars;
     if (custom.type === 'file' && typeof custom.ref === 'string' && repo) {
       const safe = await confineToRepo(repo, custom.ref);
       if (!safe) {
         console.warn(`⚠️ Layered Intelligence: custom source "${custom.ref}" escapes repo — skipped`);
         continue;
       }
-      const content = await tryReadFile(safe);
-      if (content) out[key] = content.slice(0, 8000);
+      sent = await tryReadFile(safe);
+      chars = sent?.length;
     } else if (custom.type === 'http' && typeof custom.url === 'string') {
       const content = await fetchHttpSource(custom.url);
-      if (content) out[key] = content.slice(0, 8000);
+      sent = content?.slice(0, 8000);
+      chars = content?.length;
     } else if (custom.type === 'cmd' && typeof custom.cmd === 'string' && repo) {
-      const content = await runShellCommand(custom.cmd, { cwd: repo, trustShellSources: await resolveTrustShell() });
-      if (content) out[key] = content.slice(0, 8000);
+      // bufferedSpawn returns a capped tail. Read the prefix and count the whole stream instead.
+      const decoder = new StringDecoder('utf8');
+      sent = '';
+      chars = 0;
+      const append = (text) => {
+        chars += text.length;
+        if (sent.length < 8000) sent = (sent + text).slice(0, 8000);
+      };
+      const result = await runShellCommand(custom.cmd, {
+        cwd: repo,
+        trustShellSources: await resolveTrustShell(),
+        onOutput: (chunk, stream) => {
+          if (stream === 'stdout') append(decoder.write(chunk));
+        },
+      });
+      if (result === null) continue;
+      append(decoder.end());
     }
+    if (!sent) continue;
+    out[key] = sent;
+    // Keep raw URLs and commands out of refusal messages and run details.
+    customSourceSizes?.set(key, { name: `Custom ${custom.type} source ${index + 1}`, chars });
   }
   return out;
 }
@@ -532,25 +556,25 @@ export async function fetchHttpSource(url, { timeoutMs = 10_000, fetchText = fet
  * `exec` is injectable for tests; `trustShellSources` is resolved by the caller
  * (`gatherSources`) from install settings and threaded in.
  *
- * Returns null on rejection / non-zero exit / timeout / no output so a failing or
- * denied command just omits the source key rather than throwing.
+ * Returns null on rejection, non-zero exit or timeout. With an output observer,
+ * an empty tail can still be a successful read because the caller saw the stream.
  */
-export async function runShellCommand(cmd, { cwd, timeoutMs = 15_000, exec = bufferedSpawn, trustShellSources = false } = {}) {
+export async function runShellCommand(cmd, { cwd, timeoutMs = 15_000, exec = bufferedSpawn, trustShellSources = false, onOutput } = {}) {
   if (typeof cmd !== 'string' || !cmd.trim()) return null;
   if (trustShellSources) {
     // Operator has explicitly opted this install into full-shell custom sources.
-    const { code, stdout } = await exec(cmd, [], { cwd, timeoutMs, shell: true });
+    const { code, stdout } = await exec(cmd, [], { cwd, timeoutMs, shell: true, onOutput });
     if (code !== 0) return null;
-    return (stdout || '').trim() || null;
+    return stdout?.trim() || (onOutput ? '' : null);
   }
   const check = validateUnattendedCommand(cmd);
   if (!check.valid) {
     console.warn(`⚠️ Layered Intelligence: custom cmd source "${cmd}" rejected — ${check.error} (unattended sources are limited to read-only inspection commands; enable settings.layeredIntelligence.trustShellSources to allow arbitrary shell commands)`);
     return null;
   }
-  const { code, stdout } = await exec(check.baseCommand, check.args, { cwd, timeoutMs, shell: false });
+  const { code, stdout } = await exec(check.baseCommand, check.args, { cwd, timeoutMs, shell: false, onOutput });
   if (code !== 0) return null;
-  return (stdout || '').trim() || null;
+  return stdout?.trim() || (onOutput ? '' : null);
 }
 
 /**
