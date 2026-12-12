@@ -4,7 +4,8 @@
  * preview and the attention row. Each step's own wiring is covered beside its
  * container in `components/musicVideo/stages/use*StageWiring.test.jsx`.
  */
-import { beforeAll, describe, it, expect, vi } from 'vitest';
+import { beforeAll, describe, it, expect, onTestFailed, vi } from 'vitest';
+import { createTestPhaseDiagnostics } from '../../../lib/testPhaseDiagnostics.js';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
   PROJECT_WITH_CLIP,
@@ -37,7 +38,10 @@ import socket from '../services/socket';
 installMusicVideoPageHooks();
 beforeAll(async () => {
   // Keep cold Vite transforms out of interaction waits on a loaded test host.
-  await import('../components/musicVideo/stages/ReviewStage.jsx');
+  await Promise.all([
+    import('../components/musicVideo/stages/ProduceStage.jsx'),
+    import('../components/musicVideo/stages/ReviewStage.jsx'),
+  ]);
 });
 
 describe('MusicVideo project load recovery (#9761)', () => {
@@ -437,21 +441,22 @@ describe('MusicVideo open project synchronization', () => {
   };
 
   it.each(['production event', 'rename reply'])('keeps a newer %s when an older reload resolves', async (source) => {
-    await openProject(initial, 'produce');
-    const resolveReload = await startReload();
+    const phase = createTestPhaseDiagnostics(onTestFailed);
+    await openProject(initial, 'produce', phase);
+    const resolveReload = await phase('register-project-reload', startReload);
     if (source === 'production event') {
-      await pushSocket('music-video:production', { projectId: initial.id, project: newer });
+      await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));
     } else {
       updateMusicVideoProject.mockResolvedValueOnce(newer);
       fireEvent.click(screen.getByRole('button', { name: 'Rename v1' }));
       fireEvent.change(screen.getByLabelText('Project title'), { target: { value: newer.name } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     }
-    await screen.findByRole('heading', { level: 2, name: newer.name });
+    await phase('show-newer-project', () => screen.findByRole('heading', { level: 2, name: newer.name }));
     getMusicVideoProject.mockResolvedValue(newer);
     const calls = getMusicVideoProject.mock.calls.length;
 
-    await act(async () => resolveReload({ ...initial, updatedAt: '2026-10-04T00:00:01Z' }));
+    await phase('settle-stale-reload', () => act(async () => resolveReload({ ...initial, updatedAt: '2026-10-04T00:00:01Z' })));
 
     expect(getMusicVideoProject).toHaveBeenCalledTimes(calls + 1);
     expect(screen.getByRole('heading', { level: 2, name: newer.name })).toBeInTheDocument();
