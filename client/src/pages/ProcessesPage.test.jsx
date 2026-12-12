@@ -5,15 +5,18 @@ import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getApps: vi.fn(),
+  saveRuntimeStartupList: vi.fn(),
   executeCommand: vi.fn(),
 }));
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
+vi.mock('../services/apiLocalLlm.js', () => ({ saveRuntimeStartupList: api.saveRuntimeStartupList }));
 vi.mock('../services/apiCommands.js', () => ({ executeCommand: api.executeCommand }));
 vi.mock('../components/apps/tabs/ProcessesTab', () => ({
   default: () => <div data-testid="processes-tab">Processes Tab</div>,
 }));
 vi.mock('../components/ui/Toast');
+import toast from '../components/ui/Toast';
 vi.mock('./AgentsPage', () => ({
   default: () => <p>Running AI agents</p>,
 }));
@@ -64,5 +67,32 @@ describe('ProcessesPage list resources (#12171)', () => {
     expect(await screen.findByText('No managed apps configured.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByTestId('processes-tab')).toBeInTheDocument();
+  });
+
+  it('saves the PM2 list through the runtime endpoint and reports success after it resolves', async () => {
+    api.getApps.mockResolvedValue([]);
+    let resolveSave;
+    api.saveRuntimeStartupList.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve; }));
+    render(<MemoryRouter initialEntries={['/devtools/processes']}><ProcessesPage /></MemoryRouter>);
+
+    await screen.findByText('No managed apps configured.');
+    fireEvent.click(screen.getByRole('button', { name: 'PM2 Save' }));
+    expect(api.saveRuntimeStartupList).toHaveBeenCalledWith({ silent: true });
+    expect(api.executeCommand).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    resolveSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('PM2 process list saved'));
+  });
+
+  it('shows the shared error toast and no success toast when the PM2 save fails', async () => {
+    api.getApps.mockResolvedValue([]);
+    api.saveRuntimeStartupList.mockRejectedValue(new Error('save failed'));
+    render(<MemoryRouter initialEntries={['/devtools/processes']}><ProcessesPage /></MemoryRouter>);
+
+    await screen.findByText('No managed apps configured.');
+    fireEvent.click(screen.getByRole('button', { name: 'PM2 Save' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('save failed'));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(api.executeCommand).not.toHaveBeenCalled();
   });
 });

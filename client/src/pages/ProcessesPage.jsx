@@ -1,11 +1,12 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useMemo, useCallback } from 'react';
 import { useMatch, useNavigate } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import { Activity, Cpu, Save } from '../components/icons';
 import ProcessesTab from '../components/apps/tabs/ProcessesTab';
 import toast from '../components/ui/Toast';
 import { getApps } from '../services/apiApps.js';
-import { executeCommand } from '../services/apiCommands.js';
+import { saveRuntimeStartupList } from '../services/apiLocalLlm.js';
+import { useAsyncAction } from '../hooks/useAsyncAction.js';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
 import TabPills from '../components/ui/TabPills';
@@ -39,7 +40,10 @@ export function ProcessesPage() {
 }
 
 function Pm2Processes() {
-  const [saving, setSaving] = useState(false);
+  const [savePm2List, saving] = useAsyncAction(async () => {
+    await saveRuntimeStartupList({ silent: true });
+    toast.success('PM2 process list saved');
+  });
 
   const fetchApps = useCallback(async () => {
     const list = await getApps({ silent: true });
@@ -61,22 +65,12 @@ function Pm2Processes() {
     return managedProcessNames.has(procName);
   }, [managedProcessNames]);
 
-  const handlePm2Save = async () => {
-    setSaving(true);
-    // executeCommand returns { commandId, status: 'started' } on success.
-    const result = await executeCommand('pm2 save').catch(() => null);
-    setSaving(false);
-    if (result?.commandId) {
-      toast.success('PM2 save queued');
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex justify-end">
         <button
           type="button"
-          onClick={handlePm2Save}
+          onClick={savePm2List}
           disabled={saving}
           className="px-3 sm:px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 text-sm sm:text-base"
         >

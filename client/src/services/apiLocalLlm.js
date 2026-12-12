@@ -296,8 +296,8 @@ export const removeMtplxModel = (model) =>
 // `pm2 save` — snapshot the running PM2 process list into the dump a boot-time
 // `pm2 resurrect` replays, so the local runtime servers come back after a
 // reboot. The privileged `pm2 startup` half stays a one-time operator command.
-export const saveRuntimeStartupList = () =>
-  request('/local-llm/save-startup', { method: 'POST' });
+export const saveRuntimeStartupList = (options = {}) =>
+  request('/local-llm/save-startup', { method: 'POST', ...options });
 
 // llama-server (DFlash 2 / Speculative Decoding) process controls
 export const getLlamaServerStatus = managedRuntimeRequests.llama.status;
