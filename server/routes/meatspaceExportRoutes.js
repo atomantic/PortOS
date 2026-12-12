@@ -14,6 +14,7 @@ import * as alcoholService from '../services/meatspace/meatspaceAlcohol.js';
 import * as nicotineService from '../services/meatspace/meatspaceNicotine.js';
 import * as healthService from '../services/meatspace/meatspaceHealth.js';
 import { getGoals } from '../services/identity.js';
+import { verifyMortalLoomStore } from '../services/mortalLoomSchema.js';
 
 const router = Router();
 
@@ -79,8 +80,15 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
   }
 
   const bloodTests = (bloodData?.tests || []).map(test => {
-    const { date, ...markers } = test;
-    return { id: crypto.randomUUID(), date, markers };
+    const markers = Object.fromEntries(Object.entries(test.markers ?? test)
+      .filter(([key, value]) => key !== 'date' && typeof value === 'number' && Number.isFinite(value)));
+    return {
+      id: typeof test.id === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(test.id)
+        ? test.id.toUpperCase()
+        : crypto.randomUUID().toUpperCase(),
+      date: test.date,
+      markers,
+    };
   });
 
   // Derive body entries from daily log (avoids re-reading the file via getBodyHistory)
@@ -93,14 +101,16 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
       bodyFatPct: e.body.fatPct ?? null,
     }));
 
-  const epigeneticTests = (epiData?.tests || []).map(test => ({
-    id: crypto.randomUUID(),
-    date: test.date,
-    chronologicalAge: test.chronologicalAge,
-    biologicalAge: test.biologicalAge,
-    paceOfAging: test.paceOfAging ?? null,
-    organScores: test.organScores ?? null,
-  }));
+  const epigeneticTests = (epiData?.tests || []).filter(test =>
+    typeof test.date === 'string' && Number.isFinite(test.chronologicalAge) && Number.isFinite(test.biologicalAge))
+    .map(test => ({
+      id: crypto.randomUUID(),
+      date: test.date,
+      chronologicalAge: test.chronologicalAge,
+      biologicalAge: test.biologicalAge,
+      paceOfAging: test.paceOfAging ?? null,
+      organScores: test.organScores ?? null,
+    }));
 
   const eyeExams = (eyeData?.exams || []).map(exam => ({
     id: crypto.randomUUID(),
@@ -180,6 +190,7 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
     goals,
   };
 
+  verifyMortalLoomStore(exportData);
   res.setHeader('Content-Disposition', 'attachment; filename="MortalLoom-export.json"');
   res.setHeader('Content-Type', 'application/json');
   res.json(exportData);
