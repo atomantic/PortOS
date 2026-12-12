@@ -12,8 +12,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { sanitizeLlmRoutePin } from '../../lib/llmRoutePin.js';
 import { persistedRenderPinFields } from '../../lib/renderTargets.js';
 import {
-  TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUS, TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L,
-  TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
+  TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_FORMAT, TABLETOP_FORMATS, TABLETOP_ITEM_STATUS,
+  TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
 } from '../../lib/tabletop/tabletopTemplates.js';
 import { tabletopRulesSchema } from '../../lib/tabletop/tabletopValidation.js';
 import {
@@ -51,6 +51,13 @@ function sanitizeRender(raw) {
   };
 }
 
+// Where an imported component came from (a Decks card), so a re-import
+// updates it in place instead of adding a duplicate.
+const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,120}$/;
+function sanitizeSource(raw) {
+  return raw && SOURCE_ID.test(raw.deckId) && SOURCE_ID.test(raw.cardKey) ? { deckId: raw.deckId, cardKey: raw.cardKey } : null;
+}
+
 function sanitizeComponent(raw) {
   if (typeof raw?.id !== 'string' || !TABLETOP_COMPONENT_KINDS.includes(raw.kind)) return null;
   const name = str(raw.name, L.COMPONENT_NAME_MAX);
@@ -72,6 +79,8 @@ function sanitizeComponent(raw) {
     imageRefs,
     primaryImageRef: imageRefs.includes(raw.primaryImageRef) ? raw.primaryImageRef : (imageRefs.at(-1) || null),
     render: sanitizeRender(raw.render),
+    cardBack: raw.kind === TABLETOP_COMPONENT_KIND.CARD && raw.cardBack === true,
+    source: sanitizeSource(raw.source),
   };
 }
 
@@ -116,6 +125,7 @@ export function sanitizeTabletopGame(raw) {
     id: raw.id,
     schemaVersion: SCHEMA_VERSION,
     name,
+    format: TABLETOP_FORMATS.includes(raw.format) ? raw.format : TABLETOP_FORMAT.BOARD,
     pitch: str(raw.pitch, L.PITCH_MAX),
     theme: str(raw.theme, L.STYLE_MAX),
     artStyle: str(raw.artStyle, L.STYLE_MAX),
@@ -155,13 +165,13 @@ export async function requireTabletopGame(id) {
   return game;
 }
 
-export async function createTabletopGame({ name, pitch = '' }) {
+export async function createTabletopGame({ name, pitch = '', format = TABLETOP_FORMAT.BOARD }) {
   const now = new Date().toISOString();
   const game = sanitizeTabletopGame({
-    id: newId('tabletop'), name, pitch, components: [], rulebook: [], writerHistory: [], createdAt: now, updatedAt: now,
+    id: newId('tabletop'), name, pitch, format, components: [], rulebook: [], writerHistory: [], createdAt: now, updatedAt: now,
   });
   await writeRaw(game.id, game);
-  console.log(`🎲 tabletop game created "${game.name}" (${game.id})`);
+  console.log(`🎲 tabletop ${game.format} game created "${game.name}" (${game.id})`);
   return game;
 }
 
@@ -186,7 +196,7 @@ export function mutateTabletop(id, mutator, { touch = true } = {}) {
 
 // PATCH semantics: a present field is applied (null clears nullable fields),
 // an absent field keeps the stored value.
-const GAME_FIELDS = ['name', 'pitch', 'theme', 'artStyle', 'players', 'playTimeMinutes', 'minAge', 'imageMode', 'imageModelId', 'writerLlm'];
+const GAME_FIELDS = ['name', 'format', 'pitch', 'theme', 'artStyle', 'players', 'playTimeMinutes', 'minAge', 'imageMode', 'imageModelId', 'writerLlm'];
 
 export function updateTabletopGame(id, patch) {
   return mutateTabletop(id, (current) => {
@@ -220,7 +230,7 @@ export function addComponents(id, inputs) {
   });
 }
 
-const COMPONENT_FIELDS = ['kind', 'name', 'group', 'quantity', 'text', 'notes', 'prompt', 'size', 'status'];
+const COMPONENT_FIELDS = ['kind', 'name', 'group', 'quantity', 'text', 'notes', 'prompt', 'size', 'status', 'cardBack'];
 
 function patchComponentIn(current, componentId, apply) {
   const index = current.components.findIndex((c) => c.id === componentId);
@@ -242,6 +252,83 @@ export function updateComponent(id, componentId, patch) {
     if (!next) throw new ServerError('Component not found', { status: 404, code: 'NOT_FOUND' });
     return next;
   });
+}
+
+const sourceKey = (source) => (source?.deckId && source?.cardKey ? `${source.deckId}\u0000${source.cardKey}` : null);
+
+// Keep the designer's text, notes and an approval of the same image. A new
+// active image is a different review: the incoming status (approved only when
+// that exact image was signed off) replaces the stale one. The active image
+// is placed last so a capped history cannot drop it.
+function refreshImported(existing, entry) {
+  const incoming = Array.isArray(entry.imageRefs) ? entry.imageRefs.filter((ref) => typeof ref === 'string' && ref) : [];
+  const primary = typeof entry.primaryImageRef === 'string' && entry.primaryImageRef ? entry.primaryImageRef : null;
+  const nextPrimary = primary || existing.primaryImageRef || null;
+  const imageRefs = [...new Set([...existing.imageRefs, ...incoming].filter((ref) => ref && ref !== nextPrimary))];
+  if (nextPrimary) imageRefs.push(nextPrimary);
+  const imageChanged = nextPrimary !== (existing.primaryImageRef || null);
+  return {
+    ...existing,
+    name: entry.name || existing.name,
+    group: existing.group, // The display label can also be a saved game rule reference.
+    cardBack: entry.cardBack === undefined ? existing.cardBack : entry.cardBack === true,
+    imageRefs,
+    primaryImageRef: nextPrimary,
+    status: imageChanged && entry.status ? entry.status : existing.status,
+  };
+}
+
+/**
+ * Add or refresh imported components. An entry whose `source` matches an
+ * existing component refreshes that component in place (so a second import
+ * does not duplicate it, even twice in one batch) and keeps the designer's
+ * rules text and notes. Returns `{ components, added, updated }`.
+ */
+export function mergeImportedComponents(components, entries, makeId = () => newId('cmp')) {
+  const next = components.map((component) => ({ ...component }));
+  const bySource = new Map();
+  next.forEach((component, index) => {
+    const key = sourceKey(component.source);
+    if (!key) return;
+    const at = bySource.get(key);
+    if (at) at.push(index);
+    else bySource.set(key, [index]);
+  });
+  let added = 0;
+  let updated = 0;
+  for (const entry of entries) {
+    const key = sourceKey(entry.source);
+    const indexes = key ? bySource.get(key) : undefined;
+    if (!indexes) {
+      next.push({ status: TABLETOP_ITEM_STATUS.DRAFT, ...entry, id: makeId(), render: null });
+      if (key) bySource.set(key, [next.length - 1]);
+      added += 1;
+      continue;
+    }
+    for (const at of indexes) next[at] = refreshImported(next[at], entry);
+    updated += 1;
+  }
+  return { components: next, added, updated };
+}
+
+/**
+ * Add or refresh imported components on a saved game. See `mergeImportedComponents`.
+ * Returns `{ game, added, updated }`.
+ */
+export async function importComponents(id, entries) {
+  let added = 0;
+  let updated = 0;
+  const game = await mutateTabletop(id, (current) => {
+    const merged = mergeImportedComponents(current.components, entries);
+    added = merged.added;
+    updated = merged.updated;
+    if (!added && !updated) return null;
+    if (merged.components.length > L.COMPONENTS_MAX) {
+      throw new ServerError(`A game holds at most ${L.COMPONENTS_MAX} components`, { status: 400, code: 'TABLETOP_COMPONENTS_FULL' });
+    }
+    return { ...current, components: merged.components };
+  });
+  return { game, added, updated };
 }
 
 export function deleteComponent(id, componentId) {

@@ -85,3 +85,31 @@ describe('DeckCardDrawer render prompt', () => {
     });
   });
 });
+
+describe('DeckCardDrawer review', () => {
+  it('approves the active render, and reads a newer active render as unreviewed', () => {
+    const onSave = vi.fn();
+    const { rerender } = renderDrawer({ card: { ...card, imageRefs: ['fool-v1.png'] }, onSave });
+    screen.getByRole('button', { name: /approve v1/i }).click();
+    expect(onSave).toHaveBeenCalledWith({ approved: true, approvalImageRef: 'fool-v1.png' });
+
+    rerender(
+      <DeckCardDrawer deck={deck} card={{ ...card, imageRefs: ['fool-v1.png'], approvedImageRef: 'fool-v1.png' }} open inFlight={null} onClose={vi.fn()} onSave={onSave} onRender={vi.fn()} onPreview={vi.fn()} />,
+    );
+    expect(screen.getByText('Approved')).toBeInTheDocument();
+    screen.getByRole('button', { name: /withdraw approval/i }).click();
+    expect(onSave).toHaveBeenLastCalledWith({ approved: false });
+
+    rerender(
+      <DeckCardDrawer deck={deck} card={{ ...card, imageRefs: ['fool-v1.png', 'fool-v2.png'], approvedImageRef: 'fool-v1.png' }} open inFlight={null} onClose={vi.fn()} onSave={onSave} onRender={vi.fn()} onPreview={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: /approve v2/i })).toBeInTheDocument();
+    expect(screen.getByText(/a newer render is active since you approved/i)).toBeInTheDocument();
+  });
+
+  it('offers no approval before anything is rendered', () => {
+    renderDrawer();
+    expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
+  });
+});
+

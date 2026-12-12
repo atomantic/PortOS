@@ -333,6 +333,9 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/tabletop/**',
       'client/src/lib/tabletop*',
       'client/src/services/apiTabletop*',
+      'server/lib/print/**',
+      'client/src/lib/printLayout*',
+      'client/src/components/print/**',
     ],
   }),
   area({

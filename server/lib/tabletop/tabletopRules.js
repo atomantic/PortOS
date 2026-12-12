@@ -7,9 +7,12 @@
  * actions a player may take in each phase, per-card effects, and how the
  * game ends. Every reference is by id, so `checkTabletopRules` can name each
  * dangling one before the engine refuses to start. The zod shape lives in
- * `tabletopValidation.js`; this leaf is import-free so the client re-exports
- * it and the engine, checker and editor share one definition.
+ * `tabletopValidation.js`; this leaf imports only the pure templates leaf, so
+ * the client re-exports it and the engine, checker and editor share one
+ * definition.
  */
+
+import { isTabletopCardBack } from './tabletopTemplates.js';
 
 export const TABLETOP_RULES_VERSION = 1;
 
@@ -90,6 +93,8 @@ export function checkTabletopRules(rules, game) {
 
   const components = list(game?.components);
   const componentIds = new Set(components.map((c) => c.id));
+  const componentById = new Map(components.map((c) => [c.id, c]));
+  const isBack = (id) => isTabletopCardBack(componentById.get(id));
   const groups = new Set(components.map((c) => c.group).filter(Boolean));
   const ids = (key) => {
     const seen = new Set();
@@ -120,10 +125,8 @@ export function checkTabletopRules(rules, game) {
     if (c.not) checkCondition(`${path}.not`, c.not);
     if ('left' in c) { checkValue(`${path}.left`, c.left); checkValue(`${path}.right`, c.right); }
   };
-  let endsByEffect = false;
   const checkEffects = (path, effects) => list(effects).forEach((e, i) => {
     const p = `${path}[${i}]`;
-    if (e?.op === 'endGame') endsByEffect = true;
     if (e.op === 'move') {
       checkZone(`${p}.from`, e.from);
       checkZone(`${p}.to`, e.to);
@@ -132,7 +135,10 @@ export function checkTabletopRules(rules, game) {
     if (e.op === 'fill') {
       checkZone(`${p}.zone`, e.zone);
       if (e.group && !groups.has(e.group)) error(`${p}.group`, `No component is in the group "${e.group}"`);
-      list(e.componentIds).forEach((id, j) => { if (!componentIds.has(id)) error(`${p}.componentIds[${j}]`, `Unknown component "${id}"`); });
+      list(e.componentIds).forEach((id, j) => {
+        if (!componentIds.has(id)) error(`${p}.componentIds[${j}]`, `Unknown component "${id}"`);
+        else if (isBack(id)) warning(`${p}.componentIds[${j}]`, `Card back "${id}" is never dealt`);
+      });
     }
     if (e.op === 'gain' || e.op === 'set') { checkResource(`${p}.resource`, e.resource); checkValue(`${p}.amount`, e.amount); }
     if (e.op === 'if') {
@@ -186,6 +192,7 @@ export function checkTabletopRules(rules, game) {
   list(rules.cards).forEach((c, i) => {
     const p = `cards[${i}]`;
     if (!componentIds.has(c.componentId)) error(`${p}.componentId`, `Unknown component "${c.componentId}"`);
+    else if (isBack(c.componentId)) warning(`${p}.componentId`, `Card back "${c.componentId}" is never dealt, so this rule cannot run`);
     if (cardRules.has(c.componentId)) error(`${p}.componentId`, `Component "${c.componentId}" has two card rules`);
     cardRules.add(c.componentId);
     checkCost(`${p}.cost`, c.cost);
@@ -196,9 +203,6 @@ export function checkTabletopRules(rules, game) {
   if (rules.end?.scoreResource) checkResource('end.scoreResource', rules.end.scoreResource);
   else warning('end.scoreResource', 'No score resource: a game that reaches the round limit ends in a draw');
   list(rules.end?.triggers).forEach((t, i) => checkCondition(`end.triggers[${i}].when`, t.when));
-  if (!list(rules.end?.triggers).length && !endsByEffect) {
-    warning('end', 'Nothing ends the game early: every match runs to the round limit');
-  }
   return issues;
 }
 
@@ -211,7 +215,7 @@ export const tabletopRulesErrors = (issues) => issues.filter((i) => i.severity =
  * edit, not a design.
  */
 export function starterTabletopRules(game) {
-  const cards = list(game?.components).filter((c) => c.kind === 'card');
+  const cards = list(game?.components).filter((c) => c.kind === 'card' && !isTabletopCardBack(c));
   const deckFill = cards.length
     ? [{ op: 'fill', zone: 'deck', componentIds: cards.map((c) => c.id) }]
     : [];
@@ -238,7 +242,7 @@ export function starterTabletopRules(game) {
       { id: 'play-card', name: 'Play a card', play: { from: 'hand', to: 'discard' }, cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: 1 }], limitPerTurn: null },
     ],
     cards: [],
-    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'self' }] },
+    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [] },
   };
 }
 

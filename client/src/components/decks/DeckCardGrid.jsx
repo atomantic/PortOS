@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Hourglass, Link2, PencilLine, Play, RefreshCw, Star } from '../icons';
+import { AlertTriangle, BadgeCheck, Check, ChevronLeft, ChevronRight, Hourglass, Link2, PencilLine, Play, RefreshCw, Star } from '../icons';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import Pill from '../ui/Pill';
-import { CARD_STATUS, cardInFlightJobId, cardStatus, deckCardSize, deckCompletion } from '../../lib/decks';
+import { CARD_STATUS, cardApproved, cardInFlightJobId, cardStatus, deckCardSize, deckCompletion } from '../../lib/decks';
 
 // One badge per card state, named for what the user can DO next rather than for
 // the internal status word: "ready" alone did not answer "does this card have a
@@ -202,6 +202,7 @@ export default function DeckCardGrid({
                   </button>
                   <div className="mt-auto flex w-full flex-wrap items-center justify-center gap-1">
                     <Pill tone={meta.tone} size="xs" icon={meta.icon}>{meta.label}</Pill>
+                    {cardApproved(card) ? <Pill tone="success" size="xs" icon={BadgeCheck}>Approved</Pill> : null}
                     {refs.length > 0 ? (
                       <button
                         type="button"

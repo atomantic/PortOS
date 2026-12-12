@@ -13,7 +13,7 @@
  */
 
 import { mulberry32Step } from '../seededRandom.js';
-import { TABLETOP_LIMITS } from './tabletopTemplates.js';
+import { isTabletopCardBack, TABLETOP_LIMITS } from './tabletopTemplates.js';
 import {
   checkTabletopRules, tabletopRulesErrors, TABLETOP_PASS_ACTION, TABLETOP_RULES_LIMITS,
 } from './tabletopRules.js';
@@ -195,9 +195,12 @@ export function createTabletopEngine(rules, game) {
         shuffle(state, zoneCards(state, e.zone, ctx.self));
         break;
       case 'fill': {
-        const wanted = e.componentIds
+        // A card back is the reverse of its group. It is never a card in play,
+        // including when a fill names its id outright.
+        const wanted = (e.componentIds
           ? list(e.componentIds).map((id) => componentById.get(id)).filter(Boolean)
-          : list(game?.components).filter((c) => c.group === e.group);
+          : list(game?.components).filter((c) => c.group === e.group))
+          .filter((c) => !isTabletopCardBack(c));
         const cards = zoneCards(state, e.zone, ctx.self);
         for (const component of wanted) {
           for (let i = 0; i < (component.quantity || 1); i += 1) {
@@ -253,10 +256,9 @@ export function createTabletopEngine(rules, game) {
     if (state.over) return;
     for (const trigger of list(end.triggers)) {
       for (const p of targets(state, 'each', state.current)) {
-        if (holds(state, { self: p }, trigger.when)) {
-          endGame(state, trigger.winner || 'self', p, 'end condition met');
-          return;
-        }
+        if (!holds(state, { self: p }, trigger.when)) continue;
+        endGame(state, trigger.winner || 'self', p, 'end condition met');
+        return;
       }
     }
   };

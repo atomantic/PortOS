@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../icons';
+import { BadgeCheck, Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../icons';
 import Drawer from '../Drawer';
-import { composeCardRenderPrompt, deckCardAspectStyle } from '../../lib/decks';
+import { cardActiveImageRef, cardApproved, composeCardRenderPrompt, deckCardAspectStyle } from '../../lib/decks';
 import { copyToClipboard } from '../../lib/clipboard';
 
 const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
@@ -9,7 +9,8 @@ const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3
 /**
  * Per-card editor: the subject prompt and negative (saved explicitly), the
  * composed prompt the renderer will actually send, the canon link, the render
- * history (pick a primary, drop a stale render), and a re-render button.
+ * history (pick a primary, drop a stale render), approval of the active
+ * render, and a re-render button.
  */
 export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, onSave, onRender, onPreview, saving = false }) {
   const [prompt, setPrompt] = useState('');
@@ -23,6 +24,7 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
   const dirty = prompt !== (card.prompt || '') || negative !== (card.negativePrompt || '');
   const composed = composeCardRenderPrompt(deck, { ...card, prompt, negativePrompt: negative });
   const refs = Array.isArray(card.imageRefs) ? card.imageRefs : [];
+  const activeRef = cardActiveImageRef(card);
 
   return (
     <Drawer open={open} onClose={onClose} title={card.name} subtitle={card.groupLabel} size="md" closeLabel="Close card">
@@ -85,6 +87,38 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
             <p className="mt-2 text-xs text-gray-300 whitespace-pre-wrap">{composed.prompt}</p>
           </details>
         </section>
+
+        {refs.length ? (
+          <section className="flex flex-wrap items-center gap-2 rounded border border-port-border p-3" aria-label="Review">
+            {cardApproved(card) ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-sm text-port-success"><BadgeCheck size={16} aria-hidden="true" /> Approved</span>
+                <button
+                  type="button"
+                  onClick={() => onSave({ approved: false })}
+                  disabled={saving}
+                  className="min-h-[38px] pointer-coarse:min-h-11 rounded border border-port-border px-3 text-sm text-gray-300 hover:text-white disabled:opacity-50"
+                >
+                  Withdraw approval
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSave({ approved: true, approvalImageRef: activeRef })}
+                  disabled={saving || !!inFlight}
+                  className="inline-flex min-h-[38px] pointer-coarse:min-h-11 items-center gap-1.5 rounded border border-port-success/40 px-3 text-sm text-port-success hover:bg-port-success/10 disabled:opacity-50"
+                >
+                  <BadgeCheck size={14} aria-hidden="true" /> Approve v{refs.indexOf(activeRef) + 1}
+                </button>
+                <span className="text-xs text-gray-500">
+                  {card.approvedImageRef ? 'A newer render is active since you approved this card.' : 'Approve the active render once it fits the deck.'}
+                </span>
+              </>
+            )}
+          </section>
+        ) : null}
 
         <section>
           <h3 className="text-xs text-gray-400 mb-2">Renders ({refs.length})</h3>

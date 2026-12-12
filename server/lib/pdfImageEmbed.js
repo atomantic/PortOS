@@ -31,8 +31,8 @@ export function detectImageKind(bytes, filename) {
   return null;
 }
 
-export async function readImageFromMedia(filename, { subject }) {
-  assertSafeFilename(filename, { extensions: IMAGE_EXTS, subject });
+export async function readImageFromMedia(filename, { subject, extensions = IMAGE_EXTS }) {
+  assertSafeFilename(filename, { extensions, subject });
   return readFile(join(PATHS.images, filename));
 }
 

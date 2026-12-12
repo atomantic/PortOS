@@ -75,6 +75,9 @@ export const deckCardUpdateSchema = z.object({
   primaryImageRef: galleryFilename.nullable().optional(),
   // Wholesale replace so the drawer can drop a stale render from the history.
   imageRefs: z.array(galleryFilename).max(DECK_CARD_IMAGE_REFS_MAX).optional(),
+  // true signs off the image the card shows; false withdraws the sign-off.
+  approved: z.boolean().optional(),
+  approvalImageRef: galleryFilename.optional(),
   canonRef: z.object({
     kind: z.enum(['character', 'place', 'object']),
     id: idField,

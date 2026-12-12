@@ -1,5 +1,5 @@
 /**
- * Board game components: filter by kind, add by hand or draft with AI, render art, edit text/size/quantity and curate draft → approved.
+ * Game components: filter by kind, add by hand, from a deck or with AI, render art, edit text/size/quantity, mark card backs and curate draft → approved.
  *
  * The open editor lives in `?component=<id>` so a component deep-links and
  * Back closes it. Each grid slot is an `EntryThumbSlot`: it follows the
@@ -16,10 +16,11 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import toast from '../ui/Toast';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
+import TabletopDeckImport from './TabletopDeckImport.jsx';
 import useUrlParams from '../../hooks/useUrlParams';
 import {
-  TABLETOP_COMPONENT_KINDS, TABLETOP_COMPONENT_KIND_LABELS, TABLETOP_ITEM_STATUS, TABLETOP_LIMITS,
-  TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, tabletopComponentInFlightJobId, tabletopComponentSizeMm,
+  TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUS, TABLETOP_LIMITS,
+  TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, tabletopComponentInFlightJobId, tabletopComponentSizeMm, tabletopKindLabel,
 } from '../../lib/tabletop.js';
 import {
   addTabletopComponents, deleteTabletopComponent, renderTabletopComponents, updateTabletopComponent,
@@ -45,12 +46,12 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
   const groups = useMemo(() => {
     const map = new Map();
     for (const c of visible) {
-      const key = `${TABLETOP_COMPONENT_KIND_LABELS[c.kind]}${c.group ? ` · ${c.group}` : ''}`;
+      const key = `${tabletopKindLabel(c.kind, game.format)}${c.group ? ` · ${c.group}` : ''}`;
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(c);
     }
     return [...map.entries()];
-  }, [visible]);
+  }, [visible, game.format]);
   const open = openId ? game.components.find((c) => c.id === openId) || null : null;
   const missingArt = visible.filter((c) => c.prompt && !c.imageRefs.length && !tabletopComponentInFlightJobId(c)).length;
 
@@ -111,7 +112,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
               onClick={() => updateParams({ kind: kind === 'all' ? null : kind })}
               className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 text-sm ${filter === kind ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-300 hover:text-white'}`}
             >
-              {kind === 'all' ? 'All' : `${TABLETOP_COMPONENT_KIND_LABELS[kind]}s`} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
+              {kind === 'all' ? 'All' : `${tabletopKindLabel(kind, game.format)}s`} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
             </button>
           );
         })}
@@ -123,7 +124,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
           <div className="flex flex-wrap gap-2">
             <label htmlFor="tabletop-new-kind" className="sr-only">Kind</label>
             <select id="tabletop-new-kind" value={newKind} onChange={(e) => setNewKind(e.target.value)} className={`${INPUT} w-auto`}>
-              {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{TABLETOP_COMPONENT_KIND_LABELS[k]}</option>)}
+              {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{tabletopKindLabel(k, game.format)}</option>)}
             </select>
             <label htmlFor="tabletop-new-component" className="sr-only">Name</label>
             <input
@@ -153,6 +154,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
             </button>
             <span className="text-xs text-gray-500">Only components with an art prompt can render.</span>
           </div>
+          <TabletopDeckImport game={game} mutate={mutate} />
         </form>
         <TabletopWriterPanel
           key={filter}
@@ -222,6 +224,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
                       {c.status === TABLETOP_ITEM_STATUS.APPROVED
                         ? <Pill tone="success" size="sm" icon={Check}>Approved</Pill>
                         : <Pill tone="muted" size="sm">Draft</Pill>}
+                      {c.cardBack ? <Pill tone="accent" size="sm">Back</Pill> : null}
                     </span>
                   </button>
                 </li>
@@ -250,6 +253,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
     text: component.text,
     prompt: component.prompt,
     notes: component.notes,
+    cardBack: component.cardBack,
   }));
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -274,6 +278,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
       text: draft.text,
       prompt: draft.prompt,
       notes: draft.notes,
+      cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
     }, silent), 'Component saved');
     setSaving(false);
   };
@@ -296,7 +301,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
         <div>
           <label htmlFor={`${idp}-kind`} className="mb-1 block text-xs text-gray-400">Kind</label>
           <select id={`${idp}-kind`} value={draft.kind} onChange={set('kind')} className={INPUT}>
-            {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{TABLETOP_COMPONENT_KIND_LABELS[k]}</option>)}
+            {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{tabletopKindLabel(k, game.format)}</option>)}
           </select>
         </div>
         <div>
@@ -320,6 +325,18 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
           <input id={`${idp}-h`} type="number" min={TABLETOP_SIZE_MM_MIN} max={TABLETOP_SIZE_MM_MAX} value={draft.heightMm} onChange={set('heightMm')} className={INPUT} />
         </div>
       </div>
+      {draft.kind === TABLETOP_COMPONENT_KIND.CARD ? (
+        <label htmlFor={`${idp}-back`} className="inline-flex min-h-[44px] items-center gap-2 text-sm text-gray-300">
+          <input
+            id={`${idp}-back`}
+            type="checkbox"
+            checked={draft.cardBack}
+            onChange={(e) => setDraft((d) => ({ ...d, cardBack: e.target.checked }))}
+            className="h-5 w-5"
+          />
+          This is the card back for {draft.group.trim() ? `the “${draft.group.trim()}” cards` : 'every card without its own back'} — prints on the reverse, never dealt
+        </label>
+      ) : null}
       {!sizeOk || !quantityOk || overLimit ? (
         <p className="text-xs text-port-error">
           {!sizeOk ? `Size must be ${TABLETOP_SIZE_MM_MIN}–${TABLETOP_SIZE_MM_MAX}mm. ` : ''}

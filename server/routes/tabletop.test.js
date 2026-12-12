@@ -39,7 +39,11 @@ vi.mock('../services/promptRunner.js', () => ({
   runPromptThroughProvider: (...args) => runPromptThroughProvider(...args),
 }));
 
+const getDeck = vi.fn();
+vi.mock('../services/decks.js', () => ({ getDeck: (...args) => getDeck(...args) }));
+
 const { default: routes } = await import('./tabletop.js');
+const { tabletopPrintDescription } = await import('../lib/tabletop/tabletopPrint.js');
 const { attachComponentRender, markComponentRenderTerminal } = await import('../services/tabletop/records.js');
 const { starterTabletopRules } = await import('../lib/tabletop/tabletopRules.js');
 
@@ -297,5 +301,83 @@ describe('tabletop AI writer', () => {
     const res = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rulebook', request: 'Write setup' });
     expect(res.status).toBe(502);
     expect(res.body.code).toBe('TABLETOP_WRITER_BAD_JSON');
+  });
+});
+
+describe('card games', () => {
+  const deckCard = (key, name, extra = {}) => ({ key, name, group: 'hearts', groupLabel: 'Hearts', prompt: `art for ${name}`, imageRefs: [], primaryImageRef: null, ...extra });
+
+  it('creates a card game, and the writer is told there is no board', async () => {
+    const game = await createGame({ name: 'Moonlit Court', format: 'card' });
+    expect(game.format).toBe('card');
+    const preview = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'components', request: 'Draft cards' });
+    expect(preview.body.sentPrompt).toContain('FORMAT: Card game. There is no game board');
+    expect(preview.body.sentPrompt).toContain('co-designing a tabletop card game');
+    expect((await createGame()).format).toBe('board');
+  });
+
+  it('seeds the standard 52 + 2 jokers roster with a back that is never dealt, and re-importing refreshes it', async () => {
+    const game = await createGame({ name: 'Moonlit Court', format: 'card' });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/import-deck`).send({ roster: 'playing' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ added: 55, updated: 0 });
+    const cards = res.body.game.components;
+    expect(cards.filter((c) => c.cardBack)).toHaveLength(1);
+    expect(cards.filter((c) => /Joker/.test(c.name))).toHaveLength(2);
+
+    const again = await request(app()).post(`/api/tabletop/${game.id}/import-deck`).send({ roster: 'playing' });
+    expect(again.body).toMatchObject({ added: 0, updated: 55 });
+    expect(again.body.game.components).toHaveLength(55);
+
+    // The starter rules deal the 54 faces, not the back.
+    const rules = starterTabletopRules(again.body.game);
+    expect(rules.setup[0].componentIds).toHaveLength(54);
+  });
+
+  it('imports a designed deck with its art, approvals and back, and can keep only approved faces', async () => {
+    const game = await createGame({ name: 'Moonlit Court', format: 'card' });
+    getDeck.mockResolvedValue({
+      id: 'deck-1', name: 'Night Deck', kind: 'playing',
+      cards: [
+        deckCard('hearts-A', 'Ace of Hearts', { imageRefs: ['ace-v1.png', 'ace-v2.png'], primaryImageRef: 'ace-v1.png', approvedImageRef: 'ace-v1.png' }),
+        deckCard('hearts-2', 'Two of Hearts', { imageRefs: ['two.png'] }),
+        deckCard('back', 'Card back', { group: 'back', imageRefs: ['back.png'] }),
+      ],
+    });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/import-deck`).send({ deckId: 'deck-1', approvedOnly: true });
+    expect(res.status).toBe(200);
+    const [ace, back] = res.body.game.components;
+    expect(res.body.game.components).toHaveLength(2);
+    expect(ace).toMatchObject({ name: 'Ace of Hearts', group: 'Night Deck', status: 'approved', primaryImageRef: 'ace-v1.png', cardBack: false, source: { deckId: 'deck-1', cardKey: 'hearts-A' } });
+    expect(back).toMatchObject({ cardBack: true, primaryImageRef: 'back.png' });
+
+    getDeck.mockResolvedValueOnce(null);
+    const missing = await request(app()).post(`/api/tabletop/${game.id}/import-deck`).send({ deckId: 'gone' });
+    expect(missing.status).toBe(404);
+    const both = await request(app()).post(`/api/tabletop/${game.id}/import-deck`).send({ deckId: 'deck-1', roster: 'playing' });
+    expect(both.status).toBe(400);
+  });
+
+  it('prints cards with their group back, boards on their own, and serves a PDF download', async () => {
+    const game = await createGame({ name: 'Moonlit Court', format: 'card' });
+    const added = await request(app()).post(`/api/tabletop/${game.id}/components`).send({
+      components: [
+        { kind: 'card', name: 'Gold', group: 'Deck', quantity: 3, text: 'Gain 1.' },
+        { kind: 'card', name: 'Deck back', group: 'Deck', cardBack: true },
+        { kind: 'board', name: 'Table layout' },
+      ],
+    });
+    const description = tabletopPrintDescription(added.body);
+    expect(description.sections.map((s) => s.label)).toEqual(['Play mats (500 × 500 mm)', 'Cards (63 × 88 mm)']);
+    expect(description.sections[1].items).toEqual([expect.objectContaining({ name: 'Gold', copies: 3, text: 'Gain 1.', pixelWidth: 1104, pixelHeight: 1536 })]);
+
+    const res = await request(app()).get(`/api/tabletop/${game.id}/print.pdf?paper=a4&bleed=3&cropMarks=1&large=single`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toContain('moonlit-court-print.pdf');
+    expect(res.text.startsWith('%PDF-1.7')).toBe(true);
+
+    const bad = await request(app()).get(`/api/tabletop/${game.id}/print.pdf?paper=postcard`);
+    expect(bad.status).toBe(400);
   });
 });

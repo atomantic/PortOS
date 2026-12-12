@@ -8,7 +8,9 @@
  *   createPdf() → { setTitle, setAuthor, setSubject, setCreator, setProducer,
  *                   embedStandardFont, embedPng, embedJpg, addPage, getPageCount, save }
  *   page.drawText(text, { x, y, size, font, color })
- *   page.drawImage(image, { x, y, width, height })
+ *   page.drawImage(image, { x, y, width, height, clip })
+ *   page.drawLine({ start, end, thickness, color })
+ *   page.drawRectangle({ x, y, width, height, color, borderColor, borderWidth })
  *   font.widthOfTextAtSize(text, size) · image.width / image.height · rgb(r, g, b)
  *
  * Output: objects in a fixed order — catalog, page tree, Info, fonts, each
@@ -162,6 +164,12 @@ export function createPdf() {
     const page = { width, height, ops: [], fonts: new Set(), images: new Set() };
     pages.push(page);
     return Object.freeze({
+      withClip({ x, y, width: w, height: h }, draw) {
+        if (!(w > 0 && h > 0)) throw new RangeError(`Clip size must be positive, got ${w} x ${h}`);
+        page.ops.push(`q\n${num(x)} ${num(y)} ${num(w)} ${num(h)} re W n`);
+        try { draw(); }
+        finally { page.ops.push('Q'); }
+      },
       drawText(text, { x = 0, y = 0, size, font, color = BLACK } = {}) {
         const key = fontKeys.get(font);
         if (!key) throw new Error('drawText needs a font from this document’s embedStandardFont()');
@@ -178,11 +186,35 @@ export function createPdf() {
         page.ops.push(ops.join('\n'));
         page.fonts.add(font);
       },
-      drawImage(image, { x = 0, y = 0, width: w = image?.width, height: h = image?.height } = {}) {
+      // `clip` limits the painted area to a rectangle, so an image scaled to
+      // cover a frame can overhang it without spilling onto its neighbours.
+      drawImage(image, { x = 0, y = 0, width: w = image?.width, height: h = image?.height, clip = null } = {}) {
         const record = images.get(image);
         if (!record) throw new Error('drawImage needs an image from this document’s embedPng() or embedJpg()');
-        page.ops.push(`q\n${num(w)} 0 0 ${num(h)} ${num(x)} ${num(y)} cm\n/${record.key} Do\nQ`);
+        if (clip && !(clip.width > 0 && clip.height > 0)) {
+          throw new RangeError(`Clip size must be positive, got ${clip.width} x ${clip.height}`);
+        }
+        const clipOps = clip ? `${num(clip.x)} ${num(clip.y)} ${num(clip.width)} ${num(clip.height)} re W n\n` : '';
+        page.ops.push(`q\n${clipOps}${num(w)} 0 0 ${num(h)} ${num(x)} ${num(y)} cm\n/${record.key} Do\nQ`);
         page.images.add(record);
+      },
+      drawLine({ start, end, thickness = 1, color = BLACK } = {}) {
+        if (!(thickness > 0)) throw new RangeError(`Line thickness must be positive, got ${thickness}`);
+        page.ops.push([
+          'q', `${num(color.red)} ${num(color.green)} ${num(color.blue)} RG`, `${num(thickness)} w`,
+          `${num(start.x)} ${num(start.y)} m`, `${num(end.x)} ${num(end.y)} l`, 'S', 'Q',
+        ].join('\n'));
+      },
+      // A filled and/or stroked rectangle; omit `color` for outline only.
+      drawRectangle({ x = 0, y = 0, width: w, height: h, color = null, borderColor = null, borderWidth = 1 } = {}) {
+        if (!color && !borderColor) return;
+        // A zero line width is a device hairline in PDF, not "no stroke".
+        if (borderColor && !(borderWidth > 0)) throw new RangeError(`Rectangle border width must be positive, got ${borderWidth}`);
+        const ops = ['q'];
+        if (color) ops.push(`${num(color.red)} ${num(color.green)} ${num(color.blue)} rg`);
+        if (borderColor) ops.push(`${num(borderColor.red)} ${num(borderColor.green)} ${num(borderColor.blue)} RG`, `${num(borderWidth)} w`);
+        ops.push(`${num(x)} ${num(y)} ${num(w)} ${num(h)} re`, color && borderColor ? 'B' : color ? 'f' : 'S', 'Q');
+        page.ops.push(ops.join('\n'));
       },
     });
   }

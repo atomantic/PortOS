@@ -20,6 +20,7 @@
  */
 
 import { aspectRatioPhrase } from './aspectRatio.js';
+import { PRINT_CARD_TRIMS } from './print/printLayout.js';
 import { composeStyledPrompt } from './composeStyledPrompt.js';
 import { buildVisualStyleClause, universeVisualStyleTokens } from './universeVisualStyle.js';
 
@@ -398,6 +399,22 @@ export const cardInFlightJobId = (card) => (
   IN_FLIGHT_RENDER.has(card?.render?.status) && card.render.jobId ? card.render.jobId : null
 );
 
+/** The image a card shows and prints: its chosen primary while that is still in its history, else the latest render. */
+export function cardActiveImageRef(card) {
+  const refs = Array.isArray(card?.imageRefs) ? card.imageRefs : [];
+  return card?.primaryImageRef && refs.includes(card.primaryImageRef) ? card.primaryImageRef : (refs.at(-1) || null);
+}
+
+/**
+ * A card is approved when the designer signed off on the image it shows now.
+ * The approval names that image, so a newer render that becomes the active
+ * one reads as unreviewed without any reset step.
+ */
+export function cardApproved(card) {
+  const active = cardActiveImageRef(card);
+  return Boolean(active && card?.approvedImageRef === active);
+}
+
 /** Derived render state for one card row. */
 export function cardStatus(card) {
   const render = card?.render || null;
@@ -411,7 +428,7 @@ export function cardStatus(card) {
 /** Completion counters for a deck's card list. */
 export function deckCompletion(cards) {
   const list = Array.isArray(cards) ? cards : [];
-  const counts = { total: list.length, prompted: 0, rendered: 0, inFlight: 0, failed: 0 };
+  const counts = { total: list.length, prompted: 0, rendered: 0, inFlight: 0, failed: 0, approved: 0 };
   for (const card of list) {
     if (trimmed(card?.prompt)) counts.prompted += 1;
     const status = cardStatus(card);
@@ -419,6 +436,7 @@ export function deckCompletion(cards) {
     else if (status === CARD_STATUS.QUEUED || status === CARD_STATUS.RUNNING) counts.inFlight += 1;
     else if (status === CARD_STATUS.FAILED) counts.failed += 1;
   }
+  counts.approved = list.filter(cardApproved).length;
   counts.percent = counts.total ? Math.round((counts.rendered / counts.total) * 100) : 0;
   return counts;
 }
@@ -433,3 +451,38 @@ export const DECK_SAMPLE_TITLE_MAX = 120;
 export const DECK_SAMPLE_PROMPT_MAX = 4000;
 export const DECK_CARD_IMAGE_REFS_MAX = 24;
 export const DECK_CARDS_PER_REQUEST_MAX = 120;
+
+// The print step: playing decks print at poker trim and tarot decks at tarot
+// trim unless the designer picks another standard trim.
+const DEFAULT_PRINT_TRIM = Object.freeze({ [DECK_KIND.PLAYING]: 'poker', [DECK_KIND.TAROT]: 'tarot' });
+
+/** The trim a deck prints at: the requested standard trim, else its kind's. */
+export const deckPrintTrim = (deck, trim) => PRINT_CARD_TRIMS[trim] || PRINT_CARD_TRIMS[DEFAULT_PRINT_TRIM[deck?.kind]] || PRINT_CARD_TRIMS.poker;
+
+/**
+ * The print description for a deck: every face (or only approved ones) at the
+ * deck's trim, each backed by the deck's back card, with the pixel size its
+ * art renders at so the checklist can flag soft prints. Shared by the PDF
+ * builder (`services/deckPrint.js`) and the client preview.
+ */
+export function deckPrintDescription(deck, { trim, approvedOnly = false } = {}) {
+  const cards = Array.isArray(deck?.cards) ? deck.cards : [];
+  const { widthMm, heightMm } = deckPrintTrim(deck, trim);
+  const back = cards.find((c) => c.key === DECK_BACK_KEY);
+  const backImageRef = back ? cardActiveImageRef(back) : null;
+  const { width, height } = deckCardSize(deck);
+  const faces = cards.filter((c) => c.key !== DECK_BACK_KEY && (!approvedOnly || cardApproved(c)));
+  return {
+    title: deck?.name || '',
+    sections: [{
+      label: deck?.name || 'Cards',
+      kind: 'card',
+      widthMm,
+      heightMm,
+      items: faces.map((card) => ({
+        id: card.id, name: card.name, text: '', imageRef: cardActiveImageRef(card), backImageRef, copies: 1, pixelWidth: width, pixelHeight: height,
+      })),
+    }],
+    rulebook: [],
+  };
+}

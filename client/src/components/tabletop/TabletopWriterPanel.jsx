@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
-import { TABLETOP_COMPONENT_KIND_LABELS, TABLETOP_LIMITS } from '../../lib/tabletop.js';
+import { TABLETOP_LIMITS, tabletopKindLabel } from '../../lib/tabletop.js';
 import useMounted from '../../hooks/useMounted.js';
 import { previewTabletopWriter, runTabletopWriter } from '../../services/apiTabletop.js';
 
@@ -82,7 +82,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
     <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="AI writer">
       <form onSubmit={draft} className="space-y-2">
         <label htmlFor={inputId} className="block text-sm font-medium text-white">
-          Draft with AI{kind ? ` — ${TABLETOP_COMPONENT_KIND_LABELS[kind].toLowerCase()}s` : ''}
+          Draft with AI{kind ? ` — ${tabletopKindLabel(kind, game.format).toLowerCase()}s` : ''}
         </label>
         <LimitedTextarea
           id={inputId}
@@ -176,7 +176,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
                       <span className="block font-medium text-white break-words">
                         {item.name}
                         <span className="ml-2 text-xs font-normal text-gray-400">
-                          {TABLETOP_COMPONENT_KIND_LABELS[item.kind]}{item.group ? ` · ${item.group}` : ''} · ×{item.quantity}
+                          {tabletopKindLabel(item.kind, game.format)}{item.group ? ` · ${item.group}` : ''} · ×{item.quantity}
                           {item.size ? ` · ${item.size.widthMm}×${item.size.heightMm}mm` : ''}
                         </span>
                       </span>

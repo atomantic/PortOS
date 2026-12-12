@@ -34,7 +34,7 @@ export const RENDER_TARGET_OPTIONS = Object.freeze([
   { id: RENDER_TARGET.LORA_DATASET, label: 'LoRA training datasets', retired: true },
   { id: RENDER_TARGET.CREATIVE_AGENT, label: 'Creative agent renders', video: true },
   { id: RENDER_TARGET.DECK, label: 'Deck card renders (playing cards & tarot)' },
-  { id: RENDER_TARGET.TABLETOP, label: 'Board game component renders' },
+  { id: RENDER_TARGET.TABLETOP, label: 'Board and card game component renders' },
 ]);
 
 // Targets the Settings UI deliberately does NOT list. FableLoom production exposes per-run controls instead of a persistent Settings pin; its target exists so the service still goes through the shared resolver guard.

@@ -29,7 +29,7 @@ import { sanitizeLlmRoutePin } from '../lib/llmRoutePin.js';
 import { universeVisualStyleTokens } from '../lib/universeVisualStyle.js';
 import {
   DECK_CARD_SIZE, DECK_CARD_SIZE_BY_KIND, DEFAULT_DECK_CARD_ORIENTATION, DEFAULT_LAYOUT_PROMPT,
-  deckCardOrientation, deckCardRoster, deckCompletion,
+  cardActiveImageRef, deckCardOrientation, deckCardRoster, deckCompletion,
 } from '../lib/deckTemplates.js';
 import { DECK_CARD_IMAGE_REFS_MAX, DECK_SAMPLES_MAX } from '../lib/deckTemplates.js';
 import { recordRenderPin } from '../lib/renderTargets.js';
@@ -110,6 +110,9 @@ const projectCard = (row) => {
     canonRef: d.canonRef && typeof d.canonRef === 'object' ? d.canonRef : null,
     imageRefs: filenames(d.imageRefs),
     primaryImageRef: trimTo(d.primaryImageRef) || null,
+    // Present only once set, so decks nobody has reviewed keep the record
+    // shape (and the federation content hash) they had before approvals existed.
+    ...(Object.hasOwn(d, 'approvedImageRef') ? { approvedImageRef: trimTo(d.approvedImageRef) || null } : {}),
     render: d.render && typeof d.render === 'object' ? d.render : null,
     updatedAt: isoOrNull(row.updated_at),
   };
@@ -404,6 +407,17 @@ export async function updateCard(deckId, cardId, patch = {}) {
     if (patch.primaryImageRef !== undefined) d.primaryImageRef = patch.primaryImageRef || null;
     // A primary that no longer exists in the history falls back to the latest.
     if (d.primaryImageRef && !filenames(d.imageRefs).includes(d.primaryImageRef)) d.primaryImageRef = null;
+    // Approval signs off the image the card shows after this patch.
+    if (patch.approved === true) {
+      const active = cardActiveImageRef({ imageRefs: filenames(d.imageRefs), primaryImageRef: d.primaryImageRef });
+      if (!active) throw new ServerError('Render the card before approving it', { status: 409, code: 'DECK_CARD_NOT_RENDERED' });
+      if (patch.approvalImageRef !== active) {
+        throw new ServerError('The active artwork changed. Review the current image before approving.', { status: 409, code: 'DECK_CARD_APPROVAL_STALE' });
+      }
+      d.approvedImageRef = active;
+    } else if (patch.approved === false && Object.hasOwn(d, 'approvedImageRef')) {
+      d.approvedImageRef = null;
+    }
   });
   emitRecordUpdated(DECK_KIND, deckId);
   return card;
@@ -598,6 +612,7 @@ const cardDefinitionFromRemote = (card) => ({
   canonRef: card?.canonRef && typeof card.canonRef === 'object' ? card.canonRef : null,
   imageRefs: filenames(card?.imageRefs).slice(-DECK_CARD_IMAGE_REFS_MAX),
   primaryImageRef: trimTo(card?.primaryImageRef) || null,
+  ...(Object.hasOwn(card || {}, 'approvedImageRef') ? { approvedImageRef: trimTo(card.approvedImageRef) || null } : {}),
 });
 
 // The deck-level definition fields that travel. The install-capability pins
@@ -675,7 +690,13 @@ async function writeRemoteDeck(id, remote, local) {
        FROM unnest($2::uuid[], $3::int[], $4::text[], $5::jsonb[]) AS v(new_id, position, key, definition)
        LEFT JOIN deck_cards existing ON existing.deck_id = $1 AND existing.key = v.key
        ON CONFLICT (deck_id, key) DO UPDATE SET
-         position = EXCLUDED.position, definition = EXCLUDED.definition, updated_at = NOW()`,
+         position = EXCLUDED.position,
+         definition = CASE
+           WHEN EXCLUDED.definition ? 'approvedImageRef' OR NOT (deck_cards.definition ? 'approvedImageRef')
+             THEN EXCLUDED.definition
+           ELSE EXCLUDED.definition || jsonb_build_object('approvedImageRef', deck_cards.definition->'approvedImageRef')
+         END,
+         updated_at = NOW()`,
       [
         id,
         cards.map(() => randomUUID()),

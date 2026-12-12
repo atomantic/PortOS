@@ -115,6 +115,7 @@ describe('tabletop engine', () => {
         { componentId: 'cmp-storm', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: -2, who: 'others' }] },
       ];
       r.actions[0].effects = [];
+      r.end.triggers = [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'score' }];
       return r;
     });
     const engine = createTabletopEngine(rules, game);
@@ -288,6 +289,51 @@ describe('tabletop bots and simulator', () => {
     const state = engine.newMatch({ players: 2, seed: 4 });
     const pick = () => chooseTabletopMove(engine, state, 'greedy', tabletopDecisionRandom(state.seed, state.moves));
     expect(pick()).toEqual(pick());
+  });
+
+  it('does not deal a card back, even when a fill names it', () => {
+    const withBack = {
+      components: [
+        ...game.components,
+        { id: 'cmp-back', kind: 'card', name: 'Back', group: 'Deck', quantity: 4, cardBack: true },
+      ],
+    };
+    const rules = spec((r) => {
+      r.setup = [
+        { op: 'fill', zone: 'deck', componentIds: ['cmp-gold', 'cmp-back'] },
+        { op: 'fill', zone: 'discard', group: 'Deck' },
+        { op: 'endGame', winner: 'score' },
+      ];
+      r.end.triggers = [];
+      return r;
+    });
+    const state = createTabletopEngine(rules, withBack).newMatch({ players: 2, seed: 1 });
+    const dealt = Object.values(state.cards);
+    expect(dealt).not.toContain('cmp-back');
+    expect(dealt.filter((id) => id === 'cmp-gold').length).toBeGreaterThan(0);
+    expect(checkTabletopRules(rules, withBack).some((issue) => issue.message.includes('never dealt'))).toBe(true);
+  });
+
+  it('keeps the starter in the compatible v1 schema with equal turns', () => {
+    const rules = spec();
+    expect(rules.end.triggers).toEqual([]);
+    const engine = createTabletopEngine(rules, game);
+    const state = playOut(engine, engine.newMatch({ players: 3, seed: 2 }));
+    const turns = [0, 0, 0];
+    for (const entry of state.log) if (entry.text.includes(': Draw')) turns[entry.player] += 1;
+    expect(state.over).toBe(true);
+    expect(state.endReason).toBe('round limit');
+    expect(turns).toEqual([turns[0], turns[0], turns[0]]);
+    expect(turns[0]).toBeGreaterThan(0);
+  });
+
+  it('the round limit makes the starter fair to both seats', () => {
+    const sim = createTabletopSimulation(spec(), game, { matches: 100, players: 2, bots: ['greedy', 'greedy'], seed: 1 });
+    sim.runBatch(100);
+    const result = sim.result();
+    expect(result.flags.some((f) => f.startsWith('Seat 1 wins'))).toBe(false);
+    // The second seat has the same number of scoring opportunities.
+    expect(result.draws).toBeGreaterThan(0);
   });
 
   it('flags a seat that wins far more than its share', () => {
