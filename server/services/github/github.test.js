@@ -998,21 +998,25 @@ describe('GitHub repository sync account selection', () => {
       lastRepoSync: null,
       githubUser: 'example-user',
     });
-    mock.spawn.mockImplementation((_command, args) => (
-      args[0] === 'secret' ? hangingChild() : childReturning('example-user')
-    ));
+    const pushSpawned = Promise.withResolvers();
+    mock.spawn.mockImplementation((_command, args) => {
+      if (args[0] !== 'secret') return childReturning('example-user');
+      pushSpawned.resolve(true);
+      return hangingChild();
+    });
 
-    const secretSync = syncSecretToRepos('EXAMPLE_SECRET');
-    // Real file IO runs before the push spawns; setImmediate is not faked, so yield until the hung push has armed its timeout.
-    const pushSpawned = () => mock.spawn.mock.calls.some(([, args]) => args[0] === 'secret');
-    for (let turn = 0; turn < 500 && !pushSpawned(); turn += 1) await new Promise((resolve) => setImmediate(resolve));
-    expect(pushSpawned()).toBe(true);
-    await vi.advanceTimersByTimeAsync(60000);
-    await expect(secretSync).resolves.toMatchObject({ synced: 0, failed: 1 });
+    try {
+      const secretSync = syncSecretToRepos('EXAMPLE_SECRET');
+      // Wait for real file IO and the spawn call before advancing the gh timeout.
+      expect(await Promise.race([pushSpawned.promise, secretSync.then(() => false)])).toBe(true);
+      await vi.advanceTimersByTimeAsync(60000);
+      await expect(secretSync).resolves.toMatchObject({ synced: 0, failed: 1 });
 
-    const flagsUpdate = updateRepoFlags('example-user/example-repo', { flags: { npmProject: true } });
-    await expect(flagsUpdate).resolves.toMatchObject({ flags: { npmProject: true } });
-    vi.useRealTimers();
+      const flagsUpdate = updateRepoFlags('example-user/example-repo', { flags: { npmProject: true } });
+      await expect(flagsUpdate).resolves.toMatchObject({ flags: { npmProject: true } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const listedRepos = (count) => Array.from({ length: count }, (_, index) => ({
