@@ -419,6 +419,15 @@ describe('music-video scene completion hooks → takes', () => {
   // which scene failed and why (including after a reload), and a landed take
   // for the same lane retires it.
   describe('scene lastFailure (#10154)', () => {
+    it('keeps the provider and terminal error when a CLI warning fills the shot card', async () => {
+      const error = `Grok video generation failed: Exit code 1\nwarning: ${'unsupported option '.repeat(25)}\nError: max turns reached`;
+      mediaJobEvents.emit('failed', { ...videoJob(project.id, scene.sceneId, 'clip-long'), status: 'failed', error });
+      await waitFor(() => emitted.some(e => e.event === 'scene-failure'));
+      const stored = (await sceneOf(project.id, scene.sceneId)).lastFailure.error;
+      expect(stored).toMatch(/^Grok video generation failed: Exit code 1 .*Error: max turns reached$/);
+      expect(stored.length).toBeLessThanOrEqual(300);
+    });
+
     it('records a failed frame and clip render on the scene and announces it', async () => {
       mediaJobEvents.emit('failed', { ...imageJob(project.id, scene.sceneId, 'x.png'), status: 'failed', error: 'CUDA out of memory\n  at step 3' });
       await waitFor(() => emitted.some((e) => e.event === 'scene-failure'));

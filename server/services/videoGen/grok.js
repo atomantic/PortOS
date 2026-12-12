@@ -30,6 +30,7 @@ import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded, rmGuarde
 import { ServerError } from '../../lib/errorHandler.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { findGrokMediaOutput, prepareGrokMediaRun } from '../../lib/grok/mediaRun.js';
+import { _withGrokStreamingJsonOutput, extractGrokFinalMessage } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
 import { discardUnpublishedVideo, finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { mutateVideoHistory } from './history.js';
@@ -273,7 +274,12 @@ async function generateVideoPrepared({
     await stageCliPromptImages({ paths, scratchDir });
     const videoTool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
     const imageTool = guidanceImagePath ? catalog.editTool : sourceImagePath ? null : catalog.generateTool;
-    mediaRun = await prepareGrokMediaRun({ bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, operator: grokOperatorRender === true && !mindResearch });
+    const operator = grokOperatorRender === true && !mindResearch;
+    mediaRun = await prepareGrokMediaRun({ bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, operator });
+    // Restricted runs can exhaust their turns while the actionable file error
+    // appears only in a native tool event, never in the CLI's stderr.
+    mediaRun.structured = !operator && catalog.kind === 'unified';
+    if (mediaRun.structured) mediaRun.args = _withGrokStreamingJsonOutput(mediaRun.args);
   } catch (error) {
     await rmGuarded(scratchDir, { recursive: true, force: true });
     throw error;
@@ -378,14 +384,17 @@ async function runGrokVideo(job, jobId, bin, {
       await cleanup();
       // Rechecked after cleanup: a failed spawn still accepts a cancel meanwhile.
       if (job.canceled) return finalizeJobFailure.canceled(job, jobId, proc);
-      return finalizeJobFailure(job, jobId, proc, failure);
+      const hint = mediaRun.structured && /max turns reached/i.test(failure) && restrictedVideoError(exit.stdoutTail);
+      return finalizeJobFailure(job, jobId, proc, hint ? `${hint} ${failure}` : failure);
     }
     const mediaPath = await findGrokMediaOutput({ stagingPath, sessionRoot: mediaRun.sessionRoot, kind: 'video' });
     const harvested = mediaPath ? await harvestStagedFile(mediaPath, harvestTimeoutMs, isMp4Header) : { found: false };
     if (!harvested.found) {
       await cleanup();
       const prefix = harvested.invalid ? 'Grok wrote a non-MP4 file at the directed path. ' : '';
-      return finalizeJobFailure(job, jobId, proc, `${prefix}${noVideoReason(exit.stdoutTail)}`);
+      const hint = !harvested.invalid && mediaRun.structured && restrictedVideoError(exit.stdoutTail);
+      const narration = mediaRun.structured ? extractGrokFinalMessage(exit.stdoutTail) : exit.stdoutTail;
+      return finalizeJobFailure(job, jobId, proc, hint || `${prefix}${noVideoReason(narration)}`);
     }
     await copyFileGuarded(mediaPath, outputPath);
     // grok's agent picks its own image_to_video arguments (see grokVideoClip.js),
@@ -473,6 +482,28 @@ async function keepFirstFrame(scratchDir, sessionRoot, jobId, meta) {
   } catch (err) {
     console.warn(`⚠️ Could not keep the storyboard clip's first frame [${jobId.slice(0, 8)}]: ${err.message}`);
   }
+}
+
+// Only describe the last tool result. A retry can succeed, and raw events
+// contain private input paths, prompts and workspace information.
+function restrictedVideoError(tail) {
+  for (const line of tail.split('\n').reverse()) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.type === 'tool_call') return null;
+    if (event?.type !== 'tool_call_update' || !event.status) continue;
+    if (event.status !== 'failed') return null;
+    const reason = event.content?.[0]?.content?.text;
+    if (typeof reason !== 'string') return null;
+    if (/^Could not read .*\. No video was generated\./i.test(reason)) {
+      return 'Restricted Grok render could not read the source frame. Try the shot editor or import a clip.';
+    }
+    if (/^Failed to save generated video: permission denied/i.test(reason)) {
+      return 'Restricted Grok render could not save the clip. Check the gallery before retrying in the shot editor.';
+    }
+    return null;
+  }
+  return null;
 }
 
 // Reuse the image provider's narration-tail formatting but with video wording.
