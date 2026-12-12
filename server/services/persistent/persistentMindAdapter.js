@@ -35,8 +35,10 @@ import {
   CODEX_APPS_FEATURE_KEY,
   CODEX_HOOKS_FEATURE_KEY,
   CODEX_PLUGINS_FEATURE_KEY,
+  isClaudeCommand,
 } from '../../lib/provider/providerModels.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
+import { claudeStructuredTextArgs } from '../../lib/provider/providerOneShotRecipes.js';
 import { persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../../lib/promptFencing.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -501,6 +503,13 @@ async function runPinnedPrompt({ provider, model, effort, allowSandboxedProvider
   // vendor’s tool-disable or read-only recipe on the final argv.
   const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (toolFreeRefusal) throw new Error(toolFreeRefusal);
+  if (provider?.type === 'cli' && isClaudeCommand(provider.command)
+    && responseSchema === persistentMindResponseSchema && screenshots.length === 0) {
+    provider = {
+      ...provider,
+      args: claudeStructuredTextArgs(provider.args ?? [], MIND_SPLASH_RESPONSE_FORMAT.json_schema.schema),
+    };
+  }
   const readOnlyCli = provider?.type === 'cli' && !isToolFreeOneShotProvider(provider);
   if (readOnlyCli) {
     // The read-only Codex recipe is applied by the runner. Do not carry raw

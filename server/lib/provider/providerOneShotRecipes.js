@@ -96,6 +96,17 @@ export function claudeMessagesOneShotArgs(args) {
   ];
 }
 
+// Native schema constrains output; text mode returns the object itself rather
+// than wrapping it in Claude's result envelope.
+export function claudeStructuredTextArgs(args, schema) {
+  // The CLI validator accepts this object shape but rejects a 2020-12 dialect declaration.
+  const { $schema: _dialect, ...nativeSchema } = schema;
+  return [
+    ...dropOptions(args, ['--json-schema', '--output-format']),
+    '--output-format', 'text', '--json-schema', JSON.stringify(nativeSchema),
+  ];
+}
+
 export function claudeToolFreeArgs(args) {
   const cleared = dropOptions(
     dropOptions(args, ['--tools', '--allowedTools', '--allowed-tools', '--mcp-config'], { variadic: true }),
