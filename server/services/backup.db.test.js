@@ -620,6 +620,16 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     expect((await query('SELECT tableoid, xmin, name FROM tribe_people WHERE id = $1', [personId])).rows).toEqual(before);
   });
 
+  it('drops the retired deep-audit table and restores successfully (#22753)', async () => {
+    const id = '046-drop-retired-deep-audit-ledgers.sql';
+    await query('CREATE TABLE public.deep_audit_ledgers (id integer PRIMARY KEY)');
+    expect(await restore(true)).toMatchObject({ status: 'failed', reason: 'restore_preflight' });
+    await query('DELETE FROM schema_migrations WHERE id = $1', [id]);
+    await runDbMigrations();
+    expect((await query("SELECT to_regclass('public.deep_audit_ledgers') AS name")).rows[0].name).toBeNull();
+    expectRestoreOk(await restore(true), true);
+  });
+
   it('accepts restore once the retired native-usage tables are dropped by migration 030 (#15363)', async () => {
     const id = '030-drop-retired-native-usage-tables.sql';
     await query('CREATE TABLE native_usage_sources (id integer PRIMARY KEY)');
