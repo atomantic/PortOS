@@ -69,6 +69,7 @@ import {
   removeWorkout,
   getWorkouts,
   getBloodTests,
+  addBloodTest,
   removeBloodTest,
   addEyeExam,
   getEyeExams,
@@ -76,7 +77,7 @@ import {
   removeEyeExam,
   resolveEyeExamId
 } from './meatspaceHealth.js';
-import { isMortalLoomEnabled, mlArrayIfEnabled, mlRemoveById, mlClearHealthMetricFields } from '../mortalLoomStore.js';
+import { isMortalLoomEnabled, mlArrayIfEnabled, mlPush, mlRemoveById, mlClearHealthMetricFields } from '../mortalLoomStore.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -398,6 +399,16 @@ describe('health record erasure', () => {
     expect(files[bloodFile].tests).toEqual([]);
     expect(files[bloodFile].rowTombstones.map(t => t.id)).toContain(listed.tests[0].id);
     expect((await getBloodTests()).tests).toEqual([]);
+  });
+
+  it('writes numeric blood markers to MortalLoom and omits null markers', async () => {
+    isMortalLoomEnabled.mockResolvedValue(true);
+    mlPush.mockImplementation(async (_key, row) => ({ id: 'BLOOD1', ...row }));
+    const result = await addBloodTest({ date: '2026-04-02', glucose: 90, ldl: 110, optionalMarker: null });
+    expect(mlPush).toHaveBeenCalledWith('bloodTests', expect.objectContaining({
+      date: '2026-04-02', markers: { glucose: 90, ldl: 110 },
+    }));
+    expect(result).toMatchObject({ glucose: 90, ldl: 110 });
   });
 
   it('removes a MortalLoom blood test by the id the read model keeps', async () => {
