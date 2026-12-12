@@ -20,7 +20,7 @@ import { emitCodeAnimationChanged } from './events.js';
 import { codeAnimationAudioUrl } from './audioUrl.js';
 import { PATHS } from '../../lib/paths.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
-import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
+import { trimTo } from '../../lib/textUtils.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -202,20 +202,13 @@ async function resolveAudio(audio) {
     }
     const name = trimTo(audio.label, 200) || trimTo(track.title, 200) || track.audioFilename;
     const durationSeconds = audio.durationSeconds ?? track.durationSec ?? null;
-    let notes = isNonBlankStr(audio.notes) ? trimTo(audio.notes, CODE_ANIMATION_LIMITS.audioNotesMax) : '';
-    if (track.waveSketch) {
-      const cues = _deriveWaveSketchCues(track.waveSketch);
-      if (cues) {
-        notes = notes ? `${notes}\n\n${cues}` : cues;
-        notes = trimTo(notes, CODE_ANIMATION_LIMITS.audioNotesMax);
-      }
-    }
     return {
       source: 'track',
       trackId: track.id,
       name,
       durationSeconds,
-      notes,
+      notes: audio.notes,
+      waveSketchCues: _deriveWaveSketchCues(track.waveSketch),
       url: codeAnimationAudioUrl('track', track.audioFilename),
     };
   }

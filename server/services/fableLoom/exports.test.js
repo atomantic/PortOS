@@ -953,7 +953,13 @@ describe('portable FableLoom export boundary', () => {
       await mkdir(join(PATHS.data, 'cache/fableloom-exports', id), { recursive: true });
       if (body !== null) await writeFile(recordFile(id), body);
     }
+    const warn = vi.spyOn(console, 'warn');
+    const error = vi.spyOn(console, 'error');
     const next = await begin();
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    warn.mockRestore();
+    error.mockRestore();
     expect(next).toBeTruthy();
     for (const [id] of bad) {
       await expect(stat(join(PATHS.data, 'cache/fableloom-exports', id))).rejects.toMatchObject({ code: 'ENOENT' });

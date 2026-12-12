@@ -125,7 +125,7 @@ async function prune() {
     });
     if (!job) {
       if (downloads.has(entry.name)) continue;
-      console.warn(`⚠️ Pruning invalid FableLoom export cache directory ${entry.name}`);
+      console.log(`🧹 Pruning invalid FableLoom export cache directory ${entry.name}`);
       await rmGuarded(jobDirectory(entry.name), { recursive: true, force: true });
       continue;
     }

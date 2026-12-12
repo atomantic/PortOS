@@ -151,7 +151,8 @@ function audioSection({ audio, soundtrack, durationSeconds }) {
     const lines = [
       `An audio track drives this animation: "${audio.name}"${audio.durationSeconds ? ` (${audio.durationSeconds.toFixed(1)}s long)` : ''}.`,
     ];
-    if (isNonBlankStr(audio.notes)) lines.push(`What the artist says about the track (tempo, sections, cues): ${trimTo(audio.notes, CODE_ANIMATION_LIMITS.audioNotesMax)}`);
+    if (isNonBlankStr(audio.notes)) lines.push(`What the artist says about the track (tempo, sections, cues): ${audio.notes}`);
+    if (audio.waveSketchCues) lines.push(audio.waveSketchCues);
     lines.push(
       `- Read the track URL from \`window.${CODE_ANIMATION_AUDIO_GLOBAL}\` (set by the host before your script runs). Play it through an <audio> element routed into Web Audio (createMediaElementSource → AnalyserNode → destination).`,
       '- While audio plays, the timeline clock IS `audio.currentTime` so picture and sound never drift.',
@@ -396,9 +397,9 @@ function promptSong(song) {
     fps: song.fps,
     sections: song.sections,
     ...(typeof song.lyricOverlayEnabled === 'boolean' ? { lyricOverlayEnabled: song.lyricOverlayEnabled } : {}),
-    lyrics: (song.lyrics || []).slice(0, 400),
-    beats: (song.beats || []).slice(0, 400),
-    downbeats: (song.downbeats || []).slice(0, 200),
+    lyrics: song.lyrics || [],
+    beats: song.beats || [],
+    downbeats: song.downbeats || [],
     featureNames: (song.featureNames || []).slice(0, 40),
     features: promptFeatures(song.features),
     narrativeEvents: song.narrativeEvents || [],

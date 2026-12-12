@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { _deriveWaveSketchCues } from './index.js';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { briefSchema } from '../../lib/codeAnimationValidation.js';
+import { PATHS } from '../../lib/paths.js';
+import { _deriveWaveSketchCues, buildCodeAnimationRequest } from './index.js';
 import { CODE_ANIMATION_LIMITS } from './prompt.js';
 
 describe('_deriveWaveSketchCues', () => {
@@ -73,4 +78,34 @@ describe('_deriveWaveSketchCues', () => {
     expect(cues).toContain('0.0s:');
     expect(cues).toContain('->');
   });
+});
+
+vi.mock('../../lib/paths.js', async load =>
+  makePathsProxy(await load(), { dataRoot: () => lazyTempDataRoot('code-animation-wave-') }));
+vi.mock('../tracks/index.js', () => ({
+  getTrack: async id => ({
+    id,
+    audioFilename: 'example.wav',
+    waveSketch: {
+      version: 1,
+      durationSec: 4,
+      shapes: { bell: [0, 0.8, 1, 0.3, -0.3, -1, -0.8] },
+      voices: [{ name: 'bell', shape: 'bell', notes: [{ t: 1, d: 1, hz: 440, v: 0.8 }] }],
+    },
+  }),
+}));
+
+afterAll(() => cleanupTempDataRoots('code-animation-wave-'));
+
+it('includes artist notes at the limit alongside the wave sketch cues', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, 'example.wav'), 'synthetic audio');
+  const notes = 'x'.repeat(CODE_ANIMATION_LIMITS.audioNotesMax);
+  const { prompt } = await buildCodeAnimationRequest(briefSchema.parse({
+    concept: 'A ringing bell',
+    audio: { source: 'track', trackId: 'example', notes },
+  }));
+  expect(prompt).toContain(`What the artist says about the track (tempo, sections, cues): ${notes}\n`);
+  expect(prompt).toContain('Drawn waveform timing cues:');
+  expect(prompt).toContain('- Section/onset times: 1.0s');
 });

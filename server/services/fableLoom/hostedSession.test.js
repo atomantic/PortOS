@@ -556,7 +556,9 @@ describe('fableLoom hostedSession', () => {
 
     it.each([
       ['the scene prose', 'You stand at the edge of the dark forest.', 'You stand at the edge of the dark forest.'],
-      ['the first 200 characters of long prose', 'a'.repeat(260), 'a'.repeat(200)],
+      ['a whole long sentence', `${'The wind keeps rising and '.repeat(12)}the trees sway.`, `${'The wind keeps rising and '.repeat(12)}the trees sway.`],
+      ['the first complete sentence', '“Stay here!” The door shut.', '“Stay here!”'],
+      ['a whole line without sentence punctuation', 'The wind keeps rising', 'The wind keeps rising'],
       ['a generic line for a scene without prose', '', "I hear you. Let's see what happens next."],
     ])('narrates %s when the story turn fails', async (_label, prose, expected) => {
       const loom = structuredClone(mockLoom);
