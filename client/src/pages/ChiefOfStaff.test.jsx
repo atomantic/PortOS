@@ -208,6 +208,63 @@ describe('ChiefOfStaff mobile tab navigation', () => {
     expect(panel).toHaveAttribute('id', `tabpanel-${id}`);
     expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-controls', panel.id);
     expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+    if (label === 'System Tasks') {
+      expect(await within(panel).findByRole('heading', { name: 'System Tasks' })).toBeInTheDocument();
+      expect(api.getApps).toHaveBeenCalled();
+      expect(api.getProviders).toHaveBeenCalled();
+    }
+    if (label === 'Timeline') {
+      expect(await within(panel).findByText(/Timeline/)).toBeInTheDocument();
+      expect(api.getCosWorkflow).toHaveBeenCalled();
+      expect(api.getCosWorkflow.mock.results.some(result => result.value)).toBe(true);
+    }
+    if (label === 'Digest') {
+      expect(await within(panel).findByText(/Complete some tasks and generate a digest/)).toBeInTheDocument();
+      expect(api.getCosWeeklyDigest).toHaveBeenCalled();
+      expect(api.getCosWeekProgress).toHaveBeenCalled();
+      expect(api.listCosWeeklyDigests).toHaveBeenCalled();
+    }
+  });
+
+  it.each([false, true])('settles lazy child reads after navigation with %s destination preloaded', async (preloadDestination) => {
+    if (preloadDestination) {
+      await Promise.all([
+        import('../components/cos/tabs/JobsTab'),
+        import('../components/cos/tabs/WorkflowTab'),
+        import('../components/cos/tabs/DigestTab'),
+      ]);
+    }
+    function CurrentPath() {
+      const { pathname } = useLocation();
+      return <div data-testid="cos-route-path">{pathname}</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/cos/tasks']}>
+        <CurrentPath />
+        <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitForPageShell();
+    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
+    for (const [label, path, id, marker] of [
+      ['System Tasks', 'jobs', 'jobs', 'System Tasks'],
+      ['Timeline', 'schedule/timeline', 'workflow', 'Timeline'],
+      ['Digest', 'briefing/digest', 'digest', 'Complete some tasks and generate a digest'],
+    ]) {
+      await act(async () => fireEvent.click(within(tabBar).getByRole('tab', { name: label })));
+      const panel = screen.getByRole('tabpanel', { name: label });
+      expect(panel).toHaveAttribute('id', `tabpanel-${id}`);
+      expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-controls', panel.id);
+      expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
+      await within(panel).findByText(new RegExp(marker));
+    }
+    expect(api.getApps).toHaveBeenCalled();
+    expect(api.getProviders).toHaveBeenCalled();
+    expect(api.getCosWorkflow).toHaveBeenCalled();
+    expect(api.getCosWeeklyDigest).toHaveBeenCalled();
+    expect(api.getCosWeekProgress).toHaveBeenCalled();
+    expect(api.listCosWeeklyDigests).toHaveBeenCalled();
   });
 
   it('keeps GSD out of navigation when its feature is disabled', async () => {

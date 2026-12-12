@@ -41,6 +41,10 @@ const api = vi.hoisted(() => ({
   // AgentsTab, reached by the mobile-select navigation test below.
   getCosCompletedAgents: vi.fn(),
   getCosPendingAgentFeedback: vi.fn(),
+  // DigestTab's initial load reads the current digest, progress and history.
+  getCosWeeklyDigest: vi.fn(),
+  getCosWeekProgress: vi.fn(),
+  listCosWeeklyDigests: vi.fn(),
   // RunEventsTab, reached by the direct tab-navigation test.
   getRunEventStats: vi.fn(),
   getRunEventProjections: vi.fn(),
@@ -95,6 +99,9 @@ vi.mock('../services/apiAgents.js', () => ({
   getCosPopularTemplates: api.getCosPopularTemplates,
   getCosCompletedAgents: api.getCosCompletedAgents,
   getCosPendingAgentFeedback: api.getCosPendingAgentFeedback,
+  getCosWeeklyDigest: api.getCosWeeklyDigest,
+  getCosWeekProgress: api.getCosWeekProgress,
+  listCosWeeklyDigests: api.listCosWeeklyDigests,
   getRunEventStats: api.getRunEventStats,
   getRunEventProjections: api.getRunEventProjections,
   getRunReconciliation: api.getRunReconciliation,
@@ -117,6 +124,12 @@ vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 vi.mock('../services/apiLocalLlm', () => localLlm);
+
+// JobsTab uses the shared timezone hook, which reads global settings.
+vi.mock('../services/apiSystem.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+}));
 
 // The Config tab's embeddings notice reads the shared settings.embeddings backend (#18296).
 vi.mock('../services/apiMemory', async (importOriginal) => ({
@@ -245,7 +258,7 @@ function installChiefOfStaffHooks() {
     api.getApps.mockResolvedValue([]);
     api.getCosSchedule.mockResolvedValue({ tasks: {} });
     api.getCosJobs.mockResolvedValue({ jobs: [] });
-    api.getCosWorkflow.mockResolvedValue({ nodes: [], timeline: { occurrences: [] } });
+    api.getCosWorkflow.mockResolvedValue({ nodes: [], timeline: { occurrences: [], windows: [] } });
     api.getAutomationOptimizer.mockResolvedValue(null);
     api.getCosLearningSummary.mockResolvedValue(null);
     api.getCosActionableInsights.mockResolvedValue({ insights: [] });
@@ -265,6 +278,9 @@ function installChiefOfStaffHooks() {
     api.getRiggedAvatars.mockResolvedValue({ records: [] });
     api.getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
     api.getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: null });
+    api.getCosWeeklyDigest.mockResolvedValue(null);
+    api.getCosWeekProgress.mockResolvedValue(null);
+    api.listCosWeeklyDigests.mockResolvedValue({ digests: [] });
     api.getRunEventStats.mockResolvedValue(null);
     api.getRunEventProjections.mockResolvedValue([]);
     api.getRunReconciliation.mockResolvedValue(null);
