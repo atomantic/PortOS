@@ -149,8 +149,3 @@ export async function recoverInFlightProjects() {
     resolveRecoveryDone();
   }
 }
-
-// Resolves the gate for callers that never run recoverInFlightProjects (tests, scripts). Idempotent.
-export function markRecoveryDone() {
-  resolveRecoveryDone();
-}

@@ -853,12 +853,9 @@ export function _resetMtplxServerStateForTests({
  * because llama.cpp CAN unload in place — see `supportsSleepIdle` there.
  *
  * The idle-minutes/keep-loaded reads, the `registerIdleDaemon` registration,
- * `savedLaunchConfig`, `markMtplxUsed`, and `ensureMtplxRunning` all now live in
+ * `savedLaunchConfig` and `ensureMtplxRunning` now live in
  * `onDemand` (`lib/managedDaemon.js`'s `createOnDemandDaemon`) — see #8105.
  */
-
-/** Record real MTPLX traffic. Never call this from a status poll — see `markDaemonUsed`. */
-export const markMtplxUsed = () => onDemand.markUsed();
 
 /** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
 export const waitForMtplxReady = (endpoint) => onDemand.waitForReady(endpoint);

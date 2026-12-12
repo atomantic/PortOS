@@ -6,7 +6,7 @@
  * Curated fal.ai image model catalog, a dependency-free leaf the client imports: `FAL_IMAGE_FAMILIES`
  * (text + `/edit` endpoint per family, per-model reference cap, sizing alphabet, pricing),
  * `FAL_IMAGE_DEFAULT_MODEL`, `FAL_IMAGE_MODEL_IDS` (the only ids a fal `cloudModel` may name),
- * `falImageFamily`/`isFalImageModel`, `falImagePriceLabel`, `buildFalImageRequest` (routes to `/edit`
+ * `falImageFamily`, `falImagePriceLabel`, `buildFalImageRequest` (routes to `/edit`
  * when input images are present; maps width/height to aspect-ratio + resolution tier or pixel
  * `image_size`) and `estimateFalImageCostUsd` (with `FAL_MEGAPIXEL`, fal.ai's binary megapixel).
  *
@@ -194,8 +194,6 @@ export const FAL_IMAGE_MIN_INPUT_IMAGES = Math.min(...FAL_IMAGE_FAMILIES.map((f)
 export const falImageFamily = (modelId) => (typeof modelId === 'string'
   ? FAL_IMAGE_FAMILIES.find((f) => f.textEndpoint === modelId.trim() || f.editEndpoint === modelId.trim()) || null
   : null);
-
-export const isFalImageModel = (modelId) => falImageFamily(modelId) !== null;
 
 /** Human price tag for a picker row: "$0.15/image", "~$0.03/MP". */
 export const falImagePriceLabel = (family) => (family.pricing.unit === 'megapixel'

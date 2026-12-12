@@ -17,7 +17,6 @@ vi.mock('../../lib/hfCache.js', async (importOriginal) => ({
 // ---- Pure-helper tests (no mocks needed) ---------------------------------
 import { inspectModelCache } from '../../lib/hfCache.js';
 import {
-  buildMusicGenArgs,
   composeMusicMessage,
   composeMusicLyrics,
   musicInputRecord,
@@ -27,7 +26,6 @@ import {
   clampDuration,
   getEngine,
   getEngineModel,
-  isEngineReady,
   ENGINES,
   DEFAULT_ENGINE_ID,
   MUSICGEN_MODELS,
@@ -37,8 +35,6 @@ import {
   MINIMAX_MUSIC3_MLX_MODELS,
   DEFAULT_MUSICGEN_MODEL_ID,
   DEFAULT_AUDIOLDM2_MODEL_ID,
-  MIN_DURATION_SEC,
-  MAX_DURATION_SEC,
   MUSIC_VRAM_READINESS,
   resolveVramReadiness,
   resolveEngineVramReadiness,
@@ -113,7 +109,6 @@ describe('ENGINES backend registry', () => {
   it('runs the Gemini web engine with no local runtime, and offers its Length choices as models', async () => {
     expect(ENGINES['gemini-web']).toMatchObject({ hosted: true, durationFixed: true, lyrics: true, customModels: false });
     expect(ENGINES['gemini-web'].models.map((m) => m.length)).toEqual(['Standard', 'Short']);
-    expect(isEngineReady('gemini-web')).toBe(true);
     expect(await isEngineHealthy('gemini-web', { refresh: true })).toBe(true);
   });
 
@@ -162,8 +157,8 @@ describe('ENGINES backend registry', () => {
   });
 
   it('uses the legacy MusicGen bounds and the shipped default duration', () => {
-    expect(ENGINES.musicgen.minDurationSec).toBe(MIN_DURATION_SEC);
-    expect(ENGINES.musicgen.maxDurationSec).toBe(MAX_DURATION_SEC);
+    expect(ENGINES.musicgen.minDurationSec).toBe(1);
+    expect(ENGINES.musicgen.maxDurationSec).toBe(30);
     expect(ENGINES.musicgen.defaultDurationSec).toBe(12);
   });
 
@@ -398,40 +393,6 @@ describe('acestep engine entry', () => {
     expect(ENGINES.audioldm2.lyrics).toBeUndefined();
     expect(ENGINES.musicgen.customModels).toBe(true);
     expect(ENGINES.audioldm2.customModels).toBe(true);
-  });
-});
-
-describe('buildMusicGenArgs (back-compat wrapper)', () => {
-  const base = {
-    pythonPath: '/venv/bin/python3',
-    repo: 'facebook/musicgen-medium',
-    prompt: 'tense cinematic synth',
-    durationSec: 10,
-    outputPath: '/data/music/music-gen-abc.wav',
-    runtimeDir: '/home/u/.portos/mlx-examples/musicgen',
-  };
-
-  it('builds the musicgen sidecar argv with every flag the script expects', () => {
-    const { bin, args } = buildMusicGenArgs(base);
-    expect(bin).toBe('/venv/bin/python3');
-    expect(args[0]).toMatch(/generate_musicgen\.py$/);
-    const flag = (name) => args[args.indexOf(name) + 1];
-    expect(flag('--model')).toBe('facebook/musicgen-medium');
-    expect(flag('--text')).toBe('tense cinematic synth');
-    expect(flag('--output')).toBe('/data/music/music-gen-abc.wav');
-    expect(flag('--runtime-dir')).toBe('/home/u/.portos/mlx-examples/musicgen');
-  });
-
-  it('passes the clamped duration as a string', () => {
-    const { args } = buildMusicGenArgs({ ...base, durationSec: 9999 });
-    const dur = args[args.indexOf('--duration') + 1];
-    expect(dur).toBe(String(MAX_DURATION_SEC));
-    expect(typeof dur).toBe('string');
-  });
-
-  it('clamps a sub-minimum duration', () => {
-    const { args } = buildMusicGenArgs({ ...base, durationSec: 0 });
-    expect(args[args.indexOf('--duration') + 1]).toBe(String(MIN_DURATION_SEC));
   });
 });
 
@@ -889,21 +850,11 @@ describe('generateMusic backend selection', () => {
   });
 });
 
-describe('isEngineReady', () => {
-  it('reflects each engine resolver independently', () => {
-    h.musicgenPython = '/fake/venv-musicgen/bin/python3';
-    h.audioldm2Python = null;
-    expect(isEngineReady('musicgen')).toBe(true);
-    expect(isEngineReady('audioldm2')).toBe(false);
-  });
-});
-
 describe('isEngineHealthy', () => {
   it('reports a half-built venv as unhealthy even though the interpreter exists', async () => {
     // The exact state a killed/failed install leaves behind: `python` is there,
-    // the packages are not. isEngineReady says yes; isEngineHealthy must not.
+    // but the packages are not.
     h.probeOk = false;
-    expect(isEngineReady('musicgen')).toBe(true);
     expect(await isEngineHealthy('musicgen')).toBe(false);
   });
 

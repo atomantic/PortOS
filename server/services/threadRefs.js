@@ -107,17 +107,12 @@ const SERVICE_REF_LOOKUPS = Object.freeze({
 
 // Every kind THREAD_REF_KINDS calls internal must appear in exactly one of the
 // three lookup groups. `threadRefs.drift.test.js` asserts that; this derived set
-// is what it checks against (and what `hasThreadRefResolver` answers from).
+// is what it checks against.
 export const RESOLVABLE_THREAD_REF_KINDS = Object.freeze([
   ...Object.keys(BRAIN_REF_TYPES),
   ...Object.keys(DB_REF_TABLES),
   ...Object.keys(SERVICE_REF_LOOKUPS),
 ]);
-
-/** Does this build know how to look up a target of this kind? */
-export function hasThreadRefResolver(kind) {
-  return RESOLVABLE_THREAD_REF_KINDS.includes(canonicalThreadRefKind(kind));
-}
 
 // Cache key for one (kind, id) pair. JSON-stringify so the two fields join on an
 // unambiguous printable delimiter no id can forge — catalogRefResolver's rule.

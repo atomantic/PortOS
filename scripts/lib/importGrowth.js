@@ -86,18 +86,6 @@ const SKIP_DIRS = new Set(['node_modules', 'coverage', 'dist', 'data']);
 // Include `.json` because server tests statically import JSON fixtures (`with { type: 'json' }`).
 const SOURCE_EXT = /\.(?:[cm]?js|jsx|tsx?|json)$/;
 
-// Head, base and the parity walker use the same parser. Cache by text so
-// different source at the same path in two revisions still gets parsed.
-const specifierCache = new Map();
-export function cachedStaticImportSpecifiers(text) {
-  let specs = specifierCache.get(text);
-  if (!specs) {
-    specs = staticImportSpecifiersFromSource(text);
-    specifierCache.set(text, specs);
-  }
-  return specs;
-}
-
 const PROXY_NOTE = 'Static closure sizes are a proxy for import cost, not a count of observed module instantiations.';
 
 function importGrowthBaseError(message) {
