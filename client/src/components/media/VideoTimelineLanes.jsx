@@ -10,7 +10,8 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
-import { X, Film, Plus, Music } from '../icons';
+import { X, Film, Plus, Pause, Play } from '../icons';
+import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, segmentDuration } from '../../lib/videoTimelineModel';
 
@@ -264,11 +265,27 @@ export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverl
   );
 });
 
-export const AudioRow = memo(function AudioRow({ track, onAdd }) {
+export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudition, onAdd }) {
+  const name = track.title || track.label || track.filename;
+  const auditionLabel = `${isPlaying ? 'Pause' : 'Play'} ${name}`;
+  const AuditionIcon = isPlaying ? Pause : Play;
   return (
     <div className="flex items-center gap-2 bg-port-card border border-port-border rounded-md px-2 py-1.5 hover:border-port-accent/50 transition-colors">
-      <Music className="w-3 h-3 text-gray-500 shrink-0" aria-hidden="true" />
-      <span className="text-[10px] text-gray-300 truncate flex-1" title={track.filename}>{track.label || track.filename}</span>
+      <button
+        type="button"
+        onClick={() => onToggleAudition(track)}
+        aria-label={auditionLabel}
+        className="inline-flex size-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 items-center justify-center rounded border border-port-border text-port-accent hover:border-port-accent"
+      >
+        <AuditionIcon className="size-3.5" aria-hidden="true" />
+      </button>
+      <span className="min-w-0 flex-1 text-[10px] text-gray-300" title={track.filename}>
+        <span className="block truncate">{name}</span>
+        {track.artist && <span className="block truncate text-gray-400">{track.artist}</span>}
+      </span>
+      {Number.isFinite(track.durationSec) && track.durationSec >= 0 && (
+        <span className="shrink-0 text-[10px] tabular-nums text-gray-400">{formatDurationSec(track.durationSec)}</span>
+      )}
       <button
         type="button"
         onClick={() => onAdd(track)}

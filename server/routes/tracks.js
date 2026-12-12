@@ -128,7 +128,24 @@ router.get('/', asyncHandler(async (req, res) => {
 // before /:id so the literal `library` segment can't be read as a track id.
 router.get('/library', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
-  const libraryTracks = await listMusicLibrary();
+  const [files, records] = await Promise.all([listMusicLibrary(), tracks.listTracks()]);
+  // A file can be shared by multiple records. Use the first in creation order.
+  const byFilename = new Map();
+  for (const record of records) {
+    if (record.audioFilename && !byFilename.has(record.audioFilename)) {
+      byFilename.set(record.audioFilename, record);
+    }
+  }
+  const libraryTracks = files.map((file) => {
+    const record = byFilename.get(file.filename);
+    if (!record) return file;
+    return {
+      ...file,
+      title: record.title,
+      ...(record.artist && { artist: record.artist }),
+      ...(file.durationSec == null && record.durationSec != null && { durationSec: record.durationSec }),
+    };
+  });
   if (!isPaginationRequested(page)) return res.json({ tracks: libraryTracks });
   res.json(paginateArray(libraryTracks, page, { maxLimit: 500 }));
 }));

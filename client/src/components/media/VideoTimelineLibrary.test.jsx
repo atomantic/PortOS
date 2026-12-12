@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import VideoTimelineLibrary from './VideoTimelineLibrary';
+
+const tracks = [
+  { filename: 'music-1 #.mp3', label: 'music-1', title: 'Morning Walk', artist: 'Studio Band', durationSec: 75 },
+  { filename: 'music-2.mp3', label: 'Second file' },
+];
+
+function renderLibrary() {
+  const addBed = vi.fn();
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+
+  function LibraryHarness() {
+    const [libraryTab, setLibraryTab] = useState('audio');
+    return (
+      <VideoTimelineLibrary
+        library={{
+          libraryTab,
+          setLibraryTab,
+          addBed,
+          musicTracks: tracks,
+          libraryClips: [],
+          catalogStatus: { music: {}, clips: {} },
+        }}
+        playheadRef={{ current: 3 }}
+        total={10}
+      />
+    );
+  }
+
+  const view = render(<LibraryHarness />);
+  return { ...view, addBed, play, pause, audio: view.container.querySelector('audio') };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('Timeline audio library', () => {
+  it('shows track metadata and auditions either row on the same audio element', () => {
+    const { audio, container, play, pause } = renderLibrary();
+    expect(screen.getByText('Morning Walk').parentElement).toHaveAttribute('title', tracks[0].filename);
+    expect(screen.getByText('Studio Band')).toBeVisible();
+    expect(screen.getByText('1:15')).toBeVisible();
+    expect(screen.getByText('Second file')).toBeVisible();
+
+    const first = screen.getByRole('button', { name: 'Play Morning Walk' });
+    expect(first.className).toContain('pointer-coarse:min-h-11');
+    expect(first.className).toContain('pointer-coarse:min-w-11');
+    fireEvent.click(first);
+    expect(audio).toHaveAttribute('src', '/data/music/music-1%20%23.mp3');
+    expect(play.mock.instances[0]).toBe(audio);
+    pause.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Second file' }));
+    expect(pause.mock.instances[0]).toBe(audio);
+    expect(audio).toHaveAttribute('src', '/data/music/music-2.mp3');
+    expect(play.mock.instances[1]).toBe(audio);
+    expect(container.querySelectorAll('audio')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Play Morning Walk' })).toBeVisible();
+
+    pause.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Second file' }));
+    expect(pause.mock.instances[0]).toBe(audio);
+    expect(screen.getByRole('button', { name: 'Play Second file' })).toBeVisible();
+  });
+
+  it('stops when adding, leaving the Audio tab, and unmounting the library', () => {
+    const { audio, container, addBed, pause, unmount } = renderLibrary();
+    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Play Morning Walk' }));
+    start();
+    pause.mockClear();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]);
+    expect(pause.mock.instances[0]).toBe(audio);
+    expect(addBed).toHaveBeenCalledWith(tracks[0], 3, 10);
+
+    start();
+    pause.mockClear();
+    fireEvent.click(screen.getByRole('tab', { name: 'Clips' }));
+    expect(pause.mock.instances).toContain(audio);
+    expect(container.querySelector('audio')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }));
+    start();
+    const reopenedAudio = container.querySelector('audio');
+    pause.mockClear();
+    unmount();
+    expect(pause.mock.instances).toContain(reopenedAudio);
+  });
+});
