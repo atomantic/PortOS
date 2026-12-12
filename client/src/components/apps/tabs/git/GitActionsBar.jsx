@@ -9,7 +9,7 @@ import {
   rebaseAndPushDefaultBranch,
   resetToDefaultBranch,
 } from '../../../../services/apiGit.js';
-import { createSlashdoTask, forceCosEvaluate } from '../../../../services/apiAgents.js';
+import { addCosTask, forceCosEvaluate } from '../../../../services/apiAgents.js';
 
 // The "Git Status" header: repo-wide actions (rebase & push, push all, PR agent,
 // fetch, terminal, reset to origin) and the reset confirmation. It renders
@@ -94,9 +94,14 @@ export default function GitActionsBar({
   const handleOpenPullRequest = async () => {
     if (!appId || !repoPath || openingPullRequest) return;
     setOpeningPullRequest(true);
-    const result = await createSlashdoTask('push', appId, {
+    const result = await addCosTask({
+      app: appId,
+      description: `Open a PR for pending Git work in ${appName}`,
+      workflow: 'app-checkout-pr',
       prCompletion: 'review-then-merge',
-      overrideContext: `Work on the managed app repository at ${repoPath}. Reconcile all current work before delivery: include uncommitted changes, local commits not merged into the default branch, and commits not yet pushed. Preserve the app's existing intent, create or update a pull request against the default branch, then run the configured review process and merge it when review and CI are green. Do not discard work or push directly to the protected default branch.`,
+      prompt: `Deliver pending work from the managed app repository at ${repoPath}. Inspect the current checkout's staged, unstaged and untracked work and commits not integrated into the default branch. Fetch origin and check whether that work is already integrated. If so, report that no PR is needed. Preserve backups and active or unrelated work, including existing stashes and other branches. If the work belongs to an active session or its intended scope cannot be verified, stop without publishing it.
+For an intended submodule update, preserve the exact prepared commit pointer in the parent repository; do not modify or push the submodule repository.
+Use a named feature branch, never a direct push to the default branch. Commit only the intended changes, run the repository's verification, then push the feature branch and create or update a PR against the selected app's origin default branch. Run the configured review and merge only after review and current-head required CI pass. Do not force push, reset the user's checkout, change protections, drop stashes, or bypass gates. If delivery is blocked, preserve the work and report the branch or PR and the first failed step.`,
     }, { silent: true }).catch((err) => {
       toast.error(`Could not queue pull request agent: ${err.message}`);
       return null;

@@ -3,7 +3,7 @@
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { resolveTaskHookType } from '../taskTypeHooks.js';
 import { PROGRAMMATIC_OUTPUT_COMPLETION_HEADING } from '../../lib/agent/agentSentinel.js';
-import { COMPLETION_MODES } from '../../lib/agent/agentCompletionMode.js';
+import { CHECKOUT_WORKFLOWS, COMPLETION_MODES } from '../../lib/agent/agentCompletionMode.js';
 import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { DEFAULT_BRANCH_HEAD_GUIDANCE } from './reviewLifecycle.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
@@ -20,7 +20,7 @@ const AUDIT_FLOW_GUIDANCE = 'Follow the bundled Better audit workflow through re
 
 const RECONCILE_FLOW_GUIDANCE = 'Follow the branch reconciliation task above for the named branches only, including its branch allowlist, author checks, review-only and superseded no-mutation rules, configured reviews, current-head CI, and merge gates. The task owns any authorized commit, push, PR creation, merge, and cleanup of those branches. There is no implicit commit, push, or merge-back of the coordinator checkout. Report each verified outcome or the retained branch and first unverified checkpoint before signaling completion.';
 
-const CHECKOUT_RECOVERY_GUIDANCE = 'Follow the app checkout recovery task above in the actual configured checkout. You own verified backups, backup refs, preservation branches and PRs, configured reviews, current-head required CI and merge gates, stash accounting, and final checkout verification against the latest origin default branch. Preserve active work and retain backups when blocked. Publish every unique change on a named branch with an open or merged PR; never push preservation work directly to the default branch. Existing commits may be preserved and published without making a new commit. PortOS performs no implicit commit, push, or worktree merge-back for this task. Report verified outcomes and PR URLs, or INCOMPLETE with retained work and the first unverified checkpoint; keep private paths and data out of public artifacts.';
+const CHECKOUT_RECOVERY_GUIDANCE = 'Follow the selected Git workflow above in the actual configured checkout. You own verified backups, backup refs, preservation branches and PRs, configured reviews, and current-head required CI and merge gates. Follow the task scope for stash accounting and final checkout verification. Preserve active work and retain backups when blocked. Publish every unique change on a named branch with an open or merged PR; never push preservation work directly to the default branch. Existing commits may be preserved and published without making a new commit. PortOS performs no implicit commit, push, or worktree merge-back for this task. Report verified outcomes and PR URLs, or INCOMPLETE with retained work and the first unverified checkpoint; keep private paths and data out of public artifacts.';
 
 const EXTERNAL_REPOSITORY_GUIDANCE = 'Deliver only the external repository work explicitly authorized by the task, in a scratch clone outside the PortOS checkout. You may edit code, commit, push and open a PR there only as the task directs; merge only when the task explicitly authorizes it and its required checks pass. Never edit, commit, push or open a PR from the PortOS checkout. PortOS will not publish or merge this work for you. A verified no-action result (such as zero open alerts) needs no commit or PR. The absence of an existing bot PR does not block creating an authorized fix PR. Report checked evidence, PR links and any unresolved work or blocker; do not claim completion while required work remains.';
 
@@ -476,13 +476,15 @@ function checkoutOwnershipLines(ownership) {
   ];
 }
 
-export function buildCheckoutRecoveryCompletionSection({ sentinelPath, ownership = null } = {}) {
+export function buildCheckoutRecoveryCompletionSection({ sentinelPath, ownership = null, task = null, reviewersCsv = null } = {}) {
+  const openPr = resolveTaskHookType(task) === CHECKOUT_WORKFLOWS.OPEN_PR;
   return [
-    '## App Checkout Recovery Handoff',
+    openPr ? '## App Checkout PR Delivery' : '## App Checkout Recovery Handoff',
     CHECKOUT_RECOVERY_GUIDANCE,
     '',
     ...checkoutOwnershipLines(ownership),
-    'After recovery reaches its verified final outcome or a precise blocker, write the completion sentinel and stop:',
+    ...(openPr && reviewersCsv ? [`Configured reviewers: ${reviewersCsv}.`] : []),
+    'After the workflow reaches its verified outcome (including already integrated) or a precise blocker, write the completion sentinel and stop:',
     '',
     ...buildSentinelWriteSteps(1, sentinelPath, '   ## Recovery outcome\n   <verified checkout and preservation PR outcomes, or INCOMPLETE with the first unverified checkpoint>'),
   ].join('\n');

@@ -16,6 +16,7 @@
  * marks input owned by an earlier coordinator phase.
  */
 
+import { CHECKOUT_WORKFLOWS } from '../lib/agent/agentCompletionMode.js';
 import { isFalsyMeta, isTruthyMeta } from './agent/agentState.js';
 import { TRACKER_FILING_TASK_TYPES, CONCRETE_WORK_TRACKERS } from '../lib/workTracker.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
@@ -76,7 +77,7 @@ export function resolveTaskHookType(task) {
  * per-install prompt. A leaf so agentLifecycle and taskLearning share it.
  */
 export const NON_COMMITTING_COORDINATOR_TASK_TYPES = new Set([
-  'app-checkout-recovery', 'branch-reconcile', 'issue-reconcile', 'branch-cleanup', 'jira-status-report',
+  ...Object.values(CHECKOUT_WORKFLOWS), 'branch-reconcile', 'issue-reconcile', 'branch-cleanup', 'jira-status-report',
   'stash-cleanup', 'repo-sync', 'pr-reviewer',
 ]);
 
