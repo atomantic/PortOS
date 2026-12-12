@@ -17,6 +17,7 @@ vi.mock('./privacyBrokers.js', () => ({
   transitionCase,
   listBrokers,
   listBrokerCases,
+  listOptOutDraftCases: async () => [],
   getBroker,
   getCaseForBroker: vi.fn(async () => null),
 }));

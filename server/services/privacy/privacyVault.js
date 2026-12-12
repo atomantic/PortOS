@@ -221,7 +221,7 @@ export async function updateVaultRecord(id, patch) {
     }
     if (patch.value !== undefined) {
       const { eraseVaultRecordDrafts } = await import('./privacyDraftErasure.js');
-      await eraseVaultRecordDrafts(id, await draftScrubNeedles(existing));
+      await eraseVaultRecordDrafts(id, await draftScrubNeedles(existing), { subjectId: existing.subject_id, client });
     }
     console.log(`🔐 Updated vault record ${id} (type=${existing.type})`);
     return rowToRecord(rows[0]);
@@ -253,7 +253,7 @@ export async function deleteVaultRecord(id) {
     // cleanup on the record's current share flag.
     await scrubVaultRecord(deleted);
     const { eraseVaultRecordDrafts } = await import('./privacyDraftErasure.js');
-    await eraseVaultRecordDrafts(id, await draftScrubNeedles(deleted));
+    await eraseVaultRecordDrafts(id, await draftScrubNeedles(deleted), { subjectId: deleted.subject_id, client });
     console.log(`🗑️ Deleted vault record ${id} (type=${deleted.type})`);
     return { ok: true };
   });

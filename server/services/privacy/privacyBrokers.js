@@ -98,8 +98,9 @@ const RECHECK_BACKOFF_DAYS = Object.freeze({
  *  - `confirmed_removed` is reachable ONLY from a verifying re-scan (never from
  *    a submission confirmation page) — the design's hard rule.
  *  - `reappeared` is reachable ONLY from `confirmed_removed` via a re-scan hit.
+ *  - A vanished request draft lets the engine return an in-progress case to `found`.
  */
-export function assertTransition(from, to, { viaRescan = false } = {}) {
+export function assertTransition(from, to, { viaRescan = false, draftRemoved = false } = {}) {
   if (!CASE_STATES.includes(to)) {
     throw new ServerError(`Unknown case state "${to}"`, { status: 400, code: 'INVALID_CASE_STATE' });
   }
@@ -108,6 +109,7 @@ export function assertTransition(from, to, { viaRescan = false } = {}) {
   }
   if (from === to) return; // idempotent re-stamp
   if (to === 'human_task_queued') return; // any state → human task digest
+  if (from === 'optout_in_progress' && to === 'found' && draftRemoved) return;
   if (to === 'confirmed_removed') {
     if (!viaRescan) {
       throw new ServerError(
@@ -694,6 +696,21 @@ export async function listBrokerCases({ state, subjectId, includeIdentity = fals
   return rows.map((row) => ({ ...rowToCase(row), identity: readIdentityForEngine(row) }));
 }
 
+/**
+ * Read case links for draft erasure without opening sealed identity evidence or
+ * running the legacy evidence migration inside a vault update's transaction.
+ */
+export async function listOptOutDraftCases(subjectId, { client = null } = {}) {
+  const run = client ? (sql, params) => client.query(sql, params) : query;
+  const { rows } = await run(
+    `SELECT ${CASE_COLUMNS} FROM privacy_broker_cases
+     WHERE subject_id = $1 AND channel = 'email' AND evidence ? 'draftId'
+       AND state IN ('optout_in_progress', 'submitted')`,
+    [resolveSubjectId(subjectId)],
+  );
+  return rows.map(rowToCase);
+}
+
 export async function getCaseForBroker(brokerId, { subjectId } = {}) {
   await ensureCaseEvidenceSealed();
   const { rows } = await query(
@@ -817,12 +834,14 @@ export async function transitionCase(caseId, toState, patch = {}) {
       `SELECT id, state, evidence FROM privacy_broker_cases WHERE id = $1 FOR UPDATE`, [caseId],
     );
     if (!existing.rows[0]) throw new ServerError('Case not found', { status: 404, code: 'NOT_FOUND' });
-    // A delayed mailbox read must not write evidence onto a reopened case's next request.
+    // Delayed draft and mailbox reads must match the current request.
     if (patch.expectedDraftId && (existing.rows[0].state !== patch.expectedState
       || parseEvidence(existing.rows[0].evidence).draftId !== patch.expectedDraftId)) {
       return { skipped: true, reason: 'optout_request_changed' };
     }
-    assertTransition(existing.rows[0].state, toState, { viaRescan });
+    assertTransition(existing.rows[0].state, toState, {
+      viaRescan, draftRemoved: Boolean(patch.clearDraftId && patch.expectedDraftId),
+    });
     const sets = ['state = $1', 'next_recheck_at = $2', 'updated_at = NOW()'];
     const params = [toState, computeNextRecheckAt(toState, now)];
     const add = (column, value) => { params.push(value); sets.push(`${column} = $${params.length}`); };
@@ -838,9 +857,11 @@ export async function transitionCase(caseId, toState, patch = {}) {
     if (patch.reason !== undefined) add('reason', patch.reason);
     if (patch.disclosedFields !== undefined) add('disclosed_fields', patch.disclosedFields);
     const clearIdentity = toState === 'confirmed_removed';
-    if (patch.evidence !== undefined || clearIdentity) {
+    if (patch.evidence !== undefined || clearIdentity || patch.clearDraftId) {
       const stored = parseEvidence(existing.rows[0].evidence);
-      add('evidence', toPgJson(await prepareEvidenceForStorage(patch.evidence ?? stored, {
+      const evidence = { ...(patch.evidence ?? stored) };
+      if (patch.clearDraftId) delete evidence.draftId;
+      add('evidence', toPgJson(await prepareEvidenceForStorage(evidence, {
         existingEnvelope: stored[SEALED_EVIDENCE_KEY] ?? null, clearIdentity, mergeExistingIdentity: true,
       })));
     }

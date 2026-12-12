@@ -22,6 +22,7 @@ const { queryMock, withTransactionMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/db.js', () => ({ query: queryMock, withTransaction: withTransactionMock }));
+vi.mock('./privacyBrokers.js', () => ({ listOptOutDraftCases: async () => [] }));
 
 // The real draft store is a machine-local file; the erasure wiring is asserted via these doubles.
 const { eraseMock, scrubMock } = vi.hoisted(() => ({ eraseMock: vi.fn(async () => ({})), scrubMock: vi.fn(async () => 0) }));
@@ -160,7 +161,7 @@ describe('deleteSubject', () => {
 
     await deleteSubject('s2');
 
-    expect(scrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR']);
+    expect(scrubMock).toHaveBeenCalledWith(['1 Main St, Portland, OR 97201', 'Portland', 'Portland, OR'], undefined);
     expect(client.query).toHaveBeenCalledWith(expect.stringContaining('SELECT type, value_enc'), ['s2', expect.any(Array)]);
     expect(client.query.mock.invocationCallOrder.find((_, index) => client.query.mock.calls[index][0].includes('DELETE FROM privacy_subjects')))
       .toBeGreaterThan(client.query.mock.invocationCallOrder.find((_, index) => client.query.mock.calls[index][0].includes('SELECT type, value_enc')));
@@ -303,7 +304,7 @@ describe('revokeConsent (#8332)', () => {
       ? { rows: [subjectRow({ id: 's2' })] } : { rows: [{ revoked_at: 'now' }] }));
     await revokeConsent({ subjectId: 's2', scope: 'broker_optout' });
     const [predicate, opts] = eraseMock.mock.calls[0];
-    expect(opts).toEqual({ onlyUnsent: true, generatedBy: ['privacy-optout'] });
+    expect(opts).toMatchObject({ onlyUnsent: true, generatedBy: ['privacy-optout'] });
     expect(predicate({ privacyMeta: { subjectId: 's2' } })).toBe(true);
     expect(predicate({ privacyMeta: { subjectId: 's3' } })).toBe(false);
   });

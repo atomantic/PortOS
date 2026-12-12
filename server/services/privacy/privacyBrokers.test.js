@@ -84,6 +84,12 @@ describe('assertTransition — valid paths', () => {
     for (const [from, to] of chain) expect(() => assertTransition(from, to)).not.toThrow();
   });
 
+  it('returns an in-progress request to found only when its draft was removed', () => {
+    expect(() => assertTransition('optout_in_progress', 'found', { draftRemoved: true })).not.toThrow();
+    expect(() => assertTransition('optout_in_progress', 'found')).toThrowError(/invalid transition/i);
+    expect(allowedTransitionsFor('optout_in_progress')).not.toContain('found');
+  });
+
   it('allows any state → human_task_queued', () => {
     for (const from of CASE_STATES) {
       if (from === 'human_task_queued') continue;
