@@ -8,6 +8,7 @@ import PublishPlatformsPanel from '../publish/PublishPlatformsPanel.jsx';
 const api = vi.hoisted(() => ({
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   prepareMusicVideoPublishDraft: vi.fn(),
+  previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   discardMusicVideoPublishDraft: vi.fn(async () => true),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({ platforms: { youtube: { enabled: true }, reddit: { enabled: true } } })),
   updateMusicVideoPublishPlatforms: vi.fn(),
