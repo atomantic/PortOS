@@ -122,3 +122,9 @@ export const usageFleetBillingSchema = z.object({
   instanceId: z.string().min(1).max(200),
   usesSubscriptions: z.boolean(),
 });
+
+/** Explicit local backup analysis; path is never logged or returned. */
+export const usageHarnessBackupPreviewSchema = z.object({
+  family: z.enum(['claude', 'codex']),
+  backupPath: z.string().trim().min(1).max(4096).refine(path => !path.includes(String.fromCharCode(0))),
+}).strict();

@@ -144,6 +144,20 @@ describe('usage routes', () => {
     expect(res.body.transcriptUpdatedAt).toBeNull();
   });
 
+  it('refuses a non-operator preview before touching a selected backup', async () => {
+    const res = await request(buildApp()).post('/api/usage/harness-backup/preview')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ family: 'codex', backupPath: '/example/private-backup' });
+    expect(res.status).toBe(403);
+  });
+
+  it('validates the backup preview and refuses a relative source', async () => {
+    const res = await request(buildApp()).post('/api/usage/harness-backup/preview')
+      .send({ family: 'claude', backupPath: 'relative-backup' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('absolute path');
+  });
+
   it('GET /api/usage includes local image activity in the selected range without changing the text cost report', async () => {
     usage.getUsageSummary.mockReturnValue({ report: { totals: { estimatedCost: 12 } } });
     const response = await request(buildApp()).get('/api/usage?from=2026-07-01&to=2026-07-31');

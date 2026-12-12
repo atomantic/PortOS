@@ -67,3 +67,18 @@ actual supported action. It must account for writers and shared consumers, reuse
 the serialized delete path, and add a public-boundary synthetic fixture
 regression. Do not add arbitrary paths, speculative migrations, shared-runtime
 uninstallation or archive-cleanup operations to the registry.
+
+## Preview usage in a harness backup
+
+In **Models → Usage → Preview harness backup usage**, choose Claude Code or
+Codex and select an extracted backup of its harness folder on this instance.
+Select the folder containing `projects` for Claude, or `sessions` or
+`archived_sessions` for Codex. The preview compares the backup and active
+transcript trees together to avoid counting overlapping records twice. It
+compares aggregate tokens with saved native usage on the same observed UTC
+dates. Saved usage can include activity that is absent from both trees.
+
+The scan is bounded. Unreadable, changed, unsupported, oversized, or conflicting
+logs can make the preview incomplete. It never sends logs to a provider, imports
+usage, or modifies either folder. Matching totals are not proof that individual
+sessions were preserved; keep the raw backup until preservation can be verified.
