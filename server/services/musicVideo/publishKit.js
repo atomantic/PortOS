@@ -28,7 +28,7 @@ import { requireProject } from './requireProject.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { publishCropRect } from '../../lib/musicVideo/musicVideoPublishCrop.js';
-import { defaultVerticalFrameOptions, projectTimedLyricLines } from '../../lib/musicVideo/musicVideoVerticalFrame.js';
+import { defaultVerticalFrameOptions, projectTimedLyricLines, verticalSongSeconds, VERTICAL_SONG_LIMIT_SEC } from '../../lib/musicVideo/musicVideoVerticalFrame.js';
 import { musicVideoDependencyChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { buildChapters, buildSrt, buildPublishCopyPrompt, parsePublishCopy, normalizeCopyOptions, PUBLISH_PLATFORMS } from './publishKitText.js';
 import { canonicalizeSunoUrl, isSunoShareLink } from '../sunoShareLink.js';
@@ -203,12 +203,16 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     const stem = `music-video-${projectId.slice(3, 11)}-${Date.now()}-${tag}`;
     // The vertical cut follows the teaser's hook unless the director posts Suno Hooks and that hook opens too late for one.
     const { teaser, vertical: hookVertical } = cropPlan?.windows ?? publishWindows(project, await readPublishPlatforms());
+    const songOnly = verticalOptions?.span === 'song';
     const fullVertical = verticalOptions?.span === 'full' && durationSec > 0;
+    const fromStart = songOnly || fullVertical;
     const framedVertical = verticalOptions?.mode === 'framed' && musicVideoAspect(project) === '16:9';
-    const vertical = fullVertical ? { startSec: 0, endSec: durationSec } : hookVertical;
-    const verticalFade = !fullVertical;
+    const endSec = songOnly ? verticalSongSeconds(project, durationSec) : durationSec;
+    if (songOnly && !(endSec > 0)) throw new Error('Cannot determine the song length for the vertical export.');
+    const vertical = fromStart ? { startSec: 0, endSec } : hookVertical;
+    const verticalFade = !fromStart || (songOnly && endSec === VERTICAL_SONG_LIMIT_SEC && durationSec > endSec);
     const verticalLabel = vertical
-      ? (fullVertical ? `Vertical 9:16 full (${Math.round(vertical.endSec - vertical.startSec)}s)` : `Vertical 9:16 ${Math.round(vertical.endSec - vertical.startSec)}s`)
+      ? (fullVertical ? `Vertical 9:16 full (${Math.round(vertical.endSec - vertical.startSec)}s)` : `Vertical 9:16 ${songOnly ? 'song ' : ''}${Math.round(vertical.endSec - vertical.startSec)}s`)
       : '';
     const encodes = [
       { kind: 'x-1080p', label: 'X / social up to 1080p (12 Mbps)', filename: `${stem}-x-1080p.mp4`,
@@ -236,12 +240,13 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
             fade: verticalFade, signal, onProgress,
           });
         } : null,
-        native: (framedVertical || rect || fullVertical) ? null : async (outputPath, onProgress) => (await import('./excerptRender.js')).renderSeekedWindow(project, {
+        native: (framedVertical || rect || fromStart) ? null : async (outputPath, onProgress) => (await import('./excerptRender.js')).renderSeekedWindow(project, {
           startSec: vertical.startSec, endSec: vertical.endSec, aspect: '9:16', fade: true, videoArgs: SOCIAL_VIDEO_ARGS, outputPath, jobId: `${jobId}-vertical`, signal, onProgress,
         }),
         args: [
           ...(vertical.startSec > 0 ? ['-ss', String(vertical.startSec)] : []),
           '-t', String(vertical.endSec - vertical.startSec), '-i', masterPath,
+          ...(songOnly ? ['-t', String(endSec)] : []),
           '-vf', rect ? `crop=${rect.width}:${rect.height}:${rect.x}:${rect.y}:exact=1,scale=1080:1920,setsar=1` : VERTICAL_FIT_FILTER, ...SOCIAL_VIDEO_ARGS,
           '-af', `asetpts=PTS-STARTPTS${verticalFade ? edgeFadeFilter(vertical.endSec - vertical.startSec) : ''}`, ...AUDIO_ARGS,
         ],

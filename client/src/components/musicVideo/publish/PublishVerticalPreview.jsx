@@ -13,6 +13,7 @@ import {
   verticalFrameDynamicSvg,
   verticalFrameStaticSvg,
   verticalSafeZonesSvg,
+  verticalSongSeconds,
 } from '../../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
 
 const toSvgDataUri = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -40,7 +41,7 @@ export default function PublishVerticalPreview({
   const backdropRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
-  const [durationSec, setDurationSec] = useState(() => Number(project?.audioAnalysis?.durationSec) || 0);
+  const [durationSec, setDurationSec] = useState(0);
   const [timeSec, setTimeSec] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(true);
   const [mediaError, setMediaError] = useState(null);
@@ -49,7 +50,7 @@ export default function PublishVerticalPreview({
   const lyrics = useMemo(() => projectTimedLyricLines(project), [project]);
   const beats = useMemo(() => (Array.isArray(project?.audioAnalysis?.beats) ? project.audioAnalysis.beats : []), [project?.audioAnalysis?.beats]);
   const masterHasLyrics = masterBurnsOverlayLyrics(project);
-  const totalSec = Math.max(1, durationSec || Number(project?.audioAnalysis?.durationSec) || 1);
+  const totalSec = Math.max(1, span === 'song' ? verticalSongSeconds(project, durationSec) : durationSec || Number(project?.audioAnalysis?.durationSec) || 1);
 
   const staticUri = useMemo(
     () => toSvgDataUri(verticalFrameStaticSvg({ theme: theme.id, title: frame.title, subtitle: frame.subtitle })),
@@ -94,6 +95,10 @@ export default function PublishVerticalPreview({
     const tick = () => {
       const video = videoRef.current;
       if (video) {
+        if (span === 'song' && video.currentTime >= totalSec) {
+          video.pause();
+          video.currentTime = 0;
+        }
         setTimeSec(video.currentTime || 0);
         paintBackdrop();
       }
@@ -101,7 +106,7 @@ export default function PublishVerticalPreview({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, span, totalSec]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -205,8 +210,14 @@ export default function PublishVerticalPreview({
             <div className="flex items-center gap-1.5">
               <label htmlFor={`${id}-span`} className="text-port-text-muted">Vertical length</label>
               <select id={`${id}-span`} value={span} disabled={disabled}
-                onChange={(event) => onSpanChange(event.target.value)}
+                onChange={(event) => {
+                  const video = videoRef.current;
+                  if (video) { video.pause(); video.currentTime = 0; }
+                  setTimeSec(0);
+                  onSpanChange(event.target.value);
+                }}
                 className="rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50">
+                <option value="song">Song only (max 3:00, no credits)</option>
                 <option value="full">Full video (TikTok)</option>
                 <option value="hook">Hook slice</option>
               </select>

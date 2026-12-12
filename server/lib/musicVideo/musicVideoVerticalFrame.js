@@ -6,6 +6,17 @@
  * server sharp+FFmpeg encoder (verticalFrameRender), so preview and export match.
  */
 
+import { endingSeconds } from './musicVideoEnding.js';
+
+export const VERTICAL_SONG_LIMIT_SEC = 180;
+
+/** Master metadata includes silent ending shots. Audio analysis does not. */
+export function verticalSongSeconds(project, masterSec) {
+  const audio = Number(project?.audioAnalysis?.durationSec);
+  const picture = masterSec > 0 ? Math.max(0, masterSec - endingSeconds(project)) : audio;
+  return Math.min(VERTICAL_SONG_LIMIT_SEC, picture || 0, audio > 0 ? audio : Infinity);
+}
+
 export const VERTICAL_FRAME_WIDTH = 1080;
 export const VERTICAL_FRAME_HEIGHT = 1920;
 export const VERTICAL_FOOTER_Y = 1094;

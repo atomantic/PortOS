@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  verticalSongSeconds,
   VERTICAL_FOOTER_Y,
   VERTICAL_FRAME_HEIGHT,
   VERTICAL_FRAME_THEMES,
@@ -69,4 +70,12 @@ describe('musicVideoVerticalFrame', () => {
     expect(verticalSafeZonesSvg()).toContain('TIKTOK TOP TABS');
     expect(wrapTextLines('one two three four five six seven eight nine ten', 16, 2)).toHaveLength(2);
   });
+});
+
+it('caps the vertical song at three minutes and excludes the ending even without audio metadata', () => {
+  const project = { creditsOutro: { enabled: true, title: 'Song', durationSec: 10 } };
+  expect(verticalSongSeconds(project, 190.5)).toBe(180);
+  expect(verticalSongSeconds(project, 120)).toBe(110);
+  expect(verticalSongSeconds({ ...project, audioAnalysis: { durationSec: 109.8 } }, 120)).toBe(109.8);
+  expect(verticalSongSeconds({ audioAnalysis: { durationSec: 100 } }, 0)).toBe(100);
 });

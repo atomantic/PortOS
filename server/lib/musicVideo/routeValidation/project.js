@@ -526,6 +526,7 @@ const musicVideoCreditsOutroSchema = z.object({
   artist: z.string().max(CREDITS_OUTRO_LIMITS.textMax).optional(),
   quoteTitle: z.boolean().optional(),
   showPerformer: z.boolean().optional(),
+  fadeOut: z.boolean().optional(),
   titleFont: z.enum(CREDITS_OUTRO_FONT_IDS).optional(),
   bodyFont: z.enum(CREDITS_OUTRO_FONT_IDS).optional(),
   textColor: z.string().regex(CREDITS_OUTRO_COLOR_PATTERN).optional(),

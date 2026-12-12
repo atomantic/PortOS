@@ -9,6 +9,32 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
 
 import { getMusicVideoCreditsPrefill } from '../../services/apiMusicVideo.js';
 
+vi.mock('../imageGen/GalleryImagePicker.jsx', () => ({
+  default: ({ onSelect, onClose, allowUpload }) => allowUpload && (
+    <button onClick={() => { onSelect({ filename: 'sky.jpg' }); onClose(); }}>Pick sky</button>
+  ),
+}));
+
+it('builds a held card without shot stills and preserves the text when restoring the fade', async () => {
+  const save = vi.fn();
+  function Editor() {
+    const [project, setProject] = useState({ id: 'movie', creditsOutro: { enabled: true, title: 'Song' } });
+    return <CreditsOutroPanel project={project} onEditLocal={(patch) => setProject({ ...project, ...patch })} onSave={save} />;
+  }
+  render(<Editor />);
+  const fade = screen.getByLabelText('Fade out to black');
+  expect(fade.checked).toBe(true);
+  fireEvent.click(screen.getByText('Choose or upload background'));
+  fireEvent.click(await screen.findByText('Pick sky'));
+  fireEvent.click(screen.getByText('Apply 16mm end card'));
+  expect(save.mock.lastCall[0].creditsOutro).toMatchObject({
+    backgroundImageId: 'sky.jpg', title: 'Song', style: 'analog-16mm', layout: 'grid', fadeOut: false,
+  });
+  expect(fade.checked).toBe(false);
+  fireEvent.click(fade);
+  expect(save.mock.lastCall[0].creditsOutro.fadeOut).toBeUndefined();
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

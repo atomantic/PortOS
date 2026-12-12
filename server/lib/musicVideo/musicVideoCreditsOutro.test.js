@@ -51,7 +51,7 @@ describe('credits ending', () => {
     expect(parts[0].credits.lines[0].name).toBe('First Name\nSecond Name');
     expect(creditsOutroSeconds({ enabled: true, artist: 'Hidden artist', showPerformer: false })).toBe(0);
     expect(musicVideoProjectUpdateSchema.safeParse({ creditsOutro: { titleFont: 'arbitrary', textColor: 'red' } }).success).toBe(false);
-    const render = (inputParts) => {
+    const render = (inputParts, time = 5) => {
       const drawn = [];
       const backgrounds = [];
       const ctx = {
@@ -61,7 +61,7 @@ describe('credits ending', () => {
       };
       const env = { document: { getElementById: () => ({ getContext: () => ctx }) }, requestAnimationFrame: (cb) => cb() };
       runInNewContext(endingPageSource({ parts: inputParts, stats: {}, width: 1280, height: 720, fps: 24, durationSec: 10 }), env);
-      return env.portosComposition.seek(5).then(() => ({ drawn, backgrounds }));
+      return env.portosComposition.seek(time).then(() => ({ drawn, backgrounds }));
     };
     const { drawn, backgrounds } = await render(parts);
     expect(drawn.map(({ text }) => text)).toEqual(['Example song', 'STARRING', 'First Name', 'Second Name', 'A NOTE', 'Third line', 'Fourth line', 'Made in the rain']);
@@ -72,6 +72,11 @@ describe('credits ending', () => {
     expect(drawn[5].x).not.toBe(drawn[2].x);
     expect(drawn.at(-1).y).toBeGreaterThan(drawn[6].y);
     expect(backgrounds).toEqual(['#160c20']);
+    const held = endingParts(musicVideoProjectUpdateSchema.parse({ creditsOutro: { ...record, fadeOut: false } }));
+    const last = 10 - 1 / 24;
+    expect((await render(parts, last)).backgrounds.at(-1)).toBe('#000');
+    expect(await render(held, last)).toEqual({ drawn, backgrounds });
+    expect((await render(held, 0)).backgrounds.at(-1)).toBe('#000');
     const legacy = await render(endingParts({ creditsOutro: { enabled: true, title: 'Old title', artist: 'Old artist' } }));
     expect(legacy.drawn.map(({ text }) => text)).toEqual(['“Old title”', 'PERFORMED BY', 'OLD ARTIST']);
   });

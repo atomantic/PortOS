@@ -40,7 +40,7 @@ export const CREDITS_OUTRO_FACE_LOADS = Object.freeze(Object.values(CREDITS_OUTR
   (weight === '100 900' ? [400, 500, 600, 700] : [weight]).map((w) => `${w} 40px "${family}"`)));
 /** Role suggestions the editor offers for a new line. */
 export const CREDITS_OUTRO_ROLES = Object.freeze([
-  'Directed by', 'Music by', 'Performed by', 'Written by', 'Produced by', 'Edited by', 'Cinematography',
+  'Directed by', 'Written and Directed by', 'Music by', 'Performed by', 'Written by', 'Produced by', 'Edited by', 'Cinematography',
   'Starring', 'Executive producer', 'Mixed by', 'Mastered by', 'From the album', 'Special thanks',
 ]);
 
@@ -84,6 +84,7 @@ export function normalizeCreditsOutro(input) {
     ...(bgImage ? { backgroundImageId: bgImage } : {}),
     ...(socials.length ? { socials } : {}),
     ...(input.quoteTitle === false ? { quoteTitle: false } : {}),
+    ...(input.fadeOut === false ? { fadeOut: false } : {}),
     ...(input.showPerformer === false ? { showPerformer: false } : {}),
     ...(CREDITS_OUTRO_FONT_IDS.includes(input.titleFont) && input.titleFont !== 'title' ? { titleFont: input.titleFont } : {}),
     ...(CREDITS_OUTRO_FONT_IDS.includes(input.bodyFont) && input.bodyFont !== 'body' ? { bodyFont: input.bodyFont } : {}),
@@ -140,13 +141,14 @@ export function creditsOutroPrefill({ project = null, track = null, artist = nul
  * classic black or styled cinema frames (`analog-16mm`, `mtv-broadcast`,
  * `snapshot-print`, `festival-poster`), optional blurred/dimmed `bgImage`,
  * and vector social handle badges (YouTube, X, Instagram, TikTok, Suno, Web).
- * In from black and out to black.
+ * Fade in from black. The exit fade is optional.
  */
 function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage = null }) {
   const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
   const D = Math.max(1, Number(durationSec) || 10);
-  const p = clamp(t / D);
   const c = credits || {};
+  // A held grid matches the editor's midpoint preview, including the backdrop.
+  const p = c.fadeOut === false && c.layout === 'grid' ? 0.5 : clamp(t / D);
   const style = c.style || 'classic';
   const accent = c.accentColor || '#f5b038';
   const isPrint = style === 'snapshot-print';
@@ -610,8 +612,7 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     }
   }
 
-  // In from black, out to black.
-  const dark = Math.max(1 - clamp(t / fadeIn), clamp((t - (D - fadeOut)) / fadeOut));
+  const dark = Math.max(1 - clamp(t / fadeIn), c.fadeOut === false ? 0 : clamp((t - (D - fadeOut)) / fadeOut));
   if (dark > 0) {
     ctx.globalAlpha = dark;
     ctx.fillStyle = '#000';
