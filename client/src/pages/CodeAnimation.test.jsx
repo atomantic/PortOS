@@ -266,6 +266,32 @@ describe('Code Animation page', () => {
     expect(startCodeAnimationGeneration).not.toHaveBeenCalled();
   });
 
+  it('reuses one pristine draft across bare visits and preserves edited drafts', async () => {
+    const firstRender = await renderPage();
+    const firstRoute = screen.getByTestId('route').textContent;
+    firstRender.unmount();
+    const firstKey = `portos.codeAnimation.draft.${firstRoute.split('/').pop()}`;
+    const pristineValue = localStorage.getItem(firstKey);
+    localStorage.setItem('portos.codeAnimation.draft.33333333-3333-4333-8333-333333333333', pristineValue);
+    localStorage.setItem('portos.codeAnimation.draft.corrupt', '{broken');
+
+    const secondRender = await renderPage();
+    expect(screen.getByTestId('route').textContent).toBe(firstRoute);
+    const draftKeys = () => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((key) => key.startsWith('portos.codeAnimation.draft.'));
+    expect(draftKeys()).toContain(firstKey);
+    expect(draftKeys()).toContain('portos.codeAnimation.draft.corrupt');
+    expect(draftKeys()).not.toContain('portos.codeAnimation.draft.33333333-3333-4333-8333-333333333333');
+    secondRender.unmount();
+
+    const editedId = '22222222-2222-4222-8222-222222222222';
+    localStorage.setItem(`portos.codeAnimation.draft.${editedId}`, JSON.stringify({ ...JSON.parse(localStorage.getItem(firstKey)), concept: 'Keep this work' }));
+    const thirdRender = await renderPage();
+    expect(screen.getByTestId('route').textContent).toBe(firstRoute);
+    expect(localStorage.getItem(`portos.codeAnimation.draft.${editedId}`)).toContain('Keep this work');
+    expect(draftKeys()).toHaveLength(3);
+    thirdRender.unmount();
+  });
+
   it('opens Run from the old hub link and starts GIF handoffs with a four-second loop brief', async () => {
     await renderPage('/code-animation?gif=1');
     expect(screen.getByRole('tab', { name: /Run/ })).toHaveAttribute('aria-selected', 'true');
