@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventEmitter from 'events';
+import express from '../../lib/http/index.js';
+import { request } from '../../lib/testHelper.js';
+import brainGraphRoutes from '../../routes/brainGraph.js';
 
 // `brainSearchIndex` (which the search-index path reads through) subscribes to
 // brainEvents and uses the memories recency ranker, so the mock has to carry
@@ -325,17 +328,6 @@ describe('getBrainGraphOverview', () => {
     expect(result.edges).toEqual([]);
   });
 
-  it('treats a getGraphData failure as no edges', async () => {
-    onlyType('people', [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }]);
-    loadBridgeMap.mockResolvedValue({ 'people:p1': 'mem-1', 'people:p2': 'mem-2' });
-    memoryBackend.getGraphData.mockRejectedValue(new Error('embeddings unavailable'));
-    const result = await getBrainGraphOverview({ limit: 100 });
-    expect(memoryBackend.getGraphData).toHaveBeenCalledTimes(1);
-    expect(result.nodes).toHaveLength(2);
-    expect(result.edges).toEqual([]);
-    expect(result.hasEmbeddings).toBe(false);
-  });
-
   // #10953: the memory graph read is scoped to memories bridged to a node in
   // the current set — archived records and bridge entries whose record is gone
   // contribute nothing, so they are never submitted as similarity sources.
@@ -489,12 +481,6 @@ describe('goals and journal nodes', () => {
     expect(ids).toContain('g3');
   });
 
-  it('treats a getGoals failure as an empty goal list', async () => {
-    getGoals.mockRejectedValue(new Error('identity unavailable'));
-    const result = await getBrainGraphOverview();
-    expect(result.nodes).toEqual([]);
-  });
-
   it('includes non-empty journal entries as graph nodes', async () => {
     brainStorage.getAll.mockImplementation(async (type) =>
       type === 'journals' ? [{ id: '2026-01-01', content: 'Hello world' }] : []
@@ -545,5 +531,72 @@ describe('goals and journal nodes', () => {
       status: 'open'
     });
     expect(overview.nodes.find(n => n.id === 'th2')).toBeUndefined();
+  });
+});
+
+describe('Brain graph HTTP responses', () => {
+  const app = express();
+  app.use('/api/brain', brainGraphRoutes);
+
+  beforeEach(() => {
+    brainStorage.getAll.mockImplementation(async (type) => {
+      if (type === 'people') return [{ id: 'p1', name: 'A', tags: ['example'] }, { id: 'p2', name: 'B', tags: ['example'] }];
+      if (type === 'journals') return [{ id: '2026-01-01', content: 'Example entry' }];
+      return [];
+    });
+    getGoals.mockResolvedValue({ goals: [{ id: 'g1', title: 'Example goal' }] });
+    loadBridgeMap.mockResolvedValue({ 'people:p1': 'm1', 'people:p2': 'm2' });
+    memoryBackend.getGraphData.mockResolvedValue({ edges: [] });
+  });
+
+  it('keeps the existing response fields when all reads succeed', async () => {
+    const response = await request(app).get('/api/brain/graph');
+    expect(response.status).toBe(200);
+    expect(Object.keys(response.body).sort()).toEqual(['edges', 'hasEmbeddings', 'mode', 'nodes']);
+    expect(response.body.hasEmbeddings).toBe(false);
+    expect(response.body.nodes.map(node => node.id)).toEqual(['p1', 'p2', 'g1', '2026-01-01']);
+  });
+
+  it.each(['', '?focus=p1'])('reports a failed edge read while retaining shared-tag edges (%s)', async (query) => {
+    memoryBackend.getGraphData.mockRejectedValue(new Error('unavailable'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await request(app).get(`/api/brain/graph${query}`);
+      expect(response.status).toBe(200);
+      expect(response.body.edgesUnavailable).toBe(true);
+      expect(response.body).not.toHaveProperty('hasEmbeddings');
+      expect(response.body.nodes.map(node => node.id)).toEqual(expect.arrayContaining(['p1', 'p2']));
+      expect(response.body.edges).toEqual([{ source: 'p1', target: 'p2', type: 'shared_tag', weight: 1 }]);
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each(['goals', 'journals'])('reports unavailable %s in the graph and search index', async (type) => {
+    const failure = new Error('unavailable');
+    if (type === 'goals') getGoals.mockRejectedValue(failure);
+    else {
+      const read = brainStorage.getAll.getMockImplementation();
+      brainStorage.getAll.mockImplementation(async (entityType) => {
+        if (entityType === 'journals') throw failure;
+        return read(entityType);
+      });
+    }
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const path of ['/graph', '/graph/search-index']) {
+        log.mockClear();
+        const response = await request(app).get(`/api/brain${path}`);
+        expect(response.status).toBe(200);
+        expect(response.body.unavailable).toEqual([type]);
+        expect(response.body.nodes.map(node => node.id)).toEqual([
+          'p1', 'p2', type === 'goals' ? '2026-01-01' : 'g1'
+        ]);
+        expect(log).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      log.mockRestore();
+    }
   });
 });

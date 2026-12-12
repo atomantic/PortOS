@@ -83,6 +83,20 @@ const goalLabel = (goal) => goal.title || '(untitled goal)';
 const isInactiveGoal = (goal) => goal.status === 'completed' || goal.status === 'abandoned';
 const journalDate = (entry) => entry.id || entry.date;
 
+async function readOptionalNodes(unavailable) {
+  const goalsData = await getGoals().catch(() => {
+    console.error('❌ Brain graph could not read goals');
+    unavailable.push('goals');
+    return null;
+  });
+  const journals = await getBrainProjections('journals', { ranked: false }).catch(() => {
+    console.error('❌ Brain graph could not read journals');
+    unavailable.push('journals');
+    return [];
+  });
+  return { goals: goalsData?.goals ?? [], journals };
+}
+
 // Load all non-archived brain entities as graph nodes (no edges).
 async function loadNodes() {
   const nodes = [];
@@ -103,8 +117,9 @@ async function loadNodes() {
   });
 
   // Goals (identity system): active goals only (completed/abandoned excluded)
-  const goalsData = await getGoals().catch(() => null);
-  for (const goal of goalsData?.goals ?? []) {
+  const unavailable = [];
+  const { goals, journals } = await readOptionalNodes(unavailable);
+  for (const goal of goals) {
     if (isInactiveGoal(goal)) continue;
     nodes.push({
       id: goal.id,
@@ -119,7 +134,6 @@ async function loadNodes() {
   }
 
   // Journals (Daily Log): non-empty dated entries as graph nodes
-  const journals = await getBrainProjections('journals', { ranked: false }).catch(() => []);
   for (const entry of journals) {
     if (!entry.hasBody) continue;
     const date = journalDate(entry);
@@ -134,7 +148,7 @@ async function loadNodes() {
     });
   }
 
-  return nodes;
+  return { nodes, ...(unavailable.length ? { unavailable } : {}) };
 }
 
 /**
@@ -161,13 +175,13 @@ export async function getBrainGraphSearchIndex() {
     }
   });
 
-  const goalsData = await getGoals().catch(() => null);
-  for (const goal of goalsData?.goals ?? []) {
+  const unavailable = [];
+  const { goals, journals } = await readOptionalNodes(unavailable);
+  for (const goal of goals) {
     if (isInactiveGoal(goal)) continue;
     nodes.push({ id: goal.id, label: goalLabel(goal), brainType: 'goals' });
   }
 
-  const journals = await getBrainProjections('journals', { ranked: false }).catch(() => []);
   for (const entry of journals) {
     if (!entry.hasBody) continue;
     const date = journalDate(entry);
@@ -175,14 +189,14 @@ export async function getBrainGraphSearchIndex() {
     nodes.push({ id: date, label: date, brainType: 'journals' });
   }
 
-  return { nodes };
+  return { nodes, ...(unavailable.length ? { unavailable } : {}) };
 }
 
 // Build the shared graph context once: nodes + tag index + remapped
 // similar/linked edges (from CoS memory, capped per node already) + adjacency.
 // This deliberately omits shared-tag edges — those are computed per bounded set.
 async function loadGraphContext() {
-  const nodes = await loadNodes();
+  const { nodes, ...nodeAvailability } = await loadNodes();
   const nodeById = new Map(nodes.map(n => [n.id, n]));
   const brainIdSet = new Set(nodeById.keys());
 
@@ -221,9 +235,14 @@ async function loadGraphContext() {
   const remappedEdges = [];
   const seen = new Set();
   let hasEmbeddings = false;
+  let edgesUnavailable = false;
   const cosGraph = participating.size < 2
     ? null
-    : await memoryBackend.getGraphData({ sourceIds }).catch(() => null);
+    : await memoryBackend.getGraphData({ sourceIds }).catch(() => {
+      console.error('❌ Brain graph could not read similarity edges');
+      edgesUnavailable = true;
+      return null;
+    });
   if (cosGraph) {
     for (const edge of cosGraph.edges) {
       const source = reverseBridge[edge.source];
@@ -250,7 +269,8 @@ async function loadGraphContext() {
     addAdj(e.target, e.source, e.type, e.weight);
   }
 
-  return { nodes, nodeById, tagIndex, remappedEdges, adjacency, hasEmbeddings };
+  const availability = { ...nodeAvailability, ...(edgesUnavailable ? { edgesUnavailable } : { hasEmbeddings }) };
+  return { nodes, nodeById, tagIndex, remappedEdges, adjacency, availability };
 }
 
 // Shared-tag edges among a bounded set of node ids, Jaccard-gated and capped per
@@ -335,7 +355,7 @@ export async function getBrainGraphOverview({ limit } = {}) {
   const cap = clampLimit(limit, OVERVIEW_DEFAULT_LIMIT);
   const ctx = await loadGraphContext();
   if (!ctx.nodes.length) {
-    return { nodes: [], edges: [], hasEmbeddings: false, mode: 'overview' };
+    return { nodes: [], edges: [], ...ctx.availability, mode: 'overview' };
   }
   const score = connectivityScores(ctx);
   const topIds = [...ctx.nodes]
@@ -345,7 +365,7 @@ export async function getBrainGraphOverview({ limit } = {}) {
   const idSet = new Set(topIds);
   const edges = inducedEdges(idSet, ctx);
   const nodes = topIds.map(id => ctx.nodeById.get(id));
-  return { nodes, edges, hasEmbeddings: ctx.hasEmbeddings, mode: 'overview' };
+  return { nodes, edges, ...ctx.availability, mode: 'overview' };
 }
 
 export async function getBrainGraphNeighborhood({ focusId, limit } = {}) {
@@ -353,7 +373,7 @@ export async function getBrainGraphNeighborhood({ focusId, limit } = {}) {
   const ctx = await loadGraphContext();
   const focus = ctx.nodeById.get(focusId);
   if (!focus) {
-    return { nodes: [], edges: [], hasEmbeddings: ctx.hasEmbeddings, mode: 'neighborhood', focusId, notFound: true };
+    return { nodes: [], edges: [], ...ctx.availability, mode: 'neighborhood', focusId, notFound: true };
   }
 
   // Gather neighbor candidates with a priority weight: linked > similar > tag.
@@ -409,5 +429,5 @@ export async function getBrainGraphNeighborhood({ focusId, limit } = {}) {
   }
 
   const nodes = [...idSet].map(id => ctx.nodeById.get(id));
-  return { nodes, edges, hasEmbeddings: ctx.hasEmbeddings, mode: 'neighborhood', focusId };
+  return { nodes, edges, ...ctx.availability, mode: 'neighborhood', focusId };
 }

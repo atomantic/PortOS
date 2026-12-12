@@ -111,6 +111,7 @@ export default function BrainGraph() {
   const [syncing, setSyncing] = useState(false);
   const [confirmingRefresh, setConfirmingRefresh] = useState(false);
   const [searchIndex, setSearchIndex] = useState([]);
+  const [searchUnavailable, setSearchUnavailable] = useState([]);
   const [searchError, setSearchError] = useState(false);
   const searchRequest = useRef(0);
   // Generation for every writer of graphData after the overview: a newer view load invalidates older ones.
@@ -168,7 +169,10 @@ export default function BrainGraph() {
     setSearchError(false);
     try {
       const index = await getBrainGraphSearchIndex({ silent: true });
-      if (request === searchRequest.current) setSearchIndex(index?.nodes || []);
+      if (request === searchRequest.current) {
+        setSearchIndex(index?.nodes || []);
+        setSearchUnavailable(index?.unavailable || []);
+      }
     } catch {
       if (request === searchRequest.current) setSearchError(true);
     }
@@ -371,10 +375,17 @@ export default function BrainGraph() {
     );
   }
 
+  const unavailable = graphData?.unavailable;
+  const nodeWarning = unavailable?.length > 0 && (
+    <p role="alert" className="text-sm text-port-warning">
+      Could not load graph nodes for {unavailable.join(' and ')}.
+    </p>
+  );
+
   if (!graphData?.nodes?.length) {
     return (
       <div className="text-center py-12 text-gray-500">
-        No brain entities to graph. Add people, projects, ideas, admin items, memories, songs, goals, or journal entries to see relationships.
+        {nodeWarning || 'No brain entities to graph. Add people, projects, ideas, admin items, memories, songs, goals, or journal entries to see relationships.'}
       </div>
     );
   }
@@ -386,8 +397,21 @@ export default function BrainGraph() {
     // Full-bleed tab: own the scroll (the Brain wrapper is overflow-hidden) and
     // restore the edge padding the shared wrapper no longer provides (#1177).
     <div className="h-full overflow-y-auto p-3 sm:p-4 space-y-3">
-      {/* No-embeddings banner */}
-      {graphData && !graphData.hasEmbeddings && (
+      {nodeWarning}
+      {graphData.edgesUnavailable && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-port-warning/30 bg-port-warning/10 px-4 py-2.5 text-sm text-port-warning">
+          <span>Similarity edges could not be loaded.</span>
+          <button
+            type="button"
+            onClick={() => loadView(focusId)}
+            disabled={subLoading}
+            className="min-h-[36px] rounded-lg border border-port-warning/30 px-3 py-1.5 disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {graphData.hasEmbeddings === false && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-port-warning/10 border border-port-warning/30 rounded-lg px-3 sm:px-4 py-2.5">
           <div className="flex items-start gap-2 text-sm text-port-warning">
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
@@ -444,9 +468,13 @@ export default function BrainGraph() {
         )}
       </div>
 
-      {searchError && (
+      {(searchError || searchUnavailable.length > 0) && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-port-error">
-          <span>Search is unavailable, so memories outside this view cannot be found.</span>
+          <span>
+            {searchError
+              ? 'Search is unavailable, so memories outside this view cannot be found.'
+              : `Search could not load ${searchUnavailable.join(' and ')}.`}
+          </span>
           <button
             type="button"
             onClick={loadSearchIndex}
