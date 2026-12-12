@@ -554,6 +554,8 @@ export default function MediaCollections() {
                         {!c.synthetic && (
                           <SyncBadge
                             status={syncBadgeStatus(sync, c.id)}
+                            configuredPeerCount={sync.configuredPeerCount}
+                            reportedPeerCount={sync.byPeer?.get(c.id)?.length}
                             onClick={() => navigate(`/media/collections/${encodeURIComponent(c.id)}/sync`)}
                           />
                         )}

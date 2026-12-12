@@ -6,6 +6,8 @@
  *              'metadata-missing' | 'local-only' | 'peer-only' |
  *              'peer-unreachable' | 'peer-too-old' | 'fetch-failed' |
  *              'not-syncing' | 'unknown' | null | undefined
+ *   configuredPeerCount — number of peers configured for the category
+ *   reportedPeerCount   — number of peers that reported on this record
  *   onClick  — called when the badge button is clicked (e.g. open detail drawer)
  */
 
@@ -52,7 +54,7 @@ const STATUS_CONFIG = {
     label: 'Not syncing',
     className: 'bg-gray-600/20 text-gray-400 hover:bg-gray-600/30',
     Icon: WifiOff,
-    // True when no online peer is syncing THIS category — either no peers are
+    // True when no peer is configured to sync THIS category — either no peers are
     // sync-enabled at all, or they are but have this category turned off.
     title: 'No peers syncing this category — enable it for a peer?',
   },
@@ -82,12 +84,17 @@ const STATUS_CONFIG = {
   },
 };
 
-export default function SyncBadge({ status, onClick }) {
+export default function SyncBadge({ status, onClick, configuredPeerCount, reportedPeerCount }) {
   if (!status) return null;
 
   const config = Object.hasOwn(STATUS_CONFIG, status) ? STATUS_CONFIG[status] : STATUS_CONFIG.unknown;
 
-  const { label, className, Icon, title } = config;
+  const { className, Icon } = config;
+  const partialParity = status === 'in-parity' && reportedPeerCount < configuredPeerCount;
+  const label = partialParity
+    ? `In sync with ${reportedPeerCount} of ${configuredPeerCount} peers`
+    : config.label;
+  const title = partialParity ? label : config.title;
 
   return (
     <button

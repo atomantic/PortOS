@@ -28,6 +28,7 @@ import { syncRecordToPeer, pullRecordFromPeer, pullMissingMetadata } from '../..
 import MediaImage from '../MediaImage';
 import { formatCount } from '../../lib/formatters.js';
 import { pluralize } from '../../lib/textUtils';
+import { syncResultReasonLabel } from '../../../../server/lib/sharing/peerSyncResultReasons.js';
 import { MEDIA_COLLECTION_BULK_MAX } from '../../../../server/lib/mediaItemKey.js';
 
 // ── Per-kind record fetcher ──────────────────────────────────────────────────
@@ -151,33 +152,6 @@ function CollectionPreview({ collection, loading, error }) {
   );
 }
 
-// Friendly labels for the `{ pushed:false, reason }` shapes the server's
-// forcePushRecord → pushRecordToPeer can return with HTTP 200 (the push was
-// accepted as a request but no bytes actually went out). Unmapped reasons
-// (e.g. `http-409`) fall back to the raw string.
-const PUSH_SKIP_LABELS = {
-  'category-disabled': 'this category is not enabled for that peer',
-  'peer-disallows-outbound': 'that peer does not accept outbound sync',
-  'peer-not-found': 'peer not found',
-  'record-not-found': 'record missing locally',
-  'peer-schema-behind': 'peer is on an older PortOS version',
-  'peer-schema-behind-cooldown': 'peer is on an older PortOS version',
-  'local-schema-behind': 'update this PortOS to send the record',
-  'local-schema-behind-cooldown': 'update this PortOS to send the record',
-  'invalid-subscription': 'subscription is invalid',
-  unchanged: 'already up to date',
-  network: 'network error reaching the peer',
-};
-
-// Friendly labels for the `{ pulled:false, reason }` shapes pullRecordFromPeer
-// can return. Unmapped reasons (e.g. `http-500`) fall back to the raw string.
-const PULL_SKIP_LABELS = {
-  'peer-not-found': 'peer not found',
-  'peer-unreachable': 'peer offline or unreachable',
-  'not-on-peer': 'record not on that peer (or peer on an older PortOS)',
-  'invalid-payload': 'peer returned an unexpected response',
-};
-
 const ASSET_AVAILABILITY = {
   neither: 'No verified copy on either machine',
   different: 'Different file contents',
@@ -254,7 +228,7 @@ function PeerRow({ entry, kind, recordId, onRefresh }) {
       toast.success(`Synced to ${peerName}`);
     } else {
       const reason = result?.reason;
-      const detail = reason ? ` — ${PUSH_SKIP_LABELS[reason] ?? reason}` : '';
+      const detail = reason ? ` — ${syncResultReasonLabel(reason)}` : '';
       toast.error(`Nothing synced to ${peerName}${detail}`);
     }
     onRefresh();
@@ -266,7 +240,7 @@ function PeerRow({ entry, kind, recordId, onRefresh }) {
       const n = result?.missingAssets ?? 0;
       toast.success(`Pulled from ${peerName}${n > 0 ? ` — fetching ${n} asset${n === 1 ? '' : 's'}` : ''}`);
     } else {
-      const detail = result?.reason ? ` — ${PULL_SKIP_LABELS[result.reason] ?? result.reason}` : '';
+      const detail = result?.reason ? ` — ${syncResultReasonLabel(result.reason)}` : '';
       toast.error(`Nothing pulled from ${peerName}${detail}`);
     }
     onRefresh();
@@ -503,11 +477,11 @@ export default function SyncDetailDrawer({ kind, recordId, onClose, onRecordNotF
         {!loading && !error && !noSyncingPeers && integrityUnavailable && (
           <div className="flex items-center gap-2 text-gray-500 text-sm">
             <WifiOff className="w-4 h-4" />
-            Sync status unavailable — every peer was offline, unreachable, or on an older PortOS.
+            Sync status unavailable — No configured peer could report sync status.
           </div>
         )}
 
-        {!loading && !error && !noSyncingPeers && integrityUnavailable && unavailablePeers?.length > 0 && (
+        {!loading && !error && unavailablePeers?.length > 0 && (
           <div className="mt-2 rounded border border-port-border/70 divide-y divide-port-border/60">
             {unavailablePeers.map((peer) => (
               <div key={peer.peerId} className="flex items-center justify-between gap-3 px-2 py-1.5">

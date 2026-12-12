@@ -21,6 +21,7 @@
  * `server/routes/peerSync.js`) via `peerFetch`. Receiver pulls missing assets
  * back over the sender's `/data/{images,image-refs,videos}/` static mounts.
  */
+import { SYNC_RESULT_REASON, syncHttpResultReason } from '../../lib/sharing/peerSyncResultReasons.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
 import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';
@@ -738,7 +739,7 @@ export async function getRecordPayloadForPeer(recordKind, recordId, options) {
 export async function pullRecordFromPeer(peerId, recordKind, recordId) {
   const peers = await getPeers().catch(() => []);
   const peer = peers.find((p) => p.instanceId === peerId) || null;
-  if (!peer) return { pulled: false, reason: 'peer-not-found' };
+  if (!peer) return { pulled: false, reason: SYNC_RESULT_REASON.PEER_NOT_FOUND };
 
   const url = `${peerBaseUrl(peer)}/api/peer-sync/record?kind=${encodeURIComponent(recordKind)}&id=${encodeURIComponent(recordId)}`;
   // Abort a hung peer after PUSH_TIMEOUT_MS — peerFetch has no built-in timeout,
@@ -759,17 +760,17 @@ export async function pullRecordFromPeer(peerId, recordKind, recordId) {
       }
       return null;
     });
-  if (tooLarge) return { pulled: false, reason: 'payload-too-large' };
-  if (!res) return { pulled: false, reason: 'peer-unreachable' };
-  if (res.status === 404) return { pulled: false, reason: 'not-on-peer' };
-  if (!res.ok) return { pulled: false, reason: `http-${res.status}` };
+  if (tooLarge) return { pulled: false, reason: SYNC_RESULT_REASON.PAYLOAD_TOO_LARGE };
+  if (!res) return { pulled: false, reason: SYNC_RESULT_REASON.PEER_UNREACHABLE };
+  if (res.status === 404) return { pulled: false, reason: SYNC_RESULT_REASON.NOT_ON_PEER };
+  if (!res.ok) return { pulled: false, reason: syncHttpResultReason(res.status) };
   // Plain-HTTP path: Node's fetch ignores maxBytes. Express sets Content-Length
   // on JSON, so reject an oversized declared body before buffering (fast path);
   // readPeerBody still caps a chunked body that declares no length.
   const declaredLen = Number(res.headers?.get?.('content-length'));
   if (Number.isFinite(declaredLen) && declaredLen > RECORD_PAYLOAD_MAX_BYTES) {
     console.error(`⚠️ peerSync: pull-record ${recordKind}/${recordId} declared ${declaredLen} bytes > cap`);
-    return { pulled: false, reason: 'payload-too-large' };
+    return { pulled: false, reason: SYNC_RESULT_REASON.PAYLOAD_TOO_LARGE };
   }
 
   const body = await readPeerBody(res, 'json', { maxBytes: RECORD_PAYLOAD_MAX_BYTES })
@@ -779,24 +780,24 @@ export async function pullRecordFromPeer(peerId, recordKind, recordId) {
     });
   if (tooLarge) {
     console.error(`⚠️ peerSync: pull-record ${recordKind}/${recordId} streamed past the payload cap`);
-    return { pulled: false, reason: 'payload-too-large' };
+    return { pulled: false, reason: SYNC_RESULT_REASON.PAYLOAD_TOO_LARGE };
   }
   // The peer response is untrusted — validate with the SAME schema the inbound
   // /push route uses before handing it to applyIncomingPush.
   const parsed = peerSyncPushSchema.safeParse(body);
-  if (!parsed.success) return { pulled: false, reason: 'invalid-payload' };
+  if (!parsed.success) return { pulled: false, reason: SYNC_RESULT_REASON.INVALID_PAYLOAD };
   // The payload self-reports its origin via `sourceInstanceId`; applyIncomingPush
   // uses it to wire the reverse subscription + pull asset bytes. We fetched from
   // `peer`, so the origin MUST be that peer — a record claiming to originate
   // elsewhere (misconfigured/buggy peer returning the wrong record) would bind
   // our subscription/asset-pull to a peer we never contacted. Reject the mismatch.
   if (parsed.data.sourceInstanceId !== peer.instanceId) {
-    return { pulled: false, reason: 'invalid-payload' };
+    return { pulled: false, reason: SYNC_RESULT_REASON.INVALID_PAYLOAD };
   }
   // Likewise, the payload must be the record we asked for — a buggy peer that
   // returns a different kind/id would otherwise merge unexpected data locally.
   if (parsed.data.kind !== recordKind || parsed.data.record?.id !== recordId) {
-    return { pulled: false, reason: 'invalid-payload' };
+    return { pulled: false, reason: SYNC_RESULT_REASON.INVALID_PAYLOAD };
   }
 
   console.log(`🔄 peerSync: pull-record ${recordKind}/${recordId} ← ${peer.name || peerId}`);

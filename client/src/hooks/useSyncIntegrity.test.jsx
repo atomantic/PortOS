@@ -78,15 +78,21 @@ describe('useSyncIntegrity — no syncing peers', () => {
     expect(fetchSyncIntegrity).not.toHaveBeenCalled();
   });
 
-  it('noSyncingPeers=true when all peers are offline', async () => {
+  it('reports configured offline peers without fetching them', async () => {
     const { result } = renderWithPeers('universe', [PEER_OFFLINE]);
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    expect(result.current.noSyncingPeers).toBe(true);
+    expect(result.current.noSyncingPeers).toBe(false);
+    expect(result.current.configuredPeerCount).toBe(1);
+    expect(result.current.integrityUnavailable).toBe(true);
+    expect(result.current.unavailablePeers).toEqual([
+      { peerId: PEER_OFFLINE.instanceId, peerName: PEER_OFFLINE.name, reason: 'peer-unreachable' },
+    ]);
+    expect(syncBadgeStatus(result.current, 'rec')).toBe('peer-unreachable');
     expect(fetchSyncIntegrity).not.toHaveBeenCalled();
   });
 
-  it('noSyncingPeers=true when no online peer has the category enabled', async () => {
+  it('noSyncingPeers=true when no configured peer has the category enabled', async () => {
     const peerNoCat = {
       ...PEER_A,
       syncCategories: { universe: false, pipeline: true },
@@ -219,21 +225,23 @@ describe('useSyncIntegrity — worst-case status reduction', () => {
     expect(result.current.statusById.get(recId)).toBe('local-only');
   });
 
-  it('excludes records from unavailable peers', async () => {
-    fetchSyncIntegrity
-      .mockResolvedValueOnce({ available: false, reason: 'peer-unreachable', records: [] })
-      .mockResolvedValueOnce({
-        available: true,
-        records: [{ id: 'rec-3', name: 'R', status: 'in-parity' }],
-      });
+  it('counts configured offline peers alongside peers that report parity', async () => {
+    fetchSyncIntegrity.mockResolvedValue({
+      available: true,
+      records: [{ id: 'rec-3', name: 'R', status: 'in-parity' }],
+    });
 
-    const { result } = renderWithPeers('universe', [PEER_A, PEER_B]);
+    const { result } = renderWithPeers('universe', [PEER_OFFLINE, PEER_B]);
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    // Only the available peer's records surface.
+    expect(result.current.configuredPeerCount).toBe(2);
+    expect(result.current.integrityUnavailable).toBe(false);
+    expect(result.current.unavailablePeers).toEqual([
+      { peerId: PEER_OFFLINE.instanceId, peerName: PEER_OFFLINE.name, reason: 'peer-unreachable' },
+    ]);
     expect(result.current.statusById.get('rec-3')).toBe('in-parity');
-    // byPeer has only one entry (the available peer).
     expect(result.current.byPeer.get('rec-3')).toHaveLength(1);
+    expect(fetchSyncIntegrity.mock.calls).toEqual([[PEER_B.instanceId, 'universe']]);
   });
 });
 

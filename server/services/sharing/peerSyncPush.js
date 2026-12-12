@@ -9,6 +9,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
+import { SYNC_RESULT_REASON, syncHttpResultReason, syncHttpResultStatus } from '../../lib/sharing/peerSyncResultReasons.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
 import { peerFetch, readPeerBody, PEER_BODY_DEFAULT_MAX_BYTES } from '../../lib/peerHttpClient.js';
@@ -105,10 +106,9 @@ let pushRetryScheduler = null;
 const flattenLogText = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
 function isRetryablePushReason(reason) {
-  if (reason === 'network') return true;
-  const match = /^http-(\d{3})$/.exec(reason || '');
-  if (!match) return false;
-  const status = Number(match[1]);
+  if (reason === SYNC_RESULT_REASON.NETWORK) return true;
+  const status = Number(syncHttpResultStatus(reason));
+  if (!status) return false;
   // 4xx is a rejection, not a blip — except the two statuses that mean
   // "try again" (408 timeout, 429 backoff). Schema 409 never reaches here.
   return status === 408 || status === 429 || status >= 500;
@@ -188,7 +188,7 @@ function reportPushFailure(sub, peer, reason, detail) {
   // An unreachable peer is routine (asleep, off the tailnet). Retryable
   // failures schedule the bounded walk; a peer the probe has marked offline
   // is left for `peer:online`. A peer that answered and refused is not retried.
-  if (reason === 'network') console.log(`🔌 peerSync: push ${target} unreachable${suffix}`);
+  if (reason === SYNC_RESULT_REASON.NETWORK) console.log(`🔌 peerSync: push ${target} unreachable${suffix}`);
   else console.error(`❌ peerSync: push ${target} rejected with ${reason}${suffix}`);
 }
 
@@ -262,7 +262,7 @@ async function recordSchemaVersionRefusal(res, body, sub, peer) {
   const gap = localBehind ? { behind } : { ahead };
   const diagnostic = ahead.length || behind.length ? ` ${formatVersionGap(gap)}` : '';
   console.log(`⏸️ peerSync: ${peerLogLabel()} rejected push — ${action}${diagnostic}`);
-  return { pushed: false, reason: localBehind ? 'local-schema-behind' : 'peer-schema-behind', blockedBySchema: true };
+  return { pushed: false, reason: localBehind ? SYNC_RESULT_REASON.LOCAL_SCHEMA_BEHIND : SYNC_RESULT_REASON.PEER_SCHEMA_BEHIND, blockedBySchema: true };
 }
 
 // Count BOTH generic assets and Writers Room draft bodies as "stranded" — a
@@ -339,13 +339,13 @@ async function stampPushedBaseHashes(sub, payload) {
 }
 
 export async function pushRecordToPeer(sub, options = {}) {
-  if (!isPushableSubscription(sub)) return { pushed: false, reason: 'invalid-subscription' };
+  if (!isPushableSubscription(sub)) return { pushed: false, reason: SYNC_RESULT_REASON.INVALID_SUBSCRIPTION };
   if (await isSchemaBlockCooling(sub, options)) {
-    const reason = localSchemaIsBehind(sub.blockedBySchema) ? 'local-schema-behind-cooldown' : 'peer-schema-behind-cooldown';
+    const reason = localSchemaIsBehind(sub.blockedBySchema) ? SYNC_RESULT_REASON.LOCAL_SCHEMA_BEHIND_COOLDOWN : SYNC_RESULT_REASON.PEER_SCHEMA_BEHIND_COOLDOWN;
     return { pushed: false, reason, blockedBySchema: true };
   }
   const peer = await findPeerById(sub.peerId);
-  if (!peer) return { pushed: false, reason: 'peer-not-found' };
+  if (!peer) return { pushed: false, reason: SYNC_RESULT_REASON.PEER_NOT_FOUND };
   // Re-gate on the same peer flags the auto-subscribe path checks. An
   // existing subscription is NOT a license to keep pushing after the user
   // has globally disabled sync (`syncEnabled: false`), disabled the peer
@@ -353,12 +353,12 @@ export async function pushRecordToPeer(sub, options = {}) {
   // ['inbound']`), or toggled the matching category off (`syncCategories.*
   // === false`). Without these guards, stale subs would silently outlive
   // the user's intent and leak records on the next edit.
-  if (!peerAllowsOutbound(peer)) return { pushed: false, reason: 'peer-disallows-outbound' };
-  if (!peerHasCategory(peer, sub.recordKind)) return { pushed: false, reason: 'category-disabled' };
+  if (!peerAllowsOutbound(peer)) return { pushed: false, reason: SYNC_RESULT_REASON.PEER_DISALLOWS_OUTBOUND };
+  if (!peerHasCategory(peer, sub.recordKind)) return { pushed: false, reason: SYNC_RESULT_REASON.CATEGORY_DISABLED };
 
   const ourInstanceId = await getInstanceId().catch(() => null);
   if (!isNonBlankStr(ourInstanceId) || ourInstanceId === UNKNOWN_INSTANCE_ID) {
-    return { pushed: false, reason: 'unknown-local-instance' };
+    return { pushed: false, reason: SYNC_RESULT_REASON.UNKNOWN_LOCAL_INSTANCE };
   }
 
   // Delivery evidence is "peer holds state as of this time" (#11772): stamp
@@ -367,7 +367,7 @@ export async function pushRecordToPeer(sub, options = {}) {
   // it never carried and let tombstoneGc prune it.
   const payloadSnapshotAtMs = Date.now();
   const payload = await buildPushPayload(sub, ourInstanceId);
-  if (!payload) return { pushed: false, reason: 'record-not-found' };
+  if (!payload) return { pushed: false, reason: SYNC_RESULT_REASON.RECORD_NOT_FOUND };
   if (peerAcceptsAssetStamps(peer) && Array.isArray(payload.assetManifest)) {
     payload.assetManifest = await stampImageManifestEntries(payload.assetManifest, { localInstanceId: ourInstanceId });
   }
@@ -375,7 +375,7 @@ export async function pushRecordToPeer(sub, options = {}) {
   // No-op short-circuit: don't re-push bytes we already pushed.
   const hash = pushPayloadHash(payload);
   if (sub.lastPushedHash && sub.lastPushedHash === hash) {
-    return { pushed: false, reason: 'unchanged', hash };
+    return { pushed: false, reason: SYNC_RESULT_REASON.UNCHANGED, hash };
   }
   // LEGACY-STRIPPED SHORT-CIRCUIT (#3928): the last push to this peer landed
   // only after we stripped a top-level key its older `.strict()` schema
@@ -390,7 +390,7 @@ export async function pushRecordToPeer(sub, options = {}) {
   // `forcePushRecord` still push unconditionally, which is the canonical
   // "did the peer upgrade?" point that finally delivers the stripped key.
   if (!options.bypassSchemaCooldown && sub.lastPushedLegacyHash && sub.lastPushedLegacyHash === hash) {
-    return { pushed: false, reason: 'unchanged-legacy-stripped', hash };
+    return { pushed: false, reason: SYNC_RESULT_REASON.UNCHANGED_LEGACY_STRIPPED, hash };
   }
 
   const url = `${peerBaseUrl(peer)}/api/peer-sync/push`;
@@ -444,27 +444,27 @@ export async function pushRecordToPeer(sub, options = {}) {
     // cooldown engages, instead of the sub churning as an `http-400` the UI
     // never explains. It clears on the next successful push once the peer
     // upgrades (same recovery as the 409 path).
-    await persistSchemaVersionBlock(sub.id, { reason: 'peer-pre-feature' });
+    await persistSchemaVersionBlock(sub.id, { reason: SYNC_RESULT_REASON.PEER_PRE_FEATURE });
     // Same class as a schema-version refusal: the peer is behind, the block is persisted, and re-tries pause.
     console.log(
       `⏸️ peerSync: ${peerLogLabel()} rejected push — its PortOS doesn't recognize the ` +
       `'${sub.recordKind}' record kind yet. Re-tries pause until they upgrade.`,
     );
-    return { pushed: false, reason: 'peer-schema-behind', blockedBySchema: true };
+    return { pushed: false, reason: SYNC_RESULT_REASON.PEER_SCHEMA_BEHIND, blockedBySchema: true };
   }
   const schemaRefusal = await recordSchemaVersionRefusal(res, body, sub, peer);
   if (schemaRefusal) return schemaRefusal;
   if (isLegacyCollectionManifestRefusal(res, body, payload)) {
-    await persistSchemaVersionBlock(sub.id, { reason: 'peer-collection-manifest-limit' });
+    await persistSchemaVersionBlock(sub.id, { reason: SYNC_RESULT_REASON.PEER_COLLECTION_MANIFEST_LIMIT });
     console.log(`⏸️ peerSync: ${peerLogLabel()} needs a PortOS update to sync media collections with more than 2,000 assets.`);
-    return { pushed: false, reason: 'peer-schema-behind', blockedBySchema: true };
+    return { pushed: false, reason: SYNC_RESULT_REASON.PEER_SCHEMA_BEHIND, blockedBySchema: true };
   }
   if (!res) {
-    reportPushFailure(sub, peer, 'network', networkError?.message);
-    return { pushed: false, reason: 'network' };
+    reportPushFailure(sub, peer, SYNC_RESULT_REASON.NETWORK, networkError?.message);
+    return { pushed: false, reason: SYNC_RESULT_REASON.NETWORK };
   }
   if (!res.ok) {
-    const reason = `http-${res.status}`;
+    const reason = syncHttpResultReason(res.status);
     const detail = [body?.code, body?.error].filter(isNonBlankStr).join(': ');
     reportPushFailure(sub, peer, reason, detail);
     return { pushed: false, reason };
@@ -670,7 +670,7 @@ async function persistPushDeliveryEvidence(subId, {
  * honor the cooldown. The gap arrays use the sender's perspective and
  * accompany the rejecting peer's PortOS version for the Instances UI.
  */
-async function persistSchemaVersionBlock(subId, { ahead, behind, peerPortosVersion, peerSchemaVersions, reason = 'schema-version-ahead' }) {
+async function persistSchemaVersionBlock(subId, { ahead, behind, peerPortosVersion, peerSchemaVersions, reason = SYNC_RESULT_REASON.SCHEMA_VERSION_AHEAD }) {
   // Capture peerId inside the lock so the emitted event carries it — lets each
   // Instances PeerCard filter on its own peer instead of every card refetching.
   let blockedPeerId = null;

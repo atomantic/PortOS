@@ -616,6 +616,8 @@ export default function Pipeline({ tool }) {
               <div className="flex items-center gap-1 flex-wrap shrink-0">
                 <SyncBadge
                   status={syncBadgeStatus(sync, s.id)}
+                  configuredPeerCount={sync.configuredPeerCount}
+                  reportedPeerCount={sync.byPeer?.get(s.id)?.length}
                   onClick={() => navigate(`/pipeline/series/${encodeURIComponent(s.id)}/sync`)}
                 />
                 <ShareToButton kind="series" ids={[s.id]} compact />
