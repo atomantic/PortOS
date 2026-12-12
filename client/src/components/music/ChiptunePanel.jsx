@@ -18,7 +18,7 @@ import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useMounted from '../../hooks/useMounted';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { buildChiptuneSchedule, createChiptunePlayer, scoreHasIntensityLayers } from '../../lib/chiptunePlayback.js';
 import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';

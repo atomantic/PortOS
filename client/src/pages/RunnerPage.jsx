@@ -11,7 +11,7 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';

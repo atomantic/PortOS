@@ -9,7 +9,7 @@ import {
 import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS, MAX_WRITING_SAMPLE_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwin/inputLimits.js';

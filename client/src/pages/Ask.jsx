@@ -21,7 +21,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';

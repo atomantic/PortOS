@@ -1,6 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { proposeMusicVideoArtGuides } from '../../services/apiMusicVideo.js';

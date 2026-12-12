@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ListPlus, Sparkles, Wand2, X } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';

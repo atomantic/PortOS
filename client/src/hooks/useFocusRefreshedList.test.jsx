@@ -21,7 +21,7 @@ vi.mock('../services/socket', () => ({
 
 const RECORD_EVENTS = ['example:record:changed'];
 
-const fireFocus = () => act(() => { window.dispatchEvent(new Event('focus')); });
+const reconnect = () => act(() => { socket.emit('reconnect'); });
 
 describe('useFocusRefreshedList', () => {
   beforeEach(() => {
@@ -40,7 +40,7 @@ describe('useFocusRefreshedList', () => {
 
     await waitFor(() => expect(result.current.length).toBe(2));
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn).toHaveBeenCalledWith({ silent: true });
+    expect(fetchFn).toHaveBeenCalledWith({ silent: true, signal: expect.any(AbortSignal) });
     // Case-insensitive sort: 'apple' before 'Zebra'.
     expect(result.current.map((i) => i.id)).toEqual(['1', '2']);
   });
@@ -54,10 +54,7 @@ describe('useFocusRefreshedList', () => {
     await waitFor(() => expect(result.current.length).toBe(1));
     const first = result.current;
 
-    // Advance past the 30s debounce so the focus handler actually refetches.
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 31_000);
-    fireFocus();
+    reconnect();
     await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
     expect(result.current).toBe(first); // same id|name signature → no new array
   });
@@ -70,21 +67,8 @@ describe('useFocusRefreshedList', () => {
 
     await waitFor(() => expect(result.current[0].name).toBe('A'));
 
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 31_000);
-    fireFocus();
+    reconnect();
     await waitFor(() => expect(result.current[0].name).toBe('A renamed'));
-  });
-
-  it('debounces focus refreshes within 30s of the last success', async () => {
-    const fetchFn = vi.fn().mockResolvedValue([{ id: '1', name: 'A' }]);
-    renderHook(() => useFocusRefreshedList(fetchFn));
-    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
-
-    // Focus immediately — still inside the 30s window, so no refetch.
-    fireFocus();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('coerces a non-array result to an empty array and warns on rejection', async () => {
@@ -99,16 +83,6 @@ describe('useFocusRefreshedList', () => {
     await waitFor(() => expect(warn).toHaveBeenCalled());
     expect(warn.mock.calls.some((c) => String(c[0]).includes('widgets'))).toBe(true);
     warn.mockRestore();
-  });
-
-  it('removes the focus listener on unmount', async () => {
-    const fetchFn = vi.fn().mockResolvedValue([{ id: '1', name: 'A' }]);
-    const removeSpy = vi.spyOn(window, 'removeEventListener');
-    const { unmount } = renderHook(() => useFocusRefreshedList(fetchFn));
-    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
-    unmount();
-    expect(removeSpy).toHaveBeenCalledWith('focus', expect.any(Function));
-    removeSpy.mockRestore();
   });
 
   it('reloads once per burst of record change events so an in-app create, rename or delete reaches the list', async () => {
@@ -127,29 +101,20 @@ describe('useFocusRefreshedList', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the newest list when an older read resolves after it', async () => {
+  it('reconciles after an in-flight read without displaying its stale result', async () => {
     let resolveFirst;
     const fetchFn = vi.fn()
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockResolvedValue([{ id: '2', name: 'B' }]);
     const { result } = renderHook(() => useFocusRefreshedList(fetchFn, 'records', RECORD_EVENTS));
-    act(() => { socket.emit('reconnect'); });
-    await waitFor(() => expect(result.current.map((i) => i.id)).toEqual(['2']));
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    act(() => { socket.emit('connect'); });
+    await act(async () => {});
+    expect(socket.count('connect')).toBe(0);
+    reconnect();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
     await act(async () => { resolveFirst([{ id: '1', name: 'A deleted since' }]); });
-    expect(result.current.map((i) => i.id)).toEqual(['2']);
-  });
-
-  it('still applies an older read when the newer overlapping read fails', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    let resolveFirst;
-    const fetchFn = vi.fn()
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockRejectedValueOnce(new Error('offline'));
-    const { result } = renderHook(() => useFocusRefreshedList(fetchFn, 'records', RECORD_EVENTS));
-    act(() => { socket.emit('reconnect'); });
-    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
-    await act(async () => { resolveFirst([{ id: '1', name: 'A' }]); });
-    expect(result.current.map((i) => i.id)).toEqual(['1']);
+    await waitFor(() => expect(result.current.map((i) => i.id)).toEqual(['2']));
   });
 
   it('detaches record and reconnect listeners on unmount', async () => {

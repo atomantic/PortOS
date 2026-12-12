@@ -20,7 +20,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';

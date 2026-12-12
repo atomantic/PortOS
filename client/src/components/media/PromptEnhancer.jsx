@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Sparkles, Wand2, ChevronDown, ChevronUp } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import toast from '../ui/Toast';

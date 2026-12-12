@@ -1,7 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { inputClass as input } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { applyMusicVideoStory, applyMusicVideoStoryBeats, getMusicVideoStoryContext, proposeMusicVideoStory, saveMusicVideoStorySummary } from '../../services/apiMusicVideo.js';

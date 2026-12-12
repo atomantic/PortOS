@@ -7,7 +7,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import EmptyState from '../components/EmptyState';
 import MediaImage from '../components/MediaImage';
-import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';

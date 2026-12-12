@@ -4,7 +4,7 @@ import { useSearchParams } from '../../lib/router/index.js';
 import { Film, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
 import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
 import { generateMusicVideoCode, getMusicVideoCodeDocument, regenerateMusicVideoCodeSection } from '../../services/apiMusicVideo.js';

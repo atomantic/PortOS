@@ -37,8 +37,8 @@ vi.mock('../services/apiBrain.js', () => ({ getBrainOnThisDay: vi.fn(() => Promi
 
 vi.mock('../hooks/useInstanceFeatures.js', () => ({ useInstanceFeatures: () => ({ features: [] }) }));
 vi.mock('../components/onboarding/FirstRunCard.jsx', () => ({ default: () => null }));
-vi.mock('../components/QuickBrainCapture', () => ({ default: () => <div>Quick capture body</div> }));
-vi.mock('../components/TribeCareWidget', () => ({
+vi.mock('../components/dashboard/widgets/QuickBrainCapture', () => ({ default: () => <div>Quick capture body</div> }));
+vi.mock('../components/dashboard/widgets/TribeCareWidget', () => ({
   default: ({ dashboardState }) => <div>Tribe body {dashboardState?.tribeCare ? 'loaded' : 'pending'}</div>,
 }));
 
