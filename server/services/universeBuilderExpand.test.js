@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { extractJsonOrThrow } from "../lib/jsonExtract.js";
 import { __testing } from "./universeBuilderExpand.js";
 import { WORLD_CATEGORIES } from "./universeBuilder.js";
 
 const {
-  extractJson,
+  isExpansionShape,
   normalizeCategories,
   normalizeCompositeSheets,
   normalizeCanonArray,
@@ -15,36 +16,43 @@ const EXPANSION_PROMPT = buildExpansionPrompt({
   starterPrompt: "fixture starter",
 });
 
-describe("universeBuilderExpand.extractJson", () => {
+describe("Universe expansion JSON extraction", () => {
+  const extractJson = (raw) => extractJsonOrThrow(raw, {
+    shapePredicate: isExpansionShape,
+    label: "universe expansion",
+  });
   it("parses a raw JSON object", () => {
     const obj = {
-      stylePrompt: "a, b, c",
-      negativePrompt: "blur",
+      styleNotes: "a, b, c",
+      premise: "blur",
       categories: {},
     };
     expect(extractJson(JSON.stringify(obj))).toEqual(obj);
   });
 
   it("strips ```json fences", () => {
-    const fenced = '```json\n{"stylePrompt":"x","categories":{}}\n```';
-    expect(extractJson(fenced)).toEqual({ stylePrompt: "x", categories: {} });
+    const fenced = '```json\n{"styleNotes":"x","categories":{}}\n```';
+    expect(extractJson(fenced)).toEqual({ styleNotes: "x", categories: {} });
   });
 
   it("strips bare ``` fences", () => {
-    const fenced = '```\n{"stylePrompt":"x"}\n```';
-    expect(extractJson(fenced)).toEqual({ stylePrompt: "x" });
+    const fenced = '```\n{"styleNotes":"x"}\n```';
+    expect(extractJson(fenced)).toEqual({ styleNotes: "x" });
   });
 
   it("skips a preamble before the first { … } block", () => {
     const raw =
-      'Here is the JSON you asked for:\n{"stylePrompt":"x","negativePrompt":"y"}\nHope this helps!';
-    expect(extractJson(raw)).toEqual({ stylePrompt: "x", negativePrompt: "y" });
+      'Here is the JSON you asked for:\n{"styleNotes":"x","premise":"y"}\nHope this helps!';
+    expect(extractJson(raw)).toEqual({ styleNotes: "x", premise: "y" });
   });
 
-  it("rejects empty / non-string input", () => {
-    expect(() => extractJson("")).toThrow(/Empty LLM response/);
-    expect(() => extractJson(null)).toThrow(/Empty LLM response/);
-    expect(() => extractJson(undefined)).toThrow(/Empty LLM response/);
+  it.each(["", "  ", null, undefined])("rejects empty or non-string input %j", (raw) => {
+    expect(() => extractJson(raw)).toThrow(expect.objectContaining({
+      message: expect.stringContaining("empty response"),
+      status: 502,
+      code: "LLM_INVALID_JSON",
+      context: { details: { reason: "Empty LLM response", preview: "" } },
+    }));
   });
 
   it("throws when no JSON object can be parsed", () => {
@@ -54,9 +62,9 @@ describe("universeBuilderExpand.extractJson", () => {
 
   it("replaces literal [...] placeholders with empty arrays so the rest parses", () => {
     const raw =
-      '{"stylePrompt":"x","categories":{"vehicles":{"variations":[...]}}}';
+      '{"styleNotes":"x","categories":{"vehicles":{"variations":[...]}}}';
     const out = extractJson(raw);
-    expect(out.stylePrompt).toBe("x");
+    expect(out.styleNotes).toBe("x");
     expect(out.categories.vehicles.variations).toEqual([]);
   });
 
@@ -74,13 +82,13 @@ describe("universeBuilderExpand.extractJson", () => {
       "user",
       'Each variation has the shape { "label": string (max 80 chars), "prompt": string (max 400 chars, comma-separated tokens describing ONE specific subject) }.',
       "codex",
-      '{"stylePrompt":"x","negativePrompt":"y","categories":{"vehicles":{"variations":[{"label":"a","prompt":"b"}]}}}',
+      '{"styleNotes":"x","premise":"y","categories":{"vehicles":{"variations":[{"label":"a","prompt":"b"}]}}}',
       "tokens used",
       "2,787",
     ].join("\n");
     const out = extractJson(raw);
-    expect(out.stylePrompt).toBe("x");
-    expect(out.negativePrompt).toBe("y");
+    expect(out.styleNotes).toBe("x");
+    expect(out.premise).toBe("y");
     expect(out.categories.vehicles.variations).toEqual([
       { label: "a", prompt: "b" },
     ]);
@@ -91,9 +99,9 @@ describe("universeBuilderExpand.extractJson", () => {
     // — an extra `}` snuck in between the variation's close-brace and the
     // array's `]`. extractJson must recover that to a parsed expansion shape.
     const badJson =
-      '{"stylePrompt":"x","categories":{"vehicles":{"variations":[{"label":"a","prompt":"…blister"}}]}}}';
+      '{"styleNotes":"x","categories":{"vehicles":{"variations":[{"label":"a","prompt":"…blister"}}]}}}';
     const out = extractJson(badJson);
-    expect(out.stylePrompt).toBe("x");
+    expect(out.styleNotes).toBe("x");
     expect(out.categories.vehicles.variations).toEqual([
       { label: "a", prompt: "…blister" },
     ]);
@@ -101,7 +109,7 @@ describe("universeBuilderExpand.extractJson", () => {
 
   it("strips a trailing comma before `]` (common LLM mistake)", () => {
     const raw =
-      '{"stylePrompt":"x","categories":{"landscapes":{"variations":[{"label":"a","prompt":"b"},]}}}';
+      '{"styleNotes":"x","categories":{"landscapes":{"variations":[{"label":"a","prompt":"b"},]}}}';
     const out = extractJson(raw);
     expect(out.categories.landscapes.variations).toEqual([
       { label: "a", prompt: "b" },
@@ -119,10 +127,10 @@ describe("universeBuilderExpand.extractJson", () => {
       '{ "label": "Crystalline canyon basin", "prompt": "vast crystalline canyon, salt flats" }',
       '{ "label": "Scrap-iron dune sea", "prompt": "rolling dunes of rusted scrap" }',
       "codex",
-      '{"stylePrompt":"painterly","categories":{"landscapes":{"variations":[{"label":"Real","prompt":"real prompt"}]}}}',
+      '{"styleNotes":"painterly","categories":{"landscapes":{"variations":[{"label":"Real","prompt":"real prompt"}]}}}',
     ].join("\n");
     const out = extractJson(raw);
-    expect(out.stylePrompt).toBe("painterly");
+    expect(out.styleNotes).toBe("painterly");
     expect(out.categories.landscapes.variations).toEqual([
       { label: "Real", prompt: "real prompt" },
     ]);
@@ -131,11 +139,12 @@ describe("universeBuilderExpand.extractJson", () => {
   it("wraps a JSON.parse failure in a 502 LLM_INVALID_JSON ServerError (no raw 500)", () => {
     let thrown;
     try {
-      extractJson('{ "stylePrompt": "x", "broken');
+      extractJson('{ "styleNotes": "x", "broken');
     } catch (e) {
       thrown = e;
     }
     expect(thrown).toBeDefined();
+    expect(thrown.message).toBe("LLM returned invalid JSON for universe expansion. Try a different model or rerun.");
     expect(thrown.status).toBe(502);
     expect(thrown.code).toBe("LLM_INVALID_JSON");
     expect(thrown.context?.details?.preview).toContain("broken");

@@ -18,6 +18,7 @@
  * additionally reject echoed schema placeholders with extractNonPlaceholderJson.
  */
 
+import { ServerError } from './http/serverError.js';
 import { stripCodeFences } from './llmText.js';
 
 /**
@@ -513,6 +514,31 @@ export function extractJson(text, { shapePredicate, blockType = 'object', skipIn
     lastError: lastError || new Error('No matching JSON block found'),
     lastPreview,
   };
+}
+
+/**
+ * Extract an LLM response and require the caller's expected shape.
+ * The lower-level extractor can return a parseable block as a fallback.
+ */
+export function extractJsonOrThrow(raw, { shapePredicate, label }) {
+  const { value, lastError, lastPreview } = extractJson(raw, { shapePredicate });
+  if (value !== undefined && (!shapePredicate || shapePredicate(value))) return value;
+
+  const empty = typeof raw !== 'string' || !raw.trim();
+  const problem = empty ? 'an empty response' : 'invalid JSON';
+  throw new ServerError(
+    `LLM returned ${problem} for ${label}. Try a different model or rerun.`,
+    {
+      status: 502,
+      code: 'LLM_INVALID_JSON',
+      context: {
+        details: {
+          reason: lastError?.message ?? 'JSON did not match the expected shape',
+          preview: lastPreview ?? raw.trim().slice(0, 200),
+        },
+      },
+    },
+  );
 }
 
 /**

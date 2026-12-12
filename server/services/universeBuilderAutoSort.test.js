@@ -237,60 +237,25 @@ describe('universeBuilderAutoSort — LLM-shaped failures', () => {
     ).rejects.toMatchObject({ status: 502, code: 'LLM_INVALID_JSON' });
   });
 
-  it('treats invalid kinds as no-classifications (shape-predicate fallback drops them)', async () => {
-    // extractJson returns the first parseable block as a fallback even when
-    // shapePredicate fails; the service then filters per-entry kinds and
-    // throws NO_CLASSIFICATIONS when nothing valid survives. Pin this so a
-    // future change to the extractor fallback doesn't silently start
-    // accepting `kind: 'magic'` into the patch.
+  it.each([
+    ['an invalid kind', '{"classifications":[{"key":"colonies","kind":"places"},{"key":"cities","kind":"magic"}]}'],
+    ['an empty response', ''],
+    ['a non-array classifications field', '{"classifications":null}'],
+  ])('rejects %s without saving a partial classification', async (_label, text) => {
     const w = await seedUniverseWithBuckets({
       colonies: {
         variations: [{ label: 'Foundry Prime', prompt: 'colony' }],
       },
-    });
-    runPromptThroughProviderMock.mockResolvedValue({
-      text: '{"classifications": [{"key": "colonies", "kind": "magic"}]}',
-      runId: 'run-bad-2',
-      model: 'mock-default',
-    });
-    await expect(
-      autoSortSvc.autoSortOtherBuckets(w.id),
-    ).rejects.toMatchObject({ status: 502, code: 'UNIVERSE_AUTOSORT_NO_CLASSIFICATIONS' });
-  });
-
-  it('rejects with LLM_INVALID_JSON when the response is an empty string (typed error, not bare Error → 500)', async () => {
-    const w = await seedUniverseWithBuckets({
-      colonies: {
-        variations: [{ label: 'Foundry Prime', prompt: 'colony' }],
+      cities: {
+        variations: [{ label: 'Copper City', prompt: 'city' }],
       },
     });
-    runPromptThroughProviderMock.mockResolvedValue({
-      text: '',
-      runId: 'run-empty-1',
-      model: 'mock-default',
+    runPromptThroughProviderMock.mockResolvedValue({ text, runId: 'run-invalid' });
+    await expect(autoSortSvc.autoSortOtherBuckets(w.id)).rejects.toMatchObject({
+      status: 502,
+      code: 'LLM_INVALID_JSON',
     });
-    await expect(
-      autoSortSvc.autoSortOtherBuckets(w.id),
-    ).rejects.toMatchObject({ status: 502, code: 'LLM_INVALID_JSON' });
-  });
-
-  it('rejects with LLM_INVALID_JSON when value.classifications is not an array (fallback path)', async () => {
-    // extractJson returns the first parseable block as a fallback even when
-    // shapePredicate fails. A malformed top-level shape (classifications: null)
-    // must hit the typed 502 path, not flow into the for-of loop and throw a 500.
-    const w = await seedUniverseWithBuckets({
-      colonies: {
-        variations: [{ label: 'Foundry Prime', prompt: 'colony' }],
-      },
-    });
-    runPromptThroughProviderMock.mockResolvedValue({
-      text: '{"classifications": null}',
-      runId: 'run-bad-3',
-      model: 'mock-default',
-    });
-    await expect(
-      autoSortSvc.autoSortOtherBuckets(w.id),
-    ).rejects.toMatchObject({ status: 502, code: 'LLM_INVALID_JSON' });
+    expect(await svc.getUniverse(w.id)).toEqual(w);
   });
 
   it('rejects when no AI provider is available', async () => {
