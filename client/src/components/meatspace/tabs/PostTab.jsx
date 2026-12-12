@@ -142,7 +142,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   // Find and route to the next unpracticed item in the daily routine.
   async function continueDailyRoutine() {
-    const result = await getPostRecommendations(1, { silent: true }).catch(() => null);
+    const result = await getPostRecommendations(1).catch(() => null);
     const recommendation = result?.recommendations?.[0];
     // The server sinks anything already practiced today to the bottom, so a top
     // rec still flagged means nothing NEW is left in the rotation — end at the

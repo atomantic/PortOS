@@ -111,7 +111,7 @@ describe('SubjectsDrawer', () => {
       .toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(deletePrivacySubject).toHaveBeenCalledWith('sub-2', { silent: true }));
+    await waitFor(() => expect(deletePrivacySubject).toHaveBeenCalledWith('sub-2'));
     expect(onDeleted).toHaveBeenCalledWith('sub-2');
   });
 

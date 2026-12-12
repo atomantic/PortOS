@@ -313,7 +313,7 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
   const saveLlm = async (next) => {
     const updated = await updateStorySession(storyId, {
       llm: { provider: next.provider || null, model: next.model || null },
-    }, { silent: true }).catch(() => null);
+    }).catch(() => null);
     // An llm-only change touches nothing else — merge it locally instead of a
     // full reload() (which would refetch session + universe + series + issues
     // and briefly flicker the view).
@@ -335,10 +335,10 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     if (!session || syncBusy) return;
     const next = session.sync !== true;
     setSyncBusy(true);
-    const view = await setStorySessionSync(storyId, next, { silent: true })
+    const view = await setStorySessionSync(storyId, next)
       .catch(() => null)
       .finally(() => setSyncBusy(false));
-    if (!view) { toast.error('Failed to update cross-machine resume'); return; }
+    if (!view) return;
     applySessionView(view);
     toast.success(next ? 'Cross-machine resume enabled' : 'Cross-machine resume disabled');
   };
@@ -346,10 +346,10 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
   const reconcile = async () => {
     if (!session || session.sync !== true || syncBusy) return;
     setSyncBusy(true);
-    const view = await reconcileStorySession(storyId, { silent: true })
+    const view = await reconcileStorySession(storyId)
       .catch(() => null)
       .finally(() => setSyncBusy(false));
-    if (!view) { toast.error('Failed to reconcile'); return; }
+    if (!view) return;
     applySessionView(view);
     toast.success('Re-baselined to this machine');
   };

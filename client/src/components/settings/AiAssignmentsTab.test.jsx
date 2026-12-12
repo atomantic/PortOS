@@ -296,8 +296,8 @@ describe('AiAssignmentsTab assignment management', () => {
     expect(screen.getByRole('group', { name: /Replace 2 matching assignments across this install with OpenAI/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm replace' }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      `Replaced ${savedCount} of 2 assignments. ${2 - savedCount} failed.`,
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      `Replaced ${savedCount} of 2 assignments. ${2 - savedCount} failed: Write failed`,
     ));
     expect(updateAiAssignment).toHaveBeenCalledTimes(2);
     expect(toast.success).not.toHaveBeenCalled();

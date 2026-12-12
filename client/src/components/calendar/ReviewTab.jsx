@@ -93,13 +93,13 @@ export default function ReviewTab({ accounts = [] }) {
       data.note = editForm.note || undefined;
     }
 
-    const result = await confirmDailyReviewEvent(date, data, { silent: true }).catch(() => null);
+    const result = await confirmDailyReviewEvent(date, data).catch(() => null);
     setConfirming(current => current === eventId ? null : current);
     if (isEditing) {
       setEditingEvent(current => current === editingEvent ? null : current);
     }
 
-    if (!result) return toast.error('Failed to confirm event');
+    if (!result) return;
     if (result.progressEntry) {
       toast.success('Event confirmed & progress logged');
     } else {

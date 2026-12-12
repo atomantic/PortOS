@@ -291,7 +291,7 @@ describe('handleOrganize error toasting', () => {
       { silent: true },
     );
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(toastError).toHaveBeenCalledWith('Failed to organize goals');
+    expect(toastError).toHaveBeenCalledWith('Failed to organize goals: Organization failed');
   });
 });
 

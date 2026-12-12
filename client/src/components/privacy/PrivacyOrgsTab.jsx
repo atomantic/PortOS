@@ -98,12 +98,10 @@ export default function PrivacyOrgsTab({ subjectId }) {
 
   const handleDelete = async (org) => {
     setConfirmDelete(null);
-    const ok = await deletePrivacyOrg(org.id, { silent: true }).catch(() => null);
+    const ok = await deletePrivacyOrg(org.id).catch(() => null);
     if (ok) {
       setOrgs((prev) => prev.filter((o) => o.id !== org.id));
       toast.success('Organization deleted');
-    } else {
-      toast.error('Failed to delete organization');
     }
   };
 

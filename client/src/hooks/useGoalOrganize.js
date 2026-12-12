@@ -25,11 +25,13 @@ export function useGoalOrganize(onRefresh) {
       ...(providerId ? { providerId } : {}),
       ...(model ? { model } : {}),
     };
-    const result = await organizeGoals(body, { silent: true }).catch(() => null);
+    const result = await organizeGoals(body, { silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Failed to organize goals: ${error.message}`);
+      return null;
+    });
     busy.current = false;
     setOrganizing(false);
     if (result) setOrgSuggestion(result);
-    else toast.error('Failed to organize goals');
   };
 
   const applySuggestion = async () => {

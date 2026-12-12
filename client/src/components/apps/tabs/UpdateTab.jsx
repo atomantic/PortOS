@@ -163,7 +163,7 @@ export default function UpdateTab() {
   // Pass the fresh status to runUpdate because setStatus only schedules a render.
   const syncForkThenRun = async (opts = {}) => {
     if (!(await syncFork())) return;
-    const fresh = await getUpdateStatus({ silent: true }).catch(() => null);
+    const fresh = await getUpdateStatus().catch(() => null);
     if (!fresh) return;
     setStatus(fresh);
     await runUpdate(opts, fresh);

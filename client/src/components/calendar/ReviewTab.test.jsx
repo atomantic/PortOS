@@ -177,7 +177,7 @@ describe('ReviewTab', () => {
 
     expect(confirmDailyReviewEvent).toHaveBeenNthCalledWith(1, '2026-01-01', {
       eventId: unlinked.id, happened: true,
-    }, { silent: true });
+    });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Confirm - it happened' })).toHaveLength(1));
     expect(screen.getByLabelText('Note').value).toBe('Second draft');
     expect(screen.getByLabelText('Duration in minutes').value).toBe('35');
@@ -185,7 +185,7 @@ describe('ReviewTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm', exact: true }));
     expect(confirmDailyReviewEvent).toHaveBeenNthCalledWith(2, '2026-01-01', {
       eventId: second.id, happened: true, goalId: 'goal-b', durationMinutes: 35, note: 'Second draft',
-    }, { silent: true });
+    });
     await waitFor(() => expect(screen.queryByLabelText('Note')).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm - it happened' }));

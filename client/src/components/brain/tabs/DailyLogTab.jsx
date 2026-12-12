@@ -647,13 +647,10 @@ export default function DailyLogTab() {
     // request is in flight (see applyEntry's comment above).
     const requestDate = date;
     setDrafting(true);
-    const res = await draftActivityDigest(date, { silent: true }).catch(() => null);
+    const res = await draftActivityDigest(date).catch(() => null);
     if (!mountedRef.current) return;
     setDrafting(false);
-    if (!res) {
-      toast.error('Draft failed');
-      return;
-    }
+    if (!res) return;
     const applied = res.entry ? applyEntry(res.entry, requestDate) : true;
     if (res.drafted) {
       if (res.narrativeSkipped === 'provider-not-tool-free') {

@@ -214,7 +214,7 @@ describe('PracticePlan save', () => {
     await renderPlan();
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not save your practice plan: nope'));
     expect(toast.success).not.toHaveBeenCalled();
   });
 });

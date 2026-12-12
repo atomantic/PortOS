@@ -371,11 +371,10 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     let payload = basePayload;
     if (needsCanonInPayload) {
       if (selectedId) {
-        const fresh = await getUniverse(selectedId, { silent: true }).catch(() => null);
+        const fresh = await getUniverse(selectedId).catch(() => null);
         if (!isCurrentVisit()) return null;
         if (!fresh) {
           setSaving(false);
-          toast.error('Save failed: could not fetch latest canon — please try again');
           return null;
         }
         const additions = pendingCanonAdditionsRef.current;

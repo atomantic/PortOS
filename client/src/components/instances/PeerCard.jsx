@@ -245,19 +245,15 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
   const handleSync = async () => {
     // Optimistically flip the card into its syncing state — the server's
     // `sync:progress` start event will confirm it, but this gives instant
-    // feedback even before the socket round-trips. The custom catch owns the
-    // error UI, so request() must stay silent to avoid a double toast.
+    // feedback even before the socket round-trips.
     setSyncing(true);
-    const result = await syncPeer(peer.id, { silent: true }).catch(() => null);
+    await syncPeer(peer.id).catch(() => null);
     // The POST awaits the full sync server-side, so its resolution IS the
     // authoritative completion for a manual sync — clear the spinner here
     // rather than relying solely on the fire-and-forget `complete` socket
     // event, which a transient socket disconnect could drop and leave the card
     // stuck.
     setSyncing(false);
-    if (!result) {
-      toast.error(`Couldn't sync with ${peer.name} — is it online?`);
-    }
     await onRefresh();
   };
 
