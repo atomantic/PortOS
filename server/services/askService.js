@@ -8,7 +8,7 @@
  *      brain notes, autobiography stories, goals, and calendar events.
  *   2. Rerank + cap each source, then dedupe across sources.
  *   3. Assemble a persona-flavored prompt (twin tone + life context).
- *   4. Stream the completion through the active AI provider.
+ *   4. Stream the completion through the selected AI provider.
  *
  * The function exported here returns an async iterable of stream events:
  *   { type: 'sources', sources: Source[] }
@@ -464,20 +464,20 @@ export async function buildPrompt(options) {
 // =============================================================================
 
 async function pickProvider(providerId) {
-  // An MoA preset (lib/moaConfig.js). A missing one falls through like an
-  // unknown preset id; an invalid stored one throws its reason.
+  if (!providerId) {
+    const active = await getActiveProvider();
+    return active?.enabled ? active : null;
+  }
+
+  let provider;
   if (isMoaProviderId(providerId)) {
     const { resolveMoaProvider } = await import('./moaPresets.js');
-    const moa = await resolveMoaProvider(providerId);
-    if (moa) return moa;
+    provider = await resolveMoaProvider(providerId);
+  } else {
+    provider = await getProviderById(providerId);
   }
-  if (providerId) {
-    const p = await getProviderById(providerId).catch(() => null);
-    if (p?.enabled) return p;
-  }
-  const active = await getActiveProvider().catch(() => null);
-  if (active?.enabled) return active;
-  throw new Error('No AI provider available');
+  if (provider?.enabled) return provider;
+  throw new ServerError('The selected Ask provider is unavailable.', { status: 409, code: 'ASK_PROVIDER_UNAVAILABLE' });
 }
 
 // Every MoA member must be an API provider (lib/moaConfig.js#moaMemberRefusal,
@@ -486,19 +486,20 @@ const runsToolFree = (provider) => isMoaProvider(provider) || isToolFreeOneShotP
 
 /**
  * The provider an Ask turn will run on, resolved up front so an HTTP caller can
- * be refused with a 403 before any conversation write or SSE handshake.
+ * be refused before any conversation write or SSE handshake.
  *
  * Ask hands the model the caller's own question, so a provider that cannot run
  * tool-free (#9008) — an agent CLI such as agy — needs host control. Returns
- * null when no provider is available; `runAsk` reports that on the stream.
+ * null when no provider was selected and no active provider is available.
  *
  * @param {string} [providerId]
  * @param {{ hasHostControl?: boolean }} [options] - server-derived authority
  * @returns {Promise<object|null>}
  * @throws {ServerError} 403 HOST_CONTROL_FORBIDDEN
+ * @throws {ServerError} 409 ASK_PROVIDER_UNAVAILABLE
  */
 export async function resolveAskProvider(providerId, { hasHostControl = false } = {}) {
-  const provider = await pickProvider(providerId).catch(() => null);
+  const provider = await pickProvider(providerId);
   if (!provider) return null;
   const refusal = isMoaProvider(provider) ? null : toolFreeOneShotRefusal(provider, hasHostControl);
   if (refusal) throw new ServerError(refusal.message, { status: refusal.status, code: refusal.code });
@@ -760,6 +761,10 @@ export async function* runAsk({
       provider = await pickProvider(providerId);
     } catch (err) {
       yield { type: 'error', error: err.message };
+      return;
+    }
+    if (!provider) {
+      yield { type: 'error', error: 'No AI provider available' };
       return;
     }
     // Authority is asked for only when it matters: a voice turn re-verifies
