@@ -76,7 +76,7 @@ export async function connectPortosBrowser({ launch = true } = {}) {
   let health = await getHealthStatus();
   if (!health.connected && launch) health = await launchBrowser();
   if (!health.connected) {
-    throw new ServerError('PortOS Browser is unavailable. Start it in Settings › Browser, then retry.', { status: 503, code: 'PORTOS_BROWSER_UNAVAILABLE' });
+    throw new ServerError('PortOS Browser is unavailable. Start it in Dev Tools → Browser, then retry.', { status: 503, code: 'PORTOS_BROWSER_UNAVAILABLE' });
   }
   const host = health.cdpHost === '0.0.0.0' || health.cdpHost === '::' ? '127.0.0.1' : health.cdpHost;
   const { chromium } = await import('playwright-core');

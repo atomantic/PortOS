@@ -10,12 +10,12 @@ installation checkout.
 | `npm run dev` | Start development apps, including Vite on port 5554 |
 | `npm run pm2:restart` | Restart production apps |
 | `npm run pm2:stop` | Stop the PortOS processes managed by the ecosystem |
-| `pm2 list` | List processes |
-| `pm2 logs <process-name>` | Read one process's logs |
+| `npm run pm2:status` | List processes |
+| `npm run pm2:logs -- <process-name>` | Read one process's logs |
 
 Use the ecosystem or the exact app name for changes. Global `pm2 kill`,
 `pm2 delete all` and `pm2 restart all` affect unrelated apps in the shared daemon.
-Use `pm2 save` when updating the process list that startup should restore.
+Use `npm run pm2:save` when updating the process list that startup should restore.
 See [startup troubleshooting](TROUBLESHOOTING.md) for failed boots.
 
 ## Managed applications

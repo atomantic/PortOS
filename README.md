@@ -175,7 +175,7 @@ PortOS/
 
 ## Updating PortOS
 
-Updates can change data layouts and schemas. Check the notes for your version
+Updates can change data layouts and schemas. Update from the PortOS app's Update tab, or run `npm run update` (`bash update.sh` or `./update.ps1`) from the checkout; see [the self-update guide](docs/SELF_UPDATE.md). Check the notes for your version
 on [GitHub Releases](https://github.com/atomantic/PortOS/releases). If an update
 breaks something, give your coding agent this prompt.
 
