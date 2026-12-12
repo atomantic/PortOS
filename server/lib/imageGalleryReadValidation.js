@@ -10,6 +10,7 @@ export const galleryQuerySchema = z.object({
   starred: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
   localOnly: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
   rating: z.enum(['good', 'bad']).optional(),
+  excludeTimelineRenders: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
   videoSizeOverBytes: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
   summary: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
   // Opt-in card projection for migrated consumers; omitted keeps full records.

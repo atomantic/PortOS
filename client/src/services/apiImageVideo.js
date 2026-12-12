@@ -85,9 +85,9 @@ export const repairImageModel = (modelId, { deep = false } = {}) => request(`/im
   body: JSON.stringify({ deep }),
   silent: true,
 });
-export const listImageGalleryPage = ({ limit = 60, offset = 0, q = '', hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes } = {}, options = {}) => {
+export const listImageGalleryPage = ({ limit = 60, offset = 0, q = '', hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes, excludeTimelineRenders } = {}, options = {}) => {
   const params = new URLSearchParams({ limit, offset, q });
-  for (const [key, value] of Object.entries({ hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes })) {
+  for (const [key, value] of Object.entries({ hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes, excludeTimelineRenders })) {
     if (value !== undefined) params.set(key, value);
   }
   return request(`/image-gen/gallery?${params}`, options);

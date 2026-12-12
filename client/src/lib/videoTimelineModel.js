@@ -29,10 +29,6 @@ import {
 
 export { historySourceDuration };
 
-// Query for GET /api/video-gen/history that returns every clip as stat-free,
-// card-sized rows (id, filename, numFrames, fps, thumbnail, timelineProjectId).
-export const CLIP_CATALOG_QUERY = Object.freeze({ compact: true });
-
 // data/ subdirectory → the URL prefix the server exposes it under.
 const ASSET_URL_PREFIX = {
   images: '/data/images',
@@ -285,6 +281,12 @@ export const segmentVolumeAt = (segment, clipVolume, within) => {
   return clamp(base * fadeMultiplier(segment.fadeInSec || 0, segment.fadeOutSec || 0, duration, within), 0, 1);
 };
 
+const projectSegments = (project) => Array.isArray(project?.segments) ? project.segments : (project?.clips || []);
+
+export const firstProjectClipId = (project) => projectSegments(project).find(
+  segment => segment.type !== 'still' && segment.clipId,
+)?.clipId;
+
 /**
  * Summary a project index needs: how many blocks the timeline holds, how long
  * it runs, and a thumbnail for the card.
@@ -298,7 +300,7 @@ export const segmentVolumeAt = (segment, clipVolume, within) => {
  * source-aware, matching what the editor previews and the export renders.
  */
 export const projectSummary = (project, thumbnailFor, sourceDurationFor = null) => {
-  const segments = Array.isArray(project?.segments) ? project.segments : (project?.clips || []);
+  const segments = projectSegments(project);
   let totalSec = 0;
   let firstThumb = null;
   for (const segment of segments) {

@@ -15,8 +15,8 @@ const LIBRARY_TABS = [
 
 export default function VideoTimelineLibrary({ library, playheadRef, total }) {
   const {
-    libraryTab, setLibraryTab, imageQuery, setImageQuery, stills,
-    libraryClips, usedClipIds, musicTracks, catalogStatus, retryCatalog,
+    libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
+    usedClipIds, musicTracks, musicStatus, retryMusic,
     addClip, addStill, addOverlay, addBed,
   } = library;
   const addOverlayAtPlayhead = useCallback((image) => addOverlay(image, playheadRef.current, total), [addOverlay, playheadRef, total]);
@@ -70,19 +70,18 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
     addBed(track, playheadRef.current, total);
   }, [addBed, playheadRef, stopAudition, total]);
 
-  const catalogNotice = (kind) => {
-    const status = catalogStatus[kind];
-    if (!status.loadFailure) return null;
+  const catalogNotice = ({ loadFailure, pending, retry }) => {
+    if (!loadFailure) return null;
     return (
       <div role="status" className="text-xs text-port-error px-1 py-2 flex flex-wrap items-center gap-2">
-        <span>{status.loadFailure}</span>
+        <span>{loadFailure}</span>
         <button
           type="button"
-          onClick={() => retryCatalog(kind)}
-          disabled={status.pending}
+          onClick={retry}
+          disabled={pending}
           className="min-h-[44px] text-port-accent disabled:opacity-50"
         >
-          {status.pending ? 'Retrying…' : 'Retry'}
+          {pending ? 'Retrying…' : 'Retry'}
         </button>
       </div>
     );
@@ -104,18 +103,37 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
         className="mb-2"
       />
 
-      {libraryTab === 'clips' && catalogNotice('clips')}
-      {libraryTab === 'clips' && (libraryClips.length === 0 ? (
-        !catalogStatus.clips.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No clips. Generate some on the Video page.</div>
-      ) : (
-        <div className="grid grid-cols-1 gap-2">
-          {libraryClips.map((clip) => (
-            <div key={clip.id} className={usedClipIds.has(clip.id) ? 'ring-1 ring-port-accent/40 rounded-md' : ''}>
-              <LibraryTile clip={clip} onAdd={addClip} />
+      {libraryTab === 'clips' && (
+        <>
+          <label htmlFor="timeline-clip-search" className="sr-only">Search clips</label>
+          <input
+            id="timeline-clip-search"
+            value={clipQuery}
+            onChange={event => setClipQuery(event.target.value)}
+            placeholder="Search clips…"
+            className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
+          />
+          {clips.error && catalogNotice({ loadFailure: "Couldn't load your clips.", pending: clips.loading, retry: clips.retry })}
+          {clips.items.length > 0 ? (
+            <div className="grid grid-cols-1 gap-2">
+              {clips.items.map(({ data: clip }) => (
+                <div key={clip.id} className={usedClipIds.has(clip.id) ? 'ring-1 ring-port-accent/40 rounded-md' : ''}>
+                  <LibraryTile clip={clip} onAdd={addClip} />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ))}
+          ) : !clips.error && (
+            <div className="text-xs text-gray-500 px-1 py-4">
+              {clips.loading ? 'Loading clips…' : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
+            </div>
+          )}
+          {clips.hasMore && !clips.error && (
+            <button type="button" onClick={clips.loadMore} disabled={clips.loading} className="min-h-[44px] text-port-accent disabled:opacity-50">
+              Show more ({clips.total - clips.items.length} remaining)
+            </button>
+          )}
+        </>
+      )}
 
       {libraryTab === 'stills' && <div>
         <label htmlFor="timeline-image-search" className="sr-only">Search images</label>
@@ -134,9 +152,9 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
       {libraryTab === 'stills' && stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
 
       {libraryTab === 'audio' && <audio ref={audioRef} preload="none" onEnded={stopAudition} />}
-      {libraryTab === 'audio' && catalogNotice('music')}
+      {libraryTab === 'audio' && catalogNotice({ ...musicStatus, retry: retryMusic })}
       {libraryTab === 'audio' && (musicTracks.length === 0 ? (
-        !catalogStatus.music.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
+        !musicStatus.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
       ) : (
         <div className="grid grid-cols-1 gap-1.5">
           {musicTracks.map((track) => (
