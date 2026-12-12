@@ -6,7 +6,8 @@
  * Decks are listed once, on mount; a failed read leaves the standard rosters.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { Library } from '../icons';
 import toast from '../ui/Toast';
@@ -21,6 +22,8 @@ export default function TabletopDeckImport({ game, mutate }) {
   const [choice, setChoice] = useState('roster:playing');
   const [approvedOnly, setApprovedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const mounted = useMounted();
+  const busyRef = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -30,15 +33,18 @@ export default function TabletopDeckImport({ game, mutate }) {
 
   const fromDeck = choice.startsWith('deck:');
   const run = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     const body = fromDeck ? { deckId: choice.slice('deck:'.length), approvedOnly } : { roster: choice.slice('roster:'.length) };
     let summary = null;
     await mutate(async () => {
       const result = await importTabletopDeck(game.id, body, silent);
       summary = result;
-      return result.game;
+      return result?.game;
     });
-    setBusy(false);
+    busyRef.current = false;
+    if (mounted.current) setBusy(false);
     if (summary) toast.success(`${summary.source}: ${summary.added} added${summary.updated ? `, ${summary.updated} refreshed` : ''}`);
   };
 
