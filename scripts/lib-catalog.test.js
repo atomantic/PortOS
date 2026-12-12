@@ -208,7 +208,7 @@ describe('repository discovery from the CLI', () => {
     },
   );
 
-  it.each([['--area'], ['--area', 'post', 'extra'], ['--routes', '--nav'], ['term', '--nav']])(
+  it.each([['--area', 'post', 'extra'], ['--routes', '--nav'], ['term', '--nav']])(
     'exits 2 for invalid discovery arguments starting with %s',
     (...args) => {
       const result = run(...args);
@@ -216,6 +216,21 @@ describe('repository discovery from the CLI', () => {
       expect(result.stderr).toContain('Usage:');
     },
   );
+
+  it('lists feature areas and suggests matching ids for unknown terms', () => {
+    const list = spawnSync(process.execPath, [SCRIPT, '--area'], { encoding: 'utf8' });
+    expect(list.status).toBe(0);
+    expect(list.stdout).toContain('story-studio —');
+    const unknown = spawnSync(process.execPath, [SCRIPT, '--area', 'sharing'], { encoding: 'utf8' });
+    expect(unknown.stdout).toContain('story-studio —');
+    expect(unknown.stdout).toContain('sync —');
+  });
+
+  it('reports feature ownership counts for tracked directories', () => {
+    const result = spawnSync(process.execPath, [SCRIPT, '--area', 'client/src/components/dashboard'], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/dashboard — .*: \d+ files/i);
+  });
 });
 
 describe('auto-discovery', () => {
