@@ -40,6 +40,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/grok',
   'server/lib/http',
   'server/lib/lifecycle',
+  'server/lib/loops',
   'server/lib/maintenance',
   'server/lib/mediaModels',
   'server/lib/musicVideo',

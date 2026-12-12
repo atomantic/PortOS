@@ -3,18 +3,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 /**
  * Tests for loops.js
  *
- * Mocks: fs/promises (file I/O), runner.js (AI execution), providers.js (provider lookup).
+ * Mocks: file utilities (file I/O), runner.js (AI execution), providers.js (provider lookup).
  * Tests: createLoop, stopLoop, triggerLoop, executeIteration error logging.
  */
 
-vi.mock('fs/promises', () => ({
-  readFile: vi.fn().mockResolvedValue('[]'),
-  writeFile: vi.fn().mockResolvedValue(undefined)
+vi.mock('../lib/loops/legacyOutput.js', () => ({
+  removeLegacyLoopOutput: vi.fn().mockResolvedValue({ removed: 0 }),
 }));
 
 vi.mock('../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
-  ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
   PATHS: { data: '/fake/data', root: '/fake/root' },
   readJSONFile: vi.fn()
@@ -47,6 +45,7 @@ import { runPromptThroughProvider, resolveProviderAndModel } from './promptRunne
 import { getActiveProvider, listSelectableProviders } from './provider/providers.js';
 import {
   createLoop,
+  getLoop,
   restoreLoops,
   resumeLoop,
   stopLoop,
@@ -487,7 +486,7 @@ describe('loops.js', () => {
   // updatePersistedLoop call after it, so lastRun/iterationCount never landed)
   // ===========================================================================
   describe('successful iteration persistence', () => {
-    it('completes the success branch without throwing and writes the iteration output', async () => {
+    it('emits completion once the iteration history is saved', async () => {
       const loop = await createLoop({
         prompt: 'success test',
         interval: '30s',
@@ -499,8 +498,8 @@ describe('loops.js', () => {
       const completes = [];
       loopEvents.on('iteration:complete', (data) => completes.push(data));
       let finishSave;
-      atomicWrite.mockImplementation((path, data) => {
-        if (Array.isArray(data) && data.some(record => record.iterationCount === 1)) {
+      atomicWrite.mockImplementation((_path, data) => {
+        if (data.some(record => record.iterationCount === 1)) {
           return new Promise(resolve => { finishSave = resolve; });
         }
         return Promise.resolve();
@@ -522,11 +521,14 @@ describe('loops.js', () => {
         expect.stringContaining('onComplete (success branch) threw')
       );
       expect(completes.length).toBeGreaterThan(0);
-      // onComplete reached its output write (line that previously crashed).
-      const wroteOutput = atomicWrite.mock.calls.some(
-        ([p]) => typeof p === 'string' && p.includes(`${loop.id}-`) && p.endsWith('.txt')
-      );
-      expect(wroteOutput).toBe(true);
+      expect(atomicWrite.mock.calls).toEqual([[expect.stringMatching(/loops\.json$/), [
+        expect.objectContaining({
+          lastRun: expect.any(Number),
+          iterationCount: 1,
+          lastExitCode: 0,
+          history: [expect.objectContaining({ iteration: 1, success: true })],
+        }),
+      ]]]);
 
       loopEvents.removeAllListeners('iteration:complete');
       consoleSpy.mockRestore();
@@ -659,6 +661,24 @@ describe('loops.js', () => {
       createdLoopIds.push(...loops.map(l => l.id));
     };
 
+    it('restores saved history and keeps the newest 50 entries on the next run', async () => {
+      const savedHistory = Array.from({ length: 50 }, (_, i) => ({
+        iteration: i + 1, exitCode: 0, success: true, summary: 'saved', duration: 12, provider: 'Example', timestamp: Date.now(),
+      }));
+      const id = 'history';
+      stubDisk([{ ...rec(id, Date.now(), HOUR), iterationCount: 50, history: savedHistory }]);
+
+      await restoreLoops();
+      expect((await getLoop(id)).history).toEqual(savedHistory);
+      await vi.advanceTimersByTimeAsync(HOUR);
+
+      const [stored] = atomicWrite.mock.lastCall[1];
+      expect(stored.history).toEqual([
+        ...savedHistory.slice(1),
+        expect.objectContaining({ iteration: 51, success: true }),
+      ]);
+    });
+
     it('fires at lastRun + interval, then every interval', async () => {
       stubDisk([rec('l1', Date.now() - 23 * HOUR)]);
       await restoreLoops();
@@ -715,22 +735,23 @@ describe('loops.js', () => {
   });
 
   describe('resumeLoop concurrency', () => {
-    it('arms the edited interval when an update completes during resume setup', async () => {
+    it('arms the edited interval when resume is queued during an update', async () => {
       let disk = [{ id: 'resume-edit', name: 'race', prompt: 'p', intervalMs: 30_000, status: 'stopped' }];
-      let releaseDir;
-      const dirGate = new Promise(resolve => { releaseDir = resolve; });
-      const { ensureDir } = await import('../lib/fileUtils.js');
-      ensureDir.mockImplementation(() => dirGate);
+      const { promise: writeGate, resolve: releaseWrite } = Promise.withResolvers();
+      const { promise: started, resolve: writeStarted } = Promise.withResolvers();
       tryReadFile.mockImplementation(async path => String(path).endsWith('loops.json') ? JSON.stringify(disk) : null);
-      atomicWrite.mockImplementation(async (path, data) => {
-        if (String(path).endsWith('loops.json') && Array.isArray(data)) disk = JSON.parse(JSON.stringify(data));
+      atomicWrite.mockImplementation(async (_path, data) => {
+        writeStarted();
+        await writeGate;
+        disk = JSON.parse(JSON.stringify(data));
       });
 
       try {
+        const update = updateLoop('resume-edit', { interval: '60s' });
+        await started;
         const resume = resumeLoop('resume-edit');
-        await updateLoop('resume-edit', { interval: '60s' });
-        releaseDir();
-        await resume;
+        releaseWrite();
+        await Promise.all([update, resume]);
 
         await vi.advanceTimersByTimeAsync(30_000);
         expect(mockRunPrompt).toHaveBeenCalledTimes(1); // the immediate run only
@@ -766,21 +787,21 @@ describe('loops.js', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('arms one timer and rejects the overlapping resume after setup awaits', async () => {
+    it('arms one timer and rejects the overlapping resume during its write', async () => {
       let disk = [{ id: 'resume-race', name: 'race', prompt: 'p', intervalMs: 60_000, status: 'stopped', iterationCount: 0 }];
-      let releaseDir;
-      const dirGate = new Promise(resolve => { releaseDir = resolve; });
-      const { ensureDir } = await import('../lib/fileUtils.js');
-      ensureDir.mockImplementation(() => dirGate);
+      const { promise: writeGate, resolve: releaseWrite } = Promise.withResolvers();
+      const { promise: started, resolve: writeStarted } = Promise.withResolvers();
       tryReadFile.mockImplementation(async path => String(path).endsWith('loops.json') ? JSON.stringify(disk) : null);
-      atomicWrite.mockImplementation(async (path, data) => {
-        if (String(path).endsWith('loops.json') && Array.isArray(data)) disk = JSON.parse(JSON.stringify(data));
+      atomicWrite.mockImplementation(async (_path, data) => {
+        writeStarted();
+        await writeGate;
+        disk = JSON.parse(JSON.stringify(data));
       });
 
       const first = resumeLoop('resume-race');
+      await started;
       const second = resumeLoop('resume-race');
-      await flushAsync();
-      releaseDir();
+      releaseWrite();
       await expect(first).resolves.toMatchObject({ id: 'resume-race' });
       await expect(second).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' });
       expect(vi.getTimerCount()).toBe(2); // steady interval and immediate run
