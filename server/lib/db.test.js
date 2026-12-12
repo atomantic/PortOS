@@ -72,6 +72,45 @@ afterAll(async () => {
   if (dbReady) await close();
 });
 
+describe('query() driver error translation', () => {
+  it.each(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EPIPE', '08006', '57P01', '57P02', '57P03', '53300'])(
+    'returns a coded 503 for %s and preserves the original cause',
+    async (code) => {
+      const driverError = Object.assign(new Error('fixture driver error'), { code });
+      const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
+      try {
+        await expect(query('SELECT 1')).rejects.toMatchObject({
+          status: 503, code: 'DATABASE_UNAVAILABLE', cause: driverError,
+        });
+      } finally {
+        poolQuery.mockRestore();
+      }
+    },
+  );
+
+  it.each(['23505', '22001'])('preserves the original %s error for HTTP normalization', async (code) => {
+    const driverError = Object.assign(new Error('Connection terminated unexpectedly'), { code, severity: 'ERROR' });
+    const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
+    try {
+      await expect(query('SELECT 1')).rejects.toBe(driverError);
+    } finally {
+      poolQuery.mockRestore();
+    }
+  });
+
+  it('retains the dedicated translation for a missing extension library', async () => {
+    const driverError = Object.assign(new Error('could not access file "$libdir/vector"'), { code: '58P01' });
+    const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
+    try {
+      await expect(query('SELECT 1')).rejects.toMatchObject({
+        status: 503, code: 'DB_EXTENSION_UNAVAILABLE', cause: driverError,
+      });
+    } finally {
+      poolQuery.mockRestore();
+    }
+  });
+});
+
 describe.skipIf(!runDb)('ensureSchema() boot DDL advisory lock (#5977)', () => {
   beforeAll(async () => {
     // Baseline: schema already applied once so later assertions aren't

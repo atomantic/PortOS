@@ -110,7 +110,9 @@ describe('withTransaction', () => {
     );
     pool.client = client;
 
-    await expect(withTransaction(async () => { throw dropError; })).rejects.toBe(dropError);
+    await expect(withTransaction(async () => { throw dropError; })).rejects.toMatchObject({
+      status: 503, code: 'DATABASE_UNAVAILABLE', cause: dropError,
+    });
 
     expect(client.release).toHaveBeenCalledWith(dropError);
   });
@@ -128,7 +130,7 @@ describe('withTransaction', () => {
       expect(client.listenerCount('error')).toBe(1);
       expect(() => client.emit('error', socketError)).not.toThrow();
       await transaction.query('SELECT 1');
-    })).rejects.toBe(socketError);
+    })).rejects.toMatchObject({ status: 503, code: 'DATABASE_UNAVAILABLE', cause: socketError });
 
     expect(log).toHaveBeenCalledWith(`🗄️ Checked-out database client error: ${socketError.message}`);
     expect(client.listenerCount('error')).toBe(0);

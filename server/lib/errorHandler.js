@@ -224,6 +224,11 @@ const summarizeDetails = (details) => {
  */
 const isServerFault = (error) => error.status >= 500 || error.severity === 'critical';
 
+function logDatabaseUnavailable(error, route) {
+  const reason = error.originalMessage ? ` ← ${error.originalMessage}` : '';
+  console.error(`🗄️ Database unavailable [${route}]: ${error.message}${reason}`);
+}
+
 /**
  * Handle rejected route promises with logging, Socket.IO events and the shared
  * HTTP error envelope; delegate failures after streaming starts to middleware.
@@ -248,6 +253,8 @@ export function asyncHandler(fn) {
       if (error.code === 'PLATFORM_UNAVAILABLE') {
         // An upstream outage, not a defect here — the response already says so.
         console.log(`🌩️ Platform unavailable [${route}]: ${error.message}${suffix}`);
+      } else if (error.code === 'DATABASE_UNAVAILABLE') {
+        logDatabaseUnavailable(error, route);
       } else if (error.code === 'DB_EXTENSION_UNAVAILABLE') {
         // A broken local Postgres install: one line naming the fix, not a
         // stack trace per request (peers poll these routes every minute).
@@ -380,14 +387,23 @@ export function normalizeError(err) {
     const timedOut = err.name === 'TimeoutError' && !err.status;
     const status = err.status || (timedOut ? 504 : 500);
     const code = timedOut ? getErrorCode(504) : err.code || getErrorCode(status);
-    const context = { originalError: err.constructor.name, ...describeCauseChain(err) };
+    // Connection diagnostics can include the database endpoint. Keep them local.
+    const databaseUnavailable = code === 'DATABASE_UNAVAILABLE';
+    const context = databaseUnavailable ? {} : { originalError: err.constructor.name, ...describeCauseChain(err) };
     const message = timedOut ? UPSTREAM_TIMEOUT_MESSAGE
       : FILESYSTEM_ERROR_CODES.has(err.code) ? FILESYSTEM_ERROR_MESSAGE : err.message;
     const normalized = new ServerError(
       message,
       { status, code, context, responseMessage: err.responseMessage },
     );
-    if (normalized.message !== err.message) normalized.originalMessage = err.message;
+    if (databaseUnavailable) {
+      const cause = err.cause;
+      const reasons = cause instanceof AggregateError ? cause.errors : [cause];
+      const detail = [...new Set(reasons.map(reason => reason?.code || reason?.message).filter(Boolean))].join(', ');
+      normalized.originalMessage = detail.replace(/\s+/g, ' ').trim();
+    } else if (normalized.message !== err.message) {
+      normalized.originalMessage = err.message;
+    }
     // Preserve the original Error's stack for local server logging; the normalized
     // ServerError's stack starts from the normalizeError call. Callers log this
     // field when available instead of the normalized stack so diagnostics point
@@ -499,7 +515,9 @@ export function errorMiddleware(err, req, res, next) {
 
   // Log the error
   const route = `${req.method} ${routePath(req)}`;
-  if (isServerFault(error)) {
+  if (error.code === 'DATABASE_UNAVAILABLE') {
+    logDatabaseUnavailable(error, route);
+  } else if (isServerFault(error)) {
     console.error(`❌ Server error [${route}]: ${errorMessage(error)}${causeSuffix(error)}`);
     const stack = error.originalStack || error.stack;
     if (stack) console.error(stack);

@@ -45,9 +45,10 @@ import { requireManagedVisitorCredentialRestore } from '../bootHookRegistry.js';
 // explainable.
 const RESTORE_DIGEST_WORST_CASE_BPS = 10 * 1024 * 1024;
 
-// pg rejects an unreachable database with an AggregateError whose own message
-// is empty; the useful text (e.g. ECONNREFUSED) lives on the nested errors.
+// Preserve the driver diagnostic in the restore report, including a pg
+// AggregateError with an empty message and useful codes on its members.
 function describeReconcileFailure(reason) {
+  if (reason?.code === 'DATABASE_UNAVAILABLE' && reason.cause) reason = reason.cause;
   if (reason?.message) return reason.message;
   if (Array.isArray(reason?.errors)) {
     const parts = [...new Set(reason.errors.map(err => err?.code || err?.message).filter(Boolean))];

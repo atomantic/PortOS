@@ -271,6 +271,31 @@ export function translateExtensionLibraryError(err) {
   );
 }
 
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EPIPE',
+  '57P01', '57P02', '57P03', '53300',
+]);
+const CONNECTION_ERROR_MESSAGES = new Set([
+  'timeout exceeded when trying to connect',
+  'Connection terminated unexpectedly',
+  'Connection terminated due to connection timeout',
+]);
+
+function isConnectionError(err) {
+  const code = err?.code;
+  if (CONNECTION_ERROR_CODES.has(code)) return true;
+  if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code.startsWith('08');
+  return CONNECTION_ERROR_MESSAGES.has(err?.message);
+}
+
+function translateConnectionError(err) {
+  if (!isConnectionError(err) && !(err instanceof AggregateError && err.errors.some(isConnectionError))) return err;
+  return Object.assign(new Error(
+    'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (`npm run setup:db`), then retry.',
+    { cause: err },
+  ), { status: 503, code: 'DATABASE_UNAVAILABLE' });
+}
+
 function maintenanceError() {
   return Object.assign(new Error('Database restore in progress; retry after it finishes.'), {
     status: 503, code: 'DATABASE_MAINTENANCE',
@@ -301,7 +326,7 @@ async function databaseOperation(fn) {
   try {
     return await databaseContext.run(context, () => fn());
   } catch (err) {
-    throw translateExtensionLibraryError(err);
+    throw translateConnectionError(translateExtensionLibraryError(err));
   } finally {
     context.active = false;
     activeOperations -= 1;

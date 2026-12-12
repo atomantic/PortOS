@@ -1,5 +1,7 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import pg from 'pg';
+import { query } from './db.js';
 import {
   ServerError,
   normalizeError,
@@ -499,6 +501,33 @@ describe('errorHandler.js', () => {
       const body = res.json.mock.calls[0][0];
       expect(body.code).toBe('INTERNAL_ERROR');
       expect(body.error).toBe('kaboom');
+    });
+
+    it.each([
+      ['connection refusal', new AggregateError([
+        Object.assign(new Error('connect ECONNREFUSED to database.example.com'), { code: 'ECONNREFUSED' }),
+      ]), 'ECONNREFUSED'],
+      ['pool checkout timeout', new Error('timeout exceeded when trying to connect'), 'timeout exceeded when trying to connect'],
+      ['dropped connection', new Error('Connection terminated due to connection timeout'), 'Connection terminated due to connection timeout'],
+      ['unexpected termination', new Error('Connection terminated unexpectedly'), 'Connection terminated unexpectedly'],
+      ['database restart', Object.assign(new Error('the database system is starting up'), { code: '57P03', severity: 'FATAL' }), '57P03'],
+    ])('answers a database %s with a readable 503 and one local diagnostic', async (_case, driverError, diagnostic) => {
+      const { req, res } = makeReqRes(recordingOperatorIo());
+      const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
+      try {
+        await asyncHandler(() => query('SELECT 1'))(req, res, vi.fn());
+        await flushMicrotasks();
+      } finally {
+        poolQuery.mockRestore();
+      }
+
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith({
+        code: 'DATABASE_UNAVAILABLE',
+        error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (`npm run setup:db`), then retry.',
+        timestamp: expect.any(Number),
+      });
+      expect(errorSpy.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^🗄️ Database unavailable .* ← ${diagnostic}$`))]]);
     });
 
     it('answers a missing Postgres extension library with a 503 and one log line, no stack', async () => {
