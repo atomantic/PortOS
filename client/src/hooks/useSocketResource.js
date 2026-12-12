@@ -20,12 +20,15 @@ import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketRe
  * prevents an older in-flight read from overwriting them. A partial update can use
  * { reconcilePending: true } to replace a superseded read. enabled=false releases
  * subscriptions and cancels reads for closed or otherwise inactive consumers.
+ * subscribeWhen gates room membership on the current data while keeping reads active.
  * Optional coalesceMs batches socket events arriving across multiple turns.
  * Optional requestTimeoutMs bounds a read; navigation/unmount aborts its signal
  * even without a timeout.
  */
-export function useSocketResource(fetchFn, { namespace, events, resourceKey = null, matchesEvent = () => true, compare, enabled = true, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
+export function useSocketResource(fetchFn, { namespace, events, resourceKey = null, matchesEvent = () => true, compare, enabled = true, subscribeWhen, requestTimeoutMs, coalesceMs = 0, immediate = true }) {
   const [state, setState] = useState({ key: resourceKey, data: null, loading: true, error: null });
+  const hasSubscriptionGate = Boolean(subscribeWhen);
+  const roomEnabled = enabled && (!subscribeWhen || subscribeWhen(state.key === resourceKey ? state.data : null));
   const fetchRef = useRef(fetchFn);
   const matchesRef = useRef(matchesEvent);
   const compareRef = useRef(compare);
@@ -35,8 +38,8 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
   const controller = useRef(null);
 
   const refetch = useCallback(() => controller.current?.read(), []);
-  useSocketSubscription(namespace, { enabled, onResubscribe: () => {
-    if (visible()) refetch();
+  useSocketSubscription(namespace, { enabled: roomEnabled, onResubscribe: () => {
+    if (!hasSubscriptionGate && visible()) refetch();
   } });
 
   useEffect(() => {
@@ -131,7 +134,7 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
       burst.push(change);
       flushBurst();
     }));
-    const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace });
+    const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace || hasSubscriptionGate });
     if (immediate && visible()) read();
     return () => {
       disposed = true;
@@ -141,7 +144,12 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
       unsubscribe.forEach(stop => stop());
       stopReconcile();
     };
-  }, [namespace, events, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate]);
+  }, [namespace, events, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate, hasSubscriptionGate]);
+
+  // Cover changes between the initial snapshot and joining a data-gated room.
+  useEffect(() => {
+    if (namespace && hasSubscriptionGate && roomEnabled && visible()) refetch();
+  }, [namespace, hasSubscriptionGate, roomEnabled, refetch]);
 
   const updateData = useCallback((updater, options) => {
     if (controller.current?.key === resourceKey) controller.current.update(updater, options);

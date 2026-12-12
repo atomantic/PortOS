@@ -5194,6 +5194,7 @@
    }
   },
   "fleet-host:changed": {
+   "room": "fleet-host",
    "direction": "server-to-client",
    "summary": "Local host readiness or setup changed; no credentials or records.",
    "payloadSchema": {
@@ -5203,6 +5204,7 @@
    }
   },
   "fleet-host:usage:changed": {
+   "room": "fleet-host",
    "direction": "server-to-client",
    "summary": "Local queue or usage ledger changed; read the authenticated usage report.",
    "payloadSchema": {
@@ -5655,6 +5657,7 @@
    }
   },
   "system:health:changed": {
+   "room": "readiness",
    "direction": "server-to-client",
    "summary": "Invalidate health after a service change or changed shared readiness sample.",
    "payloadSchema": {
@@ -5680,6 +5683,7 @@
    }
   },
   "capabilities:changed": {
+   "room": "readiness",
    "direction": "server-to-client",
    "summary": "Invalidate capabilities after a persisted change or changed readiness sample.",
    "payloadSchema": {
@@ -5788,6 +5792,7 @@
    }
   },
   "provider-readiness:changed": {
+   "room": "provider-readiness",
    "direction": "server-to-client",
    "summary": "Shared sample changed or failed; reconcile through the existing status endpoint.",
    "payloadSchema": {

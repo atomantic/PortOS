@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import socket from '../services/socket';
+import { useSocketSubscription } from './useSocketSubscription';
 import { subscribeVisibility } from './useVisibilityEvent';
 
 export const isSocketViewVisible = () => document.visibilityState !== 'hidden';
@@ -36,19 +37,22 @@ export function subscribeSocketReconcile(reconcile, { onConnect = true, source =
   };
 }
 
-export function useSocketEvent(event, handler, { enabled = true, reconcile } = {}) {
+export function useSocketEvent(event, handler, { namespace, enabled = true, reconcile } = {}) {
   const latest = useRef({ handler, reconcile });
   latest.current = { handler, reconcile };
   const hasReconcile = typeof reconcile === 'function';
+  useSocketSubscription(namespace, { enabled, onResubscribe: () => {
+    if (isSocketViewVisible()) latest.current.reconcile?.();
+  } });
   useEffect(() => {
     if (!enabled) return;
     const unsubscribe = subscribeSocketEvent(event, (...args) => latest.current.handler(...args));
     const unsubscribeReconcile = hasReconcile
-      ? subscribeSocketReconcile(() => latest.current.reconcile?.())
+      ? subscribeSocketReconcile(() => latest.current.reconcile?.(), { onConnect: !namespace })
       : undefined;
     return () => {
       unsubscribe();
       unsubscribeReconcile?.();
     };
-  }, [event, enabled, hasReconcile]);
+  }, [event, enabled, hasReconcile, namespace]);
 }
