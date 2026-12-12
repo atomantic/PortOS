@@ -37,20 +37,28 @@ import { defaultVideoModelId } from '../videoGen/modelCatalog.js';
 import { createProject, setTreatment, deleteProject } from './local.js';
 import { applyAutoCastToProject } from './autoCast.js';
 import { deleteCollection } from '../mediaCollections.js';
+import { WRITERS_ROOM_CURSOR_CONTEXT_MAX } from '../../lib/writersRoomValidation.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
-// Cap the source prose fed to the treatment stage — a full 24-page script would
-// blow the context window; the CD bridge only needs enough to shape a teaser.
-const SOURCE_PROSE_MAX = 12000;
+// Prefer continuous prose, then the comic script and beat sheet.
+const ISSUE_SOURCE_STAGES = ['prose', 'comicScript', 'idea'];
 
-// Prefer the finished prose draft as the teaser's source (it's continuous
-// narrative the treatment stage reads best); fall back to the comic script, then
-// the beat sheet. Returns '' when the issue carries no usable text.
-function issueSourceProse(issue) {
-  const stages = issue?.stages || {};
-  const text = stages.prose?.output || stages.comicScript?.output || stages.idea?.output || '';
-  const trimmed = typeof text === 'string' ? text.trim() : '';
-  return trimmed.length > SOURCE_PROSE_MAX ? trimmed.slice(0, SOURCE_PROSE_MAX) : trimmed;
+function selectIssueSource(issue) {
+  const sources = ISSUE_SOURCE_STAGES.map((stage) => ({ stage, text: issue.stages?.[stage]?.output }))
+    .filter(({ text }) => typeof text === 'string' && text.trim());
+  const source = sources.find(({ text }) => text.length <= WRITERS_ROOM_CURSOR_CONTEXT_MAX);
+  if (source) return source;
+  if (sources.length) {
+    const shortest = Math.min(...sources.map(({ text }) => text.length));
+    throw new ServerError(
+      `No issue source fits the teaser prompt. The shortest has ${shortest.toLocaleString('en-US')} characters (limit ${WRITERS_ROOM_CURSOR_CONTEXT_MAX.toLocaleString('en-US')}). Shorten a text stage and try again.`,
+      { status: 400, code: 'CD_BRIDGE_SOURCE_TOO_LONG' },
+    );
+  }
+  throw new ServerError(
+    'Issue has no prose / script to build a teaser from — generate its text stages first.',
+    { status: 400, code: 'NO_SOURCE_PROSE' },
+  );
 }
 
 // Assemble a casting brief from the series + issue context so autoCast's hybrid
@@ -77,20 +85,13 @@ function deriveTeaserBrief(series, issue, proposal) {
  * @param {{ providerDefault?: string, modelDefault?: string, effortDefault?: string, name?: string,
  *   aspectRatio?: string, quality?: string, targetDurationSeconds?: number, modelId?: string,
  *   renderBackend?: object }} [options]
- * @returns {Promise<{ project: object, proposal: object }>}
+ * @returns {Promise<{ project: object, proposal: object, sourceStage: string }>}
  */
 export async function produceVideoFromIssue(issueId, options = {}) {
   const issue = await getIssue(issueId);
   if (!issue) throw new ServerError('Issue not found', { status: 404, code: 'NOT_FOUND' });
+  const { stage: sourceStage, text: before } = selectIssueSource(issue);
   const series = await getSeries(issue.seriesId).catch(() => null);
-
-  const before = issueSourceProse(issue);
-  if (!before) {
-    throw new ServerError(
-      'Issue has no prose / script to build a teaser from — generate its text stages first.',
-      { status: 400, code: 'NO_SOURCE_PROSE' },
-    );
-  }
 
   // Reuse the SAME CD-bridge stage the writers-room send path uses. `work`
   // carries the series/issue framing; the issue prose is the cursor context.
@@ -177,5 +178,5 @@ export async function produceVideoFromIssue(issueId, options = {}) {
   }
 
   console.log(`🎬 Produced CD teaser project ${project.id} from issue ${issueId}`);
-  return { project: started || project, proposal };
+  return { project: started || project, proposal, sourceStage };
 }

@@ -37,17 +37,13 @@ export function buildMusicBedPrompt(project) {
   const logline = typeof project.treatment?.logline === 'string' ? project.treatment.logline.trim() : '';
   const styleSpec = typeof project.styleSpec === 'string' ? project.styleSpec.trim() : '';
   const detail = logline || styleSpec;
-  const joined = name && detail ? `${name} — ${detail}` : (name || detail);
-  if (!joined) return '';
-  return joined.length > MUSIC_BED_PROMPT_CHARS
-    ? `${joined.slice(0, MUSIC_BED_PROMPT_CHARS).trim()}…`
-    : joined;
+  return name && detail ? `${name} — ${detail}` : name || detail;
 }
 
 /**
  * Enqueue a first-pass music-bed render, or report why it was skipped. Never
  * throws: it must not fail the auto-cast seeding it follows.
- * Returns `{ mode, enqueued, jobId? , reason? }`; `mode` echoes the resolved engine.
+ * Returns `{ mode, enqueued, jobId?, reason?, promptChars?, maxPromptChars? }`; `mode` echoes the resolved engine.
  */
 export async function enqueueFirstPassMusicBed(project, { engine } = {}) {
   if (!project || typeof project !== 'object' || !project.id) {
@@ -57,13 +53,22 @@ export async function enqueueFirstPassMusicBed(project, { engine } = {}) {
   if (project.musicBed && typeof project.musicBed.filename === 'string' && project.musicBed.filename) {
     return { mode: engine || DEFAULT_ENGINE_ID, enqueued: false, reason: 'has-music-bed' };
   }
+  const prompt = buildMusicBedPrompt(project);
+  if (prompt.length > MUSIC_BED_PROMPT_CHARS) {
+    return {
+      mode: engine || DEFAULT_ENGINE_ID,
+      enqueued: false,
+      reason: 'prompt-too-long',
+      promptChars: prompt.length,
+      maxPromptChars: MUSIC_BED_PROMPT_CHARS,
+    };
+  }
   // An explicit `engine` wins; otherwise prefer any provisioned local backend.
   const resolvedEngine = engine || await firstReadyEngineId() || DEFAULT_ENGINE_ID;
   // Health, not presence: a half-built venv would die at render with an ImportError.
   if (!await isEngineHealthy(resolvedEngine)) {
     return { mode: resolvedEngine, enqueued: false, reason: 'engine-not-ready' };
   }
-  const prompt = buildMusicBedPrompt(project);
   if (!prompt) {
     return { mode: resolvedEngine, enqueued: false, reason: 'no-prompt' };
   }
