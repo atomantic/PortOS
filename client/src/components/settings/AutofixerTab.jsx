@@ -49,7 +49,7 @@ export function AutofixerTab() {
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <Wrench size={16} className="text-port-accent" />
-          <h3 className="text-lg font-semibold text-white">Autofixer AI provider</h3>
+          <h2 className="text-lg font-semibold text-white">Autofixer AI provider</h2>
         </div>
         <p className="text-sm text-gray-400 mb-4">
           When a monitored process crashes, the Autofixer runs this AI provider to read the logs,

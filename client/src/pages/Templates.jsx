@@ -232,7 +232,7 @@ function TemplatesContent() {
 
       {/* Info */}
       <div className="mt-8 p-4 bg-port-border/30 rounded-lg">
-        <h4 className="text-sm font-medium text-white mb-2">About Templates</h4>
+        <h3 className="text-sm font-medium text-white mb-2">About Templates</h3>
         <p className="text-sm text-gray-400">
           Templates are pre-configured project structures that include common patterns,
           dependencies, and configurations. The built-in PortOS Stack template mirrors

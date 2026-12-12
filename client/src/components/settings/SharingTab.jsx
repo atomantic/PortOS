@@ -239,7 +239,7 @@ export function SharingTab() {
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <Users size={16} className="text-port-accent" />
-          <h3 className="text-lg font-semibold text-white">Sharing identity</h3>
+          <h2 className="text-lg font-semibold text-white">Sharing identity</h2>
         </div>
         <p className="text-sm text-gray-400 mb-4">
           This display name is stamped as the <em>source</em> on every share you send through the Sharing page.
@@ -251,7 +251,7 @@ export function SharingTab() {
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <ShieldCheck size={16} className="text-port-accent" />
-          <h3 className="text-lg font-semibold text-white">Federation pull authorization</h3>
+          <h2 className="text-lg font-semibold text-white">Federation pull authorization</h2>
         </div>
         <p className="text-sm text-gray-400 mb-4">
           Paired peers are identified by their verified peer credential (unpaired peers fall back
@@ -279,7 +279,7 @@ export function SharingTab() {
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <Network size={16} className="text-port-accent" />
-          <h3 className="text-lg font-semibold text-white">Federated media provider</h3>
+          <h2 className="text-lg font-semibold text-white">Federated media provider</h2>
         </div>
         <p className="text-sm text-gray-400 mb-4">
           Let registered PortOS peers submit allowlisted audio, image, and video renders to this

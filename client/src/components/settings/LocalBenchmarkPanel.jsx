@@ -221,7 +221,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
   return (
     <section className="bg-port-card border border-port-border rounded-xl p-4 space-y-3" aria-label="Side-by-side benchmark">
       <div>
-        <h3 className="text-sm font-medium text-white">Side-by-side benchmark</h3>
+        <h2 className="text-sm font-medium text-white">Side-by-side benchmark</h2>
         <p className="text-[11px] text-gray-500">
           Run the same warm benchmark on several local models or runtimes, then compare them in one table.
           {profile && <> Each model gets {profile.warmupRuns} discarded warm-up and {runs} measured runs of up to {formatCount(profile.maxTokens)} output tokens of code generation on a {formatContextTokens(profile.contextTokens)}-token prompt. Cells show the median with its standard deviation; more runs give a steadier reading.</>}

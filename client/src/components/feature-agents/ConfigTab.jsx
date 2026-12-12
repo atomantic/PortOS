@@ -139,7 +139,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
       {/* Basic Info */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Basic Info</h3>
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Basic Info</h2>
         <FormField label="Name">
           <input value={form.name} onChange={e => set('name', e.target.value)} className={inputCls} placeholder="Audio Generator Guardian" required />
         </FormField>
@@ -173,7 +173,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
 
       {/* Schedule */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Schedule</h3>
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Schedule</h2>
         {canKeepLegacy && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Mode">
@@ -212,14 +212,14 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
 
       {/* Goals & Constraints */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals & Constraints</h3>
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals & Constraints</h2>
         <ArrayInput label="Goals (success criteria)" value={form.goals} onChange={v => setForm(prev => ({ ...prev, goals: v }))} placeholder="All audio tests pass&#10;Generate at least 3 sample formats" />
         <ArrayInput label="Constraints (things NOT to do)" value={form.constraints} onChange={v => setForm(prev => ({ ...prev, constraints: v }))} placeholder="Don't modify the API contract&#10;Don't add new dependencies without approval" />
       </div>
 
       {/* AI Provider Override */}
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">AI Provider Override</h3>
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">AI Provider Override</h2>
         <AgentJobProviderFields
           data={{ providerId: form.providerId, model: form.model, effort: form.effort }}
           providers={providers}

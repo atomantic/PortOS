@@ -289,6 +289,7 @@ export default function CodeReviewersTab({ view } = {}) {
           {activeView === 'chain' ? (
             <div role="tabpanel" id="code-review-task-chain" aria-labelledby="tab-chain">
               <ReviewerGroupsEditor
+                headingLevel={2}
                 groups={reviewerFallbackGroups}
                 onGroupsChange={(groups) => set('reviewerFallbackGroups', groups)}
                 reviewerHealth={reviewerHealth}

@@ -148,11 +148,11 @@ function HarnessCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center">
-            <h3 id={`harness-${harness.id}-title`} className="text-base font-semibold text-white flex items-center gap-2">
+            <h2 id={`harness-${harness.id}-title`} className="text-base font-semibold text-white flex items-center gap-2">
               <TerminalSquare className="w-4 h-4 text-port-accent shrink-0" aria-hidden="true" />
               <Link to={`/ai/harnesses/${encodeURIComponent(harness.id)}`} className="hover:underline">{harness.label}</Link>
               <code className="text-xs font-mono text-gray-500">{harness.id}</code>
-            </h3>
+            </h2>
             {guide && (
               <InfoTooltip label={`Why use ${harness.label}`} width={300} align="start" placement="below" panelClassName="max-w-[calc(100vw-1rem)]">
                 <HarnessGuide guide={guide} />

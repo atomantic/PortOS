@@ -569,7 +569,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
 
           {report.excluded?.length > 0 && (
             <div className="space-y-1">
-              <h3 className="text-xs font-medium text-gray-400">Measured, but not recommended</h3>
+              <h2 className="text-xs font-medium text-gray-400">Measured, but not recommended</h2>
               {report.excluded.map((entry) => (
                 <div key={entryKey(entry)} className="flex items-center gap-2 text-xs flex-wrap">
                   <Link className="text-gray-300 font-mono break-all hover:text-port-accent" to={{ pathname: localModelAssessmentPath(entry), search: location.search }}>{entry.modelId}</Link>
@@ -587,9 +587,9 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
 
           {report.unassessed?.length > 0 && (
             <div className="space-y-1">
-              <h3 className="text-xs font-medium text-gray-400">
+              <h2 className="text-xs font-medium text-gray-400">
                 Not yet measured ({report.unassessed.length})
-              </h3>
+              </h2>
               <p className="text-[11px] text-gray-500">
                 No evidence recorded — that is not a mark against them, just an unanswered question.
               </p>
