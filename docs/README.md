@@ -12,6 +12,7 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.
 - [Writers Room](features/writers-room.md), [Blender Models](features/blender-models.md), [Code Animation packages](CODE_ANIMATION_PACKAGES.md), [HTML compositions](HTML_COMPOSITIONS.md), and [sprite exports](features/sprite-export-contract.md) cover drafting and reusable assets.
+- [HTML Pages and Code Animation benchmarks](features/html-pages.md) covers model comparisons, the task library, and creative provider policy.
 - [Catalog primitives](features/catalog-primitives.md), [catalog ingest](features/catalog-ingest.md), and [catalog local merge](CATALOG_LOCAL_MERGE.md) cover shared creative entities.
 - [POST](features/post.md) covers cognitive practice and benchmarks. [Eidoverse Worlds](features/eidoverse.md) and [Eidoverse video](EIDOVERSE_VIDEO.md) cover private world setup, visits, and video capture. [Eidoverse world upgrades](EIDOVERSE_WORLD_UPGRADE.md) covers updating with older saves.
 - [PortOS Synth](features/portos-synth.md) covers arranging, editing, comparing variations and exporting stems.

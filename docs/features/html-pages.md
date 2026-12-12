@@ -1,0 +1,105 @@
+# HTML Pages and Code Animation benchmarks
+
+Generate standalone web pages from the same briefs across models in HTML Pages and
+compare the rendered previews. Use Code Animation to start a shared story benchmark
+without retyping its brief.
+
+## HTML Pages challenges
+
+In **HTML Pages → Create → Challenge**, **The Last Resort: fixed benchmark** sends the
+same locked *The Last Resort* prompt to each selected model, with no planning request.
+**The Last Resort: variations** asks each model to write a production brief from the
+same editable Last Resort seed, then sends that brief in a fresh request to the same
+model. **Animated story: model directs** does the same from a free-form seed.
+
+A failed Director request is recorded without substituting a render. Open
+**Prompt and plan** on a result to inspect or copy the exact messages. Runs saved under the previous
+fixed benchmark, *Last Light at Relay Nine*, still show that challenge’s label.
+
+## Code Animation benchmark task
+
+**Code Animation → Benchmark task** starts the Last Resort tasks without retyping the
+brief. **Length** picks 30 (default), 60, 90 or 150 seconds. Each length has its own
+timed brief, so every model in a comparison gets the same task.
+
+`GET /api/code-animation/tasks` lists them. `POST /api/code-animation/tasks` with
+`taskId` `story-baseline-v5` or `story-last-resort-variations-v4`, optional
+`durationSec` (30, 60, 90 or 150; default 30), plus `models` and/or `routes`, queues the
+HTML Pages story run. Agents call `code_animation_list_tasks` and
+`code_animation_start_task`.
+
+The schedule card **Last Resort benchmark** (`code-animation-benchmark`) queues the
+fixed brief for the provider and model on that card; set
+`taskMetadata.codeAnimationBenchmark.taskId` to `story-last-resort-variations-v4` for
+the variation seed. Schedules saved with the 150-second ids (`story-baseline-v3`,
+`story-last-resort-variations-v2`) run the 150-second cut of the current story, and
+schedules saved with the v4 ids (`story-baseline-v4`, `story-last-resort-variations-v3`)
+run the current story at their saved length.
+
+The model chooses the music (`web-audio`, `supercollider`, or `portos-music`) and
+declares it in `window.__MUSIC_CHOICE__`. Older documents that declare Walzer show it
+as unavailable. The picture stays procedural code. Music tools follow the provider
+policy. Catalog, image, and video tools are refused. The document embeds the full
+stereo WAV returned by `renderAudio()` so the sandboxed preview plays offline.
+
+The fixed cut (`story-baseline-v7-<n>s`) echoes the shelter of a ruined arch in a blue
+bowl held over two children. The final fifth follows one flower from release to catch to
+gift. Variations (`story-last-resort-variations-v6-<n>s`) invent their own protective
+gesture and show how it changes. Previous cuts remain readable in history. No person
+appears before the village. The whole film keeps one look. The drone looks straight
+down in the same drawing style and grade, with no filter, miniature effect, lock
+boxes, labels or confidence numbers.
+
+Stored v4 runs (`story-baseline-v4-<n>s`, `story-last-resort-variations-v3-<n>s`), whose
+drone view was a separate tilt-shift miniature, keep their brief and are labeled v4.
+Stored `story-baseline-v3` and `story-last-resort-variations-v2` runs stay the
+150-second cuts, and `story-baseline-v2` and `story-last-resort-variations` runs stay
+the 50-second cuts; each is labeled that way. Relay Nine (`story-baseline-v1`) stays 50
+seconds too.
+
+## Creative mode
+
+**Creative mode** is Generate animation and any agent call to `code_animation_use_tool`
+with asset mode `creative`. It may use the music studio (`music_create`,
+`music_analyze`, `music_import_suno`), Cast & Sets catalog items (`catalog_search`,
+`catalog_create`, `catalog_load`, `catalog_sheet`), and image or video generation. Those
+calls go through the existing music, catalog, and media-queue services. The Last Resort
+benchmark uses asset mode `music`. That mode permits the same music tools and returns
+`ASSET_MODE_FORBIDDEN` for catalog, image, and video tools. A pure-code run refuses every
+creative tool. `GET /api/code-animation/tasks` lists the tools beside the tasks. The
+results list on HTML Pages shows the music choice parsed from the document.
+
+## Creative provider policy
+
+**Creative provider policy** defaults to **local and free**. That covers Codex, local
+LTX video, Grok Build and Grok Imagine, Gemini on the signed-in account, local models,
+and local music engines. Suno, fal, Higgsfield, Runway, the xAI API, and other metered APIs are
+paid. Classification lives in `server/lib/codeAnimation/providerPolicy.js`. The install
+setting is `settings.creativeProviders.policy` (`local-free` or `allow-paid`). A run may
+override it with `providerPolicy` on the benchmark, Generate, the soundtrack, a
+production stage run, or a creative tool. Code Animation authoring and any media job
+that carries the policy are refused on the server when a paid provider is not allowed.
+
+## Task library
+
+The Last Resort fixed benchmark and its variations ask for a 30, 60, 90 or 150-second
+film. The **Task library** on HTML Pages and on Code Animation's benchmark panel shows
+every built-in brief and lets you save your own tasks. Give a task a title, a length
+from 5 to 300 seconds, and either a locked brief every model gets as written or a
+seed each model directs from. Your tasks are kept in `data/html-story-tasks.json`, and a run keeps a
+copy of the task it ran. The model chooses the music and the picture stays procedural.
+Animated story: model directs, and stored 50-second Last Resort and Relay Nine runs,
+stay at 50 seconds; stored 150-second Last Resort runs keep their length.
+
+Open the preview full size and press **Play** on the cassette. The player plays the
+film's own soundtrack, draws its frames, and hides any controls an older film drew for
+itself. Judge story clarity, visual quality, the music choice, and whether the sound
+and picture land together. The HTML checks cover mechanics. These runs produce
+HTML, with no MP4 capture or export.
+
+## OpenCode MTPLX
+
+HTML Pages offers OpenCode MTPLX when the configured binary advertises the restricted
+`run --pure` recipe. OpenCode 2.4.2 requires choosing MTPLX from **Installed on this
+machine** or using another compatible provider. Saved runs using an incompatible CLI
+show the compatibility error when resumed.
