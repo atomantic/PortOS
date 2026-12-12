@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, Pause, Play, Radio, Trash2, Zap } from '../icons';
+import ListLoadError from '../ui/ListLoadError';
 import {
   getEidoverseControllerInstall,
   installEidoverseController,
@@ -27,6 +29,8 @@ import { parseJsonObject } from './parseJsonObject';
  */
 
 const silent = { silent: true };
+const CONTROLLER_EVENTS = ['eidoverse:controllers'];
+const EMPTY_LISTING = { available: [], installs: [], counts: { total: 0, armed: 0, delivering: 0 } };
 
 const MS_PER_SECOND = 1000;
 
@@ -115,7 +119,7 @@ function ControllerConfigEditor({ installId, config, onSaved }) {
       .catch((reason) => ({ outcome: 'refused', install: null, reasons: [reason?.message || 'Could not update the config.'] }));
     setSaving(false);
     setVerdict(result);
-    if (result.outcome === 'updated') await onSaved();
+    if (result.outcome === 'updated') onSaved(result);
   }, [draft, installId, onSaved]);
 
   return (
@@ -152,11 +156,11 @@ function Verdict({ verdict }) {
 export default function EidoverseControllersPanel() {
   const [searchParams, setSearchParams] = useSearchParams();
   const openId = searchParams.get('controller');
-  const [available, setAvailable] = useState([]);
-  const [installs, setInstalls] = useState([]);
-  const [counts, setCounts] = useState({ total: 0, armed: 0, delivering: 0 });
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const { data, loading, error, refetch, updateData } = useSocketResource(
+    ({ signal }) => listEidoverseControllers({ ...silent, signal }),
+    { events: CONTROLLER_EVENTS },
+  );
+  const { available, installs, counts } = data ?? EMPTY_LISTING;
   const [busyId, setBusyId] = useState('');
   const [rowVerdicts, setRowVerdicts] = useState({});
   const [retireArmedFor, setRetireArmedFor] = useState('');
@@ -167,26 +171,30 @@ export default function EidoverseControllersPanel() {
   const [inspected, setInspected] = useState({});
   const fieldId = useId();
 
-  const applyListing = useCallback((listing) => {
-    setAvailable(listing.available || []);
-    setInstalls(listing.installs || []);
-    setCounts(listing.counts || { total: 0, armed: 0, delivering: 0 });
-  }, []);
-
-  const refresh = useCallback(() => listEidoverseControllers(silent).then(applyListing), [applyListing]);
-
-  useEffect(() => {
-    let live = true;
-    listEidoverseControllers(silent)
-      .then((listing) => {
-        if (!live) return;
-        applyListing(listing);
-        setLoadError('');
-      })
-      .catch((reason) => { if (live) setLoadError(reason?.message || 'Could not load controllers.'); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [applyListing]);
+  const applyInstall = useCallback(({ install, outcome }) => {
+    if (!install || !['installed', 'updated', 'retired'].includes(outcome)) return;
+    if ('config' in install) {
+      setInspected((current) => ({ ...current, [install.id]: { status: 'ready', install } }));
+    }
+    updateData((current) => {
+      if (!current) return current;
+      let installs;
+      if (outcome === 'retired') {
+        installs = current.installs.filter((entry) => entry.id !== install.id);
+      } else if (current.installs.some((entry) => entry.id === install.id)) {
+        installs = current.installs.map((entry) => entry.id === install.id ? install : entry);
+      } else {
+        installs = [...current.installs, install]
+          .sort((a, b) => String(b.installedAt || '').localeCompare(String(a.installedAt || '')));
+      }
+      const counts = {
+        total: installs.length,
+        armed: installs.filter((entry) => entry.armed).length,
+        delivering: installs.filter((entry) => entry.armed && entry.deliverEffects).length,
+      };
+      return { ...current, installs, counts };
+    }, { reconcilePending: true });
+  }, [updateData]);
 
   // The INSPECT the list route omits by design (#7629): opening a row's
   // Details fetches its config and state directly rather than reading them
@@ -194,13 +202,13 @@ export default function EidoverseControllersPanel() {
   // (not by "whatever is currently open"), so a response for a row the user
   // has since closed only ever updates that row's own cache entry.
   const fetchInspected = useCallback((id) => {
-    // Keeps the previous install cached through a refetch (e.g. right after a
-    // config save), so the editor below does not flash empty while the fresh
-    // copy is in flight.
-    setInspected((current) => ({ ...current, [id]: { status: 'loading', install: current[id]?.install ?? null } }));
+    const request = {};
+    setInspected((current) => ({ ...current, [id]: { status: 'loading', request, install: current[id]?.install ?? null } }));
+    const finish = (detail) => setInspected((current) => current[id]?.request === request
+      ? { ...current, [id]: detail } : current);
     return getEidoverseControllerInstall(id, silent)
-      .then((install) => setInspected((current) => ({ ...current, [id]: { status: 'ready', install } })))
-      .catch((reason) => setInspected((current) => ({ ...current, [id]: { status: 'error', error: reason?.message || 'Could not load this controller.' } })));
+      .then((install) => finish({ status: 'ready', install }))
+      .catch((reason) => finish({ status: 'error', error: reason?.message || 'Could not load this controller.' }));
   }, []);
 
   useEffect(() => {
@@ -221,9 +229,9 @@ export default function EidoverseControllersPanel() {
     const verdict = await setEidoverseControllerArmed(install.id, !install.armed, silent)
       .catch((reason) => ({ outcome: 'refused', install: null, reasons: [reason?.message || 'The request failed.'] }));
     setRowVerdicts((current) => ({ ...current, [install.id]: verdict }));
-    await refresh().catch(() => {});
+    applyInstall(verdict);
     setBusyId('');
-  }, [refresh]);
+  }, [applyInstall]);
 
   const retire = useCallback(async (id) => {
     setBusyId(id);
@@ -232,9 +240,9 @@ export default function EidoverseControllersPanel() {
       .catch((reason) => ({ outcome: 'refused', install: null, reasons: [reason?.message || 'The request failed.'] }));
     setRowVerdicts((current) => ({ ...current, [id]: verdict }));
     if (verdict.outcome === 'retired' && openId === id) openController('');
-    await refresh().catch(() => {});
+    applyInstall(verdict);
     setBusyId('');
-  }, [refresh, openId, openController]);
+  }, [applyInstall, openId, openController]);
 
   const chooseControllerId = useCallback((controllerId) => {
     const definition = available.find((entry) => entry.id === controllerId);
@@ -268,11 +276,11 @@ export default function EidoverseControllersPanel() {
     }, silent).catch((reason) => ({ outcome: 'refused', install: null, reasons: [reason?.message || 'Could not install the controller.'] }));
     setSaving(false);
     setInstallVerdict(result);
-    if (result.outcome !== 'installed') return;
+    if (result.outcome !== 'installed' || !result.install) return;
     setDraft(EMPTY_DRAFT);
-    await refresh().catch(() => {});
-    openController(authoredId);
-  }, [draft, refresh, openController]);
+    applyInstall(result);
+    openController(result.install.id);
+  }, [draft, applyInstall, openController]);
 
   const mutateDraft = (key) => (event) => setDraft((current) => ({ ...current, [key]: event.target.value }));
 
@@ -292,18 +300,18 @@ export default function EidoverseControllersPanel() {
           a line of chat, or a construction operation, and only an <strong className="text-gray-200">armed</strong>{' '}
           install with delivery turned on ever reaches the world itself.
         </p>
-        <p className="mt-3 text-sm text-gray-400">
-          {formatCount(counts.total, { fallback: '0' })} installed · {formatCount(counts.armed, { fallback: '0' })} armed · {formatCount(counts.delivering, { fallback: '0' })} delivering to the world
-        </p>
+        {data && (
+          <p className="mt-3 text-sm text-gray-400">
+            {formatCount(counts.total, { fallback: '0' })} installed · {formatCount(counts.armed, { fallback: '0' })} armed · {formatCount(counts.delivering, { fallback: '0' })} delivering to the world
+          </p>
+        )}
       </section>
 
-      {loadError && (
-        <p className="rounded-lg border border-port-error/40 bg-port-error/5 p-3 text-sm text-port-error" role="alert">{loadError}</p>
-      )}
+      {error && <ListLoadError what="controllers" error={error} onRetry={refetch} />}
 
       {loading ? (
         <p className="text-sm text-gray-400" role="status">Loading controllers…</p>
-      ) : installs.length === 0 ? (
+      ) : !data ? null : installs.length === 0 ? (
         <p className="text-sm text-gray-400">No controllers installed yet. Install one from the registry below.</p>
       ) : (
         <ul className="space-y-3">
@@ -368,13 +376,13 @@ export default function EidoverseControllersPanel() {
                     {inspected[install.id]?.install && (
                       <ControllerConfigEditor
                         // Remounts (dropping any in-progress edit) only when a
-                        // freshly-fetched config actually differs from the
+                        // saved or fetched config actually differs from the
                         // last one this editor initialized from — notably
                         // right after this editor's own save lands.
                         key={`${install.id}:${JSON.stringify(inspected[install.id].install.config ?? {})}`}
                         installId={install.id}
                         config={inspected[install.id].install.config}
-                        onSaved={() => fetchInspected(install.id)}
+                        onSaved={applyInstall}
                       />
                     )}
                     {install.recentEffects?.length > 0 && (

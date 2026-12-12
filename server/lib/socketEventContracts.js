@@ -542,6 +542,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Payload-free invalidation after persisted Eidoverse world changes; clients read projection progress through the authenticated API.',
     payloadSchema: { type: 'object', additionalProperties: false, properties: {} },
   },
+  'eidoverse:controllers': {
+    direction: 'server-to-client',
+    summary: 'Payload-free invalidation after persisted Eidoverse controller changes.',
+    payloadSchema: { type: 'object', additionalProperties: false, properties: {} },
+  },
   'jev:status': {
     direction: 'server-to-client',
     summary: 'JEV install or sidecar lifecycle changed; reread status without loading a model.',

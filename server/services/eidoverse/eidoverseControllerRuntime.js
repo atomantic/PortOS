@@ -53,6 +53,7 @@ import {
 } from '../../lib/eidoverse/eidoverseControllers.js';
 import { findControllerDefinitionById } from './eidoverseControllerRegistry.js';
 import { cancel, getEvent, schedule } from '../eventScheduler.js';
+import { emitToOperators } from '../socketIo.js';
 
 /** Storage-layout version stamped on `data/eidoverse/controllers.json`. */
 const STORE_SCHEMA_VERSION = 2;
@@ -72,6 +73,22 @@ const SCHEDULER_EVENT_ID = 'eidoverse-controller-tick';
 const SUPERVISOR_INTERVAL_MS = EIDOVERSE_CONTROLLER_LIMITS.minTickIntervalMs;
 
 const LOG_PREFIX = '🌀 Eidoverse controllers';
+const CONTROLLERS_CHANGE_INTERVAL_MS = 1000;
+let controllersChangeTimer = null;
+
+function notifyControllersChanged() {
+  if (controllersChangeTimer) return;
+  // Start a fixed window on the first write. Continuous writes cannot defer the update.
+  controllersChangeTimer = setTimeout(() => {
+    controllersChangeTimer = null;
+    try {
+      emitToOperators('eidoverse:controllers', {});
+    } catch (error) {
+      console.error(`❌ ${LOG_PREFIX}: controller change notification failed: ${error.message}`);
+    }
+  }, CONTROLLERS_CHANGE_INTERVAL_MS);
+  controllersChangeTimer.unref();
+}
 
 // Read through `PATHS` per call, NOT `dataPath()`: a suite redirects the data
 // root by proxying this module's `fileUtils` import, and `dataPath()` resolves
@@ -131,6 +148,7 @@ async function readInstalls() {
 async function writeInstalls(installs, storeSchemaVersion = STORE_SCHEMA_VERSION) {
   const schemaVersion = Math.max(STORE_SCHEMA_VERSION, storeSchemaVersion);
   await atomicWrite(storeFile(), { schemaVersion, installs });
+  notifyControllersChanged();
 }
 
 /** Every controller this install has, most recently installed first. */
@@ -794,6 +812,8 @@ export async function startEidoverseControllerSupervisor() {
 /** Cancel the supervisor schedule and forget the serialization tails. */
 export function __resetEidoverseControllerRuntimeForTests() {
   cancel(SCHEDULER_EVENT_ID);
+  clearTimeout(controllersChangeTimer);
+  controllersChangeTimer = null;
   queuePass = createFileWriteQueue();
   queueReconcile = createFileWriteQueue();
 }
