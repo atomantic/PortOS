@@ -619,10 +619,11 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     expect(screen.getAllByRole('button', { name: /^Prompt from media for / })).toHaveLength(1);
   });
 
-  it('persists a run onto the item and flips the card to its analyzed state', async () => {
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [galleryImageItem] });
+  it.each([null, 'Keep this caption'])('persists only analysis when the caption is %j', async (caption) => {
+    const item = { ...galleryImageItem, caption };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
     const analyzedItem = {
-      ...galleryImageItem,
+      ...item,
       analysis: {
         prompt: 'a moody castle at dusk',
         negativePrompt: 'blurry',
@@ -649,8 +650,6 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
           providerId: 'openai',
           model: 'gpt-4o',
         },
-        // The caption mirrors the analysis prompt when the item had none.
-        caption: 'a moody castle at dusk',
       }, { silent: true });
     });
 
@@ -658,6 +657,12 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     // the modal now shows the stored analysis.
     await screen.findByRole('button', { name: /^View prompt from media for / });
     expect(screen.getByLabelText('Saved analysis prompt')).toHaveValue('a moody castle at dusk');
+    if (caption) {
+      expect(screen.getByTitle(`Caption: ${caption}`)).toBeInTheDocument();
+      expect(screen.queryByText('Default caption')).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText('Default caption')).toBeInTheDocument();
+    }
   });
 
   it('removes a stored analysis only after confirming in the modal', async () => {
@@ -771,7 +776,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       item: { id: 'analyzed', type: 'image', analysis: { prompt: 'Original', negativePrompt: 'blur' }, caption: 'Original' },
       label: 'Analyzed prompt',
       maxLength: '8000',
-      patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two', caption: 'Updated line one\nUpdated line two' },
+      patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'explicit prompt with a separate caption',
@@ -824,7 +829,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
   it('keeps an edited card draft when the board rerenders or its save fails', async () => {
     const item = { id: 'prompt', type: 'image', prompt: 'Original' };
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
-    mockUpdateMoodBoardItem.mockRejectedValueOnce(new Error('Save failed'));
+    mockUpdateMoodBoardItem.mockRejectedValueOnce(new Error('This pin was removed from the board'));
     renderPage();
     const field = await screen.findByLabelText('Item prompt');
 
@@ -832,7 +837,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed board' } });
     expect(field).toHaveValue('Draft\nsecond line');
     fireEvent.blur(field);
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('Failed to update'));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('This pin was removed from the board'));
     expect(field).toHaveValue('Draft\nsecond line');
   });
 });
