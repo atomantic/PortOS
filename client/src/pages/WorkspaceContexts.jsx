@@ -41,9 +41,8 @@ function ContextDetail({ appId }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await getWorkspaceContext(appId, { silent: true }).catch(() => null);
+    const data = await getWorkspaceContext(appId).catch(() => null);
     if (!data) {
-      toast.error('Could not load workspace context');
       setLoading(false);
       return;
     }

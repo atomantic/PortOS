@@ -122,12 +122,12 @@ export default function GitHubInboxTab() {
     setData(loaded);
   }, [loaded]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (silent = false) => {
     const request = ++syncRequestRef.current;
     setSyncing(true);
-    // Per-account failures come back in the results and are shown from the
-    // stored sync state, so this never toasts.
-    await syncGitHubNotifications(accountId, { silent: true }).catch(() => null);
+    // Per-account failures are shown from stored sync state. Keep the
+    // automatic sync quiet and surface request failures from Check now.
+    await syncGitHubNotifications(accountId, { silent }).catch(() => null);
     // A newer sync (account switched mid-check) owns the spinner and the reload.
     if (request !== syncRequestRef.current) return;
     setSyncing(false);
@@ -139,7 +139,7 @@ export default function GitHubInboxTab() {
     getGitHubAccounts({ silent: true }).then(setAccounts).catch(() => {});
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { refresh(true); }, [refresh]);
 
   const applyUpdate = (row, updated) => {
     if (Boolean(row.mutedInPortOS) !== Boolean(updated.mutedInPortOS)) loadList();
@@ -203,7 +203,7 @@ export default function GitHubInboxTab() {
         <span className="text-xs text-gray-500">{lastSyncAt ? `Checked ${timeAgo(lastSyncAt)}` : 'Not checked yet'}</span>
         <button
           type="button"
-          onClick={refresh}
+          onClick={() => refresh()}
           disabled={syncing}
           className="ml-auto inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-port-border bg-port-card px-3 py-1.5 text-xs text-gray-200 disabled:opacity-60"
         >

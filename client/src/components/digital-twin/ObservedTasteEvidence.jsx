@@ -102,10 +102,9 @@ export default function ObservedTasteEvidence() {
 
   const handleRecompute = async () => {
     setRecomputing(true);
-    // silent: this handler owns its own failure toast (avoid a double toast).
-    const res = await recomputeTwinEvidence({ silent: true }).catch(() => null);
+    const res = await recomputeTwinEvidence().catch(() => null);
     setRecomputing(false);
-    if (!res) { toast('Recompute failed', { icon: '⚠️' }); return; }
+    if (!res) return;
     setEvidence(res.evidence);
     setLoadError(null);
     toast('Observed evidence recomputed', { icon: '🧭' });

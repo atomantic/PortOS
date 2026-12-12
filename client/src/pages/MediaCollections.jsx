@@ -166,9 +166,8 @@ export default function MediaCollections() {
     cancelDelete();
     // Removing the last membership makes its media Unsorted. Counts and covers
     // are server-owned now, so update that projection after the delete commits.
-    const nextSummaries = await listGalleryCollectionSummaries({ silent: true }).catch(() => null);
+    const nextSummaries = await listGalleryCollectionSummaries().catch(() => null);
     if (nextSummaries) setSummaries(nextSummaries);
-    else toast.error('Collection deleted. Could not refresh covers and counts.');
     setDeletingId(null);
   };
 

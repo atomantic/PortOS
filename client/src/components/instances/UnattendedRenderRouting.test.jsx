@@ -204,7 +204,7 @@ describe('UnattendedRenderRouting — a failed read is not an empty configuratio
     fireEvent.change(select, { target: { value: JSON.stringify(['peer-1', 'comfy', 'sdxl-base']) } });
 
     await waitFor(() => expect(toast.error)
-      .toHaveBeenCalledWith('Could not read current settings — routing not saved'));
+      .toHaveBeenCalledWith('Routing not saved: offline'));
     expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
 

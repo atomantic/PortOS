@@ -138,10 +138,12 @@ export default function UnattendedRenderRouting({ peers, renderPanel = (panel) =
     // with no `federation` key is a fresh install that has simply never opted
     // into anything — the correct base is `{}`, and treating it as unreadable
     // would make the very first route unsavable on every install.
-    const fresh = await getSettings({ silent: true }).catch(() => null);
+    const fresh = await getSettings({ silent: true }).catch((error) => {
+      if (!error.toasted) toast.error(`Routing not saved: ${error.message}`);
+      return null;
+    });
     if (fresh === null) {
       setSaving(false);
-      toast.error('Could not read current settings — routing not saved');
       return;
     }
     const base = isRecord(fresh.federation) ? fresh.federation : {};

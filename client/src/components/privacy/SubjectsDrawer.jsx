@@ -230,12 +230,10 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
   }, { errorMessage: 'Failed to add household member' });
 
   const handleDelete = async (subject) => {
-    const ok = await deletePrivacySubject(subject.id, { silent: true }).catch(() => null);
+    const ok = await deletePrivacySubject(subject.id).catch(() => null);
     if (ok) {
       toast.success(`${subject.displayName} removed`);
       onDeleted(subject.id);
-    } else {
-      toast.error('Failed to remove household member');
     }
   };
 

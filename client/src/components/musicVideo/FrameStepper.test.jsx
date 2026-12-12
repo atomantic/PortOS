@@ -60,7 +60,7 @@ describe('FrameStepper', () => {
     expect(toastError).toHaveBeenCalledWith("Couldn't save frame 0: Missing layer");
     uploadGalleryImage.mockRejectedValueOnce(new Error('Upload failed'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save frame/ })); });
-    expect(toastError).toHaveBeenLastCalledWith("Couldn't save Shot 2 · frame 72");
+    expect(toastError).toHaveBeenLastCalledWith("Couldn't save Shot 2 · frame 72: Upload failed");
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

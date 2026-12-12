@@ -468,7 +468,7 @@ async function readRoutineRevision(path, info, state, decompress) {
  * record, so lifetime history does not spend a recent window's budget.
  */
 async function scanCodexSources({ from, to, home = homedir(), limits: overrides = {}, signal,
-  decompress = zlib.createZstdDecompress, accounting = false, cache = false, modifiedSince = null } = {}) {
+  decompress = zlib.createZstdDecompress, accounting = false, cache = false, modifiedSince = null, roots = null } = {}) {
   const range = accounting ? null : codexPreviewRange(from, to);
   const floor = accounting ? modifiedSince : range.from;
   const routine = accounting && cache;
@@ -493,41 +493,45 @@ async function scanCodexSources({ from, to, home = homedir(), limits: overrides 
   try {
     // Refuse symlinked source roots as well as symlinked descendants.
     const codex = home === homedir() && process.env.CODEX_HOME || join(home, '.codex');
-    const root = await lstat(codex).catch(error => {
-      if (error.code !== 'ENOENT') state.issue('unreadable_directory');
-      return null;
-    });
-    if (root && (!root.isDirectory() || root.isSymbolicLink())) state.issue('unsupported_entry');
-    else if (root) for (const directory of ['sessions', 'archived_sessions']) {
-      for await (const path of discover(join(codex, directory), state, 0, directory === 'sessions' ? [] : null)) {
-        const info = await lstat(path).catch(() => null);
-        if (info && floor != null && info.mtimeMs < floor) continue;
-        if (coverage.filesDiscovered >= limits.files) throw problem('file_limit');
-        coverage.filesDiscovered++;
-        const verified = routine
-          ? await readRoutineRevision(path, info, state, decompress)
-          : { revision: metadataRevision(info), source: await inspectFile(path, state, range, decompress) };
-        if (!verified) {
-          coverage.filesPending++;
-          continue;
-        }
-        const { revision, source } = verified;
-        for (const issue of source.issues) state.issue(issue);
-        revisions.push([hash(path), revision, source.fingerprint, source.valid]);
-        coverage.filesInspected++;
-        if (!source.valid && problemSources.length < PROBLEM_SOURCE_SAMPLE) problemSources.push({ source: relative(codex, path), issues: source.issues });
-        for (const id of source.ids) {
-          const previous = sessions.get(id);
-          if (!previous) sessions.set(id, { id, valid: source.valid, fingerprint: source.fingerprint, byModel: source.byModel, loadRecords: source.loadRecords, cwd: source.cwd, paths: [path] });
-          else {
-            coverage.duplicateCopies++;
-            previous.paths.push(path);
-            if (previous.fingerprint !== source.fingerprint || previous.cwd !== source.cwd) { state.issue('conflicting_copies'); previous.valid = false; }
-            previous.valid &&= source.valid;
+    for (const [index, codexRoot] of (roots ?? [codex]).entries()) {
+      const before = coverage.filesInspected;
+      const root = await lstat(codexRoot).catch(error => {
+        if (error.code !== 'ENOENT') state.issue('unreadable_directory');
+        return null;
+      });
+      if (root && (!root.isDirectory() || root.isSymbolicLink())) state.issue('unsupported_entry');
+      else if (root) for (const directory of ['sessions', 'archived_sessions']) {
+        for await (const path of discover(join(codexRoot, directory), state, 0, directory === 'sessions' ? [] : null)) {
+          const info = await lstat(path).catch(() => null);
+          if (info && floor != null && info.mtimeMs < floor) continue;
+          if (coverage.filesDiscovered >= limits.files) throw problem('file_limit');
+          coverage.filesDiscovered++;
+          const verified = routine
+            ? await readRoutineRevision(path, info, state, decompress)
+            : { revision: metadataRevision(info), source: await inspectFile(path, state, range, decompress) };
+          if (!verified) {
+            coverage.filesPending++;
+            continue;
           }
+          const { revision, source } = verified;
+          for (const issue of source.issues) state.issue(issue);
+          revisions.push([hash(path), revision, source.fingerprint, source.valid]);
+          coverage.filesInspected++;
+          if (!source.valid && problemSources.length < PROBLEM_SOURCE_SAMPLE) problemSources.push({ source: relative(codexRoot, path), issues: source.issues });
+          for (const id of source.ids) {
+            const previous = sessions.get(id);
+            if (!previous) sessions.set(id, { id, valid: source.valid, fingerprint: source.fingerprint, byModel: source.byModel, loadRecords: source.loadRecords, cwd: source.cwd, paths: [path] });
+            else {
+              coverage.duplicateCopies++;
+              previous.paths.push(path);
+              if (previous.fingerprint !== source.fingerprint || previous.cwd !== source.cwd) { state.issue('conflicting_copies'); previous.valid = false; }
+              previous.valid &&= source.valid;
+            }
+          }
+          state.check();
         }
-        state.check();
       }
+      if (roots && index === 0 && coverage.filesInspected === before) state.issue('empty_backup');
     }
     state.check();
   } catch (error) {

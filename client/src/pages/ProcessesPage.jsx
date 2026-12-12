@@ -64,14 +64,10 @@ function Pm2Processes() {
   const handlePm2Save = async () => {
     setSaving(true);
     // executeCommand returns { commandId, status: 'started' } on success.
-    // silent: true — this handler owns the error UI (toast.error below);
-    // without it the request() helper would also toast, double-toasting.
-    const result = await executeCommand('pm2 save', undefined, { silent: true }).catch(() => null);
+    const result = await executeCommand('pm2 save').catch(() => null);
     setSaving(false);
     if (result?.commandId) {
       toast.success('PM2 save queued');
-    } else {
-      toast.error('Failed to save PM2 process list');
     }
   };
 

@@ -20,6 +20,7 @@ import { CostReportCard, CostReportFilters, SourcePill, getPeriodTopModels, getP
 import UsageVolumeLeaderboardCard from '../components/usage/UsageVolumeLeaderboardCard';
 import ModelsTabsHeader from '../components/models/ModelsTabsHeader';
 import UsageCoverageSummary from '../components/usage/UsageCoverageSummary';
+import HarnessBackupPreview from '../components/usage/HarnessBackupPreview';
 import UsageReconcileCard from '../components/usage/UsageReconcileCard';
 import CodexImageUsageCard from '../components/usage/CodexImageUsageCard';
 import UsageActivityCharts from '../components/usage/UsageActivityCharts';
@@ -124,6 +125,7 @@ function InternalUsageMetrics({ onBillingSaved }) {
       <MonthlyUsageCard history={usage.monthlyHistory} series={usage.monthlySeries} instanceCount={usage.monthlyInstanceCount} rangeTooWide={usage.monthlyRangeTooWide} coverage={usage.coverage} onReconcile={startBackfill} reconciling={reconciling} />
       <UsageReportControls {...usageReport} />
       <UsageCoverageSummary coverage={usage.coverage} nativeSources={usage.nativeSources} />
+      <HarnessBackupPreview />
       <UsageReconcileCard backfill={backfill} startBackfill={startBackfill} reconciling={reconciling} />
       <CodexImageUsageCard imageRenders={usage.imageRenders} />
 

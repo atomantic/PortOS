@@ -290,7 +290,7 @@ export default function GitHubAutomationsTab() {
   const runNow = async (accountId) => {
     setRunningId(accountId);
     // A failed check is recorded on the account and shown on its card.
-    await syncGitHubNotifications(accountId, { silent: true }).catch(() => null);
+    await syncGitHubNotifications(accountId).catch(() => null);
     setRunningId(null);
     await load();
   };

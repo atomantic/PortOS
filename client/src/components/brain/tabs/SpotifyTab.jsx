@@ -96,11 +96,10 @@ export function SpotifyTab() {
     }
     setSavingCreds(true);
     const result = await saveSpotifyCredentials(
-      { clientId: clientId.trim(), clientSecret: clientSecret.trim() },
-      { silent: true },
+      { clientId: clientId.trim(), clientSecret: clientSecret.trim() }
     ).catch(() => null);
     setSavingCreds(false);
-    if (!result) { toast.error('Failed to save credentials'); return; }
+    if (!result) return;
     toast.success('Spotify credentials saved');
     setClientSecret('');
     loadStatus();
@@ -125,13 +124,11 @@ export function SpotifyTab() {
 
   const handleDisconnect = async () => {
     setConfirmDisconnect(false);
-    const result = await clearSpotifyAuth({ silent: true }).catch(() => null);
+    const result = await clearSpotifyAuth().catch(() => null);
     if (result?.cleared) {
       setConnectNotice(null);
       toast.success('Spotify disconnected');
       loadStatus();
-    } else {
-      toast.error('Failed to disconnect');
     }
   };
 

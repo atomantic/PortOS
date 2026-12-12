@@ -68,6 +68,32 @@ describe('fableLoomSceneVideoHook', () => {
     });
   });
 
+  it('attaches entry and exit clips independently when the later queued exit finishes first', async () => {
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'entry', queuedAt: '2026-01-01T00:00:00.000Z',
+      params: { fableLoom: tag({ role: 'entry' }) },
+    }));
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'exit', queuedAt: '2026-01-01T00:00:01.000Z',
+      params: { fableLoom: tag({ role: 'exit', transitionId: 'tr-1' }) },
+    }));
+    await hook.__testing.settled();
+    expect(attachNodePlaybackAsset.mock.calls.map(([,,, fields]) => fields.videoHistoryId)).toEqual(['entry', 'exit']);
+  });
+
+  it('keeps only the newest render of the same role and transition', async () => {
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'older', queuedAt: '2026-01-01T00:00:00.000Z',
+      params: { fableLoom: tag({ role: 'exit', transitionId: 'tr-1' }) },
+    }));
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'newer', queuedAt: '2026-01-01T00:00:01.000Z',
+      params: { fableLoom: tag({ role: 'exit', transitionId: 'tr-1' }) },
+    }));
+    await hook.__testing.settled();
+    expect(attachNodePlaybackAsset.mock.calls.map(([,,, fields]) => fields.videoHistoryId)).toEqual(['older', 'newer']);
+  });
+
   it('ignores image jobs and videos without a complete destination tag', async () => {
     mediaJobEvents.emit('completed', { kind: 'image', id: 'image-1', params: { fableLoom: tag() }, result: { filename: 'image-1.png' } });
     mediaJobEvents.emit('completed', completedVideoJob({ params: { fableLoom: { loomId: 'loom-1' } } }));

@@ -104,7 +104,9 @@ describe('Settings › Software', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Update to 2026.02.01/ }));
     await waitFor(() => expect(updateYtDlp).toHaveBeenCalled());
     expect(captureBaseline).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Update to v26.13.0/ }));
+    const updateNode = screen.getByRole('button', { name: /Update to v26.13.0/ });
+    await waitFor(() => expect(updateNode).toBeEnabled());
+    fireEvent.click(updateNode);
     await waitFor(() => expect(updateNodeRuntime).toHaveBeenCalledWith('v26.13.0', { silent: true, acknowledgeBusy: false }));
     expect(captureBaseline).toHaveBeenCalled();
     expect(await screen.findByText(/PortOS restarts to finish/)).toBeInTheDocument();
@@ -326,7 +328,7 @@ describe('Settings › Software', () => {
     getSoftwareHistory.mockResolvedValue({ runs: [{ at: '2026-11-03T21:00:00Z', component: 'yt-dlp', kind: 'ytdlp-update', before: '1', after: '2', error: 'brew refused' }] });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
-    await waitFor(() => expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true, silent: true }));
+    await waitFor(() => expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true }));
     expect(brewRefresh).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 not installed' }));
     fireEvent.change(screen.getByLabelText('Filter software'), { target: { value: 'codex' } });

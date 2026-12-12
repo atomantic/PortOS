@@ -52,7 +52,7 @@ import { localDayWindowUtc } from '../lib/timezone.js';
 import { toUserDayKey } from '../lib/activeDays.js';
 import { autoLogTouchpoints, deleteAutoTouchpoints } from './tribe.js';
 import { deleteEvents } from './humanActivity.js';
-import { mcpSyncAccount, mcpDiscoverCalendars, pushSyncEvents } from './calendarGoogleSync.js';
+import { pushSyncEvents } from './calendarGoogleSync.js';
 import { apiSyncAccount, apiDiscoverCalendars } from './calendarGoogleApiSync.js';
 import { getAccount, listAccounts } from './calendarAccounts.js';
 
@@ -75,30 +75,6 @@ describe('calendar sync services throw ServerError with the documented statuses'
     it('throws 400 for a disabled account', async () => {
       getAccount.mockResolvedValue({ id: ACCOUNT_ID, enabled: false });
       await expect(syncAccount(ACCOUNT_ID, null)).rejects.toMatchObject({ status: 400, message: 'Account is disabled' });
-    });
-  });
-
-  describe('calendarGoogleSync.mcpSyncAccount', () => {
-    it('throws 404 for an unknown account', async () => {
-      getAccount.mockResolvedValue(null);
-      await expect(mcpSyncAccount(ACCOUNT_ID, null)).rejects.toMatchObject({ status: 404 });
-    });
-
-    it('throws 400 for a non-Google account', async () => {
-      getAccount.mockResolvedValue({ id: ACCOUNT_ID, type: 'outlook-calendar' });
-      await expect(mcpSyncAccount(ACCOUNT_ID, null)).rejects.toMatchObject({ status: 400, message: 'Not a Google Calendar account' });
-    });
-
-    it('throws 400 when no subcalendars are enabled', async () => {
-      getAccount.mockResolvedValue({ id: ACCOUNT_ID, type: 'google-calendar', subcalendars: [{ calendarId: 'a', enabled: false }] });
-      await expect(mcpSyncAccount(ACCOUNT_ID, null)).rejects.toMatchObject({ status: 400, message: 'No enabled subcalendars' });
-    });
-  });
-
-  describe('calendarGoogleSync.mcpDiscoverCalendars', () => {
-    it('throws 404 for an unknown account', async () => {
-      getAccount.mockResolvedValue(null);
-      await expect(mcpDiscoverCalendars(ACCOUNT_ID, null)).rejects.toMatchObject({ status: 404 });
     });
   });
 

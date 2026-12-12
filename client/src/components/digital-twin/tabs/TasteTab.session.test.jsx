@@ -83,7 +83,7 @@ describe('TasteTab session transitions', () => {
     expect(screen.queryByRole('heading', { name: MOVIE.text })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(submitTasteAnswer).toHaveBeenCalledWith('music', MUSIC.questionId, 'Example album', {}, { silent: true });
+    expect(submitTasteAnswer).toHaveBeenCalledWith('music', MUSIC.questionId, 'Example album', {});
   });
 
   it.each([MOVIE_CORE, null])('advances from the rendered Skip action to %j', async (nextQuestion) => {

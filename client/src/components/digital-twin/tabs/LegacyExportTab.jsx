@@ -82,13 +82,13 @@ export default function LegacyExportTab() {
     // omitted `sections` as "all") so a future section is included by default.
     const allPresent = selectedPresent.length === presentSections.length;
     const download = await downloadLegacyExport({ sections: allPresent ? null : selectedPresent, includePdf }, { silent: true })
-      .catch(() => null);
+      .catch((error) => {
+        if (!error.toasted) toast.error(`Could not build legacy bundle: ${error.message}`);
+        return null;
+      });
     setGenerating(false);
     setProgress(null);
-    if (!download) {
-      toast.error('Failed to build legacy bundle');
-      return;
-    }
+    if (!download) return;
     downloadBlob(download.blob, download.filename, 'application/zip');
     toast.success('Legacy bundle downloaded');
     warnPdfTextSubstitutions(download.textSubstitutions);

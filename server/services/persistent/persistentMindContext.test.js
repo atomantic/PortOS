@@ -375,6 +375,23 @@ describe('persistent mind rollups', () => {
     }));
   });
 
+  it('does not call journal or summary models when mandatory wake context overflows', async () => {
+    const latest = event(3, 'mind.annotation.accepted');
+    latest.data.displayText = 'a'.repeat(7_000);
+    mock.history = [event(1), event(2), latest];
+    const summarize = vi.fn();
+    const extractJournal = vi.fn();
+
+    const context = await preparePersistentMindContext({
+      recentEventLimit: 1, maxChars: 9_000, instructions: 'i'.repeat(3_000), requireCompleteInput: true,
+      summarize, extractJournal,
+    });
+
+    expect(context.latestInputOmitted).toBe(true);
+    expect(summarize).not.toHaveBeenCalled();
+    expect(extractJournal).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed summary explicit without erasing raw history or retrying silently', async () => {
     mock.history = [event(1), event(2), event(3)];
     const summarize = vi.fn(async () => { throw new Error('summary provider unavailable'); });

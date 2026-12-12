@@ -1000,7 +1000,7 @@ describe('GitHub automations tab', () => {
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', { agentRules: [expect.objectContaining({
       kind: 'dependabot-pr', repo: 'octocat/hello', action: 'merge', mergeMethod: 'squash', deleteBranch: true,
     })] }));
-    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com', { silent: true }));
+    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com'));
   });
 
   it('switches an account to Assist, undoes an action and forgets a learned rule', async () => {
@@ -1044,7 +1044,7 @@ describe('GitHub automations tab', () => {
     expect(mock.setGitHubNotificationCadence).toHaveBeenCalledWith('weekdays-15m');
 
     fireEvent.click(screen.getByRole('button', { name: /Run now/ }));
-    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com', { silent: true }));
+    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com'));
     await waitFor(() => expect(mock.getGitHubAutomations).toHaveBeenCalledTimes(2));
   });
 
@@ -1110,7 +1110,7 @@ describe('GitHub automations tab', () => {
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', {
       agentRules: [expect.objectContaining({ kind: 'ci-activity', repo: 'octocat/hello', action: 'done' })],
     }));
-    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com', { silent: true }));
+    await waitFor(() => expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com'));
     await waitFor(() => expect(screen.queryByRole('form', { name: 'New automation rule' })).toBeNull());
   });
 
@@ -1220,7 +1220,7 @@ describe('GitHub automations tab', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save rule' })));
     expect(mock.updateGitHubAccount).toHaveBeenLastCalledWith('github-com', { agentRules: [clearedRule] });
     expect(screen.queryByRole('form', { name: 'Edit automation rule' })).toBeNull();
-    expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com', { silent: true });
+    expect(mock.syncGitHubNotifications).toHaveBeenCalledWith('github-com');
   });
 
   it('allows non-agent rule edits while the provider catalog is loading', async () => {

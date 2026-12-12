@@ -292,6 +292,8 @@ describe('DataManager runtime storage and rebuildable caches', () => {
 
 describe('DataManager video file previews', () => {
   it('opens the standard media viewer without navigating away or requiring a history record', async () => {
+    // Resolve the lazy module before exercising the interaction.
+    await import('../components/media/MediaLightbox.jsx');
     const name = 'music-video-excerpt-example.mp4';
     const path = `/data/videos/${name}`;
     getDataOverview.mockResolvedValue({ ...scopedOverview, categories: [

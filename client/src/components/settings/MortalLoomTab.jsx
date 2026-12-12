@@ -177,8 +177,9 @@ export function MortalLoomTab() {
     if (importDisabled) return;
     setImporting(true);
     try {
-      const res = await importMortalLoom({ silent: true }).catch(() => null);
-      if (!res?.ok) {
+      const res = await importMortalLoom().catch(() => null);
+      if (!res) return;
+      if (!res.ok) {
         toast.error('Import failed: ' + (IMPORT_FAILURE_MESSAGES[res?.reason] || res?.reason || 'unknown'));
         return;
       }

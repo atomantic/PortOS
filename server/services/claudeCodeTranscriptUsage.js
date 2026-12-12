@@ -1,6 +1,6 @@
 import { walkTree } from '../lib/walkTree.js';
-import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
+import { constants, createReadStream } from 'fs';
+import { lstat, open, opendir, stat } from 'fs/promises';
 import { homedir } from 'os';
 import { join } from 'path';
 import { createInterface } from 'readline';
@@ -45,7 +45,7 @@ const STAT_CONCURRENCY = 32;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const projectsRoot = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+export const claudeProjectsRoot = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
 const zeroCounts = () => Object.fromEntries(FIELDS.map((f) => [f, 0]));
 
 async function listTranscripts(root, fromMs) {
@@ -72,19 +72,26 @@ function keepBest(seen, key, candidate) {
   }
 }
 
-async function collectFile(path, from) {
+async function collectFile(path, from, { input = createReadStream(path, { encoding: 'utf8' }), strict = false, signal } = {}) {
   const seen = new Map();
-  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+  const lines = createInterface({ input, crlfDelay: Infinity });
   for await (const line of lines) {
-    if (!line.includes('"usage"')) continue;
+    signal?.throwIfAborted();
+    if (!line.trim() || (!strict && !line.includes('"usage"'))) continue;
     let row;
-    try { row = JSON.parse(line); } catch { continue; }
+    try { row = JSON.parse(line); } catch (error) {
+      if (strict) throw error;
+      continue;
+    }
     const message = row.message;
     const usage = message?.usage;
     if (row.type !== 'assistant' || !usage || !message.model || message.model === SYNTHETIC_MODEL || POLLUTING_KEYS.has(message.model)) continue;
     const day = String(row.timestamp).slice(0, 10);
+    if (strict && !DAY_RE.test(day)) throw new Error('invalid_usage_day');
     if (!DAY_RE.test(day) || (from && day < from)) continue;
     const key = message.id ? `${message.id}:${row.requestId || ''}` : row.uuid;
+    if (strict && (!key || ![usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens]
+      .every(value => value == null || (Number.isSafeInteger(value) && value >= 0)))) throw new Error('invalid_usage_counters');
     if (!key) continue;
     keepBest(seen, key, {
       day,
@@ -103,7 +110,7 @@ async function collectFile(path, from) {
  * Scan transcripts from `from` (YYYY-MM-DD, null = everything on disk) into
  * `{ days: { <day>: { <model>: counts } }, filesScanned }`.
  */
-async function scanTranscriptDays({ from = null, root = projectsRoot() } = {}) {
+async function scanTranscriptDays({ from = null, root = claudeProjectsRoot() } = {}) {
   const files = await listTranscripts(root, from ? Date.parse(`${from}T00:00:00Z`) : null);
   const seen = new Map();
   for (const file of files) {
@@ -120,6 +127,10 @@ async function scanTranscriptDays({ from = null, root = projectsRoot() } = {}) {
     }
     for (const [key, candidate] of candidates ?? []) keepBest(seen, key, candidate);
   }
+  return { days: claudeDays(seen), filesScanned: files.length };
+}
+
+function claudeDays(seen) {
   const days = {};
   for (const entry of seen.values()) {
     if (POLLUTING_KEYS.has(entry.model)) continue;
@@ -130,7 +141,60 @@ async function scanTranscriptDays({ from = null, root = projectsRoot() } = {}) {
     row.messages += 1;
     for (const f of FIELDS) if (f !== 'messages') row[f] += entry[f];
   }
-  return { days, filesScanned: files.length };
+  return days;
+}
+
+// This opt-in reader must not silently skip unreadable or changing files as
+// the background sampler does. Never persist transcripts or preview results.
+export async function previewClaudeUsageDays(roots, signal) {
+  const deadline = AbortSignal.timeout(25_000);
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const seen = new Map();
+  let entries = 0;
+  let filesScanned = 0;
+  let bytes = 0;
+  const problem = code => Object.assign(new Error(code), { code });
+  async function visit(root, depth) {
+    stop.throwIfAborted();
+    if (depth > 16 || !(await lstat(root)).isDirectory()) throw problem('unsupported_entry');
+    for await (const entry of await opendir(root)) {
+      stop.throwIfAborted();
+      if (++entries > 100_000) throw problem('entry_limit');
+      if (entry.isSymbolicLink()) throw problem('unsupported_entry');
+      const path = join(root, entry.name);
+      if (entry.isDirectory()) { await visit(path, depth + 1); continue; }
+      if (!/\.jsonl(?:\..+)?$/.test(entry.name)) continue;
+      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) throw problem('unsupported_entry');
+      if (++filesScanned > 10_000) throw problem('file_limit');
+      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+      try {
+        const before = await handle.stat();
+        if (!before.isFile()) throw problem('unsupported_entry');
+        bytes += before.size;
+        if (before.size > 32 * 1024 ** 2 || bytes > 2 * 1024 ** 3) throw problem('byte_limit');
+        if (!before.size) continue;
+        const input = handle.createReadStream({ autoClose: false, encoding: 'utf8', end: before.size - 1, signal: stop });
+        const candidates = await collectFile(path, null, { input, strict: true, signal: stop }).finally(() => input.destroy());
+        const after = await lstat(path);
+        if (before.ino !== after.ino || before.dev !== after.dev || before.size !== after.size ||
+          before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw problem('source_changed');
+        for (const [key, candidate] of candidates) keepBest(seen, key, candidate);
+        if (seen.size > 250_000) throw problem('record_limit');
+      } finally {
+        await handle.close();
+      }
+    }
+  }
+  try {
+    const before = filesScanned;
+    await visit(roots[0], 0);
+    if (filesScanned === before) return { incomplete: 'empty_backup', filesScanned };
+    for (const root of roots.slice(1)) await visit(root, 0);
+  } catch (error) {
+    const reasons = ['unsupported_entry', 'entry_limit', 'file_limit', 'byte_limit', 'source_changed', 'record_limit'];
+    return { incomplete: stop.aborted ? 'scan_stopped' : reasons.includes(error.code) ? error.code : 'unreadable_or_invalid_source', filesScanned };
+  }
+  return { days: claudeDays(seen), filesScanned };
 }
 
 const store = createNativeUsageStore({

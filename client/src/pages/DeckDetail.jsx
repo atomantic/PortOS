@@ -329,9 +329,8 @@ function DeckEditor({ id }) {
   };
 
   const handleRemoveSample = async (sampleId) => {
-    const next = await removeDeckSample(id, sampleId, { silent: true }).catch(() => null);
+    const next = await removeDeckSample(id, sampleId).catch(() => null);
     if (next && mountedRef.current) setDeck(next);
-    else if (mountedRef.current) toast.error('Failed to remove sample');
   };
 
   if (loading) return <PageSkeleton header="none" label="Loading deck" cards={4} sidebar={false} />;

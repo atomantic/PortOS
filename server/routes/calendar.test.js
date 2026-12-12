@@ -23,10 +23,6 @@ vi.mock('../services/calendarSync.js', () => ({
   purgeDisabledSubcalendars: vi.fn()
 }));
 
-vi.mock('../services/calendarGoogleSync.js', () => ({
-  mcpDiscoverCalendars: vi.fn(),
-  mcpSyncAccount: vi.fn()
-}));
 
 vi.mock('../services/dailyReview.js', () => ({
   getDailyReview: vi.fn(),
@@ -68,7 +64,6 @@ import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import * as dailyReview from '../services/dailyReview.js';
-import * as calendarGoogleSync from '../services/calendarGoogleSync.js';
 import * as calendarGoogleApiSync from '../services/calendarGoogleApiSync.js';
 import * as googleAuth from '../services/googleAuth.js';
 import * as googleOAuthAutoConfig from '../services/googleOAuthAutoConfig.js';
@@ -165,8 +160,6 @@ describe('Calendar Routes — normalized error handling', () => {
       const response = await request(app).post(`/api/calendar/sync/${ACCOUNT_ID}/${method}`);
       expect(response.status).toBe(410);
       expect(response.body.code).toBe('GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED');
-      expect(calendarGoogleSync.mcpSyncAccount).not.toHaveBeenCalled();
-      expect(calendarGoogleSync.mcpDiscoverCalendars).not.toHaveBeenCalled();
     });
 
     it('POST /sync/:accountId/api surfaces a 401 missing-OAuth error', async () => {

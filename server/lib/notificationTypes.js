@@ -10,6 +10,7 @@ export const NOTIFICATION_CATALOG = {
   REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },
   HEALTH_ISSUE: { key: 'health_issue', label: 'Health Issues' },
+  GOAL_CHECK_IN: { key: 'goal_check_in', label: 'Goal Check-ins' },
   BRIEFING_READY: { key: 'briefing_ready', label: 'Briefings' },
   AUTOBIOGRAPHY_PROMPT: { key: 'autobiography_prompt', label: 'Autobiography Prompts' },
   PLAN_QUESTION: { key: 'plan_question', label: 'Plan Questions' },

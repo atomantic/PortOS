@@ -261,7 +261,7 @@ describe('PostTab memory deep-linking (issue #3249)', () => {
     fireEvent.click(screen.getByText("Continue Today's Routine"));
     await settle();
 
-    expect(getPostRecommendations).toHaveBeenCalledWith(1, { silent: true });
+    expect(getPostRecommendations).toHaveBeenCalledWith(1);
     expect(screen.getByTestId('loc').textContent).toBe('/post/morse/copy');
   });
 

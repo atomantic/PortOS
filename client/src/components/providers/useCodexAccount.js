@@ -80,11 +80,8 @@ export default function useCodexAccount({ providers, setProviders, providerListR
   });
 
   const handleEnableCodexSubscription = async (provider) => {
-    const updated = await updateProvider(provider.id, { textTransportEnabled: true }, { silent: true }).catch(() => null);
-    if (!updated) {
-      toast.error('Could not save the ChatGPT subscription transport');
-      return;
-    }
+    const updated = await updateProvider(provider.id, { textTransportEnabled: true }).catch(() => null);
+    if (!updated) return;
     providerListRevision.current.mutation += 1;
     setProviders((current) => current.map((entry) => (
       entry.id === provider.id ? { ...entry, textTransportEnabled: true } : entry
@@ -94,12 +91,9 @@ export default function useCodexAccount({ providers, setProviders, providerListR
 
   const handleCodexSignIn = async (deviceCode) => {
     setCodexLoginLoading(true);
-    const result = await startCodexLogin(deviceCode, { silent: true }).catch(() => null);
+    const result = await startCodexLogin(deviceCode).catch(() => null);
     setCodexLoginLoading(false);
-    if (!result?.login) {
-      toast.error('Could not start ChatGPT sign-in');
-      return;
-    }
+    if (!result?.login) return;
     const login = {
       ...result.login,
       authUrl: isHttpsUrl(result.login.authUrl) ? result.login.authUrl : null,
@@ -116,24 +110,18 @@ export default function useCodexAccount({ providers, setProviders, providerListR
 
   const handleCancelCodexLogin = async (loginId) => {
     setCodexLoginLoading(true);
-    const result = await cancelCodexLogin(loginId, { silent: true }).catch(() => null);
+    const result = await cancelCodexLogin(loginId).catch(() => null);
     setCodexLoginLoading(false);
-    if (!result?.readiness) {
-      toast.error('Could not cancel ChatGPT sign-in');
-      return;
-    }
+    if (!result?.readiness) return;
     accountRevision.current += 1;
     setCodexAccount(result.readiness);
   };
 
   const handleCodexLogout = async () => {
     setCodexAccountLoading(true);
-    const result = await codexLogout({ silent: true }).catch(() => null);
+    const result = await codexLogout().catch(() => null);
     setCodexAccountLoading(false);
-    if (!result?.readiness) {
-      toast.error('Could not log out of ChatGPT');
-      return;
-    }
+    if (!result?.readiness) return;
     accountRevision.current += 1;
     setCodexAccount(result.readiness);
     toast.success('ChatGPT subscription signed out');

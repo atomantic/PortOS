@@ -82,7 +82,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
       return;
     }
     setViewLoading(true);
-    const data = await getTimeCapsuleSnapshot(id, { silent: true }).catch(() => null);
+    const data = await getTimeCapsuleSnapshot(id).catch(() => null);
     setViewLoading(false);
     if (data) setViewingSnapshot(data);
   };

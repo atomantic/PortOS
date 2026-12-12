@@ -41,7 +41,7 @@ export default function FeedbackWeightsPanel() {
 
   const apply = async (filename, delta) => {
     setApplying(filename);
-    const docs = await getDigitalTwinDocuments({ silent: true }).catch(() => null);
+    const docs = await getDigitalTwinDocuments().catch(() => null);
     const doc = Array.isArray(docs) ? docs.find(d => d.filename === filename) : null;
     if (!doc) {
       setApplying(null);
