@@ -1,9 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn(), schedule: vi.fn(), responsibility: vi.fn() }));
+const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), reviewAlerts: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn(), schedule: vi.fn(), responsibility: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => mock.root, saveState: (...args) => mock.save(...args), withStateLock: fn => fn() }));
 vi.mock('../developmentWatchdog.js', () => ({ runDevelopmentWatchdog: (...args) => mock.scan(...args), readDevelopmentWatchdogSnapshot: (...args) => mock.scan(...args) }));
 vi.mock('../userActions.js', () => ({ listUserActions: (...args) => mock.actions(...args) }));
+vi.mock('../review.js', () => ({ getPendingCounts: () => mock.reviewAlerts() }));
 vi.mock('../reviewQueue.js', () => ({ buildQueue: (...args) => mock.queue(...args) }));
 vi.mock('./persistentMindVisibility.js', () => ({ readPersistentMindVisibility: (...args) => mock.visibility(...args) }));
 vi.mock('./persistentMindProfile.js', () => ({ resolvePersistentMindProfile: async () => ({ ok: true, provider: { id: 'example' } }) }));
@@ -27,6 +28,7 @@ beforeEach(() => {
     pullRequests: [{ number: 12, disposition: 'actively-owned', url: 'private-url', headBranch: 'private-branch' }],
     issues: [{ number: 34, disposition: 'blocked' }] }], decisions: [], recoveryByApp: {}, counts: { dispatched: 0, duplicateAdmissionsPrevented: 0, deterministicActions: 0 }, availableSlots: 2 });
   mock.actions.mockResolvedValue([{ actor: 'user', type: 'cos.schedule.trigger', summary: 'private-summary' }, { actor: 'system', type: 'cos.task.create' }]);
+  mock.reviewAlerts.mockResolvedValue({ alert: 0 });
   mock.queue.mockResolvedValue({ generatedAt: new Date(now).toISOString(), partial: false, nextCursor: null,
     items: [{ title: 'private-obligation', id: 'private-id' }],
     sources: { cos: { availability: 'available', total: 0, lowerBound: 0, truncation: false } } });
@@ -53,6 +55,21 @@ it('uses the shared cadence-aware watchdog, excludes automation/prose, and honor
   expect(result.metrics.current).toMatchObject({ actualDuplicateDispatches: null, savedCognitiveTime: null });
   expect(JSON.stringify(result)).not.toMatch(/private-summary|private-obligation|private-url|private-branch|private-id/);
   expect(prompt(result)).toContain('Treat verified Eidoverse health or stewardship as a possible priority');
+});
+
+it('retires historical Nexus alert counts only after a verified clear', async () => {
+  mock.reviewAlerts.mockResolvedValueOnce({ alert: 7 });
+  const first = await read({ visibility, now });
+  expect(first.sources.reviewAlerts).toMatchObject({ total: 7, disposition: 'open' });
+  const second = await read({ visibility, now });
+  expect(second.sources.reviewAlerts).toMatchObject({ total: 0, disposition: 'clear' });
+  expect(second.changed).toBe(true);
+  expect(prompt(second)).toContain('retire any previously reported Nexus review_alerts');
+  expect(summarize(second)).toContain('0 pending Nexus review alerts');
+  mock.reviewAlerts.mockRejectedValueOnce(new Error('unavailable'));
+  const unknown = await read({ visibility, now });
+  expect(unknown.sources.reviewAlerts).toEqual({ state: 'unavailable', partial: true });
+  expect(summarize(unknown)).toContain('pending Nexus review alerts unverified');
 });
 
 it('does not mistake a fresh receipt timestamp for changed evidence and retains a bounded baseline', async () => {

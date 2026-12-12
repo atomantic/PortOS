@@ -374,7 +374,7 @@ export function projectedJiraTickets(tickets) {
   }));
 }
 
-function healthSnapshot({ apps, cosStatus, review, backupState, notifications, character, voiceConfig, memory, diskPercent }, includeAttentionReasons) {
+function healthSnapshot({ apps, cosStatus, review, backupState, notifications, character, voiceConfig, memory, diskPercent, diskFreeBytes }, includeAttentionReasons) {
   const health = {
     id: 'overview',
     label: 'PortOS health',
@@ -408,10 +408,17 @@ function healthSnapshot({ apps, cosStatus, review, backupState, notifications, c
   if (!available) return null;
   const reasons = [];
   if (backupFailed(backupState)) reasons.push({ code: 'backup_failure', severity: 'error' });
-  for (const [value, prefix] of [[health.diskPercent, 'runtime_data_disk'], [health.memory?.usedPercent, 'memory']]) {
-    if ((value ?? 0) >= 95) reasons.push({ code: `${prefix}_critical`, severity: 'error' });
-    else if ((value ?? 0) >= 85) reasons.push({ code: `${prefix}_pressure`, severity: 'attention' });
+  // A large data volume can be mostly full and still have ample working space.
+  // Preserve the percent-only behavior for callers without a free-byte sample.
+  const gib = 1024 ** 3;
+  const free = nonNegativeOrNull(diskFreeBytes);
+  if (health.diskPercent >= 95 && (free === null || free <= 5 * gib)) {
+    reasons.push({ code: 'runtime_data_disk_critical', severity: 'error' });
+  } else if (health.diskPercent >= 85 && (free === null || free <= 20 * gib)) {
+    reasons.push({ code: 'runtime_data_disk_pressure', severity: 'attention' });
   }
+  if (health.memory?.usedPercent >= 95) reasons.push({ code: 'memory_critical', severity: 'error' });
+  else if (health.memory?.usedPercent >= 85) reasons.push({ code: 'memory_pressure', severity: 'attention' });
   if ((health.apps?.stopped || 0) > 0) reasons.push({ code: 'app_stopped', severity: 'attention', affectedCount: health.apps.stopped });
   if ((health.apps?.unknown || 0) > 0) reasons.push({ code: 'app_unknown', severity: 'attention', affectedCount: health.apps.unknown });
   if ((health.review?.alerts || 0) > 0) reasons.push({ code: 'review_alerts', severity: 'attention', affectedCount: health.review.alerts });
@@ -427,7 +434,7 @@ function healthSnapshot({ apps, cosStatus, review, backupState, notifications, c
  */
 export function buildEidoverseWorldSignals({
   apps, agents, taskState, cosStatus, review, featuresState, peers,
-  backupState, notifications, character, voiceConfig, memory, diskPercent,
+  backupState, notifications, character, voiceConfig, memory, diskPercent, diskFreeBytes,
   todayActivity, activityCalendar, goalsData, memoryGraph,
   inboxCounts, introspection, jira, destinations,
 }, { includeAttentionReasons = false } = {}) {
@@ -467,7 +474,7 @@ export function buildEidoverseWorldSignals({
         ? { attentionReasons: peerAttentionReasons(peer) } : {}),
     }))
     : null;
-  const health = healthSnapshot({ apps, cosStatus, review, backupState, notifications, character, voiceConfig, memory, diskPercent }, includeAttentionReasons);
+  const health = healthSnapshot({ apps, cosStatus, review, backupState, notifications, character, voiceConfig, memory, diskPercent, diskFreeBytes }, includeAttentionReasons);
 
   return {
     apps: projectedApps(apps, includeAttentionReasons),

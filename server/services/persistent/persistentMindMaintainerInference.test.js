@@ -51,7 +51,7 @@ const store = () => {
 it('serializes concurrent admissions and retains per-turn allowance across new callers and midnight', async () => {
   const disk = store();
   const policy = { ...role.inference, maxCallsPerTurn: 2, maxCallsPerDay: 2 };
-  const reserve = (turnId, date = '2026-01-01T23:59:59Z') => reserveMaintainerInference({ ...disk, turnId, lane: 'local-curation', policy, now: () => Date.parse(date) });
+  const reserve = (turnId, date = '2026-01-01T23:59:59Z') => reserveMaintainerInference({ ...disk, turnId, lane: 'selected-route', policy, now: () => Date.parse(date) });
   const results = await Promise.all([reserve('one'), reserve('one'), reserve('one')]);
   expect(results.map(result => result.ok)).toEqual([true, true, false]);
   await expect(reserve('two')).resolves.toMatchObject({ ok: false, code: 'day-exhausted', disposition: 'reset-wait' });
@@ -67,9 +67,26 @@ it('reserves paid calls and timeout allowance independently and refuses unreadab
   await expect(reserve('authorized-escalation')).resolves.toMatchObject({ ok: true });
   await expect(reserve('authorized-escalation')).resolves.toMatchObject({ ok: false });
   await expect(reserve('local-curation')).resolves.toMatchObject({ ok: true });
-  await expect(reserve('local-curation')).resolves.toMatchObject({ ok: false });
-  expect((await readMaintainerInferenceBudget(disk)).day).toMatchObject({ calls: 2, paidCalls: 1 });
+  await expect(reserve('selected-route')).resolves.toMatchObject({ ok: true });
+  await expect(reserve('selected-route')).resolves.toMatchObject({ ok: false, code: 'day-exhausted' });
+  expect((await readMaintainerInferenceBudget(disk)).day).toMatchObject({ calls: 3, paidCalls: 1, remoteCalls: 2 });
   await expect(reserveMaintainerInference({ ...disk, read: async () => { throw new Error('Unreadable'); }, turnId: 'one', policy })).rejects.toThrow('Unreadable');
+});
+
+it('admits new local wakes after the daily budget is exhausted without reopening remote spending', async () => {
+  const disk = store();
+  const policy = { ...role.inference, maxCallsPerDay: 1, maxReservedMsPerDay: role.inference.maxCallMs };
+  const now = () => Date.parse('2026-01-01T12:00:00Z');
+  await reserveMaintainerInference({ ...disk, turnId: 'old', lane: 'selected-route', policy, now });
+  const ledger = await disk.read();
+  delete ledger.day.remoteCalls;
+  delete ledger.day.remoteReservedMs;
+  await disk.write(ledger);
+  const reserve = (turnId, lane) => reserveMaintainerInference({ ...disk, turnId, lane, policy, now });
+  await expect(reserve('wakeup', 'local-curation')).resolves.toMatchObject({ ok: true });
+  await expect(reserve('reply', 'local-curation')).resolves.toMatchObject({ ok: true });
+  await expect(reserve('remote', 'selected-route')).resolves.toMatchObject({ ok: false, code: 'day-exhausted' });
+  expect((await disk.read()).day).toMatchObject({ calls: 3, remoteCalls: 1 });
 });
 
 it('refuses malformed persisted counters and dates instead of reopening allowance', async () => {
