@@ -450,23 +450,6 @@ describe('PeerCard snapshot progress', () => {
     expect(screen.queryByText(/Last sync failed/)).not.toBeInTheDocument();
   });
 
-  // A failed cycle applies nothing, so a totalApplied-only refetch gate would
-  // never pull the new error string onto the card.
-  it('refetches on a complete event that carries an error but applied nothing', async () => {
-    const onRefresh = vi.fn();
-    renderUI(<PeerCard peer={peer} syncStatus={syncStatus} onRefresh={onRefresh} />);
-    await act(async () => {});
-    const [, handleProgress] = socket.on.mock.calls.find(([event]) => event === 'sync:progress');
-
-    await act(async () => handleProgress({ phase: 'complete', peerId: peer.instanceId, totalApplied: 0, error: null }));
-    expect(onRefresh).not.toHaveBeenCalled();
-
-    await act(async () => handleProgress({
-      phase: 'complete', peerId: peer.instanceId, totalApplied: 0, error: 'universe: peer DB was rebuilt',
-    }));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
   // A slow or failed subscription endpoint must not hide a known mismatch.
   it('shows known status while subscriptions are unresolved and after they fail', async () => {
     let rejectSubscriptions;
@@ -521,13 +504,16 @@ describe('PeerCard snapshot progress', () => {
   // Active sync takes precedence until the user-triggered request completes.
   it('shows syncing ahead of checksum status and restores status on completion', async () => {
     let resolveSync;
+    const onRefresh = vi.fn();
     syncPeer.mockReturnValue(new Promise(resolve => { resolveSync = resolve; }));
-    renderUI(<PeerCard peer={peer} syncStatus={syncStatus} onRefresh={vi.fn()} />);
+    renderUI(<PeerCard peer={peer} syncStatus={syncStatus} onRefresh={onRefresh} />);
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /sync now/i }));
     expect(badge('Universe').getByText('syncing…')).toBeInTheDocument();
     expect(badge('Pipeline').getByText('syncing…')).toBeInTheDocument();
+    expect(onRefresh).not.toHaveBeenCalled();
     await act(async () => { resolveSync({}); });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(badge('Universe').getByText('behind')).toBeInTheDocument();
     expect(badge('Pipeline').getByText('synced')).toBeInTheDocument();
   });
@@ -544,6 +530,50 @@ describe('Instances page connection drawers', () => {
     getTailcatForwards.mockResolvedValue({ forwards: [] });
     apiGetTailcatServe.mockResolvedValue({ status: 'stopped', live: false });
     apiListPeerSubscriptions.mockResolvedValue({ subscriptions: [] });
+  });
+
+  it('applies background failure and zero-record recovery to the card without refetching', async () => {
+    const livePeer = {
+      ...peer, instanceId: 'remote-office', syncCategories: { universe: true },
+      remoteSyncSeqs: { checksums: { universe: 'current' } },
+    };
+    const lastSyncAt = new Date(Date.now() - 3_600_000).toISOString();
+    const staleCursor = { lastSyncAt, checksums: { universe: 'old' } };
+    const snapshot = {
+      self: { name: 'Home' }, peers: [livePeer],
+      syncStatus: { cursors: { [livePeer.instanceId]: staleCursor } },
+    };
+    getInstances.mockResolvedValue(snapshot);
+    renderUI(<MemoryRouter><Instances /></MemoryRouter>);
+    expect(await screen.findByText('behind')).toBeInTheDocument();
+    const [, complete] = socket.on.mock.calls.find(([event]) => event === 'sync:progress');
+    const event = { phase: 'complete', peerId: livePeer.instanceId, totalApplied: 0 };
+    const calls = getInstances.mock.calls.length;
+
+    act(() => complete({ ...event, error: 'Example failure', cursor: {
+      ...staleCursor, lastSyncError: 'Example failure',
+    } }));
+    expect(screen.getByText('Last sync failed: Example failure')).toBeInTheDocument();
+    expect(screen.getByText('1h ago')).toBeInTheDocument();
+
+    act(() => complete({ ...event, error: null, cursor: {
+      lastSyncError: null, lastSyncAt: new Date().toISOString(), checksums: { universe: 'current' },
+    } }));
+    expect(screen.queryByText(/Last sync failed/)).not.toBeInTheDocument();
+    expect(screen.getByText('just now')).toBeInTheDocument();
+    expect(screen.getByText('synced')).toBeInTheDocument();
+    expect(getInstances).toHaveBeenCalledTimes(calls);
+
+    const pending = Promise.withResolvers();
+    getInstances.mockReturnValueOnce(pending.promise);
+    const [, reconnect] = socket.on.mock.calls.find(([name]) => name === 'connect');
+    act(() => reconnect());
+    act(() => complete({ ...event, error: null, cursor: {
+      lastSyncError: null, lastSyncAt: new Date().toISOString(), checksums: { universe: 'current' },
+    } }));
+    await act(async () => pending.resolve(snapshot));
+    expect(screen.getByText('just now')).toBeInTheDocument();
+    expect(screen.getByText('synced')).toBeInTheDocument();
   });
 
   it('recovers an unavailable snapshot through the drawer and preserves data on refresh failure', async () => {

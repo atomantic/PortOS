@@ -1108,7 +1108,10 @@ describe('syncOrchestrator', () => {
 
       await syncWithPeer({ ...mockPeer, syncCategories: { usage: true } });
 
-      expect(completeEvent().error).toContain('inbox disk full');
+      expect(completeEvent()).toMatchObject({
+        error: 'usage: inbox disk full',
+        cursor: { lastSyncAt: null, lastSyncError: 'usage: inbox disk full', lastSyncSucceeded: false },
+      });
     });
 
     it('clears lastSyncError and advances lastSyncAt on a clean cycle', async () => {
@@ -1126,7 +1129,10 @@ describe('syncOrchestrator', () => {
       expect(cursor.lastSyncSucceeded).toBe(true);
       expect(cursor).not.toHaveProperty('lastSyncError');
       expect(cursor.lastSyncAt).not.toBe('2026-01-01T00:00:00.000Z');
-      expect(completeEvent().error).toBeNull();
+      expect(completeEvent()).toMatchObject({
+        error: null,
+        cursor: { lastSyncAt: cursor.lastSyncAt, lastSyncError: null, checksums: { usage: 'remote' } },
+      });
     });
 
     it('treats a partial failure as a successful cycle — one live category still advances the clock', async () => {
@@ -1225,7 +1231,10 @@ describe('syncOrchestrator', () => {
         .filter(([event]) => event === 'sync:progress')
         .map(([, payload]) => payload);
       expect(progress).toContainEqual({ phase: 'start', peerId: 'peer-inst-1' });
-      expect(progress).toContainEqual({ phase: 'complete', peerId: 'peer-inst-1', totalApplied: 0, error: expect.any(String) });
+      expect(progress).toContainEqual({
+        phase: 'complete', peerId: 'peer-inst-1', totalApplied: 0, error: expect.any(String),
+        cursor: expect.objectContaining({ lastSyncError: 'cursor file corrupt' }),
+      });
 
       // Lock released: a subsequent sync is NOT short-circuited by syncingPeers.
       mockFetch.mockResolvedValue({ ok: true, json: async () => ({ changes: [], maxSeq: 0, hasMore: false }) });
@@ -1245,7 +1254,10 @@ describe('syncOrchestrator', () => {
         .map(([, payload]) => payload);
       const completes = progress.filter(p => p.phase === 'complete');
       // Exactly one complete, and no spurious second one from the finally guard.
-      expect(completes).toEqual([{ phase: 'complete', peerId: 'peer-inst-1', totalApplied: 0, error: null }]);
+      expect(completes).toEqual([{
+        phase: 'complete', peerId: 'peer-inst-1', totalApplied: 0, error: null,
+        cursor: expect.objectContaining({ brainSeq: 0, lastSyncAt: expect.any(String), lastSyncError: null }),
+      }]);
       // No `applied` events when nothing moved.
       expect(progress.some(p => p.phase === 'applied')).toBe(false);
     });

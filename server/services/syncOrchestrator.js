@@ -70,6 +70,15 @@ function applySyncOutcome(cursor, error) {
   cursor.lastSyncAt = new Date().toISOString();
 }
 
+// Only send cursor metadata to the Instances room, even if the store gains new fields.
+function projectSyncCursor(cursor) {
+  const { brainSeq, brainChecksum, brainChecksumTypes, memorySeq, memoryIncludesDeletions,
+    catalogSeqs, checksums, lastSyncAt, lastSyncError, lastSyncSucceeded } = cursor;
+  return { brainSeq, brainChecksum, brainChecksumTypes, memorySeq, memoryIncludesDeletions,
+    catalogSeqs, checksums, lastSyncAt: lastSyncAt ?? null, lastSyncError: lastSyncError ?? null,
+    lastSyncSucceeded };
+}
+
 // Fire-and-forget per-peer sync lifecycle events forwarded to instance subscribers.
 function emitSyncProgress(payload) {
   if (typeof instanceEvents?.emit === 'function') instanceEvents.emit('sync:progress', payload);
@@ -105,8 +114,9 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
     if (applied > 0) emitSyncProgress({ phase: 'applied', peerId, category, applied });
   };
 
-  let completed = false;
-  let lastSyncErrorEmit = null;
+  let totalApplied = 0;
+  let error = null;
+  let completedCursor = null;
 
   // Per-cycle failure ledger (#7943): only a cycle where EVERY attempted
   // category failed withholds `lastSyncAt` and records the error.
@@ -207,7 +217,8 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
     }
 
     // --- Single consolidated cursor write ---
-    await withCursors(async (cursors) => {
+    error = cycleFailure();
+    completedCursor = await withCursors((cursors) => {
       if (!cursors[peerId]) cursors[peerId] = {};
       if (categories.brain) {
         cursors[peerId].brainSeq = brainResult.brainSeq;
@@ -227,7 +238,8 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
       for (const [cat, result] of Object.entries(dataCategoryResults)) {
         if (result.checksum || result.retryFullSnapshot) cursors[peerId].checksums[cat] = result.checksum;
       }
-      applySyncOutcome(cursors[peerId], cycleFailure());
+      applySyncOutcome(cursors[peerId], error);
+      return projectSyncCursor(cursors[peerId]);
     });
 
     const parts = [];
@@ -241,23 +253,25 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
       console.log(`🔄 Synced with ${logLabel}: ${parts.join(', ')} changes`);
     }
 
-    const totalApplied = brainResult.totalApplied + memoryResult.totalApplied
+    totalApplied = brainResult.totalApplied + memoryResult.totalApplied
       + catalogResult.totalApplied
       + Object.values(dataCategoryResults).reduce((sum, r) => sum + (r?.totalApplied || 0), 0);
-    completed = true;
-    emitSyncProgress({ phase: 'complete', peerId, totalApplied, error: cycleFailure() });
 
     return { brain: brainResult, memory: memoryResult, catalog: catalogResult, ...dataCategoryResults };
   } catch (err) {
-    lastSyncErrorEmit = summarizeSyncFailure([...categoryFailures, err?.message ?? String(err)]);
-    await withCursors((cursors) => {
+    error = summarizeSyncFailure([...categoryFailures, err?.message ?? String(err)]);
+    completedCursor = await withCursors((cursors) => {
       if (!cursors[peerId]) cursors[peerId] = {};
-      applySyncOutcome(cursors[peerId], lastSyncErrorEmit);
-    }).catch((writeErr) => logFailureWithStack('⚠️ syncOrchestrator: persist peer sync failure state failed', writeErr));
+      applySyncOutcome(cursors[peerId], error);
+      return projectSyncCursor(cursors[peerId]);
+    }).catch((writeErr) => {
+      logFailureWithStack('⚠️ syncOrchestrator: persist peer sync failure state failed', writeErr);
+      return null;
+    });
     throw err;
   } finally {
     syncingPeers.delete(peerId);
-    if (!completed) emitSyncProgress({ phase: 'complete', peerId, totalApplied: 0, error: lastSyncErrorEmit });
+    emitSyncProgress({ phase: 'complete', peerId, totalApplied, error, cursor: completedCursor });
   }
 }
 

@@ -169,8 +169,7 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
   const peerSubs = peerSubsData?.subscriptions || EMPTY_SUBS;
   // Live sync activity, driven by the `sync:progress` socket event. `syncing`
   // is true between this peer's `start` and `complete`; while it's true every
-  // enabled category badge shows "syncing…". On `complete` it clears and the
-  // parent's peers refetch settles the card to the new directional summary.
+  // enabled category badge shows "syncing…". Instances applies the cursor update.
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
@@ -181,16 +180,6 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
         setSyncing(true);
       } else if (payload.phase === 'complete') {
         setSyncing(false);
-        // Pull the freshest cursors/seqs so the card settles to the new
-        // directional summary. Only when records actually moved — otherwise the
-        // 60s background `syncAllPeers` cycle would fire a full page refetch per
-        // peer on every idle tick (a refetch herd). The manual "Sync now" path
-        // (`handleSync`) does its own authoritative refetch on the awaited POST,
-        // so a no-op manual sync still settles; this branch covers the
-        // records-moved case for both manual and background syncs.
-        // A failed cycle applies nothing, so the totalApplied gate alone would
-        // never pull the new `lastSyncError` onto the card (#7943).
-        if (payload.totalApplied > 0 || payload.error) onRefresh();
       }
       // `applied` events are informational (and drive the server-side log) —
       // the global `syncing` flag already animates every badge, so the client
@@ -198,7 +187,7 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
     };
     const stopSyncProgress = subscribeSocketEvent('sync:progress', handleProgress);
     return () => stopSyncProgress();
-  }, [peer.instanceId, onRefresh]);
+  }, [peer.instanceId]);
 
   const StatusIcon = STATUS_ICONS[peer.status] || CircleDot;
   const isInboundOnly = peer.directions?.includes('inbound') && !peer.directions?.includes('outbound');
@@ -264,12 +253,12 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
     // authoritative completion for a manual sync — clear the spinner here
     // rather than relying solely on the fire-and-forget `complete` socket
     // event, which a transient socket disconnect could drop and leave the card
-    // stuck. The refetch itself is owned by the `complete` handler (gated on
-    // records-moved); a no-op manual sync changes nothing worth refetching.
+    // stuck.
     setSyncing(false);
     if (!result) {
       toast.error(`Couldn't sync with ${peer.name} — is it online?`);
     }
+    await onRefresh();
   };
 
   const handleRemove = async () => {

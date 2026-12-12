@@ -114,7 +114,44 @@ const genLifecycleContracts = Object.fromEntries(['image-gen', 'video-gen', 'aud
   [`${prefix}:canceled`, genLifecycleContract('The media job was canceled.', batchOutputs)],
 ]));
 
+const syncProgressPhase = (phase, fields = {}) => ({
+  type: 'object',
+  required: ['phase', 'peerId', ...Object.keys(fields)],
+  properties: { phase: { const: phase }, peerId: { type: 'string' }, ...fields },
+});
+
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  'sync:progress': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'Peer sync lifecycle in the operator-only instances room. Completion reports persisted cursor metadata, or a null cursor if persistence failed.',
+    payloadSchema: {
+      oneOf: [
+        syncProgressPhase('start'),
+        syncProgressPhase('applied', { category: { type: 'string' }, applied: { type: 'integer' } }),
+        syncProgressPhase('complete', {
+          totalApplied: { type: 'integer' },
+          error: { type: ['string', 'null'] },
+          cursor: {
+            type: ['object', 'null'],
+            required: ['lastSyncAt', 'lastSyncError', 'lastSyncSucceeded'],
+            additionalProperties: false,
+            properties: {
+              lastSyncAt: { type: ['string', 'null'], format: 'date-time' },
+              lastSyncError: { type: ['string', 'null'] },
+              lastSyncSucceeded: { type: 'boolean' },
+              brainSeq: { type: 'integer' },
+              brainChecksum: { type: 'string' },
+              brainChecksumTypes: { type: 'string' },
+              memorySeq: { type: 'string' },
+              memoryIncludesDeletions: { type: 'boolean' },
+              catalogSeqs: { type: 'object', additionalProperties: { type: 'string' } },
+              checksums: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+            },
+          },
+        }),
+      ],
+    },
+  }),
   ...genLifecycleContracts,
   'software:blender': softwareProgress('Managed Blender installation output.', {
     ...softwareStepProperties, version: { type: 'string' },
