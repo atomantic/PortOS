@@ -1,13 +1,10 @@
 /**
  * ScoreStage — the compile-and-play stage for the score language in the Code
- * player: PortOS Synth, through `SYNTH_STAGE_ENGINE`.
+ * player: PortOS Synth.
  *
  * Compiles user-authored song modules inside an opaque-origin
  * `<iframe sandbox="allow-scripts">` with a zero-network CSP, validates every
- * compiled score on the page, and plays accepted scores with the engine's
- * session. An `engine` names the frame, the validator and the session:
- *
- *   { label, version, frameSource, loadFrameDoc(), loadPlayer() → { validate, createSession, renderPeaks? } }
+ * compiled score on the page, and plays accepted scores with the Synth session.
  *
  * The stage draws no player of its own: it reports the accepted score, lane
  * waveforms (`peaks`, when the engine can render them) and transport
@@ -26,23 +23,17 @@ const LIVE_UPDATE_DELAY_MS = 400;
 // Lane waveform resolution: about two buckets per device pixel of a wide lane.
 const LANE_PEAK_BUCKETS = 1600;
 
-/** PortOS Synth: our own compiler and engine; every sound is built in, so there is no sample setup. */
-export const SYNTH_STAGE_ENGINE = {
-  label: 'PortOS Synth',
-  version: SYNTH_VERSION,
-  frameSource: SYNTH_FRAME_SOURCE,
-  loadFrameDoc: async () => buildSynthFrameDoc(),
-  loadPlayer: async () => {
-    const mod = await import('./synthPlayer');
-    return {
-      validate: mod.validateSynthScore,
-      createSession: mod.createSynthSession,
-      renderPeaks: (validated) => mod.renderSynthPeaks(validated.engineScore, LANE_PEAK_BUCKETS),
-    };
-  },
+/** PortOS Synth keeps the compiler frame isolated and loads its player only on demand. */
+const loadSynthPlayer = async () => {
+  const mod = await import('./synthPlayer');
+  return {
+    validate: mod.validateSynthScore,
+    createSession: mod.createSynthSession,
+    renderPeaks: (validated) => mod.renderSynthPeaks(validated.engineScore, LANE_PEAK_BUCKETS),
+  };
 };
 
-export default function ScoreStage({ code, revision = null, disabled = false, onErrorLine, onPlayback, engine = SYNTH_STAGE_ENGINE, refreshKey = 0 }) {
+export default function ScoreStage({ code, revision = null, disabled = false, onErrorLine, onPlayback, refreshKey = 0 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
@@ -58,7 +49,6 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
   onErrorLineRef.current = onErrorLine;
 
   const [frameDoc, setFrameDoc] = useState('');
-  const [compilerError, setCompilerError] = useState('');
   const [frameReady, setFrameReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [loadingPlay, setLoadingPlay] = useState(false);
@@ -107,13 +97,13 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       loops: () => sessionRef.current?.loops() ?? 0,
       setIntensity: (value) => sessionRef.current?.setIntensity(value),
       intensity: () => sessionRef.current?.intensity() ?? 0.7,
-      setLoop: (range) => sessionRef.current?.setLoop?.(range),
-      mix: () => sessionRef.current?.mix?.(),
+      setLoop: (range) => sessionRef.current?.setLoop(range),
+      mix: () => sessionRef.current?.mix(),
       stem: (name) => sessionRef.current?.stem(name),
-      setSilent: (names) => sessionRef.current?.setSilent?.(names),
+      setSilent: (names) => sessionRef.current?.setSilent(names),
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
-      trackPeaks: () => sessionRef.current?.trackPeaks?.() ?? null,
+      trackPeaks: () => sessionRef.current?.trackPeaks() ?? null,
       record: async (seconds, onProgress) => {
         if (!sessionRef.current?.record) throw new Error('Play the song before saving a take.');
         try {
@@ -136,16 +126,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
   };
 
   useEffect(() => {
-    engine.loadFrameDoc()
-      .then((doc) => {
-        if (!mountedRef.current) return;
-        setCompilerError('');
-        setFrameDoc(doc);
-      })
-      .catch((err) => {
-        if (!mountedRef.current) return;
-        setCompilerError(err?.message || `Could not load the ${engine.label} compiler`);
-      });
+    setFrameDoc(buildSynthFrameDoc());
   }, []);
 
   // Cleanup playback session and timers on unmount.
@@ -165,7 +146,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       source: accepted?.source ?? '',
       peaks,
       canPlay: frameReady && !disabled && !!code.trim(),
-      info: `${engine.label} ${engine.version} · built-in sounds`,
+      info: `PortOS Synth ${SYNTH_VERSION} · built-in sounds`,
       error: playError,
       playing,
       paused,
@@ -176,7 +157,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
 
   const ensurePlayerModule = async () => {
     if (!playerModuleRef.current) {
-      playerModuleRef.current = await engine.loadPlayer();
+      playerModuleRef.current = await loadSynthPlayer();
     }
     return playerModuleRef.current;
   };
@@ -186,7 +167,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
     const onMessage = async (event) => {
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
       const msg = event.data;
-      if (!msg || msg.source !== engine.frameSource) return;
+      if (!msg || msg.source !== SYNTH_FRAME_SOURCE) return;
 
       if (msg.type === 'ready') {
         setFrameReady(true);
@@ -202,7 +183,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         return;
       }
       if (msg.type === 'error') {
-        const message = String(msg.message || `${engine.label} compile failed`);
+        const message = String(msg.message || `PortOS Synth compile failed`);
         setPlayError(message);
         setLoadingPlay(false);
         onErrorLineRef.current?.(message);
@@ -246,7 +227,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
 
         if (pending.mode === 'refresh' && !playingRef.current) {
-          sessionRef.current.load?.(validated);
+          sessionRef.current.load(validated);
         } else if (pending.mode !== 'play' && playingRef.current) {
           await sessionRef.current.update(validated);
         } else {
@@ -272,7 +253,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        const message = String(err?.message || err || `Could not play the ${engine.label} song`);
+        const message = String(err?.message || err || 'Could not play the PortOS Synth song');
         setPlayError(message);
         setLoadingPlay(false);
         if (pending.mode === 'play') {
@@ -318,7 +299,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
 
   const handlePlay = () => {
     if (!code.trim()) {
-      setPlayError(`There is no ${engine.label} code to play.`);
+      setPlayError('There is no PortOS Synth code to play.');
       return;
     }
     if (!frameReady) return;
@@ -344,16 +325,10 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
 
   return (
     <div className="space-y-3">
-      {compilerError && (
-        <p role="alert" className="rounded border border-port-error/50 bg-port-error/10 px-3 py-2 font-mono text-xs text-port-error">
-          {compilerError}
-        </p>
-      )}
-
       {frameDoc && (
         <iframe
           ref={frameRef}
-          title={`${engine.label} ${engine.version} compiler`}
+          title={`PortOS Synth ${SYNTH_VERSION} compiler`}
           // Opaque origin (no allow-same-origin), zero-network CSP: compiles song
           // modules into a plain JSON score without touching audio or network.
           // It shows nothing, so it takes no room; it must stay rendered to run.

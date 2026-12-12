@@ -52,7 +52,7 @@ import StudioDeck from './studio/StudioDeck';
 import { writeTrackWindows } from './studio/trackWindows';
 import StudioEditor from './studio/StudioEditor';
 import { createFrameMeter } from './studio/frameMeter';
-import ScoreStage, { SYNTH_STAGE_ENGINE } from './ScoreStage';
+import ScoreStage from './ScoreStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
@@ -149,8 +149,6 @@ const LANGUAGES = {
     docsUrl: null,
     version: SYNTH_VERSION,
     frameDoc: null,
-    scoreEngine: true,
-    stageEngine: SYNTH_STAGE_ENGINE,
     demo: SONG_SYNTH_DEMOS[0],
     // Further demos, each with its own button beside the first.
     moreDemos: SONG_SYNTH_DEMOS.slice(1),
@@ -511,7 +509,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: instructions || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
-      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && originalError ? { compileError: originalError } : {}),
+      ...(mode === 'revise' && language === 'synth' && originalError ? { compileError: originalError } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -638,7 +636,7 @@ export default function CodePanel({
   const hasCode = !!code.trim();
   const playing = frameState === 'playing';
   const lang = LANGUAGES[language];
-  const laneNames = LANGUAGES[language].scoreEngine && scorePlayback?.score?.tracks
+  const laneNames = language === 'synth' && scorePlayback?.score?.tracks
     ? scorePlayback.score.tracks.map((track) => track?.name ?? '')
     : null;
   // Lane drags rewrite one track's `.during("…")`; a track whose code has no certain place for it is not draggable.
@@ -656,7 +654,7 @@ export default function CodePanel({
     refreshScore();
   };
   const serverRendered = !!lang.serverRendered;
-  const isScoreEngine = !!lang.scoreEngine;
+  const isScoreEngine = language === 'synth';
   const parsedLayers = useMemo(
     () => (language === 'strudel' ? parseStrudelLayers(code) : null),
     [code, language],
@@ -716,7 +714,7 @@ export default function CodePanel({
       commitLayerGain(layerIndex, Number(event.currentTarget.value));
     }
   };
-  const songSeconds = LANGUAGES[language].scoreEngine ? scorePlayback?.score?.seconds : null;
+  const songSeconds = language === 'synth' ? scorePlayback?.score?.seconds : null;
   useEffect(() => {
     if (lengthTypedRef.current || !(songSeconds > 0)) return;
     setLengthInput(String(clamp(Math.ceil(songSeconds), TAKE_SEC.MIN, TAKE_SEC.MAX)));
@@ -739,7 +737,7 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
     ...(separateInputs ? { current: code } : {}),
-    ...(lang.scoreEngine && code.trim() && originalError ? { compileError: originalError } : {}),
+    ...(language === 'synth' && code.trim() && originalError ? { compileError: originalError } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
   const languagePicker = studio ? (
@@ -994,7 +992,6 @@ export default function CodePanel({
       {isScoreEngine && (
         <ScoreStage
           key={`${language}-${songKey}`}
-          engine={lang.stageEngine}
           refreshKey={scoreRefresh}
           revision={variation?.active ? variation : null}
           code={shown}

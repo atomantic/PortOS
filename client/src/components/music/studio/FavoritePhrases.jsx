@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import { MUSIC_CODE_MAX } from '../../../../../server/lib/musicCodeLimits.js';
+import { formatCount } from '../../../lib/formatters';
 import { GHOST_BTN } from '../designerStyles';
 import toast from '../../ui/Toast';
 
@@ -26,7 +28,7 @@ export function passageSource(source, score, [start, end]) {
 function readFavorites() {
   const stored = safeReadJsonStorage(KEY);
   return Array.isArray(stored) ? stored.filter((item) => typeof item?.title === 'string' && typeof item.code === 'string'
-    && item.code.length <= 20000 && item.code.trim()).slice(0, MAX) : [];
+    && item.code.length <= MUSIC_CODE_MAX && item.code.trim()).slice(0, MAX) : [];
 }
 
 export default function FavoritePhrases({ source, score, loop, disabled, canCapture, onLoad }) {
@@ -39,7 +41,7 @@ export default function FavoritePhrases({ source, score, loop, disabled, canCapt
   };
   const capture = () => {
     const code = passageSource(source, score, loop);
-    if (code.length > 20000) { toast.error('Shorten the source to fit the favorite within 20,000 characters.'); return; }
+    if (code.length > MUSIC_CODE_MAX) { toast.error(`Shorten the source to fit the favorite within ${formatCount(MUSIC_CODE_MAX)} characters.`); return; }
     const title = `${score.title || 'Sketch'} · bars ${loop[0] + 1}–${loop[1]}`;
     save([{ title, code }, ...items.filter((item) => item.code !== code)]);
   };

@@ -1,8 +1,8 @@
 /** Interpret the declarative Synth subset without executing source as JavaScript. */
 import { parse } from '@babel/parser';
-import { SONG_SYNTH_API, SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
+import { SONG_SYNTH_API, SONG_SYNTH_LIMITS, SONG_SYNTH_MODULE_NAMES } from './songSynthLanguage.js';
 
-const modules = new Set(['portos-synth', 'portos', 'synth', 'walzerjs']);
+const modules = new Set(SONG_SYNTH_MODULE_NAMES);
 const baseCalls = new Set(['note', 'sound', 'chord', 'stack']);
 const arithmetic = {
   '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b,

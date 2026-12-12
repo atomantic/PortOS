@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
-import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS, SONG_SYNTH_BUS_CONTROLS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
+import { readStudio, writeStudio, STUDIO_CURVE_NAMES, STUDIO_EFFECT_NAMES, STUDIO_VOICE_NAMES } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { midiNoteName } from '../../../lib/pianoKeyboard';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 
 const VOICE = [
-  ['attack', 0, 2, 0.003], ['decay', 0, 2, 0.2], ['sustain', 0, 1, 0.8], ['release', 0, 3, 0.08],
-  ['lpf', 20, 20000, 20000], ['pan', 0, 1, 0.5], ['gain', 0, 2, 1], ['morph', 0, 1, 0.5], ['damping', 0, 1, 0.18],
+  [0, 2, 0.003], [0, 2, 0.2], [0, 1, 0.8], [0, 3, 0.08],
+  [20, 20000, 20000], [0, 1, 0.5], [0, 2, 1], [0, 1, 0.5], [0, 1, 0.18],
 ];
-const CURVES = { volume: [0, 2, 1], buslpf: [20, 20000, 20000], delay: [0, 1, 0], room: [0, 1, 0] };
+const CURVES = [
+  [0, 2, 1],
+  [SONG_SYNTH_BUS_CONTROLS.buslpf.min, SONG_SYNTH_BUS_CONTROLS.buslpf.max, SONG_SYNTH_BUS_CONTROLS.buslpf.max],
+  [0, 1, 0], [0, 1, 0],
+];
 
 function Field({ name, value, min, max, step = 0.01, onChange }) {
   return (
@@ -22,7 +26,7 @@ function Field({ name, value, min, max, step = 0.01, onChange }) {
 
 function Automation({ patch, update }) {
   const [name, setName] = useState('volume');
-  const [low, high, initial] = CURVES[name];
+  const [low, high, initial] = CURVES[STUDIO_CURVE_NAMES.indexOf(name)];
   const values = patch.curves?.[name] ?? Array(9).fill(initial);
   const draw = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -37,7 +41,7 @@ function Automation({ patch, update }) {
     <details>
       <summary className="cursor-pointer py-2">Automation · whole song</summary>
       <select className={FIELD_CLASS} aria-label="Automation parameter" value={name} onChange={(e) => setName(e.target.value)}>
-        {Object.keys(CURVES).map((key) => <option key={key}>{key}</option>)}
+        {STUDIO_CURVE_NAMES.map((key) => <option key={key}>{key}</option>)}
       </select>
       <svg role="img" aria-label={`${name} automation, draw across the song`} className="my-2 h-24 w-full touch-none rounded bg-port-bg text-port-accent"
         viewBox="0 0 100 100" preserveAspectRatio="none"
@@ -104,11 +108,13 @@ function LayerEditor({ score, layer, patch, apply }) {
           {[...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS].map((key) => <option key={key}>{key}</option>)}
         </select>
         <div className="mt-2 grid grid-cols-2 gap-2">
-          {VOICE.filter(([key]) => (key !== 'morph' || sound === 'wavetable') && (key !== 'damping' || sound === 'string')).map(([key, min, max, initial]) => (
+          {STUDIO_VOICE_NAMES.map((key, index) => ({ key, spec: VOICE[index] })).filter(({ key }) => (key !== 'morph' || sound === 'wavetable') && (key !== 'damping' || sound === 'string')).map(({ key, spec: [min, max, initial] }) => {
+            return (
             <Field key={key} name={key} min={min} max={max} step={max > 10 ? 1 : 0.001} value={draft.voice?.[key] ?? note.p?.[key] ?? initial}
               onChange={(value) => update({ voice: { ...draft.voice, [key]: value } })} />
-          ))}
-          {['chorus', 'saturate', 'wow'].map((key) => <Field key={key} name={key} min={0} max={1}
+            );
+          })}
+          {STUDIO_EFFECT_NAMES.map((key) => <Field key={key} name={key} min={0} max={1}
             value={draft.effects?.[key] ?? (Number.isFinite(layer.bus[key]) ? layer.bus[key] : 0)}
             onChange={(value) => update({ effects: { ...draft.effects, [key]: value } })} />)}
         </div>

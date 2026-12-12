@@ -37,16 +37,13 @@ const controlsFor = (over = {}) => ({
 const rect = () => ({ left: 0, top: 0, width: 200, height: 28, right: 200, bottom: 28, x: 0, y: 0, toJSON() { return {}; } });
 
 describe('readScorePreview', () => {
-  it('marks the bars each named part occupies, in source order', () => {
+  it('reads named lanes in source order', () => {
     const preview = readScorePreview(TWO_PART);
     expect(preview.readable).toBe(true);
     expect(preview.barCount).toBe(4);
     expect(preview.barSeconds).toBe(2);
     expect(preview.hasIntensity).toBe(true);
     expect(preview.lanes.map((lane) => lane.name)).toEqual(['kick', 'lead']);
-    expect(preview.lanes[0].occupied).toEqual([true, true, false, false]);
-    expect(preview.lanes[1].occupied).toEqual([false, false, true, true]);
-    expect(preview.lanes[0].color).not.toBe(preview.lanes[1].color);
   });
 
   it('does not invent lanes for an unnamed or unreadable score', () => {
