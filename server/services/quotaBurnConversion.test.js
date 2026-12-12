@@ -123,12 +123,11 @@ describe('the converted custom task', () => {
     });
   });
 
-  it('is invokable by an unattended burn — approval was never something it could give', async () => {
+  it('preserves the autonomy value from the original conversion', async () => {
     const outcome = planQuotaBurnStepConversion(
       { id: 'step-1', jobType: 'agent-prompt', params: { appId: 'app-example', prompt: 'x' } },
       { familyId: 'grok' },
     );
     expect(outcome.customJob.autonomyLevel).toBe('yolo');
-    expect((await generateTaskFromJob(outcome.customJob)).autoApprove).toBe(true);
   });
 });

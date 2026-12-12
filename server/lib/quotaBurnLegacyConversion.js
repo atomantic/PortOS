@@ -38,8 +38,8 @@ export const AUDIT_TASK_TYPE_BY_PRESET_ID = Object.freeze({
   'copy-audit': 'documentation-content',
 });
 
-/** Autonomy a custom job needs for an UNATTENDED burn (`quotaBurnInvoke.js#unattendedApprovalRefusal`); a legacy `agent-prompt` step ran with no approval, so a converted job needing one would silently stop burning. */
-const UNATTENDED_AUTONOMY_LEVEL = 'yolo';
+// Retain the original conversion output for compatibility with older installs.
+const LEGACY_AUTONOMY_LEVEL = 'yolo';
 
 /** Workflow params a recognized preset step may have DIVERGED on, carried as per-invocation overrides. Restricted to keys `sanitizeTaskMetadata` (`lib/cos/cosValidation.js`) accepts, since the generator sanitizes run overrides through that allowlist. */
 const MATERIAL_PRESET_PARAMS = Object.freeze(['useWorktree', 'openPR', 'simplify', 'discardWorktree']);
@@ -97,7 +97,7 @@ export function buildQuotaBurnCustomJob({ id, familyId, stepId, label, appId, pr
     scheduleAnchor: null,
     enabled: runnable,
     priority: 'MEDIUM',
-    autonomyLevel: UNATTENDED_AUTONOMY_LEVEL,
+    autonomyLevel: LEGACY_AUTONOMY_LEVEL,
     promptTemplate: prompt,
     dataInputs: [],
     // No configuration form (the prompt is fully specified), stamped anyway so this record matches what `createJob` produces for the same legacy PUT (quotaBurnConversion.test.js).

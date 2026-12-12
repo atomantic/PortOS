@@ -20,7 +20,7 @@ A structured subscription refusal from a burn-dispatched agent blocks that famil
 
 A step references a task that already exists in **CoS → Schedule** or a custom scheduled agent job in **CoS → System Tasks**. The referenced task retains its saved schedule and settings. A built-in reference carries a task type and, where required, an enabled managed-app target. A custom reference points to a job ID and inherits that job's scope. A step that becomes unavailable stays in the plan with a reason until corrected.
 
-A step may override provider, model, effort and parameters for its invocation. Clearing a pin restores inheritance, and parameters merge key by key. Provider overrides must belong to the same quota family. App scope, task enablement and autonomy rules still apply. Shell/script jobs and jobs requiring approval are not burn dispatch targets. Programmatic task options live on the scheduled task. Universe bible tasks describe eligible incomplete records before requesting images. Pending render work is tracked to prevent duplicate dispatch.
+A step may override provider, model, effort and parameters for its invocation. Clearing a pin restores inheritance, and parameters merge key by key. Provider overrides must belong to the same quota family. App scope and task enablement still apply. Custom agent jobs can be queued by a burn. Work held under **CoS → Config → Approval gates** waits for approval before it runs. Shell and script jobs do not spend provider quota and are excluded. Programmatic task options live on the scheduled task. Universe bible tasks describe eligible incomplete records before requesting images. Pending render work is tracked to prevent duplicate dispatch.
 
 Audit definitions and prompts live with Scheduled Tasks. Use each audit's `params.fileIssues` mode to choose tracker-only output or implementation. For file-only work, the normal issue filing and dispatch-label rules apply. Existing legacy task/preset conversion remains compatibility input. Add new actions to the real scheduled-task catalog.
 
@@ -28,7 +28,7 @@ Audit definitions and prompts live with Scheduled Tasks. Use each audit's `param
 
 ## Charging exactly once
 
-Programmatic work charges when the handler returns successfully. A custom job charges when a new task is persisted. Built-in tasks dispatched through the on-demand engines take a reservation until an accepted task with the same `quotaBurnRequestId` is persisted. Reservations hold cap slots and prevent duplicate dispatch. Settlement charges an accepted request once, or releases a refused one uncharged. Unreadable reservation or task data defers work. Status reads never settle reservations.
+Programmatic work charges when the handler returns successfully. A custom job charges when a new task is persisted, including a task waiting for approval. Built-in tasks dispatched through the on-demand engines take a reservation until an accepted task with the same `quotaBurnRequestId` is persisted. Reservations hold cap slots and prevent duplicate dispatch. Settlement charges an accepted request once, or releases a refused one uncharged. Unreadable reservation or task data defers work. Status reads never settle reservations.
 
 ## Manual runs
 
