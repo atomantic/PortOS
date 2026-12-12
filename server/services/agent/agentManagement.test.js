@@ -1440,16 +1440,17 @@ describe('pauseAgent — runner branch', () => {
       description: 'Runner task',
       metadata: {}
     });
-    pauseAgentViaRunner.mockResolvedValue({ success: true });
+    pauseAgentViaRunner.mockImplementationOnce(async (agentId) => {
+      expect(pausedAgents.has(agentId)).toBe(true);
+      return { success: true };
+    });
 
     const result = await pauseAgent('runner-agent-1', 'cost limit');
 
     expect(result).toMatchObject({ success: true, agentId: 'runner-agent-1', mode: 'runner' });
     expect(pauseAgentViaRunner).toHaveBeenCalledWith('runner-agent-1', 'cost limit');
-    // Agent must be removed from runnerAgents after a successful pause
     expect(runnerAgents.has('runner-agent-1')).toBe(false);
-    // pausedAgents is cleared by markAgentPaused + runnerAgents.delete path,
-    // but the Set entry is set during the call. Verify overall success persisted.
+    expect(pausedAgents.has('runner-agent-1')).toBe(true);
     expect(updateAgent).toHaveBeenCalledWith('runner-agent-1', expect.objectContaining({
       status: 'paused',
       metadata: expect.objectContaining({ phase: 'paused', pauseReason: 'cost limit' })

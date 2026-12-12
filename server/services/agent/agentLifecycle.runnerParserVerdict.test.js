@@ -156,6 +156,16 @@ describe('handleAgentCompletion — runner verdict after a server restart (no ru
     getTaskById.mockResolvedValue({ id: 'task-1', status: 'in_progress', taskType: 'user', metadata: {} });
   });
 
+  it('replays persisted cleanup for a duplicate completion after a server restart', async () => {
+    const record = { agentId: AGENT_ID, status: 'completed', taskId: 'task-1', metadata: {} };
+    getAgent.mockResolvedValueOnce(record);
+
+    await handleAgentCompletion(AGENT_ID, 143, false, 1000);
+
+    expect(replayAgentCompletionCleanup).toHaveBeenCalledExactlyOnceWith(record);
+    expect(finalizeAgent).not.toHaveBeenCalled();
+  });
+
   it('retires a usage-limit stop as a failure and never lets an existing commit promote the task', async () => {
     await handleAgentCompletion(AGENT_ID, 0, true, 1000, { fallbackAnalysis: { ...USAGE_LIMIT, message: 'Usage limit reached' } });
     expect(retireDeadAgent).toHaveBeenCalledWith(expect.objectContaining({

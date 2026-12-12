@@ -79,12 +79,13 @@ import { getActiveAgentIds, protectedAgentIds, setUseRunner } from './agentState
 import { buildCliSpawnConfig, spawnDirectly } from './agentCliSpawning.js';
 import { spawnTuiAgent } from './agentTuiSpawning.js';
 import { getAccount, resolveGitHubAccountEnv } from '../github/githubAccounts.js';
+import * as notificationAuth from '../github/githubNotificationAgentAuth.js';
 import { execGh } from '../github/github.js';
 import { createAgentRun } from './agentRunTracking.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
 import { updateAppLayeredIntelligence } from '../apps.js';
 import { updateTask } from '../cos/cosTaskStore.js';
-import { emitLog } from '../cos/cosEvents.js';
+import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 
@@ -304,6 +305,19 @@ describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', (
     expect(spawnDirectly).not.toHaveBeenCalled();
   });
 
+  it('blocks without launching when binding the checkout rejects', async () => {
+    updateClaimOwnership.mockRejectedValueOnce(new Error('binding unavailable'));
+    const context = newContext();
+
+    await expect(dispatchAgentRun(context)).resolves.toBeNull();
+
+    expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith({
+      category: 'worktree-failed', reason: expect.stringContaining('binding unavailable'),
+    });
+    expect(markAppIssueClaimed).not.toHaveBeenCalled();
+    expect(spawnDirectly).not.toHaveBeenCalled();
+  });
+
   it('still launches when the forge markers cannot be set', async () => {
     markAppIssueClaimed.mockRejectedValueOnce(new Error('could not set assignee'));
     await dispatchAgentRun(newContext());
@@ -338,6 +352,21 @@ describe('dispatchAgentRun ownership window', () => {
     expect(spawnDirectly).not.toHaveBeenCalled();
     expect(getActiveAgentIds()).not.toContain(context.agentId);
   });
+
+  it('holds the release without persisting a block when preflight rejects', async () => {
+    const context = newContext();
+    context.task = { ...task, metadata: { analysisType: 'do-release', app: 'portos-default' } };
+    releasePreflight.mockRejectedValueOnce(new Error('preflight unavailable'));
+
+    await expect(dispatchAgentRun(context)).resolves.toBeNull();
+
+    expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith({
+      reason: 'described release-preflight-unavailable', persist: false,
+    });
+    expect(prepareAgentWorkspace).not.toHaveBeenCalled();
+    expect(spawnDirectly).not.toHaveBeenCalled();
+  });
+
   it('starts a managed app release with its own publication workflow', async () => {
     const context = newContext();
     context.task = { ...task, metadata: { analysisType: 'do-release', app: 'example-app' } };
@@ -482,6 +511,7 @@ describe('dispatchAgentRun ownership window', () => {
     });
     expect(await dispatchAgentRun(context)).toBeNull();
     expect(context.cleanupOnError).toHaveBeenCalledWith('no workspace');
+    expect(cosEvents.emit).toHaveBeenCalledWith('agent:error', { taskId: task.id, error: 'no workspace' });
     expect(getActiveAgentIds()).not.toContain('agent-x');
   });
 
@@ -508,6 +538,39 @@ describe('dispatchAgentRun GitHub inbox account binding', () => {
     execGh.mockReset().mockResolvedValue(JSON.stringify({ id: 42, login: account.login, name: 'Inbox User', email: null }));
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['githubNotificationAccount', 'githubNotificationResolve', 'githubSecurityFix', 'githubAccount'])(
+    'refuses a public-content review carrying %s before resolving credentials',
+    async (metadataKey) => {
+      f.tui = true;
+      f.provider = { id: 'grok-tui', type: 'tui', command: 'grok' };
+      const resolveNotificationAgentEnv = vi.spyOn(notificationAuth, 'resolveNotificationAgentEnv').mockResolvedValue({});
+      const spawnViaRunner = vi.fn();
+      const context = newContext();
+      context.task = { ...task, metadata: {
+        app: 'example-app',
+        executionProfile: 'public-review-gate',
+        pipeline: { securityScan: { completed: true, status: 'passed', safePrCount: 1 } },
+        [metadataKey]: binding,
+      } };
+
+      try {
+        await expect(dispatchAgentRun(context, { spawnViaRunner })).resolves.toBeNull();
+
+        expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          category: 'github-inbox-account-unavailable',
+        }));
+        expect(resolveNotificationAgentEnv).not.toHaveBeenCalled();
+        expect(prepareAgentWorkspace).not.toHaveBeenCalled();
+        expect(registerAgent).not.toHaveBeenCalled();
+        expect(spawnDirectly).not.toHaveBeenCalled();
+        expect(spawnTuiAgent).not.toHaveBeenCalled();
+        expect(spawnViaRunner).not.toHaveBeenCalled();
+      } finally {
+        resolveNotificationAgentEnv.mockRestore();
+      }
+    },
+  );
 
   it.each(['direct', 'tui', 'runner'].flatMap(mode => ['config-binding', 'viewer-selector'].map(bindingType => [mode, bindingType])))('launches %s from %s, overriding unrelated provider credentials without persisting them', async (mode, bindingType) => {
     f.provider.envVars = { GH_TOKEN: 'portos-a-token', GITHUB_TOKEN: 'provider-a-token', EXAMPLE_FLAG: 'kept' };

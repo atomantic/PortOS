@@ -120,6 +120,7 @@ vi.mock('../../lib/gitCommitProbe.js', async importOriginal => ({
 import { handleAgentCompletion, spawnViaRunner } from './agentLifecycle.js';
 import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { resolveForgeTokenEnv } from '../forgeAuth.js';
+import { cosEvents } from '../cos/cosEvents.js';
 import { spawnAgentViaRunner, RUNNER_SPAWN_REFUSED, RUNNER_SPAWN_AMBIGUOUS } from '../cos/cosRunnerClient.js';
 import { completeAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { completeAgentRun } from './agentRunTracking.js';
@@ -258,6 +259,7 @@ describe('spawnViaRunner — the runner rejects the spawn', () => {
     // #2344 null validation sentinel) — doing them here as well would double-write.
     expect(completeAgent).not.toHaveBeenCalled();
     expect(completeAgentRun).not.toHaveBeenCalled();
+    expect(cosEvents.emit).toHaveBeenCalledWith('agent:error', { agentId: 'agent-1', taskId: 'task-1', error: REJECTION });
   });
 
   it('classifies the rejection under the spawn-rejected reason, carrying the runner message', async () => {
