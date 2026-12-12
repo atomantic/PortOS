@@ -23,6 +23,9 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
+import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import Drawer from '../components/Drawer';
 import DirectiveComposer from '../components/creative-director/DirectiveComposer.jsx';
 import CreativeDirectorModelsDrawer from '../components/creative-director/CreativeDirectorModelsDrawer.jsx';
@@ -55,7 +58,9 @@ export default function CreativeDirector() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { items: projects, setItems: setProjects, state: projectsState, error: projectsError, retry: retryProjects } = useListResource(fetchProjectList);
+  const { items: projects, setItems: setProjects, state: projectsState, error: projectsError, retry: retryProjects } = useListResource(fetchProjectList, { retainOnRetry: true });
+  useSocketEvent('creative-director:project:changed', retryProjects, { reconcile: retryProjects });
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const loading = projectsState === 'loading';
   const [showForm, setShowForm] = useState(false);
   const videoDraftOpen = searchParams.get('new') === 'video';
@@ -220,9 +225,7 @@ export default function CreativeDirector() {
     navigate(`/creative-director/${created.id}/plan`);
   };
 
-  // Optimistic-update the row in place rather than refetching the whole list
-  // (per AGENTS.md "Reactive UI updates"). The detail page's poll picks up the
-  // server's authoritative status within 5s if anything diverges.
+  // Keep this page's actions responsive while socket changes reconcile the list.
   const handleStart = async (id) => {
     try {
       await startCreativeDirectorProject(id, { silent: true });
@@ -244,8 +247,6 @@ export default function CreativeDirector() {
   };
 
   const handleDelete = async (id) => {
-    // No confirmation modal yet — destructive but reversible if you re-create.
-    // Future: inline two-click confirm pattern.
     try {
       await deleteCreativeDirectorProject(id, { silent: true });
       setProjects((prev) => prev.filter((p) => p.id !== id));
@@ -543,9 +544,19 @@ export default function CreativeDirector() {
                     <Play className="w-3 h-3" /> Start
                   </button>
                 )}
-                <button onClick={() => handleDelete(p.id)} aria-label="Delete" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error">
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                {isConfirming(p.id) ? (
+                  <ConfirmButtonPair
+                    prompt="Delete project?"
+                    ariaLabel={`Confirm delete project ${p.name}`}
+                    confirmAriaLabel={`Delete project ${p.name}`}
+                    onConfirm={() => confirmDelete(() => handleDelete(p.id))}
+                    onCancel={cancelDelete}
+                  />
+                ) : (
+                  <button type="button" onClick={() => requestDelete(p.id)} aria-label={`Delete project ${p.name}`} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             </div>
           )}

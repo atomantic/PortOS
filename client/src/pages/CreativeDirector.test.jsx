@@ -6,6 +6,9 @@ vi.mock('../services/apiTracks.js', async (importOriginal) => ({
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+const socketHandlers = vi.hoisted(() => ({}));
+vi.mock('../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }) }));
 import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeDirector.js', () => ({
@@ -296,6 +299,24 @@ describe('CreativeDirector failed list read', () => {
     expect(screen.queryByText(/All projects/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'Open Existing project' })).toBeInTheDocument();
+  });
+});
+
+describe('CreativeDirector list updates', () => {
+  it('refreshes from project change events and waits for confirmation before deleting', async () => {
+    vi.clearAllMocks();
+    cdApi.listCreativeDirectorProjects
+      .mockResolvedValueOnce([{ id: 'project-example', name: 'Example project', status: 'rendering', workspace: 'video' }])
+      .mockResolvedValueOnce([{ id: 'project-example', name: 'Example project', status: 'complete', workspace: 'video', sceneCount: 2, acceptedSceneCount: 2 }]);
+    const user = userEvent.setup();
+    await renderPage();
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'project-example' }); });
+    expect(await screen.findByText('complete')).toBeInTheDocument();
+    expect(screen.getByText('2/2 scenes accepted')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete project Example project' }));
+    expect(cdApi.deleteCreativeDirectorProject).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete project Example project' }));
+    await waitFor(() => expect(cdApi.deleteCreativeDirectorProject).toHaveBeenCalledWith('project-example', { silent: true }));
   });
 });
 
