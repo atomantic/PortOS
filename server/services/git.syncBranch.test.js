@@ -81,7 +81,45 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     expect(await readFile(join(repo, 'local.txt'), 'utf8')).toBe('local change\n');
     expect(await readFile(join(repo, 'remote.txt'), 'utf8')).toBe('remote change\n');
     observation.afterPull = null;
-    expect(await syncBranch(repo, 'main')).toMatchObject({ success: true });
+    expect(await syncBranch(repo)).toMatchObject({ success: true, pulled: true, pushed: true });
+  });
+
+  it('refuses sync for another branch and preserves both branch tips and the working tree', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo } = sandbox;
+    const main = await head(repo);
+    await execGit(['checkout', '-b', 'feature'], repo);
+    await commitFile(repo, 'feature.txt', 'feature work\n');
+    const feature = await head(repo);
+    await execGit(['push', '-u', 'origin', 'feature'], repo);
+    await execGit(['checkout', 'main'], repo);
+    await writeFile(join(repo, 'initial.txt'), 'uncommitted work\n');
+    observation.commands = [];
+
+    expect(await syncBranch(repo, 'feature')).toEqual({
+      success: false, pulled: false, pushed: false, error: 'Check out feature before syncing it.'
+    });
+    expect(observation.commands.some(args => ['pull', 'push'].includes(args[0]))).toBe(false);
+    expect((await execGit(['branch', '--show-current'], repo)).stdout.trim()).toBe('main');
+    expect(await head(repo)).toBe(main);
+    expect((await execGit(['rev-parse', 'refs/heads/feature'], repo)).stdout.trim()).toBe(feature);
+    expect(await readFile(join(repo, 'initial.txt'), 'utf8')).toBe('uncommitted work\n');
+    expect(existsSync(join(repo, 'feature.txt'))).toBe(false);
+  });
+
+  it('refuses to sync a detached checkout with or without an explicit branch', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo } = sandbox;
+    await execGit(['checkout', '--detach', 'main'], repo);
+    observation.commands = [];
+
+    expect(await syncBranch(repo, 'main')).toMatchObject({
+      success: false, pulled: false, pushed: false, error: 'Check out main before syncing it.'
+    });
+    expect(await syncBranch(repo)).toMatchObject({
+      success: false, pulled: false, pushed: false, error: 'Check out a branch before syncing.'
+    });
+    expect(observation.commands.some(args => ['pull', 'push'].includes(args[0]))).toBe(false);
   });
 
   it('preserves a conflicting rebase and its autostash for explicit recovery without pushing', async () => {

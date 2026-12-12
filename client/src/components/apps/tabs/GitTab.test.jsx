@@ -17,6 +17,7 @@ vi.mock('../../../services/apiGit.js', () => ({
   rebaseAndPushDefaultBranch: vi.fn(),
   getGitDiff: vi.fn(),
   mergeBranch: vi.fn(),
+  syncBranch: vi.fn(),
   stageFiles: vi.fn(),
   unstageFiles: vi.fn(),
   cleanupMergedBranches: vi.fn(),
@@ -43,6 +44,7 @@ import {
   updateBranches,
   getGitDiff,
   mergeBranch,
+  syncBranch,
   unstageFiles,
   cleanupMergedBranches,
   resetToDefaultBranch,
@@ -752,12 +754,26 @@ describe('GitTab branch row accessibility', () => {
     });
   });
 
+  it('offers Sync only for the current tracking branch and shows a stale checkout refusal', async () => {
+    getGitInfo.mockResolvedValue({ ...GIT_INFO, branch: 'main' });
+    syncBranch.mockResolvedValueOnce({ success: false, error: 'Check out main before syncing it.' });
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    const sync = await screen.findByRole('button', { name: 'Sync main' });
+    expect(screen.getAllByRole('button', { name: /^Sync / })).toEqual([sync]);
+    fireEvent.click(sync);
+
+    expect(syncBranch).toHaveBeenCalledWith('/repo', 'main');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Sync failed: Check out main before syncing it.'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('labels branch-row actions with branch names, marks icons decorative, and manages inline confirm focus', async () => {
     render(<GitTab appId="x" appName="App" repoPath="/repo" />);
 
     const checkoutLocal = await screen.findByRole('button', { name: 'Checkout feature/work' });
     const pushLocal = screen.getByRole('button', { name: 'Push feature/work' });
-    const syncLocal = screen.getByRole('button', { name: 'Sync feature/work' });
+    const syncLocal = screen.getByRole('button', { name: 'Sync main' });
     const checkoutRemote = screen.getByRole('button', { name: 'Checkout origin/remote-only locally' });
     const deleteRemote = screen.getByRole('button', { name: 'Delete branch origin/remote-only' });
 

@@ -534,6 +534,17 @@ describe('git routes — body validation (#9154)', () => {
     }
   );
 
+  it('POST /sync returns the checkout refusal for a non-current branch', async () => {
+    const refusal = { success: false, pulled: false, pushed: false, error: 'Check out feature before syncing it.' };
+    gitSyncService.syncBranch.mockResolvedValueOnce(refusal);
+
+    const res = await request(makeApp()).post('/api/git/sync').send({ path: P, branch: 'feature' });
+
+    expect(gitSyncService.syncBranch).toHaveBeenCalledWith(P, 'feature');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(refusal);
+  });
+
   it('POST /branch-comparison rejects option-shaped base/head', async () => {
     for (const body of [{ base: '-f' }, { head: '--force' }, { base: 'a..b' }]) {
       const res = await request(makeApp()).post('/api/git/branch-comparison').send({ path: P, ...body });

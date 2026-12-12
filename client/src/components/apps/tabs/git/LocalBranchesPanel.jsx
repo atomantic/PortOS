@@ -84,7 +84,7 @@ function LocalBranchRow({ branch, actions }) {
             )}
           </button>
         )}
-        {branch.tracking && (
+        {branch.current && branch.tracking && (
           <button
             onClick={() => handleSync(branch.name)}
             disabled={syncing === branch.name}

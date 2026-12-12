@@ -375,9 +375,7 @@ async function updateDefaultBranchAdmitted(dir, expectedRuntime) {
   };
 }
 
-/**
- * Sync branch - pull then push
- */
+/** Sync the checked-out branch with pull --rebase, then push. */
 export async function syncBranch(dir, branch = null) {
   return withCheckoutMutation(dir, () => syncBranchAdmitted(dir, branch), { exclusive: true });
 }
@@ -445,7 +443,11 @@ async function syncBranchAdmitted(dir, branch = null) {
   if (operationInProgress()) {
     return refused('Finish the Git operation already in progress before syncing.');
   }
-  const currentBranch = branch || await getBranch(dir);
+  const currentBranch = (await execGit(['branch', '--show-current'], dir)).stdout.trim();
+  // Pull rebases the checkout, regardless of which remote branch it fetches.
+  if (!currentBranch || (branch && branch !== currentBranch)) {
+    return refused(branch ? `Check out ${branch} before syncing it.` : 'Check out a branch before syncing.');
+  }
   const pullResult = await execGit(['pull', '--rebase', '--autostash', 'origin', currentBranch], dir, { ignoreExitCode: true });
   if (pullResult.exitCode !== 0 || pullResult.terminated) {
     // Preserve shared-checkout recovery: git has no generation-conditioned abort.
