@@ -13,14 +13,14 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useStyleSourceLists } from '../components/media/UniverseMoodBoardPicker';
 import { uuidv4 } from '../lib/uuid';
-import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage';
+import { safeListStorageKeys, safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage';
 import AsciiImageLoop from '../components/codeAnimation/AsciiImageLoop';
 import BenchmarkTaskPanel from '../components/codeAnimation/BenchmarkTaskPanel';
 import BriefInputSection from '../components/codeAnimation/BriefInputSection';
 import ReferenceAssetsSection from '../components/codeAnimation/ReferenceAssetsSection';
 import GenerationOutputSection from '../components/codeAnimation/GenerationOutputSection';
 import useCodeAnimationRunner from '../components/codeAnimation/useCodeAnimationRunner';
-import { DRAFT_KEY } from '../components/codeAnimation/codeAnimationDraft';
+import { DRAFT_KEY, isPristineDraft } from '../components/codeAnimation/codeAnimationDraft';
 
 const TABS = buildPageNavTabs(getPageNavTabs('code-animation'), { run: { icon: FileCode2 }, gallery: { icon: Images }, production: { icon: Film } }, 'Code Animation');
 
@@ -93,7 +93,7 @@ function FastCodeAnimation() {
 // Route-mounted lanes keep inactive galleries and provider calls idle.
 function NewCodeAnimation() {
   const { search } = useLocation();
-  const [id] = useState(uuidv4);
+  const [id, setId] = useState(() => new URLSearchParams(search).has('gif') ? uuidv4() : null);
   useEffect(() => {
     if (new URLSearchParams(search).has('gif')) {
       const key = `${DRAFT_KEY}.${id}`;
@@ -108,11 +108,31 @@ function NewCodeAnimation() {
     // Carry the pre-UUID draft forward without sharing it with future projects.
     const legacy = safeReadJsonStorage(DRAFT_KEY, null);
     if (legacy) {
-      const key = `${DRAFT_KEY}.${id}`;
+      const legacyId = uuidv4();
+      const key = `${DRAFT_KEY}.${legacyId}`;
       safeWriteJsonStorage(key, legacy);
-      if (safeReadJsonStorage(key, null)) safeRemoveStorage(DRAFT_KEY);
+      if (safeReadJsonStorage(key, null)) {
+        safeRemoveStorage(DRAFT_KEY);
+        setId(legacyId);
+        return;
+      }
     }
-  }, [id, search]);
+    const prefix = `${DRAFT_KEY}.`;
+    const pristine = [];
+    for (const key of safeListStorageKeys()) {
+      if (!key?.startsWith(prefix)) continue;
+      const stored = safeReadJsonStorage(key, null);
+      if (isPristineDraft(stored)) pristine.push({ key, id: key.slice(prefix.length) });
+    }
+    if (pristine.length) {
+      const [first, ...duplicates] = pristine;
+      for (const duplicate of duplicates) safeRemoveStorage(duplicate.key);
+      setId(first.id);
+      return;
+    }
+    setId(uuidv4());
+  }, [search]);
+  if (!id) return null;
   return <Navigate to={`/code-animation/drafts/${id}${search}`} replace />;
 }
 

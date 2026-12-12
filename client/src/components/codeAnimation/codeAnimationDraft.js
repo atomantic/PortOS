@@ -35,8 +35,7 @@ const readBase = (value) => (isRecord(value) && typeof value.jobId === 'string' 
   ? { jobId: value.jobId, title: typeof value.title === 'string' ? value.title : '', durationSeconds: Number.isFinite(value.durationSeconds) ? value.durationSeconds : null }
   : null);
 
-export const loadDraft = (key = DRAFT_KEY) => {
-  const stored = safeReadJsonStorage(key, null);
+const normalizeDraft = (stored) => {
   if (!isRecord(stored)) return DEFAULT_DRAFT;
   const format = isRecord(stored.format) ? stored.format : {};
   const referenceImages = Array.isArray(stored.referenceImages)
@@ -97,6 +96,18 @@ export const loadDraft = (key = DRAFT_KEY) => {
     interactive: typeof stored.interactive === 'boolean' ? stored.interactive : DEFAULT_DRAFT.interactive,
     base: readBase(stored.base),
   };
+};
+
+export const loadDraft = (key = DRAFT_KEY) => normalizeDraft(safeReadJsonStorage(key, null));
+
+// Only remove a stored entry when it is valid and contains no user work.
+// loadDraft intentionally normalizes malformed fields for display, so compare
+// the stored JSON shape too before treating its normalized value as pristine.
+export const isPristineDraft = (stored) => {
+  if (!isRecord(stored)) return false;
+  const normalized = normalizeDraft(stored);
+  return JSON.stringify(normalized) === JSON.stringify(DEFAULT_DRAFT)
+    && JSON.stringify(stored) === JSON.stringify(normalized);
 };
 
 // The mood-board choice as the server reads it: an ABSENT moodBoardId follows

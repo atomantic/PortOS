@@ -16,6 +16,16 @@ export const safeReadStorage = (key) => {
   }
 };
 
+// Enumerate keys without letting blocked storage or a sandboxed context throw.
+export const safeListStorageKeys = () => {
+  try {
+    const storage = globalThis.localStorage;
+    return storage ? Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+};
+
 // Parse a JSON value from storage, returning the caller's fallback for a missing,
 // inaccessible, or corrupt entry. Keeps JSON.parse's exception boundary beside
 // the storage boundary so feature code never needs its own try/catch.
