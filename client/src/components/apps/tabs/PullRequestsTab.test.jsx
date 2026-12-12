@@ -84,6 +84,7 @@ const PULL_REQUEST = {
   createdAt: '2026-08-01T00:00:00Z',
   updatedAt: '2026-08-02T00:00:00Z',
   isDraft: false,
+  headSha: 'a'.repeat(40),
   headBranch: 'fix/save-path',
   baseBranch: 'main',
   reviewDecision: 'CHANGES_REQUESTED',
@@ -596,7 +597,7 @@ describe('PullRequestsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Merge #17/ }));
 
     await waitFor(() => expect(mergeAppPullRequest).toHaveBeenCalledWith(
-      'app-1', 17, { method: 'squash', deleteBranch: true },
+      'app-1', 17, { method: 'squash', deleteBranch: true, expectedHeadSha: PULL_REQUEST.headSha },
     ));
     expect(toastMock.success).toHaveBeenCalledWith(expect.stringContaining('Merged GitHub #17'));
     await waitFor(() => expect(screen.queryByText('Fix the save path')).not.toBeInTheDocument());
@@ -610,8 +611,46 @@ describe('PullRequestsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Merge #17/ }));
 
     await waitFor(() => expect(mergeAppPullRequest).toHaveBeenCalledWith(
-      'app-1', 17, { method: 'merge', deleteBranch: false },
+      'app-1', 17, { method: 'merge', deleteBranch: false, expectedHeadSha: PULL_REQUEST.headSha },
     ));
+  });
+
+  it('refreshes a stale head and requires a new confirmation', async () => {
+    const newHead = 'b'.repeat(40);
+    const message = 'Request #17 has new commits. Review the current request before merging.';
+    getAppPullRequests.mockResolvedValueOnce(okPayload([PULL_REQUEST]))
+      .mockResolvedValueOnce(okPayload([{ ...PULL_REQUEST, headSha: newHead, title: 'Fix the save path (updated)' }]));
+    mergeAppPullRequest.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'PULL_REQUEST_HEAD_CHANGED' }));
+
+    await renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /^Merge$/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Merge #17/ }));
+    });
+
+    await screen.findByText('Fix the save path (updated)');
+    expect(toastMock.error).toHaveBeenCalledWith(message);
+    expect(screen.queryByRole('button', { name: /Merge #17/ })).not.toBeInTheDocument();
+    expect(mergeAppPullRequest).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Merge$/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Merge #17/ }));
+    });
+    expect(mergeAppPullRequest).toHaveBeenLastCalledWith(
+      'app-1', 17, { method: 'merge', deleteBranch: true, expectedHeadSha: newHead },
+    );
+  });
+
+  it('refuses to submit an unpinned merge when the row has no head', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST, headSha: null }]));
+
+    await renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /^Merge$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Merge #17/ }));
+
+    expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('commit for #17 is unavailable'));
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   describe('a merge refused for a missing token scope', () => {

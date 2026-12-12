@@ -77,6 +77,8 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
   // so it never cancels the rest of a page load still in flight.
   const retryApp = useCallback((appId) => run(jobsFor([appId])), [run, jobsFor]);
 
+  const refreshPullRequests = useCallback(appId => run([{ kind: 'pullRequests', appId }]), [run]);
+
   const onPullRequestMerged = useCallback((appId, number) => {
     setLists(prev => {
       const entry = prev.pullRequests[appId];
@@ -92,13 +94,13 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
         },
       };
     });
-    return run([{ kind: 'pullRequests', appId }]);
-  }, [run]);
+    return refreshPullRequests(appId);
+  }, [refreshPullRequests]);
 
   useEffect(() => {
     if (!appKey) return;
     refresh();
   }, [appKey, refresh]);
 
-  return { lists, refresh, retryApp, onPullRequestMerged };
+  return { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged };
 }

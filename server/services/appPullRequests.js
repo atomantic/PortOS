@@ -122,6 +122,7 @@ function normalizeGitlabPullRequest(mr) {
     createdAt: typeof mr?.created_at === 'string' ? mr.created_at : null,
     updatedAt: typeof mr?.updated_at === 'string' ? mr.updated_at : null,
     isDraft: mr?.draft === true || mr?.work_in_progress === true,
+    headSha: typeof mr?.sha === 'string' ? mr.sha : null,
     headBranch: typeof mr?.source_branch === 'string' ? mr.source_branch : '',
     baseBranch: typeof mr?.target_branch === 'string' ? mr.target_branch : '',
     reviewDecision: normalizeGitlabReviewDecision(mr),

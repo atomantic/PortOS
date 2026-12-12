@@ -111,24 +111,41 @@ describe('mergeAppPullRequest', () => {
     });
   });
 
-  it('merges a GitLab request immediately instead of waiting on its pipeline', async () => {
+  it('pins the immediate GitLab merge to the source head', async () => {
     resolveAppForgeTarget.mockResolvedValue({
       tracker: 'gitlab',
       target: { forge: 'gitlab', fullName: 'acme/widget', repoSpec: null, apiHost: null },
     });
 
-    const result = await mergeAppPullRequest(APP, PR, { method: 'rebase', deleteBranch: true });
+    const result = await mergeAppPullRequest(APP, PR, { method: 'squash', deleteBranch: true });
 
-    expect(result).toMatchObject({ ok: true, method: 'rebase', deletedBranch: true });
+    expect(result).toMatchObject({ ok: true, method: 'squash', deletedBranch: true });
     expect(execGlab).toHaveBeenCalledWith(
-      ['mr', 'merge', '17', '--yes', '--when-pipeline-succeeds=false', '--rebase', '--remove-source-branch'],
+      ['mr', 'merge', '17', '--yes', '--when-pipeline-succeeds=false', '--squash', '--remove-source-branch', '--sha', PR.headSha],
       '/repo',
       expect.any(Number),
       { env: { GH_TOKEN: 'x' }, rejectOnError: true },
     );
   });
 
-  it('retries without the immediate-merge flag on a glab that renamed it', async () => {
+  it('refuses a pinned GitLab rebase and preserves rebase for legacy callers', async () => {
+    resolveAppForgeTarget.mockResolvedValue({
+      tracker: 'gitlab',
+      target: { forge: 'gitlab', fullName: 'acme/widget', repoSpec: null, apiHost: null },
+    });
+
+    expect(await mergeAppPullRequest(APP, PR, { method: 'rebase', expectedHeadSha: PR.headSha })).toMatchObject({
+      ok: false,
+      code: 'method-not-allowed',
+      error: expect.stringContaining('Rebase the source branch separately'),
+    });
+    expect(execGlab).not.toHaveBeenCalled();
+
+    expect(await mergeAppPullRequest(APP, PR, { method: 'rebase' })).toMatchObject({ ok: true, method: 'rebase' });
+    expect(execGlab.mock.calls[0][0]).toEqual(['mr', 'merge', '17', '--yes', '--when-pipeline-succeeds=false', '--rebase']);
+  });
+
+  it('keeps the source pin when retrying without the legacy immediate-merge flag', async () => {
     resolveAppForgeTarget.mockResolvedValue({
       tracker: 'gitlab',
       target: { forge: 'gitlab', fullName: 'acme/widget', repoSpec: null, apiHost: null },
@@ -139,7 +156,17 @@ describe('mergeAppPullRequest', () => {
 
     expect(result).toMatchObject({ ok: true, method: 'merge' });
     expect(execGlab).toHaveBeenCalledTimes(2);
-    expect(execGlab.mock.calls[1][0]).toEqual(['mr', 'merge', '17', '--yes']);
+    expect(execGlab.mock.calls[1][0]).toEqual(['mr', 'merge', '17', '--yes', '--sha', PR.headSha]);
+  });
+
+  it('refuses a GitLab merge when the source head is unavailable', async () => {
+    resolveAppForgeTarget.mockResolvedValue({
+      tracker: 'gitlab',
+      target: { forge: 'gitlab', fullName: 'acme/widget', repoSpec: null, apiHost: null },
+    });
+
+    expect(await mergeAppPullRequest(APP, { ...PR, headSha: null })).toMatchObject({ ok: false, code: 'invalid-head' });
+    expect(execGlab).not.toHaveBeenCalled();
   });
 
   it('refuses a forge it cannot merge on', async () => {

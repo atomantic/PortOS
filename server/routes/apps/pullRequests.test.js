@@ -53,6 +53,7 @@ const PULL_REQUEST = {
   title: 'Fix the save path',
   url: 'https://github.com/acme/widget/pull/17',
   author: 'alice',
+  headSha: 'a'.repeat(40),
   headBranch: 'fix/save-path',
   baseBranch: 'main',
 };
@@ -712,22 +713,43 @@ describe('app pull-request routes', () => {
     expect(response.body.pullRequests[0].doReviewAction).toEqual({ taskId: 'task-doreview-live', status: 'pending' });
   });
 
-  it('merges a request directly, with no agent queued', async () => {
+  it('merges the displayed request head directly, with no agent queued', async () => {
     mergeAppPullRequest.mockResolvedValue({ ok: true, method: 'squash', deletedBranch: true });
 
     const response = await request(app).post('/api/apps/app-001/pull-requests/17/merge')
-      .send({ method: 'squash', deleteBranch: true });
+      .send({ method: 'squash', deleteBranch: true, expectedHeadSha: PULL_REQUEST.headSha.toUpperCase() });
 
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ number: 17, merged: true, method: 'squash', deletedBranch: true });
-    expect(mergeAppPullRequest).toHaveBeenCalledWith(APP, expect.objectContaining({ number: 17 }), {
+    expect(mergeAppPullRequest).toHaveBeenCalledWith(APP, expect.objectContaining({ number: 17, headSha: PULL_REQUEST.headSha }), {
       method: 'squash',
       deleteBranch: true,
+      expectedHeadSha: PULL_REQUEST.headSha,
     });
     // The whole point of this action: nothing is queued and no model is spent.
     expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
     expect(spawnPrDoReviewTask).not.toHaveBeenCalled();
     expect(triggerOnDemandTask).not.toHaveBeenCalled();
+  });
+
+  it.each(['github', 'gitlab'])('refuses to merge a %s request when the displayed head is stale', async forge => {
+    listAppPullRequests.mockResolvedValue({ ...listResult(), forge });
+
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/merge')
+      .send({ expectedHeadSha: 'b'.repeat(40) });
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('PULL_REQUEST_HEAD_CHANGED');
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed head before reading the forge', async () => {
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/merge')
+      .send({ expectedHeadSha: `${PULL_REQUEST.headSha}\n` });
+
+    expect(response.status).toBe(400);
+    expect(listAppPullRequests).not.toHaveBeenCalled();
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   it('defaults an unqualified merge to a merge commit that keeps the branch', async () => {

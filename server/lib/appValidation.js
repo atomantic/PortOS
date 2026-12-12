@@ -353,12 +353,12 @@ export const pullRequestParamsSchema = z.object({
   number: z.coerce.number().int().positive(),
 });
 
-// The direct merge's only inputs; the tab always sends both. A caller that omits
-// `deleteBranch` gets the conservative answer — the flag is irreversible on the
-// forge, and the merge service refuses it outright for a long-lived head.
+// The tab pins its displayed head; older callers may omit it. The merge
+// service also keeps long-lived branches regardless of the requested deletion.
 export const pullRequestMergeSchema = z.object({
   method: z.enum(MERGE_METHODS).optional(),
   deleteBranch: z.boolean().optional(),
+  expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase().optional(),
 });
 
 export const upgradeTlsSchema = z.object({

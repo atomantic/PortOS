@@ -160,10 +160,10 @@ export const doReviewAppPullRequest = (id, number, settings = {}, options = {}) 
 // own merge button, for a change the user has already read. `deleteBranch` is a
 // request, not a promise: the server keeps a long-lived head (a `main → release`
 // request) and answers with the `deletedBranch` it actually did.
-export const mergeAppPullRequest = (id, number, { method, deleteBranch } = {}, options = {}) =>
+export const mergeAppPullRequest = (id, number, { method, deleteBranch, expectedHeadSha } = {}, options = {}) =>
   request(`/apps/${id}/pull-requests/${encodeURIComponent(number)}/merge`, {
     method: 'POST',
-    body: JSON.stringify({ method, deleteBranch }),
+    body: JSON.stringify({ method, deleteBranch, expectedHeadSha }),
     silent: true,
     ...options,
   });

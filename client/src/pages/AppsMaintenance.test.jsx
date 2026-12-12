@@ -117,7 +117,7 @@ describe('AppsMaintenance', () => {
   });
 
   it('uses the shared review and confirmed merge controls without refetching other apps', async () => {
-    const pullRequest = { number: 7, title: 'Ready to merge', mergeEligible: true, doReviewEligible: true };
+    const pullRequest = { number: 7, title: 'Ready to merge', headSha: 'a'.repeat(40), mergeEligible: true, doReviewEligible: true };
     api.getAppPullRequests.mockImplementation(id => Promise.resolve({
       forge: 'github',
       pullRequests: ['app-alpha', 'app-beta'].includes(id) && !(id === 'app-beta' && api.mergeAppPullRequest.mock.calls.length)
@@ -136,6 +136,30 @@ describe('AppsMaintenance', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Beta' })).not.toBeInTheDocument());
     expect(within(alpha).getByText('Ready to merge')).toBeInTheDocument();
     expect(api.getAppPullRequests.mock.calls.slice(APPS.length).map(([id]) => id)).toEqual(['app-beta']);
+  });
+
+  it('reloads only the affected pull-request list when its displayed head changes', async () => {
+    api.getAppPullRequests.mockImplementation(id => Promise.resolve({
+      forge: 'github',
+      pullRequests: id === 'app-beta' ? [{
+        number: 7,
+        title: api.mergeAppPullRequest.mock.calls.length ? 'Updated pull request' : 'Ready to merge',
+        headSha: (api.mergeAppPullRequest.mock.calls.length ? 'b' : 'a').repeat(40),
+        mergeEligible: true,
+      }] : [],
+    }));
+    api.mergeAppPullRequest.mockRejectedValueOnce(Object.assign(new Error('Request #7 has new commits'), { code: 'PULL_REQUEST_HEAD_CHANGED' }));
+
+    renderAt('/apps/pull-requests');
+    const beta = await screen.findByRole('region', { name: 'Beta' });
+    await waitFor(() => expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length));
+    await waitFor(() => expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length));
+    await userEvent.click(within(beta).getByRole('button', { name: /^Merge$/ }));
+    await userEvent.click(within(beta).getByRole('button', { name: 'Merge #7' }));
+
+    expect(await within(beta).findByText('Updated pull request')).toBeInTheDocument();
+    expect(api.getAppPullRequests.mock.calls.slice(APPS.length).map(([id]) => id)).toEqual(['app-beta']);
+    expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length);
   });
 
   it('waits for the app list instead of claiming there are no apps', () => {
