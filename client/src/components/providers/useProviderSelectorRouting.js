@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../../services/apiCore.js';
-import { saveExecutionOptionSelection } from '../../services/apiProviders.js';
+import { getProviders, saveExecutionOptionSelection } from '../../services/apiProviders.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import useMounted from '../../hooks/useMounted.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
@@ -30,14 +30,31 @@ export function useSelectablePresets({ providers, selectedProviderId, effectiveP
   useEffect(() => {
     let active = true;
     if (needsPreset) request(`/providers/${encodeURIComponent(lookupId)}`, { silent: true })
-      .then((provider) => { if (active) setResolvedPreset({ id: lookupId, provider }); })
-      .catch(() => { if (active) setResolvedPreset({ id: lookupId, provider: { id: lookupId, name: lookupId, enabled: false, unavailableReason: 'not available on this install' } }); });
+      .then((provider) => { if (active) setResolvedPreset(provider); })
+      .catch(() => { if (active) setResolvedPreset(null); });
     return () => { active = false; };
   }, [lookupId, needsPreset]);
   const providerList = needsPreset && resolvedPreset?.id === lookupId
-    ? [...localProviderList, resolvedPreset.provider] : localProviderList;
+    ? [...localProviderList, resolvedPreset] : localProviderList;
   const rememberPreset = (preset) => setSavedPresets((previous) => upsertSavedPreset(previous, preset));
   return { providerList, lookupId, rememberPreset };
+}
+
+// Reuse the shared provider-list read for a preset omitted by the caller's
+// filter. Its record is display metadata only, never a selectable preset.
+export function useMissingPreset(id) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+    getProviders({ silent: true })
+      .then(({ providers }) => {
+        if (active) setResult({ id, record: providers?.find((provider) => provider.id === id) });
+      })
+      .catch(() => { if (active) setResult({ id, error: true }); });
+    return () => { active = false; };
+  }, [id]);
+  return result?.id === id ? result : { loading: Boolean(id) };
 }
 
 export function useProviderSelectorRouting({

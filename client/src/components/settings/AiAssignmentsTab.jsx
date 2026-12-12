@@ -285,6 +285,7 @@ export default function AiAssignmentsTab() {
             compact
             label={`Provider for ${entry.label}`}
             providers={providerOptions}
+            knownProviders={data.providers}
             selectedProviderId={draft.providerId}
             disabled={visionUnknown}
             onProviderChange={(nextProviderId) => {
@@ -423,6 +424,7 @@ export default function AiAssignmentsTab() {
                 compact
                 label="Replace from provider"
                 providers={sourceProviders}
+                knownProviders={data.providers}
                 selectedProviderId={fromProvider}
                 onProviderChange={(id) => { setFromProvider(id); setFromModel(''); }}
                 emptyProviderOption="From provider"
@@ -449,6 +451,7 @@ export default function AiAssignmentsTab() {
                 compact
                 label="Replace with provider"
                 providers={data.providers}
+                knownProviders={data.providers}
                 selectedProviderId={toProvider}
                 onProviderChange={(id) => { setToProvider(id); setToModel(''); setToEffort(''); }}
                 emptyProviderOption="To provider"

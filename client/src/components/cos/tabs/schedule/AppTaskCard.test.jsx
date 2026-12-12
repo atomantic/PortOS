@@ -352,9 +352,9 @@ describe('AppTaskCard', () => {
     it('hides a disabled provider from the picker unless the task is pinned to it', () => {
       const withDisabled = [...providers, { id: 'retired', name: 'Retired CLI', enabled: false }];
       renderCardWithPins({}, { providers: withDisabled });
-      expect(screen.queryByRole('option', { name: 'Retired CLI' })).toBeNull();
+      expect(screen.queryByRole('option', { name: /Retired CLI/ })).toBeNull();
       renderCardWithPins({ providerId: 'retired' }, { providers: withDisabled });
-      expect(screen.getAllByRole('option', { name: 'Retired CLI' }).length).toBe(1);
+      expect(screen.getByRole('option', { name: 'Retired CLI (disabled)' })).toBeDisabled();
     });
 
     it('keeps a pinned model the provider no longer lists selectable', () => {

@@ -43,15 +43,6 @@ export default function PersistentMindTaskModelAllowlistControls({
   }, []);
 
   const providerById = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers]);
-  const availableProviders = useMemo(() => {
-    const current = entries.map((entry) => providerById.get(entry.providerId)).filter(Boolean);
-    const unavailable = entries
-      .filter((entry) => !providerById.has(entry.providerId))
-      .map((entry) => ({ id: entry.providerId, name: `${entry.providerId} (no longer available)`, type: 'unavailable', models: [] }));
-    return [...providers, ...current.filter((provider) => !providers.includes(provider)), ...unavailable]
-      .filter((provider, index, list) => list.findIndex((candidate) => candidate.id === provider.id) === index);
-  }, [entries, providerById, providers]);
-
   const save = async (nextEntries) => {
     const previous = entries;
     const deduped = [...new Map(nextEntries.map((entry) => [`${entry.providerId}\0${entry.model}`, entry])).values()];
@@ -83,7 +74,7 @@ export default function PersistentMindTaskModelAllowlistControls({
   };
 
   const addEntry = () => {
-    const provider = availableProviders.find((candidate) => modelsFor(candidate).length > 0);
+    const provider = providers.find((candidate) => modelsFor(candidate).length > 0);
     if (!provider) {
       setError('No selectable coding models are available. Configure a CLI/TUI provider first.');
       return;
@@ -137,7 +128,7 @@ export default function PersistentMindTaskModelAllowlistControls({
                     which a composed route has none of. */}
                 <ProviderModelSelector
                   id={`${idPrefix}-provider-${index}`}
-                  providers={availableProviders}
+                  providers={providers}
                   selectedProviderId={entry.providerId}
                   selectedModel={entry.model}
                   availableModels={stale && entry.model ? [{ id: entry.model, name: `${entry.model} (no longer available)` }, ...models] : models}
