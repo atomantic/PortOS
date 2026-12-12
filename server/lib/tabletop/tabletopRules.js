@@ -7,9 +7,12 @@
  * actions a player may take in each phase, per-card effects, and how the
  * game ends. Every reference is by id, so `checkTabletopRules` can name each
  * dangling one before the engine refuses to start. The zod shape lives in
- * `tabletopValidation.js`; this leaf is import-free so the client re-exports
- * it and the engine, checker and editor share one definition.
+ * `tabletopValidation.js`; this leaf imports only the pure templates leaf, so
+ * the client re-exports it and the engine, checker and editor share one
+ * definition.
  */
+
+import { isTabletopCardBack } from './tabletopTemplates.js';
 
 export const TABLETOP_RULES_VERSION = 1;
 
@@ -211,7 +214,7 @@ export const tabletopRulesErrors = (issues) => issues.filter((i) => i.severity =
  * edit, not a design.
  */
 export function starterTabletopRules(game) {
-  const cards = list(game?.components).filter((c) => c.kind === 'card');
+  const cards = list(game?.components).filter((c) => c.kind === 'card' && !isTabletopCardBack(c));
   const deckFill = cards.length
     ? [{ op: 'fill', zone: 'deck', componentIds: cards.map((c) => c.id) }]
     : [];
@@ -238,7 +241,7 @@ export function starterTabletopRules(game) {
       { id: 'play-card', name: 'Play a card', play: { from: 'hand', to: 'discard' }, cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: 1 }], limitPerTurn: null },
     ],
     cards: [],
-    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'self' }] },
+    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'score', finishRound: true }] },
   };
 }
 
@@ -259,8 +262,9 @@ export const TABLETOP_RULES_GRAMMAR = `RULES SPEC GRAMMAR (JSON). Ids are lowerc
   "actions": [{"id","name","play":{"from":zoneId,"to":zoneId}|null,"cost":[{"resource","amount":number}],"requires":Condition|null,"effects":[Effect],"limitPerTurn":number|null}],
       // with "play", the player picks a card from "from" (their own zone if per-player), it moves to "to", then the card's own effects run, then the action's effects.
   "cards": [{"componentId", "cost":[{"resource","amount"}], "requires":Condition|null, "effects":[Effect]}],  // per-card behaviour, keyed by component id
-  "end": {"maxRounds":number, "scoreResource":resourceId|null, "lowestWins":boolean, "triggers":[{"when":Condition,"winner":"self"|"score"}]}
+  "end": {"maxRounds":number, "scoreResource":resourceId|null, "lowestWins":boolean, "triggers":[{"when":Condition,"winner":"self"|"score","finishRound":boolean?}]}
       // triggers are checked for every player after every move. "self" = that player wins; "score" = highest (or lowest) scoreResource wins. At maxRounds the score decides.
+      // finishRound: true lets the rest of the round play out before the game ends, so every player gets the same number of turns (prefer it for race-to-N goals).
 }
 Effect (every effect takes optional "who": "self"|"each"|"others"|"next"|"previous", default "self" — the player(s) it applies to):
   {"op":"move","from":zoneId,"to":zoneId,"count":Value,"toWho":who?}   // top cards; player zones resolve to that player's (toWho picks the receiving player)

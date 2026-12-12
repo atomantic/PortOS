@@ -262,4 +262,31 @@ describe.skipIf(!ready)('deck federation', () => {
 
     expect(contentHashForRecord(DECK_KIND, await getDeckForSync(deck.id))).not.toBe(before);
   });
+
+  it('approves the shown image, keeps unreviewed decks hash-stable, and carries approval to a peer', async () => {
+    const deck = await make('Reviewed Deck');
+    const card = deck.cards[0];
+    const wireBefore = sanitizeRecordForWire(DECK_KIND, await getDeckForSync(deck.id));
+    // A deck nobody reviewed has no approval field at all, so its content
+    // hash matches what installs without approvals compute.
+    expect(wireBefore.cards.some((c) => 'approvedImageRef' in c)).toBe(false);
+
+    await expect(updateCard(deck.id, card.id, { approved: true })).rejects.toMatchObject({ code: 'DECK_CARD_NOT_RENDERED' });
+
+    await markCardsRenderQueued(deck.id, [{ cardId: card.id, render: { jobId: 'job-3', status: 'queued' } }]);
+    await attachCardRender({ deckId: deck.id, cardId: card.id, filename: 'queen.png', jobId: 'job-3' });
+    const approved = await updateCard(deck.id, card.id, { approved: true });
+    expect(approved.approvedImageRef).toBe('queen.png');
+
+    const wire = sanitizeRecordForWire(DECK_KIND, await getDeckForSync(deck.id));
+    expect(wire.cards.find((c) => c.key === card.key).approvedImageRef).toBe('queen.png');
+
+    // A peer receiving the deck keeps the sign-off.
+    await query('DELETE FROM decks WHERE id = $1', [deck.id]);
+    await mergeDecksFromSync([{ ...wire, updatedAt: new Date(Date.now() + 1000).toISOString() }]);
+    expect((await getDeck(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBe('queen.png');
+
+    const withdrawn = await updateCard(deck.id, (await getDeck(deck.id)).cards.find((c) => c.key === card.key).id, { approved: false });
+    expect('approvedImageRef' in withdrawn).toBe(false);
+  });
 });

@@ -16,8 +16,8 @@ import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/crea
 import { extractJson } from '../../lib/jsonExtract.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
 import {
-  TABLETOP_COMPONENT_KINDS, TABLETOP_COMPONENT_KIND_LABELS, TABLETOP_ITEM_STATUS, TABLETOP_LIMITS as L,
-  TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
+  isTabletopCardBack, TABLETOP_COMPONENT_KINDS, TABLETOP_COMPONENT_KIND_LABELS, TABLETOP_FORMAT, TABLETOP_ITEM_STATUS,
+  TABLETOP_LIMITS as L, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, tabletopKindLabel,
 } from '../../lib/tabletop/tabletopTemplates.js';
 import { checkTabletopRules, TABLETOP_RULES_GRAMMAR } from '../../lib/tabletop/tabletopRules.js';
 import { tabletopRulesSchema } from '../../lib/tabletop/tabletopValidation.js';
@@ -28,6 +28,13 @@ const promptRunner = () => import('../promptRunner.js');
 // The game context the model needs to stay consistent with what already
 // exists: the pitch, the table facts, and a compact roster of current
 // components and rulebook section titles (bodies are omitted to bound size).
+// A card game has no board; the writer must not invent one, and its "board"
+// kind means the play mat or table layout.
+const formatLine = (game) => (game.format === TABLETOP_FORMAT.CARD
+  ? 'FORMAT: Card game. There is no game board: the cards are the game. A component of kind "board" is the play mat or table layout that shows where cards go during play; propose one only if the game needs a fixed layout.'
+  : 'FORMAT: Board game.');
+const rosterKind = (c) => (isTabletopCardBack(c) ? 'card back' : c.kind);
+
 function gameContext(game) {
   const facts = [
     game.theme && `Theme: ${game.theme}`,
@@ -36,10 +43,11 @@ function gameContext(game) {
     game.minAge ? `Ages: ${game.minAge}+` : '',
     game.artStyle && `Art style: ${game.artStyle}`,
   ].filter(Boolean);
-  const roster = game.components.map((c) => `- [${c.kind}] ${c.name}${c.group ? ` (${c.group})` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 160)}` : ''}`);
+  const roster = game.components.map((c) => `- [${rosterKind(c)}] ${c.name}${c.group ? ` (${c.group})` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 160)}` : ''}`);
   const sections = game.rulebook.map((s) => `- ${s.title}`);
   return [
     `GAME: ${game.name}`,
+    formatLine(game),
     game.pitch ? `PITCH:\n${game.pitch}` : 'PITCH: (none yet)',
     facts.length ? `FACTS:\n${facts.join('\n')}` : '',
     `EXISTING COMPONENTS (${game.components.length}):\n${roster.join('\n') || '(none yet)'}`,
@@ -54,10 +62,11 @@ const RULES_SECTION_CHARS = 4000;
 const RULES_CONTEXT_CHARS = 60000;
 
 function rulesContext(game) {
-  const components = game.components.map((c) => `- id "${c.id}" [${c.kind}] ${c.name}${c.group ? ` group "${c.group}"` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 300)}` : ''}`);
+  const components = game.components.map((c) => `- id "${c.id}" [${rosterKind(c)}] ${c.name}${c.group ? ` group "${c.group}"` : ''} ×${c.quantity}${c.text ? `: ${c.text.slice(0, 300)}` : ''}`);
   const rulebook = game.rulebook.map((s) => `## ${s.title}\n${s.body.slice(0, RULES_SECTION_CHARS)}`).join('\n\n');
   return [
     `GAME: ${game.name}`,
+    formatLine(game),
     game.pitch ? `PITCH:\n${game.pitch}` : '',
     game.players.min || game.players.max ? `PLAYERS: ${game.players.min ?? '?'}–${game.players.max ?? '?'}` : '',
     `COMPONENTS (${game.components.length}):\n${components.join('\n') || '(none yet)'}`,
@@ -85,14 +94,19 @@ Each body is the full rulebook text for that section in Markdown, written for pl
 - Distinct components get distinct entries; identical copies use "quantity". At most ${L.COMPONENTS_PER_REQUEST_MAX} entries.${kind ? `\n- Every entry is a ${TABLETOP_COMPONENT_KIND_LABELS[kind].toLowerCase()} (kind "${kind}").` : ''}`;
 }
 
-function writerInstructions(target, kind) {
+function writerInstructions(target, kind, format) {
+  const card = format === TABLETOP_FORMAT.CARD;
+  const gameKind = card ? 'card game' : 'board game';
   if (target === 'rules') {
-    return 'You are turning a tabletop board game\'s rulebook into a machine-playable rules spec, so the game can be played on a computer and balance-tested by bots.';
+    return `You are turning a tabletop ${gameKind}'s rulebook into a machine-playable rules spec, so the game can be played on a computer and balance-tested by bots.`;
   }
+  const allKinds = card
+    ? 'physical components (cards first; a play mat, tokens, dice, box faces or other bits only where the game needs them)'
+    : 'physical components (board, cards, pieces, tokens, dice, box faces, other bits)';
   const what = target === 'rulebook'
     ? 'rulebook sections'
-    : kind ? `${TABLETOP_COMPONENT_KIND_LABELS[kind].toLowerCase()} components` : 'physical components (board, cards, pieces, tokens, dice, box faces, other bits)';
-  return `You are co-designing a tabletop board game. Draft new ${what} for the game below, consistent with its pitch and with the components and rules that already exist.`;
+    : kind ? `${tabletopKindLabel(kind, format).toLowerCase()} components` : allKinds;
+  return `You are co-designing a tabletop ${gameKind}. Draft new ${what} for the game below, consistent with its pitch and with the components and rules that already exist.`;
 }
 
 /**
@@ -100,7 +114,7 @@ function writerInstructions(target, kind) {
  * around the user's request. Shared by the preview route and the run.
  */
 export function buildTabletopWriterRequest(game, { target, kind = null, request }) {
-  const instructions = writerInstructions(target, kind);
+  const instructions = writerInstructions(target, kind, game.format);
   const context = target === 'rules' ? rulesContext(game) : gameContext(game);
   const contract = outputContract(target, kind);
   const sentPrompt = withCreativeLatitude(`${instructions}

@@ -28,6 +28,8 @@ import {
 } from '../lib/deckValidation.js';
 import { resolveGalleryImageOrThrow } from './universeBuilder/shared.js';
 import { resolveLlmRoutePin } from '../lib/llmRoutePin.js';
+import { sendExportDownload } from '../lib/pdfDownload.js';
+import { printOptionsFromQuery, printPdfQuerySchema } from '../lib/print/printValidation.js';
 import { attachClient as attachPromptProgressClient, beginPromptProgress, emitPromptProgress, finishPromptProgress } from '../services/deckPromptProgress.js';
 
 import { getUniverse } from '../services/universeBuilder.js';
@@ -38,6 +40,7 @@ const decks = () => import('../services/decks.js');
 const styleAnalysis = () => import('../services/deckStyleAnalysis.js');
 const prompts = () => import('../services/deckPrompts.js');
 const render = () => import('../services/deckRender.js');
+const print = () => import('../services/deckPrint.js');
 
 const router = Router();
 const activePromptRuns = new Map();
@@ -269,6 +272,19 @@ router.post('/:id/cards/:cardId/render', asyncHandler(async (req, res) => {
   const body = validateRequest(deckRenderSchema.omit({ cardIds: true, onlyMissing: true }), req.body ?? {});
   const { renderDeckCards } = await render();
   res.json(await renderDeckCards(id, { ...body, cardIds: [cardId] }));
+}));
+
+// Print-ready PDF: faces N-up at a real card trim, the deck back on duplex
+// pages. Query: paper, bleed, margin, cropMarks, backs, trim, approvedOnly.
+router.get('/:id/print.pdf', asyncHandler(async (req, res) => {
+  const query = validateRequest(printPdfQuerySchema, req.query);
+  const { buildDeckPrintPdf } = await print();
+  const { bytes, filename } = await buildDeckPrintPdf(deckId(req), {
+    ...printOptionsFromQuery(query),
+    trim: query.trim,
+    approvedOnly: query.approvedOnly === '1',
+  });
+  sendExportDownload(res, { bytes, filename });
 }));
 
 export default router;

@@ -3,7 +3,8 @@
  *
  * Header (name, kind, universe, completion) → action bar (backend + LLM pins,
  * generate prompts, render missing / all) → tabs: the card grid (one
- * three-state slot per card, drawer per card) and the style guide + samples.
+ * three-state slot per card, drawer per card with approval), the style guide +
+ * samples, and print (print-ready PDF with the deck's back on duplex pages).
  * Every card render rides the shared media queue; the server files a finished
  * image onto the card, and the grid's live slots settle through
  * `MediaJobThumb`. In-flight state lives on each card's `render` record —
@@ -33,6 +34,7 @@ import DeckCardGrid from '../components/decks/DeckCardGrid';
 import DeckCardDrawer from '../components/decks/DeckCardDrawer';
 import DeckStylePanel from '../components/decks/DeckStylePanel';
 import DeckRenderControls from '../components/decks/DeckRenderControls';
+import DeckPrintPanel from '../components/decks/DeckPrintPanel';
 import useDeckRenderTarget from '../hooks/useDeckRenderTarget';
 import useMounted from '../hooks/useMounted';
 import useUrlParams from '../hooks/useUrlParams';
@@ -54,7 +56,7 @@ import {
 } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
 
-const TABS = [{ id: 'cards', label: 'Cards' }, { id: 'style', label: 'Style & samples' }];
+const TABS = [{ id: 'cards', label: 'Cards' }, { id: 'style', label: 'Style & samples' }, { id: 'print', label: 'Print' }];
 
 export default function DeckDetail() {
   const { id } = useParams();
@@ -109,6 +111,12 @@ function DeckEditor({ id }) {
   useEffect(() => { load(); }, [load]);
 
   // Merge a patch into one card of the local deck.
+  // A saved card replaces the local copy whole: fields the server dropped
+  // (a withdrawn approval) must not survive a merge.
+  const replaceLocalCard = useCallback((card) => {
+    setDeck((prev) => (prev ? { ...prev, cards: prev.cards.map((c) => (c.id === card.id ? card : c)) } : prev));
+  }, []);
+
   const patchLocalCard = useCallback((cardId, patch) => {
     setDeck((prev) => (prev ? {
       ...prev,
@@ -283,7 +291,7 @@ function DeckEditor({ id }) {
     });
     if (!mountedRef.current) return;
     setSavingCard(false);
-    if (card) patchLocalCard(card.id, card);
+    if (card) replaceLocalCard(card);
   };
 
   const handleSetActiveVersion = async (cardId, filename) => {
@@ -376,7 +384,7 @@ function DeckEditor({ id }) {
             ) : null}
             {/* Both counters read as fractions of the deck: a bare "79 prompted"
                 beside "0/79 rendered" looks like a different denominator. */}
-            <span>{completion.rendered}/{completion.total} rendered · {completion.prompted}/{completion.total} prompted{completion.inFlight ? ` · ${completion.inFlight} rendering` : ''}{completion.failed ? ` · ${completion.failed} failed` : ''}</span>
+            <span>{completion.rendered}/{completion.total} rendered · {completion.approved}/{completion.total} approved · {completion.prompted}/{completion.total} prompted{completion.inFlight ? ` · ${completion.inFlight} rendering` : ''}{completion.failed ? ` · ${completion.failed} failed` : ''}</span>
           </div>
           <div className="max-w-md">
             <ProgressBar percent={completion.percent} label="Deck render progress" tone={completion.percent === 100 ? 'success' : 'accent'} />
@@ -426,6 +434,8 @@ function DeckEditor({ id }) {
           onDeckReplaced={setDeck}
           onRemoveSample={handleRemoveSample}
         />
+      ) : tab === 'print' ? (
+        <DeckPrintPanel deck={deck} />
       ) : (
         <DeckCardGrid
           deck={deck}

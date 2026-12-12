@@ -1,6 +1,6 @@
 /**
- * Board game overview: the pitch, table facts (players, play time, age), theme and art style, plus the
- * image backend pin for component renders and the writer's model pin.
+ * Game overview: the pitch, table facts (players, play time, age), theme and art style, plus the format
+ * (board or card game), the image backend pin for component renders and the writer's model pin.
  *
  * One explicit Save for the text fields so a half-typed pitch is never
  * written; the two pins save the moment they change, like the Decks render bar.
@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { RENDER_TARGET, modeLabel } from '../../lib/imageGenBackends';
-import { TABLETOP_LIMITS } from '../../lib/tabletop.js';
+import { TABLETOP_FORMAT_LABELS, TABLETOP_FORMATS, TABLETOP_LIMITS } from '../../lib/tabletop.js';
 import { updateTabletopGame } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
@@ -119,8 +119,19 @@ export default function TabletopOverview({ game, mutate }) {
         </button>
       </form>
 
-      <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="Generation settings">
-        <h2 className="font-semibold text-white">Generation</h2>
+      <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="Format and generation settings">
+        <h2 className="font-semibold text-white">Format and generation</h2>
+        <div>
+          <label htmlFor="tabletop-format" className="mb-1 block text-xs text-gray-400">Format — a card game has no board; its board is the play mat or table layout</label>
+          <select
+            id="tabletop-format"
+            value={game.format}
+            onChange={(e) => mutate(() => updateTabletopGame(game.id, { format: e.target.value }, silent), 'Format saved')}
+            className={`${INPUT} sm:max-w-sm`}
+          >
+            {TABLETOP_FORMATS.map((f) => <option key={f} value={f}>{TABLETOP_FORMAT_LABELS[f]}</option>)}
+          </select>
+        </div>
         <div>
           <label htmlFor="tabletop-image-mode" className="mb-1 block text-xs text-gray-400">Image backend for component art</label>
           <select

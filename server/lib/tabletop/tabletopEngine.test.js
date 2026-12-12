@@ -290,6 +290,15 @@ describe('tabletop bots and simulator', () => {
     expect(pick()).toEqual(pick());
   });
 
+  it('a finish-the-round trigger gives every seat the same turns, so the starter is not won by turn order', () => {
+    const sim = createTabletopSimulation(spec(), game, { matches: 100, players: 2, bots: ['greedy', 'greedy'], seed: 1 });
+    sim.runBatch(100);
+    const result = sim.result();
+    expect(result.flags.some((f) => f.startsWith('Seat 1 wins'))).toBe(false);
+    // The second seat reaches the goal on its matching turn often enough to tie.
+    expect(result.draws).toBeGreaterThan(0);
+  });
+
   it('flags a seat that wins far more than its share', () => {
     // Player 1 starts with a 9-point head start.
     const lopsided = spec((r) => {

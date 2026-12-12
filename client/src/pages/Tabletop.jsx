@@ -1,12 +1,15 @@
 /**
- * Board game studio — `/tabletop` (index + create) and `/tabletop/:id/:tab?` (editor).
+ * Board and card game studio — `/tabletop` (index + create) and `/tabletop/:id/:tab?` (editor).
  *
- * The editor's tabs are path segments: overview (pitch, table facts, art
- * style, render backend), components (board, cards, pieces, tokens, dice, box
- * faces, other bits with text, art and curation), rulebook (sections, curated
- * draft → approved), rules (the machine-playable rules spec), play (hot-seat
- * and bot matches on the shared engine), simulate (bot-vs-bot balance runs)
- * and print (physical-size print sheet). Every mutation
+ * A game is a board game or a card game (a card game's "board" is its play
+ * mat or table layout). A card game can start from a standard 52 + 2 jokers
+ * or tarot roster, or from a deck designed in Decks, art and approvals
+ * included. The editor's tabs are path segments: overview (format, pitch,
+ * table facts, art style, render backend), components (board, cards, pieces,
+ * tokens, dice, box faces, other bits with text, art and curation), rulebook
+ * (sections, curated draft → approved), rules (the machine-playable rules
+ * spec), play (hot-seat and bot matches on the shared engine), simulate
+ * (bot-vs-bot balance runs) and print (print-ready PDF). Every mutation
  * returns the whole game, which replaces local state, so the panels never
  * re-fetch. Component renders settle through each slot's live media-job
  * subscription; the server files the finished image on the component itself.
@@ -24,15 +27,16 @@ import toast from '../components/ui/Toast';
 import TabletopOverview from '../components/tabletop/TabletopOverview.jsx';
 import TabletopComponentsPanel from '../components/tabletop/TabletopComponentsPanel.jsx';
 import TabletopRulebookPanel from '../components/tabletop/TabletopRulebookPanel.jsx';
-import TabletopPrintSheet from '../components/tabletop/TabletopPrintSheet.jsx';
+import TabletopPrintPanel from '../components/tabletop/TabletopPrintPanel.jsx';
 import TabletopRulesPanel from '../components/tabletop/TabletopRulesPanel.jsx';
 import TabletopPlayPanel from '../components/tabletop/TabletopPlayPanel.jsx';
 import TabletopSimulatePanel from '../components/tabletop/TabletopSimulatePanel.jsx';
-import { tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
+import { TABLETOP_FORMAT, TABLETOP_FORMAT_LABELS, tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
 import { timeAgo } from '../lib/formatters.js';
 import {
-  createTabletopGame, deleteTabletopGame, getTabletopGame, listTabletopGames,
+  createTabletopGame, deleteTabletopGame, getTabletopGame, importTabletopDeck, listTabletopGames,
 } from '../services/apiTabletop.js';
+import { listDecks } from '../services/apiDecks.js';
 
 const silent = { silent: true };
 const TABS = [
@@ -45,7 +49,12 @@ const TABS = [
   { id: 'print', label: 'Print', icon: Printer },
 ];
 const TAB_IDS = TABS.map((t) => t.id);
-const SUBTITLE = 'Design a board game: components, art, rulebook, playable rules, balance tests and print sheets.';
+const SUBTITLE = 'Design a board or card game: components, art, rulebook, playable rules, balance tests and print-ready files.';
+const TITLE = 'Board & Card Games';
+// How a new card game's cards start: empty, a standard roster, or a deck from Decks (`deck:<id>`).
+const START_EMPTY = '';
+const START_PLAYING = 'roster:playing';
+const START_TAROT = 'roster:tarot';
 
 export default function Tabletop() {
   const { id } = useParams();
@@ -59,6 +68,9 @@ function TabletopIndex() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [name, setName] = useState('');
   const [pitch, setPitch] = useState('');
+  const [format, setFormat] = useState(TABLETOP_FORMAT.BOARD);
+  const [start, setStart] = useState(START_EMPTY);
+  const [decks, setDecks] = useState(null);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
@@ -70,22 +82,56 @@ function TabletopIndex() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Decks are offered as a starting point only for card games, so they load
+  // when that format is picked. A failed read just leaves the standard rosters.
+  useEffect(() => {
+    if (format !== TABLETOP_FORMAT.CARD || decks) return undefined;
+    let live = true;
+    listDecks(silent).then((rows) => { if (live) setDecks(Array.isArray(rows) ? rows : []); }, () => { if (live) setDecks([]); });
+    return () => { live = false; };
+  }, [format, decks]);
+
   const create = async (event) => {
     event.preventDefault();
     if (creating || !name.trim()) return;
     setCreating(true);
-    const game = await createTabletopGame({ name: name.trim(), pitch: pitch.trim() }, silent)
+    const game = await createTabletopGame({ name: name.trim(), pitch: pitch.trim(), format }, silent)
       .catch((err) => { toast.error(`Create failed: ${err.message}`); return null; });
+    let seeded = false;
+    if (game && format === TABLETOP_FORMAT.CARD && start) {
+      const body = start.startsWith('deck:') ? { deckId: start.slice('deck:'.length) } : { roster: start.slice('roster:'.length) };
+      const result = await importTabletopDeck(game.id, body, silent)
+        .catch((err) => { toast.error(`Game created, but the cards could not be added: ${err.message}`); return null; });
+      if (result) {
+        seeded = true;
+        toast.success(`Added ${result.added} cards from ${result.source}`);
+      }
+    }
     setCreating(false);
-    if (game) navigate(`/tabletop/${game.id}/overview`);
+    if (game) navigate(`/tabletop/${game.id}/${seeded ? 'components' : 'overview'}`);
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PageHeader icon={Dices} title="Board Game" subtitle={SUBTITLE} />
+      <PageHeader icon={Dices} title={TITLE} subtitle={SUBTITLE} />
       <div className="min-h-0 flex-1 overflow-auto p-4">
         <form onSubmit={create} className="mb-6 rounded-xl border border-port-border bg-port-card p-4">
-          <h2 className="mb-3 font-semibold text-white">Start a board game</h2>
+          <h2 className="mb-3 font-semibold text-white">Start a game</h2>
+          <fieldset className="mb-3">
+            <legend className="mb-1 text-xs text-gray-400">Format</legend>
+            <div className="flex flex-wrap gap-2">
+              {Object.values(TABLETOP_FORMAT).map((f) => (
+                <label
+                  key={f}
+                  htmlFor={`tabletop-new-format-${f}`}
+                  className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm ${format === f ? 'border-port-accent text-white' : 'border-port-border text-gray-300'}`}
+                >
+                  <input id={`tabletop-new-format-${f}`} type="radio" name="tabletop-new-format" value={f} checked={format === f} onChange={() => setFormat(f)} className="h-4 w-4" />
+                  {TABLETOP_FORMAT_LABELS[f]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div className="min-w-0">
               <label htmlFor="tabletop-new-name" className="mb-1 block text-xs text-gray-400">Name</label>
@@ -110,20 +156,34 @@ function TabletopIndex() {
               />
             </div>
           </div>
+          {format === TABLETOP_FORMAT.CARD ? (
+            <div className="mt-3 min-w-0 sm:max-w-md">
+              <label htmlFor="tabletop-new-start" className="mb-1 block text-xs text-gray-400">Cards to start with</label>
+              <select id="tabletop-new-start" value={start} onChange={(e) => setStart(e.target.value)} className="w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white">
+                <option value={START_EMPTY}>None — design every card</option>
+                <option value={START_PLAYING}>Standard deck: 52 cards + 2 jokers + back</option>
+                <option value={START_TAROT}>Tarot deck: 78 cards + back</option>
+                {(decks || []).map((d) => <option key={d.id} value={`deck:${d.id}`}>{`From Decks: ${d.name}`}</option>)}
+              </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Give a deck one coherent look in <Link to="/decks" className="text-port-accent hover:underline">Decks</Link> (style guide, samples, per-card review), then start from it here — its art and back come with it.
+              </p>
+            </div>
+          ) : null}
           <button
             type="submit"
             disabled={creating || !name.trim()}
             className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            {creating ? 'Creating…' : 'Create board game'}
+            {creating ? 'Creating…' : `Create ${TABLETOP_FORMAT_LABELS[format].toLowerCase()}`}
           </button>
         </form>
 
         {loadFailed ? (
-          <LoadFailedState title="Could not load your board games." hint="Nothing was changed." onRetry={load} />
+          <LoadFailedState title="Could not load your games." hint="Nothing was changed." onRetry={load} />
         ) : !games ? (
-          <PageSkeleton label="Loading board games" />
+          <PageSkeleton label="Loading games" />
         ) : games.length ? (
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {games.map((game) => {
@@ -135,6 +195,7 @@ function TabletopIndex() {
                     className="block min-h-[110px] rounded-xl border border-port-border bg-port-card p-4 transition-colors hover:border-port-accent/60"
                   >
                     <div className="font-semibold text-white break-words">{game.name}</div>
+                    <div className="text-xs text-gray-500">{TABLETOP_FORMAT_LABELS[game.format] || TABLETOP_FORMAT_LABELS.board}</div>
                     {game.pitch ? <div className="mt-1 line-clamp-2 text-sm text-gray-400 break-words">{game.pitch}</div> : null}
                     <div className="mt-3 text-xs text-gray-500">
                       {done.components} components · {done.approved} approved · {done.sections} rulebook sections · updated {timeAgo(game.updatedAt)}
@@ -146,7 +207,7 @@ function TabletopIndex() {
           </ul>
         ) : (
           <div className="rounded-xl border border-dashed border-port-border py-12 text-center text-sm text-gray-500">
-            No board games yet.
+            No games yet.
           </div>
         )}
       </div>
@@ -192,19 +253,19 @@ function TabletopEditor({ id }) {
     const ok = await deleteTabletopGame(id, silent).then(() => true, (err) => { toast.error(`Delete failed: ${err.message}`); return false; });
     setDeleting(false);
     if (ok) {
-      toast.success('Board game deleted');
+      toast.success('Game deleted');
       navigate('/tabletop');
     }
   };
 
-  if (loading && !game) return <PageSkeleton label="Loading board game" />;
+  if (loading && !game) return <PageSkeleton label="Loading game" />;
 
   if (loadError) {
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <PageHeader icon={Dices} title="Board Game" subtitle={SUBTITLE} />
+        <PageHeader icon={Dices} title={TITLE} subtitle={SUBTITLE} />
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-          <LoadFailedState title="Could not load this board game." hint="Nothing was changed." onRetry={load} />
+          <LoadFailedState title="Could not load this game." hint="Nothing was changed." onRetry={load} />
         </div>
       </div>
     );
@@ -215,12 +276,12 @@ function TabletopEditor({ id }) {
       <div className="flex h-full min-h-0 flex-col">
         <PageHeader
           icon={Dices}
-          title="Board Game"
-          subtitle="This board game may have been deleted."
-          actions={<Link to="/tabletop" className="inline-flex min-h-[44px] items-center text-port-accent hover:underline">All board games</Link>}
+          title={TITLE}
+          subtitle="This game may have been deleted."
+          actions={<Link to="/tabletop" className="inline-flex min-h-[44px] items-center text-port-accent hover:underline">All games</Link>}
         />
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-          <p className="text-center text-sm text-gray-400">This board game may have been deleted.</p>
+          <p className="text-center text-sm text-gray-400">This game may have been deleted.</p>
         </div>
       </div>
     );
@@ -232,14 +293,14 @@ function TabletopEditor({ id }) {
       <PageHeader
         icon={Dices}
         title={game.name}
-        subtitle={`${done.components} components (${done.pieces} pieces) · ${done.withArt} with art · ${done.approved} approved · ${done.sectionsApproved}/${done.sections} rulebook sections approved`}
+        subtitle={`${TABLETOP_FORMAT_LABELS[game.format] || TABLETOP_FORMAT_LABELS.board} · ${done.components} components (${done.pieces} pieces) · ${done.withArt} with art · ${done.approved} approved · ${done.sectionsApproved}/${done.sections} rulebook sections approved`}
         actions={(
           <>
             <Link
               to="/tabletop"
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-port-card hover:text-white"
-              aria-label="All board games"
-              title="All board games"
+              aria-label="All games"
+              title="All games"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </Link>
@@ -268,7 +329,7 @@ function TabletopEditor({ id }) {
         tabs={TABS.map((t) => ({ ...t, count: t.count?.(game) }))}
         activeTab={tab}
         onChange={(next) => navigate(`/tabletop/${game.id}/${next}`)}
-        ariaLabel="Board game sections"
+        ariaLabel="Game sections"
         controlsIdPrefix="tabletop-panel"
         mobileCompact
         className="px-4"
@@ -282,7 +343,7 @@ function TabletopEditor({ id }) {
           {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} />}
           {tab === 'play' && <TabletopPlayPanel game={game} />}
           {tab === 'simulate' && <TabletopSimulatePanel game={game} />}
-          {tab === 'print' && <TabletopPrintSheet game={game} />}
+          {tab === 'print' && <TabletopPrintPanel game={game} />}
         </div>
       </div>
     </div>

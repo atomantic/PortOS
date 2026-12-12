@@ -36,6 +36,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/ffmpeg',
   'server/lib/uv',
   'server/lib/primitives',
+  'server/lib/print',
   'server/lib/github',
   'server/lib/grok',
   'server/lib/http',

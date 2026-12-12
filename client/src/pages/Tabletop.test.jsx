@@ -44,6 +44,8 @@ vi.mock('../services/apiTabletop.js', () => ({
   updateTabletopSection: vi.fn(),
   deleteTabletopSection: vi.fn(),
   setTabletopRules: vi.fn(async (_id, rules) => ({ ...baseGame, rules })),
+  importTabletopDeck: vi.fn(async () => ({ game: { ...baseGame, id: 'tabletop-new' }, added: 55, updated: 0, source: 'Playing cards roster' })),
+  downloadTabletopPrintPdf: vi.fn(async () => ({ blob: new Blob(['%PDF-1.7']), filename: 'harbor-lights-print.pdf' })),
   renderTabletopComponents: vi.fn(),
   previewTabletopWriter: vi.fn(),
   runTabletopWriter: vi.fn(async () => ({
@@ -57,10 +59,15 @@ vi.mock('../services/apiTabletop.js', () => ({
   })),
 }));
 
+vi.mock('../services/apiDecks.js', () => ({
+  listDecks: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
+}));
+vi.mock('../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
 import * as api from '../services/apiTabletop.js';
+import { downloadBlob } from '../lib/downloadBlob';
 import { starterTabletopRules } from '../lib/tabletop.js';
 import { playerRange } from '../components/tabletop/TabletopPlayPanel.jsx';
 import Tabletop from './Tabletop.jsx';
@@ -83,14 +90,34 @@ describe('Tabletop page', () => {
     expect(await screen.findByText('Harbor Lights')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Tide Turners' } });
     fireEvent.click(screen.getByRole('button', { name: /create board game/i }));
-    await waitFor(() => expect(api.createTabletopGame).toHaveBeenCalledWith({ name: 'Tide Turners', pitch: '' }, { silent: true }));
+    await waitFor(() => expect(api.createTabletopGame).toHaveBeenCalledWith({ name: 'Tide Turners', pitch: '', format: 'board' }, { silent: true }));
+    expect(api.importTabletopDeck).not.toHaveBeenCalled();
   });
 
-  it('opens the tab named in the path', async () => {
+  it('starts a card game from the standard 52 + 2 jokers deck or a deck from Decks', async () => {
+    renderAt('/tabletop');
+    await screen.findByText('Harbor Lights');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Moonlit Court' } });
+    fireEvent.click(screen.getByLabelText('Card game'));
+    const start = await screen.findByLabelText('Cards to start with');
+    expect(await screen.findByRole('option', { name: 'From Decks: Night Deck' })).toBeInTheDocument();
+    fireEvent.change(start, { target: { value: 'roster:playing' } });
+    fireEvent.click(screen.getByRole('button', { name: /create card game/i }));
+    await waitFor(() => expect(api.importTabletopDeck).toHaveBeenCalledWith('tabletop-new', { roster: 'playing' }, { silent: true }));
+    expect(api.createTabletopGame).toHaveBeenCalledWith({ name: 'Moonlit Court', pitch: '', format: 'card' }, { silent: true });
+  });
+
+  it('opens the tab named in the path, plans the sheets and downloads the print PDF', async () => {
     renderAt('/tabletop/tabletop-1/print');
-    expect(await screen.findByRole('button', { name: /print or save as pdf/i })).toBeInTheDocument();
-    // Three copies of the card print.
-    expect(screen.getAllByText('Storm Surge')).toHaveLength(3);
+    const download = await screen.findByRole('button', { name: /download print pdf/i });
+    // Three copies of the card, nine poker cards to a Letter sheet.
+    expect(screen.getByText(/3 to print · 9 per US Letter sheet · 1 sheet/)).toBeInTheDocument();
+    expect(screen.getByText(/No art yet \(prints as a labelled outline\): Storm Surge/)).toBeInTheDocument();
+    expect(screen.getByText('Every component is approved.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Printing on'), { target: { value: 'shop' } });
+    fireEvent.click(download);
+    await waitFor(() => expect(api.downloadTabletopPrintPdf).toHaveBeenCalledWith('tabletop-1', expect.objectContaining({ paper: 'letter', bleed: '3', margin: '10', backs: '1', rulebook: '1' })));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
   });
 
   it('preserves a long rulebook request and blocks the writer and prompt preview', async () => {

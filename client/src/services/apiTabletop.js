@@ -2,7 +2,8 @@
  * Tabletop (board game) studio API — game CRUD, component and rulebook curation, the rules spec, component art renders and the AI writer.
  */
 
-import { request } from './apiCore.js';
+import { API_BASE, request } from './apiCore.js';
+import { fetchExportDownload } from './apiDownload.js';
 
 // `options` is forwarded to the request helper so callers that own their own
 // error UI can pass `{ silent: true }`. Paths stay literal template strings so
@@ -56,3 +57,12 @@ export const previewTabletopWriter = (id, body, options) =>
 // Same body → `{ components? | sections? | rules + issues?, sentPrompt, promptAdditions, llm }` (proposals only).
 export const runTabletopWriter = (id, body, options) =>
   request(`/tabletop/${encodeURIComponent(id)}/write`, { ...json('POST', body), ...options });
+
+// Seed cards from a Decks record (`{ deckId, approvedOnly? }`) or a standard
+// roster (`{ roster: 'playing' | 'tarot' }`) → `{ game, added, updated, source }`.
+export const importTabletopDeck = (id, body, options) =>
+  request(`/tabletop/${encodeURIComponent(id)}/import-deck`, { ...json('POST', body), ...options });
+
+// Print-ready PDF; `query` is the print settings as query parameters.
+export const downloadTabletopPrintPdf = (id, query) =>
+  fetchExportDownload(`${API_BASE}/tabletop/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`, 'print.pdf');

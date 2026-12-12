@@ -3,7 +3,8 @@
  * casting + prompt generation (plus its SSE progress URL), single/batch card renders.
  */
 
-import { request } from './apiCore.js';
+import { fetchExportDownload } from './apiDownload.js';
+import { API_BASE, request } from './apiCore.js';
 
 // Decks — playing-card / tarot deck designer (Create → Decks). Decks are
 // db-primary and machine-local; card images live in the shared gallery.
@@ -59,3 +60,7 @@ export const renderDeckCards = (id, body = {}, options) =>
 
 export const renderDeckCard = (id, cardId, body = {}, options) =>
   request(`/decks/${encodeURIComponent(id)}/cards/${encodeURIComponent(cardId)}/render`, { ...json('POST', body), ...options });
+
+// Print-ready PDF of the deck; `query` is the print settings as query parameters.
+export const downloadDeckPrintPdf = (id, query) =>
+  fetchExportDownload(`${API_BASE}/decks/${encodeURIComponent(id)}/print.pdf?${new URLSearchParams(query)}`, 'deck-print.pdf');

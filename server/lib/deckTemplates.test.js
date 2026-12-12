@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   CARD_STATUS, DECK_BACK_KEY, DECK_CARD_ORIENTATION, DECK_CARD_SIZE, DECK_CARD_SIZE_BY_KIND, DECK_KIND, DECK_KINDS,
-  DEFAULT_LAYOUT_PROMPT, cardStatus, composeCardRenderPrompt, deckCardAspectStyle, deckCardRoster, deckCardSize,
+  DEFAULT_LAYOUT_PROMPT, cardActiveImageRef, cardApproved, cardStatus, composeCardRenderPrompt, deckCardAspectStyle, deckCardRoster, deckCardSize,
   deckCompletion, defaultDeckCardOrientationPrompt,
 } from './deckTemplates.js';
 import { aspectRatioPhrase } from './aspectRatio.js';
@@ -125,8 +125,22 @@ describe('cardStatus + deckCompletion', () => {
       { prompt: 'c', render: { status: 'failed' } },
       { prompt: '' },
     ]);
-    expect(counts).toEqual({ total: 4, prompted: 3, rendered: 1, inFlight: 1, failed: 1, percent: 25 });
+    expect(counts).toEqual({ total: 4, prompted: 3, rendered: 1, inFlight: 1, failed: 1, approved: 0, percent: 25 });
     expect(deckCompletion([]).percent).toBe(0);
+  });
+});
+
+describe('card approval', () => {
+  it('signs off the image the card shows, so a newer active render reads as unreviewed', () => {
+    const reviewed = { imageRefs: ['v1.png'], primaryImageRef: null, approvedImageRef: 'v1.png' };
+    expect(cardActiveImageRef(reviewed)).toBe('v1.png');
+    expect(cardApproved(reviewed)).toBe(true);
+    const rerendered = { ...reviewed, imageRefs: ['v1.png', 'v2.png'] };
+    expect(cardApproved(rerendered)).toBe(false);
+    // Choosing the reviewed image as primary again restores the sign-off.
+    expect(cardApproved({ ...rerendered, primaryImageRef: 'v1.png' })).toBe(true);
+    expect(cardApproved({ imageRefs: [], approvedImageRef: 'gone.png' })).toBe(false);
+    expect(deckCompletion([reviewed, rerendered]).approved).toBe(1);
   });
 });
 

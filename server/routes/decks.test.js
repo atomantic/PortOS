@@ -248,3 +248,34 @@ describe('deck routes', () => {
     expect((await request(makeApp()).post(`/api/decks/${D1}/render`).send({ onlyMissing: 'yes' })).status).toBe(400);
   });
 });
+
+describe('deck review and print', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    svc.getDeck.mockResolvedValue(deck({ name: 'Night Deck' }));
+  });
+
+  it('passes an approval through to the card', async () => {
+    svc.updateCard.mockResolvedValue(card(C0, { approvedImageRef: 'a.png' }));
+    const res = await request(makeApp()).patch(`/api/decks/${D1}/cards/${C0}`).send({ approved: true });
+    expect(res.status).toBe(200);
+    expect(svc.updateCard).toHaveBeenCalledWith(D1, C0, { approved: true });
+  });
+
+  it('downloads a print-ready PDF and refuses an unknown trim', async () => {
+    const res = await request(makeApp()).get(`/api/decks/${D1}/print.pdf?paper=a4&trim=tarot&approvedOnly=1&backs=1`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toContain('night-deck-print.pdf');
+    expect(res.text.startsWith('%PDF-1.7')).toBe(true);
+    const bad = await request(makeApp()).get(`/api/decks/${D1}/print.pdf?trim=huge`);
+    expect(bad.status).toBe(400);
+  });
+
+  it('prints playing decks at poker size and tarot decks at tarot size unless told otherwise', async () => {
+    const { deckPrintTrim } = await import('../lib/deckTemplates.js');
+    expect(deckPrintTrim({ kind: 'playing' })).toMatchObject({ widthMm: 63, heightMm: 88 });
+    expect(deckPrintTrim({ kind: 'tarot' })).toMatchObject({ widthMm: 70, heightMm: 120 });
+    expect(deckPrintTrim({ kind: 'playing' }, 'bridge')).toMatchObject({ widthMm: 57, heightMm: 89 });
+  });
+});

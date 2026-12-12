@@ -6,9 +6,10 @@
  */
 
 import { z } from '../schema/index.js';
+import { DECK_KINDS } from '../deckTemplates.js';
 import { llmRoutePinSchema } from '../llmRoutePin.js';
 import {
-  TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L,
+  TABLETOP_COMPONENT_KINDS, TABLETOP_FORMATS, TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L,
   TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
 } from './tabletopTemplates.js';
 import {
@@ -34,10 +35,12 @@ const renderPinValue = z.string().trim().max(64).nullable();
 export const tabletopCreateSchema = z.object({
   name: text(L.NAME_MAX).min(1),
   pitch: text(L.PITCH_MAX).optional(),
+  format: z.enum(TABLETOP_FORMATS).optional(),
 }).strict();
 
 export const tabletopUpdateSchema = z.object({
   name: text(L.NAME_MAX).min(1).optional(),
+  format: z.enum(TABLETOP_FORMATS).optional(),
   pitch: text(L.PITCH_MAX).optional(),
   theme: text(L.STYLE_MAX).optional(),
   artStyle: text(L.STYLE_MAX).optional(),
@@ -61,6 +64,8 @@ const componentFields = {
   prompt: text(L.COMPONENT_PROMPT_MAX),
   size: sizeSchema.nullable(),
   status: z.enum(TABLETOP_ITEM_STATUSES),
+  // Card kind only: this card is the back of its group's cards (see tabletopCardBackFor).
+  cardBack: z.boolean(),
 };
 
 const componentCreateSchema = z.object({
@@ -72,6 +77,7 @@ const componentCreateSchema = z.object({
   prompt: componentFields.prompt.optional(),
   size: componentFields.size.optional(),
   status: componentFields.status.optional(),
+  cardBack: componentFields.cardBack.optional(),
 }).strict();
 
 export const tabletopComponentsCreateSchema = z.object({
@@ -191,7 +197,7 @@ export const tabletopRulesSchema = z.object({
     maxRounds: z.number().int().min(1).max(R.MAX_ROUNDS_MAX),
     scoreResource: ruleId.nullable(),
     lowestWins: z.boolean(),
-    triggers: z.array(z.object({ when: ruleConditionSchema, winner: z.enum(TABLETOP_WINNER_RULES) }).strict()).max(R.CONDITIONS_MAX),
+    triggers: z.array(z.object({ when: ruleConditionSchema, winner: z.enum(TABLETOP_WINNER_RULES), finishRound: z.boolean().optional() }).strict()).max(R.CONDITIONS_MAX),
   }).strict(),
 }).strict().refine((rules) => JSON.stringify(rules).length <= R.SPEC_CHARS_MAX, {
   message: `the rules spec is larger than ${R.SPEC_CHARS_MAX} characters`,
@@ -211,6 +217,15 @@ export const tabletopWriterSchema = z.object({
   request: text(L.WRITER_REQUEST_MAX).min(1),
   ...llmRoutePinSchema.shape,
 }).strict();
+
+// Seed cards from a deck: a Decks record (`deckId`, art and backs carried
+// over) or a standard roster with no art yet (`roster`). Re-importing a deck
+// refreshes the cards it imported before.
+export const tabletopImportDeckSchema = z.object({
+  deckId: z.string().trim().min(1).max(80).optional(),
+  roster: z.enum(DECK_KINDS).optional(),
+  approvedOnly: z.boolean().optional(),
+}).strict().refine((b) => Boolean(b.deckId) !== Boolean(b.roster), { message: 'give either deckId or roster' });
 
 export const tabletopParams = z.object({ id: itemIdSchema }).strict();
 export const tabletopComponentParams = z.object({ id: itemIdSchema, componentId: itemIdSchema }).strict();

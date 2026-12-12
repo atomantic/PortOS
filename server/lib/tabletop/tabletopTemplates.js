@@ -35,6 +35,35 @@ export const TABLETOP_COMPONENT_KIND_LABELS = Object.freeze({
   [TABLETOP_COMPONENT_KIND.OTHER]: 'Other',
 });
 
+// A game's format. A card game has no board: its "board" component is the
+// play mat or table layout, the cards are the game, and the writer is told so.
+export const TABLETOP_FORMAT = Object.freeze({ BOARD: 'board', CARD: 'card' });
+export const TABLETOP_FORMATS = Object.freeze(Object.values(TABLETOP_FORMAT));
+export const TABLETOP_FORMAT_LABELS = Object.freeze({
+  [TABLETOP_FORMAT.BOARD]: 'Board game',
+  [TABLETOP_FORMAT.CARD]: 'Card game',
+});
+
+/** A component kind's label in a game of `format` (a card game's board is its play mat). */
+export function tabletopKindLabel(kind, format) {
+  if (kind === TABLETOP_COMPONENT_KIND.BOARD && format === TABLETOP_FORMAT.CARD) return 'Play mat';
+  return TABLETOP_COMPONENT_KIND_LABELS[kind] || TABLETOP_COMPONENT_KIND_LABELS[TABLETOP_COMPONENT_KIND.OTHER];
+}
+
+/**
+ * Card backs: a card component marked `cardBack` is the back of every card
+ * in its group (or, with no group, of every card whose group has no back of
+ * its own). Backs print on the duplex side of the card sheets and are never
+ * dealt as cards.
+ */
+export const isTabletopCardBack = (component) => component?.kind === TABLETOP_COMPONENT_KIND.CARD && component.cardBack === true;
+
+/** The back component for `card` among `components`, or null. */
+export function tabletopCardBackFor(card, components) {
+  const backs = (Array.isArray(components) ? components : []).filter(isTabletopCardBack);
+  return backs.find((b) => b.group && b.group === card?.group) || backs.find((b) => !b.group) || null;
+}
+
 // Curation state: a component or rulebook section starts as a draft (AI- or
 // hand-written) and is approved once the designer is happy with it. The print
 // sheet can be limited to approved items.

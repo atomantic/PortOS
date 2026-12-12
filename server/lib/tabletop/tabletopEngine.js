@@ -13,7 +13,7 @@
  */
 
 import { mulberry32Step } from '../seededRandom.js';
-import { TABLETOP_LIMITS } from './tabletopTemplates.js';
+import { isTabletopCardBack, TABLETOP_LIMITS } from './tabletopTemplates.js';
 import {
   checkTabletopRules, tabletopRulesErrors, TABLETOP_PASS_ACTION, TABLETOP_RULES_LIMITS,
 } from './tabletopRules.js';
@@ -197,7 +197,7 @@ export function createTabletopEngine(rules, game) {
       case 'fill': {
         const wanted = e.componentIds
           ? list(e.componentIds).map((id) => componentById.get(id)).filter(Boolean)
-          : list(game?.components).filter((c) => c.group === e.group);
+          : list(game?.components).filter((c) => c.group === e.group && !isTabletopCardBack(c));
         const cards = zoneCards(state, e.zone, ctx.self);
         for (const component of wanted) {
           for (let i = 0; i < (component.quantity || 1); i += 1) {
@@ -252,11 +252,20 @@ export function createTabletopEngine(rules, game) {
   const checkTriggers = (state) => {
     if (state.over) return;
     for (const trigger of list(end.triggers)) {
+      // A finish-the-round trigger that already fired waits for the round to end.
+      if (trigger.finishRound && state.finalRound) continue;
       for (const p of targets(state, 'each', state.current)) {
-        if (holds(state, { self: p }, trigger.when)) {
-          endGame(state, trigger.winner || 'self', p, 'end condition met');
-          return;
+        if (!holds(state, { self: p }, trigger.when)) continue;
+        if (trigger.finishRound) {
+          // Everyone gets the same number of turns: the game ends when the
+          // last seat finishes this round, so seat 1 reaching the goal first
+          // does not win by turn order alone.
+          state.finalRound = { winner: trigger.winner || 'self', player: p };
+          log(state, `P${p + 1} met the end condition — finishing the round`);
+          break;
         }
+        endGame(state, trigger.winner || 'self', p, 'end condition met');
+        return;
       }
     }
   };
@@ -317,6 +326,10 @@ export function createTabletopEngine(rules, game) {
     state.pendingEndTurn = false;
     state.turnActions = {};
     state.current = (state.current + 1) % state.players.length;
+    if (state.current === 0 && state.finalRound) {
+      endGame(state, state.finalRound.winner, state.finalRound.player, 'end condition met');
+      return;
+    }
     if (state.current === 0) {
       state.round += 1;
       if (state.round > end.maxRounds) {
@@ -373,6 +386,7 @@ export function createTabletopEngine(rules, game) {
       phaseActions: 0,
       turnActions: {},
       pendingEndTurn: false,
+      finalRound: null,
       players: Array.from({ length: count }, () => ({
         resources: Object.fromEntries(rules.resources.map((r) => [r.id, clampResource(r.id, r.initial ?? 0)])),
         zones: Object.fromEntries(rules.zones.filter((z) => z.owner === 'player').map((z) => [z.id, []])),

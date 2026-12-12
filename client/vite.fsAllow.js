@@ -4,7 +4,9 @@
 // reads them as text (`?raw`) to build its sandbox frame and AudioWorklet: Vite refuses a
 // raw import from outside this list unless the same file happened to be imported as a
 // module first, which made those imports depend on load order. The sidebar guide
-// needs only the checked-in release note, not access to the entire repository.
+// needs only the checked-in release notes folder, not access to the entire repository;
+// it is allowed as a folder because Vite matches a single-file entry against the
+// request id exactly, and the `?raw` query on that id never matches it.
 import { resolve } from 'path';
 
 const CLIENT_DIR = import.meta.dirname;
@@ -12,5 +14,5 @@ const CLIENT_DIR = import.meta.dirname;
 export const CLIENT_FS_ALLOW = [
   CLIENT_DIR,
   resolve(CLIENT_DIR, '../server/lib/songSynth'),
-  resolve(CLIENT_DIR, '../.changelog/RELEASE.md'),
+  resolve(CLIENT_DIR, '../.changelog'),
 ];

@@ -185,6 +185,33 @@ describe('images', () => {
     const image = await createPdf().embedPng(PDF_IMAGE_FIXTURES['rgb8.png']);
     expect(() => createPdf().addPage([10, 10]).drawImage(image)).toThrow(/needs an image from this document/);
   });
+
+  it('clips an overhanging image to the given rectangle', async () => {
+    const pdf = createPdf();
+    const image = await pdf.embedPng(PDF_IMAGE_FIXTURES['rgb8.png']);
+    pdf.addPage([100, 100]).drawImage(image, { x: -5, y: 0, width: 60, height: 40, clip: { x: 0, y: 0, width: 50, height: 40 } });
+    expect(contentOf(await pdf.save())).toBe('q\n0 0 50 40 re W n\n60 0 0 40 -5 0 cm\n/Im1 Do\nQ');
+  });
+});
+
+describe('vector drawing', () => {
+  it('strokes lines and fills or outlines rectangles', async () => {
+    const pdf = createPdf();
+    const page = pdf.addPage([100, 100]);
+    page.drawLine({ start: { x: 1, y: 2 }, end: { x: 3, y: 4 }, thickness: 0.25 });
+    page.drawRectangle({ x: 5, y: 6, width: 7, height: 8, color: rgb(1, 1, 1) });
+    page.drawRectangle({ x: 5, y: 6, width: 7, height: 8, borderColor: rgb(0, 0, 1), borderWidth: 0.5 });
+    page.drawRectangle({ x: 5, y: 6, width: 7, height: 8 });
+    expect(contentOf(await pdf.save())).toBe([
+      'q\n0 0 0 RG\n0.25 w\n1 2 m\n3 4 l\nS\nQ',
+      'q\n1 1 1 rg\n5 6 7 8 re\nf\nQ',
+      'q\n0 0 1 RG\n0.5 w\n5 6 7 8 re\nS\nQ',
+    ].join('\n'));
+  });
+
+  it('refuses a line with no thickness', () => {
+    expect(() => createPdf().addPage([10, 10]).drawLine({ start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, thickness: 0 })).toThrow(/thickness/);
+  });
 });
 
 describe('the structure reader the parity snapshots rely on', () => {

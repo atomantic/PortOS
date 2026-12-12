@@ -11,13 +11,17 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema, isPaginationRequested, paginateArray, paginationQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { sendExportDownload } from '../lib/pdfDownload.js';
+import { printOptionsFromQuery, printPdfQuerySchema } from '../lib/print/printValidation.js';
 import {
   tabletopComponentParams, tabletopComponentsCreateSchema, tabletopComponentUpdateSchema, tabletopCreateSchema,
-  tabletopParams, tabletopRenderSchema, tabletopRulesUpdateSchema, tabletopSectionParams, tabletopSectionsCreateSchema,
+  tabletopImportDeckSchema, tabletopParams, tabletopRenderSchema, tabletopRulesUpdateSchema, tabletopSectionParams, tabletopSectionsCreateSchema,
   tabletopSectionUpdateSchema, tabletopUpdateSchema, tabletopWriterSchema,
 } from '../lib/tabletop/tabletopValidation.js';
 
 const records = () => import('../services/tabletop/records.js');
+const deckImport = () => import('../services/tabletop/deckImport.js');
+const print = () => import('../services/tabletop/print.js');
 const render = () => import('../services/tabletop/render.js');
 const writer = () => import('../services/tabletop/writer.js');
 
@@ -84,6 +88,15 @@ router.delete('/:id/components/:componentId', asyncHandler(async (req, res) => {
   res.json(await deleteComponent(id, componentId));
 }));
 
+// Seed cards from a Decks record (`deckId`) or a standard roster (`roster`);
+// returns `{ game, added, updated, source }`.
+router.post('/:id/import-deck', asyncHandler(async (req, res) => {
+  noQuery(req);
+  const body = validateRequest(tabletopImportDeckSchema, req.body ?? {});
+  const { importDeckIntoTabletop } = await deckImport();
+  res.json(await importDeckIntoTabletop(gameId(req), body));
+}));
+
 router.post('/:id/rulebook', asyncHandler(async (req, res) => {
   noQuery(req);
   const { sections } = validateRequest(tabletopSectionsCreateSchema, req.body ?? {});
@@ -115,6 +128,20 @@ router.put('/:id/rules', asyncHandler(async (req, res) => {
   const { rules } = validateRequest(tabletopRulesUpdateSchema, req.body ?? {});
   const { setTabletopRules } = await records();
   res.json(await setTabletopRules(gameId(req), rules));
+}));
+
+// Print-ready PDF: cards N-up with duplex backs, boards tiled or oversize,
+// then the rulebook. Query: paper, bleed, margin, overlap, cropMarks, backs,
+// large, approvedOnly, rulebook.
+router.get('/:id/print.pdf', asyncHandler(async (req, res) => {
+  const query = validateRequest(printPdfQuerySchema.omit({ trim: true }), req.query);
+  const { buildTabletopPrintPdf } = await print();
+  const { bytes, filename } = await buildTabletopPrintPdf(gameId(req), {
+    ...printOptionsFromQuery(query),
+    approvedOnly: query.approvedOnly === '1',
+    rulebook: query.rulebook !== '0',
+  });
+  sendExportDownload(res, { bytes, filename });
 }));
 
 // Batch or single render: `{ componentIds?, onlyMissing?, mode?, model? }` →
