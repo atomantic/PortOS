@@ -27,6 +27,7 @@
 import { IS_WIN32, resolveWindowsExecutable, prepareWindowsSafeSpawn, prepareCliSpawn, killProcessTree } from './bufferedSpawn.js';
 import { execFile } from './childProcess.js';
 import { tmpdir } from 'node:os';
+import { withoutServerSecretsEnv } from './processEnv.js';
 import { withSpawnCwdEnv } from './spawnCwd.js';
 import { isPublicReviewNoToolProfile, isPublicReviewActionsProfile } from './agent/agentExecutionProfiles.js';
 import { composeBootstrapSpawn, hasCredentialBootstrap } from './aiToolkit/internal/credentialBootstrap.js';
@@ -61,7 +62,7 @@ export async function resolveBootstrapEnv(provider, { safetyProfile = null, time
   const cached = bootstrapEnvCache.get(key);
   if (cached) return { ...cached.env };
   const cwd = tmpdir();
-  const childEnv = withSpawnCwdEnv({ ...process.env, ...provider.envVars }, cwd);
+  const childEnv = withSpawnCwdEnv({ ...withoutServerSecretsEnv(), ...provider.envVars }, cwd);
   const spawnConfig = prepareCliSpawn(argv[0], argv.slice(1), childEnv);
   const env = await new Promise((resolve, reject) => {
     // No shell, bounded runtime/output, and errors never carry stderr/stdout or the command.

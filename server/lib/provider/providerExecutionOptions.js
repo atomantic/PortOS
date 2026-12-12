@@ -9,6 +9,7 @@ import { probeGrokModelCatalog } from '../grokModelCatalog.js';
 import { codexOssLocalProvider, extractBakedModel } from './providerModels.js';
 import { EXECUTION_OPTION_DEFINITIONS, resolveExecutionOptions, executionOptionsError, codexSpeedProbeFailureMessage, codexSpeedProbeStage } from '../executionOptions.js';
 import { probeCodexModelsViaAppServer } from '../aiToolkit/internal/codexModelListProbe.js';
+import { cliProbeEnv } from '../processEnv.js';
 import { prepareCliSpawn } from '../bufferedSpawn.js';
 
 /** A read-only runtime probe; never sends a prompt or starts a model turn. */
@@ -37,7 +38,7 @@ async function inspectExecutionOptionCapabilities(provider, model, context = {})
     const invocation = prepareCliSpawn(provider.command, [
       ...(provider.ignoreUserConfig === true ? ['--ignore-user-config'] : []),
       ...configArgs, ...buildCodexAuthModeArgs(provider), 'app-server',
-    ], { ...process.env, ...provider.envVars });
+    ], cliProbeEnv(provider, model));
     details = await probeCodexModelsViaAppServer(invocation.command, invocation.args, provider, { includeDetails: true, cwd: context.cwd, ...(Number.isFinite(context.timeoutMs) ? { timeoutMs: Math.max(1, Math.min(15000, context.timeoutMs)) } : {}) });
   } catch (error) {
     const probeStage = codexSpeedProbeStage(error?.probeFailure, error?.probeStage);
