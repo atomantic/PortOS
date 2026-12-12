@@ -30,6 +30,7 @@
    does not extract that arbitrary-variant form from JSX — it compiles when fed
    the candidate directly but is silently absent from the build. */
 @custom-variant roomy-viewport (@media (width >= 40rem) and (min-height: 800px));
+@custom-variant short-viewport (@media (max-height: 35rem));
 
 /* Chief of Staff page: the 320px status rail sits beside the work only when the
    page's own container (the content area after the global sidebar) can hold the
