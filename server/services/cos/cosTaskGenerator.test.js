@@ -1112,6 +1112,33 @@ describe('perpetual drain defaults', () => {
   });
 });
 
+describe('scheduled audit tracker instruction rendering', () => {
+  it.each(['file-issues', 'audit-and-fix'])('keeps one tracker block under the %s mode contract', async mode => {
+    const trackerInstructions = '## Where to record findings\nFile findings in the tracker.';
+    const modeInstructions = `## Mode: ${mode}`;
+    const rendered = await cosTaskPreStepBlocks.buildImprovementTaskDescription({
+      promptTemplate: '{modeInstructions}\n\n{trackerInstructions}\n\n## Tracker rules\n{trackerInstructions}',
+      app: { id: 'acme', name: 'Acme', repoPath: '/repos/acme' },
+      promptTaskType: 'audit', metadata: {},
+      blocks: { modeInstructions, trackerInstructions },
+    });
+    expect(rendered.match(/## Where to record findings/g)).toHaveLength(1);
+    expect(rendered).toContain(`${modeInstructions}\n\n${trackerInstructions}`);
+    expect(rendered).not.toContain('{trackerInstructions}');
+    expect(rendered).not.toMatch(/\n[ \t]*\n[ \t]*\n/);
+  });
+
+  it('preserves a single tracker placeholder without a mode contract', async () => {
+    const trackerInstructions = '## Where to record findings\nFile findings in the tracker.';
+    const rendered = await cosTaskPreStepBlocks.buildImprovementTaskDescription({
+      promptTemplate: 'Tracker rules: {trackerInstructions}',
+      app: { id: 'acme', name: 'Acme', repoPath: '/repos/acme' },
+      promptTaskType: 'audit', metadata: {}, blocks: { trackerInstructions },
+    });
+    expect(rendered).toBe(`Tracker rules: ${trackerInstructions}`);
+  });
+});
+
 // The claim button on the managed-app Issues tab, the Agent Operations `/do:next`
 // drawer, and the scheduled claim-work router all land here. The claim prompt
 // names its reviewer list as prose and emits no flag, so a claim agent that

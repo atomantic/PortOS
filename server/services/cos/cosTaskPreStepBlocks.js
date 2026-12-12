@@ -1174,9 +1174,15 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // contract itself carries {trackerInstructions}. Then tracker before the app
   // placeholders — the injected block carries those too. This ordering is
   // load-bearing (mirrors triggerReferenceAnalysis).
+  let trackerInstructionsInserted = false;
   const withBlocks = `${swarmBlock}${promptTemplate}`
     .replace(/\{modeInstructions\}/g, () => blocks.modeInstructions || '')
-    .replace(/\{trackerInstructions\}/g, () => blocks.trackerInstructions);
+    .replace(/\{trackerInstructions\}/g, () => {
+      if (trackerInstructionsInserted) return '';
+      trackerInstructionsInserted = true;
+      return blocks.trackerInstructions;
+    })
+    .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n');
 
   const claimPolicyFirst = promptTaskType === 'claim-issue' || promptTaskType === 'claim-issue-gitlab';
   const renderedCore = (claimPolicyFirst ? '' : reviewerIdentityNotice) + applyAppPlaceholders(withBlocks, app)
