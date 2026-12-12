@@ -393,24 +393,43 @@ describe('dispatchAgentRun ownership window', () => {
     }, privateSecurityScope: { localOnly: true } });
   });
 
-  it('still launches an unpersisted scheduled job with its original task', async () => {
+  const jobMetadata = { autonomousJob: true, jobId: 'job-example' };
+  const jobSpawnedCalls = () => cosEvents.emit.mock.calls.filter(([event]) => event === 'job:spawned');
+
+  it('launches an unpersisted scheduled job with its original task and notifies CoS once', async () => {
     const context = newContext();
-    context.task = { ...task, id: 'job-example-123', metadata: { autonomousJob: true, jobId: 'job-example' } };
+    context.task = { ...task, id: 'job-example-123', metadata: jobMetadata };
     f.updateResult = { error: 'Task not found' };
     await dispatchAgentRun(context);
     expect(spawnDirectly.mock.calls[0][0].task).toBe(context.task);
+    expect(jobSpawnedCalls()).toEqual([['job:spawned', { jobId: jobMetadata.jobId }]]);
   });
 
-  it('logs a refused task dispatch write and does not start the agent', async () => {
+  it.each([
+    ['an ordinary task', {}],
+    ['an autonomous task without a job ID', { autonomousJob: true }],
+  ])('dispatches %s without a job:spawned event', async (_description, metadata) => {
+    const context = newContext();
+    context.task = { ...task, metadata };
+
+    await expect(dispatchAgentRun(context)).resolves.toBe(context.agentId);
+
+    expect(jobSpawnedCalls()).toEqual([]);
+  });
+
+  it('logs a refused task dispatch write and does not start the agent or notify CoS', async () => {
+    const context = newContext();
+    context.task = { ...task, metadata: jobMetadata };
     f.updateResult = { error: 'write refused' };
 
-    await expect(dispatchAgentRun(newContext())).resolves.toBeNull();
+    await expect(dispatchAgentRun(context)).resolves.toBeNull();
 
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('write refused'), {
       taskId: task.id,
       error: 'write refused',
     });
     expect(spawnDirectly).not.toHaveBeenCalled();
+    expect(jobSpawnedCalls()).toEqual([]);
   });
 
   it('releases dispatch protection without launching or discarding the checkout when the task write fails', async () => {
