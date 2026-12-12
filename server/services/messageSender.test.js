@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
 
 const doubles = vi.hoisted(() => ({
+  withTransaction: vi.fn(), query: vi.fn(),
   files: new Map(), failTerminal: false, getAccount: vi.fn(), listAccounts: vi.fn(), getMessage: vi.fn(), sendGmail: vi.fn(), sendPlaywright: vi.fn()
 }));
+vi.mock('../lib/db.js', () => ({ withTransaction: doubles.withTransaction }));
 vi.mock('../lib/fileUtils.js', () => ({
   PATHS: { messages: '/mock/messages' },
   ensureDir: async () => {},
@@ -47,6 +49,63 @@ beforeEach(() => {
   doubles.getMessage.mockResolvedValue(null);
   doubles.sendGmail.mockResolvedValue({ success: true });
   doubles.sendPlaywright.mockResolvedValue({ success: true });
+});
+
+describe('Privacy Center opt-out delivery', () => {
+  const subjectId = '00000000-0000-4000-8000-000000000001';
+  const vaultRecordIds = ['00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000002'];
+  const draft = {
+    id: 'request', generatedBy: 'privacy-optout', privacyMeta: { subjectId, vaultRecordIds },
+    to: ['broker@example.com'], subject: 'Removal request', sendAttempts: [],
+  };
+
+  it.each([['gmail', 'api'], ['outlook', 'playwright']])('checks all sources before claiming %s delivery and releases them before dispatch', async (type, sendVia) => {
+    seed({ ...draft, sendVia });
+    const account = { id: 'account-1', type };
+    doubles.getAccount.mockResolvedValue(account);
+    doubles.listAccounts.mockResolvedValue([account]);
+    const approved = await getDraft(draft.id);
+    const committed = vi.fn();
+    doubles.withTransaction.mockImplementation(async fn => {
+      const result = await fn({ query: doubles.query });
+      expect(await getDraft(draft.id)).toMatchObject({ status: 'sending', sendAttemptId: result.sendAttemptId });
+      committed();
+      return result;
+    });
+    doubles.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 2 });
+
+    await expect(sendDraft(draft.id)).rejects.toMatchObject({
+      status: 409, code: 'OPT_OUT_REGENERATION_REQUIRED', message: expect.stringMatching(/regenerate.*Privacy Center/i)
+    });
+    expect(await getDraft(draft.id)).toEqual(approved);
+    expect(doubles.sendGmail).not.toHaveBeenCalled();
+    expect(doubles.sendPlaywright).not.toHaveBeenCalled();
+
+    expect(await sendDraft(draft.id)).toEqual({ success: true });
+    const transport = type === 'gmail' ? doubles.sendGmail : doubles.sendPlaywright;
+    expect(doubles.query).toHaveBeenCalledWith(expect.stringMatching(/ORDER BY id FOR SHARE/i), [subjectId, vaultRecordIds]);
+    expect(committed).toHaveBeenCalledBefore(transport);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await getDraft(draft.id)).toMatchObject({ status: 'sent', sendAttempts: [{ outcome: 'sent' }] });
+  });
+
+  it('keeps untagged opt-outs and other generators independent of scan eligibility', async () => {
+    seed({ id: 'legacy', generatedBy: 'privacy-optout' }, { ...draft, generatedBy: 'privacy-change' });
+    expect(await sendDraft('legacy')).toEqual({ success: true });
+    expect(await sendDraft(draft.id)).toEqual({ success: true });
+    expect(doubles.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('recovers a saved claim if the locking transaction fails before dispatch', async () => {
+    seed(draft);
+    doubles.withTransaction.mockImplementationOnce(async fn => {
+      await fn({ query: async () => ({ rowCount: 2 }) });
+      throw new Error('Example commit failure');
+    });
+    await expect(sendDraft(draft.id)).rejects.toThrow('Example commit failure');
+    expect(doubles.sendGmail).not.toHaveBeenCalled();
+    expect(await getDraft(draft.id)).toMatchObject({ status: 'delivery_unknown' });
+  });
 });
 
 describe('draft send workflow', () => {

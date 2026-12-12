@@ -139,6 +139,7 @@ describe('deleteSubject', () => {
     const client = { query: vi.fn(async sql => ({ rows: sql.includes('SELECT id') ? [{ id: 's2' }] : [] })) };
     withTransactionMock.mockImplementation(fn => fn(client));
     await deleteSubject('S2');
+    expect(client.query).toHaveBeenCalledWith(expect.stringMatching(/privacy_vault_records.*ORDER BY id FOR UPDATE/), ['s2', expect.any(Array)]);
     expect(eraseMock).toHaveBeenCalledTimes(1);
     const [predicate, opts] = eraseMock.mock.calls[0];
     expect(opts).toBeUndefined();

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
-import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
+import { checkHealth, ensureSchema, query, withTransaction, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
@@ -234,6 +234,45 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     await vault.updateVaultRecord(record.id, { useForScans: false });
     expect(await drafts.getDraft(afterWithdrawal.id)).toEqual(afterWithdrawal);
     expect(emitToOperators).not.toHaveBeenCalled();
+  });
+
+  it('waits for a concurrent scan withdrawal outside the draft queue and refuses stale or deleted sources', async () => {
+    const drafts = await import('../messageDrafts.js');
+    const record = await vault.createVaultRecord({ type: 'email', label: 'Scan email', value: 'claim@example.com', useForScans: true });
+    created.push(record.id);
+    const prepare = async () => {
+      const draft = await drafts.createDraft({
+        accountId: 'account-example', generatedBy: 'privacy-optout', to: ['broker@example.com'],
+        privacyMeta: { subjectId: selfSubjectId, vaultRecordIds: [record.id] },
+      });
+      return drafts.approveDraft(draft.id);
+    };
+    const approved = await prepare();
+    const refusal = { status: 409, code: 'OPT_OUT_REGENERATION_REQUIRED' };
+    let claim;
+    await withTransaction(async client => {
+      // Pause revocation after its row write, before it would enter the draft
+      // queue. Leave the stale draft in place to exercise the send guard alone.
+      const { rows: [writer] } = await client.query(
+        'UPDATE privacy_vault_records SET use_for_scans = FALSE WHERE id = $1 RETURNING pg_backend_pid() AS pid',
+        [record.id],
+      );
+      claim = drafts.claimDraftForSend(approved.id).catch(error => error);
+      await vi.waitFor(async () => {
+        const waiting = await query(
+          'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [writer.pid],
+        );
+        expect(waiting.rowCount).toBeGreaterThan(0);
+      }, { timeout: 3000 });
+      expect(await drafts.getDraft(approved.id)).toEqual(approved);
+    });
+    await expect(claim).resolves.toMatchObject(refusal);
+    expect(await drafts.getDraft(approved.id)).toEqual(approved);
+
+    await vault.deleteVaultRecord(record.id);
+    const late = await prepare();
+    await expect(drafts.claimDraftForSend(late.id)).rejects.toMatchObject(refusal);
+    expect(await drafts.getDraft(late.id)).toEqual(late);
   });
 
   it('hard-rejects useForScans=true on a stored sensitive type', async () => {

@@ -207,8 +207,9 @@ export async function deleteSubject(subjectId) {
     if (!subject.rows[0]) throw new ServerError('Privacy subject not found', { status: 404, code: 'SUBJECT_NOT_FOUND' });
     // Collect ciphertext under the same lock that excludes new FK references
     // before deleting the subject would make these values unrecoverable.
+    // Acquire vault locks in the same order as multi-record opt-out claims.
     const { rows } = await client.query(
-      `SELECT type, value_enc FROM privacy_vault_records WHERE subject_id = $1 AND type <> ALL($2::text[]) FOR UPDATE`,
+      `SELECT type, value_enc FROM privacy_vault_records WHERE subject_id = $1 AND type <> ALL($2::text[]) ORDER BY id FOR UPDATE`,
       [id, PRIVACY_SENSITIVE_TYPES],
     );
     if (rows.length > 0) {
