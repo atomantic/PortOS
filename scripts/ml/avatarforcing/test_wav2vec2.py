@@ -16,11 +16,11 @@ from pathlib import Path
 
 try:
     import torch
-    from safetensors.torch import save_file
     from torch import nn
     from torch.nn import functional as F
 
     from motion import FRAMES_PER_SECOND, SAMPLE_RATE, audio_latents
+    from tensor_file import write_arrays
     from wav2vec2 import EXPECTED_CONFIG, LAYERS, encode_wav2vec2_layers, load_wav2vec2, prepare_wav2vec2
 except ImportError:
     torch = None
@@ -203,7 +203,7 @@ class Wav2Vec2LoadingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dirname:
             root = Path(dirname)
             (root / "config.json").write_text(json.dumps(EXPECTED_CONFIG | {"vocab_size": 32}))
-            save_file(tensors, root / "model.safetensors")
+            write_arrays({key: value.numpy() for key, value in tensors.items()}, root / "model.safetensors")
             weights = load_wav2vec2(root, "cpu")
         self.assertFalse(any(key.startswith(("lm_head.", "wav2vec2.")) for key in weights))
         self.assertTrue(all(value.dtype == torch.float32 for value in weights.values()))
@@ -263,7 +263,8 @@ class Wav2Vec2TransformersParityTest(unittest.TestCase):
             root = Path(dirname)
             (root / "config.json").write_text(json.dumps(EXPECTED_CONFIG | {"architectures": ["Wav2Vec2ForCTC"],
                                                                               "vocab_size": 32}))
-            save_file(synthetic_checkpoint(), root / "model.safetensors")
+            tensors = synthetic_checkpoint()
+            write_arrays({key: value.numpy() for key, value in tensors.items()}, root / "model.safetensors")
             self.assert_parity(root)
 
     @unittest.skipUnless(REAL_AUDIO_DIR, "AVATARFORCING_AUDIO_DIR is not set")

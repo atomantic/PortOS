@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 import torch
 from PIL import Image, ImageOps
-from safetensors.torch import load_file
 
 from appearance import decode, encode, project_motion
+from tensor_file import read_arrays
 
 
 def tensor_image(source, device):
@@ -23,8 +23,8 @@ def tensor_image(source, device):
 def render(weights_dir, image, output, device):
     if device == "mps" and not torch.backends.mps.is_available():
         raise RuntimeError("MPS is not available")
-    weights = {k: v.to(device) for k, v in load_file(
-        weights_dir / "tensor" / "motion_autoencoder.safetensors", device="cpu").items()}
+    arrays = read_arrays(weights_dir / "tensor" / "motion_autoencoder.safetensors")
+    weights = {key: torch.from_numpy(array).to(device) for key, array in arrays.items()}
     start = time.perf_counter()
     identity, pyramid = encode(tensor_image(image, device), weights)
     style = identity + project_motion(identity, weights)

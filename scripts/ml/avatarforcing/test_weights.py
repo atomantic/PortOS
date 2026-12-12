@@ -5,8 +5,10 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from convert import unpack_tensors
+from convert import convert, unpack_tensors
+from tensor_file import write_arrays
 from weights import Artifact, _hub_url, obtain, verify
 
 
@@ -61,6 +63,35 @@ class WeightsTest(unittest.TestCase):
         for candidate in ({"a": 42}, {"state_dict": None}, {"": b""}, {}, ()):
             with self.subTest(candidate=candidate), self.assertRaises(ValueError):
                 unpack_tensors(candidate, bytes)
+
+
+    def test_converter_refuses_changed_tensor_inventory_before_replacing_output(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("optional PyTorch package unavailable")
+
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            source = directory / self.artifact.destination
+            source.parent.mkdir()
+            torch.save({"original": torch.tensor([1, 2])}, source)
+            data = source.read_bytes()
+            artifact = Artifact(self.artifact.repo, self.artifact.revision, self.artifact.path,
+                                self.artifact.destination, len(data), sha256(data).hexdigest())
+            output = directory / "tensor" / "fixture.safetensors"
+            output.parent.mkdir()
+            output.write_bytes(b"previous output")
+            for key, values in (("renamed", [1, 2]), ("original", [1, 2, 3])):
+                def write_changed(_arrays, path, metadata):
+                    write_arrays({key: torch.tensor(values).numpy()}, path, metadata)
+
+                with self.subTest(key=key, values=values), patch("convert.ARTIFACTS", (artifact,)), patch(
+                    "convert.write_arrays", side_effect=write_changed,
+                ), self.assertRaisesRegex(ValueError, "Converted tensor inventory changed"):
+                    convert(directory)
+                self.assertEqual(output.read_bytes(), b"previous output")
+                self.assertEqual(list(output.parent.iterdir()), [output])
 
 
 if __name__ == "__main__":

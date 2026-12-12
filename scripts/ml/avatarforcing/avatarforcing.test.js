@@ -1,7 +1,7 @@
 // test-memo: never — interpreter availability alone cannot prove NumPy ran.
-// Runs the AvatarForcing Python unittest files (test_audio_io.py, test_weights.py, test_motion.py,
-// test_wav2vec2.py) through a numpy-capable interpreter. The torch-dependent files skip themselves,
-// so this needs neither torch nor the network.
+// Discovers test_audio_io.py, test_motion.py, test_tensor_file.py, test_wav2vec2.py and
+// test_weights.py through a numpy-capable interpreter.
+// Torch-dependent tests skip themselves, so this runs offline with NumPy alone.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -17,10 +17,10 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
 describe.skipIf(!numpyPython)('AvatarForcing Python unit tests', () => {
   // Literal path references let the CI test planner select this suite for edits to the Python modules.
   it('targets the production modules', () => {
-    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'wav2vec2.py']) expect(existsSync(`${dir}${name}`), name).toBe(true);
+    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'wav2vec2.py', 'tensor_file.py']) expect(existsSync(`${dir}${name}`), name).toBe(true);
   });
 
-  it('passes test_audio_io.py, test_weights.py, test_motion.py and test_wav2vec2.py', () => {
+  it('passes the offline Python unit tests', () => {
     expect(() => execFileSync(numpyPython, ['-B', '-m', 'unittest', 'discover', '-s', dir],
       { timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })).not.toThrow();
   }, PY_TEST_TIMEOUT_MS);
