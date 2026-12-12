@@ -31,6 +31,17 @@ import {
   voiceRealtimeInterruptSchema,
 } from './socketValidation.js';
 
+const brainScheduleError = {
+  type: ['object', 'null'],
+  properties: {
+    at: { type: 'string', format: 'date-time' },
+    code: { type: 'string' },
+    message: { type: 'string' },
+  },
+  required: ['at', 'code', 'message'],
+  additionalProperties: false,
+};
+
 const input = (schema, summary) => Object.freeze({
   direction: 'client-to-server',
   summary,
@@ -978,8 +989,27 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   },
   'brain:changed': {
     direction: 'server-to-client',
-    summary: 'Invalidate Brain summary/settings after a persisted change.',
-    payloadSchema: { type: 'object', properties: { type: { type: 'string' }, id: { type: 'string' } }, required: ['type'], additionalProperties: false },
+    summary: 'Invalidate Brain summary and deliver updated schedule status after a persisted metadata change.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        type: { type: 'string' },
+        id: { type: 'string' },
+        scheduleStatus: {
+          type: 'object',
+          properties: {
+            lastDailyDigest: { type: ['string', 'null'], format: 'date-time' },
+            lastWeeklyReview: { type: ['string', 'null'], format: 'date-time' },
+            lastDailyDigestError: brainScheduleError,
+            lastWeeklyReviewError: brainScheduleError,
+          },
+          required: ['lastDailyDigest', 'lastWeeklyReview', 'lastDailyDigestError', 'lastWeeklyReviewError'],
+          additionalProperties: false,
+        },
+      },
+      required: ['type'],
+      additionalProperties: false,
+    },
   },
   'brain:watches:changed': {
     direction: 'server-to-client',

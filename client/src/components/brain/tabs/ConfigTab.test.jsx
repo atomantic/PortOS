@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
+
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
 
 vi.mock('../../ui/Toast');
 vi.mock('../YoutubeIngestSettings', () => ({ default: () => null }));
@@ -44,6 +50,37 @@ beforeEach(() => {
 });
 
 describe('brain ConfigTab scheduled reviews opt-in', () => {
+  it('shows stored and live schedule failures and clears them without refetching or changing form edits', async () => {
+    const at = '2026-12-12T01:00:00Z';
+    const digestError = { at, code: 'TOOL_FREE_REQUIRED', message: 'Provider cannot run without tools' };
+    const weeklyError = { at, code: 'RUN_FAILED', message: 'Weekly provider unavailable' };
+    api.getBrainSettings.mockResolvedValue({
+      defaultProvider: 'local',
+      confidenceThreshold: 0.6,
+      scheduledReviewsEnabled: true,
+      dailyDigestTime: '09:00',
+      lastDailyDigestSkippedAt: at,
+      lastDailyDigestError: digestError,
+    });
+    render(<ConfigTab />);
+    expect(await screen.findByText(/Provider cannot run without tools/)).toHaveTextContent(/change AI Provider & Model → Default Provider/);
+    expect(screen.queryByText(/Last digest:/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Default Provider'), 'chat-only');
+
+    const publishStatus = async (scheduleStatus) => act(async () => {
+      socket.emit('brain:changed', { type: 'meta', scheduleStatus });
+    });
+    await publishStatus({ lastDailyDigestError: digestError, lastWeeklyReviewError: weeklyError });
+    expect(screen.getByText(weeklyError.message)).toBeInTheDocument();
+
+    await publishStatus({ lastDailyDigest: at, lastWeeklyReview: at, lastDailyDigestError: null, lastWeeklyReviewError: null });
+    expect(screen.queryByText(/Provider cannot run without tools/)).not.toBeInTheDocument();
+    expect(screen.queryByText(weeklyError.message)).not.toBeInTheDocument();
+    expect(screen.getByText(/Last digest:/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Default Provider')).toHaveValue('chat-only');
+    expect(api.getBrainSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('names the provider/model and persists the toggle', async () => {
     api.getBrainSettings.mockResolvedValue({ defaultProvider: 'local', defaultModel: 'llama3.2:latest', confidenceThreshold: 0.6, scheduledReviewsEnabled: false });
     api.updateBrainSettings.mockResolvedValue({ scheduledReviewsEnabled: true });

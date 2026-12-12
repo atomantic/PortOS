@@ -89,6 +89,41 @@ it.skipIf(process.platform === 'win32')('writes private Brain logs and settings 
   for (const path of [digestPath, reviewPath, metaPath]) rmSync(path);
 });
 
+it('persists independent schedule errors and clears each in the settings event after a successful run', async () => {
+  const error = { at: '2026-01-01T00:00:00Z', code: 'RUN_FAILED', message: 'Provider down' };
+  const { brainEvents } = brainStorage;
+  const metaChanged = vi.fn();
+  brainEvents.on('meta:changed', metaChanged);
+  try {
+    await Promise.all([
+      brainStorage.updateMeta({ lastDailyDigestError: error }),
+      brainStorage.updateMeta({ lastWeeklyReviewError: error }),
+    ]);
+    brainStorage.invalidateAllCaches();
+    expect(await brainStorage.loadMeta()).toMatchObject({
+      lastDailyDigestError: error, lastWeeklyReviewError: error,
+    });
+    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
+      lastDailyDigestError: error, lastWeeklyReviewError: error,
+    }));
+
+    const digest = await brainStorage.createDigest({ digestText: 'Digest' });
+    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
+      lastDailyDigest: digest.generatedAt, lastDailyDigestError: null, lastWeeklyReviewError: error,
+    }));
+    const review = await brainStorage.createReview({ reviewText: 'Review' });
+    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
+      lastWeeklyReview: review.generatedAt, lastWeeklyReviewError: null,
+    }));
+    brainStorage.invalidateAllCaches();
+    expect(await brainStorage.loadMeta()).toMatchObject({
+      lastDailyDigestError: null, lastWeeklyReviewError: null,
+    });
+  } finally {
+    brainEvents.off('meta:changed', metaChanged);
+  }
+});
+
 it('refreshes projections, settings and digest logs after a live file restore', async () => {
   const journalId = 'restore-journal';
   const personId = 'restore-person';

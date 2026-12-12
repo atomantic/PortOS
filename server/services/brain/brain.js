@@ -737,7 +737,7 @@ export async function runDailyDigest(providerOverride, modelOverride) {
   // Skip AI call when brain has no data (fresh instance)
   if (!activeProjects.length && !openAdmin.length && !peopleWithFollowUps.length && !needsReviewLogs.length) {
     console.log('🧠 Skipping daily digest: no brain data yet');
-    await storage.updateMeta({ lastDailyDigest: new Date().toISOString() });
+    await storage.updateMeta({ lastDailyDigestSkippedAt: new Date().toISOString() });
     return null;
   }
 
@@ -763,12 +763,6 @@ export async function runDailyDigest(providerOverride, modelOverride) {
   }
 
   const digestData = validationResult.data;
-
-  // Enforce word limit
-  const wordCount = digestData.digestText.split(/\s+/).length;
-  if (wordCount > 150) {
-    digestData.digestText = digestData.digestText.split(/\s+/).slice(0, 150).join(' ') + '...';
-  }
 
   // Store digest — ai.modelId reflects the resolved model so attribution stays
   // accurate even when callAI falls back (e.g., gemini-cli → gemini-2.5-flash).
@@ -825,12 +819,6 @@ export async function runWeeklyReview(providerOverride, modelOverride) {
   }
 
   const reviewData = validationResult.data;
-
-  // Enforce word limit
-  const wordCount = reviewData.reviewText.split(/\s+/).length;
-  if (wordCount > 250) {
-    reviewData.reviewText = reviewData.reviewText.split(/\s+/).slice(0, 250).join(' ') + '...';
-  }
 
   // Store review — ai.modelId reflects the resolved model so attribution stays
   // accurate even when callAI falls back (e.g., gemini-cli → gemini-2.5-flash).

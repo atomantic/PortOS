@@ -96,7 +96,7 @@ function setupErrorBridge(subscribers) {
 }
 
 function setupBrainBridge() {
-  // Invalidation only: record bodies, local paths and settings stay behind HTTP.
+  // Record bodies, local paths and provider configuration stay behind HTTP.
   const changed = (type, id) => {
     emitToOperators('brain:changed', { type, id });
     if (type === 'links') emitToOperators('brain:links:changed', { id });
@@ -106,7 +106,15 @@ function setupBrainBridge() {
     brainEvents.on(`${type}:deleted`, ({ id }) => changed(type, id));
   }
   brainEvents.on('record:changed', ({ type, id }) => changed(type, id));
-  brainEvents.on('meta:changed', () => changed('meta'));
+  brainEvents.on('meta:changed', (meta) => emitToOperators('brain:changed', {
+    type: 'meta',
+    scheduleStatus: {
+      lastDailyDigest: meta.lastDailyDigest ?? null,
+      lastWeeklyReview: meta.lastWeeklyReview ?? null,
+      lastDailyDigestError: meta.lastDailyDigestError ?? null,
+      lastWeeklyReviewError: meta.lastWeeklyReviewError ?? null,
+    },
+  }));
   sourceWatchEvents.on('changed', ({ sourceType, sourceId, alertsChanged }) => {
     emitToOperators('brain:watches:changed', { sourceType, sourceId });
     if (alertsChanged) reviewEvents.emit('queue:changed');

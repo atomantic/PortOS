@@ -1575,6 +1575,21 @@ describe('brain service', () => {
   // ===========================================================================
 
   describe('runDailyDigest', () => {
+    it('records a no-data skip without updating the last digest', async () => {
+      storage.getProjects.mockResolvedValue([]);
+      storage.getAdminItems.mockResolvedValue([]);
+      storage.getPeople.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
+
+      expect(await runDailyDigest()).toBeNull();
+
+      expect(storage.updateMeta).toHaveBeenCalledExactlyOnceWith({
+        lastDailyDigestSkippedAt: expect.any(String)
+      });
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+      expect(storage.createDigest).not.toHaveBeenCalled();
+    });
+
     it('should gather data, call AI, and store digest', async () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
@@ -1641,7 +1656,7 @@ describe('brain service', () => {
       expect(vars.peopleFollowUps).not.toContain('Archived Person');
     });
 
-    it('should truncate digest text exceeding 150 words', async () => {
+    it('preserves the full 300-word digest with paragraph breaks', async () => {
       storage.getProjects.mockResolvedValue([]);
       storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
       storage.getPeople.mockResolvedValue([]);
@@ -1650,7 +1665,7 @@ describe('brain service', () => {
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
 
-      const longText = Array(200).fill('word').join(' ');
+      const longText = Array(3).fill(Array(100).fill('word').join(' ')).join('\n\n');
       const digestResponse = {
         digestText: longText,
         topActions: ['Do stuff'],
@@ -1664,10 +1679,7 @@ describe('brain service', () => {
 
       const result = await runDailyDigest();
 
-      const wordCount = result.digestText.split(/\s+/).length;
-      // 150 words + the trailing "..." which may count as a word
-      expect(wordCount).toBeLessThanOrEqual(151);
-      expect(result.digestText).toContain('...');
+      expect(result.digestText).toBe(longText);
     });
 
     it('should filter people to only those with followUps', async () => {
@@ -1781,14 +1793,14 @@ describe('brain service', () => {
       expect(result.id).toBe('review-001');
     });
 
-    it('should truncate review text exceeding 250 words', async () => {
+    it('preserves the full 300-word review with paragraph breaks', async () => {
       storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
       storage.getProjects.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
 
-      const longText = Array(300).fill('word').join(' ');
+      const longText = Array(3).fill(Array(100).fill('word').join(' ')).join('\n\n');
       const reviewResponse = {
         reviewText: longText,
         whatHappened: ['Thing'],
@@ -1803,9 +1815,7 @@ describe('brain service', () => {
 
       const result = await runWeeklyReview();
 
-      const wordCount = result.reviewText.split(/\s+/).length;
-      expect(wordCount).toBeLessThanOrEqual(251);
-      expect(result.reviewText).toContain('...');
+      expect(result.reviewText).toBe(longText);
     });
 
     it('should throw when AI returns invalid review format', async () => {

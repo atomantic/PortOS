@@ -59,6 +59,12 @@ export {
 // Inbox log status enum
 export const inboxStatusEnum = z.enum(['classifying', 'filed', 'needs_review', 'corrected', 'done', 'error']);
 
+const scheduleErrorSchema = z.object({
+  at: z.string().datetime(),
+  code: z.string(),
+  message: z.string()
+});
+
 // Meta/Settings schema
 export const brainSettingsSchema = z.object({
   version: z.number().int().positive().default(1),
@@ -70,7 +76,10 @@ export const brainSettingsSchema = z.object({
   defaultModel: z.string().default('gptoss-20b'),
   scheduledReviewsEnabled: z.boolean().default(false),
   lastDailyDigest: z.string().datetime().optional(),
-  lastWeeklyReview: z.string().datetime().optional()
+  lastWeeklyReview: z.string().datetime().optional(),
+  lastDailyDigestSkippedAt: z.string().datetime().optional(),
+  lastDailyDigestError: scheduleErrorSchema.nullable().optional(),
+  lastWeeklyReviewError: scheduleErrorSchema.nullable().optional()
 });
 
 // --- Input schemas for API endpoints ---
@@ -216,7 +225,14 @@ export const memoryInputSchema = z.object({
 // setting doesn't inject the other fields' defaults (e.g. defaultProvider:
 // 'lmstudio') and overwrite the stored values — Zod 4's .partial() keeps inner
 // defaults (see zodCompat.js).
-export const settingsUpdateInputSchema = partialWithoutDefaults(brainSettingsSchema).omit({ version: true, lastDailyDigest: true, lastWeeklyReview: true });
+export const settingsUpdateInputSchema = partialWithoutDefaults(brainSettingsSchema).omit({
+  version: true,
+  lastDailyDigest: true,
+  lastWeeklyReview: true,
+  lastDailyDigestSkippedAt: true,
+  lastDailyDigestError: true,
+  lastWeeklyReviewError: true
+});
 
 // Inbox query schema
 export const inboxQuerySchema = z.object({
