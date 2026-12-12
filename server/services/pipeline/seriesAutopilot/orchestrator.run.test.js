@@ -743,6 +743,17 @@ describe('autopilot conductor', () => {
     expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
   });
 
+  it.each(['## Page 2\n', ''])('checks missing pages again before seeding a revised script (%j)', async middle => {
+    const { runVisualDraft } = await import('./visualSteps.js');
+    const script = `## Page 1\nPanel 1\nDescription: Dawn.\n${middle}## Page 3\nPanel 1\nDescription: Dusk.`;
+    const { seriesId, issueId } = await seedComplete({ script });
+    const before = await issuesSvc.getIssue(issueId);
+    expect(await runVisualDraft(seriesId, issueId, {})).toMatchObject({ pause: true, pauseKind: 'inapplicable' });
+    expect((await issuesSvc.getIssue(issueId)).stages.comicPages).toEqual(before.stages.comicPages);
+    expect(visualSpies.enqueueVisualComicPage).not.toHaveBeenCalled();
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
   it('blocks a saved empty page before spending on the rest of the draft', async () => {
     const { seriesId, issueId } = await seedComplete();
     await issuesSvc.updateStage(issueId, 'comicPages', { pages: [{ panels: [] }] });

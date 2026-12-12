@@ -96,14 +96,31 @@ export function issueHasBeats(issue) {
   return isStageReady(issue?.stages?.idea);
 }
 
-// Ordinary extraction drops empty pages. Catch them here before losing
-// page numbering and the intended page turns.
+// Validate the same unfiltered parse during verification and again at
+// seeding, since editorial changes can land between the two steps.
+export function comicPageProblem(pages) {
+  let previousEnd = null;
+  let previousSpread = false;
+  for (const [index, page] of pages.entries()) {
+    if (!page.panels?.length) return `Page ${index + 1} has no panels.`;
+    // Bare imports are sequentially numbered by the parser. Leave Roman
+    // numerals and implicit pages alone and respect explicit two-page spreads.
+    const header = page.rawText?.match(/^##\s+Page\s+(\d+)\b(?:\s*[-–—]\s*(\d+)\b)?/i);
+    if (header && previousEnd !== null && Number(header[1]) !== previousEnd + 1
+      && !(previousSpread && Number(header[1]) === previousEnd + 2)) {
+      return `Expected page ${previousEnd + 1}, found page ${header[1]}.`;
+    }
+    previousEnd = header ? Number(header[2] || header[1]) : null;
+    previousSpread = !header?.[2] && /^(?:Panel\s+1\s*\(DPS\)|double[- ]page spread\b)/im.test(page.rawText || '');
+  }
+  return null;
+}
+
 export function scriptStructurallyReady(issue) {
   const output = issue.stages?.comicScript?.output || '';
   if (!output.trim()) return false;
   const { pages } = parseComicScript(output, { keepEmptyPages: true });
-  if (!Array.isArray(pages) || pages.length === 0) return false;
-  return pages.every((p) => Array.isArray(p.panels) && p.panels.length > 0);
+  return pages.length > 0 && !comicPageProblem(pages);
 }
 
 // A render slot counts as "enqueued" once it carries a jobId or a stamped

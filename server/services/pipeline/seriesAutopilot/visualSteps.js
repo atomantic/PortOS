@@ -15,7 +15,7 @@ import { slotKeyForVariant } from '../owners.js';
 import { enqueueComicCover, enqueueComicBackCover, enqueueVisualComicPage } from '../visualStages.js';
 import { checkSeriesCanonReadiness } from '../canonReadiness.js';
 import { broadcast, fileGap, providerOverrideOpts } from './session.js';
-import { slotEnqueued, pageEnqueued, visualReady } from './stepResolver.js';
+import { comicPageProblem, slotEnqueued, pageEnqueued, visualReady } from './stepResolver.js';
 
 // Turn a render-enqueue result into the { slotKey, slot } pair the render
 // routes persist (proof → proofImage, final → finalImage).
@@ -63,7 +63,15 @@ export async function runVisualDraft(sId, issueId, record) {
   if (!(Array.isArray(cp?.pages) && cp.pages.length > 0)) {
     const source = (issue.stages?.comicScript?.output || '').trim();
     if (source) {
-      const { pages, coverConcept, backCoverConcept } = parseComicScript(source);
+      const { pages, coverConcept, backCoverConcept } = parseComicScript(source, { keepEmptyPages: true });
+      const problem = comicPageProblem(pages);
+      if (problem) {
+        const reason = `Issue ${issue.number ?? issueId}: ${problem} Check PAGE/PANEL headings before rendering.`;
+        return {
+          pause: true, pauseKind: 'inapplicable', reason,
+          residual: [{ severity: 'high', location: 'comicScript', problem: reason }],
+        };
+      }
       await updateStageWithLatest(issueId, 'comicPages', (current) => {
         const coverScript = current?.cover?.script || '';
         const backScript = current?.backCover?.script || '';

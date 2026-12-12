@@ -329,6 +329,15 @@ describe('resolveNextStep — revision cycle ordering (#2171)', () => {
 });
 
 describe('requiredScriptStages / scriptStructurallyReady', () => {
+  it.each([
+    ['1', 'Panel 1', false],
+    ['1-2', 'Panel 1', true],
+    ['1', 'Panel 1 (DPS)', true],
+  ])('checks numbered gaps after Page %s with %s', (first, panel, expected) => {
+    const script = `## Page ${first}\n${panel}\nDescription: Dawn.\n## Page 3\nPanel 1\nDescription: Dusk.`;
+    expect(scriptStructurallyReady({ stages: { comicScript: ready(script) } })).toBe(expected);
+  });
+
   it('maps targetFormat to required scripts', () => {
     expect(requiredScriptStages({ targetFormat: 'comic' })).toEqual(['comicScript']);
     expect(requiredScriptStages({ targetFormat: 'tv' })).toEqual(['teleplay']);
