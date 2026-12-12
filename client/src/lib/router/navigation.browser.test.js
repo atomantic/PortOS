@@ -165,7 +165,12 @@ const fixtureModule = `
     ] }] }];
   }
 
-  if (window.showVersionGuide) await import('/src/index.css');
+  if (window.showVersionGuide) {
+    window.navigationFixtureStage = 'stylesheet-import';
+    const stylesheetStarted = performance.now();
+    await import('/src/index.css');
+    window.navigationFixtureStylesheetMs = performance.now() - stylesheetStarted;
+  }
   const Shell = window.showFixtureLayout ? (await import('/src/components/Layout.jsx')).default : Outlet;
   const router = createBrowserRouter(window.showRealPages ? await realPageRoutes() : window.showFixtureScroll ? scrollRoutes : [{ element: h(Shell), children: [
     { element: h(PaddedMain), children: [
@@ -173,7 +178,10 @@ const fixtureModule = `
       { path: '*', element: h(FixturePage) },
     ] },
   ] }]);
+  window.navigationFixtureStage = 'route-mount';
+  const mountStarted = performance.now();
   createRoot(document.getElementById('root')).render(h(RouterProvider, { router }));
+  window.navigationFixtureMountMs = performance.now() - mountStarted;
 `;
 
 const realPageResponses = {
@@ -242,7 +250,12 @@ async function loadFixture(page, origin, { showLayout, showScroll, showRealPages
     await page.goto(new URL(startPath, origin).href);
     await page.getByRole('heading', { name: startPath, exact: true }).waitFor({ timeout: 8000 });
   } catch (error) {
-    throw new Error(errors.join('; ') || error.message, { cause: error });
+    const diagnostic = await page.evaluate(() => ({
+      stage: window.navigationFixtureStage || 'entry-load',
+      stylesheetMs: window.navigationFixtureStylesheetMs,
+      mountMs: window.navigationFixtureMountMs,
+    })).catch(() => ({ stage: 'entry-load' }));
+    throw new Error(`${errors.join('; ') || error.message} (fixture stage: ${diagnostic.stage}; stylesheet ${diagnostic.stylesheetMs ?? 'incomplete'} ms; mount ${diagnostic.mountMs ?? 'incomplete'} ms)`, { cause: error });
   } finally {
     page.off('pageerror', onError);
   }
@@ -257,7 +270,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       createServer,
       chromium,
       launchOptions: { executablePath: chrome },
-      warmup: (page, origin) => loadFixture(page, origin, { showLayout: true }),
+      warmup: (page, origin) => loadFixture(page, origin, { showLayout: true, showVersionGuide: true }),
       viteConfig: temp => ({
         root,
         configFile: false,
