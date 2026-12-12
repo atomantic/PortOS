@@ -161,7 +161,7 @@ export default function MindWorkspaceDrawers({
           <PersistentMindProfileControls
             profile={mind?.profile}
             disabled={!mind}
-              onSaved={saveProfile}
+            onSaved={saveProfile}
             onSavingChange={setProfileSaving}
           />
           <div className="mt-6 border-t border-port-border pt-4">
@@ -171,7 +171,7 @@ export default function MindWorkspaceDrawers({
           </div>
           {!state?.started && (
             <div className="mt-4 flex flex-col gap-2 border-t border-port-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : profileReady ? 'The saved AI profile is ready.' : 'Enable the profile and select both an AI provider and model to start.'}</p>
+              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : profileReady ? 'The saved AI profile is ready.' : mind?.profile?.readyError || 'Checking the saved AI profile…'}</p>
               <ActionButton label="Start persistent mind" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || !profileReady} onClick={() => runLifecycle('start')} />
             </div>
           )}

@@ -61,7 +61,7 @@ it.skipIf(!chrome)('puts controls beside chat when the workspace fits and stacks
     const state = { enabled: true, started: true, status: 'paused' };
     const mind = {
       identity: { name: 'Sample Mind' },
-      profile: { providerId: 'example', model: 'example-model-with-a-long-qualified-name', enabled: true },
+      profile: { providerId: 'example', model: 'example-model-with-a-long-qualified-name', effectiveModel: 'example-model-with-a-long-qualified-name', ready: true, enabled: true },
       state, events: [], hasMore: false,
     };
     await page.route('**/api/**', route => {

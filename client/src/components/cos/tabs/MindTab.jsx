@@ -163,6 +163,7 @@ export default function MindTab() {
   const liveHistoryEventsRef = useRef(null);
   const mindStateRef = useRef(null);
   const deferredLoadRef = useRef(null);
+  const profileRevisionRef = useRef(0);
   const runtimePendingRef = useRef(false);
   const deferredRuntimeRef = useRef(false);
   const runtimeLoadedRef = useRef(false);
@@ -211,24 +212,27 @@ export default function MindTab() {
     try {
       do {
         const stateBefore = mindStateRef.current;
+        const profileRevision = profileRevisionRef.current;
         const response = await getPersistentMind({ cursor, limit: PAGE_LIMIT }, { silent: true });
         if (!runtimeMountedRef.current) return;
         accumulated = mergeEvents(accumulated, response.events || []);
         sawGap ||= response.gap === true;
         cursor = response.gap === true ? response.cursor : response.cursor || cursor;
         if (mindStateRef.current === stateBefore) mindStateRef.current = response.state;
-        setMind({
+        // A GET started before a profile save cannot re-enable lifecycle controls.
+        const profileIsCurrent = profileRevision === profileRevisionRef.current;
+        setMind((current) => ({
           limits: response.limits,
           identity: response.identity,
           state: mindStateRef.current,
-          profile: response.profile,
+          profile: profileIsCurrent ? response.profile : current?.profile,
           capabilities: response.capabilities,
-          imageCapability: response.imageCapability,
+          imageCapability: profileIsCurrent ? response.imageCapability : current?.imageCapability,
           autonomyMode: response.autonomyMode,
           thinkingRequests: response.thinkingRequests,
           thinkingPresets: response.thinkingPresets?.presets || NO_PRESETS,
           turnExecutions: response.turnExecutions || NO_TURN_EXECUTIONS,
-        });
+        }));
         page += 1;
         needsMore = response.hasMore === true && !sawGap;
         if (!needsMore) break;
@@ -666,8 +670,7 @@ export default function MindTab() {
   const turnProgress = describeMindTurnProgress({ state, runtime, events, snapshotAgeMs });
   const selectedEvent = events?.find((event) => event.eventId === selectedEventId) || null;
   const isPaused = state?.status === 'paused';
-  // The server runs a provider chosen without a model on that provider's default.
-  const profileReady = Boolean(mind?.profile?.enabled && mind.profile.providerId);
+  const profileReady = mind?.profile?.ready === true;
   const grantedCapabilityCount = Object.entries(mind?.capabilities || {})
     .filter(([key, value]) => key !== 'schemaVersion' && value === true).length;
   const { status: imageCapabilityStatus, guidance: imageCapabilityGuidance } = imageCapability(mind);
@@ -751,7 +754,11 @@ export default function MindTab() {
   const saveThinkingRequests = (capabilities) => setMind((current) => ({ ...current, capabilities }));
   const cancelThinkingRequest = () => setMind((current) => ({ ...current, thinkingRequests: { ...current.thinkingRequests, pending: null } }));
   const saveThinkingPresets = (presets) => setMind((current) => current ? { ...current, thinkingPresets: presets } : current);
-  const saveProfile = (profile) => setMind((current) => current ? { ...current, profile } : current);
+  const saveProfile = (profile) => {
+    profileRevisionRef.current += 1;
+    setMind((current) => current ? { ...current, profile } : current);
+    void loadHistory();
+  };
 
   return (
     <section aria-labelledby="mind-heading" className="mx-auto flex h-full min-h-0 w-full max-w-[100rem] flex-col pb-4 cos-wide:pb-0">

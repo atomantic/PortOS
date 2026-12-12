@@ -12,7 +12,7 @@
  */
 
 import { effortLevelsForProvider } from '../../lib/provider/providerModels.js';
-import { normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
+import { PERSISTENT_MIND_PROFILE_SETUP_ERRORS, normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import {
   findPersistentMindThinkingPreset,
   normalizePersistentMindThinkingSelection,
@@ -50,11 +50,11 @@ async function resolveMoaRoute({ providerId, model, effort, noun }) {
  * Validate one exact provider/model/effort selection against the live registry.
  * Every failure is a refusal: nothing here may substitute a nearby route.
  */
-async function resolveExactRoute({ providerId, model, effort, noun, incompleteError, allowSandboxedProviderTools = false, requireCatalog = false }) {
+async function resolveExactRoute({ providerId, model, effort, noun, incompleteError, allowSandboxedProviderTools = false, requireCatalog = false, selectedProvider }) {
   if (!providerId || !model) return { ok: false, error: incompleteError };
   if (isMoaProviderId(providerId)) return resolveMoaRoute({ providerId, model, effort, noun });
 
-  const provider = await getProviderById(providerId);
+  const provider = selectedProvider ?? await getProviderById(providerId);
   if (!provider || provider.enabled === false) {
     return { ok: false, error: `${noun} provider "${providerId}" is unavailable` };
   }
@@ -88,18 +88,19 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
 export async function resolvePersistentMindProfile(rawProfile) {
   const profile = normalizePersistentMindProfile(rawProfile);
   if (!profile.enabled) return { ok: false, error: 'Persistent mind profile is disabled' };
-  // A provider chosen without a model runs on that provider's configured
-  // default rather than stalling every wake on an incomplete pin.
-  const defaultModel = profile.providerId && !profile.model && !isMoaProviderId(profile.providerId)
-    ? (await getProviderById(profile.providerId))?.defaultModel
+  if (!profile.providerId) return { ok: false, error: PERSISTENT_MIND_PROFILE_SETUP_ERRORS.provider };
+  const selectedProvider = !profile.model && !isMoaProviderId(profile.providerId)
+    ? await getProviderById(profile.providerId)
     : null;
+  const defaultModel = selectedProvider?.defaultModel;
   const route = await resolveExactRoute({
     providerId: profile.providerId,
     model: profile.model || (typeof defaultModel === 'string' ? defaultModel : ''),
     effort: profile.effort,
     allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
     noun: 'Pinned',
-    incompleteError: 'Persistent mind profile requires a provider and model',
+    incompleteError: PERSISTENT_MIND_PROFILE_SETUP_ERRORS.model,
+    selectedProvider,
   });
   if (!route.ok) return route;
   return { ...route, temporary: false, presetId: null, presetLabel: null, thinkingInterface: profile.thinkingInterface };

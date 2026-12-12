@@ -16,6 +16,11 @@ import { isAuthoringOneShotProvider, isToolFreeOneShotProvider } from '../provid
 import { isMoaProvider } from '../provider/providerTypes.js';
 import { trimTo } from '../textUtils.js';
 
+export const PERSISTENT_MIND_PROFILE_SETUP_ERRORS = Object.freeze({
+  provider: 'Select an AI provider for the Persistent Mind profile.',
+  model: 'Select a model for the Persistent Mind provider.',
+});
+
 export const PERSISTENT_MIND_PROFILE_SCHEMA_VERSION = 1;
 
 export const PERSISTENT_MIND_THINKING_INTERFACE = 'text';

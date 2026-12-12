@@ -84,7 +84,7 @@ const DEEP_PRESET = {
 
 const runtime = {
   observedAt: '2026-09-01T12:00:00.000Z',
-  inference: { active: false, providerId: 'local-llm', model: 'example-small', residency: { status: 'provider-managed', backend: null, loaded: null, memoryBytes: null } },
+  inference: { active: false, providerId: 'local-llm', model: 'example-small', effectiveModel: 'example-small', ready: true, residency: { status: 'provider-managed', backend: null, loaded: null, memoryBytes: null } },
   context: { chars: 19, maxChars: 32_000, approximateTokens: 5, summaryState: 'empty', memoryCount: 0 },
   system: {
     memory: { total: 8 * 1024 ** 3, used: 4 * 1024 ** 3, free: 4 * 1024 ** 3, usagePercent: 50 },

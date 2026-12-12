@@ -88,7 +88,7 @@ describe('resolvePersistentMindProfile', () => {
 
   it('requires a complete enabled pin and rejects effort a provider cannot accept', async () => {
     await expect(resolvePersistentMindProfile({ ...profile, model: '' })).resolves
-      .toEqual({ ok: false, error: 'Persistent mind profile requires a provider and model' });
+      .toEqual({ ok: false, error: 'Select a model for the Persistent Mind provider.' });
     await expect(resolvePersistentMindProfile({ ...profile, effort: 'high' })).resolves
       .toMatchObject({ ok: false, error: /not supported/ });
   });

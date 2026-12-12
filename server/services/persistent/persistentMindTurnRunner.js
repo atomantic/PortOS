@@ -28,7 +28,7 @@ import {
 import { appendMindEvent } from '../agent/agentRunEventLog.js';
 import { resolvePersistentMindSelfThinkingRequest } from './persistentMindThinkingRequests.js';
 import { resolvePersistentMindProfile, resolvePersistentMindThinkingSession } from './persistentMindProfile.js';
-import { persistentMindWakeIntervalMs } from '../../lib/persistent/persistentMindProfile.js';
+import { PERSISTENT_MIND_PROFILE_SETUP_ERRORS, persistentMindWakeIntervalMs } from '../../lib/persistent/persistentMindProfile.js';
 import { imageCapabilityAllowsAttempt, resolvePersistentMindImageCapability } from './persistentMindImageCapability.js';
 import {
   PROVIDER_USAGE_LIMIT_PAUSE_REASON,
@@ -101,7 +101,7 @@ function resolveTurnProfile({ selfThinkingRequest, thinkingPresetId, thinkingSel
 // autopause with an actionable reason until the operator raises the window or
 // shrinks mind context. Call denials carry their own status and disposition.
 // Reason a degraded park carries when the profile has no provider/model chosen yet.
-const PROFILE_UNSELECTED_PATTERN = /^Persistent mind profile requires a provider and model$/;
+const PROFILE_SETUP_REASONS = new Set(Object.values(PERSISTENT_MIND_PROFILE_SETUP_ERRORS));
 
 function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profile }) {
   const denied = isPersistentMindCallDenial(error);
@@ -211,8 +211,8 @@ export function createPersistentMindTurnRunner({
    */
   async function parkActiveTurn(turnId, reason, status = 'waiting', { retryAt = null, consumedAttempt = false, retireWake = false } = {}) {
     const paused = status === 'paused';
-    if (status === 'degraded' && PROFILE_UNSELECTED_PATTERN.test(String(reason))) {
-      // The profile has no provider chosen yet: a setup state, not a fault.
+    if (status === 'degraded' && PROFILE_SETUP_REASONS.has(reason)) {
+      // An incomplete profile is a setup state.
       console.log(`⏭️ Persistent mind turn parked: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
     } else if (status === 'degraded') {
       console.warn(`⚠️ Persistent mind turn degraded: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
