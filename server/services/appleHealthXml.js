@@ -12,6 +12,7 @@ import { unlink } from 'fs/promises';
 import { extractDateStr, readDayFile, writeDayFile, upsertPoints, queueHealthDayMutation } from './appleHealthIngest.js';
 import { createAppleHealthRecordStream } from './appleHealthXmlParser.js';
 import { bucketFor } from '../lib/objects.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 
 // === Mapping Tables ===
@@ -217,41 +218,111 @@ function accumulateAggregate(aggregates, dateStr, metricName, point) {
 
 const FLUSH_INTERVAL = 200000; // Flush to disk every 200K records to stay under memory limits
 
-/**
- * Flush accumulated day buckets to disk: merge with existing, write, clear.
- * Uses upsert to handle re-imports that update existing day totals.
- *
- * @param {Object} dayBuckets - { [dateStr]: { [metricName]: [...dataPoints] } }
- * @returns {Promise<Set<string>>} Set of date strings that were flushed
- */
-async function flushDayBuckets(dayBuckets) {
-  const flushedDates = new Set();
-  const allDates = Object.keys(dayBuckets);
+// Two imports must not interleave their first and subsequent writes of a metric.
+const queueXmlImport = createFileWriteQueue();
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_OFFSET_MS = 14 * 60 * 60 * 1000;
+const dayMetricKey = (dateStr, metricName) => JSON.stringify([dateStr, metricName]);
+const ZONED_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)? ?(?:Z|[+-]\d{2}:?\d{2})$/;
+const pointInstant = (point) => ZONED_TIMESTAMP.test(point.date) ? Date.parse(point.date) : NaN;
+const instantKey = (point, instant) => JSON.stringify([point.src ?? null, instant]);
 
-  for (const dateStr of allDates) {
+/**
+ * Find old local days that could hold a batch's samples under a different
+ * offset. Keep the instant sets only for this batch. A day with no incoming
+ * records still needs cleanup, but only for samples positively matched there.
+ */
+function findAlternateDays(dayBuckets, writtenMetrics) {
+  const alternateDays = new Map();
+  for (const [dateStr, metrics] of Object.entries(dayBuckets)) {
+    for (const [metricName, points] of Object.entries(metrics)) {
+      let earliest = Infinity;
+      let latest = -Infinity;
+      const instants = new Set();
+      for (const point of points) {
+        const instant = pointInstant(point);
+        if (!Number.isFinite(instant)) continue;
+        earliest = Math.min(earliest, instant);
+        latest = Math.max(latest, instant);
+        instants.add(instantKey(point, instant));
+      }
+      const firstDay = Math.floor((earliest - MAX_OFFSET_MS) / DAY_MS);
+      const lastDay = Math.floor((latest + MAX_OFFSET_MS) / DAY_MS);
+      for (let day = firstDay; day <= lastDay; day++) {
+        const candidate = new Date(day * DAY_MS).toISOString().slice(0, 10);
+        if (candidate === dateStr || Object.hasOwn(dayBuckets[candidate] ?? {}, metricName)
+          || writtenMetrics.has(dayMetricKey(candidate, metricName))) continue;
+        if (!alternateDays.has(candidate)) alternateDays.set(candidate, new Map());
+        const byMetric = alternateDays.get(candidate);
+        if (!byMetric.has(metricName)) byMetric.set(metricName, []);
+        byMetric.get(metricName).push({ destinationDate: dateStr, instants });
+      }
+    }
+  }
+  return alternateDays;
+}
+
+async function removeMovedPoints(alternateDays) {
+  for (const [dateStr, candidates] of alternateDays) {
+    await queueHealthDayMutation(dateStr, async () => {
+      const dayData = await readDayFile(dateStr);
+      const changedMetrics = [];
+      const destinations = new Map();
+      for (const [metricName, matches] of candidates) {
+        const existing = dayData.metrics[metricName] ?? [];
+        const matchingPoints = new Set();
+        for (const { destinationDate, instants } of matches) {
+          const possible = existing.filter((point) => healthPointOrigin(point) === 'xml'
+            && instants.has(instantKey(point, pointInstant(point))));
+          if (possible.length === 0) continue;
+
+          // Restore can replace the destination between its write and this
+          // admitted cycle. Remove the old copy only if the new one survived.
+          if (!destinations.has(destinationDate)) destinations.set(destinationDate, await readDayFile(destinationDate));
+          const destinationPoints = destinations.get(destinationDate).metrics[metricName] ?? [];
+          const persisted = new Set(destinationPoints.filter((point) => healthPointOrigin(point) === 'xml')
+            .map((point) => instantKey(point, pointInstant(point))));
+          for (const point of possible) {
+            if (persisted.has(instantKey(point, pointInstant(point)))) matchingPoints.add(point);
+          }
+        }
+        if (matchingPoints.size === 0) continue;
+        const kept = existing.filter((point) => !matchingPoints.has(point));
+        if (kept.length) dayData.metrics[metricName] = kept;
+        else delete dayData.metrics[metricName];
+        changedMetrics.push(metricName);
+      }
+      if (changedMetrics.length) await writeDayFile(dateStr, dayData, changedMetrics);
+    });
+  }
+}
+
+/** Replace the XML snapshot on the first write of each day/metric, then append later batches. */
+async function flushDayBuckets(dayBuckets, writtenMetrics) {
+  const alternateDays = findAlternateDays(dayBuckets, writtenMetrics);
+  for (const [dateStr, metrics] of Object.entries(dayBuckets)) {
     // Admission is per day, so a live health restore can run between days and
     // every later day re-reads the restored file rather than a stale one.
     await queueHealthDayMutation(dateStr, async () => {
-      const metrics = dayBuckets[dateStr];
-
       const dayData = await readDayFile(dateStr);
-
       for (const [metricName, newPoints] of Object.entries(metrics)) {
-        const existing = dayData.metrics[metricName] || [];
-        const { result } = upsertPoints(existing, newPoints);
-        if (result.length > 0) {
-          dayData.metrics[metricName] = result;
-        }
+        const key = dayMetricKey(dateStr, metricName);
+        const existing = dayData.metrics[metricName] ?? [];
+        const kept = existing.filter((point) => healthPointOrigin(point) !== 'xml');
+        const earlierBatch = writtenMetrics.has(key)
+          ? existing.filter((point) => healthPointOrigin(point) === 'xml')
+          : [];
+        const { result } = upsertPoints(earlierBatch, newPoints);
+        dayData.metrics[metricName] = [...kept, ...result];
       }
-
-      await writeDayFile(dateStr, dayData, Object.keys(metrics));
-      flushedDates.add(dateStr);
+      const changedMetrics = Object.keys(metrics);
+      await writeDayFile(dateStr, dayData, changedMetrics);
+      for (const metricName of changedMetrics) writtenMetrics.add(dayMetricKey(dateStr, metricName));
     });
-
-    delete dayBuckets[dateStr];
   }
 
-  return flushedDates;
+  // Persist the replacement before removing its displaced copy.
+  await removeMovedPoints(alternateDays);
 }
 
 /**
@@ -287,14 +358,19 @@ async function flushAggregates(aggregates) {
  * @param {{ flushInterval?: number }} [options] - Records between intermediate flushes
  * @returns {Promise<{ days: number, records: number }>}
  */
-export async function importAppleHealthXml(filePath, io = null, { flushInterval = FLUSH_INTERVAL } = {}) {
+export function importAppleHealthXml(filePath, io = null, { flushInterval = FLUSH_INTERVAL } = {}) {
+  return queueXmlImport(() => runXmlImport(filePath, io, flushInterval));
+}
+
+async function runXmlImport(filePath, io, flushInterval) {
   // dayBuckets: { [dateStr]: { [metricName]: [...dataPoints] } }
-  const dayBuckets = {};
+  let dayBuckets = {};
+  const writtenMetrics = new Set();
   const aggregates = new Map();
   let processedRecords = 0;
   let lastFlush = 0;
   const allDays = new Set();
-  let flushing = false;
+  let pendingFlush;
 
   const inputStream = createReadStream(filePath);
 
@@ -326,15 +402,18 @@ export async function importAppleHealthXml(filePath, io = null, { flushInterval 
           }
 
           // Batch flush to prevent OOM — pause input stream, flush to disk, resume
-          if (processedRecords - lastFlush >= flushInterval && !flushing) {
-            flushing = true;
+          if (processedRecords - lastFlush >= flushInterval && !pendingFlush) {
             lastFlush = processedRecords;
             inputStream.pause();
-            flushDayBuckets(dayBuckets).then(() => {
-              console.log(`🍎 Flushed batch at ${processedRecords} records (${allDays.size} days total)`);
-              flushing = false;
+            // The parser can deliver the rest of its current chunk after pause().
+            const batch = dayBuckets;
+            dayBuckets = {};
+            pendingFlush = flushDayBuckets(batch, writtenMetrics).then(() => {
+              console.log(`🍎 Flushed batch at ${lastFlush} records (${allDays.size} days total)`);
+              pendingFlush = undefined;
               inputStream.resume();
-            }).catch(reject);
+            });
+            pendingFlush.catch(reject);
           }
         },
       });
@@ -349,10 +428,11 @@ export async function importAppleHealthXml(filePath, io = null, { flushInterval 
       inputStream.pipe(parser);
     });
 
+    await pendingFlush;
     console.log(`🍎 XML parsing done: ${processedRecords} raw records across ${allDays.size} days — flushing remaining`);
 
     // Final flush for remaining records
-    await flushDayBuckets(dayBuckets);
+    await flushDayBuckets(dayBuckets, writtenMetrics);
     await flushAggregates(aggregates);
   } finally {
     // Runs on success AND on every rejection route (parser error, input-stream
@@ -361,6 +441,7 @@ export async function importAppleHealthXml(filePath, io = null, { flushInterval 
     // Windows unlink fails while the file is open. An Apple Health export.xml
     // is routinely 0.5-3GB, so a leaked temp file is expensive.
     inputStream.destroy();
+    await pendingFlush?.catch(() => {});
     // destroy() tears the fd down asynchronously, so wait for 'close' before
     // unlinking — on Windows the unlink fails while the handle is open and the
     // failure is swallowed below (same wait the ZIP write-stream cleanup does).

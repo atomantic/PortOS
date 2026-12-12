@@ -93,3 +93,93 @@ describe('XML step/sleep aggregation across flush boundaries', () => {
     ]));
   });
 });
+
+const ACTIVITY_METRICS = [
+  ['ActiveEnergyBurned', 'active_energy', 'kcal', 5],
+  ['DistanceWalkingRunning', 'walking_running_distance', 'km', 0.25],
+  ['FlightsClimbed', 'flights_climbed', 'count', 2],
+];
+
+function activityRecord(type, date, qty, unit, src = 'Watch') {
+  return `<Record type="HKQuantityTypeIdentifier${type}" sourceName="${src}" unit="${unit}" startDate="${date}" value="${qty}"/>`;
+}
+
+describe('XML per-record metrics across exports', () => {
+  it('replaces each XML metric across offsets and flushes, repairing old duplicates', async () => {
+    const samples = 600; // Enough records for one metric to span multiple parser chunks.
+    const previousDate = `${day} 08:00:00 -0700`;
+    const nextDate = `${day} 07:00:00 -0800`;
+    const activity = (hour, offset) => ACTIVITY_METRICS.flatMap(([type, , unit, qty]) =>
+      Array.from({ length: samples }, (_, i) => {
+        const time = `${hour}:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}`;
+        return activityRecord(type, `${day} ${time} ${offset}`, qty, unit);
+      })).join('\n');
+
+    const baseline = activity('08', '-0700');
+    const shifted = activity('07', '-0800');
+    await importXml(baseline);
+    const stored = (await readDayFile(day)).metrics;
+    for (const [, metric, , qty] of ACTIVITY_METRICS) {
+      expect(stored[metric]).toHaveLength(samples);
+      expect(await total(metric)).toBe(samples * qty);
+    }
+
+    await importXml(shifted);
+    const afterShift = (await readDayFile(day)).metrics;
+    for (const [, metric, , qty] of ACTIVITY_METRICS) {
+      expect(afterShift[metric]).toHaveLength(samples);
+      expect(await total(metric)).toBe(samples * qty);
+    }
+    expect(afterShift.active_energy[0].date).toBe(nextDate);
+
+    // Simulate a store written by the old importer with both offsets present.
+    // The additional XML point uses the legacy source-only origin marker.
+    await writeDayFile(day, {
+      date: day,
+      metrics: {
+        ...Object.fromEntries(ACTIVITY_METRICS.map(([, metric]) => [metric, [...stored[metric], ...afterShift[metric]]])),
+        active_energy: [...stored.active_energy, ...afterShift.active_energy, { date: previousDate, qty: 99, src: 'Phone' }],
+      },
+    });
+    await ingestHealthData({ data: { metrics: [{
+      name: 'active_energy',
+      data: [{ date: nextDate, qty: 17, src: 'HAE device', unit: 'kcal' }],
+    }] } });
+    const beforeRepair = (await readDayFile(day)).metrics;
+    const hae = beforeRepair.active_energy.find(point => point.origin === 'hae');
+
+    await importXml(shifted);
+    const repaired = (await readDayFile(day)).metrics;
+    for (const [, metric] of ACTIVITY_METRICS) {
+      expect(repaired[metric].filter(point => point.origin !== 'hae')).toEqual(afterShift[metric]);
+    }
+    expect(repaired.active_energy.filter(point => point.origin === 'hae')).toEqual([hae]);
+  });
+
+  it('removes a sample moved across midnight when its old day has no incoming records', async () => {
+    const nextDay = '2026-01-03';
+    const record = (date, qty, src) => activityRecord('FlightsClimbed', date, qty, 'count', src);
+    const oldDate = `${day} 23:30:00 -0800`;
+    const newDate = `${nextDay} 00:30:00 -0700`;
+    await importXml([
+      record(oldDate, 4),
+      record(oldDate, 2, 'Phone'),
+      record(`${day} 12:00:00 -0800`, 1),
+    ].join('\n'));
+    await importXml(record(newDate, 4));
+
+    const metric = 'flights_climbed';
+    const { metrics } = await readDayFile(day);
+    expect(metrics[metric]).toEqual([
+      expect.objectContaining({ src: 'Phone', qty: 2 }),
+      expect.objectContaining({ src: 'Watch', qty: 1 }),
+    ]);
+    expect((await readDayFile(nextDay)).metrics[metric]).toEqual([
+      expect.objectContaining({ src: 'Watch', date: newDate, qty: 4 }),
+    ]);
+    expect(await getDailyAggregates(metric, day, nextDay)).toEqual([
+      { date: day, value: 2 },
+      { date: nextDay, value: 4 },
+    ]);
+  });
+});
