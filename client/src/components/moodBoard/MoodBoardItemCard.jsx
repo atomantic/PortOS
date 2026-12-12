@@ -21,7 +21,7 @@ function MoodBoardItemTextField({ item, displayText, isAnalyzed, hasPrompt, onUp
       value={draft}
       title={displayText}
       placeholder={hasPrompt ? 'Add a prompt…' : 'Add a caption…'}
-      maxLength={isAnalyzed ? 8000 : item.prompt ? 16000 : 2000}
+      maxLength={isAnalyzed ? 8000 : item.prompt ? 16000 : 10000}
       rows={1}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={(event) => {

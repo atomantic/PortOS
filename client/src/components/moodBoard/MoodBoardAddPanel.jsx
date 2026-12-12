@@ -60,9 +60,9 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
   // both resolve without an id→filename lookup.
   const addPickedItem = async (payload) => {
     if (!mountedRef.current) return;
-    const item = await addMoodBoardItem(id, payload, { silent: true }).catch(() => null);
+    const item = await addMoodBoardItem(id, payload).catch(() => null);
     if (!mountedRef.current) return;
-    if (!item) { toast.error('Failed to add item'); return; }
+    if (!item) return;
     onItemAdded(item);
   };
 
@@ -165,7 +165,7 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
               id="item-caption"
               type="text"
               value={caption}
-              maxLength={2000}
+              maxLength={10000}
               onChange={(e) => setCaption(e.target.value)}
               className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none"
             />

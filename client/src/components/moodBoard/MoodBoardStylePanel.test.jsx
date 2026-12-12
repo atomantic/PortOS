@@ -162,7 +162,7 @@ describe('MoodBoardStylePanel', () => {
       modelId: null,
     })));
     await lastRenderOpts.onComplete('poster.png');
-    expect(mockUpdateBoard).toHaveBeenCalledWith('mb-1', { posterImageRef: 'poster.png' }, { silent: true });
+    expect(mockUpdateBoard).toHaveBeenCalledWith('mb-1', { posterImageRef: 'poster.png' });
     expect(onBoardChange).toHaveBeenCalled();
   });
 

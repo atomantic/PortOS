@@ -57,6 +57,16 @@ describe('composeBoardPrompt', () => {
       .rejects.toMatchObject({ code: 'COMPOSITE_BAD_JSON', status: 502 });
   });
 
+  it.each([['prompt', 8001], ['negativePrompt', 8001], ['rationale', 1201]])(
+    'rejects an oversized single-board %s',
+    async (field, length) => {
+      const answer = { ...JSON.parse(composedText), [field]: 'x'.repeat(length) };
+      promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text: JSON.stringify(answer) });
+      await expect(composeBoardPrompt({ board: { name: 'Ink', items: [analyzed] } }))
+        .rejects.toMatchObject({ code: 'COMPOSITE_BAD_JSON', status: 502 });
+    },
+  );
+
   it.each(['cli', 'tui'])('runs the picked vision %s provider with its model and effort instead of swapping to an API provider', async (type) => {
     const codex = { id: 'codex', type, command: 'codex', enabled: true };
     providers.getProviderById.mockResolvedValue(codex);
@@ -87,11 +97,11 @@ describe('composeBoardPrompt', () => {
       providerId: 'ollama',
       model: 'qwen',
     });
-    expect(style.prompt.startsWith('a weathered foundry')).toBe(true);
+    expect(style.prompt).toBe(JSON.parse(composedText).prompt);
     expect(style.analyzedItemCount).toBe(1);
   });
 
-  it('distills stored item prompts into one still-image style and strips an imperative prefix', async () => {
+  it('distills stored item prompts and preserves the model response wording', async () => {
     const style = await composeBoardPrompt({
       board: {
         id: 'mb-1',
@@ -110,7 +120,7 @@ describe('composeBoardPrompt', () => {
     expect(sent).toContain('abstract, non-narrative study');
     expect(sent).toContain('Start with the visual treatment, not a subject or scene');
     expect(sent).not.toContain('Start with the subject or scene');
-    expect(style.prompt.startsWith('a weathered foundry')).toBe(true);
+    expect(style.prompt).toBe(JSON.parse(composedText).prompt);
     expect(style.negativePrompt).toBe('gloss, neon, plastic');
     expect(style.analyzedItemCount).toBe(1);
     expect(style.providerId).toBe('ollama');

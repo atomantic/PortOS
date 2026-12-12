@@ -138,7 +138,7 @@ describe('MoodBoards index', () => {
     const confirmBtn = screen.getByRole('button', { name: 'Delete' });
     await userEvent.click(confirmBtn);
 
-    await waitFor(() => expect(deleteMoodBoard).toHaveBeenCalledWith('board-1', { silent: true }));
+    await waitFor(() => expect(deleteMoodBoard).toHaveBeenCalledWith('board-1'));
     expect(screen.queryByText('Board To Delete')).toBeNull();
   });
 });

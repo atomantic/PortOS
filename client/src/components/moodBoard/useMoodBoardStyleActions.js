@@ -117,12 +117,9 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
       toast.error('Board style changed while the poster rendered — generate it again');
       return;
     }
-    const updated = await updateMoodBoard(board.id, { posterImageRef: filename }, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoard(board.id, { posterImageRef: filename }).catch(() => null);
     if (!mountedRef.current) return;
-    if (!updated) {
-      toast.error('Poster rendered but could not be saved on the board');
-      return;
-    }
+    if (!updated) return;
     onBoardChange(updated);
     toast.success('Board poster saved');
   };
@@ -177,7 +174,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
     const refresh = ++refreshRef.current;
     setJob(next);
     // Pull in the analyses saved so far, and the composed style once it ends.
-    const fresh = await getMoodBoard(boardId, { silent: true }).catch(() => null);
+    const fresh = await getMoodBoard(boardId, { silent: true }).catch(() => undefined);
     if (mountedRef.current && boardIdRef.current === boardId && refresh === refreshRef.current && fresh) onBoardChange(fresh);
   }, [boardId, mountedRef, onBoardChange]);
 
@@ -283,13 +280,10 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
       model: board.style?.model || null,
       composedAt: board.style?.composedAt || new Date().toISOString(),
     };
-    const updated = await updateMoodBoard(board.id, { style }, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoard(board.id, { style }).catch(() => null);
     if (!mountedRef.current) return;
     setSavingStyle(false);
-    if (!updated) {
-      toast.error('Failed to save the board style');
-      return;
-    }
+    if (!updated) return;
     onBoardChange(updated);
     toast.success('Board style saved');
   };
