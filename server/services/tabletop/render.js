@@ -5,8 +5,8 @@
  * onto its component even when no client is watching. The backend resolves
  * through the `RENDER_TARGET.TABLETOP` ladder: per-request mode → the game's
  * own `imageMode` / `imageModelId` pin → Media Gen Settings → Defaults →
- * the install-wide mode. The synchronous `external` SD-API backend cannot be
- * batched and is refused up front, as deck renders do.
+ * the install-wide mode. Every queueable backend works, the External SD-API
+ * one included (it queues with its own job params, as deck renders do).
  */
 
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
@@ -61,8 +61,8 @@ export async function renderTabletopComponents(gameId, { componentIds, onlyMissi
   });
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {
     throw new ServerError(
-      'Board game renders need a queueable image backend (local, codex, grok or agy) — pin one on the game or in Media Gen Settings → Defaults',
-      { status: 400, code: 'TABLETOP_EXTERNAL_UNSUPPORTED' },
+      'Board game renders need a queueable image backend — pin one on the game or in Media Gen Settings → Defaults',
+      { status: 400, code: 'TABLETOP_BACKEND_UNSUPPORTED' },
     );
   }
   if (cloud && !cloud.enabled) throw cloud.disabledError;
@@ -70,6 +70,9 @@ export async function renderTabletopComponents(gameId, { componentIds, onlyMissi
     ? resolveLocalImageModel(settings, { modelId: model || (pin.mode === IMAGE_GEN_MODE.LOCAL || !pin.mode ? pin.modelId : null) || undefined })
     : null;
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
+  const external = mode === IMAGE_GEN_MODE.EXTERNAL
+    ? (await import('../imageGen/external.js')).externalImageJobParams(settings, {})
+    : null;
   // Refuse a batch the queue cannot hold whole, before any job is queued.
   assertMediaQueueRoom(targets.length);
 
@@ -91,7 +94,7 @@ export async function renderTabletopComponents(gameId, { componentIds, onlyMissi
     };
     const params = cloud
       ? { ...cloud.jobParams, ...base }
-      : {
+      : external ? { ...external, ...base } : {
         mode,
         pythonPath: localModel?.pythonPath || null,
         ...(localModel?.selectedModel?.id ? { modelId: localModel.selectedModel.id } : {}),

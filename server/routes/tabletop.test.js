@@ -28,6 +28,10 @@ vi.mock('../services/imageGen/prepareParams.js', () => ({
   resolveLocalImageModel: () => ({ pythonPath: '/usr/bin/python3', selectedModel: { id: 'local-model' } }),
 }));
 
+vi.mock('../services/imageGen/external.js', () => ({
+  externalImageJobParams: () => ({ mode: 'external', sdapiUrl: 'http://192.0.2.10:7860' }),
+}));
+
 const runPromptThroughProvider = vi.fn();
 vi.mock('../services/promptRunner.js', () => ({
   resolveProviderAndModel: async ({ providerId }) => ({ provider: { id: providerId || 'active-provider' }, selectedModel: 'model-a' }),
@@ -153,15 +157,17 @@ describe('tabletop component renders', () => {
     expect(stored.render).toMatchObject({ jobId: 'job-1', status: 'queued', mode: 'local' });
   });
 
-  it('refuses when nothing has an art prompt, and refuses the external backend', async () => {
+  it('refuses when nothing has an art prompt, and queues on the External backend with its params', async () => {
     resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
+    enqueueJob.mockResolvedValueOnce({ jobId: 'job-ext' });
     const game = await createGame();
     const none = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
     expect(none.body.code).toBe('TABLETOP_NO_RENDERABLE_COMPONENTS');
     await request(app()).post(`/api/tabletop/${game.id}/components`).send({ components: [{ kind: 'card', name: 'A', prompt: 'p' }] });
     const external = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
-    expect(external.body.code).toBe('TABLETOP_EXTERNAL_UNSUPPORTED');
-    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(external.status).toBe(200);
+    expect(external.body.mode).toBe('external');
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ mode: 'external', sdapiUrl: 'http://192.0.2.10:7860', tabletopComponent: { gameId: game.id } });
   });
 
   it('files a finished render onto its component and records a failed one', async () => {
