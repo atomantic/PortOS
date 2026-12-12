@@ -1094,12 +1094,15 @@ describe('AI Toolkit runner service', () => {
       const persistenceFailure = vi.fn(() => permit.markUnsettled());
       const settled = Promise.withResolvers();
       const completed = Promise.withResolvers();
+      // Let the real HTTP exchange reach the stalled reader before advancing the deadline.
+      if (!stop) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       await permit.run(() => runner.executeApiRun({ runId: 'loopback-stall', provider, prompt: 'hi', ...options,
         onComplete: completed.resolve, onPersistenceFailure: persistenceFailure,
         onSettled: () => permit.finish().then(settled.resolve, settled.reject) }));
       expect(admission.status().blockers).toEqual([expect.objectContaining({ kind: 'api-run', resource: 'loopback-stall' })]);
       await headersSent.promise;
-      await stop?.(runner);
+      if (stop) await stop(runner);
+      else await vi.advanceTimersByTimeAsync(options.timeout);
 
       expect(await completed.promise).toMatchObject(verdict);
       await settled.promise;
@@ -1109,6 +1112,7 @@ describe('AI Toolkit runner service', () => {
       expect(admission.status().blockers).toEqual([]);
       expect(errSpy.mock.calls.flat().join('\n')).not.toMatch(/reader cleanup failed/);
     } finally {
+      if (!stop) vi.useRealTimers();
       server.closeAllConnections();
       await closeLoopbackServer(server);
     }
