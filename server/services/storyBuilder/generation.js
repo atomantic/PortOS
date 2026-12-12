@@ -5,6 +5,7 @@
  * universe/series/arcPlanner service and persists the merged output.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { runStagedLLM } from '../stageRunner.js';
 import { getUniverse, mergeInfluencesWithLocks, updateUniverse } from '../universeBuilder.js';
 import { expandWorldTemplate } from '../universeBuilderExpand.js';
@@ -17,7 +18,8 @@ import {
   commitSeasonsWithRemap, mergeAuthoredArc, collectIssueSourceText, generateSeasonEpisodes,
   commitEpisodesToIssues, ERR_VALIDATION as ARC_ERR_VALIDATION,
 } from '../pipeline/arcPlanner.js';
-import { isStr } from '../../lib/textUtils.js';
+import { isStr, trimTo } from '../../lib/textUtils.js';
+import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universeBibleLimits.js';
 import { codedError } from '../../lib/codedError.js';
 import { getStorySession, ERR_VALIDATION } from './crud.js';
 
@@ -144,17 +146,13 @@ export async function generateStep(id, stepId, options = {}) {
     const expandedIdea = isStr(content?.expandedIdea) ? content.expandedIdea.trim() : '';
     const logline = isStr(content?.logline) ? content.logline.trim() : '';
     emit('Saving…', 'persist');
-    // Seed the universe starter + series premise/logline from the expansion.
-    // Honor downstream lock keys: locking the universeAesthetic step sets
-    // universe.locked.{logline,...} via applyUnderlyingLock, but
-    // updateUniverse doesn't enforce those locks on scalar writes — so a
-    // re-run of the idea step would otherwise silently clobber a locked
-    // logline. Skip any scalar field the user has explicitly locked.
     if (session.universeId && expandedIdea) {
-      const universe = await getUniverse(session.universeId);
-      const patch = { starterPrompt: expandedIdea };
-      if (logline && !universe?.locked?.logline) patch.logline = logline;
-      await updateUniverse(session.universeId, patch);
+      await updateUniverse(session.universeId, (latest) => {
+        const patch = {};
+        if (!latest.locked?.starterPrompt) patch.starterPrompt = expandedIdea;
+        if (logline && !latest.locked?.logline) patch.logline = logline;
+        return Object.keys(patch).length ? patch : null;
+      }, { touchesCanon: false });
     }
     if (session.seriesId && (logline || expandedIdea)) {
       await updateSeries(session.seriesId, { ...(logline ? { logline } : {}), ...(expandedIdea ? { premise: expandedIdea } : {}) });
@@ -264,11 +262,14 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
     if (!session.universeId) throw codedError('No universe linked', ERR_VALIDATION);
     const universe = await getUniverse(session.universeId);
     emit('Refining the aesthetic…', 'generate');
+    const originals = {
+      logline: trimTo(universe.logline, LOGLINE_MAX),
+      premise: trimTo(universe.premise, PREMISE_MAX),
+      styleNotes: trimTo(universe.styleNotes, STYLE_NOTES_MAX),
+    };
     const refined = await refineWorldPrompts({
       starterPrompt: universe.starterPrompt || universe.name,
-      logline: universe.logline,
-      premise: universe.premise,
-      styleNotes: universe.styleNotes,
+      ...originals,
       influences: universe.influences,
       locked: universe.locked,
       feedback,
@@ -276,12 +277,23 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
       model: reqModel,
     });
     emit('Saving…', 'persist');
-    const updated = await updateUniverse(session.universeId, {
-      logline: refined.logline,
-      premise: refined.premise,
-      styleNotes: refined.styleNotes,
-      ...(refined.influences ? { influences: refined.influences } : {}),
-    });
+    const updated = await updateUniverse(session.universeId, (latest) => {
+      const patch = {};
+      // An echoed input carries no new edit. Leave the current value in place.
+      for (const field of Object.keys(originals)) {
+        if (!latest.locked?.[field] && isStr(refined[field]) && refined[field] !== originals[field]) {
+          patch[field] = refined[field];
+        }
+      }
+      for (const [list, lock] of [['embrace', 'influencesEmbrace'], ['avoid', 'influencesAvoid']]) {
+        const proposed = refined.influences?.[list];
+        if (!latest.locked?.[lock] && Array.isArray(proposed) && !isDeepStrictEqual(proposed, universe.influences[list])) {
+          patch.influences ??= { ...latest.influences };
+          patch.influences[list] = proposed;
+        }
+      }
+      return Object.keys(patch).length ? patch : null;
+    }, { touchesCanon: false });
     return { result: updated, changes: refined.changes || [], rationale: refined.rationale || '' };
   }
   if (stepId === 'plotArc') {
