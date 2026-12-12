@@ -54,6 +54,10 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
   const [syncDrift, setSyncDrift] = useState(false);
   const [universe, setUniverse] = useState(null);
   const [series, setSeries] = useState(null);
+  const [universeRead, setUniverseRead] = useState({ state: 'idle', error: null });
+  const [seriesRead, setSeriesRead] = useState({ state: 'idle', error: null });
+  const universeGenRef = useRef(0);
+  const seriesGenRef = useRef(0);
   const fetchIssues = useCallback(
     async () => {
       if (!session?.seriesId) return [];
@@ -92,8 +96,33 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     onKickoffUncertain: handleKickoffUncertain,
   });
 
+  const readRecord = useCallback(async (id, fetchRecord, setRecord, setRead, genRef, label) => {
+    const gen = ++genRef.current;
+    if (!id) {
+      setRecord(null);
+      setRead({ state: 'idle', error: null });
+      return;
+    }
+    setRead({ state: 'loading', error: null });
+    try {
+      const record = await fetchRecord(id, { silent: true });
+      if (!record || typeof record !== 'object' || !record.id) throw new Error(`The ${label} could not be loaded.`);
+      if (genRef.current !== gen) return;
+      setRecord(record);
+      setRead({ state: 'ready', error: null });
+    } catch (error) {
+      if (genRef.current === gen) setRead({ state: 'error', error: { message: error?.message || `The ${label} is unavailable.` } });
+    }
+  }, []);
+  const readUniverse = useCallback((id) => readRecord(id, getUniverse, setUniverse, setUniverseRead, universeGenRef, 'universe'), [readRecord]);
+  const readSeries = useCallback((id) => readRecord(id, getPipelineSeries, setSeries, setSeriesRead, seriesGenRef, 'series'), [readRecord]);
+  const retryUniverse = useCallback(() => readUniverse(session?.universeId), [readUniverse, session?.universeId]);
+  const retrySeries = useCallback(() => readSeries(session?.seriesId), [readSeries, session?.seriesId]);
+
   const reload = useCallback(async () => {
     const gen = ++reloadGenRef.current;
+    universeGenRef.current++;
+    seriesGenRef.current++;
     const isCurrent = () => reloadGenRef.current === gen;
     setReadBusy(true);
     const result = await getStorySession(storyId, { silent: true }).then((record) => ({ record })).catch((error) => {
@@ -130,19 +159,12 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     if (s.seriesId && previousSeriesId === s.seriesId) issuesResource.retry();
     setStaleSteps(s.staleSteps || []);
     setSyncDrift(s.syncDrift === true);
-    // These GETs own their fallback (.catch → null/[]), so silence the helper's
-    // default error toast — otherwise a transient failure double-toasts.
-    const [u, ser] = await Promise.all([
-      s.universeId ? getUniverse(s.universeId, { silent: true }).catch(() => null) : Promise.resolve(null),
-      s.seriesId ? getPipelineSeries(s.seriesId, { silent: true }).catch(() => null) : Promise.resolve(null),
-    ]);
+    await Promise.all([readUniverse(s.universeId), readSeries(s.seriesId)]);
     if (!isCurrent()) return;
-    setUniverse(u);
-    setSeries(ser);
     if (!s.seriesId) setIssues([]);
     setReadBusy(false);
     setLoading(false);
-  }, [storyId, adoptActive, issuesResource.retry]);
+  }, [storyId, adoptActive, issuesResource.retry, readUniverse, readSeries]);
   reloadRef.current = reload;
 
   // Optimistically mirror a completed character render onto the loaded
@@ -213,6 +235,8 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     return () => {
       manifestGenRef.current++;
       reloadGenRef.current++;
+      universeGenRef.current++;
+      seriesGenRef.current++;
     };
   }, [loadDetail]);
 
@@ -341,7 +365,9 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     syncDrift,
     universe,
     setUniverse,
+    universeRead, retryUniverse,
     series,
+    seriesRead, retrySeries,
     issues,
     issuesResource,
     loading,
