@@ -38,28 +38,27 @@ async function readSourceStatus(source) {
   return { available: Boolean(record), currentRevision: sourceRevision(record) };
 }
 
-const text = (value, max = 6000) => typeof value === 'string'
-  ? value.length > max ? `${value.slice(0, max)}\n[Source summary truncated]` : value : '';
+const text = (value) => typeof value === 'string' ? value : '';
 
 async function sourceSummary(source, record) {
   if (source.kind === 'universe') {
     const { renderStoryCanonDigest } = await import('../../lib/universePromptRenderers.js');
     const { buildVisualStyleClause } = await import('../../lib/universeVisualStyle.js');
-    return { name: text(record.name, 200), canon: text(renderStoryCanonDigest(record)), style: text(buildVisualStyleClause(record), 2000) };
+    return { name: text(record.name), canon: text(renderStoryCanonDigest(record)), style: text(buildVisualStyleClause(record)) };
   }
   if (source.kind === 'catalog') {
     const { payloadSnippet, getActiveCatalogType } = await import('../../lib/catalog/catalogTypes.js');
-    return { name: text(record.name, 200), type: record.type, description: payloadSnippet(record.payload, record.type, 6000, getActiveCatalogType) };
+    return { name: text(record.name), type: record.type, description: payloadSnippet(record.payload, record.type, Infinity, getActiveCatalogType) };
   }
   if (source.kind === 'series') {
-    return { name: text(record.name || record.title, 200), premise: text(record.premise), logline: text(record.logline), arc: text(record.arc?.summary), style: text(record.stylePromptOverride, 2000), universeId: record.universeId || null };
+    return { name: text(record.name || record.title), premise: text(record.premise), logline: text(record.logline), arc: text(record.arc?.summary), style: text(record.stylePromptOverride), universeId: record.universeId || null };
   }
   if (source.kind === 'music') {
-    return { title: text(record.title, 200), concept: text(record.concept), lyrics: text(record.lyrics), durationSeconds: record.durationSec || null, hasAudio: Boolean(record.audioFilename) };
+    return { title: text(record.title), concept: text(record.concept), lyrics: text(record.lyrics), durationSeconds: record.durationSec || null, hasAudio: Boolean(record.audioFilename) };
   }
   // Voice bindings, inference paths, recordings and route credentials stay out
   // of prompts. Assembly resolves the selected profile locally when authorized.
-  return { label: text(record.label, 200), kind: record.kind, approved: record.approval?.status === 'approved' };
+  return { label: text(record.label), kind: record.kind, approved: record.approval?.status === 'approved' };
 }
 
 /** Resolve selected creative context only when explicitly planning. Never mutate sources. */
@@ -82,8 +81,18 @@ export async function resolveVideoSourceContext(project) {
     references.push({ ...source, sourceRevision: revision });
     summaries.push({ kind: source.kind, id: source.id, revision, summary });
   }
-  if (JSON.stringify(summaries).length > 60000) {
-    throw new ServerError('Selected Video sources exceed the planning context limit. Select fewer sources and plan again.', { status: 409, code: 'VIDEO_SOURCE_CONTEXT_LIMIT' });
+  const contextLength = JSON.stringify(summaries).length;
+  if (contextLength > 60_000) {
+    const largest = summaries.reduce((max, source) => {
+      const length = JSON.stringify(source).length;
+      return length > max.length ? { source, length } : max;
+    }, { length: 0 });
+    const { kind, id, summary } = largest.source;
+    const name = summary.name || summary.title || summary.label || id;
+    throw new ServerError(
+      `Selected Video sources total ${contextLength.toLocaleString('en-US')} characters (limit 60,000). Largest source: ${kind} "${name}" (${largest.length.toLocaleString('en-US')} characters). Select fewer sources and plan again.`,
+      { status: 409, code: 'VIDEO_SOURCE_CONTEXT_LIMIT' },
+    );
   }
   return { revision: canonicalSnapshotChecksum(references), references, summaries };
 }

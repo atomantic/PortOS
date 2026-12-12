@@ -101,13 +101,15 @@ export const writersRoomWorkUpdateSchema = z.object({
   voiceAntiExemplars: writersRoomVoiceExemplarsSchema.optional(),
 }).strict();
 
+export const WRITERS_ROOM_CURSOR_CONTEXT_MAX = 12_000;
+
 // Cursor-context payload for the live continuation suggest route. The three
 // prose slices are bounded so a runaway editor can't ship a multi-MB body on
 // every keystroke — the server only needs a window around the cursor, not the
 // whole manuscript.
 export const writersRoomLiveSuggestSchema = z.object({
-  before: z.string().max(12_000).optional().default(''),
-  after: z.string().max(12_000).optional().default(''),
+  before: z.string().max(WRITERS_ROOM_CURSOR_CONTEXT_MAX).optional().default(''),
+  after: z.string().max(WRITERS_ROOM_CURSOR_CONTEXT_MAX).optional().default(''),
   selection: z.string().max(8_000).optional().default(''),
 }).strict();
 
@@ -120,8 +122,8 @@ export const writersRoomLiveRenderPreviewSchema = z.object({}).strict();
 // the live continuation suggest (the server only needs a window around the
 // cursor, not the whole manuscript).
 export const writersRoomCdBridgeSuggestSchema = z.object({
-  before: z.string().max(12_000).optional().default(''),
-  after: z.string().max(12_000).optional().default(''),
+  before: z.string().max(WRITERS_ROOM_CURSOR_CONTEXT_MAX).optional().default(''),
+  after: z.string().max(WRITERS_ROOM_CURSOR_CONTEXT_MAX).optional().default(''),
   selection: z.string().max(8_000).optional().default(''),
 }).strict();
 

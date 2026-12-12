@@ -119,6 +119,22 @@ describe('AutopilotPanel', () => {
     expect(screen.queryByText(/dry-run/i)).not.toBeInTheDocument();
   });
 
+  it('shows teaser sources and source-limit refusals after the run completes', async () => {
+    getPipelineAutopilotStatus.mockResolvedValueOnce({ active: true, start: { runId: 'rA', mode: 'execute' } });
+    const view = renderPanel({ id: 'sA', targetFormat: 'comic' });
+    await screen.findByRole('button', { name: /pause safely/i });
+    sseLatest = { type: 'complete', runId: 'rA' };
+    sseFrames = [
+      { type: 'teaser:produced', runId: 'rA', issueId: 'example-1', sourceStage: 'comicScript' },
+      { type: 'step:skip', runId: 'rA', issueId: 'example-2', kind: 'produceTeaser', reason: 'The shortest source has 12,001 characters (limit 12,000).' },
+      sseLatest,
+    ];
+    rerenderSeries(view, 'sA');
+    await screen.findByRole('button', { name: /run autopilot/i });
+    expect(screen.getByText('Teaser started from the comic script')).toBeInTheDocument();
+    expect(screen.getByText(/12,001 characters \(limit 12,000\)/)).toBeInTheDocument();
+  });
+
   it('recovers from a stream that closes without a terminal frame', async () => {
     getPipelineAutopilotStatus.mockResolvedValueOnce({ active: true, start: { runId: 'rA', mode: 'execute' } });
     const onSeriesUpdate = vi.fn();

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
 import { registerLateBoundService } from '../../lib/lateBoundServices.js';
 
 registerLateBoundService('creativeToolRegistry', () => import('../creative/toolRegistry.js'));
@@ -103,6 +104,39 @@ describe('Video planning source context', () => {
     expect(context).toContain('Example narrator');
     expect(context).not.toMatch(/example-secret|private-model|private-audio/);
     expect(mocks.updateProject.mock.calls[0][1].videoPlanningContext.references).toHaveLength(4);
+  });
+
+  it('passes a canon digest over 9,000 characters intact to the planning prompt', async () => {
+    const universe = {
+      name: 'Example universe',
+      updatedAt: '2026-09-01T00:00:00Z',
+      characters: Array.from({ length: 30 }, (_, index) => ({
+        name: 'Traveler ' + index,
+        physicalDescription: 'x'.repeat(284),
+      })),
+    };
+    const canon = renderStoryCanonDigest(universe);
+    expect(canon.length).toBeGreaterThan(9_000);
+    getUniverse.mockResolvedValue(universe);
+    await enqueuePlanTask({ ...project, workspace: 'video', videoDraft: { sources: [
+      { kind: 'universe', id: 'example-universe' },
+    ] } });
+    expect(mocks.buildPlanPrompt.mock.calls[0][0].resolvedVideoSources[0].summary.canon).toBe(canon);
+  });
+
+  it('refuses oversized combined source context before dispatch and names the largest source', async () => {
+    const updatedAt = '2026-09-01T00:00:00Z';
+    getSeries.mockResolvedValue({ updatedAt, name: 'Example series', premise: 's'.repeat(29_000) });
+    getTrack.mockResolvedValue({ updatedAt, title: 'Example song', lyrics: 'x'.repeat(32_000) });
+    await expect(enqueuePlanTask({ ...project, workspace: 'video', videoDraft: { sources: [
+      { kind: 'series', id: 'example-series' }, { kind: 'music', id: 'example-song' },
+    ] } })).rejects.toMatchObject({
+      status: 409,
+      code: 'VIDEO_SOURCE_CONTEXT_LIMIT',
+      message: expect.stringContaining('Largest source: music "Example song"'),
+    });
+    expect(mocks.buildPlanPrompt).not.toHaveBeenCalled();
+    expect(mocks.addTask).not.toHaveBeenCalled();
   });
 
   it('resolves canon and style before task dispatch while persisting only revision references', async () => {

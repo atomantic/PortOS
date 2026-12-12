@@ -45,12 +45,6 @@ describe('buildMusicBedPrompt', () => {
     expect(buildMusicBedPrompt({ name: '   ', styleSpec: '' })).toBe('');
   });
 
-  it('truncates an overlong joined prompt to MUSIC_BED_PROMPT_CHARS', () => {
-    const longLogline = 'x'.repeat(500);
-    const prompt = buildMusicBedPrompt({ name: 'P', treatment: { logline: longLogline } });
-    expect(prompt.length).toBeLessThanOrEqual(402); // 400 + ellipsis
-    expect(prompt.endsWith('…')).toBe(true);
-  });
 });
 
 describe('enqueueFirstPassMusicBed', () => {
@@ -63,6 +57,17 @@ describe('enqueueFirstPassMusicBed', () => {
     expect(call.params.prompt).toBe('Neon Drift — synthwave');
     expect(call.params.engine).toBe('musicgen');
     expect(call.params.creativeDirectorMusicBed).toEqual({ projectId: 'proj-1' });
+  });
+
+  it('queues the whole prompt at 400 characters and skips an over-limit prompt', async () => {
+    const project = { id: 'proj-1', name: 'P', styleSpec: 'x'.repeat(396) };
+    expect(await enqueueFirstPassMusicBed(project)).toMatchObject({ enqueued: true });
+    expect(enqueueJob.mock.calls[0][0].params.prompt).toBe('P — ' + project.styleSpec);
+
+    expect(await enqueueFirstPassMusicBed({ ...project, styleSpec: project.styleSpec + 'x' })).toMatchObject({
+      enqueued: false, reason: 'prompt-too-long', promptChars: 401, maxPromptChars: 400,
+    });
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
   });
 
   it('skips a project that already has a music bed (idempotent re-run)', async () => {
