@@ -5,7 +5,7 @@ Released: 2026-12-12
 ## Highlights
 
 - Start in Create → Explorer with an idea or a gallery image, branch into three visual directions at a time, and save the strongest cast, environment, or prop concept to your catalog.
-- Build a physical game in Create → Board Game, print its components and rulebook, then playtest the same rules with friends or bots and simulate matches to spot balance problems.
+- Build a physical game in Create → Board Game, print its components and rulebook, and save a playable rules specification to playtest locally with friends or bots and simulate matches for balance.
 - Compose and revise local synth arrangements with editable notes, named sections, track locks, and isolated stem exports.
 - Run Persistent Mind in an interactive terminal you can watch and use from the conversation.
 
