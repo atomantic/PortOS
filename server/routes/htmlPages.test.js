@@ -70,6 +70,8 @@ describe('POST /api/html-pages/runs', () => {
     ['no pages', { models: [model] }],
     ['an unknown challenge', { models: [model], storyChallenge: 'imaginary-v2' }],
     ['a retired fixed benchmark', { models: [model], storyChallenge: HTML_STORY_BASELINE_V1 }],
+    ['the previous Last Resort cut', { models: [model], storyChallenge: 'story-baseline-v6-30s' }],
+    ['the previous Last Resort variation', { models: [model], storyChallenge: 'story-last-resort-variations-v5-30s' }],
     ['an overridden fixed benchmark', { models: [model], storyChallenge: HTML_STORY_BASELINE, pages: ['A'] }],
     ['more than one director seed', { models: [model], storyChallenge: HTML_STORY_DIRECTOR, pages: ['A', 'B'] }],
     ['more than one variation seed', { models: [model], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, pages: ['A', 'B'] }],
@@ -199,7 +201,7 @@ describe('custom benchmark tasks', () => {
       expect((await request(app).post('/api/html-pages/tasks').send(body)).status).toBe(400);
     }
     expect((await request(app).post('/api/html-pages/tasks').send({ ...task, brief: 'x'.repeat(5000) })).status).toBe(201);
-    expect((await request(app).delete('/api/html-pages/tasks/story-baseline-v6-30s')).status).toBe(400);
+    expect((await request(app).delete(`/api/html-pages/tasks/${HTML_STORY_BASELINE}`)).status).toBe(400);
     expect(taskMocks.deleteCustomTask).not.toHaveBeenCalled();
   });
 

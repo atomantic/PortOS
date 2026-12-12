@@ -898,12 +898,12 @@ describe('resumeRun', () => {
 describe('animated story challenges', () => {
   it('offers The Last Resort, keeps Relay Nine labeled, and fits the variation seed in the brief cap', () => {
     expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
-      ...[30, 60, 90, 150].map((d) => `story-baseline-v6-${d}s`),
-      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v5-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-baseline-v7-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v6-${d}s`),
       HTML_STORY_DIRECTOR,
     ]);
-    expect(HTML_STORY_BASELINE).toBe('story-baseline-v6-30s');
-    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v5-30s');
+    expect(HTML_STORY_BASELINE).toBe('story-baseline-v7-30s');
+    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v6-30s');
     expect(htmlStoryRunLabel('story-baseline-v5-60s')).toBe('The Last Resort (60 s)');
     expect(htmlStoryRunLabel('story-last-resort-variations-v4-60s')).toBe('The Last Resort variations (60 s)');
     expect(htmlStoryRunLabel('story-baseline-v4-60s')).toBe('The Last Resort v4 (60 s)');
@@ -925,6 +925,41 @@ describe('animated story challenges', () => {
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V1).render).toContain('Last Light at Relay Nine');
   });
 
+  it.each([30, 60, 90, 150])('stages the reveal, contact and response separately in the %i s cut', (duration) => {
+    const previous = htmlStoryChallenge(`story-baseline-v6-${duration}s`);
+    expect(previous.brief).toContain('The children watch the flowers come down');
+    expect(htmlStoryChallenge(`story-last-resort-variations-v5-${duration}s`).brief).toContain('the first flowers in the film');
+
+    const fixed = htmlStoryChallenge(`story-baseline-v7-${duration}s`);
+    const beats = [...fixed.brief.matchAll(/^(\d+\.\d)–(\d+\.\d) \| (.+)$/gm)];
+    expect(beats).toHaveLength(7);
+    let cursor = 0;
+    for (const [, start, end, direction] of beats) {
+      expect(Number(start)).toBe(cursor);
+      expect(Number(end)).toBeGreaterThan(cursor);
+      for (const [, cue] of direction.matchAll(/(\d+\.\d) s\b/g)) {
+        expect(Number(cue)).toBeGreaterThanOrEqual(cursor);
+        expect(Number(cue)).toBeLessThanOrEqual(Number(end));
+      }
+      cursor = Number(end);
+    }
+    expect(cursor).toBe(duration);
+    const [, reveal, , gift] = beats.at(-1);
+    expect(fixed.brief).toContain(`cargo until ${reveal} s`);
+    expect(gift).toContain(`At ${reveal} s flowers release`);
+    const contact = Number(gift.match(/At (\d+\.\d) s the flower lands/)[1]);
+    const offer = Number(gift.match(/At (\d+\.\d) s the older child offers/)[1]);
+    expect(contact).toBeGreaterThan(Number(reveal));
+    expect(offer).toBeGreaterThan(contact);
+    expect(offer).toBeLessThanOrEqual(duration - 2);
+
+    const variation = htmlStoryChallenge(`story-last-resort-variations-v6-${duration}s`);
+    const { plan, render } = htmlStoryRequests(variation, variation.brief);
+    expect(plan).toContain("release, first contact and the child's response");
+    expect(render).toContain('Turn the protective gesture into an act of giving');
+    expect(render).not.toContain('blue bowl');
+  });
+
   it('sends the shipped, full baseline once per model with no planning request', async () => {
     generate.mockResolvedValue({ text: goodPage });
     const requests = htmlStoryRequests(HTML_STORY_BASELINE);
@@ -944,7 +979,7 @@ describe('animated story challenges', () => {
     expect(requests.render).toContain('1,440,000 sample frames');
     expect(requests.render).toContain('[0, 30]');
     expect(requests.render).toContain('flowers release and fall');
-    const long = htmlStoryRequests('story-baseline-v6-150s').render;
+    const long = htmlStoryRequests('story-baseline-v7-150s').render;
     expect(long).toContain('7,200,000 sample frames');
     expect(long).toContain('before 100.0 s');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('7,200,000 sample frames');

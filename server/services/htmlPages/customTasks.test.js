@@ -11,7 +11,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 
 const { createCustomTask, deleteCustomTask, getCustomChallenge, listCustomChallenges, updateCustomTask } = await import('./customTasks.js');
 const { CODE_ANIMATION_CUSTOM_TASK_ID_RE } = await import('../../lib/codeAnimation/benchmarkParams.js');
-const { HTML_STORY_CUSTOM_ID_RE } = await import('../../lib/htmlStoryBench.js');
+const { HTML_STORY_BASELINE, HTML_STORY_CUSTOM_ID_RE } = await import('../../lib/htmlStoryBench.js');
 
 const file = join(root, 'html-story-tasks.json');
 beforeEach(() => rm(file, { force: true }));
@@ -35,7 +35,7 @@ describe('custom benchmark tasks', () => {
     expect((await listCustomChallenges()).map((task) => task.id)).toEqual([first.id]);
     await expect(deleteCustomTask(second.id)).rejects.toMatchObject({ status: 404 });
     await expect(updateCustomTask(second.id, { title: 'x', mode: 'fixed', durationSec: 30, brief: 'x' })).rejects.toMatchObject({ status: 404 });
-    expect(await getCustomChallenge('story-baseline-v6-30s')).toBeNull();
+    expect(await getCustomChallenge(HTML_STORY_BASELINE)).toBeNull();
   });
 
   it('keeps concurrent saves, and refuses to read an unparseable file as empty', async () => {
