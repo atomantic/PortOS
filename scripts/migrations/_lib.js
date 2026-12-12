@@ -125,7 +125,7 @@ const splitReadJsonTolerant = async (path) => {
 // accepted-old nor the shipped body, so the next pass would classify it as
 // user-customized and leave the truncated prompt in place forever.
 export const writeTextAtomic = async (path, content, options) => {
-  const { mode } = options ?? {};
+  const { mode, durable = true } = options ?? {};
   const existingMode = await stat(path).then((s) => s.mode & 0o777, (err) => {
     if (err.code === 'ENOENT') return null;
     throw err;
@@ -133,14 +133,14 @@ export const writeTextAtomic = async (path, content, options) => {
   const writeMode = mode ?? existingMode;
   const tmp = `${path}.tmp-${process.pid}`;
   try {
-    await writeFile(tmp, content, { ...(writeMode !== null ? { mode: writeMode } : {}), flush: true });
+    await writeFile(tmp, content, { ...(writeMode !== null ? { mode: writeMode } : {}), flush: durable });
     if (writeMode !== null && process.platform !== 'win32') await chmodWithPolicy(tmp, writeMode, false);
     await rename(tmp, path);
   } catch (err) {
     await unlink(tmp).catch(() => {});
     throw err;
   }
-  await syncDirectory(dirname(path));
+  if (durable) await syncDirectory(dirname(path));
 };
 
 export const writeJsonAtomic = (path, value, options) =>
