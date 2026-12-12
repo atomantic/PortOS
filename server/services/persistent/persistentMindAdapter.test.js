@@ -1049,10 +1049,13 @@ describe('persistent mind adapter', () => {
       expect(call).toMatchObject({ toolFree: true, allowFallback: false });
       const args = buildCliArgs({ ...call.provider, defaultModel: call.model }, { toolFree: call.toolFree });
       expect(args).toEqual(expect.arrayContaining([
-        '--sandbox', 'read-only', '--ignore-user-config', 'approval_policy="never"', 'features.plugins=false',
+        '--sandbox', 'read-only', '--ignore-user-config', '--ignore-rules',
+        'approval_policy="never"', 'web_search="disabled"',
+        'features.plugins=false', 'features.apps=false', 'features.hooks=false',
       ]));
       expect(args).not.toContain('--full-auto');
       expect(args).not.toContain('features.plugins=true');
+      expect(args).not.toContain('sandbox_permissions=[]');
     });
 
     it.each([

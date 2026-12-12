@@ -511,7 +511,6 @@ async function runPinnedPrompt({ provider, model, effort, allowSandboxedProvider
         'exec', '--ignore-rules',
         '-c', 'approval_policy="never"',
         '-c', 'web_search="disabled"',
-        '-c', 'sandbox_permissions=[]',
         '-c', `${CODEX_PLUGINS_FEATURE_KEY}=false`,
         '-c', `${CODEX_APPS_FEATURE_KEY}=false`,
         '-c', `${CODEX_HOOKS_FEATURE_KEY}=false`,
