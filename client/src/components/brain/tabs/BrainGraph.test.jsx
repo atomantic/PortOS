@@ -487,3 +487,27 @@ describe('neighborhood load ownership', () => {
     expect(sceneElement.props.graph.simNodes.map(n => n.id)).toEqual(['n1', 'n2']);
   });
 });
+
+describe('partial graph reads', () => {
+  it('offers a retry for similarity edges and clears the warning on recovery', async () => {
+    getBrainGraph.mockResolvedValueOnce({ nodes: GRAPH.nodes, edges: [], edgesUnavailable: true });
+    await renderGraph();
+    expect(screen.getByText('Similarity edges could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/No embeddings found/)).toBeNull();
+    expect(screen.getByTestId('graph-canvas')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(getBrainGraph).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Similarity edges could not be loaded.')).toBeNull();
+  });
+
+  it.each(['goals', 'journals'])('names unavailable %s while rendering the remaining nodes', async (type) => {
+    const nodes = GRAPH.nodes.filter(node => node.brainType !== type);
+    getBrainGraph.mockResolvedValueOnce({ ...GRAPH, nodes, edges: [], unavailable: [type] });
+    getBrainGraphSearchIndex.mockResolvedValueOnce({ nodes, unavailable: [type] });
+    await renderGraph();
+    expect(screen.getByText(`Could not load graph nodes for ${type}.`)).toBeInTheDocument();
+    expect(screen.getByText(`Search could not load ${type}.`)).toBeInTheDocument();
+    expect(screen.getByTestId('graph-canvas')).toBeInTheDocument();
+  });
+});
