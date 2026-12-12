@@ -21,6 +21,7 @@
  * The pure mappers (epoch conversion, typedstream decode, candidate mapping) are
  * exported and unit-tested with fixtures — no real chat.db required.
  */
+import { chatActivityCandidate, chatTouchpointsByDay } from './messageBridges/chatActivity.js';
 import { DatabaseSync } from 'node:sqlite';
 import { statSync } from 'node:fs';
 
@@ -28,7 +29,7 @@ import { expandHome, dataPath, atomicWrite } from '../lib/fileUtils.js';
 import { readSyncCursorState, readSyncCursorStateForStatus } from '../lib/syncCursorState.js';
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
-import { shortSummary, localDayKey, recordEvents } from './humanActivity.js';
+import { shortSummary, recordEvents } from './humanActivity.js';
 import { getSettings } from './settings.js';
 import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
 import { readBlocklist, withImessagePrivacyLock } from './imessagePrivacy.js';
@@ -148,31 +149,29 @@ export function resolveMessageText(row, options) {
  */
 export function imessageActivityCandidate(msg) {
   if (!msg?.guid || !(msg.at instanceof Date) || Number.isNaN(msg.at.getTime())) return null;
-  const kind = msg.isFromMe ? 'message.sent' : 'message.received';
   const counterpart = msg.isFromMe ? '' : (msg.handle || '');
   const participants = (msg.participants || [])
     .map(identityFromHandle)
     .filter((p) => p && (p.email || p.phone));
-  return {
+  return chatActivityCandidate({
     source: 'imessage',
-    accountId: null,
-    kind,
+    outgoing: msg.isFromMe,
     happenedAt: msg.at.toISOString(),
     title: msg.chatName || counterpart || 'iMessage',
     summary: shortSummary(msg.text || ''),
     participants,
     dedupeKey: `imsg:${msg.guid}`,
+    handle: counterpart,
     metadata: {
       chatGuid: msg.chatGuid || null,
       service: msg.service || null,
-      handle: counterpart || null,
       rowid: msg.rowid ?? null,
       // Tag Tapbacks/reactions so downstream consumers (Tribe outreach #2158) can
       // exclude them — a reaction is not a message awaiting a reply. Only set when
       // true to keep ordinary-message metadata unchanged.
       ...(Number(msg.associatedType) ? { isReaction: true } : {}),
     },
-  };
+  });
 }
 
 export function imessageActivityCandidates(messages = []) {
@@ -187,38 +186,20 @@ export function imessageActivityCandidates(messages = []) {
  * Dedupe key is `imsg:<chatGuid>:<localDay>` (mirrors the `msg:` convention).
  */
 export function imessageTouchpointCandidates(messages = [], timezone) {
-  const byKey = new Map();
-  for (const msg of messages || []) {
-    if (!(msg?.at instanceof Date) || Number.isNaN(msg.at.getTime())) continue;
-    if (!msg.chatGuid) continue;
-    const day = localDayKey(msg.at, timezone);
-    if (!day) continue;
-    const key = `${msg.chatGuid}\u0000${day}`;
-    let entry = byKey.get(key);
-    if (!entry) {
-      entry = { chatGuid: msg.chatGuid, day, at: msg.at, name: msg.chatName || '', handles: new Set() };
-      byKey.set(key, entry);
-    }
-    for (const h of msg.participants || []) if (h) entry.handles.add(h);
-    if (msg.at > entry.at) entry.at = msg.at; // latest instant in the day
-  }
-  const out = [];
-  for (const entry of byKey.values()) {
-    const identities = [...entry.handles]
-      .map(identityFromHandle)
-      .filter((p) => p && (p.email || p.phone));
-    if (identities.length === 0) continue;
-    out.push({
+  return chatTouchpointsByDay(messages, timezone, {
+    conversationId: msg => msg.chatGuid,
+    title: msg => msg.chatName,
+    handles: msg => msg.participants,
+    candidate: ({ id, day, at, title, identities }) => ({
       identities,
       source: 'imessage',
-      happenedAt: entry.at.toISOString(),
+      happenedAt: at.toISOString(),
       channel: 'iMessage',
-      summary: entry.name || 'iMessage conversation',
-      dedupeKey: `imsg:${entry.chatGuid}:${entry.day}`,
-      metadata: { chatGuid: entry.chatGuid, day: entry.day },
-    });
-  }
-  return out;
+      summary: title || 'iMessage conversation',
+      dedupeKey: `imsg:${id}:${day}`,
+      metadata: { chatGuid: id, day },
+    }),
+  });
 }
 
 // ---------------------------------------------------------------------------

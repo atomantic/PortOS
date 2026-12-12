@@ -1,3 +1,4 @@
+import { messageSender } from './messageSender';
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { isBridgeAccountType } from '../../../../server/lib/messageTransport.js';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
@@ -237,7 +238,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
       accountId: account.id,
       replyToMessageId: displayedMessage.id,
       threadId: displayedMessage.threadId,
-      context: `Replying to: "${displayedMessage.subject}" from ${displayedMessage.from?.name || displayedMessage.from?.email}`,
+      context: `Replying to: "${displayedMessage.subject}" from ${messageSender(displayedMessage)}`,
       instructions: '',
       ...(voiceOverride === undefined ? {} : { useVoice: voiceOverride })
     }).catch(() => null);
@@ -390,7 +391,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             >
               <div className="flex items-center gap-4 text-sm">
                 <span className="text-gray-400">
-                  From: <span className="text-white">{msg.from?.name || msg.from?.email || 'Unknown'}</span>
+                  From: <span className="text-white">{messageSender(msg)}</span>
                 </span>
                 {msg.date && (
                   <span className="text-gray-500">{formatDateTime(msg.date)}</span>

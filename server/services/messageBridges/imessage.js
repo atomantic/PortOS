@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { chatBridgeMessage } from './chatBridgeMessage.js';
 import { chatDbPath, readRecentImessageInbox, resolveMessageText } from '../imessageSync.js';
 import { readBlocklist, blocklistKey } from '../imessagePrivacy.js';
 import { getAccount, supportsImessageAccount } from '../messageAccounts.js';
@@ -22,6 +22,23 @@ const CHAT_ERROR = 'Could not read Messages on this Mac. Sign in to Messages and
 const PLATFORM_ERROR = 'iMessage accounts require PortOS to run on macOS.';
 const failure = (status, code, error) => ({ success: false, status, code, error });
 
+export function imessageInboxRow(msg) {
+  return chatBridgeMessage({
+    source: 'imessage',
+    identity: {
+      externalId: `imsg:${msg.guid}`,
+      providerMessageId: msg.guid,
+      chatId: msg.chatGuid,
+      threadId: `imessage:${msg.chatGuid}`,
+    },
+    chatType: msg.chatGuid.includes(';+;') ? 'group' : 'direct',
+    author: { handle: msg.handle },
+    subject: msg.chatName || 'iMessage',
+    bodyText: msg.text,
+    date: msg.at,
+  });
+}
+
 export async function syncImessageBridge(account) {
   if (!supportsImessageAccount()) return { messages: [], status: 'error', error: PLATFORM_ERROR };
   const blocked = new Set((await readBlocklist()).handles);
@@ -35,25 +52,7 @@ export async function syncImessageBridge(account) {
     status: 'success',
     inboxComplete: true,
     messages: messages.filter(msg => msg.text && msg.guid && CHAT_GUID.test(msg.chatGuid ?? '')
-      && !blocked.has(blocklistKey(msg.handle))).map(msg => ({
-      id: uuidv4(),
-      externalId: `imsg:${msg.guid}`,
-      providerMessageId: msg.guid,
-      chatId: msg.chatGuid,
-      chatType: msg.chatGuid.includes(';+;') ? 'group' : 'direct',
-      threadId: `imessage:${msg.chatGuid}`,
-      from: { name: msg.handle || 'iMessage', email: '', handle: msg.handle },
-      to: [],
-      cc: [],
-      subject: msg.chatName || 'iMessage',
-      bodyText: msg.text,
-      bodyFull: true,
-      date: msg.at.toISOString(),
-      labels: [],
-      source: 'imessage',
-      syncMethod: 'bridge',
-      syncedAt: new Date().toISOString(),
-    })),
+      && !blocked.has(blocklistKey(msg.handle))).map(imessageInboxRow),
   };
 }
 

@@ -1,7 +1,7 @@
 /** One workspace user session. Web API traffic is scoped by the user's token; app sockets are shared. */
 import { randomBytes } from 'node:crypto';
-import { v4 as uuidv4 } from '../../lib/uuid.js';
-import { SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN } from '../../lib/messageTransport.js';
+import { chatBridgeMessage } from './chatBridgeMessage.js';
+import { SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_MEMBER_ID_PATTERN } from '../../lib/messageTransport.js';
 import { SLACK_USER_SCOPES, slackApi } from './slackApi.js';
 import { subscribeSlackSocket } from './slackSocket.js';
 
@@ -19,31 +19,35 @@ const messageId = (channelId, ts) => `slack:${channelId}:${ts}`;
 const isChannel = conversation => !conversation.is_im && !conversation.is_mpim;
 const isConversation = conversation => SLACK_CHANNEL_ID_PATTERN.test(conversation?.id) && !conversation.is_archived;
 
-function slackMessageRow(message, conversation, userId) {
+const slackDisplay = value => typeof value === 'string' && !SLACK_MEMBER_ID_PATTERN.test(value.trim()) ? value.trim() : '';
+
+export function slackMessageRow(message, conversation, userId, profiles = new Map()) {
   if (message?.type !== 'message' || typeof message.text !== 'string' || !message.text.trim()
     || !TS.test(message.ts) || (message.subtype && !['bot_message', 'file_share', 'thread_broadcast'].includes(message.subtype))) return null;
-  const sent = message.user === userId;
+  const outgoing = message.user === userId;
   const parent = TS.test(message.thread_ts) && message.thread_ts !== message.ts ? message.thread_ts : null;
-  return {
-    id: uuidv4(),
-    externalId: messageId(conversation.id, message.ts),
-    providerMessageId: message.ts,
-    threadId: `slack:${conversation.id}`,
-    chatId: conversation.id,
-    chatType: conversation.is_im ? 'direct' : conversation.is_mpim ? 'group' : 'channel',
-    from: { name: message.user || message.bot_id || 'Slack', email: '' },
-    to: [],
-    cc: [],
-    subject: conversation.name || conversation.user || conversation.id,
-    bodyText: message.text,
-    bodyFull: true,
-    date: new Date(Number(message.ts) * 1000).toISOString(),
-    ...(parent ? { inReplyToProviderId: parent } : {}),
-    labels: sent ? ['SENT'] : [],
+  const fallback = slackDisplay(message.username);
+  const profile = profiles.get(message.user);
+  const author = { name: profile?.name, handle: profile?.handle || fallback };
+  const peer = profiles.get(conversation.user) || {};
+  const subject = slackDisplay(conversation.name) || peer.name || peer.handle || (conversation.is_im ? 'Slack member' : 'Slack conversation');
+  return chatBridgeMessage({
     source: 'slack',
-    syncMethod: 'bridge',
-    syncedAt: new Date().toISOString(),
-  };
+    identity: {
+      externalId: messageId(conversation.id, message.ts),
+      providerMessageId: message.ts,
+      threadId: `slack:${conversation.id}`,
+      chatId: conversation.id,
+      ...(parent ? { inReplyToProviderId: parent } : {}),
+    },
+    outgoing,
+    author,
+    recipients: conversation.is_im && conversation.user ? [peer] : [],
+    chatType: conversation.is_im ? 'direct' : conversation.is_mpim ? 'group' : 'channel',
+    subject,
+    bodyText: message.text,
+    date: new Date(Number(message.ts) * 1000),
+  });
 }
 
 export function readSlackSession(session) {
@@ -60,9 +64,34 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
   let authorization;
   let login;
   let unsubscribe;
+  let readProfiles = false;
+  let profiles;
   const knownConversations = new Map();
 
   const call = (method, fields, read = false) => slackApi(method, { token: login.token, fields, read });
+
+  async function listProfiles() {
+    const found = new Map();
+    let cursor = '';
+    for (let page = 0; page < LIST_PAGE_LIMIT; page += 1) {
+      const result = await call('users.list', { limit: 200, ...(cursor && { cursor }) }, true);
+      for (const member of result.members ?? []) {
+        if (!USER_ID.test(member.id)) continue;
+        found.set(member.id, {
+          name: slackDisplay(member.profile?.display_name) || slackDisplay(member.real_name),
+          handle: slackDisplay(member.name),
+        });
+      }
+      cursor = result.response_metadata?.next_cursor;
+      if (!cursor) break;
+    }
+    return found;
+  }
+
+  const cachedProfiles = () => {
+    profiles ??= readProfiles ? listProfiles().catch(() => new Map()) : Promise.resolve(new Map());
+    return profiles;
+  };
 
   async function listConversations(types, { limit = Infinity, selected } = {}) {
     const found = new Map();
@@ -108,6 +137,7 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
         || !SLACK_USER_SCOPES.every(scope => scopes.has(scope))) {
         throw new Error('Slack did not grant all required user permissions.');
       }
+      readProfiles = scopes.has('users:read');
       login = { token: user.access_token, userId: user.id, teamId: result.team.id, appId: result.app_id, appToken };
       return { step: 'done', loginKey: `${login.teamId}:${login.userId}`, identity: { name: result.team.name || login.teamId, handle: login.userId } };
     },
@@ -117,8 +147,9 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
     async connect(session) {
       if (session !== null) login = readSlackSession(session);
       if (!login) throw new Error('The Slack login is missing. Pair the account again.');
-      const { team_id: teamId, user_id: userId } = await call('auth.test');
+      const { team_id: teamId, user_id: userId, grantedScopes } = await slackApi('auth.test', { token: login.token, includeScopes: true });
       if (teamId !== login.teamId || userId !== login.userId) throw new Error('Slack returned a different workspace login.');
+      if (typeof grantedScopes === 'string') readProfiles = grantedScopes.split(',').some(scope => scope.trim() === 'users:read');
       unsubscribe = await subscribeSlackSocket(login.appId, login.appToken, {
         onStatus, onReconnect,
         onEvent(payload) {
@@ -131,8 +162,12 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
           const conversation = knownConversations.get(event.channel) ?? {
             id: event.channel, is_im: event.channel_type === 'im', is_mpim: event.channel_type === 'mpim',
           };
-          const row = slackMessageRow(event, conversation, login.userId);
-          if (row) onMessage(row, { sent: row.labels.includes('SENT') });
+          const activeLogin = login;
+          void cachedProfiles().then(directory => {
+            if (login !== activeLogin) return;
+            const row = slackMessageRow(event, conversation, activeLogin.userId, directory);
+            if (row) onMessage(row, { sent: row.labels.includes('SENT') });
+          }).catch(() => console.error('❌ Slack live message could not be mapped'));
         },
       });
     },
@@ -143,6 +178,7 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
     },
 
     async fetchRecent(account) {
+      const directory = await cachedProfiles();
       const selected = new Set(account.syncConfig?.slackChannelIds ?? []);
       const conversations = await listConversations('im,mpim', { limit: DM_LIMIT });
       if (selected.size) conversations.push(...await listConversations('public_channel,private_channel', { selected }));
@@ -152,7 +188,7 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
         const { messages } = await call('conversations.history', { channel: conversation.id, limit: MESSAGES_PER_CONVERSATION }, true);
         if (!Array.isArray(messages)) throw new Error('Slack did not return conversation history.');
         for (const message of messages) {
-          const row = slackMessageRow(message, conversation, login.userId);
+          const row = slackMessageRow(message, conversation, login.userId, directory);
           if (row) (row.labels.includes('SENT') ? sent : inbox).push(row);
         }
       }
@@ -188,6 +224,8 @@ export function createSlackBridge({ clientId, clientSecret, appToken, onMessage,
       unsubscribe?.();
       authorization = null;
       login = null;
+      profiles = undefined;
+      readProfiles = false;
     },
   };
 }

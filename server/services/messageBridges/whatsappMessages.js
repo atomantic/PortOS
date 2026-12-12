@@ -1,5 +1,5 @@
 // Maps WhatsApp chat deliveries into the account inbox and the WhatsApp activity format used by chat exports.
-import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { chatBridgeMessage } from './chatBridgeMessage.js';
 
 const directJid = /^\d+@(s\.whatsapp\.net|lid)$/;
 const groupJid = /^[\d-]+@g\.us$/;
@@ -26,27 +26,18 @@ export function whatsappMessageBatch(items) {
     const externalId = `whatsapp:${chatId}:${fromMe ? 'self' : author}:${id}`;
     if (seen.has(externalId)) continue;
     seen.add(externalId);
-    const row = {
-      id: uuidv4(), externalId, providerMessageId: id, threadId: `whatsapp:${chatId}`, chatId, chatType: group ? 'group' : 'direct',
-      from: fromMe ? { name: 'You', email: '' } : peer, to: fromMe && !group ? [peer] : [], cc: [],
-      subject: group ? 'WhatsApp group' : peer.name, bodyText, bodyFull: true, date: date.toISOString(),
-      labels: fromMe ? ['SENT'] : [], source: 'whatsapp', syncMethod: 'bridge', syncedAt: new Date().toISOString(),
-    };
+    const row = chatBridgeMessage({
+      source: 'whatsapp',
+      identity: { externalId, providerMessageId: id, threadId: `whatsapp:${chatId}`, chatId },
+      outgoing: Boolean(fromMe),
+      author: { name: item.pushName, phone, handle: phone },
+      recipients: group ? [] : [{ phone, handle: phone }],
+      chatType: group ? 'group' : 'direct',
+      subject: group ? 'WhatsApp group' : peer.name,
+      bodyText,
+      date,
+    });
     (fromMe ? sentMessages : messages).push(row);
   }
   return { messages, sentMessages };
-}
-
-export function whatsappActivityCandidates(account, rows) {
-  return rows.map(row => {
-    const sent = row.labels.includes('SENT');
-    const direction = sent ? 'sent' : 'received';
-    const conversationId = `${account.id}:${row.chatId}`;
-    return {
-      source: 'whatsapp', accountId: account.id, kind: `message.${direction}`, happenedAt: row.date,
-      title: row.subject, summary: row.bodyText.slice(0, 300), participants: sent ? row.to : [row.from],
-      dedupeKey: `${account.id}:${row.externalId}`,
-      metadata: { chatTitle: row.subject, chatScope: conversationId, conversationId, sender: row.from.name, direction },
-    };
-  });
 }

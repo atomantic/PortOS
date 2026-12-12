@@ -1,3 +1,4 @@
+import { messageSender } from './messageSender';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Mail, Search, RefreshCw, ChevronRight, Sparkles, Archive, Trash2, Reply, Eye, Flag, Pin, Loader2, Settings, FilterX, AlertTriangle } from '../icons';
 import { useNavigate, useSearchParams } from '../../lib/router/index.js';
@@ -381,7 +382,7 @@ export default function InboxTab({ accounts }) {
       accountId: account.id,
       replyToMessageId: msg.id,
       threadId: msg.threadId,
-      context: `Replying to: "${msg.subject}" from ${msg.from?.name || msg.from?.email}`,
+      context: `Replying to: "${msg.subject}" from ${messageSender(msg)}`,
       instructions: ''
     }).catch(() => null);
     if (draft) {
@@ -653,7 +654,7 @@ export default function InboxTab({ accounts }) {
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className={`text-sm truncate min-w-0 ${READ_STATE_FROM_CLASS[readState]}`}>
-                    {msg.from?.name || msg.from?.email || 'Unknown'}
+                    {messageSender(msg)}
                   </span>
                   <span className="text-xs text-gray-600 shrink-0">
                     {formatDateNumeric(msg.date)}
