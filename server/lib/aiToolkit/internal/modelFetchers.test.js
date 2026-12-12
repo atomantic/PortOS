@@ -111,7 +111,7 @@ describe('ollamaRefreshGroupKey — one probe per daemon, not one per provider',
     expect(shared.length).toBeGreaterThanOrEqual(4);
     const keys = new Set(shared.map((p) => ollamaRefreshGroupKey(p)));
     expect(keys.size).toBe(1);
-    expect([...keys][0]).toBe('tools:http://localhost:11434');
+    expect([...keys][0]).toBe('tools:http://127.0.0.1:11434');
   });
 
   it('keeps the api-type ollama provider OUT of the tool-filtered bucket', () => {
@@ -119,7 +119,7 @@ describe('ollamaRefreshGroupKey — one probe per daemon, not one per provider',
     // probe persists a tool-use-only subset. Same daemon, different answers.
     const api = SHIPPED.providers.ollama;
     expect(api.type).toBe('api');
-    expect(ollamaRefreshGroupKey(api)).toBe('api:http://localhost:11434/v1');
+    expect(ollamaRefreshGroupKey(api)).toBe('api:http://127.0.0.1:11434/v1');
     expect(ollamaRefreshGroupKey(api)).not.toBe(ollamaRefreshGroupKey(SHIPPED.providers['claude-ollama']));
   });
 

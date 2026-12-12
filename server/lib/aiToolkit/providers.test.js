@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
+import { fileURLToPath } from 'node:url';
 import { createProviderService, isOllamaBackedProvider } from './providers.js';
 import { CODEX_SHIPPED_MODELS, withCodexShippedModels } from './internal/codexShippedModels.js';
 
@@ -1535,6 +1536,31 @@ describe('Provider Service', () => {
         return { ok: false, status: 404 };
       }));
     };
+
+    it('sends requests from the shipped Ollama API and Claude TUI providers to IPv4 loopback', async () => {
+      const fetchModels = vi.fn(async (url) => {
+        switch (url) {
+          case 'http://127.0.0.1:11434/v1/models':
+            return { ok: true, json: async () => ({ data: [{ id: 'example-model' }] }) };
+          case 'http://127.0.0.1:11434/api/tags':
+            return { ok: true, json: async () => ({ models: [{ name: 'example-model' }] }) };
+          case 'http://127.0.0.1:11434/api/show':
+            return { ok: true, json: async () => ({ capabilities: ['tools'] }) };
+          default:
+            return { ok: false, status: 404 };
+        }
+      });
+      vi.stubGlobal('fetch', fetchModels);
+      const seeded = createProviderService({
+        dataDir: TEST_DATA_DIR,
+        sampleFile: fileURLToPath(new URL('../../../data.reference/providers.json', import.meta.url)),
+      });
+
+      expect(await seeded.testProvider('ollama')).toMatchObject({
+        success: true, models: ['example-model'],
+      });
+      expect(await seeded.fetchProviderModels('claude-ollama-tui')).toEqual(['example-model']);
+    });
 
     it('pulls Ollama models filtered to tool-use-capable ones (by capabilities)', async () => {
       stubOllama(['qwen2.5:7b', 'gemma2:9b', 'llama3.1:8b'], {

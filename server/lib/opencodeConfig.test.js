@@ -494,7 +494,7 @@ describe('buildOpencodeEnvVars', () => {
     expect(cfg.provider.ollama.models['qwen2.5:7b']).toBeDefined();
   });
 
-  it('preserves a provider-customized stored baseURL instead of replacing it with localhost', () => {
+  it('preserves a provider-customized stored baseURL instead of replacing it with the default', () => {
     const provider = {
       command: 'opencode', ollamaBacked: true, models: ['qwen2.5:7b'],
       envVars: {
@@ -515,7 +515,7 @@ describe('buildOpencodeEnvVars', () => {
       envVars: { OPENCODE_CONFIG_CONTENT: 'not json' },
     };
     const cfg = JSON.parse(buildOpencodeEnvVars(provider, null).OPENCODE_CONFIG_CONTENT);
-    expect(cfg.provider.ollama.options.baseURL).toBe('http://localhost:11434/v1');
+    expect(cfg.provider.ollama.options.baseURL).toBe('http://127.0.0.1:11434/v1');
     expect(cfg.provider.ollama.models['qwen2.5:7b']).toBeDefined();
   });
 });
@@ -753,7 +753,7 @@ describe('hardenOpencodeConfigForNoTool', () => {
 
   it('leaves the endpoint and the auxiliary-model pin intact', () => {
     const config = harden({ command: 'opencode', ollamaBacked: true, models: ['gemma3:27b'] }, 'gemma3:27b');
-    expect(config.provider.ollama.options.baseURL).toBe('http://localhost:11434/v1');
+    expect(config.provider.ollama.options.baseURL).toBe('http://127.0.0.1:11434/v1');
     expect(config.small_model).toBe('ollama/gemma3:27b');
   });
 });

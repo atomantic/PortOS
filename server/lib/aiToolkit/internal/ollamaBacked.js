@@ -1,3 +1,8 @@
+// Native Ollama binds to IPv4 loopback by default. A hostname lookup for
+// localhost can reach a different daemon published on IPv6 at the same port.
+export const DEFAULT_MANAGED_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
+export const DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL = `${DEFAULT_MANAGED_OLLAMA_BASE_URL}/v1`;
+
 /**
  * Whether `provider` is served by an Ollama daemon rather than its nominal
  * backend: the built-in `ollama` id, an `api` provider whose `endpoint` points at
@@ -17,7 +22,7 @@ export function isOllamaBackedProvider(provider) {
  * re-exported: `ollamaRefreshGroupKey` is the contract hosts group on.
  */
 export function ollamaBaseFromProvider(provider) {
-  const base = String(provider?.envVars?.ANTHROPIC_BASE_URL || provider?.endpoint || 'http://localhost:11434');
+  const base = String(provider?.envVars?.ANTHROPIC_BASE_URL || provider?.endpoint || DEFAULT_MANAGED_OLLAMA_BASE_URL);
   return base.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 

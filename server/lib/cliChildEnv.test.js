@@ -63,6 +63,43 @@ describe('buildCliChildEnv — layering', () => {
     expect(env.TERM).toBe('xterm-256color');
   });
 
+  it('points the shipped Codex Ollama preset at IPv4 loopback in direct and delegated launches', () => {
+    const provider = SHIPPED_PROVIDERS.providers['codex-ollama'];
+    const options = { provider };
+    const expected = 'http://127.0.0.1:11434/v1';
+    expect(buildCliChildEnv({ baseEnv: {}, ...options }).CODEX_OSS_BASE_URL).toBe(expected);
+    expect(composeProviderEnv(options).CODEX_OSS_BASE_URL).toBe(expected);
+    expect(buildCliChildEnv({
+      baseEnv: {}, ...options, safetyProfile: PUBLIC_REVIEW_ACTIONS_EXECUTION_PROFILE,
+    }).CODEX_OSS_BASE_URL).toBe(expected);
+  });
+
+  it('uses a customized Codex Ollama endpoint and preserves explicit OSS routing', () => {
+    const provider = { ...SHIPPED_PROVIDERS.providers['codex-ollama'], endpoint: 'http://example.com:11435/proxy/v1' };
+    expect(composeProviderEnv({ provider }).CODEX_OSS_BASE_URL).toBe(provider.endpoint);
+
+    const pinned = { ...provider, envVars: { CODEX_OSS_BASE_URL: 'http://example.com:11436/v1' } };
+    expect(composeProviderEnv({ provider: pinned }).CODEX_OSS_BASE_URL).toBe(pinned.envVars.CODEX_OSS_BASE_URL);
+    const before = { CODEX_OSS_PORT: '11437' };
+    expect(composeProviderEnv({ provider, before })).toMatchObject(before);
+    expect(composeProviderEnv({ provider, before })).not.toHaveProperty('CODEX_OSS_BASE_URL');
+    expect(composeProviderEnv({
+      provider: { ...provider, args: ['--oss', '--local-provider', 'lmstudio'] },
+    })).not.toHaveProperty('CODEX_OSS_BASE_URL');
+    expect(composeProviderEnv({
+      provider: { ...provider, args: ['--oss', '--local-provider=ollama'] },
+    }).CODEX_OSS_BASE_URL).toBe(provider.endpoint);
+
+    expect(composeProviderEnv({ provider: SHIPPED_PROVIDERS.providers['codex-lmstudio'] })).not.toHaveProperty('CODEX_OSS_BASE_URL');
+    expect(composeProviderEnv({ provider: SHIPPED_PROVIDERS.providers.codex })).not.toHaveProperty('CODEX_OSS_BASE_URL');
+  });
+
+  it.each(['https://example.com/v1', 'http://127.0.0.1:11435/v1', 'http://example-token@127.0.0.1:11434/v1'])(
+    'withholds a custom Codex Ollama override from public review (%s)', (endpoint) => {
+      expect(buildPublicReviewActionsCliEnv({ CODEX_OSS_BASE_URL: endpoint })).not.toHaveProperty('CODEX_OSS_BASE_URL');
+    },
+  );
+
   // The OpenCode map is built FROM provider.envVars.OPENCODE_CONFIG_CONTENT, so
   // it must land after it — otherwise the static value the map was derived from
   // wins and `--model ollama/<id>` is rejected again (#2190).

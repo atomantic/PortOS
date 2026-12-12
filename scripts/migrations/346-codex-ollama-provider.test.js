@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 
 import migration from './346-codex-ollama-provider.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
+import migrateOllamaLoopback from './494-ollama-ipv4-loopback.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -96,15 +97,16 @@ describe('migration 346 — Codex Ollama provider', () => {
     expect(result).toMatchObject({ ok: false, reason: 'no-file', added: 0 });
   });
 
-  it('ships the same record all three seed copies do', async () => {
+  it('matches both current seeds after applying the shipped default upgrades', async () => {
     // Three populations, three sources: the migration upgrades an existing
     // install, data.reference seeds a fresh one, and providers.sample.json is
     // loadProviders()'s fallback. A divergence gives them different providers.
     writeJson(providersPath, { providers: {} });
     await migration.up({ rootDir });
     // Preserve migration 346's historical seed and compare the state after the
-    // later default upgrade that normal installations receive.
+    // later default upgrades that existing installations receive.
     await equalizeCliTimeouts.up({ rootDir });
+    await migrateOllamaLoopback.up({ rootDir });
     const migrated = readJson(providersPath).providers[ID];
     const reference = readJson(resolve(__dirname, '../../data.reference/providers.json')).providers[ID];
     const sample = readJson(resolve(__dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers[ID];
