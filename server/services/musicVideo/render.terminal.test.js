@@ -38,7 +38,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
   spawn: h.spawn,
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
 vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}) }));
 vi.mock('./dcp.js', () => ({ sweepAbandonedDcpBuilds: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
