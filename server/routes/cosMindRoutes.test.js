@@ -67,7 +67,7 @@ vi.mock('../services/persistent/persistentMindJournal.js', () => ({
   readPersistentMindJournal: mocks.readPersistentMindJournal,
   correctPersistentMindJournalEvent: mocks.correctPersistentMindJournalEvent,
 }));
-vi.mock('../services/persistent/persistentMindProfile.js', () => ({ resolvePersistentMindProfile: async () => ({ ok: true }) }));
+vi.mock('../services/provider/providerStatus.js', () => ({ isProviderAvailable: () => true, getProviderStatus: () => null }));
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: mocks.getProviderById }));
 vi.mock('../services/persistent/persistentMindAdapter.js', () => ({
   persistentMindHarnessInfo: (provider) => ({
@@ -203,7 +203,7 @@ describe('persistent mind routes', () => {
     mocks.loadState.mockResolvedValue({ config: {
       domainAutonomy: { cos: 'execute' },
       persistentMindCapabilities: { schemaVersion: 1, createTasks: true },
-      persistentMindProfile: { enabled: true, providerId: 'demo', model: 'demo-model', effort: 'high' },
+      persistentMindProfile: { enabled: true, providerId: 'demo', model: 'demo-model' },
       persistentMindPrompt: { schemaVersion: 1, identity: 'Resident mind', instructions: 'Stay grounded.' },
     } });
     mocks.getProviderById.mockResolvedValue({ id: 'demo', type: 'api' });
@@ -291,7 +291,7 @@ describe('persistent mind routes', () => {
         enabled: true,
         providerId: 'demo',
         model: 'demo-model',
-        effort: 'high',
+        effort: null,
         thinkingInterface: 'text',
         wakeIntervalMinutes: 30,
       },
@@ -305,6 +305,26 @@ describe('persistent mind routes', () => {
     expect(res.body.state).not.toHaveProperty('queuedMessages');
     expect(res.body.state.queuedMessageCount).toBe(1);
     expect(JSON.stringify(res.body)).not.toContain('secret-value');
+  });
+
+  it.each([
+    { model: 'pinned', defaultModel: 'default', effectiveModel: 'pinned' },
+    { model: null, defaultModel: 'default', effectiveModel: 'default' },
+    { model: null, defaultModel: null, effectiveModel: null },
+  ])('projects effective model $effectiveModel and uses it for image capability', async ({ model, defaultModel, effectiveModel }) => {
+    const provider = { id: 'demo', type: 'api', models: ['pinned', 'default'], defaultModel };
+    mocks.getProviderById.mockResolvedValue(provider);
+    (await mocks.loadState()).config.persistentMindProfile.model = model;
+
+    const res = await get('/mind');
+    expect(res.status).toBe(200);
+    expect(res.body.profile).toMatchObject({
+      model,
+      effectiveModel,
+      ready: Boolean(effectiveModel),
+      readyError: effectiveModel ? null : 'Select a model for the Persistent Mind provider.',
+    });
+    expect(mocks.resolveImageCapability).toHaveBeenCalledExactlyOnceWith({ provider, model: effectiveModel });
   });
 
   it('exposes per-call execution receipts for completed and failed turns without their message bodies', async () => {

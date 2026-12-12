@@ -106,7 +106,7 @@ const response = (overrides = {}) => ({
   truncated: false,
   snapshot: {},
   state: { enabled: true, started: true, status: 'waiting', pauseReason: null },
-  profile: { enabled: true, providerId: 'demo', model: 'demo-model', effort: 'high', thinkingInterface: 'text', wakeIntervalMinutes: 30 },
+  profile: { enabled: true, providerId: 'demo', model: 'demo-model', effectiveModel: 'demo-model', ready: true, effort: 'high', thinkingInterface: 'text', wakeIntervalMinutes: 30 },
   capabilities: { schemaVersion: 3, createTasks: false, manageMind: false, readPortos: false, writePortos: false },
   autonomyMode: 'execute',
   ...overrides,
@@ -557,7 +557,13 @@ describe('MindTab', () => {
       recommendation: { audience: 'apple-silicon', machine: 'Apple Silicon', modelLabel: 'Inkling 2 Mini', providerId: 'splash', providerLabel: 'Splash' },
     });
     const profile = { enabled: true, providerId: 'splash', model: 'inkling2-mini' };
-    localLlm.applyLocalPersistentMindSetup.mockResolvedValue({ success: true, providerId: 'splash', profile });
+    localLlm.applyLocalPersistentMindSetup.mockImplementation(async () => {
+      api.getPersistentMind.mockResolvedValue(response({
+        state: { enabled: true, started: false, status: 'idle' },
+        profile: { ...profile, effectiveModel: profile.model, ready: true },
+      }));
+      return { success: true, providerId: 'splash', profile };
+    });
     renderTab();
     await user.click(await findEnabledByRole('button', { name: 'Configure', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'Use Splash for Persistent Mind' }));
@@ -587,7 +593,7 @@ describe('MindTab', () => {
   it('lets a CLI profile start regardless of the maintainer role', async () => {
     api.getPersistentMind.mockResolvedValue(response({
       state: { started: false, status: 'idle' },
-      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', allowSandboxedProviderTools: true },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effectiveModel: 'gpt-5', ready: true, allowSandboxedProviderTools: true },
     }));
     renderTab('/cos/mind?panel=settings');
     const profilePanel = await screen.findByRole('region', { name: 'AI profile' });
@@ -599,7 +605,7 @@ describe('MindTab', () => {
     let finishSave;
     api.getPersistentMind.mockResolvedValue(response({
       state: { enabled: true, started: false, status: 'idle', pauseReason: null },
-      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effort: 'high', thinkingInterface: 'text', allowSandboxedProviderTools: true },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effectiveModel: 'gpt-5', ready: true, effort: 'high', thinkingInterface: 'text', allowSandboxedProviderTools: true },
     }));
     api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
     renderTab('/cos/mind?panel=settings');
@@ -625,7 +631,12 @@ describe('MindTab', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-5-mini');
     expect(start).toBeDisabled();
 
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { enabled: true, started: false, status: 'idle' },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5-mini', effectiveModel: 'gpt-5-mini', ready: true },
+    }));
     finishSave({ success: true });
+    await screen.findByText(/gpt-5-mini · codex/);
     await awaitEnabled(start);
     await user.click(start);
     await waitFor(() => expect(api.startPersistentMind).toHaveBeenCalledTimes(1));
@@ -660,14 +671,38 @@ describe('MindTab', () => {
     ));
   });
 
-  it('starts a ready persistent mind directly from the dashboard header', async () => {
+  it('disables Start and Wake with the server reason when the provider has no default', async () => {
+    const reason = 'Select a model for the Persistent Mind provider.';
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { started: false, status: 'idle' },
+      profile: { enabled: true, providerId: 'demo', model: null, effectiveModel: null, ready: false, readyError: reason },
+    }));
+    renderTab('/cos/mind?panel=settings');
+
+    const lifecycle = within(await screen.findByRole('group', { name: 'Persistent mind lifecycle' }));
+    for (const name of ['Start', 'Wake now']) {
+      const button = await lifecycle.findByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(reason);
+      fireEvent.click(button);
+    }
+    const settings = within(await screen.findByRole('region', { name: 'AI profile' }));
+    expect(settings.getByText(reason)).toBeVisible();
+    expect(settings.getByRole('button', { name: 'Start persistent mind' })).toBeDisabled();
+    expect(api.startPersistentMind).not.toHaveBeenCalled();
+    expect(api.wakePersistentMind).not.toHaveBeenCalled();
+  });
+
+  it('starts on the provider default shown in the dashboard header', async () => {
     const user = userEvent.setup();
     api.getPersistentMind.mockResolvedValue(response({
       state: { enabled: true, started: false, status: 'idle', pauseReason: null },
+      profile: { enabled: true, providerId: 'demo', model: null, effectiveModel: 'demo-model', ready: true },
     }));
     renderTab();
 
-    await user.click(await screen.findByRole('button', { name: 'Start' }));
+    expect(await screen.findByText('demo-model (provider default) · demo · machine-local')).toBeVisible();
+    await user.click(await findEnabledByRole('button', { name: 'Start' }));
 
     await waitFor(() => expect(api.startPersistentMind).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog', { name: 'Mind workspace' })).not.toBeInTheDocument();

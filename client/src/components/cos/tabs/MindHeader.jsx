@@ -3,13 +3,14 @@ import { BellRing, Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, Play, Re
 import Banner from '../../ui/Banner';
 import { PersistentMindThoughtStatus } from '../PersistentMindRuntimePanel';
 import { mindTurnRuntimeSnapshot } from '../../../lib/mindTurnProgress.js';
-function MindIconAction({ label, icon: Icon, pending = false, disabled = false, onClick }) {
+function MindIconAction({ label, icon: Icon, pending = false, disabled = false, describedBy, onClick }) {
   const title = pending ? `${label}…` : label;
   return (
     <span title={title} className="inline-flex shrink-0">
       <button
         type="button"
         aria-label={label}
+        aria-describedby={describedBy}
         aria-busy={pending || undefined}
         disabled={disabled || pending}
         onClick={onClick}
@@ -41,7 +42,11 @@ export default function MindHeader({
   loadError,
 }) {
   const showProfile = mind || !loadError;
-  const profileLabel = mind ? `${mind.profile?.model || 'No model'} · ${mind.profile?.providerId || 'No provider'} · machine-local` : 'Loading profile…';
+  const profile = mind?.profile;
+  const model = profile?.effectiveModel;
+  const modelLabel = model ? `${model}${profile.model ? '' : ' (provider default)'}` : 'No model';
+  const profileLabel = mind ? `${modelLabel} · ${profile?.providerId || 'No provider'} · machine-local` : 'Loading profile…';
+  const readinessDescription = !profileReady && profile?.readyError ? 'mind-profile-readiness' : undefined;
   const configure = !state?.started && !profileReady;
   return (
     <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-port-border bg-port-card/70 px-3 py-2 cos-wide:col-start-2 cos-wide:row-start-1">
@@ -61,11 +66,11 @@ export default function MindHeader({
       <PersistentMindThoughtStatus
         state={state}
         progress={turnProgress}
-        model={mindTurnRuntimeSnapshot(state, runtime)?.model || mind?.profile?.model}
+        model={mindTurnRuntimeSnapshot(state, runtime)?.model || model}
       />
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1" role="group" aria-label="Persistent mind lifecycle">
-        {!state?.started && profileReady && <MindIconAction label="Start" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving} onClick={() => runLifecycle('start')} />}
-        <MindIconAction label="Wake now" icon={BellRing} pending={lifecyclePending === 'wake'} disabled={loading || setupSaving || !profileReady || Boolean(lifecyclePending) || Boolean(state?.activeTurn)} onClick={() => runLifecycle('wake')} />
+        {!state?.started && mind && <MindIconAction label="Start" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || !profileReady} describedBy={readinessDescription} onClick={() => runLifecycle('start')} />}
+        <MindIconAction label="Wake now" icon={BellRing} pending={lifecyclePending === 'wake'} disabled={loading || setupSaving || !profileReady || Boolean(lifecyclePending) || Boolean(state?.activeTurn)} describedBy={readinessDescription} onClick={() => runLifecycle('wake')} />
         {state?.started && !isPaused && <MindIconAction label="Pause" icon={CirclePause} pending={lifecyclePending === 'pause'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('pause')} />}
         {state?.started && isPaused && <MindIconAction label="Resume" icon={Play} pending={lifecyclePending === 'resume'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('resume')} />}
         {state?.started && <MindIconAction label="Stop" icon={Square} pending={lifecyclePending === 'stop'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('stop')} />}
@@ -77,6 +82,7 @@ export default function MindHeader({
           void loadVisibility({ refresh: true });
         }} />
       </div>
+      {readinessDescription && <p id={readinessDescription} className="basis-full text-xs text-port-text-muted">{profile.readyError}</p>}
       {mind && !mind.identity?.name && <p className="basis-full text-xs text-port-text-muted">Mind can choose its name on the next enabled wake. Free to change later.</p>}
     </header>
   );

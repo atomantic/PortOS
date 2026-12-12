@@ -2073,7 +2073,7 @@ describe('usage-limit retry time', () => {
     it('logs an unselected profile on stdout instead of stderr', async () => {
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
       await supervisor.registerPersistentMindTurnAdapter({
-        prepare: vi.fn(async () => ({ ok: false, error: 'Persistent mind profile requires a provider and model' })),
+        prepare: vi.fn(async () => ({ ok: false, error: 'Select a model for the Persistent Mind provider.' })),
         run: vi.fn(),
       });
       await supervisor.startPersistentMind();
@@ -2081,7 +2081,7 @@ describe('usage-limit retry time', () => {
       await supervisor.drainPersistentMind();
 
       expect(mock.root.persistentMind.status).toBe('degraded');
-      expect(logSpy).toHaveBeenCalledWith('⏭️ Persistent mind turn parked: Persistent mind profile requires a provider and model');
+      expect(logSpy).toHaveBeenCalledWith('⏭️ Persistent mind turn parked: Select a model for the Persistent Mind provider.');
       expect(warnSpy.mock.calls.filter(([msg]) => typeof msg === 'string' && msg.includes('turn degraded'))).toHaveLength(0);
       logSpy.mockRestore();
     });

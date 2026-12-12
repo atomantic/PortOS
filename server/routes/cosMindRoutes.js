@@ -32,6 +32,7 @@ import { publicPersistentMindState } from '../lib/persistent/persistentMindPubli
 import { publicPersistentMindTurnExecutions } from '../lib/persistent/persistentMindTrajectory.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { readPersistentMindEvents, readPersistentMindHistory, runEventLogEvents } from '../services/agent/agentRunEventLog.js';
+import { scrubSecretTokens } from '../lib/secretText.js';
 import { openSseStream } from '../lib/sseDownload.js';
 import { getConfig, loadState } from '../services/cos/cosState.js';
 import {
@@ -56,6 +57,7 @@ import {
   exportPersistentMindBundle,
   previewPersistentMindBundle,
 } from '../services/persistent/persistentMindBundle.js';
+import { resolvePersistentMindProfile } from '../services/persistent/persistentMindProfile.js';
 import { resolvePersistentMindImageCapability } from '../services/persistent/persistentMindImageCapability.js';
 
 import { inspectPersistentMindRuntime } from '../services/persistent/persistentMindRuntime.js';
@@ -130,8 +132,10 @@ router.get('/mind', asyncHandler(async (req, res) => {
   ]);
   const profile = normalizePersistentMindProfile(root.config?.persistentMindProfile);
   const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
-  const provider = profile.providerId ? await getProviderById(profile.providerId) : null;
-  const imageCapability = await resolvePersistentMindImageCapability({ provider, model: profile.model });
+  const route = await resolvePersistentMindProfile(profile);
+  const provider = route.provider || (profile.providerId ? await getProviderById(profile.providerId) : null);
+  const effectiveModel = route.model || profile.model || null;
+  const imageCapability = await resolvePersistentMindImageCapability({ provider, model: effectiveModel });
   // The full replay projection carries message bodies; only the per-turn
   // execution receipts (route, run ids, elapsed time, outcome, usage) are safe
   // to serve, and they are what answers 'what did this turn actually spend'.
@@ -147,6 +151,9 @@ router.get('/mind', asyncHandler(async (req, res) => {
       allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
       providerId: profile.providerId || null,
       model: profile.model || null,
+      effectiveModel,
+      ready: route.ok,
+      readyError: route.ok ? null : scrubSecretTokens(route.error),
       effort: profile.effort || null,
       thinkingInterface: profile.thinkingInterface,
       wakeIntervalMinutes: profile.wakeIntervalMinutes,
