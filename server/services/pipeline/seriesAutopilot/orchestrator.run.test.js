@@ -698,6 +698,26 @@ describe('autopilot conductor', () => {
     expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
   });
 
+  it('blocks a script with a missing middle page before extraction drops it', async () => {
+    const script = '## Page 1\nPanel 1\nDescription: Dawn.\n## Page 2\n## Page 3\nPanel 1\nDescription: Dusk.';
+    const { seriesId } = await seedComplete({ script });
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({ type: 'paused', scope: 'scriptVerify' });
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
+  it('blocks a saved empty page before spending on the rest of the draft', async () => {
+    const { seriesId, issueId } = await seedComplete();
+    await issuesSvc.updateStage(issueId, 'comicPages', { pages: [{ panels: [] }] });
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', scope: 'visualDraft', reason: expect.stringContaining('page(s) 1'),
+    });
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
   it('skips visual draft for a locked comicPages stage (does not mutate it)', async () => {
     const { seriesId, issueId } = await seedComplete();
     await issuesSvc.updateStage(issueId, 'comicPages', { locked: true });

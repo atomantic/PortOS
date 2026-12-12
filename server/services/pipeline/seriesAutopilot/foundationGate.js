@@ -46,6 +46,9 @@ export async function runCharacterFoundation(seriesId, record) {
     // the loop a cancellation so it reaches the `canceled` terminal instead of
     // pausing with a "fix the provider" banner nobody asked for.
     if (isRunCanceledError(err)) return { canceled: true };
+    if (err?.code === 'CHARACTER_REPAIR_INVALID') {
+      return { pause: true, pauseKind: 'inapplicable', reason: detail, residual: [] };
+    }
     return {
       pause: true,
       pauseKind: 'providerFailed',
@@ -329,7 +332,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
     } catch (err) {
       const detail = (err?.message || String(err)).slice(0, 300);
       console.error(`❌ foundation repair failed (${weak.dimension}) — series=${seriesId.slice(0, 12)}: ${detail}`);
-      await recordDomainUsage('cos', { actions: 1 });
+      await recordDomainUsage('cos', { actions: Math.max(1, repairRunIds.length) });
       broadcast(seriesId, {
         type: 'foundation:fix', round, dimension: weak.dimension, applied: false, reason: detail,
       });
@@ -337,6 +340,9 @@ async function runFoundationRounds(seriesId, record, { bank }) {
       // failure, so end the run as canceled rather than pausing on a defect the
       // user never hit.
       if (isRunCanceledError(err)) return { canceled: true };
+      if (err?.code === 'CHARACTER_REPAIR_INVALID') {
+        return { pause: true, pauseKind: 'inapplicable', reason: detail, residual: residualFindings(snap.dimensions) };
+      }
       return {
         pause: true,
         pauseKind: 'providerFailed',

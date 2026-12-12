@@ -1297,6 +1297,27 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
       }));
     });
 
+    it('budgets all extraction wrappers and retries an oversized chunk from its source', async () => {
+      const succeed = stageRunner.runStageScopedInlineLLM.getMockImplementation();
+      let oversized;
+      stageRunner.runStageScopedInlineLLM.mockImplementation(async (stage, prompt) => {
+        const data = decode(prompt);
+        if (data.operation !== 'extract') return succeed(stage, prompt);
+        expect(data.constraintLimit).toBeGreaterThan(4);
+        if (!oversized) {
+          oversized = data;
+          return { content: { chunkId: 1, complete: true, constraints: ['x'.repeat(data.constraintLimit)] } };
+        }
+        if (data.chunkId === 1) expect(data.chunk).toEqual(oversized.chunk);
+        return { content: { chunkId: data.chunkId, complete: true, constraints: ['x'.repeat(data.constraintLimit - 4)] } };
+      });
+      await applyFoundationFix('ser-1', 'character', { finding: { gap: 'Lead fear' } });
+      const packed = passes.find((p) => p.operation === 'repair').constraints;
+      expect(JSON.stringify(packed)).toHaveLength(3_000);
+      expect(packed).toHaveLength(oversized.chunkCount);
+      expect(saved.characters[0].wound).toBe('A specific fear of abandoning her crew.');
+    });
+
     it('preserves a large valid character through the storage sanitizer', async () => {
       const valid = sanitizeCharacter({
         ...original,

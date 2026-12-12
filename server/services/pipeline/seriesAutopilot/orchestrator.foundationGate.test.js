@@ -865,6 +865,17 @@ describe('autopilot conductor', () => {
     expect(autopilot.__testing.runs.get(seriesId)?.lastPayload?.discardedFindings).toEqual([]);
   });
 
+  it('distinguishes a rejected character patch from provider failure', async () => {
+    state.foundationScore = 3;
+    applyFoundationFix.mockRejectedValueOnce(Object.assign(new Error('Chunk exceeded its allowance'), { code: 'CHARACTER_REPAIR_INVALID' }));
+    const { seriesId } = await seedComplete();
+    await autopilot.startSeriesAutopilot(seriesId, { maxFoundationRounds: 3 });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', pauseKind: 'inapplicable', reason: 'Chunk exceeded its allowance',
+    });
+  });
+
   it('foundation gate: a repair that throws pauses the run instead of erroring it away', async () => {
     state.foundationScore = 3;
     applyFoundationFix.mockRejectedValueOnce(new Error('TUI run timed out after 600000ms'));

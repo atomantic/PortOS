@@ -93,6 +93,19 @@ export async function runVisualDraft(sId, issueId, record) {
     return { pause: true, gapFiled: true, reason: `issue ${issue.number ?? issueId} has no comic pages to render — the script did not parse`, residual: [{ severity: 'high', location: `issue ${issue.number ?? '?'} / comicPages`, problem: 'comic script did not parse into pages' }] };
   }
 
+  // Fail before spending on covers and sibling pages. Existing image-only
+  // pages are valid, including legacy imports without parsed panel data.
+  const missing = cp.pages.flatMap((page, index) => (
+    pageEnqueued(page) || (Array.isArray(page?.panels) && page.panels.length) ? [] : [index + 1]
+  ));
+  if (missing.length) {
+    const reason = `Issue ${issue.number ?? issueId} has no panels or art for page(s) ${missing.join(', ')}. Check PAGE/PANEL headings before rendering.`;
+    return {
+      pause: true, pauseKind: 'inapplicable', reason,
+      residual: [{ severity: 'high', location: 'comicPages', problem: reason }],
+    };
+  }
+
   // Budget-gate + bill each render individually — a comic is many GPU jobs.
   // A failed enqueue (e.g. a page with no panels) is surfaced and skipped.
   const enqueueOne = async (target, fn) => {

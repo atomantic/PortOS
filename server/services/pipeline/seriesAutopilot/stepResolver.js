@@ -96,14 +96,14 @@ export function issueHasBeats(issue) {
   return isStageReady(issue?.stages?.idea);
 }
 
-// Structural script gate (pure): does the comic script parse into >=1 page with
-// >=1 panel? Cheap, no LLM — this is the Phase-1 "verify the scripts work".
+// Ordinary extraction drops empty pages. Catch them here before losing
+// page numbering and the intended page turns.
 export function scriptStructurallyReady(issue) {
   const output = issue.stages?.comicScript?.output || '';
   if (!output.trim()) return false;
-  const { pages } = parseComicScript(output);
+  const { pages } = parseComicScript(output, { keepEmptyPages: true });
   if (!Array.isArray(pages) || pages.length === 0) return false;
-  return pages.some((p) => Array.isArray(p.panels) && p.panels.length > 0);
+  return pages.every((p) => Array.isArray(p.panels) && p.panels.length > 0);
 }
 
 // A render slot counts as "enqueued" once it carries a jobId or a stamped
@@ -118,25 +118,17 @@ export const slotEnqueued = (slot) => !!(
     || slot.finalImage?.jobId || slot.finalImage?.filename
     || slot.imageJobId || slot.filename)
 );
-export const pageEnqueued = (page) => !!(
-  page && (page.proofImage?.jobId || page.proofImage?.filename
-    || page.finalImage?.jobId || page.finalImage?.filename
-    || page.imageJobId || page.filename)
-);
+export const pageEnqueued = slotEnqueued;
 
-/**
- * Has an issue's comic art been drafted? True once pages exist, the front cover
- * is enqueued, any authored back cover is enqueued, and every page that HAS
- * panels is enqueued. Pages with no panels can't be rendered, so they don't
- * block readiness.
- */
+// A pre-rendered page can lack panels. A missing page image with no panels
+// needs intervention, otherwise the draft silently drops a page.
 export function visualReady(issue) {
   const cp = issue.stages?.comicPages;
   const pages = Array.isArray(cp?.pages) ? cp.pages : [];
   if (pages.length === 0) return false;
   if (!slotEnqueued(cp?.cover)) return false;
   if (!slotEnqueued(cp?.backCover)) return false; // always drafted (renderer has a fallback)
-  return pages.every((p) => (Array.isArray(p.panels) && p.panels.length > 0 ? pageEnqueued(p) : true));
+  return pages.every(pageEnqueued);
 }
 
 /**

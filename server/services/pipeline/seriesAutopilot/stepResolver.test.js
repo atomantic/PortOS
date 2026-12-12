@@ -406,9 +406,13 @@ describe('visualReady', () => {
     })).toBe(true);
   });
 
-  it('does not block on a page that has no panels', () => {
+  it('requires an image even for a page with no parsed panels', () => {
+    const rendered = { proofImage: { filename: 'page.png' } };
+    for (const pages of [[{ panels: [] }], [rendered, { panels: [] }], [null]]) {
+      expect(visualReady({ stages: { comicPages: { cover, backCover, pages } } })).toBe(false);
+    }
     expect(visualReady({
-      stages: { comicPages: { cover: { finalImage: { filename: 'c.png' } }, backCover, pages: [{ panels: [] }] } },
+      stages: { comicPages: { cover: { finalImage: { filename: 'c.png' } }, backCover, pages: [{ ...rendered, panels: [] }] } },
     })).toBe(true);
   });
 });
