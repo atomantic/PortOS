@@ -2,7 +2,7 @@
  * Music Video page suite for the Final render step container (`useReviewStageWiring`): the final render job and draft excerpts.
  * Drives the real page through the shared scaffold in `test/musicVideoPageMocks.jsx`.
  */
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
   PROJECT_WITH_CLIP,
@@ -22,6 +22,10 @@ import toast from '../../ui/Toast';
 import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, cancelMusicVideoRender, renderMusicVideoExcerpt, deleteMusicVideoExcerpt, addMusicVideoExcerptNote, updateMusicVideoExcerptNote, deleteMusicVideoExcerptNote, getMusicVideoProject, getMusicVideoActiveRender } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
+beforeAll(async () => {
+  // Keep Vite's first transform of the real panels outside the navigation waits.
+  await Promise.all([import('./ReviewStage.jsx'), import('./ProduceStage.jsx')]);
+});
 
 describe('MusicVideo render control (#1760)', () => {
   it('enables Render and kicks off the job when a scene has a clip', async () => {
