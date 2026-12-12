@@ -224,6 +224,25 @@ describe('bounded media history', () => {
     expect(screen.getByRole('button', { name: 'Images 61' })).toBeInTheDocument();
   });
 
+  it('exposes the selected media type filter as pressed', async () => {
+    open();
+    await screen.findByText('Picture 0');
+    const all = screen.getByRole('button', { name: 'All 61' });
+    const images = screen.getByRole('button', { name: 'Images 61' });
+    const videos = screen.getByRole('button', { name: 'Videos 0' });
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(images).toHaveAttribute('aria-pressed', 'false');
+    expect(videos).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(images);
+
+    await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'image', offset: 0 }), { silent: true }));
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    expect(images).toHaveAttribute('aria-pressed', 'true');
+    expect(videos).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('requests size thresholds from the server and clears them when switching to Images', async () => {
     const listAll = fetchPage.getMockImplementation();
     fetchPage.mockImplementation(async filters => {

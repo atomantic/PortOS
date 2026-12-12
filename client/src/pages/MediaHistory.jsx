@@ -349,6 +349,7 @@ export default function MediaHistory({ galleryRoute = false }) {
             <button
               key={f.id}
               type="button"
+              aria-pressed={filter === f.id}
               onClick={() => {
                 setFilter(f.id);
                 if (f.id !== 'video') setVideoSizeOverBytes('');
@@ -359,7 +360,7 @@ export default function MediaHistory({ galleryRoute = false }) {
                   : 'border-port-border text-gray-400 hover:text-white hover:bg-port-border/50'
               }`}
             >
-              {f.label} <span className="opacity-60">{counts?.[f.id] ?? '—'}</span>
+              {f.label} <span className={filter === f.id ? '' : 'text-gray-400'}>{counts?.[f.id] ?? '—'}</span>
             </button>
           ))}
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFavoritesOnly((v) => !v)} size="md" />
