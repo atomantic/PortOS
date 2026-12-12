@@ -455,11 +455,24 @@ describe('autopilot conductor', () => {
     // an open high finding (e.g. surfaced by the registry checks) — the health
     // gate must catch it and pause before visuals.
     manuscriptReview.getReview.mockResolvedValue({
-      comments: [{ id: 'c1', status: 'open', severity: 'high', category: 'continuity', issueNumber: 1, problem: 'timeline contradiction' }],
+      comments: [
+        { id: 'c1', status: 'open', severity: 'high', category: 'continuity', issueNumber: 1, problem: 'timeline contradiction' },
+        { id: 'c2', status: 'open', severity: 'low', category: 'style', issueNumber: 1, problem: 'word choice' },
+      ],
     });
     const { seriesId } = await seedComplete();
-    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: false });
-    await waitFor(runFinished(seriesId));
+    const frames = [];
+    const collect = (frame) => frames.push(frame);
+    autopilot.autopilotEvents.on(seriesId, collect);
+    try {
+      await autopilot.startSeriesAutopilot(seriesId, { includeVisual: false });
+      await waitFor(runFinished(seriesId));
+    } finally {
+      autopilot.autopilotEvents.off(seriesId, collect);
+    }
+    expect(frames).toContainEqual(expect.objectContaining({
+      type: 'verify:round', scope: 'editorialHealth', findings: 2, blocking: 1,
+    }));
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.type).toBe('paused');
     expect(last?.scope).toBe('editorialHealthGate');

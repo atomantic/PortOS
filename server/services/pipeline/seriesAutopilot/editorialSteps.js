@@ -375,9 +375,10 @@ export async function runEditorialHealthGate(sId, record) {
   // Per-series severity-weight override (#1616) resolved + stamped at start, so
   // the health score the gate reads matches the live + persisted scores.
   const health = computeHealth(comments, gate, { weights: record.options.severityWeights });
+  const blockers = openBlockers(comments, gate);
   broadcast(sId, {
     type: 'verify:round', scope: 'editorialHealth', round: 1,
-    findings: health.open, blocking: health.ready ? 0 : health.open, score: health.score,
+    findings: health.open, blocking: blockers.length, score: health.score,
   });
   if (health.ready) {
     record.runState.editorialHealthReady = true;
@@ -388,7 +389,6 @@ export async function runEditorialHealthGate(sId, record) {
   // No pauseKind (#1571): this is a single-pass gate, not a bounded verify→resolve
   // loop, so it has no maxRounds/divergence distinction — leave it null. If this
   // ever gains a retry loop, thread pauseKind through trackConvergence then.
-  const blockers = openBlockers(comments, gate);
   // Surface the per-check / per-issue breakdown that drove the pause (#1579) —
   // a single emoji-prefixed line so "why did health reject my 50-issue series?"
   // is answerable from the logs, and the same breakdown on the marker so the UI
