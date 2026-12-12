@@ -170,6 +170,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [snapshotAccessTarget, setSnapshotAccessTarget] = useState(null);
   const snapshotGenerationRef = useRef(0);
   const snapshotLoadingRef = useRef(false);
+  const quietLoadRef = useRef(false);
+  const statusReadRef = useRef(0);
   const destinationGenerationRef = useRef(0);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const historyOpenRef = useRef(initialHistoryOpen);
@@ -215,10 +217,15 @@ export function BackupTab({ initialHistoryOpen = false }) {
     const generation = ++snapshotGenerationRef.current;
     // Only a visible load owns the loading flag; a quiet read must not make a delete
     // confirmation swap the list for a spinner.
-    if (!quiet) { snapshotLoadingRef.current = true; setSnapshotState('loading'); }
+    if (quiet) quietLoadRef.current = true;
+    else { snapshotLoadingRef.current = true; setSnapshotState('loading'); }
     try {
       const result = await getBackupSnapshots({ silent: true });
-      if (generation !== snapshotGenerationRef.current) return;
+      if (generation !== snapshotGenerationRef.current) {
+        // Superseded before it landed: its change is still unread.
+        if (quiet) backupChangedRef.current = true;
+        return;
+      }
       if (!Array.isArray(result)) throw new Error('Invalid snapshot history');
       setSnapshots(result.map(snapshot => ({
         ...snapshot,
@@ -228,12 +235,16 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setSnapshotAccessTarget(null);
       setSnapshotState('loaded');
     } catch (error) {
-      if (generation !== snapshotGenerationRef.current) return;
+      if (generation !== snapshotGenerationRef.current) {
+        if (quiet) backupChangedRef.current = true;
+        return;
+      }
       if (quiet) return;
       setSnapshotAccessTarget(error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null);
       setSnapshotState('error');
     } finally {
-      if (!quiet && generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
+      if (quiet) quietLoadRef.current = false;
+      else if (generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
       flushBackupChange();
     }
   };
@@ -250,13 +261,15 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const backupChangedRef = useRef(false);
   const flushBackupChange = () => {
     if (!backupChangedRef.current || !historyOpenRef.current || savingRef.current || restoreActionRef.current
-      || pendingDeletes.current.size > 0 || snapshotLoadingRef.current) return;
+      || pendingDeletes.current.size > 0 || snapshotLoadingRef.current || quietLoadRef.current) return;
     backupChangedRef.current = false;
     refreshSnapshots({ quiet: true });
   };
   const refreshOnBackupChange = () => {
     // The run's outcome also belongs to the status panel, whether or not history is open.
+    const read = ++statusReadRef.current;
     getBackupStatus({ silent: true }).then(status => {
+      if (read !== statusReadRef.current) return;
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
       setRestoreWarning(status?.restoreWarning ?? null);
@@ -293,6 +306,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   };
 
   const [handleRunNow, running] = useBackupRun((result) => {
+    statusReadRef.current += 1; // the run's own result outranks any status read still in flight
     setPgBackup(result?.pgBackup ?? null);
     setBackupStatus(result?.status ?? 'ok');
     setRestoreWarning(result?.restoreWarning ?? null);
@@ -443,8 +457,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
     const result = await deleteBackupSnapshot(target.snapshotId, target.source, { silent: true })
       .catch(err => ({ deleted: false, error: err }));
     pendingDeletes.current.delete(target.identity);
-    flushBackupChange();
     if (!result?.deleted) {
+      flushBackupChange();
       toast.error(result?.error?.message || 'Failed to delete snapshot');
       if (result?.error?.code === 'BACKUP_SNAPSHOT_DELETE_FAILED'
         && destinationGeneration === destinationGenerationRef.current) await refreshSnapshots();
@@ -455,6 +469,9 @@ export function BackupTab({ initialHistoryOpen = false }) {
     snapshotGenerationRef.current += 1;
     setDeletingIds(previous => new Set(previous).add(target.identity));
     if (snapshotLoadingRef.current && historyOpenRef.current && !savingRef.current) refreshSnapshots();
+    // The bump above discards any quiet read in flight; replay what it was reading for.
+    else if (quietLoadRef.current) backupChangedRef.current = true;
+    flushBackupChange();
   };
 
   const finishDeleteAnimation = (identity) => {
