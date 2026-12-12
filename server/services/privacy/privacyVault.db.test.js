@@ -14,8 +14,13 @@ import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
-// DB tests exercise real row transactions; artifact fixtures live in privacyPromptScrub.test.js.
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'privacy-vault-drafts-' });
+vi.mock('../../lib/fileUtils.js', async importOriginal => makeProxy(await importOriginal()));
 vi.mock('./privacyPromptScrub.js', () => ({ scrubRevokedPrivacyFacts: vi.fn() }));
+vi.mock('../socketIo.js', () => ({ emitToOperators: vi.fn() }));
+afterAll(cleanup);
 
 // A valid key BEFORE the service is imported/called so ensureVaultKey never
 // touches the repo's real .env during the run.
@@ -184,6 +189,51 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     expect(updated.label).toBe('New home');
     expect(updated.maskedValue).toBe('•••, Salem, OR 97301');
     expect((await vault.revealValue(record.id)).value).toBe('9 Oak Ave, Salem, OR 97301');
+  });
+
+  it('withdraws only the queued opt-out drafts citing a record when scan use is disabled', async () => {
+    const drafts = await import('../messageDrafts.js');
+    const { emitToOperators } = await import('../socketIo.js');
+    const value = 'scan-toggle@example.com';
+    const record = await vault.createVaultRecord({ type: 'email', label: 'Scan email', value });
+    created.push(record.id);
+    const createDraft = (vaultRecordIds, generatedBy = 'privacy-optout') => drafts.createDraft({
+      accountId: 'account-example', to: ['broker@example.com'], generatedBy,
+      subject: `Removal request for ${value}`, body: `Please remove ${value}`,
+      privacyMeta: { vaultRecordIds, subjectId: selfSubjectId },
+    });
+    const queued = await createDraft([record.id]);
+    const approved = await createDraft(['another-record', record.id]);
+    await drafts.approveDraft(approved.id);
+    const sent = await createDraft([record.id]);
+    await drafts.approveDraft(sent.id);
+    const { sendAttemptId } = await drafts.claimDraftForSend(sent.id);
+    try {
+      await drafts.finishDraftSend(sent.id, sendAttemptId, true);
+    } finally {
+      await drafts.releaseDraftSend(sent.id, sendAttemptId);
+    }
+    const sentSnapshot = await drafts.getDraft(sent.id);
+    expect(sentSnapshot.status).toBe('sent');
+    const otherRecord = await createDraft(['another-record']);
+    const otherGenerator = await createDraft([record.id], 'privacy-change');
+    emitToOperators.mockClear();
+
+    await vault.updateVaultRecord(record.id, { useForScans: true });
+    expect(await drafts.getDraft(queued.id)).toEqual(queued);
+    expect(emitToOperators).not.toHaveBeenCalled();
+
+    await expect(vault.updateVaultRecord(record.id, { useForScans: false })).resolves.toMatchObject({ useForScans: false });
+    expect(await drafts.listDrafts()).toEqual(expect.arrayContaining([sentSnapshot, otherRecord, otherGenerator]));
+    expect(await drafts.getDraft(queued.id)).toBeNull();
+    expect(await drafts.getDraft(approved.id)).toBeNull();
+    expect(emitToOperators).toHaveBeenCalledExactlyOnceWith('messages:changed', {});
+
+    const afterWithdrawal = await createDraft([record.id]);
+    emitToOperators.mockClear();
+    await vault.updateVaultRecord(record.id, { useForScans: false });
+    expect(await drafts.getDraft(afterWithdrawal.id)).toEqual(afterWithdrawal);
+    expect(emitToOperators).not.toHaveBeenCalled();
   });
 
   it('hard-rejects useForScans=true on a stored sensitive type', async () => {
