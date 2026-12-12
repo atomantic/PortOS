@@ -1,5 +1,6 @@
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import MediaImage from '../../MediaImage';
 
@@ -46,6 +47,7 @@ export default function SceneGreyboxReference({ project, scene, places = {}, onC
           </select>
         </>}
       </div>
+      {subject && <Link className="inline-flex min-h-11 items-center text-xs text-port-accent underline" to={`/environments/${encodeURIComponent(subject.ingredientId)}/greybox${selected.greyboxShotId ? `?shot=${encodeURIComponent(selected.greyboxShotId)}` : ''}`}>Scout this environment</Link>}
       {subject && !entry && <p className="text-xs text-port-warning">{places[subject.ingredientId] === undefined ? 'Loading set cameras…' : 'Unable to load this set.'}</p>}
       {saveError && <p role="alert" className="text-xs text-port-error">{saveError}</p>}
       {context?.error && <p role="alert" className="text-xs text-port-error">{context.error}</p>}

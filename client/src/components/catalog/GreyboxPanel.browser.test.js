@@ -39,7 +39,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
               export const saveCatalogGreybox = async (id, greybox) => ({id, payload: {greybox}});
               export const detachCatalogIngredientMedia = async () => ({});
               export const uploadCatalogIngredientMediaFile = async () => ({});
-              export const captureCatalogGreyboxShot = async () => ({});
+              export const captureCatalogGreyboxShot = async (...args) => { window.capturedShot = args.slice(0, 3); return {}; };
               export const renderCatalogGreyboxShot = async () => { throw Error('Unexpected headless render'); };
               export const draftCatalogGreybox = async () => { throw Error('Unexpected provider call'); };
               export const previewCatalogGreyboxPrompt = async () => ({});
@@ -89,6 +89,42 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  it('walks the camera independently of the lens and saves a clean frame with the changed view', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 900 } });
+    try {
+      await page.route('**/*', isolate(fixture.origin));
+      await page.goto(`${fixture.origin}greybox-test`);
+      const viewer = page.getByTestId('greybox-viewer');
+      await viewer.locator('.port-media-overlay-strong').waitFor();
+      await page.getByRole('button', { name: 'Scout camera', exact: true }).click();
+      const scout = viewer.getByRole('button', { name: 'Scout camera view' });
+      await scout.press('w');
+      await scout.press('e');
+      const rect = await scout.boundingBox();
+      await page.mouse.move(rect.x + 70, rect.y + 55);
+      await page.mouse.down();
+      await page.mouse.move(rect.x + 130, rect.y + 55);
+      await page.mouse.up();
+      await page.getByRole('slider', { name: /Lens/ }).fill('50');
+      await page.getByLabel('New shot name').fill('Scout angle');
+      await page.getByRole('button', { name: 'Save view' }).click();
+      await page.waitForFunction(() => window.savedScene?.shots.some((shot) => shot.label === 'Scout angle'));
+      const shot = await page.evaluate(() => window.savedScene.shots.find((shot) => shot.label === 'Scout angle'));
+      expect(shot.position).toEqual([0, 6.35, 15.65]);
+      expect(shot.target[0]).toBeGreaterThan(1);
+      expect(shot.focalLengthMm).toBe(50);
+      await page.getByRole('button', { name: 'Capture reference image', exact: true }).click();
+      await page.waitForFunction(() => Boolean(window.capturedShot));
+      const [id, shotId, image] = await page.evaluate(() => window.capturedShot);
+      expect([id, shotId]).toEqual(['example', shot.id]);
+      const png = Buffer.from(image, 'base64');
+      expect(png.readUInt32BE(16)).toBe(1280);
+      expect(png.readUInt32BE(20)).toBe(720);
+      await scout.press('Escape');
+      expect(await page.getByRole('button', { name: 'Scout camera', exact: true }).getAttribute('aria-pressed')).toBe('false');
+    } finally { await page.close(); }
+  }, 30000);
 
   it.each([360, 768, 1440])('keeps the editor within %spx and drags the real anchor without orbiting', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 1000 } });
