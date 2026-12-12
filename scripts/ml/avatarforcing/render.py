@@ -9,12 +9,12 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from safetensors.torch import load_file
 
 from appearance import decode, encode, project_motion
 from audio_io import read_mono, write_pcm16
 from motion import FRAMES_PER_SECOND, SAMPLE_RATE, WINDOW, audio_latents, idle_blocks, sample
 from still import tensor_image
+from tensor_file import read_arrays
 from wav2vec2 import load_wav2vec2
 
 
@@ -24,8 +24,9 @@ def read_wave(path, duration):
 
 def runtime_weights(root, name, device, dtype):
     path = root / "tensor" / (name + ".safetensors")
+    tensors = {key: torch.from_numpy(array) for key, array in read_arrays(path).items()}
     return {key: value.to(device=device, dtype=dtype if value.is_floating_point() else value.dtype)
-            for key, value in load_file(path, device="cpu").items()}
+            for key, value in tensors.items()}
 
 
 @torch.inference_mode()

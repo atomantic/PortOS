@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 from torch.nn import functional as F
+
+from tensor_file import read_arrays
 
 # Architecture of the one SHA-256-pinned checkpoint (facebook/wav2vec2-base-960h,
 # see weights.py). load_wav2vec2 refuses any config whose code path this module
@@ -75,7 +76,9 @@ def prepare_wav2vec2(config, tensors, device):
 
 def load_wav2vec2(audio_dir: Path, device: str) -> dict[str, torch.Tensor]:
     config = json.loads((audio_dir / "config.json").read_text())
-    return prepare_wav2vec2(config, load_file(audio_dir / "model.safetensors", device="cpu"), device)
+    arrays = read_arrays(audio_dir / "model.safetensors")
+    tensors = {key: torch.from_numpy(array) for key, array in arrays.items()}
+    return prepare_wav2vec2(config, tensors, device)
 
 
 def _dense(weights, name, values):
