@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -104,17 +104,14 @@ async function renderTab() {
   return result;
 }
 
-const tick = (ms = 3000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+// Advance synchronously to avoid a real event-loop turn for every 80 ms clone
+// spinner frame. Awaiting act still settles the React work from the advance.
+const advancePollingClock = (ms) => act(() => { vi.advanceTimersByTime(ms); });
 
 beforeEach(() => {
   vi.clearAllMocks();
   dndState.context = null;
-  vi.useFakeTimers();
   getBrainBuckets.mockResolvedValue({ buckets: [] });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 const invalidate = (...ids) => act(async () => {
@@ -165,11 +162,15 @@ describe('LinksTab socket updates', () => {
     expect(getBrainLinks).toHaveBeenCalledTimes(1);
   });
 
-  it('reads only changed ids and updates completed clones without timer-driven reads', async () => {
+  it('reads only changed ids and updates completed clones without timer-driven reads', async ({ onTestFinished }) => {
+    // Capture any polling scheduled at mount while keeping React's scheduler real.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    // The shared afterEach unmounts the view before this callback restores timers.
+    onTestFinished(() => vi.useRealTimers());
     getBrainLinks.mockResolvedValue({ links: [link('a', 'cloning'), link('b', 'cloned')] });
     getBrainLink.mockResolvedValue(link('a', 'cloned'));
     await renderTab();
-    await tick(600_000);
+    await advancePollingClock(600_000);
     expect(getBrainLink).not.toHaveBeenCalled();
     expect(getBrainLinks).toHaveBeenCalledTimes(1);
     await invalidate('a', 'a');
@@ -182,7 +183,7 @@ describe('LinksTab socket updates', () => {
     }));
     await invalidate('a');
     expect(screen.getByTitle(/Malware scan queued/)).toBeTruthy();
-    await tick(60_000);
+    await advancePollingClock(60_000);
     expect(getBrainLink).toHaveBeenCalledTimes(2);
     expect(getBrainLinks).toHaveBeenCalledTimes(1);
   });
