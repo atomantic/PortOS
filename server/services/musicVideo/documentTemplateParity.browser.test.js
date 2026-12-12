@@ -456,16 +456,33 @@ function App(){const[value,setValue]=useState(null);window.show=(project,data,t)
     value.lyricCues = [{ text: 'Example sung words', startSec: 0.25, endSec: 3.5 }];
     await compare(value, 1.25, { words: true, lyricsOff: true });
   });
-  it('matches hook priority over sung lyrics, subtitle replacement, and hooks without sung lyrics', async () => {
-    const value = base(); value.composition.textCues = [{ text: 'EXAMPLE HOOK', startSec: 1, endSec: 2, emphasis: 'hero', placement: 'center' }];
+  const sungLyricCues = [{ text: 'Example sung words', startSec: 0.25, endSec: 3.5, words: [
+    { text: 'Example', startSec: 0.25, endSec: 0.75 },
+    { text: 'sung', startSec: 0.75, endSec: 2 },
+    { text: 'words', startSec: 2, endSec: 3.5 },
+  ] }];
+  const subtitleCue = { text: 'Example subtitle', startSec: 2.5, endSec: 3.8, emphasis: 'normal' };
+  function hookProject({ additionalTextCues = [], lyricCues = sungLyricCues } = {}) {
+    const value = base(still, { lyricCues });
+    value.composition.textCues = [{ text: 'EXAMPLE HOOK', startSec: 1, endSec: 2, emphasis: 'hero', placement: 'center' }, ...additionalTextCues];
     value.composition.style = { color: '#e1ffc2' };
-    value.lyricCues = [{ text: 'Example sung words', startSec: 0.25, endSec: 3.5, words: [{ text: 'Example', startSec: 0.25, endSec: 0.75 }, { text: 'sung', startSec: 0.75, endSec: 2 }, { text: 'words', startSec: 2, endSec: 3.5 }] }];
-    await compare(value, 1.25, { words: true }); await compare(value, 2.75, { words: true });
-    value.composition.textCues.push({ text: 'Example subtitle', startSec: 2.5, endSec: 3.8, emphasis: 'normal' });
-    await compare(value, 2.75, { words: true });
-    value.lyricCues = []; await compare(value, 1.25, { words: true });
+    return value;
+  }
+  it('matches hook priority over sung lyrics', async () => {
+    await compare(hookProject(), 1.25, { name: 'hook-over-sung-lyrics', words: true });
+  });
+  it('matches sung lyrics after the hook ends', async () => {
+    await compare(hookProject(), 2.75, { name: 'sung-lyrics-after-hook', words: true });
+  });
+  it('matches subtitle replacement of sung lyrics', async () => {
+    const value = hookProject({ additionalTextCues: [subtitleCue] });
+    await compare(value, 2.75, { name: 'subtitle-replaces-sung-lyrics', words: true });
+  });
+  it('matches hooks without sung lyrics through a landscape-to-portrait change', async () => {
+    const value = hookProject({ additionalTextCues: [subtitleCue], lyricCues: [] });
+    await compare(value, 1.25, { name: 'hook-without-lyrics-landscape', words: true });
     value.treatment = { brief: { aspectRatio: '9:16' } };
-    await compare(value, 1.25, { words: true, reuse: true });
+    await compare(value, 1.25, { name: 'hook-without-lyrics-portrait', words: true, reuse: true });
   });
   it('retains each failed pixel comparison with detached media and capture-time state', async () => {
     const capture = await compare(base({ ...still, visualLayer: 'footage', videoHistoryId: 'clip' }), 1.25);
