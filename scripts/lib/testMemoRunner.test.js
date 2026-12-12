@@ -1333,6 +1333,8 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/musicVideo/documentGeneration.test.js': 7.55,
       'server/services/musicVideo/publishKit.test.js': 0.64,
       'server/services/musicVideo/sharingCopy.test.js': 0.22,
+      // Receipt-scale sample from hosted run 48981011856, after #22741 added 10,001 rows.
+      'server/services/peer/peerUsage.test.js': 5.24,
       'server/services/repoRepairCompletion.test.js': 15.20,
       'server/services/updateExecutor.deferred.test.js': 11.62,
       'server/test/guards/modules.guard.test.js': 3.73,

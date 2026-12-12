@@ -136,6 +136,7 @@ export async function recordRenderReceipt(receipt, { directory = ledgerDir(), ag
 
 const AGGREGATE_VERSION = 1;
 const RECEIPT_NAME = /^[a-f0-9]{64}\.json$/;
+const RECEIPT_SCAN_BATCH_SIZE = 32;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const aggregateDir = directory => join(directory, 'aggregates');
 const dayPath = (directory, day) => join(aggregateDir(directory), `${day}.json`);
@@ -190,12 +191,17 @@ async function receiptNames(directory) {
 async function scanReceipts(directory, names) {
   const receipts = [];
   let damaged = 0;
-  for (const name of names) {
-    const raw = await readFile(join(directory, name), 'utf8');
-    let receipt = null;
-    try { receipt = JSON.parse(raw); } catch { /* counted below */ }
-    if (receipt && receiptSchema.safeParse(receipt).success && receipt.id === name.slice(0, -5)) receipts.push(receipt);
-    else damaged++;
+  // Drain each bounded batch even on I/O failure before releasing the aggregate lock.
+  for (let start = 0; start < names.length; start += RECEIPT_SCAN_BATCH_SIZE) {
+    const batch = names.slice(start, start + RECEIPT_SCAN_BATCH_SIZE);
+    const reads = await Promise.allSettled(batch.map(name => readFile(join(directory, name), 'utf8')));
+    for (const [index, read] of reads.entries()) {
+      if (read.status === 'rejected') throw read.reason;
+      let receipt = null;
+      try { receipt = JSON.parse(read.value); } catch { /* counted below */ }
+      if (receipt && receiptSchema.safeParse(receipt).success && receipt.id === batch[index].slice(0, -5)) receipts.push(receipt);
+      else damaged++;
+    }
   }
   return { receipts, damaged };
 }

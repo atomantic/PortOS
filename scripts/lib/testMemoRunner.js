@@ -350,6 +350,7 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'server/services/claimBranchCleanup.integration.test.js': 4,
   'server/services/musicVideo/audioAnalysis.test.js': 4,
   'server/services/musicVideo/publishKit.test.js': 4,
+  'server/services/peer/peerUsage.test.js': 4,
 };
 
 /**
