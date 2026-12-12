@@ -2,7 +2,7 @@ import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
 import { Copy, Sparkles } from '../../icons';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';

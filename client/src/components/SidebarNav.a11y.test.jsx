@@ -6,7 +6,7 @@ import SidebarNav from './SidebarNav.jsx';
 vi.stubGlobal('__APP_VERSION__', '0.0.0-test');
 vi.mock('./NotificationBell.jsx', () => ({ NotificationBell: () => null }));
 // The default model widget reads the active provider; its own test owns that.
-vi.mock('./DefaultModelWidget', () => ({ default: ({ variant }) => <span data-testid={`default-model-${variant || 'chip'}`} /> }));
+vi.mock('./models/DefaultModelWidget', () => ({ default: ({ variant }) => <span data-testid={`default-model-${variant || 'chip'}`} /> }));
 vi.mock('./voice/VoiceToggleButton', () => ({ default: () => null }));
 vi.mock('../hooks/useInstanceFeatures.js', () => ({ useInstanceFeatures: () => ({ isFeatureEnabled: () => true }) }));
 vi.mock('../hooks/useSidebarApps.js', () => ({ useSidebarApps: () => [] }));

@@ -30,7 +30,7 @@ import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { graphMotionSettings } from '../graph3d/GraphScene';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 const EDGE_COLORS = {
   parent: '#3b82f6',

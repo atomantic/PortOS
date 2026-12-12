@@ -3,7 +3,7 @@ import LlmRouteNote from './LlmRouteNote.jsx';
 import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { formatTimecode } from '../../lib/formatters.js';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
 import TreatmentShotList from './TreatmentShotList.jsx';

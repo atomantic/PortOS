@@ -14,7 +14,7 @@ import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import EmptyState from '../EmptyState';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 // Arrow keys step row-to-row through the tree instead of nudging the drag 25px
 // at a time. The dragged goal's own row is skipped: it IS a drop target (every

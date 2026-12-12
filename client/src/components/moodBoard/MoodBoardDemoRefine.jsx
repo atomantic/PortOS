@@ -6,7 +6,7 @@
  */
 import { useId, useState } from 'react';
 import { ImageIcon, X } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';

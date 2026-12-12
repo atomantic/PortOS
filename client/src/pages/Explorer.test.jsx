@@ -32,7 +32,7 @@ vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: ({ open, 
   ? <button type="button" onClick={() => onSelect({ filename: 'mood.png' })}>gallery pick</button> : null) }));
 vi.mock('../components/imageGen/RecordRenderPinRow', () => ({ default: ({ label, imageMode, onChange }) => (
   <button type="button" onClick={() => onChange({ imageMode: 'codex', imageModelId: null })}>{label}: {imageMode || 'default'}</button>) }));
-vi.mock('../components/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on Example API</span> }));
+vi.mock('../components/models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on Example API</span> }));
 vi.mock('../components/ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
 import Explorer from './Explorer';

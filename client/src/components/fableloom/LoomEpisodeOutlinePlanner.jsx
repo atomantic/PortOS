@@ -1,7 +1,7 @@
 import LoomShotPlanner from './LoomShotPlanner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, Save, Sparkles } from '../icons';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

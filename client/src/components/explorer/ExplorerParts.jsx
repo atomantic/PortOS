@@ -8,7 +8,7 @@ import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useEffect, useId } from 'react';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 export const imageSrc = (filename) => `/data/images/${encodeURIComponent(filename)}`;
 export const explorePath = (filename) => `/explorer/${encodeURIComponent(filename)}`;

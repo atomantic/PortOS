@@ -38,7 +38,7 @@ import MusicGenPanel from './MusicGenPanel';
 import SunoMcpPanel from './SunoMcpPanel.jsx';
 import WaveformPanel from './WaveformPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
 import TabPills from '../ui/TabPills';
 import SentPromptPanel from '../media/SentPromptPanel';

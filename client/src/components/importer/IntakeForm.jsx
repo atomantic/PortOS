@@ -1,6 +1,6 @@
 import { FileInput, Loader2, AlertTriangle, Wand2 } from '../icons';
 import EntityCombobox from '../EntityCombobox';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter';
 import { formatCount } from '../../lib/formatters';

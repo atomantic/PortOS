@@ -12,7 +12,7 @@ import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultMo
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../lib/safeStorage';
 import { isDesignMedia } from '../../lib/creativeLibraries';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
 import MediaJobThumb from '../pipeline/MediaJobThumb';

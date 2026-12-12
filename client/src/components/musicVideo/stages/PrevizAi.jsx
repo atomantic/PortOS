@@ -1,7 +1,7 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useState } from 'react';
 import { Sparkles } from '../../icons';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import WorldMap, { fitWorldView } from '../../catalog/WorldMapView';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';

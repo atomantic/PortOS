@@ -13,7 +13,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField.jsx';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm.jsx';
-import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../../hooks/useFableLoomAiRun';

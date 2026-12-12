@@ -1,7 +1,7 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
-import DefaultModelWidget from '../components/DefaultModelWidget';
+import DefaultModelWidget from '../components/models/DefaultModelWidget';
 import useDefaultModel from '../hooks/useDefaultModel';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';

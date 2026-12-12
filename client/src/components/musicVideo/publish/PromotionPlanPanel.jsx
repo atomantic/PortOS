@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { CalendarClock, Sparkles } from '../../icons';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
 import { formatWeekdayTime } from '../../../lib/formatters.js';
 import useListResource from '../../../hooks/useListResource.js';

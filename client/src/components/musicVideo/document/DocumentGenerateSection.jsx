@@ -7,7 +7,7 @@ import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { Film, RotateCcw } from '../../icons';
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
-import { DefaultModelRunsOn, describeDefaultModel } from '../../DefaultModelWidget';
+import { DefaultModelRunsOn, describeDefaultModel } from '../../models/DefaultModelWidget';
 import CompositionPreviewPlayer from '../CompositionPreviewPlayer.jsx';
 import VectorMarksPanel from '../VectorMarksPanel.jsx';
 import FilmStylePicker from '../../codeAnimation/FilmStylePicker.jsx';

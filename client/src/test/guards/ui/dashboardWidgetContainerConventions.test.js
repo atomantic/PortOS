@@ -51,7 +51,7 @@ describe('dashboard widget container-query conventions', () => {
     // The registry is the contract; a silently-empty scan is a green guard
     // that proves nothing.
     expect(files.length).toBeGreaterThanOrEqual(25);
-    expect(files).toContain('components/SystemHealthWidget.jsx');
+    expect(files).toContain('components/dashboard/widgets/SystemHealthWidget.jsx');
     expect(files).toContain('components/dashboard/builtins/QuickStatsWidget.jsx');
   });
 
