@@ -148,3 +148,19 @@ describe('Goal Check-in shipped default', () => {
     })
   })
 })
+
+
+describe('Goal Check-in shipped summary', () => {
+  const shipped = DEFAULT_JOBS.find(job => job.id === 'job-goal-check-in')
+  const oldDescription = 'Weekly check-in on active goals with target dates. Computes progress, determines status, and sends assessment via Telegram.'
+
+  it('updates the untouched shipped summary and keeps a user edit', () => {
+    const untouched = mergeWithDefaults({ version: 1, jobs: [{ ...shipped, description: oldDescription, _shippedDefaults: { description: oldDescription } }] })
+    const editedDescription = 'My check-in wording'
+    const edited = mergeWithDefaults({ version: 1, jobs: [{ ...shipped, description: editedDescription, _shippedDefaults: { description: oldDescription } }] })
+
+    expect(untouched.data.jobs.find(job => job.id === shipped.id).description).toBe(shipped.description)
+    expect(edited.data.jobs.find(job => job.id === shipped.id).description).toBe(editedDescription)
+    expect(shipped.description).not.toContain('Telegram')
+  })
+})

@@ -212,6 +212,25 @@ describe('CoS Job Routes', () => {
       expect(response.status).toBe(400);
     });
 
+    it('rejects API-created script jobs', async () => {
+      const response = await request(app).post('/api/cos/jobs').send({ name: 'Script', type: 'script' })
+      expect(response.status).toBe(400)
+      expect(autonomousJobs.createJob).not.toHaveBeenCalled()
+    })
+
+    it.each(['9:00', '25:00'])('rejects invalid scheduledTime %s on create', async (scheduledTime) => {
+      const response = await request(app).post('/api/cos/jobs').send({ name: 'Timed', type: 'agent', promptTemplate: 'x', scheduledTime })
+      expect(response.status).toBe(400)
+      expect(autonomousJobs.createJob).not.toHaveBeenCalled()
+    })
+
+    it.each(['', null])('accepts empty scheduledTime %s as no time on create', async (scheduledTime) => {
+      autonomousJobs.createJob.mockResolvedValue({ id: 'j1' })
+      const response = await request(app).post('/api/cos/jobs').send({ name: 'Timed', type: 'agent', promptTemplate: 'x', scheduledTime })
+      expect(response.status).toBe(200)
+      expect(autonomousJobs.createJob).toHaveBeenCalledWith(expect.objectContaining({ scheduledTime: null }))
+    })
+
     it('should return 400 if shell job missing command', async () => {
       const response = await request(app)
         .post('/api/cos/jobs')
@@ -380,6 +399,28 @@ describe('CoS Job Routes', () => {
       expect(autonomousJobs.updateJob.mock.calls[0][0]).toBe('j1');
     });
 
+    it.each(['9:00', '25:00'])('rejects invalid scheduledTime %s on update', async (scheduledTime) => {
+      const response = await request(app).put('/api/cos/jobs/j1').send({ scheduledTime })
+      expect(response.status).toBe(400)
+      expect(autonomousJobs.updateJob).not.toHaveBeenCalled()
+    })
+
+    it.each(['', null])('accepts empty scheduledTime %s as no time on update', async (scheduledTime) => {
+      autonomousJobs.updateJob.mockResolvedValue({ id: 'j1' })
+      const response = await request(app).put('/api/cos/jobs/j1').send({ scheduledTime })
+      expect(response.status).toBe(200)
+      expect(autonomousJobs.updateJob).toHaveBeenCalledWith('j1', expect.objectContaining({ scheduledTime: null }))
+    })
+
+    it('accepts a well-formed scheduledTime on create and update', async () => {
+      autonomousJobs.createJob.mockResolvedValue({ id: 'j1' })
+      autonomousJobs.updateJob.mockResolvedValue({ id: 'j1' })
+      const created = await request(app).post('/api/cos/jobs').send({ name: 'Timed', type: 'agent', promptTemplate: 'x', scheduledTime: '09:00' })
+      const updated = await request(app).put('/api/cos/jobs/j1').send({ scheduledTime: '09:00' })
+      expect(created.status).toBe(200)
+      expect(updated.status).toBe(200)
+    })
+
     it('forwards config and executionOptions to updateJob, including null config clear', async () => {
       autonomousJobs.updateJob.mockResolvedValue({ id: 'j1' });
       const config = { dailyJoke: true };
@@ -391,6 +432,13 @@ describe('CoS Job Routes', () => {
       await request(app).put('/api/cos/jobs/j1').send({ config: null });
       expect(autonomousJobs.updateJob.mock.calls[0][1].config).toBeNull();
     });
+
+    it('returns 400 when the service refuses a script type conversion', async () => {
+      const error = Object.assign(new Error('Script job types cannot be changed through the jobs API'), { status: 400 })
+      autonomousJobs.updateJob.mockRejectedValue(error)
+      const response = await request(app).put('/api/cos/jobs/j1').send({ type: 'script' })
+      expect(response.status).toBe(400)
+    })
 
     it('should return 404 if job not found', async () => {
       autonomousJobs.updateJob.mockResolvedValue(null);

@@ -44,11 +44,7 @@ import {
   toggleJob,
   getJobStats
 } from './autonomousJobs/crud.js'
-import {
-  isWeekday,
-  getDueJobs,
-  getNextDueJob
-} from './autonomousJobs/scheduler.js'
+import { getNextDueJob } from './autonomousJobs/scheduler.js'
 import {
   loadJobSkillTemplate,
   saveJobSkillTemplate,
@@ -69,7 +65,6 @@ export {
   getAllJobs,
   getJob,
   getEnabledJobs,
-  getDueJobs,
   createJob,
   updateJob,
   deleteJob,
@@ -82,7 +77,6 @@ export {
   generateTaskFromJob,
   getJobStats,
   getNextDueJob,
-  isWeekday,
   INTERVAL_OPTIONS,
   loadJobSkillTemplate,
   saveJobSkillTemplate,

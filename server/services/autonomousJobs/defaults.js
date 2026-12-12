@@ -273,7 +273,7 @@ Phase 4 — Report:
   {
     id: 'job-goal-check-in',
     name: 'Goal Check-in',
-    description: 'Weekly check-in on active goals with target dates. Computes progress, determines status, and sends assessment via Telegram.',
+    description: 'Weekly check-in on active goals with target dates. Computes progress, determines status, and posts an in-app notification.',
     category: 'goal-check-in',
     interval: 'weekly',
     intervalMs: WEEK,
