@@ -393,6 +393,25 @@ describe('QuickBrainCapture', () => {
       });
     });
 
+    it('blocks YouTube submit on settings failure and uses the saved settings after retry', async () => {
+      getYoutubeIngestSettings
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce({ defaultIngestAudio: true });
+      renderWidget();
+      type(YT);
+
+      expect(await screen.findByText('Could not load ingest settings')).toBeInTheDocument();
+      const capture = screen.getByLabelText('Capture');
+      expect(capture).toBeDisabled();
+      fireEvent.submit(capture.form);
+      expect(startYoutubeIngest).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(capture).toBeEnabled());
+      fireEvent.click(capture);
+      await waitFor(() => expect(startYoutubeIngest).toHaveBeenCalledWith(expect.objectContaining({ ingestAudio: true }), { silent: true }));
+    });
+
     it('ingests with no prompt or tags when the panel was never opened', async () => {
       renderWidget();
       type(YT);

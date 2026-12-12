@@ -59,8 +59,6 @@ afterAll(() => {
  * rows are meant to stay rare.
  */
 const ALLOWED = {
-  'src/components/QuickBrainCapture.jsx':
-    'seededRef latches on the first run, so the fetch fires at most once per mount',
   'src/components/codeAnimation/CodeAnimationGallery.jsx':
     'deps are [items] of one fixed gallery query; each poster answer is applied by its own job id, so none can land under another record',
   'src/components/imageGen/useImageGenPageRuntime.js':

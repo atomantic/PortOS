@@ -18,6 +18,7 @@ import {
 import { getNetworkExposure } from '../services/apiSystem.js';
 import { isLoopbackOrigin, describeMicAvailability } from '../lib/loopbackHost.js';
 import NetworkSetupGuide from './NetworkSetupGuide.jsx';
+import WidgetUnavailable from './dashboard/WidgetUnavailable.jsx';
 
 function CertModeBadge({ mode, host }) {
   if (mode === 'tailscale') {
@@ -56,6 +57,7 @@ function CertModeBadge({ mode, host }) {
 }
 
 const NetworkExposureWidget = memo(function NetworkExposureWidget() {
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -72,11 +74,21 @@ const NetworkExposureWidget = memo(function NetworkExposureWidget() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   const mic = useMemo(() => describeMicAvailability(), []);
 
-  if (loading || !status) return null;
+  if (loading) return null;
+  if (!status) return (
+    <div className="bg-port-card border border-port-border rounded-xl p-4">
+      <h2 className="mb-2 text-sm font-semibold text-white">Network Exposure</h2>
+      <WidgetUnavailable onRetry={() => {
+        setLoading(true);
+        setAttempt(n => n + 1);
+      }} />
+    </div>
+  );
+
 
   const { scheme, httpsEnabled, bind, loopbackMirror, cert, docsUrl } = status;
   const SchemeIcon = httpsEnabled ? Lock : Unlock;

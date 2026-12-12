@@ -10,7 +10,7 @@ import { useRepoIntake } from '../hooks/useRepoIntake.js';
 import useYoutubeIngest from './useYoutubeIngest.js';
 import { parseBareUrl } from '../lib/bareUrl';
 import { readClipboard } from '../lib/clipboard';
-import { INGEST_OPTIONS, defaultIngestOptions, ingestOptionsFromSettings, isYoutubeVideoUrl } from '../lib/youtubeUrl';
+import { INGEST_OPTIONS, ingestOptionsFromSettings, isYoutubeVideoUrl } from '../lib/youtubeUrl';
 import RepoIntakeOptions from './brain/RepoIntakeOptions';
 import RepoStudyFields from './brain/RepoStudyFields';
 import useRepoStudyConfig from '../hooks/useRepoStudyConfig';
@@ -18,6 +18,7 @@ import { useFailedCaptures } from '../hooks/useFailedCaptures';
 import FailedCaptureList from './brain/FailedCaptureList';
 import ProgressBar from './ui/ProgressBar';
 import ToggleChip from './ui/ToggleChip';
+import WidgetUnavailable from './dashboard/WidgetUnavailable.jsx';
 
 export default function QuickBrainCapture() {
   const [input, setInput] = useState('');
@@ -37,7 +38,7 @@ export default function QuickBrainCapture() {
   // A bare repo URL is cloned on capture, which unlocks the two post-clone
   // agent opt-ins (malware scan / repo study).
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [ingestOpts, setIngestOpts] = useState(defaultIngestOptions);
+  const [ingestOpts, setIngestOpts] = useState(null);
   const analysis = useRepoStudyConfig({ enabled: isYoutube && showAdvanced });
   const { studyContext: agentPrompt, setStudyContext: setAgentPrompt } = analysis;
   const [workMode, setWorkMode] = useState('issues');
@@ -54,14 +55,22 @@ export default function QuickBrainCapture() {
   // governed the submit that actually matters (a configured "always download
   // audio" silently sent transcript-only). Still lazy enough that a dashboard
   // showing this widget pays nothing until a YouTube link is typed.
-  const seededRef = useRef(false);
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const [settingsAttempt, setSettingsAttempt] = useState(0);
+  const settingsReady = ingestOpts !== null;
   useEffect(() => {
-    if (!isYoutube || seededRef.current) return;
-    seededRef.current = true;
+    if (!isYoutube || settingsReady) return;
+    let active = true;
+    setSettingsFailed(false);
     getYoutubeIngestSettings({ silent: true })
-      .then((settings) => setIngestOpts(ingestOptionsFromSettings(settings)))
-      .catch(() => {}); // defaultIngestOptions() is already sensible
-  }, [isYoutube]);
+      .then(settings => {
+        if (active) setIngestOpts(ingestOptionsFromSettings(settings));
+      })
+      .catch(() => {
+        if (active) setSettingsFailed(true);
+      });
+    return () => { active = false; };
+  }, [isYoutube, settingsReady, settingsAttempt]);
 
   const failedCaptures = useFailedCaptures();
   // Which failed row a YouTube Retry came from, so its kickoff outcome updates
@@ -87,7 +96,7 @@ export default function QuickBrainCapture() {
     },
   });
 
-  const nothingSelected = !INGEST_OPTIONS.some((o) => ingestOpts[o.key]);
+  const nothingSelected = !INGEST_OPTIONS.some((o) => ingestOpts?.[o.key]);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -97,7 +106,7 @@ export default function QuickBrainCapture() {
 
     if (isYoutube) {
       // One ingest at a time; a thought is never held up by it.
-      if (ingest.active) return;
+      if (ingest.active || !settingsReady) return;
       if (nothingSelected) {
         toast.error('Pick at least one of transcript, video, or audio');
         return;
@@ -237,6 +246,7 @@ export default function QuickBrainCapture() {
           <button
             type="button"
             onClick={() => setShowAdvanced(v => !v)}
+            disabled={!settingsReady}
             aria-expanded={showAdvanced}
             aria-controls="quick-brain-advanced"
             aria-label="Toggle ingest options"
@@ -264,7 +274,7 @@ export default function QuickBrainCapture() {
         )}
         <button
           type="submit"
-          disabled={!input.trim() || isSubmitting || (isYoutube && ingest.active)}
+          disabled={!input.trim() || isSubmitting || (isYoutube && (ingest.active || !settingsReady))}
           aria-label="Capture"
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[40px]"
         >
@@ -289,7 +299,13 @@ export default function QuickBrainCapture() {
         </div>
       )}
 
-      {isYoutube && showAdvanced && (
+      {isYoutube && settingsFailed && (
+        <div className="mt-2">
+          <WidgetUnavailable message="Could not load ingest settings" onRetry={() => setSettingsAttempt(n => n + 1)} />
+        </div>
+      )}
+
+      {isYoutube && settingsReady && showAdvanced && (
         <div id="quick-brain-advanced" className="mt-3 pt-3 border-t border-port-border space-y-3">
           <div className="flex flex-wrap gap-2">
             {INGEST_OPTIONS.map(({ key, label, hint }) => (
@@ -373,7 +389,7 @@ export default function QuickBrainCapture() {
         </div>
       )}
 
-      {input.trim() && !ingest.active && (
+      {input.trim() && !ingest.active && (!isYoutube || settingsReady) && (
         <p className="mt-2 text-xs text-gray-500">
           {isYoutube ? (
             <button

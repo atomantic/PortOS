@@ -197,3 +197,15 @@ describe('DailyDriverWidget', () => {
     expect(refetch).not.toHaveBeenCalled();
   });
 });
+
+it('offers a retry when POST stats fail without suggesting a session', async () => {
+  mocks.getPostStats.mockRejectedValue(new Error('Offline'));
+  mocks.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+  renderWidget();
+
+  expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+  expect(screen.queryByText('Start your cognitive session')).not.toBeInTheDocument();
+  mocks.getPostStats.mockResolvedValue({ completedToday: true, currentStreak: 3 });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Done today · 3 day streak')).toBeInTheDocument();
+});

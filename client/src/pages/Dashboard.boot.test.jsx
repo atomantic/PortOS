@@ -101,6 +101,30 @@ describe('Dashboard first paint', () => {
     expect(screen.getByTitle('Reorder, move and resize widgets')).toBeInTheDocument();
   });
 
+  it('updates the health widget from readiness events', async () => {
+    const { default: socket } = await import('../services/socket');
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [LAYOUT], activeLayoutId: 'mine' });
+    renderPage();
+    expect(await screen.findByText('All running')).toBeInTheDocument();
+
+    const previous = await api.getSystemHealth.mock.results[0].value;
+    api.getSystemHealth.mockResolvedValueOnce({
+      ...previous, apps: { online: 1, total: 2, stopped: 1 },
+    });
+    await act(async () => { socket.emit('system:health:changed'); });
+    expect(screen.getByText('1 stopped')).toBeInTheDocument();
+  });
+
+  it('does not read health for a layout without a health consumer', async () => {
+    api.getDashboardLayouts.mockResolvedValue({
+      layouts: [{ ...LAYOUT, widgets: ['quick-brain'] }], activeLayoutId: 'mine',
+    });
+    renderPage();
+    expect(await screen.findByText('Quick capture body')).toBeInTheDocument();
+    expect(api.getSystemHealth).not.toHaveBeenCalled();
+    expect(screen.queryByText('Checking server')).not.toBeInTheDocument();
+  });
+
   it('reports server health as text before and after the first health read', async () => {
     api.getDashboardLayouts.mockResolvedValue({ layouts: [LAYOUT], activeLayoutId: 'mine' });
     api.getSystemHealth.mockRejectedValueOnce(new Error('Offline'));
