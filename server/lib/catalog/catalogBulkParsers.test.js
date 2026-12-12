@@ -366,8 +366,19 @@ describe('ingredientToMarkdown / bundleToMarkdown', () => {
     expect(md).toContain('a curious sleuth');
     expect(md).toContain('tags: noir');
     expect(md).toContain('"personality": "quiet"');
-    expect(md).toContain('### Scraps');
+    expect(md).not.toContain('### Scraps');
+    expect(md).toContain('"scraps"');
     expect(md).toContain('first sighting in chapter 1');
+  });
+
+  it('round-trips whole multiline scraps and accepts legacy bullets', () => {
+    const rawText = `${'a'.repeat(2500)}\r\n## Idea: embedded\n${'b'.repeat(2480)}`;
+    expect(rawText).toHaveLength(5000);
+    const md = ingredientToMarkdown({ type: 'idea', name: 'Test', payload: {}, scraps: [{ sourceKind: 'paste', rawText }] });
+    expect(parseMarkdownBulk(md)[0].scraps).toEqual([{ sourceKind: 'paste', rawText }]);
+    const legacy = '## Idea: Test\n\n```json\n{"other":true}\n```\n\n### Scraps\n- (paste) old text\n';
+    expect(parseMarkdownBulk(legacy)[0].scraps).toEqual([{ sourceKind: 'paste', rawText: 'old text' }]);
+    expect(parseMarkdownBulk(`${md}\n### Scraps\n- (paste) stale\n`)[0].scraps).toEqual([{ sourceKind: 'paste', rawText }]);
   });
 
   it('round-trips type/name/body via the markdown parser', () => {
