@@ -42,8 +42,8 @@ export default function PublishStage({ board }) {
           </div>
         </PublishCard>
       )}
-      <FlyerPanel key={project?.id} project={project} publishKit={publishKit} />
-      {project && <OtioExportPanel key={project.id} projectId={project.id} />}
+      <FlyerPanel key={`flyer-${project?.id}`} project={project} publishKit={publishKit} />
+      {project && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} />}
       <DcpPanel project={project} dcp={publishKit.dcp} />
       <FestivalPacketPanel project={project} />
       {project && <FestivalVariantsPanel project={project} />}
