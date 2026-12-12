@@ -34,6 +34,7 @@ import sys
 import tempfile
 import wave
 
+from _runner_common import resample_linear
 from align_lyrics_ctc import (DICTIONARY, HOP, SAMPLE_RATE, align, emissions_for_audio,
                               open_verified_checkpoint, targets_for_lines, word_times)
 
@@ -70,7 +71,7 @@ def synthesize(engine, binary, word, path):
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def read_clip(path, torch, torchaudio):
+def read_clip(path, torch, np):
     with wave.open(path, 'rb') as source:
         if source.getsampwidth() != 2:
             raise SystemExit('TTS output must be 16-bit PCM.')
@@ -78,7 +79,7 @@ def read_clip(path, torch, torchaudio):
         pcm = torch.frombuffer(bytearray(source.readframes(source.getnframes())), dtype=torch.int16)
     samples = pcm.to(torch.float32).reshape(-1, channels).mean(dim=1) / 32768
     if rate != SAMPLE_RATE:
-        samples = torchaudio.functional.resample(samples, rate, SAMPLE_RATE)
+        samples = torch.from_numpy(resample_linear(samples[None].numpy(), rate, SAMPLE_RATE, np)[0]).float()
     window = SAMPLE_RATE // 100
     usable = samples[:len(samples) // window * window]
     rms = usable.reshape(-1, window).pow(2).mean(dim=1).sqrt()
@@ -102,13 +103,13 @@ def chord_bed(length, torch):
     return (bed * envelope).to(torch.float32)
 
 
-def build_fixture(engine, binary, scratch, torch, torchaudio):
+def build_fixture(engine, binary, scratch, torch, np):
     clips = []
     for line_index, line in enumerate(LINES):
         for word_index, word in enumerate(line):
             path = os.path.join(scratch, f'word-{line_index}-{word_index}.wav')
             synthesize(engine, binary, word.strip(',.!?').lower(), path)
-            clips.append(read_clip(path, torch, torchaudio))
+            clips.append(read_clip(path, torch, np))
     reference, placements, cursor, clip = [], [], round(INTRO_SEC * SAMPLE_RATE), iter(clips)
     for line_index, line in enumerate(LINES):
         words = []
@@ -136,11 +137,15 @@ def build_fixture(engine, binary, scratch, torch, torchaudio):
     return path, reference, length / SAMPLE_RATE
 
 
-def previous_path(audio, lines, model_dir, torch, torchaudio):
-    """Words from the pre-#15652 pipeline (torchaudio's MMS_FA bundle, forced_align, merge_tokens) on this runtime."""
+def previous_path(audio, lines, model_dir, torch):
+    """Compare with the pre-#15652 pipeline when the optional torchaudio is available."""
+    try:
+        import torchaudio
+    except (ImportError, OSError, RuntimeError):
+        return None, None
     bundle = getattr(torchaudio.pipelines, 'MMS_FA', None)
     if bundle is None or not callable(getattr(torchaudio.functional, 'forced_align', None)):
-        return None
+        return None, torchaudio.__version__
     if bundle.get_dict() != DICTIONARY:
         raise SystemExit('torchaudio MMS_FA labels differ from align_lyrics_ctc.LABELS.')
     # The bundle loads <model_dir>/model.pt; link it to the verified file so the
@@ -159,8 +164,8 @@ def previous_path(audio, lines, model_dir, torch, torchaudio):
         path, scores = torchaudio.functional.forced_align(emission, torch.tensor([tokens]), blank=0)
         spans = torchaudio.functional.merge_tokens(path[0], scores[0].exp())
     if [span.token for span in spans] != tokens:
-        return []
-    return word_times(lines, slots, spans, HOP / SAMPLE_RATE)
+        return [], torchaudio.__version__
+    return word_times(lines, slots, spans, HOP / SAMPLE_RATE), torchaudio.__version__
 
 
 def score(reference, aligned, duration):
@@ -194,15 +199,15 @@ def main():
     parser.add_argument('--report', help='Write the JSON report here as well.')
     args = parser.parse_args()
 
+    import numpy as np
     import torch
-    import torchaudio
 
     engine, binary = find_engine(args.engine)
     with tempfile.TemporaryDirectory(prefix='portos-ctc-accuracy-') as scratch:
-        audio, reference, duration = build_fixture(engine, binary, scratch, torch, torchaudio)
+        audio, reference, duration = build_fixture(engine, binary, scratch, torch, np)
         lines = [[word['w'] for word in line] for line in reference]
         aligned = align(audio, lines, args.model_dir)['lines']
-        previous = previous_path(audio, lines, args.model_dir, torch, torchaudio)
+        previous, torchaudio_version = previous_path(audio, lines, args.model_dir, torch)
     slots_ok, clock_ok, rows = score(reference, aligned, duration)
     start, end = summarize(rows, 'startErr'), summarize(rows, 'endErr')
     checks = {
@@ -224,7 +229,7 @@ def main():
             abs(row['startErr']) <= abs(before['startErr']) + FRAME_SEC + 1e-9 for row, before in zip(rows, previous_rows))
     report = {
         'runtime': {'python': platform.python_version(), 'machine': platform.machine(), 'system': platform.system(),
-                    'torch': torch.__version__, 'torchaudio': torchaudio.__version__, 'tts': engine},
+                    'torch': torch.__version__, 'torchaudio': torchaudio_version, 'tts': engine},
         'fixtureSec': round(duration, 3), 'words': len(rows), 'startError': start, 'endError': end,
         'previousPath': comparison or 'unavailable in this torchaudio',
         'checks': checks, 'passed': all(checks.values()), 'rows': rows,

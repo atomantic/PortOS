@@ -41,7 +41,6 @@ export function _lyricAlignRuntimePlan({
   }
   const lock = readFileSync(LOCK, 'utf8');
   const torch = lockedVersion(lock, 'torch');
-  const torchaudio = lockedVersion(lock, 'torchaudio');
   const arch = platform === 'darwin' ? 'arm64' : null;
   const versionBound = `(3, ${MIN_MINOR}) <= sys.version_info[:2] <= (3, ${MAX_MINOR})`;
   return {
@@ -52,7 +51,7 @@ export function _lyricAlignRuntimePlan({
     maxMinor: MAX_MINOR,
     install: ['-m', 'pip', 'install', '--disable-pip-version-check', '--require-hashes', '--no-deps',
       '--only-binary', ':all:', '-r', LOCK],
-    probe: `import numpy, torch, torchaudio; assert torch.__version__.split("+")[0] == "${torch}"; assert torchaudio.__version__.split("+")[0] == "${torchaudio}"; assert callable(torchaudio.models.wav2vec2_model)`,
+    probe: `import numpy, torch; assert torch.__version__.split("+")[0] == "${torch}"`,
     versionProbe: arch
       ? `import sys, platform; assert ${versionBound}; assert platform.machine() == ${JSON.stringify(arch)}`
       : `import sys; assert ${versionBound}`,

@@ -22,7 +22,7 @@ from unittest.mock import patch
 import align_lyrics_ctc
 from align_lyrics_ctc import (targets_for_lines, word_times, emissions_for_audio, forced_align, merge_tokens,
                               open_verified_checkpoint, load_mms_fa, CheckpointRejected, UnsupportedWord,
-                              DICTIONARY, HOP, RECEPTIVE_FIELD, AUX_ROWS_REMOVED)
+                              DICTIONARY, HOP, RECEPTIVE_FIELD)
 
 try:
     import numpy
@@ -236,19 +236,15 @@ class CheckpointGate(unittest.TestCase):
     def test_only_the_verified_handle_is_deserialized_with_weights_only(self):
         self.write(self.target, self.genuine)
         loads = []
-        rows = [f'row{i}' for i in range(31)]
-        model = SimpleNamespace(load_state_dict=lambda state: loads.append(('state', state)), eval=lambda: 'model')
-        torch = SimpleNamespace(
-            load=lambda handle, **options: loads.append((handle.read(), options)) or {'aux.weight': rows, 'aux.bias': rows},
-            stack=list)
-        torchaudio = SimpleNamespace(models=SimpleNamespace(wav2vec2_model=lambda **params: model))
+        state = object()
+        torch = SimpleNamespace(load=lambda handle, **options: loads.append((handle.read(), options)) or state)
         handle = open_verified_checkpoint(self.models, fetch=self.fetch(b''), **self.pin)
-        self.assertEqual(load_mms_fa(handle, torch, torchaudio), 'model')
+        with patch.object(align_lyrics_ctc, 'prepare_mms_fa', return_value='weights') as prepare:
+            self.assertEqual(load_mms_fa(handle, torch), 'weights')
         self.assertTrue(handle.closed)
-        self.assertEqual(loads[0], (self.genuine, {'map_location': 'cpu', 'weights_only': True}))
-        kept = [row for i, row in enumerate(rows) if i not in AUX_ROWS_REMOVED]
-        self.assertEqual(loads[1], ('state', {'aux.weight': kept, 'aux.bias': kept}))
-        self.assertEqual(len(kept), 28)
+        self.assertEqual(loads, [(self.genuine, {'map_location': 'cpu', 'weights_only': True})])
+        prepare.assert_called_once_with(state, torch)
+
 
 
 class UnsupportedWordReport(unittest.TestCase):

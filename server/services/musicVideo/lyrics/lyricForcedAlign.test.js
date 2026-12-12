@@ -242,9 +242,10 @@ describe('lyric alignment platform plans', () => {
     expect(_lyricAlignRuntimePlan({ platform: 'darwin', appleSilicon: true, darwinMajor: 22 }).unsupported).toMatch(/macOS 14/);
   });
 
-  it('probes for exactly the locked torch and torchaudio', () => {
+  it('imports NumPy and checks the exact locked torch version', () => {
+    expect(LINUX.probe).toMatch(/^import numpy, torch;/);
     expect(LINUX.probe).toContain('torch.__version__.split("+")[0] == "2.14.1"');
-    expect(LINUX.probe).toContain('torchaudio.__version__.split("+")[0] == "2.11.1"');
+    expect(LINUX.probe).not.toContain('torchaudio');
   });
 });
 
@@ -262,8 +263,9 @@ describe('lyric alignment hash lock', () => {
     expect(lock).toMatch(/^# exclude-newer \d{4}-\d{2}-\d{2}$/m);
   });
 
-  it('locks one patched torch, its torchaudio, and the direct pins of the source file', () => {
+  it('locks one patched torch and the direct pins of the source file without torchaudio', () => {
     expect(pin('torch')).toHaveLength(1);
+    expect(pin('torchaudio')).toHaveLength(0);
     // GHSA-rrmf-rvhw-rf47 is the latest first-fixed release in the #15652 audit.
     const [major, minor] = numeric(pin('torch')[0].split('==')[1]);
     expect(major > 2 || (major === 2 && minor >= 13)).toBe(true);
