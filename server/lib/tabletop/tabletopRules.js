@@ -29,6 +29,12 @@ export const TABLETOP_RULES_LIMITS = Object.freeze({
   DICE_COUNT_MAX: 20,
   MAX_ROUNDS_MAX: 1000,
   SPEC_CHARS_MAX: 200_000,
+  // Object nesting the checker and engine will walk. Deeper specs are rejected
+  // up front so a hand-edited document cannot recurse off the stack.
+  NESTING_MAX: 32,
+  // Card instances one match may create. A fill past this stops instead of
+  // building an unbounded deck inside a single setup or phase.
+  CARDS_IN_PLAY_MAX: 8000,
 });
 
 export const TABLETOP_ZONE_OWNERS = Object.freeze(['shared', 'player']);
@@ -50,6 +56,25 @@ export const isTabletopRuleId = (v) => typeof v === 'string' && ID_RE.test(v);
 const list = (v) => (Array.isArray(v) ? v : []);
 
 /**
+ * True when `value` nests objects or arrays deeper than `limit`.
+ * Iterative, and cycles are skipped, so a hostile spec cannot blow the stack
+ * inside the recursive checker or the zod schema's own depth cap.
+ */
+export function tabletopRulesTooDeep(value, limit = TABLETOP_RULES_LIMITS.NESTING_MAX) {
+  const seen = new Set();
+  const stack = [{ value, depth: 0 }];
+  while (stack.length) {
+    const { value: current, depth } = stack.pop();
+    if (!current || typeof current !== 'object') continue;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    if (depth > limit) return true;
+    for (const child of Object.values(current)) stack.push({ value: child, depth: depth + 1 });
+  }
+  return false;
+}
+
+/**
  * Reference and sanity issues in a structurally valid spec, as
  * `[{ path, message, severity }]`. `error` issues stop the engine; `warning`
  * issues are design smells the designer may accept.
@@ -59,6 +84,9 @@ export function checkTabletopRules(rules, game) {
   const error = (path, message) => issues.push({ path, message, severity: 'error' });
   const warning = (path, message) => issues.push({ path, message, severity: 'warning' });
   if (!rules || typeof rules !== 'object') return [{ path: '', message: 'No rules yet', severity: 'error' }];
+  if (tabletopRulesTooDeep(rules)) {
+    return [{ path: '', message: `Rules nest deeper than ${TABLETOP_RULES_LIMITS.NESTING_MAX} levels`, severity: 'error' }];
+  }
 
   const components = list(game?.components);
   const componentIds = new Set(components.map((c) => c.id));
@@ -92,8 +120,10 @@ export function checkTabletopRules(rules, game) {
     if (c.not) checkCondition(`${path}.not`, c.not);
     if ('left' in c) { checkValue(`${path}.left`, c.left); checkValue(`${path}.right`, c.right); }
   };
+  let endsByEffect = false;
   const checkEffects = (path, effects) => list(effects).forEach((e, i) => {
     const p = `${path}[${i}]`;
+    if (e?.op === 'endGame') endsByEffect = true;
     if (e.op === 'move') {
       checkZone(`${p}.from`, e.from);
       checkZone(`${p}.to`, e.to);
@@ -127,7 +157,10 @@ export function checkTabletopRules(rules, game) {
 
   const phases = list(rules.turn?.phases);
   if (!phases.length) error('turn.phases', 'A turn needs at least one phase');
+  const phaseIds = new Set();
   phases.forEach((phase, i) => {
+    if (phase?.id && phaseIds.has(phase.id)) error(`turn.phases[${i}].id`, `Duplicate id "${phase.id}"`);
+    phaseIds.add(phase?.id);
     checkEffects(`turn.phases[${i}].start`, phase.start);
     list(phase.actions).forEach((id, j) => {
       if (id !== PHASE_ACTION_PASS && !actions.has(id)) error(`turn.phases[${i}].actions[${j}]`, `Unknown action "${id}"`);
@@ -137,6 +170,7 @@ export function checkTabletopRules(rules, game) {
   const usedActions = new Set(phases.flatMap((p) => list(p.actions)));
   list(rules.actions).forEach((a, i) => {
     const p = `actions[${i}]`;
+    if (a.id === PHASE_ACTION_PASS) error(`${p}.id`, '"pass" is reserved for ending a phase');
     if (a.play) {
       checkZone(`${p}.play.from`, a.play.from);
       checkZone(`${p}.play.to`, a.play.to);
@@ -162,7 +196,7 @@ export function checkTabletopRules(rules, game) {
   if (rules.end?.scoreResource) checkResource('end.scoreResource', rules.end.scoreResource);
   else warning('end.scoreResource', 'No score resource: a game that reaches the round limit ends in a draw');
   list(rules.end?.triggers).forEach((t, i) => checkCondition(`end.triggers[${i}].when`, t.when));
-  if (!list(rules.end?.triggers).length && !JSON.stringify(rules).includes('"endGame"')) {
+  if (!list(rules.end?.triggers).length && !endsByEffect) {
     warning('end', 'Nothing ends the game early: every match runs to the round limit');
   }
   return issues;

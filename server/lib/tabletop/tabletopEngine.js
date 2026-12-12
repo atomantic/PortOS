@@ -13,12 +13,16 @@
  */
 
 import { mulberry32Step } from '../seededRandom.js';
-import { checkTabletopRules, tabletopRulesErrors, TABLETOP_PASS_ACTION } from './tabletopRules.js';
+import { TABLETOP_LIMITS } from './tabletopTemplates.js';
+import {
+  checkTabletopRules, tabletopRulesErrors, TABLETOP_PASS_ACTION, TABLETOP_RULES_LIMITS,
+} from './tabletopRules.js';
 
 const LOG_MAX = 300;
-// Automatic phase transitions allowed inside one call before the match is
-// declared stalled (a spec whose phases never offer a move).
-const AUTO_STEPS_MAX = 5000;
+// Safety ceiling on top of the per-match budget below. A legal spec walks at
+// most players × phases × maxRounds automatic steps before the round limit
+// ends it; anything past this ceiling is not a spec the schema can express.
+const AUTO_STEPS_CEILING = 2_000_000;
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
@@ -117,16 +121,20 @@ export function createTabletopEngine(rules, game) {
   };
 
   // Draw the top card of a zone, refilling it from its refill zone first when empty.
-  const drawTop = (state, zoneId, player) => {
+  // `refilled` remembers zones already reshuffled during this one effect, so a
+  // move that draws into its own refill source cannot cycle for the whole count.
+  const drawTop = (state, zoneId, player, refilled) => {
     const cards = zoneCards(state, zoneId, player);
     const refillFrom = zoneById.get(zoneId).refillFrom;
     if (!cards.length && refillFrom) {
+      const key = `${player}:${zoneId}`;
+      if (refilled.has(key)) return undefined;
       const source = zoneCards(state, refillFrom, player);
-      if (source.length) {
-        cards.push(...source.splice(0));
-        shuffle(state, cards);
-        log(state, `${zoneById.get(refillFrom).name} reshuffled into ${zoneById.get(zoneId).name}`);
-      }
+      if (!source.length) return undefined;
+      refilled.add(key);
+      cards.push(...source.splice(0));
+      shuffle(state, cards);
+      log(state, `${zoneById.get(refillFrom).name} reshuffled into ${zoneById.get(zoneId).name}`);
     }
     return cards.pop();
   };
@@ -148,26 +156,34 @@ export function createTabletopEngine(rules, game) {
     log(state, state.draw ? `Game over (${reason}): draw` : `Game over (${reason}): player ${state.winners[0] + 1} wins`);
   };
 
-  const runEffects = (state, ctx, effects) => {
+  const runEffects = (state, ctx, effects, depth = 0) => {
+    if (depth > TABLETOP_RULES_LIMITS.NESTING_MAX) {
+      endGame(state, 'score', ctx.self, 'stalled: rules are nested too deeply');
+      return;
+    }
     for (const effect of list(effects)) {
       if (state.over) return;
       for (const p of targets(state, effect.who, ctx.self)) {
         const local = { ...ctx, self: p };
-        runEffect(state, local, effect);
+        runEffect(state, local, effect, depth);
         ctx.roll = local.roll;
         if (state.over) return;
       }
     }
   };
 
-  function runEffect(state, ctx, e) {
+  function runEffect(state, ctx, e, depth) {
     switch (e.op) {
       case 'move': {
         const receiver = e.toWho ? targets(state, e.toWho, ctx.self)[0] : ctx.self;
-        const count = Math.max(0, Math.floor(value(state, ctx, e.count ?? 1)));
+        const count = Math.min(
+          TABLETOP_RULES_LIMITS.COUNT_MAX,
+          Math.max(0, Math.floor(value(state, ctx, e.count ?? 1))),
+        );
+        const refilled = new Set();
         let moved = 0;
         for (let i = 0; i < count; i += 1) {
-          const card = drawTop(state, e.from, ctx.self);
+          const card = drawTop(state, e.from, ctx.self, refilled);
           if (card === undefined) break;
           zoneCards(state, e.to, receiver).push(card);
           moved += 1;
@@ -185,6 +201,13 @@ export function createTabletopEngine(rules, game) {
         const cards = zoneCards(state, e.zone, ctx.self);
         for (const component of wanted) {
           for (let i = 0; i < (component.quantity || 1); i += 1) {
+            if (state.nextUid > TABLETOP_RULES_LIMITS.CARDS_IN_PLAY_MAX) {
+              if (!state.cardsCapped) {
+                state.cardsCapped = true;
+                log(state, `Card cap reached (${TABLETOP_RULES_LIMITS.CARDS_IN_PLAY_MAX}); no more cards will be added`);
+              }
+              return;
+            }
             const uid = `c${state.nextUid}`;
             state.nextUid += 1;
             state.cards[uid] = component.id;
@@ -213,7 +236,7 @@ export function createTabletopEngine(rules, game) {
         break;
       }
       case 'if':
-        runEffects(state, ctx, holds(state, ctx, e.when) ? e.then : e.else);
+        runEffects(state, ctx, holds(state, ctx, e.when) ? e.then : e.else, depth + 1);
         break;
       case 'endTurn':
         state.pendingEndTurn = true;
@@ -305,9 +328,19 @@ export function createTabletopEngine(rules, game) {
     enterPhase(state, 0);
   }
 
+  // Enough automatic steps to reach the round limit (every player, every phase,
+  // every round) before the safety ceiling. A fixed cap below that declared a
+  // long automatic game stalled while it still had rounds left.
+  function autoStepBudget(state) {
+    const rounds = Math.max(1, Number(end.maxRounds) || 1);
+    const steps = state.players.length * Math.max(1, phases.length) * rounds + phases.length + 2;
+    return Math.min(steps, AUTO_STEPS_CEILING);
+  }
+
   // Walk phases and turns until the current player has a real choice or the game ends.
   function settle(state) {
-    for (let step = 0; step < AUTO_STEPS_MAX; step += 1) {
+    const budget = autoStepBudget(state);
+    for (let step = 0; step < budget; step += 1) {
       if (state.over) return;
       if (state.pendingEndTurn) { nextTurn(state); continue; }
       const moves = legalMoves(state);
@@ -319,7 +352,17 @@ export function createTabletopEngine(rules, game) {
     endGame(state, 'score', state.current, 'stalled: no player had a move');
   }
 
+  function matchPlayerCount(players) {
+    if (!Number.isInteger(players) || players < 1 || players > TABLETOP_LIMITS.PLAYERS_MAX) {
+      const err = new Error(`A match needs 1–${TABLETOP_LIMITS.PLAYERS_MAX} players`);
+      err.code = 'TABLETOP_PLAYERS_INVALID';
+      throw err;
+    }
+    return players;
+  }
+
   function newMatch({ players, seed = 1 }) {
+    const count = matchPlayerCount(players);
     const state = {
       version: 1,
       seed,
@@ -330,7 +373,7 @@ export function createTabletopEngine(rules, game) {
       phaseActions: 0,
       turnActions: {},
       pendingEndTurn: false,
-      players: Array.from({ length: players }, () => ({
+      players: Array.from({ length: count }, () => ({
         resources: Object.fromEntries(rules.resources.map((r) => [r.id, clampResource(r.id, r.initial ?? 0)])),
         zones: Object.fromEntries(rules.zones.filter((z) => z.owner === 'player').map((z) => [z.id, []])),
       })),
@@ -343,6 +386,7 @@ export function createTabletopEngine(rules, game) {
       draw: false,
       winners: [],
       endReason: '',
+      cardsCapped: false,
       log: [],
       counts: { actions: {}, cards: {} },
     };

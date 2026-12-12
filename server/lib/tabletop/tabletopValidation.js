@@ -180,7 +180,7 @@ export const tabletopRulesSchema = z.object({
     requires: ruleConditionSchema.nullable(),
     effects: effects(),
     limitPerTurn: z.number().int().min(1).max(R.COUNT_MAX).nullable(),
-  }).strict()).max(R.ACTIONS_MAX),
+  }).strict().refine((action) => action.id !== 'pass', { message: '"pass" is reserved for ending a phase' })).max(R.ACTIONS_MAX),
   cards: z.array(z.object({
     componentId: z.string().min(1).max(80),
     cost: ruleCostSchema,

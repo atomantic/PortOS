@@ -6,10 +6,12 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { chooseTabletopMove } from './tabletopBots.js';
+import { chooseTabletopMove, tabletopDecisionRandom } from './tabletopBots.js';
 import { createTabletopEngine } from './tabletopEngine.js';
-import { checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION } from './tabletopRules.js';
-import { createTabletopSimulation } from './tabletopSimulate.js';
+import {
+  checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION, TABLETOP_RULES_LIMITS,
+} from './tabletopRules.js';
+import { accumulateTabletopMatch, createTabletopSimulation } from './tabletopSimulate.js';
 import { tabletopRulesSchema } from './tabletopValidation.js';
 import { seededRandom } from '../seededRandom.js';
 
@@ -54,6 +56,26 @@ describe('tabletop rules spec', () => {
   it('rejects an effect the grammar does not have', () => {
     const rules = spec((r) => { r.setup.push({ op: 'teleport' }); return r; });
     expect(tabletopRulesSchema.safeParse(rules).success).toBe(false);
+  });
+
+  it('reserves "pass" for ending a phase and names a spec that nests too deep', () => {
+    const reserved = spec((r) => {
+      r.actions.push({ id: 'pass', name: 'Pass', play: null, cost: [], requires: null, effects: [], limitPerTurn: null });
+      return r;
+    });
+    expect(tabletopRulesSchema.safeParse(reserved).success).toBe(false);
+    expect(checkTabletopRules(reserved, game).some((i) => i.message.includes('reserved'))).toBe(true);
+
+    const nested = spec((r) => {
+      let condition = { left: 1, cmp: '==', right: 1 };
+      for (let i = 0; i < TABLETOP_RULES_LIMITS.NESTING_MAX + 5; i += 1) condition = { not: condition };
+      r.actions[0].requires = condition;
+      return r;
+    });
+    expect(() => checkTabletopRules(nested, game)).not.toThrow();
+    expect(checkTabletopRules(nested, game)).toEqual([
+      expect.objectContaining({ severity: 'error', message: expect.stringContaining('nest deeper') }),
+    ]);
   });
 });
 
@@ -152,6 +174,53 @@ describe('tabletop engine', () => {
     expect(state.draw).toBe(true);
   });
 
+  it('reaches the round limit of a long automatic game instead of stalling', () => {
+    const rules = spec((r) => {
+      r.setup = [];
+      r.end.triggers = [];
+      r.end.maxRounds = 800;
+      r.turn.phases = [{ id: 'idle', name: 'Idle', start: [], actions: [], limit: null }];
+      return r;
+    });
+    const state = createTabletopEngine(rules, game).newMatch({ players: 8, seed: 1 });
+    expect(state.endReason).toBe('round limit');
+    expect(state.stalled).toBe(false);
+    expect(state.round).toBe(800);
+  });
+
+  it('stops a draw that refills from the pile it is filling, and caps how many cards a fill creates', () => {
+    const cycling = spec((r) => {
+      r.zones[0].refillFrom = 'discard';
+      r.setup = [
+        { op: 'fill', zone: 'deck', componentIds: ['cmp-gold'] },
+        { op: 'move', from: 'deck', to: 'discard', count: 1_000_000 },
+        { op: 'endGame', winner: 'score' },
+      ];
+      r.end.triggers = [];
+      return r;
+    });
+    const cycled = createTabletopEngine(cycling, game).newMatch({ players: 2, seed: 1 });
+    expect(cycled.log.filter((e) => e.text.includes('reshuffled'))).toHaveLength(1);
+    expect(cycled.over).toBe(true);
+
+    const big = { components: [{ id: 'cmp-gold', kind: 'card', name: 'Gold', group: 'Deck', quantity: 500 }] };
+    const flooding = starterTabletopRules(big);
+    flooding.setup = [
+      ...Array.from({ length: 20 }, () => ({ op: 'fill', zone: 'deck', componentIds: ['cmp-gold'] })),
+      { op: 'endGame', winner: 'score' },
+    ];
+    flooding.end.triggers = [];
+    const flooded = createTabletopEngine(flooding, big).newMatch({ players: 2, seed: 1 });
+    expect(Object.keys(flooded.cards)).toHaveLength(TABLETOP_RULES_LIMITS.CARDS_IN_PLAY_MAX);
+    expect(flooded.log.some((e) => e.text.includes('Card cap reached'))).toBe(true);
+  });
+
+  it('refuses a player count the table cannot seat', () => {
+    const engine = createTabletopEngine(spec(), game);
+    expect(() => engine.newMatch({ players: 0, seed: 1 })).toThrow(expect.objectContaining({ code: 'TABLETOP_PLAYERS_INVALID' }));
+    expect(() => engine.newMatch({ players: 100, seed: 1 })).toThrow(expect.objectContaining({ code: 'TABLETOP_PLAYERS_INVALID' }));
+  });
+
   it('rolls dice into later effects of the same move', () => {
     const rules = spec((r) => {
       r.actions[0].effects = [{ op: 'roll', sides: 6, count: 2 }, { op: 'gain', resource: 'vp', amount: { var: 'roll' } }];
@@ -198,6 +267,27 @@ describe('tabletop bots and simulator', () => {
     expect(whole.errors).toBe(0);
     expect(whole.seats[0].winRate).toBeGreaterThan(whole.seats[1].winRate);
     expect(whole.cards.find((c) => c.componentId === 'cmp-gold').perMatch).toBeGreaterThan(0);
+  });
+
+  it('does not count a stalled match as a win or a draw', () => {
+    const acc = {
+      played: 0, stalled: 0, draws: 0, roundLimit: 0, rounds: 0, moves: 0,
+      wins: [0, 0], scores: [0, 0], actions: {}, cards: {}, endReasons: {},
+    };
+    accumulateTabletopMatch(acc, {
+      over: true, stalled: true, draw: true, winners: [0], round: 3, moves: 4,
+      endReason: 'stalled: no player had a move',
+      players: [{ resources: { vp: 4 } }, { resources: { vp: 1 } }],
+      counts: { actions: { 'play-card': 2 }, cards: {} },
+    }, { scoreResource: 'vp' });
+    expect(acc).toMatchObject({ stalled: 1, draws: 0, wins: [0, 0], roundLimit: 0, scores: [4, 1] });
+  });
+
+  it('picks the same bot move for the same seed and move count', () => {
+    const engine = createTabletopEngine(rules, game);
+    const state = engine.newMatch({ players: 2, seed: 4 });
+    const pick = () => chooseTabletopMove(engine, state, 'greedy', tabletopDecisionRandom(state.seed, state.moves));
+    expect(pick()).toEqual(pick());
   });
 
   it('flags a seat that wins far more than its share', () => {

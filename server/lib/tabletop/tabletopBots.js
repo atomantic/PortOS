@@ -7,6 +7,7 @@
  * rather than by peeking at the next shuffle or roll.
  */
 
+import { seededRandom } from '../seededRandom.js';
 import { TABLETOP_PASS_ACTION } from './tabletopRules.js';
 
 export const TABLETOP_BOT = Object.freeze({ RANDOM: 'random', GREEDY: 'greedy' });
@@ -33,6 +34,17 @@ function evaluate(engine, state, seat) {
   if (!others.length) return engine.lowestWins ? -mine : mine;
   const lead = engine.lowestWins ? Math.min(...others) - mine : mine - Math.max(...others);
   return lead;
+}
+
+/**
+ * The bot's own generator for one decision, separate from the match's dice.
+ * Keyed by the match seed and how many moves have been played, so Undo and a
+ * Simulate replay of the same seed make the same choice without carrying a
+ * generator across the match.
+ */
+export function tabletopDecisionRandom(matchSeed, moves) {
+  const mixed = ((matchSeed >>> 0) ^ 0x9E3779B9 ^ Math.imul((moves >>> 0) + 1, 0x85EBCA6B)) >>> 0;
+  return seededRandom(mixed);
 }
 
 /**
