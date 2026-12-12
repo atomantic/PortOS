@@ -10,6 +10,7 @@
  * privileges" — are asserted directly rather than inferred.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildQueuedTask } from './cos/cosTaskIntake.js';
 
 const state = {
   schedule: {},
@@ -23,6 +24,7 @@ const state = {
   agents: {},
   improveEnabled: true,
   cosStateReadable: true,
+  config: {},
   triggered: [],
   triggerResult: null,
   added: [],
@@ -61,7 +63,6 @@ vi.mock('./autonomousJobs.js', () => ({
     id: `${job.id}-gen`,
     description: `Run ${job.name}`,
     priority: 'MEDIUM',
-    autoApprove: job.autonomyLevel === 'yolo',
     metadata: { autonomousJob: true, jobId: job.id, prompt: 'do the work', app: job.appId || undefined },
   })),
 }));
@@ -71,6 +72,7 @@ vi.mock('./provider/providers.js', () => ({
 }));
 
 vi.mock('./cos/cosState.js', () => ({
+  getConfig: vi.fn(async () => state.config),
   loadState: vi.fn(async () => (state.cosStateReadable ? { agents: state.agents } : null)),
   isImprovementEnabled: vi.fn(() => state.improveEnabled),
 }));
@@ -132,8 +134,7 @@ beforeEach(() => {
   state.appOverrides = { 'app-1': { 'design-usability': { enabled: true }, 'pr-reviewer': { enabled: true } } };
   state.features = {};
   state.jobs = [
-    { id: 'job-a', name: 'Nightly sweep', type: 'agent', enabled: true, autonomyLevel: 'yolo', appId: 'app-1', providerId: null, model: null, effort: null, taskMetadata: { useWorktree: true } },
-    { id: 'job-manual', name: 'Needs a human', type: 'agent', enabled: true, autonomyLevel: 'manager' },
+    { id: 'job-a', name: 'Nightly sweep', type: 'agent', enabled: true, autonomyLevel: 'manager', appId: 'app-1', providerId: null, model: null, effort: null, taskMetadata: { useWorktree: true } },
     { id: 'job-shell', name: 'Disk check', type: 'shell', enabled: true, autonomyLevel: 'yolo' },
     { id: 'job-script', name: 'Catalog refresh', type: 'script', enabled: true, autonomyLevel: 'yolo' },
   ];
@@ -147,6 +148,7 @@ beforeEach(() => {
   state.agents = {};
   state.improveEnabled = true;
   state.cosStateReadable = true;
+  state.config = {};
   state.triggered = [];
   state.triggerResult = null;
   state.added = [];
@@ -263,15 +265,15 @@ describe('refusal paths', () => {
     dispatchedNothing();
   });
 
-  it('refuses a custom job that would need a human to approve it', async () => {
-    const result = await refuse({ taskRef: { kind: 'custom', jobId: 'job-manual' } });
-    expect(result.reason).toContain('needs approval to run');
-    expect(result.reason).toContain('manager');
+  it('refuses a disabled custom job', async () => {
+    state.jobs[0].enabled = false;
+    const result = await refuse({ taskRef: { kind: 'custom', jobId: 'job-a' } });
+    expect(result.reason).toContain('is disabled');
     dispatchedNothing();
   });
 
-  it('refuses a shell job, which spends no provider quota at all', async () => {
-    const result = await refuse({ taskRef: { kind: 'custom', jobId: 'job-shell' } });
+  it.each(['job-shell', 'job-script'])('refuses non-agent custom job %s', async (jobId) => {
+    const result = await refuse({ taskRef: { kind: 'custom', jobId } });
     expect(result.reason).toContain('cannot be invoked by a quota burn');
     dispatchedNothing();
   });
@@ -342,13 +344,10 @@ describe('refusal paths', () => {
     });
   });
 
-  it('still refuses an ineligible or unapproved task under force', async () => {
-    // `force` means "past the QUOTA gates" (window / reserve / cap / denial) and
-    // nothing more — eligibility and approval are facts about whether the work
-    // may run at all, which no amount of user intent changes.
+  it('still refuses an ineligible task under force', async () => {
+    // Force bypasses window, reserve, cap and denial checks. Task eligibility still applies.
     const forced = (raw) => invokeQuotaBurnStep({ step: step(raw), family: grok, candidate, force: true });
     expect((await forced({ taskRef: { kind: 'custom', jobId: 'job-shell' } })).dispatched).toBe(false);
-    expect((await forced({ taskRef: { kind: 'custom', jobId: 'job-manual' } })).reason).toContain('needs approval');
     state.schedule['design-usability'].enabled = false;
     expect((await forced({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason).toContain('is disabled');
     dispatchedNothing();
@@ -526,13 +525,34 @@ describe('custom app job invocation', () => {
     expect(result.detail.taskId).toBe('sys-1');
   });
 
-  it('does NOT inherit the manual endpoint\'s approval bypass, force-spawn or revive', async () => {
+  it.each(['manager', undefined, 'yolo'])('reports pending work and queues a custom job with autonomy level %s', async (autonomyLevel) => {
+    if (autonomyLevel === undefined) delete state.jobs[0].autonomyLevel;
+    else state.jobs[0].autonomyLevel = autonomyLevel;
+
+    const args = { step: jobStep(), family: grok, candidate };
+    expect(await countQuotaBurnStepPending(args)).toEqual({
+      count: 1, detail: 'ready to queue "Nightly sweep" via grok-tui',
+    });
+    expect(state.added).toHaveLength(0);
+    expect(await invokeQuotaBurnStep(args)).toMatchObject({ dispatched: true });
+    expect(state.added[0].task.approvalRequired).toBe(false);
+  });
+
+  it('queues configured held kinds for approval even when forced', async () => {
+    state.jobs[0].name = 'Federate records';
+    state.config.safetyKindApproval = { enabled: true, alwaysApproveKinds: ['federation'] };
+    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate, force: true });
+    expect(result).toMatchObject({ dispatched: true });
+    const [{ task, taskType }] = state.added;
+    expect(buildQueuedTask(task, taskType)).toMatchObject({
+      approvalRequired: true,
+      autoApproved: false,
+      metadata: { approvalReason: 'safety-kind:federation' },
+    });
+  });
+
+  it('queues without force-spawning or reviving a task', async () => {
     await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
-    const [{ task }] = state.added;
-    // The manual endpoint hardcodes `approvalRequired: false`; a burn derives it
-    // from the job's own autonomy level (gated to `yolo`, so it lands false
-    // legitimately) — the value is the same here, the SOURCE is the contract.
-    expect(task.approvalRequired).toBe(false);
     expect(addTask).toHaveBeenCalledTimes(1);
     // The absence of a call is only assertable by reading the source. Comments
     // are stripped first, or the module header explaining WHY it must not use
@@ -617,14 +637,6 @@ describe('countPending contract', () => {
     });
     expect(pending.count).toBe(1);
     expect(pending.detail).toContain('design-usability');
-  });
-
-  it('reports one ready unit for an eligible custom job', async () => {
-    const pending = await countQuotaBurnStepPending({
-      step: step({ taskRef: { kind: 'custom', jobId: 'job-a' } }),
-      family: grok,
-    });
-    expect(pending.count).toBe(1);
   });
 
   it('reports zero with a reason for an already-queued built-in run', async () => {

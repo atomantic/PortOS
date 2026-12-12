@@ -251,8 +251,7 @@ async function generateTaskFromJob(job) {
       // code-shipping run, which is exactly what this mode is not.
       ...(isExplicitFileIssuesRequest(meta) ? FILE_ISSUES_DELIVERY_SETTINGS : {})
     },
-    taskType: 'internal',
-    autoApprove: job.autonomyLevel === 'yolo'
+    taskType: 'internal'
   }
 }
 

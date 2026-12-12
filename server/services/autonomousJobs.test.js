@@ -223,8 +223,7 @@ describe('autonomousJobs', () => {
           jobCategory: job.category,
           autonomyLevel: job.autonomyLevel
         },
-        taskType: 'internal',
-        autoApprove: false
+        taskType: 'internal'
       })
       expect(task.id).toContain(job.id)
       expect(task.description).toBeTruthy()
@@ -240,7 +239,7 @@ describe('autonomousJobs', () => {
       expect(task.metadata.prompt).toBe('Review the app\n\n## Context\nUse the configured inputs.')
     })
 
-    it('autoApprove true when autonomyLevel is yolo', async () => {
+    it('preserves a legacy autonomy level in generated metadata', async () => {
       const yoloJob = {
         ...mockJobsData.jobs[0],
         autonomyLevel: 'yolo'
@@ -248,7 +247,7 @@ describe('autonomousJobs', () => {
 
       const task = await generateTaskFromJob(yoloJob)
 
-      expect(task.autoApprove).toBe(true)
+      expect(task).not.toHaveProperty('autoApprove')
       expect(task.metadata.autonomyLevel).toBe('yolo')
     })
 
