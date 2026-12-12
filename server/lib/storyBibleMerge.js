@@ -242,6 +242,7 @@ export function mergeExtractedBible(existing, incoming, kind, {
   autoLock = false,
   sourceSeriesId = null,
   existingAtExtraction = [],
+  onCapacitySkip,
 } = {}) {
   if (!Array.isArray(existing)) existing = [];
   const keyOf = sortKey(kind);
@@ -326,7 +327,10 @@ export function mergeExtractedBible(existing, incoming, kind, {
       // can't grow `existing` past what `sanitizeBibleList` would re-load.
       // Without this, the merged entries would silently truncate on next
       // read.
-      if (existing.length >= BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX) continue;
+      if (existing.length >= BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX) {
+        onCapacitySkip?.(sane);
+        continue;
+      }
       const inserted = { ...sane, source };
       if (sourceSeriesId) inserted.sourceSeriesId = sourceSeriesId;
       if (autoLock) inserted.locked = true;
