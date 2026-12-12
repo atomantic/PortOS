@@ -53,7 +53,7 @@ function InventoryEmpty({ loading, onRun }) {
   return (
     <section className="rounded-2xl border border-dashed border-port-accent/40 bg-port-accent/5 px-5 py-7 text-center">
       <Download className="mx-auto mb-3 text-port-accent" size={25} />
-      <h3 className="font-semibold text-white">Inventory downloaded models</h3>
+      <h2 className="font-semibold text-white">Inventory downloaded models</h2>
       <p className="mx-auto mt-2 max-w-xl text-sm text-gray-400">
         Nothing has been tracked yet. Scan Hugging Face, LoRA, Ollama, and LM Studio storage once — after that PortOS keeps the list current as you install and remove models.
       </p>
@@ -116,7 +116,7 @@ export default function ModelsPanel({ report, loading, initializing = false, onR
             <div>
               <div className="flex items-center gap-2">
                 <HardDrive size={17} className="text-port-accent" />
-                <h3 className="font-semibold text-white">Downloaded model inventory</h3>
+                <h2 className="font-semibold text-white">Downloaded model inventory</h2>
               </div>
               <p className="mt-1 text-xs text-gray-500">
                 {report.models.downloaded.length} item{report.models.downloaded.length === 1 ? '' : 's'} · {Number.isFinite(report.models.totals.all) ? formatBytes(report.models.totals.all) : 'size unavailable'}

@@ -280,7 +280,7 @@ export default function EmbeddingsTab() {
       </div>
 
       <div className="space-y-2 border-t border-port-border pt-4">
-        <h3 className="text-sm font-medium text-gray-300">Catalog backfill</h3>
+        <h2 className="text-sm font-medium text-gray-300">Catalog backfill</h2>
         <p className="text-xs text-gray-500" data-testid="embedding-coverage">
           {stats
             ? `${stats.withEmbeddings} of ${stats.total} catalog ingredients embedded`

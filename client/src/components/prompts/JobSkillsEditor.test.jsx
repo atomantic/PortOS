@@ -65,7 +65,7 @@ describe('JobSkillsEditor job skill selection', () => {
 
     // The heading falls back to the raw param, and the editor is empty — never
     // the previous skill's template under the new skill's name.
-    await screen.findByText('doc-writer', { selector: 'h3' });
+    await screen.findByText('doc-writer', { selector: 'h2' });
     expect(screen.queryByDisplayValue('# code-fixer template')).toBeNull();
     expect(screen.queryByText('Job code-fixer')).toBeNull();
   });

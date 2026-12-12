@@ -84,7 +84,7 @@ export default function AgentBenchmarkPanel({ active, disabled }) {
     <div className="bg-port-bg border border-port-border rounded-lg p-3 space-y-2">
       <div className="flex items-center gap-1.5 text-xs text-gray-300">
         <Terminal size={12} className="text-port-accent" />
-        <h3 className="font-medium">Local TUI agent-task check</h3>
+        <h2 className="font-medium">Local TUI agent-task check</h2>
       </div>
       <p className="text-[11px] text-gray-500">
         Run one explicit task through each configured local TUI preset and compare completion evidence.

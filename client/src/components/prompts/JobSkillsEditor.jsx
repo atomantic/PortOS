@@ -100,7 +100,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
   const skillCatalogue = (
     <>
       <div className="mb-3">
-        <h3 className="text-sm font-medium text-gray-400">Autonomous Job Skills</h3>
+        <h2 className="text-sm font-medium text-gray-400">Autonomous Job Skills</h2>
         <p className="text-xs text-gray-500 mt-1">Versioned prompt templates for recurring jobs</p>
       </div>
       {catalogue.failed && (
@@ -159,7 +159,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
       <div className="bg-port-card border border-port-border rounded-xl p-4 @container">
         <div className="flex flex-col gap-3 mb-4 @sm:flex-row @sm:items-start @sm:justify-between">
           <div className="min-w-0 @sm:flex-1">
-            <h3 className="break-words text-lg font-medium text-white">{openLabel}</h3>
+            <h2 className="break-words text-lg font-medium text-white">{openLabel}</h2>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 [overflow-wrap:anywhere]">
               {meta.category && <span>Category: {meta.category}</span>}
               {meta.interval && <span>Interval: {meta.interval}</span>}
@@ -209,7 +209,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
 
       {preview && (
         <div className="bg-port-card border border-port-border rounded-xl p-4">
-          <h4 className="text-sm font-medium text-gray-400 mb-2">Effective Prompt Preview</h4>
+          <h3 className="text-sm font-medium text-gray-400 mb-2">Effective Prompt Preview</h3>
           <pre className="text-sm text-gray-300 whitespace-pre-wrap break-words bg-port-bg p-3 rounded max-h-64 overflow-auto">
             {preview}
           </pre>

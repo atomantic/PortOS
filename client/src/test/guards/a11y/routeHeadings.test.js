@@ -281,8 +281,6 @@ describe('a11y conventions: routeHeadings', () => {
   const HEADING_ORDER_ALLOWLIST = new Set([
     'src/pages/Browser.jsx',       // h1 → h3 section headings (#17323-class)
     'src/pages/CapabilityMap.jsx', // h1 → h3 section headings (#17323-class)
-    'src/pages/FeatureAgents.jsx', // h1 → h3 empty-state heading (#17323-class)
-    'src/pages/Templates.jsx',     // h2 → h4 "About Templates" (#17323-class)
     'src/pages/JiraReports.jsx',   // h1 → h3 card titles (#17323-class)
   ]);
 

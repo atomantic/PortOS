@@ -115,11 +115,11 @@ function ServiceCard({
           aria-expanded={open}
           className="min-w-0 flex-1 text-left"
         >
-          <h3 id={`service-${service.id}-title`} className="text-base font-semibold text-white flex flex-wrap items-center gap-2">
+          <h2 id={`service-${service.id}-title`} className="text-base font-semibold text-white flex flex-wrap items-center gap-2">
             <Plug className="w-4 h-4 text-port-accent shrink-0" aria-hidden="true" />
             <span className="truncate">{serviceName(service)}</span>
             <code className="text-xs font-mono text-gray-500">{slug}</code>
-          </h3>
+          </h2>
           <p className="mt-1 text-xs text-gray-400 flex flex-wrap items-center gap-2">
             <span>{definition?.label || service.kind}</span>
             <Pill tone="accent" size="xs">{category.label}</Pill>
@@ -264,9 +264,9 @@ function ServiceCard({
           )}
 
           <div>
-            <h4 className="text-xs uppercase tracking-wide text-gray-500 mb-1">
+            <h3 className="text-xs uppercase tracking-wide text-gray-500 mb-1">
               Presets on this service ({formatCount(presets.length)})
-            </h4>
+            </h3>
             {presets.length === 0 ? (
               <p className="text-xs text-gray-500">
                 None yet — use Create preset on this card, or compose one from the{' '}

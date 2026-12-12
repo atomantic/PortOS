@@ -166,7 +166,7 @@ function CapabilityRecommendations({ report, onOpen, stale, disabled }) {
     <div className="bg-port-bg border border-port-accent/30 rounded-lg p-3 space-y-2">
       <div className="flex items-center gap-1.5 text-sm text-white">
         <Trophy size={14} className="text-port-accent" />
-        <h4 className="font-semibold">Evidence-based task picks</h4>
+        <h3 className="font-semibold">Evidence-based task picks</h3>
       </div>
       <details className="text-[11px]">
         <summary className="cursor-pointer text-gray-400">How picks are chosen</summary>
@@ -403,7 +403,7 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5">
           <FlaskConical size={13} className="text-port-accent-2" />
-          <h3 className="text-xs font-medium text-gray-300">Capability test suite</h3>
+          <h2 className="text-xs font-medium text-gray-300">Capability test suite</h2>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-[11px] text-gray-500">

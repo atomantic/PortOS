@@ -81,7 +81,7 @@ export default function FeatureAgents() {
             {agents.length === 0 && !loadFailed ? (
               <div className="text-center py-16">
             <Wand2 size={48} className="mx-auto text-gray-600 mb-4" />
-            <h3 className="text-lg font-medium text-gray-400 mb-2">No Feature Agents</h3>
+            <h2 className="text-lg font-medium text-gray-400 mb-2">No Feature Agents</h2>
             <p className="text-sm text-gray-600 mb-4">
               Create a feature agent to have a persistent AI developer iterate on a specific feature.
             </p>

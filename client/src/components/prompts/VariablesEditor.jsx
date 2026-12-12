@@ -149,7 +149,7 @@ export default function VariablesEditor({ splitPane, reloadKey, onDirtyChange })
   const variableCatalogue = (
     <>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-medium text-gray-400">Variables</h3>
+        <h2 className="text-sm font-medium text-gray-400">Variables</h2>
         <button
           onClick={() => editor.request(null)}
           aria-label="Add variable"
@@ -234,9 +234,9 @@ export default function VariablesEditor({ splitPane, reloadKey, onDirtyChange })
     <div className="bg-port-card border border-port-border rounded-xl p-4 @container">
       <div className="flex flex-col gap-3 mb-4 @sm:flex-row @sm:items-start @sm:justify-between">
         <div className="min-w-0 @sm:flex-1">
-          <h3 className="break-words text-lg font-medium text-white">
+          <h2 className="break-words text-lg font-medium text-white">
             {selectedVar ? `Edit: ${selectedVar}` : 'New Variable'}
-          </h3>
+          </h2>
           {editor.dirty && (
             <div className="text-xs text-port-warning mt-1">Unsaved changes</div>
           )}

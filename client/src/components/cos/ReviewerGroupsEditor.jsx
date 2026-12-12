@@ -46,7 +46,8 @@ function DraggableReviewItem({ id, data, disabled, handles, children, className 
  * Pins are shared by token across memberships. Only an explicit removal of the
  * last membership prunes its pins; unrelated saved pins are left untouched.
  */
-export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerHealth = EMPTY_HEALTH, onChange, disabled = false, ...pickerProps }) {
+export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerHealth = EMPTY_HEALTH, onChange, disabled = false, headingLevel = 3, ...pickerProps }) {
+  const Heading = `h${headingLevel}`;
   const id = useId();
   const serial = useRef(0);
   const handles = useRef(new Map());
@@ -173,7 +174,7 @@ export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerH
               disabled={disabled} handles={handles} className="rounded-lg border border-port-border p-3 bg-port-card">
               {handle => <section aria-label={name} className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  {handle}<h3 className="font-semibold text-sm text-white">{name}</h3>
+                  {handle}<Heading className="font-semibold text-sm text-white">{name}</Heading>
                   <span className="text-xs text-gray-400">{tierStatus}</span>
                   <button type="button" disabled={disabled || index === 0} onClick={() => moveTier(index, index - 1)} aria-label={`Move ${name} earlier`} className="min-h-11 pointer-fine:sm:min-h-8 px-2 text-xs text-port-accent disabled:opacity-40">Earlier</button>
                   <button type="button" disabled={disabled || index === groups.length - 1} onClick={() => moveTier(index, index + 1)} aria-label={`Move ${name} later`} className="min-h-11 pointer-fine:sm:min-h-8 px-2 text-xs text-port-accent disabled:opacity-40">Later</button>
