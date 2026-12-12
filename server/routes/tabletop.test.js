@@ -1,0 +1,301 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rm } from 'fs/promises';
+import { join } from 'path';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
+import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+
+const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-tabletop-' });
+
+vi.mock('../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../lib/fileUtils.js');
+  return makeProxy(actual);
+});
+
+const enqueueJob = vi.fn();
+vi.mock('../services/mediaJobQueue/index.js', () => ({
+  enqueueJob: (...args) => enqueueJob(...args),
+  assertMediaQueueRoom: () => {},
+  partialBatchAdmissionError: (err) => err,
+}));
+vi.mock('../services/settings.js', () => ({ getSettings: async () => ({}) }));
+const resolveRenderTargetConfig = vi.fn();
+vi.mock('../services/imageGen/cloudProviderConfig.js', () => ({
+  resolveRenderTargetConfig: (...args) => resolveRenderTargetConfig(...args),
+}));
+vi.mock('../services/imageGen/prepareParams.js', () => ({
+  resolveLocalImageModel: () => ({ pythonPath: '/usr/bin/python3', selectedModel: { id: 'local-model' } }),
+}));
+
+vi.mock('../services/imageGen/external.js', () => ({
+  externalImageJobParams: () => ({ mode: 'external', sdapiUrl: 'http://192.0.2.10:7860' }),
+}));
+
+const runPromptThroughProvider = vi.fn();
+vi.mock('../services/promptRunner.js', () => ({
+  resolveProviderAndModel: async ({ providerId }) => ({ provider: { id: providerId || 'active-provider' }, selectedModel: 'model-a' }),
+  assertProvider: () => {},
+  runPromptThroughProvider: (...args) => runPromptThroughProvider(...args),
+}));
+
+const { default: routes } = await import('./tabletop.js');
+const { attachComponentRender, markComponentRenderTerminal } = await import('../services/tabletop/records.js');
+const { starterTabletopRules } = await import('../lib/tabletop/tabletopRules.js');
+
+const app = () => {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/tabletop', routes);
+  a.use(errorMiddleware);
+  return a;
+};
+
+const createGame = async (body = { name: 'Harbor Lights' }) => {
+  const res = await request(app()).post('/api/tabletop').send(body);
+  expect(res.status).toBe(201);
+  return res.body;
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await rm(join(tempRoot, 'tabletop'), { recursive: true, force: true });
+});
+afterAll(cleanup);
+
+describe('tabletop game records', () => {
+  it('creates, lists, patches and deletes a game', async () => {
+    const game = await createGame({ name: 'Harbor Lights', pitch: 'Guide ships home' });
+    expect(game.id).toMatch(/^tabletop-/);
+    expect(game).toMatchObject({ name: 'Harbor Lights', pitch: 'Guide ships home', components: [], rulebook: [] });
+
+    const list = await request(app()).get('/api/tabletop');
+    expect(list.body.map((g) => g.id)).toEqual([game.id]);
+
+    const patched = await request(app()).patch(`/api/tabletop/${game.id}`)
+      .send({ players: { min: 2, max: 4 }, playTimeMinutes: 45, artStyle: 'gouache', writerLlm: { providerId: 'p1', model: 'm1', effort: null } });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({ players: { min: 2, max: 4 }, playTimeMinutes: 45, artStyle: 'gouache', writerLlm: { providerId: 'p1', model: 'm1', effort: null } });
+
+    // null clears a nullable field; absent fields are kept.
+    const cleared = await request(app()).patch(`/api/tabletop/${game.id}`).send({ playTimeMinutes: null });
+    expect(cleared.body.playTimeMinutes).toBeNull();
+    expect(cleared.body.artStyle).toBe('gouache');
+
+    expect((await request(app()).delete(`/api/tabletop/${game.id}`)).body).toEqual({ id: game.id });
+    expect((await request(app()).get(`/api/tabletop/${game.id}`)).status).toBe(404);
+  });
+
+  it('refuses an inverted player range and unknown fields', async () => {
+    const game = await createGame();
+    expect((await request(app()).patch(`/api/tabletop/${game.id}`).send({ players: { min: 5, max: 2 } })).status).toBe(400);
+    expect((await request(app()).patch(`/api/tabletop/${game.id}`).send({ components: [] })).status).toBe(400);
+    expect((await request(app()).get(`/api/tabletop/${game.id}?x=1`)).status).toBe(400);
+  });
+
+  it('adds, edits, curates and deletes components with kind defaults', async () => {
+    const game = await createGame();
+    const added = await request(app()).post(`/api/tabletop/${game.id}/components`).send({
+      components: [
+        { kind: 'card', name: 'Storm Surge', group: 'Event deck', quantity: 3, text: 'All ships move back 2.' },
+        { kind: 'board', name: 'Harbor', size: { widthMm: 600, heightMm: 400 } },
+      ],
+    });
+    expect(added.status).toBe(201);
+    const [card, board] = added.body.components;
+    expect(card).toMatchObject({ kind: 'card', quantity: 3, status: 'draft', size: null, imageRefs: [], render: null });
+    expect(board.size).toEqual({ widthMm: 600, heightMm: 400 });
+
+    const approved = await request(app()).patch(`/api/tabletop/${game.id}/components/${card.id}`).send({ status: 'approved', prompt: 'a towering wave' });
+    expect(approved.body.components[0]).toMatchObject({ status: 'approved', prompt: 'a towering wave', text: 'All ships move back 2.' });
+
+    expect((await request(app()).post(`/api/tabletop/${game.id}/components`).send({ components: [{ kind: 'spaceship', name: 'X' }] })).status).toBe(400);
+    expect((await request(app()).patch(`/api/tabletop/${game.id}/components/cmp-missing`).send({ name: 'Y' })).status).toBe(404);
+
+    const removed = await request(app()).delete(`/api/tabletop/${game.id}/components/${board.id}`);
+    expect(removed.body.components.map((c) => c.id)).toEqual([card.id]);
+  });
+
+  it('adds, reorders and deletes rulebook sections', async () => {
+    const game = await createGame();
+    const added = await request(app()).post(`/api/tabletop/${game.id}/rulebook`).send({
+      sections: [{ title: 'Setup' }, { title: 'Turn order', body: 'Clockwise.' }, { title: 'Scoring' }],
+    });
+    const [setup, turn, scoring] = added.body.rulebook;
+    const moved = await request(app()).patch(`/api/tabletop/${game.id}/rulebook/${scoring.id}`).send({ position: 0, status: 'approved' });
+    expect(moved.body.rulebook.map((s) => s.title)).toEqual(['Scoring', 'Setup', 'Turn order']);
+    expect(moved.body.rulebook[0].status).toBe('approved');
+    const removed = await request(app()).delete(`/api/tabletop/${game.id}/rulebook/${setup.id}`);
+    expect(removed.body.rulebook.map((s) => s.id)).toEqual([scoring.id, turn.id]);
+  });
+});
+
+describe('tabletop component renders', () => {
+  it('queues one tagged job per component with an art prompt at the trim aspect ratio and stamps it', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'local', cloud: null });
+    enqueueJob.mockResolvedValueOnce({ jobId: 'job-1' });
+    const game = await createGame();
+    await request(app()).patch(`/api/tabletop/${game.id}`).send({ artStyle: 'gouache' });
+    const { body } = await request(app()).post(`/api/tabletop/${game.id}/components`).send({
+      components: [{ kind: 'card', name: 'Storm Surge', prompt: 'a towering wave' }, { kind: 'token', name: 'Coin' }],
+    });
+    const [card] = body.components;
+
+    const res = await request(app()).post(`/api/tabletop/${game.id}/render`).send({ onlyMissing: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ mode: 'local', jobs: [{ componentId: card.id, jobId: 'job-1' }], skipped: 1 });
+    expect(resolveRenderTargetConfig.mock.calls[0][1]).toBe('tabletop');
+    const { params, owner } = enqueueJob.mock.calls[0][0];
+    expect(owner).toBe('tabletop');
+    expect(params.tabletopComponent).toEqual({ gameId: game.id, componentId: card.id });
+    // Poker trim 63×88 at a 1536 long edge, rounded to 16.
+    expect([params.width, params.height]).toEqual([1104, 1536]);
+    expect(params.prompt).toBe('gouache. Single board game card face filling the whole frame, illustration area with a clean border, no hands or table visible. Storm Surge: a towering wave');
+    expect(params.promptAdditions.map((a) => a.id)).toEqual(['tabletop-style', 'tabletop-layout', 'tabletop-negatives']);
+
+    const stored = (await request(app()).get(`/api/tabletop/${game.id}`)).body.components[0];
+    expect(stored.render).toMatchObject({ jobId: 'job-1', status: 'queued', mode: 'local' });
+  });
+
+  it('refuses when nothing has an art prompt, and queues on the External backend with its params', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
+    enqueueJob.mockResolvedValueOnce({ jobId: 'job-ext' });
+    const game = await createGame();
+    const none = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
+    expect(none.body.code).toBe('TABLETOP_NO_RENDERABLE_COMPONENTS');
+    await request(app()).post(`/api/tabletop/${game.id}/components`).send({ components: [{ kind: 'card', name: 'A', prompt: 'p' }] });
+    const external = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
+    expect(external.status).toBe(200);
+    expect(external.body.mode).toBe('external');
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ mode: 'external', sdapiUrl: 'http://192.0.2.10:7860', tabletopComponent: { gameId: game.id } });
+  });
+
+  it('files a finished render onto its component and records a failed one', async () => {
+    const game = await createGame();
+    const { body } = await request(app()).post(`/api/tabletop/${game.id}/components`).send({
+      components: [{ kind: 'card', name: 'A', prompt: 'p' }, { kind: 'card', name: 'B', prompt: 'q' }],
+    });
+    const [a, b] = body.components;
+    const attached = await attachComponentRender({ gameId: game.id, componentId: a.id, filename: 'job-1.png', jobId: 'job-1' });
+    expect(attached).toMatchObject({ imageRefs: ['job-1.png'], primaryImageRef: 'job-1.png' });
+    // A path is not a gallery file, so it is not filed onto the component.
+    expect(await attachComponentRender({ gameId: game.id, componentId: a.id, filename: '../job-1.png', jobId: 'job-x' })).toBeNull();
+    expect(await attachComponentRender({ gameId: game.id, componentId: a.id, filename: 'job-1.png/../../etc', jobId: 'job-y' })).toBeNull();
+
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'local', cloud: null });
+    enqueueJob.mockResolvedValueOnce({ jobId: 'job-2' });
+    await request(app()).post(`/api/tabletop/${game.id}/render`).send({ componentIds: [b.id] });
+    await markComponentRenderTerminal({ gameId: game.id, componentId: b.id, jobId: 'job-2' }, 'failed', 'out of memory');
+    // A stale job id does not overwrite the current render record.
+    await markComponentRenderTerminal({ gameId: game.id, componentId: b.id, jobId: 'job-old' }, 'canceled');
+
+    const stored = (await request(app()).get(`/api/tabletop/${game.id}`)).body.components;
+    expect(stored[0].render.status).toBe('completed');
+    expect(stored[1].render).toMatchObject({ jobId: 'job-2', status: 'failed', error: 'out of memory' });
+    // A render landing after the game was deleted is dropped quietly.
+    await request(app()).delete(`/api/tabletop/${game.id}`);
+    expect(await attachComponentRender({ gameId: game.id, componentId: a.id, filename: 'job-3.png', jobId: 'job-3' })).toBeNull();
+  });
+});
+
+describe('tabletop rules spec', () => {
+  it('saves a well-formed spec, refuses a mis-shaped one, and clears with null', async () => {
+    const game = await createGame();
+    const added = await request(app()).post(`/api/tabletop/${game.id}/components`)
+      .send({ components: [{ kind: 'card', name: 'Gold', quantity: 3 }] });
+    const rules = starterTabletopRules(added.body);
+
+    const saved = await request(app()).put(`/api/tabletop/${game.id}/rules`).send({ rules });
+    expect(saved.status).toBe(200);
+    expect(saved.body.rules).toEqual(rules);
+    expect((await request(app()).get(`/api/tabletop/${game.id}`)).body.rules).toEqual(rules);
+
+    const bad = await request(app()).put(`/api/tabletop/${game.id}/rules`)
+      .send({ rules: { ...rules, setup: [{ op: 'teleport' }] } });
+    expect(bad.status).toBe(400);
+    // The refused write left the stored spec alone.
+    expect((await request(app()).get(`/api/tabletop/${game.id}`)).body.rules).toEqual(rules);
+
+    const cleared = await request(app()).put(`/api/tabletop/${game.id}/rules`).send({ rules: null });
+    expect(cleared.body.rules).toBeNull();
+  });
+});
+
+describe('tabletop AI writer', () => {
+  it('previews the exact prompt without running a model', async () => {
+    const game = await createGame({ name: 'Harbor Lights', pitch: 'Guide ships home' });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'components', kind: 'card', request: 'Draft 3 event cards' });
+    expect(res.status).toBe(200);
+    expect(res.body.sentPrompt).toContain('DESIGNER REQUEST:\nDraft 3 event cards');
+    expect(res.body.sentPrompt).toContain('PITCH:\nGuide ships home');
+    expect(res.body.promptAdditions.map((a) => a.id)).toEqual([
+      'creative-latitude', 'tabletop-writer-instructions', 'tabletop-game-context', 'tabletop-output-contract',
+    ]);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
+  it('returns normalized component proposals without saving them, and records the run', async () => {
+    const game = await createGame();
+    await request(app()).patch(`/api/tabletop/${game.id}`).send({ writerLlm: { providerId: 'pinned', model: 'm-pin', effort: null } });
+    runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ components: [
+        { kind: 'token', name: 'Storm Surge', quantity: 2, text: 'Move back 2.', prompt: 'a wave', widthMm: 63, heightMm: 88 },
+        { kind: 'card', name: '' },
+        { kind: 'card', name: 'Calm Seas', quantity: 'many', widthMm: 9999 },
+      ] }),
+      provider: { id: 'pinned' },
+      model: 'm-pin',
+    });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'components', kind: 'card', request: 'Draft event cards' });
+    expect(res.status).toBe(200);
+    // The requested kind wins over the model's, nameless entries drop, bad numbers fall back.
+    expect(res.body.components).toEqual([
+      { kind: 'card', name: 'Storm Surge', group: '', quantity: 2, text: 'Move back 2.', prompt: 'a wave', size: { widthMm: 63, heightMm: 88 }, status: 'draft' },
+      { kind: 'card', name: 'Calm Seas', group: '', quantity: 1, text: '', prompt: '', size: null, status: 'draft' },
+    ]);
+    expect(res.body.llm).toEqual({ providerId: 'pinned', model: 'm-pin' });
+    const call = runPromptThroughProvider.mock.calls[0][0];
+    expect(call.source).toBe('tabletop-component-writer');
+    expect(call.prompt).toBe(res.body.sentPrompt);
+
+    const stored = (await request(app()).get(`/api/tabletop/${game.id}`)).body;
+    expect(stored.components).toEqual([]);
+    expect(stored.writerHistory).toHaveLength(1);
+    expect(stored.writerHistory[0]).toMatchObject({ target: 'components', kind: 'card', request: 'Draft event cards', proposed: 2, providerId: 'pinned' });
+  });
+
+  it('translates the rulebook into a proposed rules spec with its issues, without saving it', async () => {
+    const game = await createGame();
+    await request(app()).post(`/api/tabletop/${game.id}/rulebook`).send({ sections: [{ title: 'Turn', body: 'Draw a card, then play one.' }] });
+    const preview = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'rules', request: 'Make it playable' });
+    expect(preview.body.sentPrompt).toContain('## Turn\nDraw a card, then play one.');
+    expect(preview.body.sentPrompt).toContain('RULES SPEC GRAMMAR');
+
+    const proposed = starterTabletopRules({ components: [] });
+    proposed.turn.phases[1].actions.push('steal');
+    runPromptThroughProvider.mockResolvedValueOnce({ text: JSON.stringify({ rules: proposed }), provider: { id: 'p' }, model: 'm' });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rules', request: 'Make it playable' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ rules: proposed, valid: true });
+    expect(res.body.issues).toEqual(expect.arrayContaining([expect.objectContaining({ message: 'Unknown action "steal"', severity: 'error' })]));
+    expect(runPromptThroughProvider.mock.calls[0][0].source).toBe('tabletop-rules-writer');
+
+    // A mis-shaped spec comes back as written, flagged, so the draft isn't lost.
+    runPromptThroughProvider.mockResolvedValueOnce({ text: JSON.stringify({ rules: { version: 1, zones: 'lots' } }), provider: { id: 'p' } });
+    const loose = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rules', request: 'Again' });
+    expect(loose.body).toMatchObject({ rules: { version: 1, zones: 'lots' }, valid: false });
+    expect(loose.body.issues.length).toBeGreaterThan(0);
+
+    const stored = (await request(app()).get(`/api/tabletop/${game.id}`)).body;
+    expect(stored.rules).toBeNull();
+    expect(stored.writerHistory.map((h) => h.target)).toEqual(['rules', 'rules']);
+  });
+
+  it('reports a response with no usable JSON', async () => {
+    const game = await createGame();
+    runPromptThroughProvider.mockResolvedValueOnce({ text: 'Sorry, here are some ideas…', provider: { id: 'p' } });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rulebook', request: 'Write setup' });
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('TABLETOP_WRITER_BAD_JSON');
+  });
+});

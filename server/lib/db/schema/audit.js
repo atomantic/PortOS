@@ -90,7 +90,7 @@ export const auditedTables = [
     'lora_training_runs', 'authors', 'artists', 'albums', 'tracks', 'tribe_people', 'tribe_touchpoints',
     'music_video_projects', 'creative_commissions', 'code_animation_projects', 'code_animation_project_revisions',
     'continuity_entities', 'shot_continuity_bindings', 'continuity_shot_settings',
-    'decks', 'deck_cards', 'mind_tool_recipes', 'mind_tool_recipe_versions', 'voice_profiles', 'writers_room_exercises',
+    'decks', 'deck_cards', 'tabletop_games', 'mind_tool_recipes', 'mind_tool_recipe_versions', 'voice_profiles', 'writers_room_exercises',
 ];
 
 // Build the per-table DROP/CREATE audit-trigger statements in the original

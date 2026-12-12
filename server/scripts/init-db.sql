@@ -1616,6 +1616,16 @@ CREATE TABLE IF NOT EXISTS games (
 
 CREATE INDEX IF NOT EXISTS idx_games_app_updated ON games (app_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS tabletop_games (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+CREATE INDEX IF NOT EXISTS idx_tabletop_games_updated ON tabletop_games (updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS media_assets (
       media_key TEXT PRIMARY KEY,
       kind VARCHAR(16) NOT NULL,
@@ -2930,6 +2940,10 @@ CREATE TRIGGER trg_decks_audit AFTER UPDATE OR DELETE ON decks FOR EACH ROW EXEC
 DROP TRIGGER IF EXISTS trg_deck_cards_audit ON deck_cards;
 
 CREATE TRIGGER trg_deck_cards_audit AFTER UPDATE OR DELETE ON deck_cards FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_tabletop_games_audit ON tabletop_games;
+
+CREATE TRIGGER trg_tabletop_games_audit AFTER UPDATE OR DELETE ON tabletop_games FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_mind_tool_recipes_audit ON mind_tool_recipes;
 

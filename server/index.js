@@ -191,6 +191,7 @@ const continuityRoutes = createLazyRouter(() => import('./routes/continuity.js')
 const creativeDirectorRoutes = createLazyRouter(() => import('./routes/creativeDirector.js'));
 const creativeCommissionRoutes = createLazyRouter(() => import('./routes/creativeCommissions.js'));
 const gamesRoutes = createLazyRouter(() => import('./routes/games.js'));
+const tabletopRoutes = createLazyRouter(() => import('./routes/tabletop.js'));
 const fableLoomRoutes = createLazyRouter(() => import('./routes/fableLoom.js'));
 const musicVideoRoutes = createLazyRouter(() => import('./routes/musicVideo/index.js'));
 const musicVideoCharacterStyleRoutes = createLazyRouter(() => import('./routes/musicVideoCharacterStyles.js'));
@@ -494,6 +495,7 @@ app.use('/api/continuity', continuityRoutes);
 app.use('/api/creative-director', creativeDirectorRoutes);
 app.use('/api/creative-commission', creativeCommissionRoutes);
 app.use('/api/games', gamesRoutes);
+app.use('/api/tabletop', tabletopRoutes);
 app.use('/api/fableloom', fableLoomRoutes);
 // Before the project router so `/character-styles` is not read as a project id.
 app.use('/api/music-video/character-styles', musicVideoCharacterStyleRoutes);

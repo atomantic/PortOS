@@ -103,6 +103,21 @@ export const RECORD_PIN_FAMILIES = Object.freeze([
       return updateProject(recordId, { imageModelId: null });
     },
   },
+  {
+    family: 'tabletop',
+    table: 'tabletop_games',
+    json: 'data',
+    nameSql: 'name',
+    // Hard-deleted records are already gone; the table has no tombstone column.
+    liveSql: 'TRUE',
+    noun: 'board game',
+    location: 'Board Game → Overview',
+    href: (id) => `/tabletop/${encodeURIComponent(id)}/overview`,
+    clear: async (recordId) => {
+      const { updateTabletopGame } = await import('./tabletop/records.js');
+      return updateTabletopGame(recordId, { imageModelId: null });
+    },
+  },
 ]);
 
 /**
@@ -114,17 +129,17 @@ export const RECORD_PIN_FAMILIES = Object.freeze([
  * `->>` yields SQL NULL for both an absent key and a JSON null, so `IS NOT NULL`
  * returns only rows that carry a pin (rule 2). No index serves it.
  *
- * @param {{table: string, json: string, nameSql: string}} family
+ * @param {{table: string, json: string, nameSql: string, liveSql?: string}} family
  * @returns {string}
  */
-export function pinnedRowsSql({ table, json, nameSql }) {
+export function pinnedRowsSql({ table, json, nameSql, liveSql = 'deleted = FALSE' }) {
   return `SELECT id::text AS id,
           ${nameSql} AS name,
           ${json} ->> 'imageMode' AS image_mode,
           ${json} ->> 'imageModelId' AS image_model_id
      FROM ${table}
     WHERE ${json} ->> 'imageModelId' IS NOT NULL
-      AND deleted = FALSE`;
+      AND ${liveSql}`;
 }
 
 /**
@@ -168,7 +183,7 @@ const scanAllowed = () => !isTestRunner() || isTestDatabase();
  * order so the panel's rows stay stable between reads.
  *
  * One family's query failing must not take the others down (`modelPinAudit`
- * catches at the SOURCE level, which would drop all five together).
+ * catches at the SOURCE level, which would drop every family together).
  *
  * @returns {Promise<Array<object>>}
  */

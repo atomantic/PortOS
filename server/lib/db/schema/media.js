@@ -303,6 +303,19 @@ export const mediaDdl = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_games_app_updated ON games (app_id, updated_at DESC)`,
 
+    // Tabletop (board game) studio records. Components, rulebook sections,
+    // render bookkeeping and writer history live in `data` JSONB; name and
+    // updated_at are mirrored for the list. Machine-local: component art is a
+    // gallery file on this machine, so there is no peer-sync/tombstone shape.
+    `CREATE TABLE IF NOT EXISTS tabletop_games (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_tabletop_games_updated ON tabletop_games (updated_at DESC)`,
+
     // Media asset index (Phase 3.2, issue #1000). One row per generated image
     // or video; the bytes stay on disk (data/images, data/videos) and the
     // sidecar/.json history files remain authoritative — this table is a

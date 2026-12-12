@@ -36,6 +36,7 @@ const SEEDED = {
   sprite: 'pin-audit-sprite',
   musicVideo: 'pin-audit-music-video',
   deck: DECK_ID,
+  tabletop: 'pin-audit-tabletop',
 };
 
 // `deck_cards` cascade from the deck row, so one delete per table is enough.
@@ -56,6 +57,7 @@ const REQUIRED_COLUMNS = {
   sprite: {},
   musicVideo: {},
   deck: { name: 'Pin Audit', kind: 'playing' },
+  tabletop: { name: 'Pin Audit' },
 };
 
 /**
@@ -63,10 +65,12 @@ const REQUIRED_COLUMNS = {
  * serves all five because they differ only in the map above.
  */
 const seed = async (family, { id = SEEDED[family], document = {}, deleted = false } = {}) => {
-  const { table, json } = byFamily[family];
+  const { table, json, liveSql } = byFamily[family];
   const required = REQUIRED_COLUMNS[family];
-  const columns = ['id', ...Object.keys(required), json, 'deleted'];
-  const values = [id, ...Object.values(required), JSON.stringify(document), deleted];
+  // Families without a tombstone column (liveSql is not the deleted filter) are hard-deleted.
+  const includeDeleted = !liveSql;
+  const columns = ['id', ...Object.keys(required), json, ...(includeDeleted ? ['deleted'] : [])];
+  const values = [id, ...Object.values(required), JSON.stringify(document), ...(includeDeleted ? [deleted] : [])];
   await query(
     `INSERT INTO ${table} (${columns.join(', ')})
      VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})`,

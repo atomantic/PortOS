@@ -92,6 +92,7 @@ const CreativeDirectorDetail = lazyWithReload(() => import('./pages/CreativeDire
 const CreativeCommissions = lazyWithReload(() => import('./pages/CreativeCommissions'));
 const CreativeCommissionDetail = lazyWithReload(() => import('./pages/CreativeCommissionDetail'));
 const Game = lazyWithReload(() => import('./pages/Game'));
+const Tabletop = lazyWithReload(() => import('./pages/Tabletop'));
 const MusicVideo = lazyWithReload(() => import('./pages/MusicVideo'));
 const Sprites = lazyWithReload(() => import('./pages/Sprites'));
 const MoodBoards = lazyWithReload(() => import('./pages/MoodBoards'));
@@ -466,6 +467,9 @@ const routeContent = (
           <Route path="html-pages/gallery/:runId/:page" element={<HtmlPages />} />
           <Route path="game" element={<Game />} />
           <Route path="game/:id" element={<Game />} />
+          <Route path="tabletop" element={<Tabletop />} />
+          <Route path="tabletop/:id" element={<Tabletop />} />
+          <Route path="tabletop/:id/:tab" element={<Tabletop />} />
           <Route path="wiki/:tab" element={<Wiki />} />
           <Route path="rapid-reader" element={<RapidReaderPage />} />
           <Route path="rapid-reader/:id" element={<RapidReaderPage />} />

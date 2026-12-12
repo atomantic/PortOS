@@ -83,6 +83,9 @@ const USAGE_SOURCES = Object.freeze([
   { source: 'code-animation', label: 'Code animation', ...table('code_animation_projects', { titleSql: 'title', liveSql: 'TRUE' }),
     href: (id) => `/code-animation/production/${enc(id)}` },
   // Card art lives on each deck_cards row, so a card edit must move the fingerprint too.
+  { source: 'tabletop', label: 'Board game', ...table('tabletop_games', { liveSql: 'TRUE' }),
+    href: (id) => `/tabletop/${enc(id)}/components`,
+    locate: (path) => (path[0] === 'components' ? { role: 'Component art' } : null) },
   { source: 'deck', label: 'Deck', ...table('decks', {
     dataSql: "jsonb_build_object('deck', definition, 'cards', (SELECT COALESCE(jsonb_agg(c.definition ORDER BY c.position), '[]'::jsonb) FROM deck_cards c WHERE c.deck_id = decks.id))",
   }),

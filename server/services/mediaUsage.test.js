@@ -31,6 +31,7 @@ const tables = {
     ] },
   }],
   decks: [{ id: 'deck-1', title: 'Deck', data: { deck: {}, cards: [{ primaryImageRef: 'card-art.png', imageRefs: ['card-art.png'] }] } }],
+  tabletop_games: [{ id: 'tabletop-1', title: 'Harbor', data: { components: [{ primaryImageRef: 'token.png', imageRefs: ['token.png'] }] } }],
   mood_boards: [{
     id: 'mb-1', title: 'Mood', data: { items: [{ mediaKey: 'video:clip-2.mp4' }, { imageUrl: '/data/image-thumbnails/still-a.webp' }, { imageUrl: 'https://example.com/pin.jpg' }] },
   }],
@@ -72,6 +73,7 @@ describe('media usage index', () => {
       { source: 'storyboard', label: 'Storyboard', id: 'sb-1', title: 'Board', role: 'Panel 1', href: '/storyboards/sb-1/panel/p-1' },
     ]);
     expect(index['image:card-art.png'].map((u) => [u.source, u.href])).toEqual([['deck', '/decks/deck-1']]);
+    expect(index['image:token.png'].map((u) => [u.source, u.href, u.role])).toEqual([['tabletop', '/tabletop/tabletop-1/components', 'Component art']]);
     // Unused takes, marks, thumbnails and outside URLs are not uses.
     expect(index['image:draft-take.png']).toBeUndefined();
     expect(index['image:pool-only.png']).toBeUndefined();

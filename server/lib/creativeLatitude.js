@@ -110,6 +110,7 @@ export const CREATIVE_PREFIXES = Object.freeze([
   'music-', // music description, lyrics, music-video scene plans
   'pipeline-', // the whole prose/comic/storyboard/editorial pipeline
   'song-', // Rounds song generation / evaluation / part derivation
+  'tabletop-', // Tabletop studio: board game component and rulebook drafts
   'story-builder-',
   'universe-', // universe builder, vision describe/expand, style reference
   'writers-room-',

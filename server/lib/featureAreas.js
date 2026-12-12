@@ -314,7 +314,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'story-studio', label: 'Story studio',
     navPathPrefixes: [
       '/start-story', '/story-builder', '/rounds', '/writers-room', '/pipeline', '/sharing',
-      '/importer', '/authors', '/universes', '/decks', '/mood-boards', '/storyboards', '/voices', '/fableloom', '/game',
+      '/importer', '/authors', '/universes', '/decks', '/mood-boards', '/storyboards', '/voices', '/fableloom', '/game', '/tabletop',
     ],
     codeGlobs: [
       'server/routes/{pipeline,universeBuilder}/**',
@@ -327,6 +327,13 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/{pipeline,writers-room,storyBuilder,universe,universeBuilder,storyboards,decks,moodBoard,fableloom,games,sharing}/**',
       'client/src/components/importer/**',
       'server/services/{duplicateDetection,roundReferenceAudioImport}*',
+      'server/routes/tabletop*',
+      'server/lib/tabletop/**',
+      'server/services/tabletop/**',
+      'client/src/pages/Tabletop*',
+      'client/src/components/tabletop/**',
+      'client/src/lib/tabletop*',
+      'client/src/services/apiTabletop*',
     ],
   }),
   area({

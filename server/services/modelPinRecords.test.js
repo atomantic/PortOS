@@ -16,6 +16,7 @@ vi.mock('./pipeline/series.js', () => ({ updateSeries: vi.fn() }));
 vi.mock('./sprites/records.js', () => ({ updateRecord: vi.fn() }));
 vi.mock('./decks.js', () => ({ updateDeck: vi.fn() }));
 vi.mock('./musicVideo/projects.js', () => ({ updateProject: vi.fn() }));
+vi.mock('./tabletop/records.js', () => ({ updateTabletopGame: vi.fn() }));
 
 const { query } = await import('../lib/db.js');
 const { updateUniverse } = await import('./universeBuilder/crud.js');
@@ -23,6 +24,7 @@ const { updateSeries } = await import('./pipeline/series.js');
 const { updateRecord } = await import('./sprites/records.js');
 const { updateDeck } = await import('./decks.js');
 const { updateProject } = await import('./musicVideo/projects.js');
+const { updateTabletopGame } = await import('./tabletop/records.js');
 const {
   RECORD_PIN_FAMILIES, clearRecordPin, collectRecordPins, pinnedRowsSql,
 } = await import('./modelPinRecords.js');
@@ -114,7 +116,7 @@ describe('pinnedRowsSql', () => {
   it.each(RECORD_PIN_FAMILIES)('filters $family to pinned, live rows without selecting the document', (family) => {
     const sql = pinnedRowsSql(family);
     expect(sql).toContain(`${family.json} ->> 'imageModelId' IS NOT NULL`);
-    expect(sql).toContain('deleted = FALSE');
+    expect(sql).toContain(family.liveSql || 'deleted = FALSE');
     expect(sql).not.toMatch(new RegExp(`SELECT[^;]*\\b${family.json}\\b\\s*(,|\\n\\s*FROM)`));
     expect(sql).not.toContain('SELECT *');
   });
@@ -129,6 +131,7 @@ describe('clearRecordPin', () => {
     ['sprite', () => updateRecord],
     ['deck', () => updateDeck],
     ['musicVideo', () => updateProject],
+    ['tabletop', () => updateTabletopGame],
   ])('clears only the model field of a %s record', async (family, update) => {
     await clearRecordPin({ family, recordId: 'r-1' });
     expect(update()).toHaveBeenCalledWith('r-1', { imageModelId: null });
