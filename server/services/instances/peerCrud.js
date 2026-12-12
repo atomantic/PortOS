@@ -328,7 +328,7 @@ export async function updatePeer(id, updates, { probe = true } = {}) {
         // re-adopts the DNS name and the user can't revert to IP).
         peer.hostManual = true;
         hostChanged = true;
-        console.log(`🌐 Peer host ${peer.host ? 'set' : 'cleared'}: ${peerLogLabel()}`);
+        console.log(`🌐 Peer host ${normalized ? 'set' : 'cleared'}: ${peerLogLabel()}`);
       }
     }
     // Per-(peer, category) schema-version gaps, populated by syncOrchestrator

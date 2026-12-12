@@ -22,6 +22,7 @@ import {
   ensureTailcatServeSchema,
 } from '../lib/instancesValidation.js';
 import * as instances from '../services/instances.js';
+import { peerLogLabel } from '../services/instances/peerRecord.js';
 import { getSelf, updateSelf } from '../services/instanceIdentity.js';
 // Lazy: the sync orchestrator pulls ~30 modules a boot that never syncs doesn't need.
 const loadSyncOrchestrator = () => import('../services/syncOrchestrator.js');
@@ -169,7 +170,7 @@ router.post('/peers/announce', asyncHandler(async (req, res) => {
   // Derive caller IP from req.ip, stripping ::ffff: prefix for IPv4-mapped addresses
   const rawIp = req.ip || req.socket.remoteAddress || '';
   const address = rawIp.replace(/^::ffff:/, '');
-  console.log(`🌐 Announce received from ${data.instanceId || 'unknown'} (port: ${data.port})`);
+  console.log(`🌐 Announce received from ${peerLogLabel()} (port: ${data.port})`);
   if (!address) throw new ServerError('Could not determine caller IP', { status: 400 });
 
   const result = await instances.handleAnnounce({

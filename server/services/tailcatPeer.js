@@ -17,6 +17,7 @@
  * forward starts so a failed add stays retryable.
  */
 
+import { peerLogLabel } from './instances/peerRecord.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
@@ -697,7 +698,7 @@ async function startAndRegister({
 
   trackForward(entry.id, child, localPort, remotePort);
   child.on('exit', () => {
-    console.log(`🐈 tailcat forward stopped for peer ${peer.id} (${redactTcAddress(entry.tcAddress)})`);
+    console.log(`🐈 tailcat forward stopped for ${peerLogLabel()}`);
   });
   return peer;
 }
@@ -766,7 +767,7 @@ async function retryForward(id, {
     await markForwardFailed(entry.id, err, patchForwardEntry);
     throw err;
   });
-  console.log(`🐈 tailcat forward retried for peer ${peer.id} (${redactTcAddress(entry.tcAddress)})`);
+  console.log(`🐈 tailcat forward retried for ${peerLogLabel()}`);
   return peer;
 }
 
@@ -817,7 +818,7 @@ async function restoreTailcatForwards({
     } catch (err) {
       // Keep the reason on the entry: a boot-time failure is exactly the case
       // nobody is watching, and the retry UI is the only place it resurfaces.
-      console.log(`⚠️ tailcat restore failed for peer ${entry.peerId} — ${redactTailcatDiagnostics(err.message)}`);
+      console.log(`⚠️ tailcat restore failed for ${peerLogLabel()} — ${redactTailcatDiagnostics(err.message)}`);
       await markForwardFailed(entry.id, err);
     }
   }

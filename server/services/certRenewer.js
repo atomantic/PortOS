@@ -65,7 +65,7 @@ async function renewLocked(httpsServer) {
 
   if (!changed) return;
   httpsServer.setSecureContext(credentials);
-  console.log(`🔒 cert renewer: hot-swapped renewed cert for ${meta.hostname}`);
+  console.log(`🔒 cert renewer: hot-swapped renewed cert for this machine`);
 }
 
 const NOOP = () => {};
@@ -80,7 +80,7 @@ export function initCertRenewer(httpsServer) {
   const timer = setInterval(() => renewOnce(httpsServer, 'scheduled run'), RENEW_INTERVAL_MS);
   timer.unref();
 
-  console.log(`🔒 cert renewer: scheduled daily renewal for ${meta.hostname}`);
+  console.log(`🔒 cert renewer: scheduled daily renewal for this machine`);
   return () => {
     clearInterval(timer);
     return inFlight;

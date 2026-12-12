@@ -42,6 +42,7 @@
  * than as divergence, and older peers simply never call our manifest route.
  */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { readJSONFile, ensureDir, atomicWrite, dataPath, PATHS } from '../../lib/fileUtils.js';
 import { computeRecordIntegrity, INTEGRITY_STATUS } from '../../lib/syncIntegrity.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
@@ -363,7 +364,7 @@ export async function runBrainParityCheck({ peerId } = {}) {
   // Sequential, not Promise.all: each peer costs a manifest fetch plus a full
   // read of every local brain store, and a user with several peers shouldn't
   // fan that out at once.
-  for (const peer of targets) {
+  for (const [ordinal, peer] of targets.entries()) {
     const report = await checkPeerBrainParity(peer);
     reports.push(report);
     // Read-modify-write per peer rather than once around the whole sweep. A
@@ -380,7 +381,7 @@ export async function runBrainParityCheck({ peerId } = {}) {
     const detail = report.available
       ? `${report.summary[INTEGRITY_STATUS.LOCAL_ONLY]} local-only, ${report.summary[INTEGRITY_STATUS.PEER_ONLY]} peer-only, ${report.summary[INTEGRITY_STATUS.DIVERGED] - report.summary[INTEGRITY_STATUS.UNKNOWN]} diverged, ${report.summary[INTEGRITY_STATUS.UNKNOWN]} unverified`
       : report.reason;
-    console.log(`🧠🔍 Brain parity vs ${peer.name || peer.id}: ${detail}`);
+    console.log(`🧠🔍 Brain parity vs ${peerLogLabel(ordinal)}: ${detail}`);
   }
 
   return { reports };

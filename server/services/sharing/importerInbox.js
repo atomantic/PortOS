@@ -1,5 +1,6 @@
 /** Serialize shared-inbox changes and promote verified manifests into live state. */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { EventEmitter } from 'events';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
@@ -101,7 +102,7 @@ export async function applyInbox(bucket, manifest, manifestFilename, records) {
           const createdMs = it.createdAt ? Date.parse(it.createdAt) : NaN;
           if (!Number.isFinite(createdMs)) return true;
           if (createdMs >= cullThresholdMs) return true;
-          console.log(`🧹 sharing: bucket=${bucket.name} culled rotation-orphan inbox row source="${incomingSource}" recordKind=${sub.recordKind} recordId=${sub.recordId} oldSender=${it.senderInstanceId || 'null'} newSender=${senderId || 'null'}`);
+          console.log(`🧹 sharing: bucket=${bucket.name} culled rotation-orphan inbox row from ${peerLogLabel()} recordKind=${sub.recordKind} recordId=${sub.recordId}`);
           return false;
         });
         if (inbox.items.length !== beforeLen) inboxMutatedPreWrite = true;

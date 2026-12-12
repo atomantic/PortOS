@@ -150,14 +150,14 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
     const cursor = await readCursors((cursors) => {
       cursorGeneration = getPostgresCursorGeneration();
       const raw = { ...(cursors[peerId] || {}) };
-      return detectCursorReset(raw, peer);
+      return detectCursorReset(raw, peer, peerOrdinal);
     });
 
     // --- Brain sync (delta-based) ---
     let brainResult = { brainSeq: cursor.brainSeq ?? 0, totalApplied: 0 };
     if (categories.brain) {
       attemptedCategories += 1;
-      brainResult = await syncBrainFromPeer(peer, cursor);
+      brainResult = await syncBrainFromPeer(peer, cursor, peerOrdinal);
       reportApplied('brain', brainResult.totalApplied);
     }
 
@@ -167,7 +167,7 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
       const isPostgres = getBackendName() === 'postgres';
       if (isPostgres) {
         attemptedCategories += 1;
-        memoryResult = await syncMemoryFromPeer(peer, cursor);
+        memoryResult = await syncMemoryFromPeer(peer, cursor, peerOrdinal);
         reportApplied('memory', memoryResult.totalApplied);
       }
     }
@@ -178,7 +178,7 @@ export async function syncWithPeer(peer, { logStart = true, onCategoryFailure, p
       const isPostgres = getBackendName() === 'postgres';
       if (isPostgres) {
         attemptedCategories += 1;
-        catalogResult = await syncCatalogFromPeer(peer, peerId, cursor);
+        catalogResult = await syncCatalogFromPeer(peer, peerId, cursor, peerOrdinal);
         reportApplied('catalog', catalogResult.totalApplied);
         // Pull media bytes in the background so large downloads don't hold this sync lock.
         if (!catalogResult.blockedBySchema) void pullMissingCatalogMediaBytes(peer, { applied: catalogResult.totalApplied });

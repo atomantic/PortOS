@@ -1,5 +1,6 @@
 /** Fetch, verify, and publish missing assets from configured federation peers. */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { link, stat } from 'fs/promises';
@@ -184,7 +185,7 @@ export async function pullMissingAssetsFromPeer(senderInstanceId, missingAssets,
   // PortOS's stated security model.
   const peer = await findPeerById(senderInstanceId);
   if (!peer) {
-    console.log(`⚠️ peerSync: can't pull assets — peer ${senderInstanceId} not in registry`);
+    console.log(`⚠️ peerSync: can't pull assets — ${peerLogLabel()} not in registry`);
     return;
   }
   const base = peerBaseUrl(peer);
@@ -196,7 +197,7 @@ export async function pullMissingAssetsFromPeer(senderInstanceId, missingAssets,
   const lookupVideoThumbnail = createVideoThumbnailLookup();
   await mapWithConcurrency(eligible, ASSET_PULL_CONCURRENCY, (entry) =>
     pullOneAsset(peer, base, entry, includeMismatched, lookupVideoThumbnail).catch((err) => {
-      console.log(`⚠️ peerSync: asset pull ${entry.filename} from ${peer.name || senderInstanceId} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: asset pull ${entry.filename} from ${peerLogLabel()} failed: ${err.message}`);
     }),
   );
 }
@@ -323,13 +324,13 @@ export async function pullMissingWorkBodies(senderInstanceId, missingBodies) {
   if (!isStr(senderInstanceId) || !Array.isArray(missingBodies) || missingBodies.length === 0) return;
   const peer = await findPeerById(senderInstanceId);
   if (!peer) {
-    console.log(`⚠️ peerSync: can't pull draft bodies — peer ${senderInstanceId} not in registry`);
+    console.log(`⚠️ peerSync: can't pull draft bodies — ${peerLogLabel()} not in registry`);
     return;
   }
   const base = peerBaseUrl(peer);
   await mapWithConcurrency(missingBodies, ASSET_PULL_CONCURRENCY, (entry) =>
     pullOneWorkBody(peer, base, entry).catch((err) => {
-      console.log(`⚠️ peerSync: draft-body pull ${entry?.draftId} from ${peer.name || senderInstanceId} failed: ${err.message}`);
+      console.log(`⚠️ peerSync: draft-body pull ${entry?.draftId} from ${peerLogLabel()} failed: ${err.message}`);
     }),
   );
 }
@@ -366,7 +367,7 @@ async function pullOneWorkBody(peer, base, entry) {
       kind: WRITERS_ROOM_DRAFT_ASSET_KIND,
       peerId: peer.instanceId,
     });
-    console.log(`📥 peerSync: pulled draft body ${safeLabel} from ${peer.name || peer.instanceId} (${buffer.length} bytes)`);
+    console.log(`📥 peerSync: pulled draft body ${safeLabel} from ${peerLogLabel()} (${buffer.length} bytes)`);
   } finally {
     inflightPulls.delete(key);
   }
@@ -475,7 +476,7 @@ async function finishPulledAsset(peer, base, entry, fullPath, safeName, size, is
     kind: entry.kind,
     peerId: peer.instanceId,
   });
-  console.log(`📥 peerSync: pulled ${entry.kind}/${safeName} from ${peer.name || peer.instanceId} (${size} bytes)`);
+  console.log(`📥 peerSync: pulled ${entry.kind}/${safeName} from ${peerLogLabel()} (${size} bytes)`);
   // After a successful image pull, also fetch the gen-params sidecar if present
   // on the sender. Best-effort: the image is already safely written above;
   // a missing sidecar just means the image lands in Unsorted without a prompt.

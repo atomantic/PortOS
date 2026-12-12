@@ -9,6 +9,7 @@
  * cadence for the categories the frames carry.
  */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { io } from '../../lib/realtime/nodeClient.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
@@ -20,6 +21,7 @@ import { isPlainObject } from '../../lib/objects.js';
 const peerConnections = new Map();
 
 const CONNECT_TIMEOUT_MS = 5000;
+const DEFAULT_SOCKET_PATH = '/socket.io/';
 
 // Relay payloads are peer-controlled — on a password-free install an announced
 // peer is any LAN host — so only a plain object with a string id is an agent.
@@ -44,7 +46,7 @@ export function connectToPeer(peer) {
   const existing = peerConnections.get(peer.id);
   if (existing) {
     if (existing.identity === identity) return;
-    console.log(`🔗 Peer relay reopening for ${peer.name}: this install's identity changed`);
+    console.log(`🔗 Peer relay reopening for ${peerLogLabel()}: this install's identity changed`);
     disconnectFromPeer(peer.id);
   }
 
@@ -54,6 +56,7 @@ export function connectToPeer(peer) {
     reconnectionAttempts: 5,
     reconnectionDelay: 5000,
     timeout: CONNECT_TIMEOUT_MS,
+    path: DEFAULT_SOCKET_PATH,
     ...socketOptions
   });
 
@@ -79,7 +82,7 @@ export function connectToPeer(peer) {
   peerConnections.set(peer.id, conn);
 
   socket.on('connect', () => {
-    console.log(`🔗 Peer relay connected: ${peer.name} (${url})`);
+    console.log(`🔗 Peer relay connected: ${peerLogLabel()} (${socketOptions.path ?? DEFAULT_SOCKET_PATH})`);
     socket.emit('cos:subscribe');
 
     // Fetch initial agent state via HTTP
@@ -87,7 +90,7 @@ export function connectToPeer(peer) {
   });
 
   socket.on('disconnect', () => {
-    console.log(`🔗 Peer relay disconnected: ${peer.name}`);
+    console.log(`🔗 Peer relay disconnected: ${peerLogLabel()}`);
     setRealtime(conn, peer.id, null);
     conn.agents.clear();
     instanceEvents.emit('peer:agents:updated', { peerId: peer.id, agents: [] });
@@ -99,7 +102,7 @@ export function connectToPeer(peer) {
     try {
       handler(data);
     } catch (err) {
-      console.error(`❌ Peer relay ${event} from ${peer.name} failed: ${err.message}`);
+      console.error(`❌ Peer relay ${event} from ${peerLogLabel()} failed: ${err.message}`);
     }
   });
 
@@ -118,7 +121,7 @@ export function connectToPeer(peer) {
     conn.syncQueue = conn.syncQueue
       .then(() => import('./peerSyncEvents.js'))
       .then((m) => m.applyPeerSyncEvent({ id: peer.id, name: peer.name }, data))
-      .catch((err) => console.error(`❌ Peer relay peer:sync:event from ${peer.name} failed: ${err.message}`));
+      .catch((err) => console.error(`❌ Peer relay peer:sync:event from ${peerLogLabel()} failed: ${err.message}`));
   });
 
   // Agent spawned
@@ -204,7 +207,7 @@ async function fetchPeerAgents(conn) {
       peerId: peer.id,
       agents: Array.from(conn.agents.values())
     });
-    console.log(`🔗 Peer ${peer.name}: ${agents.length} active agent(s)`);
+    console.log(`🔗 Peer relay for ${peerLogLabel()}: ${agents.length} active agent(s)`);
   }).catch(() => {
     // Silent — agents will populate via socket events
   });
@@ -222,5 +225,5 @@ export function disconnectFromPeer(peerId) {
   conn.agents.clear();
   peerConnections.delete(peerId);
   instanceEvents.emit('peer:agents:updated', { peerId, agents: [] });
-  console.log(`🔗 Peer relay cleaned up: ${conn.peer.name}`);
+  console.log(`🔗 Peer relay cleaned up: ${peerLogLabel()}`);
 }

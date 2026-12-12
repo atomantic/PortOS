@@ -71,13 +71,14 @@ describe('runBrainParitySweep', () => {
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('unverified'))
   })
 
-  it('logs all flagged records and peer names alongside timestamp ties', async () => {
+  it('logs flagged record and timestamp tie counts without peer names', async () => {
     const check = vi.fn().mockResolvedValue({ reports: [peerReport({
       summary: { total: 6, 'in-parity': 0, 'local-only': 5, 'peer-only': 0, diverged: 1, unknown: 1 }
     })] })
     const result = await runBrainParitySweep({ check })
     expect(result).toMatchObject({ outOfParityRecords: 6, timestampTieRecords: 1 })
-    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/6 record\(s\) flagged, 1 timestamp tie\(s\) unverified.*Peer One/))
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/6 record\(s\) flagged, 1 timestamp tie\(s\) unverified/))
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Peer One'))
   })
 
   it('does not treat an unverified checksum as divergence', async () => {

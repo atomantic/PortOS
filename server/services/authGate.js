@@ -1,3 +1,4 @@
+import { peerLogLabel } from './instances/peerRecord.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import * as authService from './auth.js';
 import { isAuthEnabled, verifyPassword, verifyRequestSession, verifyRequestSessionIdentity } from './auth.js';
@@ -85,7 +86,7 @@ const warnIfPairedPeerUsedBasic = async (headers) => {
   const peer = await pairedPeerFor(instanceId);
   if (!peer) return;
   warnedBasicPeers.add(instanceId);
-  console.warn(`⚠️ Paired peer ${peer.name || peer.id} authenticated with the instance password instead of its pair credential — pair it again, then remove the stored password on that machine`);
+  console.warn(`⚠️ Paired ${peerLogLabel()} authenticated with the instance password instead of its pair credential — pair it again, then remove the stored password on that machine`);
 };
 
 // Logged once per peer + method + path per process (bounded): an older or
@@ -98,7 +99,7 @@ const refusePeerScope = (req, res, path, peer) => {
   if (!warnedPeerScope.has(key)) {
     if (warnedPeerScope.size >= WARNED_PEER_SCOPE_MAX) warnedPeerScope.clear();
     warnedPeerScope.add(key);
-    console.warn(`⛔ Peer ${peer.name || peer.id} refused outside the federation surface: ${req.method} ${path}`);
+    console.warn(`⛔ Refused ${peerLogLabel()} outside the federation surface: ${req.method} ${path}`);
   }
   if (path.startsWith('/data/')) {
     res.status(403).type('text/plain').send('Forbidden');

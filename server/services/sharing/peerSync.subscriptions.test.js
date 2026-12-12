@@ -811,7 +811,7 @@ describe('peerSync', () => {
       await __drainForTests();
       expect(await findPeerSubscription('peer-a', 'series', 'ser-1')).not.toBeNull();
       const logged = errorLog.mock.calls.flat().join(' ');
-      expect(logged).toContain('backfill inventory unavailable for universe → A');
+      expect(logged).toContain('backfill inventory unavailable for universe → peer');
       expect(logged).toContain('private inventory details');
       log.mockRestore();
       errorLog.mockRestore();

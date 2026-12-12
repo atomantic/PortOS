@@ -15,6 +15,7 @@
  * before it existed: it re-derives "missing" from disk and the DB each sweep,
  * not from the envelope.
  */
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
@@ -119,7 +120,7 @@ export async function pullMissingCatalogMediaBytes(peer, { applied = 0, now = Da
     if (missing.length === 0) return 0;
     if (peer.mediaSyncMode === 'host') {
       const remaining = (await hostFromPeer(peer, missing, now)).length;
-      console.log(`📡 Catalog media from ${peer.name || peerId} (host mode): ${missing.length} not local, ${remaining} with no host`);
+      console.log(`📡 Catalog media from ${peerLogLabel()} (host mode): ${missing.length} not local, ${remaining} with no host`);
       return remaining;
     }
     // Image keys name gallery files; a reference kept only as an upload lives in
@@ -130,10 +131,10 @@ export async function pullMissingCatalogMediaBytes(peer, { applied = 0, now = Da
     const stillImages = images.filter((e) => !isPresent({ mediaKey: e.filename, kind: e.catalogKind }));
     await pullBatch(peerId, stillImages.map((e) => ({ ...e, kind: 'image-ref' })), now);
     const remaining = missing.filter((m) => !isPresent(m)).length;
-    console.log(`📥 Catalog media bytes from ${peer.name || peerId}: ${missing.length} missing, ${remaining} still missing`);
+    console.log(`📥 Catalog media bytes from ${peerLogLabel()}: ${missing.length} missing, ${remaining} still missing`);
     return remaining;
   } catch (err) {
-    console.log(`⚠️ Catalog media bytes sweep for ${peer.name || peerId} failed: ${err.message}`);
+    console.log(`⚠️ Catalog media bytes sweep for ${peerLogLabel()} failed: ${err.message}`);
     return null;
   } finally {
     inFlight.delete(peerId);

@@ -21,6 +21,7 @@
  * local copy on pull, and excluded from `sidecarGenParamsHash`.
  */
 
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils.js';
@@ -141,7 +142,7 @@ export async function pullSidecarForImage(peer, base, imageFilename) {
   const hostedIndex = await listHostedEntries();
   const written = await sidecarEditQueue(safeName, async () => {
     const local = await readJSONFile(sidecarPath, null, { strict: true }).catch((err) => {
-      console.warn(`⚠️ peerSync: kept unreadable sidecar ${sidecarName}; not replaced from ${peer.name || peer.instanceId}: ${err.message}`);
+      console.warn(`⚠️ peerSync: kept unreadable sidecar ${sidecarName}; not replaced from ${peerLogLabel()}: ${err.message}`);
       return undefined;
     });
     if (local === undefined) return false;
@@ -150,7 +151,7 @@ export async function pullSidecarForImage(peer, base, imageFilename) {
   });
   if (!written) return false;
   await import('../mediaAssetIndex/index.js').then(m => m.indexImage({ filename: imageFilename })).catch(err => console.error(`❌ Media index sidecar refresh: ${err.message}`));
-  console.log(`📥 peerSync: pulled sidecar ${sidecarName} from ${peer.name || peer.instanceId}`);
+  console.log(`📥 peerSync: pulled sidecar ${sidecarName} from ${peerLogLabel()}`);
   return true;
 }
 

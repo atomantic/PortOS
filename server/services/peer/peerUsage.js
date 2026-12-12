@@ -32,6 +32,7 @@
  */
 
 import { join } from 'path';
+import { peerLogLabel } from '../instances/peerRecord.js';
 import { stat } from 'fs/promises';
 import { atomicWrite, readJSONFile, dataPath, PATHS } from '../../lib/fileUtils.js';
 import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
@@ -1315,7 +1316,7 @@ export async function forgetInstanceUsage(instanceId) {
     const removed = Object.hasOwn(store.instances, instanceId);
     delete store.instances[instanceId];
     await writeStore(store);
-    console.log(`🔄 Usage sync: retired digest for instance ${instanceId}`);
+    console.log(`🔄 Usage sync: retired digest for ${peerLogLabel()}`);
     return { removed };
   });
 }

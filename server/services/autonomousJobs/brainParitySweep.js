@@ -114,11 +114,9 @@ export async function runBrainParitySweep({ check } = {}) {
   } else if (outOfParityPeers.length === 0) {
     console.log(`🧠🔍 Brain parity sweep: ${peers.length} peer(s) checked, none out of parity (${peersUnavailable} unavailable)`)
   } else if (peersWithTimestampTies > 0) {
-    const names = outOfParityPeers.map((p) => p.peerName || p.peerId).join(', ')
-    console.log(`🧠🔍 Brain parity sweep: ${outOfParityPeers.length}/${peers.length} peer(s) need review (${outOfParityRecords} record(s) flagged, ${timestampTieRecords} timestamp tie(s) unverified, ${peersUnavailable} unavailable) — ${names}`)
+    console.log(`🧠🔍 Brain parity sweep: ${outOfParityPeers.length}/${peers.length} peer(s) need review (${outOfParityRecords} record(s) flagged, ${timestampTieRecords} timestamp tie(s) unverified, ${peersUnavailable} unavailable)`)
   } else {
-    const names = outOfParityPeers.map((p) => p.peerName || p.peerId).join(', ')
-    console.log(`🧠🔍 Brain parity sweep: ${outOfParityPeers.length}/${peers.length} peer(s) out of parity (${outOfParityRecords} record(s)) — ${names}`)
+    console.log(`🧠🔍 Brain parity sweep: ${outOfParityPeers.length}/${peers.length} peer(s) out of parity (${outOfParityRecords} record(s))`)
   }
 
   return summary
