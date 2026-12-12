@@ -908,6 +908,26 @@ describe('StoryBuilder — detail stepper', () => {
     expect(screen.getByRole('heading', { name: 'Idea' })).toBeTruthy();
   });
 
+  it.each([
+    ['characters', 'universe'], ['universeAesthetic', 'universe'],
+    ['plotArc', 'series'], ['readerMap', 'series'], ['issues', 'series'],
+  ])('shows and retries a failed %s record read', async (step, kind) => {
+    const { fireEvent } = await import('@testing-library/react');
+    api.getStorySession.mockResolvedValue({ id: 'stb-1', title: 'X', currentStep: step, universeId: 'u1', seriesId: 's1', steps: mkSteps(), staleSteps: [] });
+    const failed = kind === 'universe' ? api.getUniverse : api.getPipelineSeries;
+    const other = kind === 'universe' ? api.getPipelineSeries : api.getUniverse;
+    failed.mockRejectedValueOnce(new Error('Temporary failure'));
+    renderAt(`/story-builder/stb-1/${step}`);
+    expect(await screen.findByText(/Could not load .*Temporary failure/)).toBeTruthy();
+    expect(screen.queryByText(/No characters yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(failed).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Temporary failure/)).toBeNull());
+    expect(other).toHaveBeenCalledTimes(1);
+    if (step === 'characters') expect(await screen.findByText(/No characters yet/)).toBeTruthy();
+    if (step === 'plotArc') expect(await screen.findByTestId('arc-canvas')).toBeTruthy();
+  });
+
   it('characters step: renders a per-character preview slot and generates a styled preview image', async () => {
     const { fireEvent } = await import('@testing-library/react');
     api.getStorySession.mockResolvedValue({

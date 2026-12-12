@@ -436,6 +436,7 @@ function IssuesPanel({ session, series, issues, issuesState, issuesError, retryI
 
 export default function StepPanel({
   session, universe, series, issues, issuesState, issuesError, retryIssues,
+  universeRead, retryUniverse, seriesRead, retrySeries,
   stepId, locked, onChanged, onSeriesUpdate, onIssuesUpdate, onFlushPending,
   onRegisterDraftFlush, onUniverseCharRef, onSessionFields, onUniverseUpdate,
 }) {
@@ -515,6 +516,14 @@ export default function StepPanel({
   });
 
   const editUniverse = !locked && universe?.id ? true : undefined;
+
+  const needsUniverse = ['universeAesthetic', 'characters'].includes(stepId) && session.universeId;
+  const needsSeries = ['plotArc', 'readerMap', 'issues'].includes(stepId) && session.seriesId;
+  const recordRead = needsUniverse ? universeRead : needsSeries ? seriesRead : null;
+  if (recordRead?.state === 'error') {
+    return <ListLoadError what={needsUniverse ? 'universe' : 'series'} error={recordRead.error} onRetry={needsUniverse ? retryUniverse : retrySeries} />;
+  }
+  if (recordRead && recordRead.state !== 'ready') return <p className="text-sm text-gray-400">Loading {needsUniverse ? 'universe' : 'series'}…</p>;
 
   if (stepId === 'idea') {
     return (

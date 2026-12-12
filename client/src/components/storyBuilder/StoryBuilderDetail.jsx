@@ -35,7 +35,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
   const {
     steps, manifestError, sessionError, sessionMissing, readBusy,
     session, staleSteps, syncDrift, universe, setUniverse, series, issues,
-    issuesResource, loading, syncBusy, activeRuns,
+    issuesResource, universeRead, retryUniverse, seriesRead, retrySeries, loading, syncBusy, activeRuns,
     reload, loadDetail, applyUniverseCharRef, applySessionFields,
     updateSeriesFromServer, handleIssuesUpdate, flushPending, registerDraftFlush,
     stepIds, activeStepId, activeIdx, activeStep, stepState, isStale,
@@ -260,6 +260,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
               </details>
               <StepPanel
                 session={session} universe={universe} series={series} issues={issues}
+                universeRead={universeRead} retryUniverse={retryUniverse} seriesRead={seriesRead} retrySeries={retrySeries}
                 issuesState={session?.seriesId ? issuesResource.state : 'ready'} issuesError={issuesResource.error} retryIssues={issuesResource.retry}
                 stepId={activeStepId} locked={stepState.locked} onChanged={reload}
                 onSeriesUpdate={updateSeriesFromServer}
