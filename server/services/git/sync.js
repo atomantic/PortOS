@@ -44,7 +44,7 @@ async function updateBranchesAdmitted(dir) {
   // Update non-current branches via fetch refspec (no checkout needed)
   for (const branch of trackBranches.filter(b => b !== currentBranch)) {
     const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true });
-    results[branch] = (r.stderr?.includes('fatal') || r.stderr?.includes('rejected')) ? 'failed' : 'updated';
+    results[branch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
   }
 
   // Update current branch if it's one of the tracked branches — requires merge
@@ -54,7 +54,7 @@ async function updateBranchesAdmitted(dir) {
       results[currentBranch] = 'skipped-dirty';
     } else {
       const r = await execGit(['merge', '--ff-only', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
-      results[currentBranch] = r.stderr?.includes('fatal') ? 'failed' : 'updated';
+      results[currentBranch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
     }
   }
 

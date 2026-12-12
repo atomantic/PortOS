@@ -88,6 +88,21 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('GitTab branch updates', () => {
+  it.each([
+    ['failed', 'error'],
+    ['skipped-dirty', 'neutral'],
+    ['updated', 'success'],
+  ])('reports %s branch outcomes with the appropriate toast', async (outcome, kind) => {
+    updateBranches.mockResolvedValue({ currentBranch: 'main', main: 'updated', feature: outcome });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Fetch branches' }));
+    const message = `Branch update results — main: updated, feature: ${outcome}`;
+    await waitFor(() => expect(kind === 'neutral' ? toast : toast[kind]).toHaveBeenCalledWith(message));
+    if (kind !== 'success') expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 describe('GitTab rebase and push', () => {
   const aheadDefault = {
     ...GIT_INFO, branch: 'main', status: { clean: true, files: [] }, originComparison: { ahead: 1, behind: 11 },
