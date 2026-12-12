@@ -37,13 +37,22 @@ import socket from '../services/socket';
 installMusicVideoPageHooks();
 beforeAll(async () => {
   // Keep cold Vite transforms out of interaction waits on a loaded test host.
-  await Promise.all([
-    import('../components/musicVideo/ProjectWorkspace.jsx'),
-    import('../components/musicVideo/stages/ReviewStage.jsx'),
-  ]);
+  await import('../components/musicVideo/stages/ReviewStage.jsx');
 });
 
 describe('MusicVideo project load recovery (#9761)', () => {
+  it('reports workspace readiness when a selected project never loads', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP, PROJECT_NO_CLIP]);
+    renderMV();
+    await selectProject(PROJECT_WITH_CLIP.id);
+    getMusicVideoProject.mockImplementationOnce(() => new Promise(() => {}));
+
+    await expect(selectProject(PROJECT_NO_CLIP.id)).rejects.toThrow(
+      `Project workspace for "${PROJECT_NO_CLIP.id}" did not mount`,
+    );
+    expect(getMusicVideoProject).toHaveBeenLastCalledWith(PROJECT_NO_CLIP.id, { silent: true });
+  });
+
   it.each(['/music-video', '/music-video/mv-2/board'])('keeps failures visible and recovers without changing %s', async (path) => {
     let resolveRetry;
     listMusicVideoProjects
