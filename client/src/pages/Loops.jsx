@@ -312,7 +312,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
         />
         <div className="flex-1 min-w-0 @container/card">
           <div className="min-w-0">
-            <span className="block text-sm font-medium text-gray-200 line-clamp-2 break-words" title={loop.name}>{loop.name}</span>
+            <span className="block text-sm font-medium text-gray-200 line-clamp-2 break-words" style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }} title={loop.name}>{loop.name}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
             <StatusBadge loop={loop} />
