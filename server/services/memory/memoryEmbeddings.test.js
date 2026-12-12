@@ -7,6 +7,7 @@ const getCosConfig = vi.fn();
 const getProviderById = vi.fn();
 const summarizeForEmbedding = vi.fn();
 const getSettings = vi.fn();
+const getOllamaBaseUrl = vi.fn();
 const settingsEvents = new EventEmitter();
 
 vi.mock('../cos/cosState.js', () => ({ getConfig: getCosConfig }));
@@ -15,7 +16,7 @@ vi.mock('../settings.js', () => ({ getSettings, settingsEvents }));
 // The managers own the base URLs the catalog embedder (embeddings.js) uses.
 const OLLAMA_BASE = 'http://192.0.2.10:11434';
 const LMSTUDIO_BASE = 'http://192.0.2.20:1234';
-vi.mock('../ollamaManager.js', () => ({ getBaseUrl: () => OLLAMA_BASE }));
+vi.mock('../ollamaManager.js', () => ({ getBaseUrl: getOllamaBaseUrl }));
 vi.mock('../lmStudioManager.js', () => ({ getBaseUrl: () => LMSTUDIO_BASE }));
 // generateMemoryEmbedding dynamically imports this for over-budget records.
 vi.mock('./memorySummarizer.js', () => ({ summarizeForEmbedding }));
@@ -39,6 +40,7 @@ beforeEach(async () => {
   settingsEvents.removeAllListeners();
   // Default: settings.embeddings never saved → legacy CoS config resolves.
   getSettings.mockResolvedValue({});
+  getOllamaBaseUrl.mockReturnValue(OLLAMA_BASE);
   embeddings = await import('./memoryEmbeddings.js');
   embeddings.reinitialize(); // clear cached config between tests
 });
@@ -66,6 +68,28 @@ const ollamaFetch = (v1ModelIds) => (url) => {
 };
 
 describe('memoryEmbeddings — provider-aware config (Ollama vs LM Studio)', () => {
+  it('uses native IPv4 Ollama when localhost reaches a different daemon', async () => {
+    const { managedOllamaBaseUrl } = await import('../../lib/ollamaContext.js');
+    getOllamaBaseUrl.mockReturnValue(managedOllamaBaseUrl({}));
+    getSettings.mockResolvedValue({ embeddings: { provider: 'ollama', model: 'nomic-embed-text' } });
+    const vector = Array(768).fill(0.125);
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const { hostname, pathname } = new URL(url);
+      if (pathname === '/api/v0/models') return new Response(null, { status: 404 });
+      if (hostname !== '127.0.0.1') {
+        return pathname === '/v1/models'
+          ? mockModelsResponse([])
+          : new Response(JSON.stringify({ error: { message: "model 'nomic-embed-text' not found" } }), { status: 404 });
+      }
+      return pathname === '/v1/models'
+        ? mockModelsResponse(['nomic-embed-text:latest'])
+        : okJson({ data: [{ embedding: vector }] });
+    });
+
+    expect(await embeddings.checkAvailability()).toMatchObject({ modelPresent: true, provider: 'ollama' });
+    expect(await embeddings.generateEmbedding('A synthetic memory')).toEqual(vector);
+  });
+
   it('uses the configured model for a non-LM-Studio backend and reports modelPresent', async () => {
     getCosConfig.mockResolvedValue({ embeddingProviderId: 'ollama', embeddingModel: 'nomic-embed-text' });
     getProviderById.mockResolvedValue({ id: 'ollama', endpoint: 'http://localhost:11434/v1' });

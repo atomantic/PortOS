@@ -5,6 +5,8 @@ import {
   describeOllamaContextOverflow,
   describeOllamaContextTooSmall,
   isSameOllamaDaemon,
+  managedOllamaBaseUrl,
+  normalizeOllamaBaseUrl,
   parseOllamaContextOverflow,
   resolveOllamaContextLength,
   withOllamaContextEnv
@@ -27,6 +29,19 @@ const CLAUDE_OLLAMA_HARNESS_IDS = ['claude-ollama', 'claude-ollama-tui']
 // must clear that envelope with headroom — a window BELOW it turns a slow run
 // into a refused one (`exceed_context_size_error`).
 const STAGE_3_PROMPT_ENVELOPE = 100_000
+
+describe('managedOllamaBaseUrl', () => {
+  it('uses IPv4 loopback without a hostname lookup when no endpoint is configured', () => {
+    expect(managedOllamaBaseUrl({})).toBe('http://127.0.0.1:11434')
+    expect(normalizeOllamaBaseUrl('')).toBe('http://127.0.0.1:11434')
+  })
+
+  it('keeps explicit URL and host overrides, including IPv6', () => {
+    expect(managedOllamaBaseUrl({ OLLAMA_URL: 'http://[::1]:11434', OLLAMA_HOST: 'other:11435' }))
+      .toBe('http://[::1]:11434')
+    expect(managedOllamaBaseUrl({ OLLAMA_HOST: 'other:11435' })).toBe('other:11435')
+  })
+})
 
 describe('resolveOllamaContextLength', () => {
   it('prefers the provider numCtx over the ambient env', () => {
