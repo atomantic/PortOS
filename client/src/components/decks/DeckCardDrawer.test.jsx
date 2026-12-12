@@ -91,7 +91,7 @@ describe('DeckCardDrawer review', () => {
     const onSave = vi.fn();
     const { rerender } = renderDrawer({ card: { ...card, imageRefs: ['fool-v1.png'] }, onSave });
     screen.getByRole('button', { name: /approve v1/i }).click();
-    expect(onSave).toHaveBeenCalledWith({ approved: true });
+    expect(onSave).toHaveBeenCalledWith({ approved: true, approvalImageRef: 'fool-v1.png' });
 
     rerender(
       <DeckCardDrawer deck={deck} card={{ ...card, imageRefs: ['fool-v1.png'], approvedImageRef: 'fool-v1.png' }} open inFlight={null} onClose={vi.fn()} onSave={onSave} onRender={vi.fn()} onPreview={vi.fn()} />,

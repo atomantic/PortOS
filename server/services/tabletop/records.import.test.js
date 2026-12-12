@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { tabletopCardBackFor } from '../../lib/tabletop/tabletopTemplates.js';
 import { mergeImportedComponents } from './records.js';
 
 const existing = {
@@ -26,6 +27,7 @@ describe('mergeImportedComponents', () => {
     const entry = {
       ...existing,
       name: 'Ace of Hearts, revised',
+      group: 'Renamed source deck',
       text: '',
       notes: '',
       imageRefs: ['ace.png', 'ace-v2.png'],
@@ -39,6 +41,7 @@ describe('mergeImportedComponents', () => {
     expect(components[0]).toMatchObject({
       id: 'cmp-1',
       name: 'Ace of Hearts, revised',
+      group: 'Night deck',
       text: 'Draw a card.',
       notes: 'Designer note',
       primaryImageRef: 'ace-v2.png',
@@ -54,6 +57,15 @@ describe('mergeImportedComponents', () => {
     expect(first.components).toHaveLength(1);
     expect(first.components[0].status).toBe('approved');
     expect(first.components[0].text).toBe('Draw a card.');
+  });
+
+  it('selects the backing artwork from the right imported deck when names match', () => {
+    const back = { ...existing, id: 'cmp-b1', cardBack: true, source: { deckId: 'deck-1', cardKey: 'back' } };
+    const other = { ...back, id: 'cmp-b2', source: { deckId: 'deck-2', cardKey: 'back' } };
+    expect(tabletopCardBackFor(existing, [other, back])).toBe(back);
+    expect(tabletopCardBackFor(existing, [other])).toBeNull();
+    const custom = { ...back, group: 'Custom', source: null };
+    expect(tabletopCardBackFor({ ...existing, group: 'Custom' }, [other, back, custom])).toBe(custom);
   });
 
   it('adds a source it has not seen, then refreshes that add within the same batch', () => {

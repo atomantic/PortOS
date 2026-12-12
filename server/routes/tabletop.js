@@ -136,12 +136,12 @@ router.put('/:id/rules', asyncHandler(async (req, res) => {
 router.get('/:id/print.pdf', asyncHandler(async (req, res) => {
   const query = validateRequest(printPdfQuerySchema.omit({ trim: true }), req.query);
   const { buildTabletopPrintPdf } = await print();
-  const { bytes, filename } = await buildTabletopPrintPdf(gameId(req), {
+  const result = await buildTabletopPrintPdf(gameId(req), {
     ...printOptionsFromQuery(query),
     approvedOnly: query.approvedOnly === '1',
     rulebook: query.rulebook !== '0',
   });
-  sendExportDownload(res, { bytes, filename });
+  sendExportDownload(res, result);
 }));
 
 // Batch or single render: `{ componentIds?, onlyMissing?, mode?, model? }` →

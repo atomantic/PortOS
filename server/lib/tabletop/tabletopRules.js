@@ -125,10 +125,8 @@ export function checkTabletopRules(rules, game) {
     if (c.not) checkCondition(`${path}.not`, c.not);
     if ('left' in c) { checkValue(`${path}.left`, c.left); checkValue(`${path}.right`, c.right); }
   };
-  let endsByEffect = false;
   const checkEffects = (path, effects) => list(effects).forEach((e, i) => {
     const p = `${path}[${i}]`;
-    if (e?.op === 'endGame') endsByEffect = true;
     if (e.op === 'move') {
       checkZone(`${p}.from`, e.from);
       checkZone(`${p}.to`, e.to);
@@ -205,9 +203,6 @@ export function checkTabletopRules(rules, game) {
   if (rules.end?.scoreResource) checkResource('end.scoreResource', rules.end.scoreResource);
   else warning('end.scoreResource', 'No score resource: a game that reaches the round limit ends in a draw');
   list(rules.end?.triggers).forEach((t, i) => checkCondition(`end.triggers[${i}].when`, t.when));
-  if (!list(rules.end?.triggers).length && !endsByEffect) {
-    warning('end', 'Nothing ends the game early: every match runs to the round limit');
-  }
   return issues;
 }
 
@@ -247,7 +242,7 @@ export function starterTabletopRules(game) {
       { id: 'play-card', name: 'Play a card', play: { from: 'hand', to: 'discard' }, cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: 1 }], limitPerTurn: null },
     ],
     cards: [],
-    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'score', finishRound: true }] },
+    end: { maxRounds: 10, scoreResource: 'vp', lowestWins: false, triggers: [] },
   };
 }
 
@@ -268,9 +263,8 @@ export const TABLETOP_RULES_GRAMMAR = `RULES SPEC GRAMMAR (JSON). Ids are lowerc
   "actions": [{"id","name","play":{"from":zoneId,"to":zoneId}|null,"cost":[{"resource","amount":number}],"requires":Condition|null,"effects":[Effect],"limitPerTurn":number|null}],
       // with "play", the player picks a card from "from" (their own zone if per-player), it moves to "to", then the card's own effects run, then the action's effects.
   "cards": [{"componentId", "cost":[{"resource","amount"}], "requires":Condition|null, "effects":[Effect]}],  // per-card behaviour, keyed by component id
-  "end": {"maxRounds":number, "scoreResource":resourceId|null, "lowestWins":boolean, "triggers":[{"when":Condition,"winner":"self"|"score","finishRound":boolean?}]}
+  "end": {"maxRounds":number, "scoreResource":resourceId|null, "lowestWins":boolean, "triggers":[{"when":Condition,"winner":"self"|"score"}]}
       // triggers are checked for every player after every move. "self" = that player wins; "score" = highest (or lowest) scoreResource wins. At maxRounds the score decides.
-      // finishRound: true lets the rest of the round play out before the game ends, so every player gets the same number of turns (prefer it for race-to-N goals).
 }
 Effect (every effect takes optional "who": "self"|"each"|"others"|"next"|"previous", default "self" — the player(s) it applies to):
   {"op":"move","from":zoneId,"to":zoneId,"count":Value,"toWho":who?}   // top cards; player zones resolve to that player's (toWho picks the receiving player)

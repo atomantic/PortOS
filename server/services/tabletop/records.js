@@ -270,7 +270,7 @@ function refreshImported(existing, entry) {
   return {
     ...existing,
     name: entry.name || existing.name,
-    group: entry.group ?? existing.group,
+    group: existing.group, // The display label can also be a saved game rule reference.
     cardBack: entry.cardBack === undefined ? existing.cardBack : entry.cardBack === true,
     imageRefs,
     primaryImageRef: nextPrimary,

@@ -3,33 +3,28 @@
  *
  * Importing the same deck again refreshes the cards it added before (names
  * and art), so a deck can keep evolving in Decks and be pulled in again.
- * Decks are listed once, on mount; a failed read leaves the standard rosters.
+ * Saved-deck lookup is retryable without disabling the standard rosters.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { Library } from '../icons';
 import toast from '../ui/Toast';
-import { listDecks } from '../../services/apiDecks.js';
+import useTabletopDeckChoices from './useTabletopDeckChoices.js';
+import TabletopDeckChoiceStatus from './TabletopDeckChoiceStatus.jsx';
 import { importTabletopDeck } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 
 export default function TabletopDeckImport({ game, mutate }) {
-  const [decks, setDecks] = useState([]);
+  const deckChoices = useTabletopDeckChoices();
   const [choice, setChoice] = useState('roster:playing');
   const [approvedOnly, setApprovedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useMounted();
   const busyRef = useRef(false);
-
-  useEffect(() => {
-    let live = true;
-    listDecks(silent).then((rows) => { if (live && Array.isArray(rows)) setDecks(rows); }, () => {});
-    return () => { live = false; };
-  }, []);
 
   const fromDeck = choice.startsWith('deck:');
   const run = async () => {
@@ -56,7 +51,7 @@ export default function TabletopDeckImport({ game, mutate }) {
         <select id="tabletop-deck-import" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${INPUT} min-w-0 flex-1`}>
           <option value="roster:playing">Standard deck: 52 cards + 2 jokers + back</option>
           <option value="roster:tarot">Tarot deck: 78 cards + back</option>
-          {decks.map((d) => <option key={d.id} value={`deck:${d.id}`}>{`From Decks: ${d.name}`}</option>)}
+          {deckChoices.decks.map((d) => <option key={d.id} value={`deck:${d.id}`}>{`From Decks: ${d.name}`}</option>)}
         </select>
         <button
           type="button"
@@ -67,6 +62,7 @@ export default function TabletopDeckImport({ game, mutate }) {
           <Library className="h-4 w-4" aria-hidden="true" /> {busy ? 'Adding…' : 'Add deck'}
         </button>
       </div>
+      <TabletopDeckChoiceStatus {...deckChoices} />
       {fromDeck ? (
         <label htmlFor="tabletop-deck-import-approved" className="inline-flex min-h-[44px] items-center gap-2 text-sm text-gray-300">
           <input id="tabletop-deck-import-approved" type="checkbox" checked={approvedOnly} onChange={(e) => setApprovedOnly(e.target.checked)} className="h-5 w-5" />

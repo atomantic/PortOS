@@ -114,6 +114,11 @@ describe('print readiness', () => {
         { widthMm: 500, heightMm: 500, items: [{ name: 'Board', imageRef: 'board.png', pixelWidth: 1536, pixelHeight: 1536 }] },
       ],
     });
-    expect(readiness).toEqual({ missingArt: ['Calm'], lowRes: [{ name: 'Board', dpi: 78 }], missingBacks: ['Storm'] });
+    expect(readiness).toEqual({ missingArt: ['Calm'], lowRes: [{ name: 'Board', dpi: 78 }], missingBacks: ['Storm'], cappedCopies: [] });
+  });
+
+  it('warns about a backless roster and truncated copies independently of face art', () => {
+    const readiness = printReadiness({ sections: [{ kind: 'card', items: [{ name: 'Storm', copies: PRINT_COPIES_MAX + 1 }] }] });
+    expect(readiness).toMatchObject({ missingBacks: ['Storm'], cappedCopies: ['Storm'], missingArt: ['Storm'] });
   });
 });

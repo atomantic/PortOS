@@ -204,11 +204,13 @@ export function printBoxCropMarks(trim) {
  * orientation that needs fewer sheets.
  */
 export function printTileLayout({ widthMm, heightMm, paper = PRINT_DEFAULTS.paper, marginMm = PRINT_DEFAULTS.marginMm, overlapMm = PRINT_DEFAULTS.overlapMm }) {
+  // Leave room for crop guides and the tile ID inside the printable area.
+  const tileInsetMm = marginMm + CROP_MARK_GAP_MM + CROP_MARK_MM + 1;
   let best = null;
   for (const landscape of [false, true]) {
     const page = printPaperSize(paper, landscape);
-    const areaW = page.widthMm - 2 * marginMm;
-    const areaH = page.heightMm - 2 * marginMm;
+    const areaW = page.widthMm - 2 * tileInsetMm;
+    const areaH = page.heightMm - 2 * tileInsetMm;
     const stepW = Math.max(1, areaW - overlapMm);
     const stepH = Math.max(1, areaH - overlapMm);
     const cols = Math.max(1, Math.ceil((widthMm - overlapMm) / stepW - 1e-9));
@@ -220,6 +222,7 @@ export function printTileLayout({ widthMm, heightMm, paper = PRINT_DEFAULTS.pape
     pageHeightMm: best.page.heightMm,
     landscape: best.landscape,
     marginMm,
+    tileInsetMm,
     overlapMm,
   };
   // Computed before the tile loop: a huge piece with a 1 mm step would
@@ -250,6 +253,10 @@ export function printCopyCount(copies) {
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(n, PRINT_COPIES_MAX);
 }
+
+/** Whether the document needs to reserve the reverse of every piece sheet. */
+export const printHasBacks = (section) =>
+  section.items.some((item) => item.backImageRef && printCopyCount(item.copies) > 0);
 
 /** Total printed copies across items. */
 export function printRunCount(items) {
@@ -309,24 +316,26 @@ export const printGridPages = (layout, copies) => (layout && copies > 0 ? Math.c
 /**
  * What stands between a print description and a good print: pieces with no
  * art (they print as outlines), art that will print soft at its size, and
- * cards with no back when other cards in the run have one. Each list names
+ * cards with no back, and items above the maximum print quantity. Each list names
  * the pieces so the checklist can point at them.
  */
 export function printReadiness(description) {
   const missingArt = [];
   const lowRes = [];
   const missingBacks = [];
+  const cappedCopies = [];
   for (const section of description?.sections || []) {
-    const anyBack = section.items.some((item) => item.backImageRef);
+    const isCardRun = section.kind === 'card' || printHasBacks(section);
     for (const item of section.items) {
+      if (item.copies > PRINT_COPIES_MAX) cappedCopies.push(item.name);
+      if (isCardRun && !item.backImageRef) missingBacks.push(item.name);
       if (!item.imageRef) {
         missingArt.push(item.name);
         continue;
       }
       const dpi = printDpi({ pixelWidth: item.pixelWidth, pixelHeight: item.pixelHeight, widthMm: section.widthMm, heightMm: section.heightMm });
       if (dpi != null && dpi < PRINT_DPI_MIN) lowRes.push({ name: item.name, dpi });
-      if (anyBack && !item.backImageRef) missingBacks.push(item.name);
     }
   }
-  return { missingArt, lowRes, missingBacks };
+  return { missingArt, lowRes, missingBacks, cappedCopies };
 }

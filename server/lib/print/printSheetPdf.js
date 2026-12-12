@@ -13,17 +13,18 @@
  *     rulebook: [{ title, body }] }
  *
  * A section whose trim fits on the paper prints N-up; a larger one prints per
- * `largeMode`. Back pages follow each front page when `backs` is on and any
- * item on that page has a back.
+ * `largeMode`. If there is any printed back, piece sheets have a reverse
+ * page (with art where available), including standalone pieces and tiles.
  */
 
 import { ServerError } from '../errorHandler.js';
 import { createPdf, rgb } from '../pdfWriter.js';
-import { readImageFromMedia, embedImageBytes } from '../pdfImageEmbed.js';
+import { IMAGE_EXTS, readImageFromMedia, embedImageBytes } from '../pdfImageEmbed.js';
+import { createWinAnsiTextPreparation } from '../pdfStandardFonts.js';
 import { wrapToWidth } from '../pdfTextWrap.js';
 import {
   PRINT_DEFAULTS, PRINT_LARGE_MODE, PRINT_PAGES_MAX, PRINT_PIECES_MAX, clampPrintMark, mmToPt, printBoxCropMarks,
-  printCopyCount, printDuplexFlip, printGridCell, printGridCropMarks, printGridLayout, printPaperSize, printRunCount,
+  printCopyCount, printDuplexFlip, printGridCell, printGridCropMarks, printGridLayout, printHasBacks, printPaperSize, printRunCount,
   printRunSlots, printTileLayout,
 } from './printLayout.js';
 
@@ -31,7 +32,7 @@ const GREY = rgb(0.6, 0.6, 0.6);
 const MARK = rgb(0, 0, 0);
 const WHITE = rgb(1, 1, 1);
 const MARK_PT = 0.3;
-const READ_OPTS = { subject: 'print artwork' };
+const READ_OPTS = { subject: 'print artwork', extensions: [...IMAGE_EXTS, '.webp'] };
 const EMBED_OPTS = { unsupportedCode: 'PRINT_PDF_UNSUPPORTED_IMAGE' };
 // One image, and the whole sheet, stay bounded. A PNG bomb is a small file
 // with a huge header; a real card render is a few megabytes.
@@ -51,7 +52,7 @@ function pngPixels(bytes) {
   return width * height;
 }
 
-function assertPrintBudget(description, opts) {
+function assertPrintBudget(description, opts, duplex) {
   let pieces = 0;
   let pages = 0;
   for (const section of description.sections || []) {
@@ -61,10 +62,14 @@ function assertPrintBudget(description, opts) {
     const layout = printGridLayout({
       trimWidthMm: section.widthMm, trimHeightMm: section.heightMm, paper: opts.paper, bleedMm: opts.bleedMm, marginMm: opts.marginMm,
     });
+    if (!layout && duplex && printHasBacks(section)) {
+      throw new ServerError(
+        `"${section.label}" does not fit on the selected paper with card backs. Choose larger paper or turn Card backs off.`,
+        { status: 400, code: 'PRINT_OVERSIZE_BACKS' },
+      );
+    }
     if (layout) {
-      const sheets = count > 0 ? Math.ceil(count / layout.perPage) : 0;
-      const backs = opts.backs && section.items.some((item) => item.backImageRef && printCopyCount(item.copies) > 0);
-      pages += sheets * (backs ? 2 : 1);
+      pages += Math.ceil(count / layout.perPage);
     } else if (opts.largeMode === PRINT_LARGE_MODE.SINGLE) {
       pages += count;
     } else {
@@ -80,6 +85,7 @@ function assertPrintBudget(description, opts) {
       pages += count * tiling.tiles.length;
     }
   }
+  if (duplex) pages *= 2;
   if (pieces > PRINT_PIECES_MAX || pages > PRINT_PAGES_MAX) {
     throw new ServerError(
       `This print is ${pieces} pieces (${pages} pages), over the limit of ${PRINT_PIECES_MAX} pieces and ${PRINT_PAGES_MAX} pages.`,
@@ -93,7 +99,8 @@ function assertPrintBudget(description, opts) {
  */
 export async function buildPrintSheetPdf(description, { readImage = (f) => readImageFromMedia(f, READ_OPTS) } = {}) {
   const opts = { ...PRINT_DEFAULTS, ...description };
-  assertPrintBudget(description, opts);
+  const duplex = opts.backs && (description.sections || []).some(printHasBacks);
+  assertPrintBudget(description, opts, duplex);
   const pdf = createPdf();
   pdf.setTitle(opts.title || 'Print sheet');
   pdf.setCreator('PortOS');
@@ -102,6 +109,14 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
   const imageCache = new Map();
   const missingArt = new Set();
   const unreadableArt = new Set();
+  const shortenedText = new Set();
+  const preparation = createWinAnsiTextPreparation();
+  const prepared = new Map();
+  const printable = (raw) => {
+    const value = String(raw ?? '');
+    if (!prepared.has(value)) prepared.set(value, preparation.prepare(value));
+    return prepared.get(value);
+  };
   let embeddedBytes = 0;
   let budgetNoted = false;
   let pagesBuilt = 0;
@@ -112,10 +127,17 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
     if (!imageCache.has(filename)) {
       imageCache.set(filename, (async () => {
         try {
-          const bytes = asBuffer(await readImage(filename));
+          let bytes = asBuffer(await readImage(filename));
           const pixels = pngPixels(bytes);
           if (bytes.length > IMAGE_BYTES_MAX || (pixels != null && pixels > IMAGE_PIXELS_MAX)) {
             throw Object.assign(new Error('image is too large to print'), { code: 'PRINT_IMAGE_TOO_LARGE' });
+          }
+          if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
+            const { default: sharp } = await import('sharp');
+            bytes = await sharp(bytes, { limitInputPixels: IMAGE_PIXELS_MAX }).png().toBuffer();
+            if (bytes.length > IMAGE_BYTES_MAX) {
+              throw Object.assign(new Error('converted art is too large to print'), { code: 'PRINT_IMAGE_TOO_LARGE' });
+            }
           }
           if (embeddedBytes + bytes.length > IMAGE_TOTAL_BYTES_MAX) {
             if (!budgetNoted) {
@@ -139,6 +161,11 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
     return imageCache.get(filename);
   }
 
+  let lastPageSize;
+  function blankReverse() {
+    page(...lastPageSize);
+  }
+
   // Page helper with a top-left millimetre origin.
   function page(widthMm, heightMm) {
     pagesBuilt += 1;
@@ -148,6 +175,7 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
         { status: 400, code: 'PRINT_TOO_LARGE' },
       );
     }
+    lastPageSize = [widthMm, heightMm];
     const p = pdf.addPage([mmToPt(widthMm), mmToPt(heightMm)]);
     const H = heightMm;
     const box = (b) => ({ x: mmToPt(b.x), y: mmToPt(H - b.y - b.height), width: mmToPt(b.width), height: mmToPt(b.height) });
@@ -156,6 +184,7 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
         p.drawLine({ start: { x: mmToPt(m.x1), y: mmToPt(H - m.y1) }, end: { x: mmToPt(m.x2), y: mmToPt(H - m.y2) }, thickness: MARK_PT, color: MARK });
       },
       rect(b, style) { p.drawRectangle({ ...box(b), ...style }); },
+      clip(b, draw) { p.withClip(box(b), draw); },
       // Cover-fit `img` to `target` (mm, may extend past the clip) and clip to `clip`.
       art(img, target, clip) {
         const scale = Math.max(target.width / img.width, target.height / img.height);
@@ -174,19 +203,19 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
   // Sheet caption in the top margin. A white band keeps it readable where a
   // tight grid's crop marks reach the top, and a long name is shortened so
   // it stays on the page.
-  function paintCaption(pg, pageWidthMm, text) {
-    const maxMm = Math.max(8, pageWidthMm - 4);
+  function paintCaption(pg, pageWidthMm, text, insetMm = 0) {
+    const maxMm = Math.max(8, pageWidthMm - 2 * insetMm - 4);
     let size = 7;
-    let shown = String(text);
+    let shown = printable(text);
     while (size > 5 && pg.widthMm(shown, size) > maxMm) size -= 0.5;
     if (pg.widthMm(shown, size) > maxMm) {
       while (shown.length > 1 && pg.widthMm(`${shown}...`, size) > maxMm) shown = shown.slice(0, -1);
       shown = `${shown}...`;
     }
-    const width = Math.min(pg.widthMm(shown, size) + 1.2, pageWidthMm - 3);
+    const width = Math.min(pg.widthMm(shown, size) + 1.2, pageWidthMm - 2 * insetMm - 3);
     const height = (size * 25.4) / 72 + 1;
-    pg.rect({ x: 1.4, y: 0.5, width, height }, { color: WHITE });
-    pg.text(shown, 2, 0.7, size);
+    pg.rect({ x: insetMm + 1.4, y: insetMm + 0.5, width, height }, { color: WHITE });
+    pg.text(shown, insetMm + 2, insetMm + 0.7, size);
   }
 
   function paintMarks(pg, marks, pageWidthMm, pageHeightMm) {
@@ -204,26 +233,32 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
     const maxPt = mmToPt(trim.width - 2 * pad);
     if (!hasArt) {
       pg.rect(trim, { borderColor: GREY, borderWidth: MARK_PT });
-      wrapToWidth(item.name, bold, size, maxPt).slice(0, 4).forEach((line, i) => {
+      const titleLines = wrapToWidth(printable(item.name), bold, size, maxPt);
+      if (titleLines.length > 4) shortenedText.add(item.name);
+      titleLines.slice(0, 4).forEach((line, i) => {
         pg.text(line, trim.x + pad, trim.y + pad + i * size * 0.45, size, bold);
       });
     }
     if (!item.text) return;
-    const lines = wrapToWidth(item.text, font, size * 0.8, maxPt).slice(0, 8);
+    const lines = wrapToWidth(printable(item.text), font, size * 0.8, maxPt);
+    const title = hasArt ? wrapToWidth(printable(item.name), bold, size * 0.8, maxPt) : [];
     const lineMm = size * 0.8 * 0.4;
-    const bandH = Math.min(trim.height / 2, (lines.length + (hasArt ? 1 : 0)) * lineMm + 2 * pad);
+    const lineCount = Math.min(lines.length, 8) + Math.min(title.length, 2);
+    const bandH = Math.min(trim.height / 2, lineCount * lineMm + 2 * pad);
     const band = { x: trim.x, y: trim.y + trim.height - bandH, width: trim.width, height: bandH };
     pg.rect(band, { color: WHITE });
     let y = band.y + pad;
-    if (hasArt) {
-      pg.text(item.name, band.x + pad, y, size * 0.8, bold);
+    const writeLine = (line, face) => {
+      if (y + lineMm > band.y + bandH - pad + 0.01) {
+        shortenedText.add(item.name);
+        return;
+      }
+      pg.text(line, band.x + pad, y, size * 0.8, face);
       y += lineMm;
-    }
-    for (const line of lines) {
-      if (y + lineMm > band.y + bandH + 0.01) break;
-      pg.text(line, band.x + pad, y, size * 0.8);
-      y += lineMm;
-    }
+    };
+    if (title.length > 2 || lines.length > 8) shortenedText.add(item.name);
+    for (const line of title.slice(0, 2)) writeLine(line, bold);
+    for (const line of lines.slice(0, 8)) writeLine(line, font);
   }
 
   async function piece(pg, bleed, trim, item, imageRef) {
@@ -245,7 +280,7 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
       }
       if (opts.cropMarks) paintMarks(front, printGridCropMarks(layout), layout.pageWidthMm, layout.pageHeightMm);
       paintCaption(front, layout.pageWidthMm, `${section.label} — sheet ${sheet + 1} front`);
-      if (opts.backs && onPage.some((item) => item.backImageRef)) {
+      if (duplex && onPage.some((item) => item.backImageRef)) {
         const back = page(layout.pageWidthMm, layout.pageHeightMm);
         for (const [i, item] of onPage.entries()) {
           if (!item.backImageRef) continue;
@@ -254,7 +289,7 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
         }
         if (opts.cropMarks) paintMarks(back, printGridCropMarks(layout), layout.pageWidthMm, layout.pageHeightMm);
         paintCaption(back, layout.pageWidthMm, `${section.label} — sheet ${sheet + 1} back (print double-sided, ${printDuplexFlip(layout)})`);
-      }
+      } else if (duplex) blankReverse();
     }
   }
 
@@ -268,6 +303,7 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
           const bleed = { x: 0, y: 0, width: section.widthMm + 2 * opts.bleedMm, height: section.heightMm + 2 * opts.bleedMm };
           const trim = { x: opts.bleedMm, y: opts.bleedMm, width: section.widthMm, height: section.heightMm };
           await piece(pg, bleed, trim, item, item.imageRef);
+          if (duplex) blankReverse();
           continue;
         }
         const tiling = printTileLayout({ widthMm: section.widthMm, heightMm: section.heightMm, paper: opts.paper, marginMm: opts.marginMm, overlapMm: opts.overlapMm });
@@ -281,16 +317,15 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
         if (!img) missingArt.add(item.name);
         for (const tile of tiling.tiles) {
           const pg = page(tiling.pageWidthMm, tiling.pageHeightMm);
-          const area = { x: tiling.marginMm, y: tiling.marginMm, width: tile.src.width, height: tile.src.height };
-          if (img) {
-            // The whole piece is placed so this tile's region lands in the printable area, then clipped.
-            const whole = { x: area.x - tile.src.x, y: area.y - tile.src.y, width: section.widthMm, height: section.heightMm };
-            pg.art(img, whole, area);
-          } else {
-            pg.rect(area, { borderColor: GREY, borderWidth: MARK_PT });
-          }
+          const area = { x: tiling.tileInsetMm, y: tiling.tileInsetMm, width: tile.src.width, height: tile.src.height };
+          // Draw the same sign-off text and artwork as a whole-piece print,
+          // clipping both to this tile so assembly restores their positions.
+          const whole = { x: area.x - tile.src.x, y: area.y - tile.src.y, width: section.widthMm, height: section.heightMm };
+          if (img) pg.art(img, whole, area);
+          pg.clip(area, () => label(pg, whole, item, Boolean(img)));
           if (opts.cropMarks) paintMarks(pg, printBoxCropMarks(area), tiling.pageWidthMm, tiling.pageHeightMm);
-          paintCaption(pg, tiling.pageWidthMm, `${item.name} — tile ${tile.label} of ${tiling.rows}×${tiling.cols} (overlap ${tiling.overlapMm} mm)`);
+          paintCaption(pg, tiling.pageWidthMm, `${item.name} — tile ${tile.label} of ${tiling.rows}×${tiling.cols} (overlap ${tiling.overlapMm} mm)`, tiling.marginMm);
+          if (duplex) blankReverse();
         }
       }
     }
@@ -304,10 +339,18 @@ export async function buildPrintSheetPdf(description, { readImage = (f) => readI
   }
 
   const sections = (description.rulebook || []).filter((s) => s.title || s.body);
-  if (sections.length) rulebookPages(sections, page, opts, { font, bold });
+  if (sections.length) {
+    rulebookPages(
+      sections.map((s) => ({ title: printable(s.title), body: printable(s.body) })),
+      page, { ...opts, title: printable(opts.title) }, { font, bold },
+    );
+  }
 
   if (pdf.getPageCount() === 0) page(printPaperSize(opts.paper).widthMm, printPaperSize(opts.paper).heightMm).text('Nothing to print.', 20, 20, 12);
-  return { bytes: await pdf.save(), pages: pdf.getPageCount(), missingArt: [...missingArt], unreadableArt: [...unreadableArt] };
+  return {
+    bytes: await pdf.save(), pages: pdf.getPageCount(), missingArt: [...missingArt], unreadableArt: [...unreadableArt],
+    textSubstitutions: preparation.summarize(), shortenedText: [...shortenedText],
+  };
 }
 
 // Plain flowing rulebook pages on the chosen paper.

@@ -67,6 +67,7 @@ vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }))
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
 import * as api from '../services/apiTabletop.js';
+import { listDecks } from '../services/apiDecks.js';
 import { downloadBlob } from '../lib/downloadBlob';
 import { starterTabletopRules } from '../lib/tabletop.js';
 import { playerRange } from '../components/tabletop/TabletopPlayPanel.jsx';
@@ -105,6 +106,31 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('button', { name: /create card game/i }));
     await waitFor(() => expect(api.importTabletopDeck).toHaveBeenCalledWith('tabletop-new', { roster: 'playing' }, { silent: true }));
     expect(api.createTabletopGame).toHaveBeenCalledWith({ name: 'Moonlit Court', pitch: '', format: 'card' }, { silent: true });
+  });
+
+  it.each([['/tabletop', true], ['/tabletop/tabletop-1/components', false]])(
+    'recovers the saved-deck picker after a failed lookup on %s',
+    async (path, index) => {
+      listDecks.mockRejectedValueOnce(new Error('Decks unavailable'));
+      if (!index) api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, format: 'card' });
+      renderAt(path);
+      if (index) fireEvent.click(await screen.findByLabelText('Card game'));
+      expect(await screen.findByText(/couldn’t load saved decks/i)).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /standard deck/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry loading decks' }));
+      expect(await screen.findByRole('option', { name: 'From Decks: Night Deck' })).toBeInTheDocument();
+      expect(screen.queryByText(/couldn’t load saved decks/i)).not.toBeInTheDocument();
+    },
+  );
+
+  it('downloads a PDF when only rulebook sections are printable', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, components: [] });
+    renderAt('/tabletop/tabletop-1/print');
+    expect(await screen.findByText(/rulebook sections? to print/i)).toBeInTheDocument();
+    const download = screen.getByRole('button', { name: /download print pdf/i });
+    expect(download).toBeEnabled();
+    fireEvent.click(download);
+    await waitFor(() => expect(api.downloadTabletopPrintPdf).toHaveBeenCalledWith('tabletop-1', expect.objectContaining({ rulebook: '1' })));
   });
 
   it('opens the tab named in the path, plans the sheets and downloads the print PDF', async () => {

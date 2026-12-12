@@ -34,11 +34,26 @@ function readTextSubstitutions(header) {
   return { total: 0, characters: [] };
 }
 
+function readPrintWarnings(header) {
+  if (!header) return {};
+  try {
+    const report = JSON.parse(decodeURIComponent(header));
+    const result = {};
+    for (const key of ['unreadableArt', 'shortenedText']) {
+      const entry = report?.[key];
+      if (Number.isSafeInteger(entry?.total) && entry.total > 0 && Array.isArray(entry.examples)
+        && entry.examples.every((example) => typeof example === 'string')) result[key] = entry;
+    }
+    return result;
+  } catch { return {}; }
+}
+
 export async function readExportDownload(response, fallbackName) {
   const blob = await response.blob();
   const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), fallbackName);
   const textSubstitutions = readTextSubstitutions(response.headers.get('X-PDF-Text-Substitutions'));
-  return { blob, filename, textSubstitutions };
+  const warnings = response.headers.get('X-PDF-Print-Warnings');
+  return { blob, filename, textSubstitutions, ...(warnings ? { printWarnings: readPrintWarnings(warnings) } : {}) };
 }
 
 export async function fetchExportDownload(url, fallbackName) {

@@ -36,7 +36,8 @@ import { timeAgo } from '../lib/formatters.js';
 import {
   createTabletopGame, deleteTabletopGame, getTabletopGame, importTabletopDeck, listTabletopGames,
 } from '../services/apiTabletop.js';
-import { listDecks } from '../services/apiDecks.js';
+import useTabletopDeckChoices from '../components/tabletop/useTabletopDeckChoices.js';
+import TabletopDeckChoiceStatus from '../components/tabletop/TabletopDeckChoiceStatus.jsx';
 
 const silent = { silent: true };
 const TABS = [
@@ -70,7 +71,7 @@ function TabletopIndex() {
   const [pitch, setPitch] = useState('');
   const [format, setFormat] = useState(TABLETOP_FORMAT.BOARD);
   const [start, setStart] = useState(START_EMPTY);
-  const [decks, setDecks] = useState(null);
+  const deckChoices = useTabletopDeckChoices(format === TABLETOP_FORMAT.CARD);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
@@ -81,15 +82,6 @@ function TabletopIndex() {
     else setGames(rows);
   }, []);
   useEffect(() => { load(); }, [load]);
-
-  // Decks are offered as a starting point only for card games, so they load
-  // when that format is picked. A failed read just leaves the standard rosters.
-  useEffect(() => {
-    if (format !== TABLETOP_FORMAT.CARD || decks) return undefined;
-    let live = true;
-    listDecks(silent).then((rows) => { if (live) setDecks(Array.isArray(rows) ? rows : []); }, () => { if (live) setDecks([]); });
-    return () => { live = false; };
-  }, [format, decks]);
 
   const create = async (event) => {
     event.preventDefault();
@@ -163,8 +155,9 @@ function TabletopIndex() {
                 <option value={START_EMPTY}>None — design every card</option>
                 <option value={START_PLAYING}>Standard deck: 52 cards + 2 jokers + back</option>
                 <option value={START_TAROT}>Tarot deck: 78 cards + back</option>
-                {(decks || []).map((d) => <option key={d.id} value={`deck:${d.id}`}>{`From Decks: ${d.name}`}</option>)}
+                {deckChoices.decks.map((d) => <option key={d.id} value={`deck:${d.id}`}>{`From Decks: ${d.name}`}</option>)}
               </select>
+              <TabletopDeckChoiceStatus {...deckChoices} />
               <p className="mt-1 text-xs text-gray-500">
                 Give a deck one coherent look in <Link to="/decks" className="text-port-accent hover:underline">Decks</Link> (style guide, samples, per-card review), then start from it here — its art and back come with it.
               </p>

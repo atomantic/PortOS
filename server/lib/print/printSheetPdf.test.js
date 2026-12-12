@@ -37,6 +37,39 @@ describe('print sheet PDF', () => {
     expect(x(b)).toBeCloseTo(pageWidth - x(f) - w(f), 3);
   });
 
+  it('starts backed card fronts on a new physical sheet after a front-only play mat', async () => {
+    const { bytes, pages } = await build({
+      sections: [
+        { label: 'Play mat', widthMm: 180, heightMm: 250, items: [card({ backImageRef: null })] },
+        { label: 'Cards', widthMm: 63, heightMm: 88, items: [card()] },
+      ],
+    });
+    expect(pages).toBe(4);
+    const [mat, blank, front, back] = summarizePdf(bytes).pages;
+    expect(textRuns(mat).some((r) => r.text.includes('Play mat'))).toBe(true);
+    expect(blank.runs).toEqual([]);
+    expect(textRuns(front).some((r) => r.text.includes('Cards') && r.text.includes('front'))).toBe(true);
+    expect(textRuns(back).some((r) => r.text.includes('Cards') && r.text.includes('back'))).toBe(true);
+  });
+
+  it('keeps consecutive tiles on separate sheets in a duplex print run', async () => {
+    const { bytes } = await build({
+      sections: [
+        { label: 'Board', widthMm: 500, heightMm: 500, items: [card({ backImageRef: null })] },
+        { label: 'Cards', widthMm: 63, heightMm: 88, items: [card()] },
+      ],
+    });
+    const pages = summarizePdf(bytes).pages;
+    expect(pages.length).toBeGreaterThan(6);
+    expect(pages.slice(0, -2).filter((_, i) => i % 2).every((p) => !p.runs.length)).toBe(true);
+  });
+
+  it('rejects backed cards which cannot fit rather than dropping the backs', async () => {
+    const sections = [{ label: 'Cards', widthMm: 300, heightMm: 400, items: [card()] }];
+    await expect(build({ sections })).rejects.toMatchObject({ code: 'PRINT_OVERSIZE_BACKS' });
+    await expect(build({ sections, backs: false })).resolves.toMatchObject({ pages: expect.any(Number) });
+  });
+
   it('skips back pages when backs are off or no card has one', async () => {
     const off = await build({ backs: false, sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [card()] }] });
     const none = await build({ sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [card({ backImageRef: null })] }] });
@@ -51,13 +84,36 @@ describe('print sheet PDF', () => {
   });
 
   it('tiles a board larger than the paper, or prints it on one oversize page', async () => {
-    const board = { label: 'Board', widthMm: 500, heightMm: 500, items: [{ name: 'Main board', text: '', imageRef: 'front.png', copies: 1 }] };
+    const board = { label: 'Board', widthMm: 500, heightMm: 500, items: [{ name: 'Main board', text: 'Set the tokens here.', imageRef: 'front.png', copies: 1 }] };
     const tiled = await build({ sections: [board] });
     expect(tiled.pages).toBeGreaterThan(4);
+    const doc = readPdf(tiled.bytes);
+    const pages = doc.resolve(doc.resolve(doc.resolve(doc.trailer.Root).entries.Pages).entries.Kids);
+    const content = inflateSync(doc.resolve(doc.resolve(pages.at(-1)).entries.Contents).data).toString('latin1');
+    expect(content).toMatch(/re W n[\s\S]*Set the tokens here\./);
     expect(textRuns(summarizePdf(tiled.bytes).pages[0]).some((t) => t.text.includes('tile A1'))).toBe(true);
     const single = await build({ largeMode: 'single', bleedMm: 3, sections: [board] });
     expect(single.pages).toBe(1);
     expect(summarizePdf(single.bytes).pages[0].mediaBox).toBe(`0 0 ${Number(mmToPt(506).toFixed(4))} ${Number(mmToPt(506).toFixed(4))}`);
+  });
+
+  it('reports substitutions, clipped text, and art it could not embed', async () => {
+    const item = card({ name: '大カード', text: 'rule '.repeat(100), imageRef: 'missing.png', backImageRef: null });
+    const result = await build({ sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [item] }] });
+    expect(result.unreadableArt).toEqual(['missing.png']);
+    expect(result.shortenedText).toEqual([item.name]);
+    expect(result.textSubstitutions.total).toBeGreaterThan(0);
+  });
+
+  it('embeds WebP gallery art', async () => {
+    const { default: sharp } = await import('sharp');
+    const webp = await sharp(art['front.png']).webp().toBuffer();
+    const result = await buildPrintSheetPdf({
+      paper: 'letter',
+      sections: [{ label: 'Cards', widthMm: 63, heightMm: 88, items: [card({ imageRef: 'front.webp', backImageRef: null })] }],
+    }, { readImage: async () => webp });
+    expect(result.unreadableArt).toEqual([]);
+    expect(summarizePdf(result.bytes).pages[0].runs.some((r) => r.startsWith('image'))).toBe(true);
   });
 
   it('flows the rulebook onto its own pages', async () => {

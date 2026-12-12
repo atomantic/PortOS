@@ -24,6 +24,7 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
   const dirty = prompt !== (card.prompt || '') || negative !== (card.negativePrompt || '');
   const composed = composeCardRenderPrompt(deck, { ...card, prompt, negativePrompt: negative });
   const refs = Array.isArray(card.imageRefs) ? card.imageRefs : [];
+  const activeRef = cardActiveImageRef(card);
 
   return (
     <Drawer open={open} onClose={onClose} title={card.name} subtitle={card.groupLabel} size="md" closeLabel="Close card">
@@ -105,11 +106,11 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
               <>
                 <button
                   type="button"
-                  onClick={() => onSave({ approved: true })}
+                  onClick={() => onSave({ approved: true, approvalImageRef: activeRef })}
                   disabled={saving || !!inFlight}
                   className="inline-flex min-h-[38px] pointer-coarse:min-h-11 items-center gap-1.5 rounded border border-port-success/40 px-3 text-sm text-port-success hover:bg-port-success/10 disabled:opacity-50"
                 >
-                  <BadgeCheck size={14} aria-hidden="true" /> Approve v{refs.indexOf(cardActiveImageRef(card)) + 1}
+                  <BadgeCheck size={14} aria-hidden="true" /> Approve v{refs.indexOf(activeRef) + 1}
                 </button>
                 <span className="text-xs text-gray-500">
                   {card.approvedImageRef ? 'A newer render is active since you approved this card.' : 'Approve the active render once it fits the deck.'}

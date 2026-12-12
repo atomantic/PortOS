@@ -275,7 +275,9 @@ describe.skipIf(!ready)('deck federation', () => {
 
     await markCardsRenderQueued(deck.id, [{ cardId: card.id, render: { jobId: 'job-3', status: 'queued' } }]);
     await attachCardRender({ deckId: deck.id, cardId: card.id, filename: 'queen.png', jobId: 'job-3' });
-    const approved = await updateCard(deck.id, card.id, { approved: true });
+    await expect(updateCard(deck.id, card.id, { approved: true, approvalImageRef: 'previous.png' }))
+      .rejects.toMatchObject({ code: 'DECK_CARD_APPROVAL_STALE' });
+    const approved = await updateCard(deck.id, card.id, { approved: true, approvalImageRef: 'queen.png' });
     expect(approved.approvedImageRef).toBe('queen.png');
 
     const wire = sanitizeRecordForWire(DECK_KIND, await getDeckForSync(deck.id));
@@ -286,7 +288,17 @@ describe.skipIf(!ready)('deck federation', () => {
     await mergeDecksFromSync([{ ...wire, updatedAt: new Date(Date.now() + 1000).toISOString() }]);
     expect((await getDeck(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBe('queen.png');
 
-    const withdrawn = await updateCard(deck.id, (await getDeck(deck.id)).cards.find((c) => c.key === card.key).id, { approved: false });
-    expect('approvedImageRef' in withdrawn).toBe(false);
+    const peerEdit = { ...wire, name: 'Renamed by legacy peer', cards: wire.cards.map(({ approvedImageRef: _approval, ...legacyCard }) => legacyCard) };
+    await mergeDecksFromSync([{ ...peerEdit, updatedAt: new Date(Date.now() + 2000).toISOString() }]);
+    const afterLegacyWrite = (await getDeck(deck.id)).cards.find((c) => c.key === card.key);
+    expect(afterLegacyWrite.approvedImageRef).toBe('queen.png');
+
+    await mergeDecksFromSync([{
+      ...wire,
+      cards: wire.cards.map((c) => c.key === card.key ? { ...c, approvedImageRef: null } : c),
+      updatedAt: new Date(Date.now() + 3000).toISOString(),
+    }]);
+    expect((await getDeck(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBeNull();
+    expect(sanitizeRecordForWire(DECK_KIND, await getDeckForSync(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBeNull();
   });
 });

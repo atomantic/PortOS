@@ -11,10 +11,11 @@ import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download } from '../icons';
 import toast from '../ui/Toast';
 import { downloadBlob } from '../../lib/downloadBlob';
+import { warnPdfTextSubstitutions } from '../../lib/pdfDownload';
 import useMounted from '../../hooks/useMounted';
 import {
-  PRINT_CARD_TRIMS, PRINT_DEFAULTS, PRINT_LARGE_MODE, PRINT_PAPERS, PRINT_PAPER_IDS, PRINT_PRESETS, printDuplexFlip,
-  printCopyCount, printGridCell, printGridLayout, printGridPages, printReadiness, printRunCount, printRunSlots, printTileLayout,
+  PRINT_CARD_TRIMS, PRINT_COPIES_MAX, PRINT_DEFAULTS, PRINT_LARGE_MODE, PRINT_PAPERS, PRINT_PAPER_IDS, PRINT_PRESETS, printDuplexFlip,
+  printGridCell, printGridLayout, printGridPages, printHasBacks, printReadiness, printRunCount, printRunSlots, printTileLayout,
 } from '../../lib/printLayout.js';
 
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
@@ -98,7 +99,7 @@ function SectionPlan({ section, settings }) {
     );
   }
   const sheets = printGridPages(layout, total);
-  const hasBacks = settings.backs && section.items.some((item) => item.backImageRef && printCopyCount(item.copies) > 0);
+  const hasBacks = settings.backs && printHasBacks(section);
   const first = printRunSlots(section.items, layout.perPage);
   return (
     <div className="space-y-3 rounded-lg border border-port-border p-3">
@@ -145,7 +146,12 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
   const set = (patch) => onChange({ ...settings, ...patch });
   const preset = Object.entries(PRINT_PRESETS).find(([, p]) => p.bleedMm === settings.bleedMm && p.marginMm === settings.marginMm)?.[0] || '';
   const pieces = (description.sections || []).reduce((n, s) => n + (s.items?.length || 0), 0);
-  const anyLarge = description.sections.some((s) => !printGridLayout({ trimWidthMm: s.widthMm, trimHeightMm: s.heightMm, paper: settings.paper, bleedMm: settings.bleedMm, marginMm: settings.marginMm }));
+  const largeSections = description.sections.filter((s) => !printGridLayout({ trimWidthMm: s.widthMm, trimHeightMm: s.heightMm, paper: settings.paper, bleedMm: settings.bleedMm, marginMm: settings.marginMm }));
+  const anyLarge = largeSections.length > 0;
+  const oversizedWithBacks = settings.backs && largeSections.some(printHasBacks);
+  const duplex = settings.backs && description.sections.some(printHasBacks);
+  const rulebookSections = (description.rulebook || []).filter((s) => s.title || s.body).length;
+  const hasPrintableContent = pieces > 0 || rulebookSections > 0;
 
   const run = async () => {
     if (runLock.current) return;
@@ -156,7 +162,17 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
     // The file was requested; save it even if the panel has since unmounted.
     // Only the busy flag is component state.
     if (mounted.current) setDownloading(false);
-    if (file) downloadBlob(file.blob, file.filename, 'application/pdf');
+    if (file) {
+      downloadBlob(file.blob, file.filename, 'application/pdf');
+      warnPdfTextSubstitutions(file.textSubstitutions);
+      const { unreadableArt, shortenedText } = file.printWarnings || {};
+      if (unreadableArt?.total > 0) {
+        toast.warning(`Some artwork could not print: ${names(unreadableArt.examples)}.`);
+      }
+      if (shortenedText?.total > 0) {
+        toast.warning(`Some labels or rules text did not fit: ${names(shortenedText.examples)}.`);
+      }
+    }
   };
 
   return (
@@ -228,7 +244,12 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
       <section className="space-y-2 rounded-xl border border-port-border bg-port-card p-4" aria-labelledby={`${idPrefix}-ready`}>
         <h2 id={`${idPrefix}-ready`} className="font-semibold text-white">Ready to print?</h2>
         <ul className="space-y-1.5">
-          <Check ok={pieces > 0}>{pieces ? `${pieces} piece${pieces === 1 ? '' : 's'} to print.` : 'Nothing to print yet.'}</Check>
+          <Check ok={hasPrintableContent}>
+            {hasPrintableContent
+              ? [pieces && `${pieces} piece${pieces === 1 ? '' : 's'}`, rulebookSections && `${rulebookSections} rulebook section${rulebookSections === 1 ? '' : 's'}`].filter(Boolean).join(' and ') + ' to print.'
+              : 'Nothing to print yet.'}
+          </Check>
+          {oversizedWithBacks ? <Check ok={false}>Some cards with backs do not fit. Choose larger paper or turn Card backs off.</Check> : null}
           {checks.map((c) => <Check key={c.text} ok={c.ok}>{c.text}</Check>)}
           <Check ok={!readiness.missingArt.length}>
             {readiness.missingArt.length ? `No art yet (prints as a labelled outline): ${names(readiness.missingArt)}.` : 'Every piece has art.'}
@@ -238,6 +259,9 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
               Art that will print soft at its size: {names(readiness.lowRes.map((r) => `${r.name} (${r.dpi} dpi)`))}. Fine for a test print; upscale it for a print shop.
             </Check>
           ) : null}
+          {readiness.cappedCopies.length ? (
+            <Check ok={false}>Only {PRINT_COPIES_MAX} copies each will print for: {names(readiness.cappedCopies)}.</Check>
+          ) : null}
           {settings.backs && readiness.missingBacks.length ? (
             <Check ok={false}>No back for: {names(readiness.missingBacks)} (their backs print blank).</Check>
           ) : null}
@@ -245,7 +269,7 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
         <button
           type="button"
           onClick={run}
-          disabled={downloading || !pieces}
+          disabled={downloading || !hasPrintableContent || oversizedWithBacks}
           className="mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
         >
           <Download className="h-4 w-4" aria-hidden="true" /> {downloading ? 'Building PDF…' : 'Download print PDF'}
@@ -253,6 +277,7 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
       </section>
 
       <section className="space-y-3" aria-label="Sheet preview">
+        {duplex && !oversizedWithBacks ? <p className="text-sm text-gray-400">The PDF includes blank backs for front-only pieces and tiles so double-sided printing keeps each on its own sheet.</p> : null}
         {(description.sections || []).map((section) => <SectionPlan key={section.label} section={section} settings={settings} />)}
         {showRulebook && settings.rulebook && description.rulebook.length ? (
           <p className="text-sm text-gray-400">Then {description.rulebook.length} rulebook section{description.rulebook.length === 1 ? '' : 's'} on {PRINT_PAPERS[settings.paper]?.label} pages.</p>

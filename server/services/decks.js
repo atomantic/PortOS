@@ -112,7 +112,7 @@ const projectCard = (row) => {
     primaryImageRef: trimTo(d.primaryImageRef) || null,
     // Present only once set, so decks nobody has reviewed keep the record
     // shape (and the federation content hash) they had before approvals existed.
-    ...(trimTo(d.approvedImageRef) ? { approvedImageRef: trimTo(d.approvedImageRef) } : {}),
+    ...(Object.hasOwn(d, 'approvedImageRef') ? { approvedImageRef: trimTo(d.approvedImageRef) || null } : {}),
     render: d.render && typeof d.render === 'object' ? d.render : null,
     updatedAt: isoOrNull(row.updated_at),
   };
@@ -411,9 +411,12 @@ export async function updateCard(deckId, cardId, patch = {}) {
     if (patch.approved === true) {
       const active = cardActiveImageRef({ imageRefs: filenames(d.imageRefs), primaryImageRef: d.primaryImageRef });
       if (!active) throw new ServerError('Render the card before approving it', { status: 409, code: 'DECK_CARD_NOT_RENDERED' });
+      if (patch.approvalImageRef !== active) {
+        throw new ServerError('The active artwork changed. Review the current image before approving.', { status: 409, code: 'DECK_CARD_APPROVAL_STALE' });
+      }
       d.approvedImageRef = active;
-    } else if (patch.approved === false) {
-      delete d.approvedImageRef;
+    } else if (patch.approved === false && Object.hasOwn(d, 'approvedImageRef')) {
+      d.approvedImageRef = null;
     }
   });
   emitRecordUpdated(DECK_KIND, deckId);
@@ -609,7 +612,7 @@ const cardDefinitionFromRemote = (card) => ({
   canonRef: card?.canonRef && typeof card.canonRef === 'object' ? card.canonRef : null,
   imageRefs: filenames(card?.imageRefs).slice(-DECK_CARD_IMAGE_REFS_MAX),
   primaryImageRef: trimTo(card?.primaryImageRef) || null,
-  ...(trimTo(card?.approvedImageRef) ? { approvedImageRef: trimTo(card.approvedImageRef) } : {}),
+  ...(Object.hasOwn(card || {}, 'approvedImageRef') ? { approvedImageRef: trimTo(card.approvedImageRef) || null } : {}),
 });
 
 // The deck-level definition fields that travel. The install-capability pins
@@ -687,7 +690,13 @@ async function writeRemoteDeck(id, remote, local) {
        FROM unnest($2::uuid[], $3::int[], $4::text[], $5::jsonb[]) AS v(new_id, position, key, definition)
        LEFT JOIN deck_cards existing ON existing.deck_id = $1 AND existing.key = v.key
        ON CONFLICT (deck_id, key) DO UPDATE SET
-         position = EXCLUDED.position, definition = EXCLUDED.definition, updated_at = NOW()`,
+         position = EXCLUDED.position,
+         definition = CASE
+           WHEN EXCLUDED.definition ? 'approvedImageRef' OR NOT (deck_cards.definition ? 'approvedImageRef')
+             THEN EXCLUDED.definition
+           ELSE EXCLUDED.definition || jsonb_build_object('approvedImageRef', deck_cards.definition->'approvedImageRef')
+         END,
+         updated_at = NOW()`,
       [
         id,
         cards.map(() => randomUUID()),

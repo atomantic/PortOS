@@ -197,7 +197,7 @@ export const tabletopRulesSchema = z.object({
     maxRounds: z.number().int().min(1).max(R.MAX_ROUNDS_MAX),
     scoreResource: ruleId.nullable(),
     lowestWins: z.boolean(),
-    triggers: z.array(z.object({ when: ruleConditionSchema, winner: z.enum(TABLETOP_WINNER_RULES), finishRound: z.boolean().optional() }).strict()).max(R.CONDITIONS_MAX),
+    triggers: z.array(z.object({ when: ruleConditionSchema, winner: z.enum(TABLETOP_WINNER_RULES) }).strict()).max(R.CONDITIONS_MAX),
   }).strict(),
 }).strict().refine((rules) => JSON.stringify(rules).length <= R.SPEC_CHARS_MAX, {
   message: `the rules spec is larger than ${R.SPEC_CHARS_MAX} characters`,

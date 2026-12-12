@@ -164,6 +164,12 @@ export function createPdf() {
     const page = { width, height, ops: [], fonts: new Set(), images: new Set() };
     pages.push(page);
     return Object.freeze({
+      withClip({ x, y, width: w, height: h }, draw) {
+        if (!(w > 0 && h > 0)) throw new RangeError(`Clip size must be positive, got ${w} x ${h}`);
+        page.ops.push(`q\n${num(x)} ${num(y)} ${num(w)} ${num(h)} re W n`);
+        try { draw(); }
+        finally { page.ops.push('Q'); }
+      },
       drawText(text, { x = 0, y = 0, size, font, color = BLACK } = {}) {
         const key = fontKeys.get(font);
         if (!key) throw new Error('drawText needs a font from this document’s embedStandardFont()');

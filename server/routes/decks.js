@@ -279,12 +279,12 @@ router.post('/:id/cards/:cardId/render', asyncHandler(async (req, res) => {
 router.get('/:id/print.pdf', asyncHandler(async (req, res) => {
   const query = validateRequest(printPdfQuerySchema, req.query);
   const { buildDeckPrintPdf } = await print();
-  const { bytes, filename } = await buildDeckPrintPdf(deckId(req), {
+  const result = await buildDeckPrintPdf(deckId(req), {
     ...printOptionsFromQuery(query),
     trim: query.trim,
     approvedOnly: query.approvedOnly === '1',
   });
-  sendExportDownload(res, { bytes, filename });
+  sendExportDownload(res, result);
 }));
 
 export default router;

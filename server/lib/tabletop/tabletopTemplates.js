@@ -61,7 +61,12 @@ export const isTabletopCardBack = (component) => component?.kind === TABLETOP_CO
 /** The back component for `card` among `components`, or null. */
 export function tabletopCardBackFor(card, components) {
   const backs = (Array.isArray(components) ? components : []).filter(isTabletopCardBack);
-  return backs.find((b) => b.group && b.group === card?.group) || backs.find((b) => !b.group) || null;
+  const deckId = card?.source?.deckId;
+  const grouped = backs.filter((b) => b.group && b.group === card?.group);
+  return grouped.find((b) => deckId && b.source?.deckId === deckId)
+    || grouped.find((b) => !deckId || !b.source?.deckId)
+    || backs.find((b) => !b.group)
+    || null;
 }
 
 // Curation state: a component or rulebook section starts as a draft (AI- or

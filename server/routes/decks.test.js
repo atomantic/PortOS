@@ -257,9 +257,9 @@ describe('deck review and print', () => {
 
   it('passes an approval through to the card', async () => {
     svc.updateCard.mockResolvedValue(card(C0, { approvedImageRef: 'a.png' }));
-    const res = await request(makeApp()).patch(`/api/decks/${D1}/cards/${C0}`).send({ approved: true });
+    const res = await request(makeApp()).patch(`/api/decks/${D1}/cards/${C0}`).send({ approved: true, approvalImageRef: 'queen.png' });
     expect(res.status).toBe(200);
-    expect(svc.updateCard).toHaveBeenCalledWith(D1, C0, { approved: true });
+    expect(svc.updateCard).toHaveBeenCalledWith(D1, C0, { approved: true, approvalImageRef: 'queen.png' });
   });
 
   it('downloads a print-ready PDF and refuses an unknown trim', async () => {

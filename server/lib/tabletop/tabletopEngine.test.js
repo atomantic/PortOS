@@ -115,6 +115,7 @@ describe('tabletop engine', () => {
         { componentId: 'cmp-storm', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: -2, who: 'others' }] },
       ];
       r.actions[0].effects = [];
+      r.end.triggers = [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 10 }, winner: 'score' }];
       return r;
     });
     const engine = createTabletopEngine(rules, game);
@@ -313,27 +314,25 @@ describe('tabletop bots and simulator', () => {
     expect(checkTabletopRules(rules, withBack).some((issue) => issue.message.includes('never dealt'))).toBe(true);
   });
 
-  it('finishRound gives every seat the same number of turns', () => {
-    const rules = spec((r) => {
-      r.end.triggers = [{ when: { left: { resource: 'vp' }, cmp: '>=', right: 2 }, winner: 'score', finishRound: true }];
-      return r;
-    });
+  it('keeps the starter in the compatible v1 schema with equal turns', () => {
+    const rules = spec();
+    expect(rules.end.triggers).toEqual([]);
     const engine = createTabletopEngine(rules, game);
     const state = playOut(engine, engine.newMatch({ players: 3, seed: 2 }));
     const turns = [0, 0, 0];
     for (const entry of state.log) if (entry.text.includes(': Draw')) turns[entry.player] += 1;
     expect(state.over).toBe(true);
-    expect(state.endReason).toBe('end condition met');
+    expect(state.endReason).toBe('round limit');
     expect(turns).toEqual([turns[0], turns[0], turns[0]]);
     expect(turns[0]).toBeGreaterThan(0);
   });
 
-  it('a finish-the-round trigger gives every seat the same turns, so the starter is not won by turn order', () => {
+  it('the round limit makes the starter fair to both seats', () => {
     const sim = createTabletopSimulation(spec(), game, { matches: 100, players: 2, bots: ['greedy', 'greedy'], seed: 1 });
     sim.runBatch(100);
     const result = sim.result();
     expect(result.flags.some((f) => f.startsWith('Seat 1 wins'))).toBe(false);
-    // The second seat reaches the goal on its matching turn often enough to tie.
+    // The second seat has the same number of scoring opportunities.
     expect(result.draws).toBeGreaterThan(0);
   });
 
