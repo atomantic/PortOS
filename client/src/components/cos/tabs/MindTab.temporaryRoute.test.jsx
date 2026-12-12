@@ -94,6 +94,7 @@ const runtime = {
 };
 
 const response = (overrides = {}) => ({
+  limits: { message: 8000, annotation: 8000, playbook: 6000, identity: 4000, instructions: 12000, memory: 10240 },
   events: [],
   cursor: null,
   gap: false,

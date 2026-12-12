@@ -183,6 +183,7 @@ describe('persistent mind routes', () => {
     const res = await get('/mind');
     expect(res.status).toBe(200);
     expect(res.body.identity).toEqual({ mindId: 'cos-persistent-mind', name: 'Example Star' });
+    expect(res.body.limits).toEqual({ message: 8000, annotation: 8000, memory: 10240, identity: 4000, instructions: 12000, playbook: 6000 });
     expect(res.body.memories).toBeUndefined();
     expect(mocks.readPersistentMindName).toHaveBeenCalledExactlyOnceWith('cos-persistent-mind');
     expect(mocks.readPersistentMindMemories).not.toHaveBeenCalled();

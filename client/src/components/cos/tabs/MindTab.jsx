@@ -218,6 +218,7 @@ export default function MindTab() {
         cursor = response.gap === true ? response.cursor : response.cursor || cursor;
         if (mindStateRef.current === stateBefore) mindStateRef.current = response.state;
         setMind({
+          limits: response.limits,
           identity: response.identity,
           state: mindStateRef.current,
           profile: response.profile,
@@ -449,7 +450,7 @@ export default function MindTab() {
   const submitMessage = async (event) => {
     event.preventDefault();
     const trimmed = messageText.trim();
-    if ((!trimmed && messageImages.length === 0) || submitting || messageImagesUploading) return;
+    if ((!trimmed && messageImages.length === 0) || submitting || messageImagesUploading || !Number.isInteger(mind?.limits?.message) || messageText.length > mind.limits.message) return;
     // A selection whose preset has since disappeared is refused here rather
     // than sent without it: falling through to the home profile would answer on
     // exactly the model the user was deliberately stepping away from.
@@ -508,7 +509,7 @@ export default function MindTab() {
   const submitAnnotation = async (event) => {
     event.preventDefault();
     const trimmed = annotationText.trim();
-    if (!selectedEventId || !trimmed || annotationSubmitting) return;
+    if (!selectedEventId || !trimmed || annotationSubmitting || !Number.isInteger(mind?.limits?.annotation) || annotationText.length > mind.limits.annotation) return;
     const id = annotationDraftIdRef.current || mintId('annotation');
     annotationDraftIdRef.current = id;
     setAnnotationSubmitting(true);
@@ -787,6 +788,7 @@ export default function MindTab() {
             lifecycleError={lifecycleError}
           />
           <MindConversationPanel
+            limits={mind?.limits}
             turnProgress={turnProgress}
             activeTurnId={state?.activeTurnId}
             showActivity={showActivity}

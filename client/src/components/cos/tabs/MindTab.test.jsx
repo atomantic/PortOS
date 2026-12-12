@@ -98,6 +98,7 @@ const event = (overrides = {}) => ({
 });
 
 const response = (overrides = {}) => ({
+  limits: { message: 8000, annotation: 8000, playbook: 6000, identity: 4000, instructions: 12000, memory: 10240 },
   events: [event()],
   cursor: '1:mind-message:message-1',
   gap: false,
@@ -118,6 +119,36 @@ const renderTab = (path = '/cos/mind') => render(
 );
 
 describe('MindTab', () => {
+  it('retains an over-limit message and refuses both Send and Enter', async () => {
+    renderTab();
+    const input = await screen.findByLabelText('Message');
+    await screen.findByText('Review the next bounded slice.');
+    fireEvent.change(input, { target: { value: 'x'.repeat(9000) } });
+    expect(input.value).toHaveLength(9000);
+    expect(screen.getByText('9000 / 8000 — over limit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
+  });
+
+  it('retains and blocks an over-limit annotation', async () => {
+    renderTab('/cos/mind?event=mind-message%3Amessage-1');
+    const input = await screen.findByLabelText('Add a note');
+    fireEvent.change(input, { target: { value: 'x'.repeat(8001) } });
+    expect(input.value).toHaveLength(8001);
+    expect(screen.getByText('8001 / 8000 — over limit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeDisabled();
+  });
+
+  it('retains and blocks an over-limit curated memory', async () => {
+    renderTab('/cos/mind?panel=memories');
+    const input = await screen.findByLabelText('Add a durable memory');
+    fireEvent.change(input, { target: { value: 'x'.repeat(10241) } });
+    expect(input.value).toHaveLength(10241);
+    expect(screen.getByText('10241 / 10240 — over limit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add memory' })).toBeDisabled();
+  });
+
   it('retains an in-flight visibility invalidation but drops queued reads after unmount', async () => {
     let resolveVisibility;
     api.getPersistentMindVisibility.mockReturnValueOnce(new Promise(resolve => { resolveVisibility = resolve; }));

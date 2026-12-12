@@ -9,6 +9,8 @@ import { persistentMindMemoryProtectionSchema } from './persistentMindMemory.js'
 import { persistentMindThinkingPresetSchema, persistentMindThinkingSelectionSchema } from './persistentMindThinkingPresets.js';
 import { PERSISTENT_MIND_TRAJECTORY_LIMITS, parsePersistentMindCursor } from './persistentMindTrajectory.js';
 
+export const PERSISTENT_MIND_MEMORY_CONTENT_LIMIT = 10_240;
+
 const idempotencyId = z.string().trim().min(1).max(200);
 const eventId = z.string().trim().min(1).max(128);
 const text = z.string().trim().min(1).max(PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS);
@@ -75,7 +77,7 @@ const LEGACY_PROMOTION_TYPES = { insight: 'learning', pattern: 'observation' };
 export const promotionSchema = z.object({
   id: idempotencyId,
   approved: z.literal(true),
-  content: z.string().trim().min(1).max(10_240),
+  content: z.string().trim().min(1).max(PERSISTENT_MIND_MEMORY_CONTENT_LIMIT),
   summary: z.string().trim().max(500).optional(),
   turnId: z.string().trim().min(1).max(128).nullable().optional(),
   type: z.preprocess((value) => LEGACY_PROMOTION_TYPES[value] ?? value, z.enum(['fact', 'learning', 'observation', 'decision', 'preference', 'context'])).optional(),
@@ -85,7 +87,7 @@ export const promotionSchema = z.object({
 const memoryType = z.enum(['fact', 'learning', 'observation', 'decision', 'preference', 'context']);
 const memoryFields = {
   protection: persistentMindMemoryProtectionSchema.optional(),
-  content: z.string().trim().min(1).max(10_240),
+  content: z.string().trim().min(1).max(PERSISTENT_MIND_MEMORY_CONTENT_LIMIT),
   summary: z.string().trim().max(500).optional(),
   type: memoryType,
   category: z.string().trim().min(1).max(100),

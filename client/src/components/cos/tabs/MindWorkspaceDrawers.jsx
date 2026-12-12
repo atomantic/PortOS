@@ -1,3 +1,4 @@
+import MindInputCount, { overMindLimit } from '../MindInputCount.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
@@ -100,6 +101,7 @@ export default function MindWorkspaceDrawers({
         {activePanel === 'context' && (
           <PersistentMindContextPanel
             context={context}
+            limits={mind?.limits}
             view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
             onViewChange={(view) => setMindParam('contextView', view)}
             onOpenTools={() => openPanel('tools')}
@@ -116,7 +118,7 @@ export default function MindWorkspaceDrawers({
         {(visitedPanels.has('journal') || activePanel === 'journal') && <div hidden={activePanel !== 'journal'}>
           <PersistentMindJournalPanel refreshKey={contextRefreshKey} />
         </div>}
-        {activePanel === 'memories' && <PersistentMindCuratedMemories context={context} />}
+        {activePanel === 'memories' && <PersistentMindCuratedMemories context={context} limits={mind?.limits} />}
         {(visitedPanels.has('maintenance') || activePanel === 'maintenance') && <div hidden={activePanel !== 'maintenance'}>
           <PersistentMindMaintenancePanel
             selfCleanupEnabled={mind?.capabilities?.manageMind === true}
@@ -212,9 +214,10 @@ export default function MindWorkspaceDrawers({
                 <label htmlFor="mind-annotation-text" className="flex items-center gap-2 text-sm font-medium text-port-text"><StickyNote size={15} aria-hidden="true" /> Add a note</label>
                 <p className="mt-1 text-xs text-port-text-muted">Attach context to this event without starting a new turn.</p>
               </div>
-              <textarea id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} maxLength={8000} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
+              <textarea id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
+              <MindInputCount value={annotationText} limit={mind?.limits?.annotation} />
               {annotationError && <p role="alert" className="text-sm text-port-error">{annotationError} — Retry uses the same id.</p>}
-              <button type="submit" disabled={!annotationText.trim() || annotationSubmitting} className="rounded-full bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
+              <button type="submit" disabled={!annotationText.trim() || annotationSubmitting || overMindLimit(annotationText, mind?.limits?.annotation)} title={overMindLimit(annotationText, mind?.limits?.annotation) ? 'Note exceeds the limit or limits are unavailable' : undefined} className="rounded-full bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
             </form>
           </div>
         ) : (
