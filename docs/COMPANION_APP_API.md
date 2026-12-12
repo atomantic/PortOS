@@ -42,7 +42,11 @@ leave browser-origin headers unset.
 Find the mounted self, peer and sync routes in the
 [live API inventory](API.md). Read self and status with the baseline
 credential. Use an operator session for rename, peer changes, probes and
-sync actions.
+sync actions. The federation callback `POST /api/instances/peers/sync-categories`
+also accepts a paired peer's credential when the request body identifies that
+same instance. It applies the reciprocal categories to that peer's record and
+returns `{ applied: true }` when the record changes. The route refuses
+unauthenticated remote callbacks.
 
 Remote desktop also requires the instance password to be enabled.
 `GET /api/remote-desktop/status` reports host readiness. With a session,

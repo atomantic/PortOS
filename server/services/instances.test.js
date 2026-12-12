@@ -955,9 +955,9 @@ describe('instances.js', () => {
   });
 
   describe('requestReciprocalSync', () => {
-    it('POSTs our self instanceId + sanitized categories to the peer', async () => {
+    it.each([true, false])('POSTs our identity and sanitized categories and returns applied=%s', async (applied) => {
       readJSONFile.mockResolvedValue({ self: { instanceId: 'me-id', name: 'me' }, peers: [] });
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ applied }) });
       vi.stubGlobal('fetch', fetchMock);
 
       const result = await requestReciprocalSync(
@@ -965,7 +965,7 @@ describe('instances.js', () => {
         { brain: true, bogus: true }
       );
 
-      expect(result.ok).toBe(true);
+      expect(result).toEqual({ ok: true, applied });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, opts] = fetchMock.mock.calls[0];
       expect(url).toContain('/api/instances/peers/sync-categories');
@@ -1003,7 +1003,7 @@ describe('instances.js', () => {
         self: { instanceId: 'me-id' },
         peers: [{ id: 'p1', instanceId: 'inst-A', name: 'A', syncCategories: { brain: true, goals: true } }]
       });
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ applied: true }) });
       vi.stubGlobal('fetch', fetchMock);
 
       await enqueueReciprocalSync('p1');
@@ -1027,10 +1027,10 @@ describe('instances.js', () => {
       const firstFetchStarted = new Promise(r => { firstReachedFetch = r; });
       const fetchMock = vi.fn()
         .mockImplementationOnce(() => new Promise(r => {
-          resolveFirst = () => { order.push('first'); r({ ok: true, status: 200 }); };
+          resolveFirst = () => { order.push('first'); r({ ok: true, status: 200, json: async () => ({ applied: true }) }); };
           firstReachedFetch();
         }))
-        .mockImplementationOnce(async () => { order.push('second'); return { ok: true, status: 200 }; });
+        .mockImplementationOnce(async () => { order.push('second'); return { ok: true, status: 200, json: async () => ({ applied: true }) }; });
       vi.stubGlobal('fetch', fetchMock);
 
       const p1 = enqueueReciprocalSync('p-serial');
@@ -1067,7 +1067,7 @@ describe('instances.js', () => {
         self: { instanceId: 'me-id' },
         peers: [{ id: 'p-full', instanceId: 'inst-A', name: 'A', fullSync: true, syncCategories: { brain: false } }]
       });
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ applied: true }) });
       vi.stubGlobal('fetch', fetchMock);
 
       await enqueueReciprocalSync('p-full');
@@ -1276,7 +1276,7 @@ describe('instances.js', () => {
         self: { instanceId: 'me-id' },
         peers: [{ id: 'p1', instanceId: 'inst-A', name: 'A', enabled: true, fullSync: false, syncCategories: {} }],
       });
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ applied: true }) });
       vi.stubGlobal('fetch', fetchMock);
       const result = await enqueueReciprocalSync('p1');
       expect(result.ok).toBe(true);
@@ -1798,9 +1798,6 @@ describe('instances.js', () => {
       const before = structuredClone(peer);
       readJSONFile.mockResolvedValue({ self: { instanceId: 'local-instance' }, peers: [peer] });
       await announce({ instanceId: 'peer-forged', address: '192.0.2.10', port: 5555, host: 'attacker.example.com' });
-      expect(peer).toEqual(before);
-      expectedUpdates++;
-      await applyReciprocalSync('peer-a', { universe: true }, { fullSync: true });
       expect(peer).toEqual(before);
     });
 
