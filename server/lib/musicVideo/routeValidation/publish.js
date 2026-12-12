@@ -174,6 +174,7 @@ const publishPlatformEntry = z.object({ enabled: z.boolean(), account: z.string(
 const rememberedAnswer = z.string().max(100).nullable();
 
 const distrokidPlatformEntry = publishPlatformEntry.extend({
+  fillMandatoryChecks: z.boolean(),
   defaults: z.object(Object.fromEntries(DISTROKID_REMEMBERED_OPTIONS.map((k) => [k, rememberedAnswer]))).partial().strict(),
 }).partial().strict();
 

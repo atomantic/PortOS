@@ -5,9 +5,9 @@
  * with the song's audio, a square cover, title, artist, songwriter and role,
  * explicit and instrumental flags, the AI disclosure, genre, language, store
  * profiles, Apple Music credits, the preview start and the release date, and
- * unticks every paid extra. It never ticks the agreement boxes or presses
- * Upload: those attest the director owns the rights, so they stay with the
- * director. Per-track fields carry a random suffix per page load, so they are
+ * unticks every paid extra. The saved DistroKid setting can also fill the
+ * five standard acknowledgments. Only the director presses Upload.
+ * Per-track fields carry a random suffix per page load, so they are
  * matched by name prefix.
  *
  * DistroKid restyles this form often, so every field is found by its id or
@@ -16,7 +16,7 @@
  * than failing the whole draft.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, step } from './browser.js';
-import { discloseDistrokidAi, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../lib/distrokidForm.js';
+import { discloseDistrokidAi, fillDistrokidChecks, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../lib/distrokidForm.js';
 
 const label = 'DistroKid';
 const UPLOAD_URL = 'https://distrokid.com/new/';
@@ -107,6 +107,11 @@ export const distrokidAdapter = {
     const extras = await page.evaluate(untickDistrokidExtras).catch(() => null);
     if (extras === null) leftForYou.push('check that no paid extras are ticked');
     else if (extras.stillTicked.length) leftForYou.push(`untick the paid extras: ${extras.stillTicked.join(', ')}`);
+    const checks = payload.fillMandatoryChecks === true
+      ? await page.evaluate(fillDistrokidChecks).catch(() => null)
+      : null;
+    if (!checks) leftForYou.push('the agreement checkboxes');
+    else if (checks.length) leftForYou.push('review mandatory checkboxes for ' + checks.join(', '));
     await page.evaluate(() => document.querySelector('#js-track-upload-1')?.scrollIntoView({ block: 'center' })).catch(() => {});
 
     const aiParts = [payload.ai.lyrics && 'lyrics', payload.ai.music && 'music', payload.ai.vocals && 'all of the audio'].filter(Boolean);
@@ -119,10 +124,12 @@ export const distrokidAdapter = {
       language: payload.language,
       explicit: payload.explicit ? 'Yes' : 'No',
       ai: aiParts.length ? aiParts.join(', ') : 'None',
-      appleCredits: `${payload.credits.performer} (performer), ${payload.credits.producer} (producer)`,
+      appleCredits: !fields.done.some(item => item.startsWith('Apple Music credits')) ? null
+        : `${payload.credits.performer} (${payload.credits.performerRole || 'Other instrument'}), ${payload.credits.producer} (producer)`,
+      mandatoryChecks: checks?.length === 0 ? 'Standard acknowledgments checked' : null,
       preview: payload.previewStartSec != null ? `from ${clock(payload.previewStartSec)}` : null,
       paidExtras: extras === null || extras.stillTicked.length ? null : (extras.unticked.length ? `unticked: ${extras.unticked.join(', ')}` : 'none ticked'),
-      leftForYou: [...leftForYou, 'which stores (DistroKid picks all by default)', 'the agreement checkboxes', 'Upload'],
+      leftForYou: [...leftForYou, 'which stores (DistroKid picks all by default)', 'Upload'],
     };
   },
   // Uploaded, DistroKid opens the release's own dashboard page.

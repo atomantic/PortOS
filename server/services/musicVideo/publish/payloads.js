@@ -372,10 +372,11 @@ const BUILDERS = {
       preserveCaps: typeof options.preserveCaps === 'boolean' ? options.preserveCaps : artist !== titleCase(artist),
       // Store profiles: a first release asks for new ones; otherwise the director links the existing ones.
       newArtistProfile: options.newArtistProfile === true,
+      fillMandatoryChecks: options.fillMandatoryChecks === true,
       // Apple Music requires a performer and a producer credit (real names).
       credits: {
         performer: text(options.performerName) || fullName,
-        performerRole: text(options.performerRole) || null,
+        performerRole: text(options.performerRole) || 'Other instrument',
         producer: text(options.producerName) || fullName,
       },
       previewStartSec: previewStartSec != null ? Math.max(0, Math.floor(previewStartSec)) : null,
@@ -472,6 +473,7 @@ export function publishPreviewParts(platform, project, payload) {
       add('Language', p.language);
       add('Explicit', yesNo(p.explicit)); add('Instrumental', yesNo(p.instrumental));
       add('Made with AI', ai.length ? ai.join(', ') : 'Nothing');
+      add('Mandatory checkboxes', p.fillMandatoryChecks ? 'Check the five standard acknowledgments when applicable' : 'Leave for manual review');
       add('Apple credits', `Performer ${p.credits?.performer}${p.credits?.performerRole ? ` (${p.credits.performerRole})` : ''} · Producer ${p.credits?.producer}`);
       add('Cover', p.cover?.square ? 'The cover art' : 'The thumbnail, cut square');
       if (p.previewStartSec != null) add('Store preview from', clock(p.previewStartSec));

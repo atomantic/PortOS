@@ -15,6 +15,14 @@ const { getPublishPlatforms, updatePublishPlatforms, assertAccount, assertPlatfo
 afterAll(() => cleanupTempDataRoots());
 
 describe('publishing platforms (#9287)', () => {
+  it('remembers the DistroKid checkbox preference independently of release answers', async () => {
+    expect((await getPublishPlatforms()).distrokid.fillMandatoryChecks).toBe(false);
+    await updatePublishPlatforms({ distrokid: { fillMandatoryChecks: true } });
+    expect((await getPublishPlatforms()).distrokid.fillMandatoryChecks).toBe(true);
+    await updatePublishPlatforms({ distrokid: { fillMandatoryChecks: false } });
+    expect((await getPublishPlatforms()).distrokid.fillMandatoryChecks).toBe(false);
+  });
+
   it('starts with every platform off and saves toggles and accounts', async () => {
     const initial = await getPublishPlatforms();
     expect(Object.values(initial).every((p) => p.enabled === false && p.account === null)).toBe(true);

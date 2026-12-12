@@ -39,7 +39,7 @@ export const PUBLISH_TARGETS = [
   {
     // `accountPlaceholder` marks an account that is a name, not an @handle.
     target: 'distrokid', label: 'DistroKid', accountPlaceholder: 'Artist name',
-    note: 'The song as a single to Spotify, Apple Music, YouTube Music and the other stores, with a square cover and the AI disclosure. You tick the agreements and press Upload',
+    note: 'The song as a single to Spotify, Apple Music, YouTube Music and the other stores, with a square cover and the AI disclosure. Review the draft and press Upload on DistroKid',
     linkPlaceholder: 'Store link, if you have one',
   },
 ];
@@ -308,7 +308,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         </div>
         <div role="group" aria-label="Apple Music credits" className="grid sm:grid-cols-3 gap-2">
           {text('performerName', 'Apple performer (real name)', fullName === 'Songwriter legal name' ? 'Same as the songwriter' : fullName)}
-          {text('performerRole', 'Performer role (optional)', 'e.g. Vocals')}
+          {text('performerRole', 'Performer role', 'Other instrument')}
           {text('producerName', 'Apple producer (real name)', fullName === 'Songwriter legal name' ? 'Same as the songwriter' : fullName)}
         </div>
         <div role="group" aria-label="Parts made with AI" className="flex flex-wrap gap-x-4">
@@ -428,6 +428,7 @@ function usePostPreview({ open, target, options, project, publishing }) {
   const [preview, setPreview] = useState(null);
   const optionsKey = JSON.stringify(options);
   const stamp = kitStamp(project);
+  const fillMandatoryChecks = publishing.platforms?.[target]?.fillMandatoryChecks;
   useEffect(() => {
     if (!open || !publishing.preview) return undefined;
     let active = true;
@@ -437,7 +438,7 @@ function usePostPreview({ open, target, options, project, publishing }) {
     return () => { active = false; clearTimeout(timer); };
     // `options` is keyed by its JSON; the hook's functions are stable enough per project.
     // Dependency list is intentionally partial.
-  }, [open, target, optionsKey, stamp, project?.id]);
+  }, [open, target, optionsKey, stamp, project?.id, fillMandatoryChecks]);
   return preview;
 }
 
@@ -557,7 +558,9 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
     if (isPosted && !wasPosted.current) setOpen(false);
     wasPosted.current = isPosted;
   }, [isPosted]);
-  const busy = publishing.busy[target];
+  const [savingChecks, setSavingChecks] = useState(false);
+  const [checksError, setChecksError] = useState(false);
+  const busy = savingChecks ? 'settings' : publishing.busy[target];
   const error = publishing.errors[target];
   const posted = kit.posts?.[target];
   const flairs = draft?.summary?.flairs;
@@ -631,6 +634,23 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
         </>
       )}
       <TargetOptions target={target} kit={kit} project={project} options={options} setOption={setOption} commitOption={commitOption} flairs={flairs} idFor={idFor} account={account} excerpts={excerpts} />
+      {target === 'distrokid' && (
+        <div className="rounded border border-port-border p-2">
+          <label htmlFor={idFor('fillMandatoryChecks')} className="flex min-h-11 items-center gap-2 text-xs">
+            <input id={idFor('fillMandatoryChecks')} type="checkbox" disabled={!!busy}
+              checked={publishing.platforms?.distrokid?.fillMandatoryChecks === true}
+              onChange={async (event) => {
+                setSavingChecks(true);
+                setChecksError(false);
+                try { setChecksError(!await publishing.setPlatform(target, { fillMandatoryChecks: event.target.checked })); }
+                finally { setSavingChecks(false); }
+              }} />
+            Fill the five mandatory DistroKid checkboxes
+          </label>
+          {checksError && <p role="alert" className="text-xs text-port-error">Could not save the checkbox setting. Check the selection and try again.</p>}
+          <p className="text-[11px] text-port-text-muted">Saved for future drafts. Covers YouTube Music when selected, promotion services, recording rights, artist names and the Distribution Agreement. Review these before uploading.</p>
+        </div>
+      )}
       <PostPreview label={label} preview={preview} />
       {!posted && <ManualLink idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />}
       {busy === 'prepare' && (

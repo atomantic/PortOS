@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { distrokidAdapter } from './distrokid.js';
-import { discloseDistrokidAi, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../lib/distrokidForm.js';
+import { discloseDistrokidAi, fillDistrokidChecks, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../lib/distrokidForm.js';
 
 function fakePage({
   url = 'https://distrokid.com/new/',
@@ -14,6 +14,7 @@ function fakePage({
   extras = { stillTicked: [], unticked: [] },
   extrasThrows = false,
   disclosure = { gate: true, parts: true, check: true },
+  checks = [],
   fields = { done: [], missed: [] },
   checkThrows = false,
 } = {}) {
@@ -39,6 +40,7 @@ function fakePage({
     locator: (sel) => element(sel),
     evaluate: async (fn, arg) => {
       if (fn === setDistrokidArtist) return artist;
+      if (fn === fillDistrokidChecks) { log.push(['agreements']); return checks; }
       if (fn === fillDistrokidFields) return fields;
       if (fn === discloseDistrokidAi) { log.push(['ai', arg.step]); return disclosure[arg.step]; }
       if (fn === untickDistrokidExtras) {
@@ -137,10 +139,24 @@ describe('DistroKid adapter', () => {
     expect(summary.leftForYou).toContain('explicit: no');
   });
 
-  it('never ticks the agreements or presses Upload, and hands both to the director', async () => {
+  it('fills only enabled acknowledgments, reports unresolved ones and leaves Upload manual', async () => {
+    const page = fakePage();
+    const enabled = { ...payload, fillMandatoryChecks: true };
+    const summary = await distrokidAdapter.prepare(page, enabled);
+    expect(page.log.filter(([kind]) => kind === 'agreements')).toHaveLength(1);
+    expect(summary.leftForYou).not.toContain('the agreement checkboxes');
+    expect(summary.leftForYou).toContain('Upload');
+    expect(page.log.filter(([kind]) => kind === 'click')).toEqual([]);
+    const missed = await distrokidAdapter.prepare(fakePage({ checks: ['recording rights'] }), enabled);
+    expect(missed.mandatoryChecks).toBeNull();
+    expect(missed.leftForYou).toContain('review mandatory checkboxes for recording rights');
+  });
+
+  it('leaves the agreements and Upload to the director by default', async () => {
     const page = fakePage();
     const summary = await distrokidAdapter.prepare(page, payload);
     const touched = page.log.filter(([kind]) => kind === 'check' || kind === 'click').map(([, sel]) => sel).join(' ');
+    expect(page.log).not.toContainEqual(['agreements']);
     expect(touched).not.toMatch(/agree|upload|submit/i);
     expect(summary.leftForYou).toEqual(expect.arrayContaining(['the agreement checkboxes', 'Upload']));
   });

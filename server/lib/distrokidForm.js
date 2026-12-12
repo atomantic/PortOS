@@ -3,7 +3,7 @@
  *
  * The in-page steps of the DistroKid upload recipe (#10337): `fillDistrokidFields` (genre, language,
  * store profiles, credits, preview start, the track's normal answers), `discloseDistrokidAi` (inline
- * AI checkboxes, gate then parts) and `untickDistrokidExtras` (paid extras). Self-contained so
+ * AI checkboxes, gate then parts), `fillDistrokidChecks` (the saved acknowledgments) and `untickDistrokidExtras` (paid extras). Self-contained so
  * `page.evaluate` can ship them, and tested against a fixture form in the client's DOM tests.
  *
  * Each function runs INSIDE the page through Playwright's `page.evaluate(fn, arg)`, so it is
@@ -118,14 +118,67 @@ export function fillDistrokidFields(plan) {
   }
 
   const c = plan.credits || {};
-  const performer = type(document.querySelector('#track-1-performer-1-name'), c.performer)
-    && (c.performerRole
-      ? choose(document.querySelector('#track-1-performer-1-role'), c.performerRole)
-      : !!document.querySelector('#track-1-performer-1-role')?.value);
-  const producer = type(document.querySelector('#track-1-producer-1-name'), c.producer)
-    && choose(document.querySelector('#track-1-producer-1-role'), 'Producer');
+  const credits = document.querySelector('#requirements-credits');
+  if (credits && !credits.classList.contains('open')) credits.querySelector('.requirements-item-title')?.click();
+  const song = credits?.querySelector('.requirements-song');
+  if (song && !song.classList.contains('open')) song.querySelector('.requirements-song-header')?.click();
+
+  // The empty role has a truthy value ("unselected"). Check both the native
+  // option and the searchable widget DistroKid displays over the select.
+  const credit = (kind, role, name) => {
+    const prefix = '#track-1-' + kind + '-1-';
+    const select = document.querySelector(prefix + 'role');
+    const field = document.querySelector(prefix + 'name');
+    if (!select || !field || !name || select.disabled || field.disabled) return false;
+    const selected = choose(select, role);
+    type(field, name);
+    field.dispatchEvent(new Event('blur'));
+    const display = select.nextElementSibling?.querySelector('.dk-searchable-select__input');
+    const matches = (value) => value?.trim().toLowerCase() === role.toLowerCase();
+    return selected && matches(select.options[select.selectedIndex]?.textContent)
+      && (!display || matches(display.value)) && field.value === name;
+  };
+  const performer = credit('performer', c.performerRole || 'Other instrument', c.performer);
+  const producer = credit('producer', 'Producer', c.producer);
   note('Apple Music credits (or untick Apple Music and iTunes)', performer && producer);
   return { done, missed };
+}
+
+/** Fill only the five known acknowledgments. Conditional store grants and paid extras stay untouched. */
+export function fillDistrokidChecks() {
+  const rules = [
+    ['areyousureyoutube', /I selected .YouTube Music./i, 'YouTube Music'],
+    ['areyousurepromoservices', /promo services.+guarantee streams or playlisting/i, 'promotion services'],
+    ['areyousurerecorded', /I recorded this music.+authorized to sell it.+collect all royalties/i, 'recording rights'],
+    ['areyousureotherartist', /not using any other artist.s name.+without their approval/i, 'artist names'],
+    ['areyousuretandc', /read and agree.+DistroKid Distribution Agreement/i, 'distribution agreement'],
+  ];
+  const visible = (el) => !el.closest('[hidden], [style*="display: none"], [style*="display:none"]')
+    && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }));
+  const missed = [];
+  const verified = [];
+  const youtube = document.querySelector('#chkgoogle')?.checked;
+  for (const [id, wording, label] of rules) {
+    const el = document.querySelector('input.areyousure[type="checkbox"]#' + id);
+    if (id === 'areyousureyoutube' && youtube !== true) {
+      if (youtube === undefined || (el && visible(el))) missed.push(label);
+      continue;
+    }
+    const row = el?.closest('.label-flex-container, label');
+    const text = row?.textContent.replace(/\s+/g, ' ').trim() || '';
+    if (!el || !visible(el) || !wording.test(text)) {
+      missed.push(label);
+      continue;
+    }
+    if (!el.checked && !el.disabled) el.click();
+    verified.push([el, label]);
+  }
+  // A later click can reset an earlier answer. Verify after the entire group.
+  for (const [el, label] of verified) if (!el.isConnected || !el.checked) missed.push(label);
+  const extra = [...document.querySelectorAll('input.areyousure[type="checkbox"]')]
+    .some(el => !el.checked && visible(el) && !rules.some(([id]) => id === el.id));
+  if (extra) missed.push('additional mandatory checkboxes');
+  return missed;
 }
 
 /**

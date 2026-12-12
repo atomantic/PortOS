@@ -222,6 +222,24 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).not.toHaveBeenCalled();
   });
 
+  it('stores the mandatory checkboxes preference on DistroKid across releases', async () => {
+    const store = settingsStore({ distrokid: { enabled: true, account: 'Example Artist', defaults: {} } });
+    const panel = () => render(<PublishPostingPanel project={project()} publishing={hook({ platforms: store.platforms, setPlatform: store.setPlatform })} />);
+    const first = panel();
+    expandAll();
+    const checks = () => within(row('DistroKid')).getByLabelText('Fill the five mandatory DistroKid checkboxes');
+    expect(checks()).not.toBeChecked();
+    expect(within(row('DistroKid')).getByLabelText('Performer role')).toHaveAttribute('placeholder', 'Other instrument');
+    await act(async () => { fireEvent.click(checks()); });
+    expect(store.setPlatform).toHaveBeenCalledWith('distrokid', { fillMandatoryChecks: true });
+    first.unmount();
+    panel();
+    expandAll();
+    expect(checks()).toBeChecked();
+    await act(async () => { fireEvent.click(checks()); });
+    expect(store.setPlatform).toHaveBeenLastCalledWith('distrokid', { fillMandatoryChecks: false });
+  });
+
   it('sends the typed songwriter with the AI parts, and editing the artist name renames the DistroKid account', () => {
     const store = settingsStore({ distrokid: { enabled: true, account: 'Example Artist', defaults: { songwriterFirst: 'Alice', songwriterLast: 'Example' } } });
     const publishing = hook({ platforms: store.platforms, setPlatform: store.setPlatform });

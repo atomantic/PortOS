@@ -146,8 +146,12 @@ async function withCovers(target, payload, deps) {
 /** Options named once under Where you post: DistroKid's artist, Substack's publication. */
 function withPlatformDefaults(target, options, platforms) {
   const key = ACCOUNT_OPTION[target];
-  if (!key || options?.[key]) return options;
-  return { ...options, [key]: platforms?.[target]?.account || '' };
+  if (!key) return options;
+  const platform = platforms?.[target];
+  return {
+    ...options, [key]: options?.[key] || platform?.account || '',
+    ...(target === 'distrokid' ? { fillMandatoryChecks: platform?.fillMandatoryChecks === true } : {}),
+  };
 }
 
 // The Suno targets find the song by the id in its page URL; a share link
