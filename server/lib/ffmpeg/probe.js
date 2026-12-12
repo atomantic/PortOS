@@ -14,16 +14,25 @@ import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from './process.js';
 
 const execFileAsync = promisify(execFile);
 
-// Run ffprobe with the given args and return its trimmed stdout, or '' when
-// ffprobe is unavailable or the call fails. Collapses the shared discover →
-// spawn → catch-default → trim boilerplate so probes share the same
-// env/timeout/error-handling contract.
-const runFfprobe = async (args, timeout = 5000) => {
+// FFmpeg's AVERROR_INVALIDDATA, reported by ffprobe's `-show_error`.
+const INVALID_DATA = /^code=-1094995529$/m;
+
+const runFfprobeResult = async (args, timeout = 5000) => {
   const ffprobe = await findFfprobe();
-  if (!ffprobe) return '';
-  const { stdout } = await execFileAsync(ffprobe, args, safeChildProcessOptions({ timeout })).catch(() => ({ stdout: '' }));
-  return (stdout || '').trim();
+  if (!ffprobe) return { status: 'unavailable' };
+  try {
+    const { stdout } = await execFileAsync(ffprobe, args, safeChildProcessOptions({ timeout }));
+    return { status: 'ok', stdout: (stdout || '').trim() };
+  } catch (err) {
+    if (typeof err.code === 'number' && !err.signal && INVALID_DATA.test(err.stdout || '')) {
+      return { status: 'invalid' };
+    }
+    return { status: 'unavailable' };
+  }
 };
+
+// Existing probes use empty output when the process could not measure the input.
+const runFfprobe = async (args, timeout) => (await runFfprobeResult(args, timeout)).stdout ?? '';
 
 // Probe whether a media file carries at least one audio stream. Referencing
 // `[0:a]` in a filter_complex graph against a silent video (AI-gen clips are
@@ -174,22 +183,24 @@ export const probeFrameCount = async (videoPath) => {
 // Every field is independently nullable: an unreadable axis is "unknown", never
 // 0, so a caller cannot read a failed probe as a real measurement.
 async function probeVideoFields(videoPath, includeDuration, inputOptions = []) {
-  if (typeof videoPath !== 'string' || !videoPath) return new Map();
+  if (typeof videoPath !== 'string' || !videoPath) return { status: 'invalid', fields: new Map() };
   // Keyed output (`nokey=0`), NOT positional: ffprobe prints requested entries in
   // its own internal field order rather than the order they were asked for, so
   // destructuring the lines would silently swap two fields the day that order
   // changes. Reading `key=value` costs nothing and cannot mis-bind.
-  const stdout = await runFfprobe([
+  const { status, stdout = '' } = await runFfprobeResult([
     '-v', 'error',
+    ...(includeDuration ? ['-show_error'] : []),
     '-select_streams', 'v:0',
-    '-show_entries', `stream=width,height,avg_frame_rate,nb_frames${includeDuration ? ':format=duration' : ''}`,
+    '-show_entries', `stream=width,height,avg_frame_rate,nb_frames${includeDuration ? ':format=duration:error=code' : ''}`,
     '-of', 'default=noprint_wrappers=1',
     ...inputOptions, videoPath,
   ]);
-  return new Map(stdout.split(/\r?\n/).map((line) => {
+  const fields = new Map(stdout.split(/\r?\n/).map((line) => {
     const at = line.indexOf('=');
     return at === -1 ? null : [line.slice(0, at).trim(), line.slice(at + 1).trim()];
   }).filter(Boolean));
+  return { status, fields };
 }
 
 function videoStreamInfo(fields) {
@@ -219,7 +230,7 @@ function videoStreamInfo(fields) {
   };
 }
 
-export const probeVideoStreamInfo = async (videoPath) => videoStreamInfo(await probeVideoFields(videoPath, false));
+export const probeVideoStreamInfo = async (videoPath) => videoStreamInfo((await probeVideoFields(videoPath, false)).fields);
 
 // Pixel aspect is distinct from raster dimensions. Null means ffprobe could
 // not establish it; callers that require exact display geometry can refuse.
@@ -316,23 +327,24 @@ export const readAudioMasterFingerprint = async (masterPath) => {
   return line ? line.slice(line.indexOf('=') + 1).trim() || null : null;
 };
 
-// The playable geometry of a finished clip — `{ width, height, fps, numFrames,
-// durationSec }` — or null when any axis cannot be measured. For entries whose
-// producer never recorded a frame count (hosted Grok/fal/reactor renders), so a
-// consumer that trims by numFrames/fps measures the file instead of guessing.
-export const probeVideoGeometry = async (videoPath, { inputOptions } = {}) => {
-  const fields = await probeVideoFields(videoPath, true, inputOptions);
+// Render planning needs to distinguish an inconclusive probe from a stream
+// whose geometry cannot be used. Raw process diagnostics stay inside this module.
+export const probeVideoGeometryResult = async (videoPath, { inputOptions } = {}) => {
+  const { status, fields } = await probeVideoFields(videoPath, true, inputOptions);
+  if (status !== 'ok') return { status };
   const stream = videoStreamInfo(fields);
   const durationSec = parseFloat(fields.get('duration'));
-  if (!stream.width || !stream.height || !stream.fps || !Number.isFinite(durationSec) || durationSec <= 0) return null;
-  return {
-    width: stream.width,
-    height: stream.height,
-    fps: stream.fps,
-    numFrames: stream.frameCount || Math.round(durationSec * stream.fps),
-    durationSec,
-  };
+  if (!stream.width || !stream.height || !(stream.fps > 0) || !Number.isFinite(stream.fps) || !Number.isFinite(durationSec) || durationSec <= 0) {
+    return { status: 'invalid' };
+  }
+  const numFrames = stream.frameCount || Math.round(durationSec * stream.fps);
+  if (!Number.isSafeInteger(numFrames) || numFrames <= 0) return { status: 'invalid' };
+  return { status, geometry: { width: stream.width, height: stream.height, fps: stream.fps, numFrames, durationSec } };
 };
+
+// Existing callers consume playable geometry, or null if it could not be established.
+export const probeVideoGeometry = async (videoPath, options) =>
+  (await probeVideoGeometryResult(videoPath, options)).geometry ?? null;
 
 // Sanity-check that a rendered video file is actually playable: the file
 // exists on disk, has non-zero bytes, and ffprobe can decode at least one

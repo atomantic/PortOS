@@ -39,6 +39,7 @@ export {
   sealAudioMaster,
   readAudioMasterFingerprint,
   probeVideoGeometry,
+  probeVideoGeometryResult,
   verifyVideoPlayable,
   probeMediaTags,
 } from './ffmpeg/probe.js';

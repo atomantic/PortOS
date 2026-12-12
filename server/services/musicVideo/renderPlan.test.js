@@ -1,17 +1,17 @@
 import { basename } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('fs', async (load) => ({ ...await load(), existsSync: () => true }));
+vi.mock('fs', async (load) => ({ ...await load(), existsSync: () => true, statSync: () => ({ isFile: () => true }) }));
 vi.mock('../../lib/ffmpeg.js', async (load) => ({
   ...await load(),
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   probeVideoDuration: vi.fn(async () => 30),
-  probeVideoGeometry: vi.fn(),
+  probeVideoGeometryResult: vi.fn(),
   hasAudioStream: vi.fn(),
 }));
 vi.mock('../videoGen/history.js', async (load) => ({ ...await load(), loadHistory: vi.fn() }));
 
-import { hasAudioStream, probeVideoGeometry } from '../../lib/ffmpeg.js';
+import { hasAudioStream, probeVideoGeometryResult } from '../../lib/ffmpeg.js';
 import { loadHistory } from '../videoGen/history.js';
 import { planMusicVideoRender } from './renderPlan.js';
 
@@ -36,7 +36,7 @@ describe('planMusicVideoRender clip probes', () => {
       active--;
       return result;
     };
-    probeVideoGeometry.mockImplementation(() => recordConcurrency('geometry', geometry));
+    probeVideoGeometryResult.mockImplementation(() => recordConcurrency('geometry', { status: 'ok', geometry }));
     hasAudioStream.mockImplementation((path) => recordConcurrency('audio', basename(path) !== 'f.mp4'));
     const songScenes = [...files, 'alternate-id', 'measured'].map((videoHistoryId, order) => ({
       sceneId: `song-${order}`, order, videoHistoryId,
@@ -55,7 +55,7 @@ describe('planMusicVideoRender clip probes', () => {
     expect(plan.coldOpen.clips).toEqual([expect.objectContaining({ sceneId: 'cold-open', duration: 2 })]);
     expect(plan.clips.map(({ sceneId }) => sceneId)).toEqual(songScenes.map(({ sceneId }) => sceneId));
     expect(plan.clips.map(({ clipSound }) => clipSound?.volume)).toEqual([1, 1, 1, 1, 1, undefined, 0.5, undefined]);
-    expect(probeVideoGeometry.mock.calls.map(([path]) => basename(path))).toEqual(files);
+    expect(probeVideoGeometryResult.mock.calls.map(([path]) => basename(path))).toEqual(files);
     expect(hasAudioStream.mock.calls.map(([path]) => basename(path))).toEqual(files);
     expect(peaks).toEqual({ geometry: 4, audio: 4 });
   });

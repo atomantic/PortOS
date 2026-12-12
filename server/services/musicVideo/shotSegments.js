@@ -46,7 +46,7 @@ import { projectFrameHold } from './frameHold.js';
 import { endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
 import { buildSongAudioMix } from './clipSoundMix.js';
 import { buildMusicVideoFfmpegArgs } from './renderFfmpegArgs.js';
-import { planMusicVideoRender } from './renderPlan.js';
+import { CLIP_PROBE_UNAVAILABLE, planMusicVideoRender } from './renderPlan.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { composedLyricWindows, projectTypographyPlan } from './composition.js';
 import { removeCompositionScratch, renderTypographyOverlays, typographyOverlayWindows } from './compositionRender.js';
@@ -721,8 +721,9 @@ export async function getShotRenderStatus(projectId, options) {
   const project = await requireProject(projectId);
   if (project.composition?.mode !== 'composed') return { available: false, shots: [], outro: null, ready: 0, total: 0 };
   const plan = await planShotSegments(project, options).catch((err) => {
-    if (!err?.status || err.status >= 500) throw err;
-    return { error: { message: err.message, code: err.code || null } };
+    const retryable = err?.code === CLIP_PROBE_UNAVAILABLE;
+    if (!err?.status || (err.status >= 500 && !retryable)) throw err;
+    return { error: { message: err.message, code: err.code || null, ...(retryable && { retryable }) } };
   });
   if (plan.error) return { available: true, error: plan.error, shots: [], outro: null, ready: 0, total: 0 };
   const status = segmentStatus(plan);

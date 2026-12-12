@@ -36,7 +36,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn() }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
 vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),

@@ -11,20 +11,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // admission look like a broken journal.
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, existsSync: vi.fn(() => true) };
+  return { ...actual, existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ isFile: () => true })) };
 });
 vi.mock('../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   probeVideoDuration: vi.fn(async () => 30),
-  probeVideoGeometry: vi.fn(async () => null),
+  probeVideoGeometryResult: vi.fn(async () => ({ status: 'invalid' })),
 }));
 vi.mock('../videoGen/history.js', async (load) => ({ ...(await load()), loadHistory: vi.fn(), saveHistory: vi.fn(async () => {}) }));
 vi.mock('../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('./projects.js', () => ({ getProject: vi.fn(), updateProject: vi.fn(async () => ({})) }));
 
-import { existsSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import {
   planMusicVideoRender,
   beatSnapClips,
@@ -34,7 +34,7 @@ import {
   resolveMasterAudioPath,
   renderMusicVideo,
 } from './render.js';
-import { findFfmpeg, probeVideoGeometry } from '../../lib/ffmpeg.js';
+import { findFfmpeg, probeVideoGeometryResult } from '../../lib/ffmpeg.js';
 import { loadHistory } from '../videoGen/history.js';
 import { getTrack } from '../tracks/index.js';
 import { getProject } from './projects.js';
@@ -45,6 +45,7 @@ const clip = (over = {}) => ({ videoPath: '/v/a.mp4', width: 768, height: 512, f
 beforeEach(() => {
   vi.clearAllMocks();
   existsSync.mockReturnValue(true);
+  statSync.mockReturnValue({ isFile: () => true });
 });
 
 describe('buildMusicVideoFfmpegArgs', () => {
@@ -461,23 +462,21 @@ describe('resolveSceneClips', () => {
 
   it('throws MISSING_CLIPS when the clip file is gone', async () => {
     loadHistory.mockResolvedValue([{ id: 'h1', filename: 'a.mp4', width: 768, height: 512, fps: 24, numFrames: 48 }]);
-    existsSync.mockReturnValue(false);
+    statSync.mockReturnValue(undefined);
     await expect(resolveSceneClips({ scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }] }))
       .rejects.toMatchObject({ status: 404, code: 'MISSING_CLIPS' });
   });
 
-  it('throws MISSING_CLIPS for a dimensionless history entry instead of an opaque ffmpeg failure', async () => {
-    // A clip lacking width/height would render `scale=undefined:undefined`; treat
-    // it as a missing clip so the caller gets the clean 4xx (mirrors the duration guard).
+  it('refuses footage when neither its history nor its stream can supply geometry', async () => {
     loadHistory.mockResolvedValue([{ id: 'h1', filename: 'a.mp4', fps: 24, numFrames: 48 }]); // no width/height
     await expect(resolveSceneClips({ scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }] }))
-      .rejects.toMatchObject({ status: 404, code: 'MISSING_CLIPS' });
+      .rejects.toMatchObject({ status: 422, code: 'INVALID_CLIPS' });
   });
 
   it('measures a hosted clip whose history entry records no frame count (#8977)', async () => {
     // Grok/fal entries carry only the requested duration; the renderer probes the file.
     loadHistory.mockResolvedValue([{ id: 'h1', filename: 'a.mp4', modelId: 'grok', duration: 6 }]);
-    probeVideoGeometry.mockResolvedValueOnce({ width: 1280, height: 720, fps: 24, numFrames: 145, durationSec: 6.04 });
+    probeVideoGeometryResult.mockResolvedValueOnce({ status: 'ok', geometry: { width: 1280, height: 720, fps: 24, numFrames: 145, durationSec: 6.04 } });
     const [c] = await resolveSceneClips({ scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }] });
     expect(c).toMatchObject({ width: 1280, height: 720, inSec: 0 });
     expect(c.duration).toBeCloseTo(145 / 24, 6);

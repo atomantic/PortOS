@@ -5,11 +5,11 @@
  * shotSegments.js can plan without importing the render orchestrator (#17578).
  */
 import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
-import { existsSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import { basename } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { findFfmpeg, hasAudioStream, safeUnder, probeVideoDuration, probeVideoGeometry } from '../../lib/ffmpeg.js';
+import { findFfmpeg, hasAudioStream, safeUnder, probeVideoDuration, probeVideoGeometryResult } from '../../lib/ffmpeg.js';
 import { assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { loadHistory } from '../videoGen/history.js';
@@ -35,9 +35,12 @@ import { isEndFrameImageEffect, sceneImageEffect, scenePhotoSequence } from '../
 import { osdDateText } from './renderFfmpegArgs.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 
+export const CLIP_PROBE_UNAVAILABLE = 'CLIP_PROBE_UNAVAILABLE';
+
 const PROBE_CONCURRENCY = 4;
 const newProbeCache = () => ({ geometry: new Map(), audio: new Map() });
-const hasRecordedGeometry = (entry) => entry.numFrames && entry.fps && entry.width && entry.height;
+const hasRecordedGeometry = (entry) => entry && [entry.numFrames, entry.fps, entry.width, entry.height]
+  .every(value => Number.isFinite(Number(value)) && Number(value) > 0);
 
 async function loadRenderHistory() {
   const history = await loadHistory();
@@ -174,20 +177,27 @@ async function stillClip(scene, section, { layered, project, roughCut }) {
     ...(playable ? { effect, ...(endImagePath ? { endImagePath } : {}) } : {}) } };
 }
 
-// Keep authoritative measurements from each history entry. A hosted take
-// missing measurements can reuse a file probe even when several IDs name it.
-function footageGeometry(entry, videoPath, measuredGeometry) {
-  if (!videoPath) return null;
-  const measured = hasRecordedGeometry(entry) ? entry : { ...entry, ...measuredGeometry };
-  const duration = measured.numFrames && measured.fps ? measured.numFrames / measured.fps : null;
-  if (!duration || duration <= 0) return null;
-  if (!measured.width || measured.width <= 0 || !measured.height || measured.height <= 0) return null;
-  return { videoPath, width: measured.width, height: measured.height, fps: measured.fps || 24, duration };
+function footageGeometry(videoPath, measured) {
+  if (!videoPath || !hasRecordedGeometry(measured)) return null;
+  const duration = measured.numFrames / measured.fps;
+  if (!Number.isFinite(duration) || duration <= 0) return null;
+  return { videoPath, width: measured.width, height: measured.height, fps: measured.fps, duration };
 }
 
-// A footage shot's render clip, or `missing-clip` when its selected take cannot be read.
+function selectedFootageFile(filename) {
+  if (!filename) return { problem: 'missing-clip' };
+  const videoPath = safeUnder(PATHS.videos, filename);
+  if (!videoPath) return { problem: 'invalid-clip' };
+  try {
+    const file = statSync(videoPath, { throwIfNoEntry: false });
+    if (!file) return { problem: 'missing-clip' };
+    return file.isFile() ? { videoPath } : { problem: 'invalid-clip' };
+  } catch (err) {
+    return { problem: err.code === 'ENOTDIR' ? 'missing-clip' : 'probe-unavailable' };
+  }
+}
+
 async function footageClip(scene, geometry, clipSound, planned, editOverride, project, roughCut) {
-  if (!geometry) return { problem: 'missing-clip' };
   const edit = editOverride !== undefined ? editOverride : performanceEdit(scene);
   const { rate, leadSec, inSec, outSec, sourceSec } = clipPlaybackWindow(scene, edit, geometry.duration);
   return { clip: {
@@ -228,18 +238,25 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
     if (roughCut) {
       shot.videoPath = await roughCut.localMedia(PATHS.videos, shot.entry?.filename);
     } else {
-      const path = shot.entry?.filename ? safeUnder(PATHS.videos, shot.entry.filename) : null;
-      shot.videoPath = path && existsSync(path) ? path : null;
+      Object.assign(shot, selectedFootageFile(shot.entry?.filename));
     }
   }
   await cacheClipProbes(
     footage.filter(({ entry, videoPath }) => videoPath && (roughCut || !hasRecordedGeometry(entry))).map(({ videoPath }) => videoPath),
-    probeCache.geometry, path => roughCut ? roughCut.probeGeometry(path) : probeVideoGeometry(path),
+    probeCache.geometry, path => roughCut ? roughCut.probeGeometry(path) : probeVideoGeometryResult(path),
   );
   for (const shot of footage) {
+    if (shot.problem) continue;
     const measured = probeCache.geometry.get(shot.videoPath);
-    shot.geometry = roughCut ? footageGeometry(measured, measured && shot.videoPath) : footageGeometry(shot.entry, shot.videoPath, measured);
-    shot.clipSound = roughCut ? null : songClipSound(shot.shot);
+    if (roughCut) {
+      shot.geometry = footageGeometry(shot.videoPath, measured);
+      if (!shot.geometry) shot.problem = 'missing-clip';
+      continue;
+    }
+    const geometry = hasRecordedGeometry(shot.entry) ? shot.entry : measured?.geometry;
+    shot.geometry = footageGeometry(shot.videoPath, geometry);
+    if (!shot.geometry) shot.problem = measured?.status === 'unavailable' ? 'probe-unavailable' : 'invalid-clip';
+    shot.clipSound = songClipSound(shot.shot);
   }
   await cacheClipProbes(
     footage.filter(({ geometry, clipSound }) => geometry && clipSound).map(({ videoPath }) => videoPath),
@@ -290,10 +307,10 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
 
   await prepareFootageProbes(shots.filter(({ layer }) => layer === 'footage'), getHistoryMap, probeCache, roughCut);
 
-  const problems = { 'missing-clip': [], 'missing-still': [], untimed: [] };
+  const problems = { 'missing-clip': [], 'invalid-clip': [], 'probe-unavailable': [], 'missing-still': [], untimed: [] };
   const clips = [];
-  for (const { scene, played, layer, shot, edit, geometry, clipSound, videoPath } of shots) {
-    const cut = layer === 'footage'
+  for (const { scene, played, layer, shot, edit, geometry, clipSound, videoPath, problem } of shots) {
+    const cut = problem ? { problem } : layer === 'footage'
       ? await footageClip(shot, geometry, probeCache.audio.get(videoPath) ? clipSound : null, planned, edit, project, roughCut)
       : await sectionClip(shot, layer, planned, { layered, project, roughCut });
     if (roughCut) {
@@ -317,8 +334,20 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
   const missingShots = problems['missing-clip'];
   if (missingShots.length > 0) {
     const one = missingShots.length === 1;
-    throw new ServerError(`${nameShots(project, missingShots.map((s) => s.sceneId))}: the selected clip file ${one ? 'is' : 'are'} missing or unreadable. Pick another take or render a new one`, {
+    throw new ServerError(`${nameShots(project, missingShots.map((s) => s.sceneId))}: the selected clip file ${one ? 'is' : 'are'} missing. Pick another take or render a new one`, {
       status: 404, code: 'MISSING_CLIPS', context: { missingClipIds: missingShots.map((s) => playableId(s) || s.videoHistoryId) },
+    });
+  }
+  if (problems['invalid-clip'].length > 0) {
+    const sceneIds = problems['invalid-clip'].map((s) => s.sceneId);
+    throw new ServerError(`${nameShots(project, sceneIds)}: selected footage has no usable video geometry`, {
+      status: 422, code: 'INVALID_CLIPS', context: { sceneIds },
+    });
+  }
+  if (problems['probe-unavailable'].length > 0) {
+    const sceneIds = problems['probe-unavailable'].map((s) => s.sceneId);
+    throw new ServerError(`${nameShots(project, sceneIds)}: could not measure the selected footage. Try again`, {
+      status: 503, code: CLIP_PROBE_UNAVAILABLE, context: { sceneIds, retryable: true },
     });
   }
   if (problems['missing-still'].length > 0) {
