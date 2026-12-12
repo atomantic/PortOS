@@ -82,9 +82,7 @@ export default function GoalsCard() {
 
   useEffect(() => {
     let cancelled = false;
-    // The TREE endpoint, not the flat one: `urgency` is only *persisted* when a goal is
-    // written or a birth date is set, so `getGoals()` hands back whatever was last stored.
-    // `getGoalsTree().flat` re-derives it, and is the same source /goals reads urgency from —
+    // The TREE endpoint re-derives urgency on read, matching the source used by /goals —
     // so the two surfaces can never show contradictory urgency. (Enriching the flat endpoint
     // instead would change a shared API's semantics.)
     //

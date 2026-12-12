@@ -27,6 +27,7 @@
 
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
+import { getGoals } from './identity/goals.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
@@ -36,8 +37,9 @@ import * as journal from './brain/brainJournal.js';
 import { buildMarkers } from '../lib/markedSection.js';
 import { getProviderById, getActiveProvider } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
+import { estimateTokens } from '../lib/contextBudget.js';
+import { assertRequestFitsContext } from './promptRunner/localBudget.js';
 
-const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
 const INSIGHTS_DIR = join(PATHS.data, 'insights');
 const SCORECARD_FILE = join(INSIGHTS_DIR, 'goal-scorecard.json');
 const RULES_FILE = join(INSIGHTS_DIR, 'goal-scorecard-rules.json');
@@ -416,7 +418,7 @@ export async function saveRuleOverrides(overrides = {}) {
 // `computeWeeklyScorecard` persists — and splices into the Brain daily log — a
 // confident "0% goal-aligned" that is a read failure, not a real week.
 async function loadGoals() {
-  const data = await readJSONFile(GOALS_FILE, null, { strict: true });
+  const data = await getGoals({ strict: true });
   return Array.isArray(data?.goals) ? data.goals : [];
 }
 
@@ -524,7 +526,6 @@ export async function computeWeeklyScorecard({ weekStart } = {}) {
 function buildNarrativePrompt(scorecard) {
   const goalLines = (scorecard.goals || [])
     .filter((g) => g.alignedSeconds > 0)
-    .slice(0, 8)
     .map((g) => `- ${g.title}${g.category ? ` (${g.category})` : ''}: ${g.alignedHours}h, ${g.eventCount} events, ${g.contactCount} distinct contacts`)
     .join('\n');
   const trendLine = (scorecard.trend || [])
@@ -579,9 +580,19 @@ export async function refreshScorecardNarrative(providerId, model) {
     ? { ...provider, args: [...(provider.args || []), ...provider.headlessArgs] }
     : provider;
 
+  const prompt = buildNarrativePrompt(scorecard);
+  try {
+    await assertRequestFitsContext(providerForCall, selectedModel, { requiredContextTokens: estimateTokens(prompt) });
+  } catch (err) {
+    if (err?.errorAnalysis?.category === 'context-length') {
+      return { available: false, reason: err.message };
+    }
+    throw err;
+  }
+
   const result = await runPromptThroughProvider({
     provider: providerForCall,
-    prompt: buildNarrativePrompt(scorecard),
+    prompt,
     source: 'goal-scorecard',
     model: selectedModel,
   }).catch((err) => {

@@ -28,6 +28,7 @@ const unlinkGoalActivity = vi.fn(() => Promise.resolve({}));
 const linkGoalCalendar = vi.fn(() => Promise.resolve({}));
 const unlinkGoalCalendar = vi.fn(() => Promise.resolve({}));
 
+vi.mock('../../hooks/useDefaultModel', () => ({ default: () => ({ source: 'system' }), defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }) }));
 vi.mock('../../services/apiMeatspace.js', () => ({
   getActivities: (...args) => getActivities(...args),
 }));
@@ -221,7 +222,7 @@ describe('useGoalDetail handleCheckIn', () => {
 
     await act(async () => { await result.current.handleCheckIn(); });
 
-    expect(checkInGoal).toHaveBeenCalledWith(GOAL.id);
+    expect(checkInGoal).toHaveBeenCalledWith(GOAL.id, { providerId: '', model: '', effort: '' });
     expect(result.current.checkInsOpen).toBe(true);
     expect(result.current.checkingIn).toBe(false);
     expect(onRefresh).toHaveBeenCalledTimes(1);
@@ -422,7 +423,7 @@ describe('useGoalDetail handleGeneratePhases', () => {
 
     await act(async () => { await result.current.handleGeneratePhases(); });
 
-    expect(generateGoalPhases).toHaveBeenCalledWith(GOAL.id);
+    expect(generateGoalPhases).toHaveBeenCalledWith(GOAL.id, { providerId: '', model: '', effort: '' });
     expect(result.current.proposedPhases).toEqual([{ title: 'Phase 1', order: 0, _key: 'phase-0' }]);
     expect(result.current.generatingPhases).toBe(false);
   });
@@ -475,7 +476,7 @@ describe('useGoalDetail handleDecompose', () => {
 
     await act(async () => { await result.current.handleDecompose(); });
 
-    expect(decomposeGoal).toHaveBeenCalledWith(GOAL.id);
+    expect(decomposeGoal).toHaveBeenCalledWith(GOAL.id, { providerId: '', model: '', effort: '' });
     expect(result.current.proposedDecomposition).toEqual([{ title: 'Milestone 1', order: 0, _key: 'prop-0' }]);
     expect(result.current.decomposing).toBe(false);
   });

@@ -97,13 +97,13 @@ router.post('/longevity/derive', asyncHandler(async (req, res) => {
 
 // GET /api/digital-twin/identity/goals — Get all goals with time horizons
 router.get('/goals', asyncHandler(async (req, res) => {
-  const goals = await identityService.getGoals();
+  const goals = await identityService.getGoals({ strict: true });
   res.json(goals);
 }));
 
 // GET /api/digital-twin/identity/goals/tree — Hierarchical goals tree
 router.get('/goals/tree', asyncHandler(async (req, res) => {
-  const tree = await identityService.getGoalsTree();
+  const tree = await identityService.getGoalsTree({ strict: true });
   res.json(tree);
 }));
 

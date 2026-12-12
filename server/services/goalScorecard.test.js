@@ -414,7 +414,7 @@ describe('goalScorecard strict reads (#4115)', () => {
 
   it('getEffectiveRules rejects rather than scoring every hour against zero goals', async () => {
     writeFileSync(goalsFile(), CORRUPT);
-    await expect(getEffectiveRules()).rejects.toThrow(/Unreadable JSON file/);
+    await expect(getEffectiveRules()).rejects.toThrow(/Unreadable identity file/);
   });
 
   it('getScorecard rejects instead of reporting the artifact was never computed', async () => {

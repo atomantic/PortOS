@@ -396,8 +396,8 @@ export async function deleteGoal(goalId) {
   });
 }
 
-export async function getGoalsTree() {
-  const goals = await getGoals();
+export async function getGoalsTree(options) {
+  const goals = await getGoals(options);
   const longevity = await loadLongevityFor(goals);
   const activities = await getActivities();
 
@@ -664,7 +664,7 @@ function assertNoScheduledEvents(goal) {
 }
 
 export async function generateGoalPhases(goalId, { providerId, model } = {}) {
-  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS);
+  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
   const goal = goals.goals.find(g => g.id === goalId);
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
   if (!goal.targetDate) throw new ServerError('Goal must have a target date to generate phases', { status: 400, code: 'MISSING_TARGET_DATE' });
@@ -745,7 +745,7 @@ export async function acceptGoalPhases(goalId, phases) {
 // "now hand-add every todo" gap. Returns the proposal WITHOUT persisting so the
 // user can review/edit before accept (mirrors generate → accept-phases).
 export async function decomposeGoal(goalId, { providerId, model } = {}) {
-  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS);
+  const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
   const goal = goals.goals.find(g => g.id === goalId);
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
 

@@ -5,6 +5,7 @@ import {
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { PRIORITY_BADGE } from './goalConstants';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 export default function GoalPlanSection({
   goal, pendingActions, planOpen, setPlanOpen, generatingPhases, handleGeneratePhases,
@@ -36,6 +37,7 @@ export default function GoalPlanSection({
             <Wand2 className="w-3 h-3" />
             {generatingPhases ? 'Generating...' : 'Generate Plan'}
           </button>
+          <DefaultModelRunsOn />
           {!goal.targetDate && (
             <p className="text-[10px] text-gray-600">Set a target date first to generate phases</p>
           )}
@@ -152,6 +154,7 @@ export default function GoalPlanSection({
             <ListChecks className="w-3 h-3" />
             {decomposing ? 'Decomposing...' : 'Decompose into Tasks'}
           </button>
+          <DefaultModelRunsOn />
           {proposedDecomposition && (
             <div className="space-y-1.5">
               <p className="text-[10px] text-gray-500">{proposedDecomposition.length} milestones proposed</p>
