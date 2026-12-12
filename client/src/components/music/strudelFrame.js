@@ -36,8 +36,6 @@
  * bootstrap serve both Strudel and Tone.js without change.
  */
 
-import acornSource from 'acorn?raw';
-import acornLicense from './ACORN_LICENSE?raw';
 import { CODE_PALETTE_SCHEME } from './codePalette';
 
 export const STRUDEL_VERSION = '1.3.0';
@@ -480,9 +478,6 @@ ${controllerScript(engine)}
 
 // Tone has no built-in reset. Reuse its AudioContext and Transport and
 // dispose the nodes tracked through the constructor proxy before each run.
-// Acorn ships a self-contained ES module. Omit its final export statement
-// when embedding it in the classic frame script.
-const acornScript = acornSource.replace(/\nexport \{[^\n]+\};\s*$/, '');
 
 const TONE_ENGINE = `
 mount(({ fail, setState }) => {
@@ -528,36 +523,52 @@ mount(({ fail, setState }) => {
     transport.position = 0;
   };
 
-  // The native Function constructor is authoritative for what can run, but
-  // some browsers omit the song location on syntax errors. Parse the same
-  // function shape only on a compile failure, inside the same opaque frame.
-  const syntaxLocation = (code) => {
-    const parse = (() => {
-      /* ${acornLicense} */
-      ${acornScript}
-      return parseExpressionAt;
-    })();
-    const firstSongLine = 3;
-    const source = 'function anonymous(Tone\\n) {\\n' + code + '\\n}';
+  // The Function constructor decides what can run. A classic worker can
+  // report a missing source line without introducing declarations in the
+  // player. If its wrapper compiles, the leading throw stops it before
+  // any song statements can execute, even if the wrapper closes early.
+  const probeSyntaxLine = (code) => {
+    const source = 'throw 0; (function anonymous(Tone\\n) {\\n' + code + '\\n})';
+    let worker;
     try {
-      const song = parse(source, 0, { ecmaVersion: 'latest', locations: true });
-      // A stray brace in the song can close the diagnostic wrapper early.
-      if (song.end !== source.length) return { line: song.loc.end.line - firstSongLine + 1 };
-    } catch (err) {
-      const lastSongLine = code.split(/\\r\\n?|\\n|[\\u2028\\u2029]/).length;
-      if (err.loc) return { line: Math.min(err.loc.line - firstSongLine + 1, lastSongLine) };
+      worker = new Worker('data:text/javascript,' + encodeURIComponent(source));
+    } catch {
+      return undefined;
     }
-    return undefined;
+    return new Promise((resolve) => {
+      const finish = (line) => {
+        clearTimeout(timeout);
+        worker.terminate();
+        resolve(line);
+      };
+      // Some browsers report only a generic Event when a worker fails to load.
+      const timeout = setTimeout(finish, 1000);
+      worker.addEventListener('error', (event) => {
+        event.preventDefault();
+        finish(event.lineno);
+      });
+    });
   };
 
-  const evaluate = (code) => {
+  let evaluation = 0;
+  const evaluate = async (code) => {
+    const current = ++evaluation;
     disposePrevious();
     resetTransport();
     let song;
     try {
       song = new Function('Tone', code);
     } catch (err) {
-      fail({ message: err.message, loc: syntaxLocation(code), lineNumber: err.lineNumber });
+      // Both Function and the probe put the song after two wrapper lines.
+      // A diagnostic on the closing wrapper belongs to the last song line.
+      const firstSongLine = 3;
+      const isSongLine = (line) => Number.isInteger(line) && line >= firstSongLine;
+      let line = err.lineNumber ?? err.line;
+      if (err instanceof SyntaxError && !isSongLine(line)) line = await probeSyntaxLine(code);
+      if (current === evaluation) {
+        const lastSongLine = code.split(/\\r\\n?|\\n|[\\u2028\\u2029]/).length;
+        fail({ message: err.message, lineNumber: isSongLine(line) ? Math.min(line - firstSongLine + 1, lastSongLine) : undefined });
+      }
       return false;
     }
     try {
@@ -573,12 +584,18 @@ mount(({ fail, setState }) => {
     context: () => Tone.getContext().rawContext,
     resume: () => Tone.start(),
     evaluate,
-    play(code) {
-      const played = evaluate(code);
+    async play(code) {
+      const result = evaluate(code);
+      const current = evaluation;
+      const played = await result;
+      if (current !== evaluation) return;
       if (!played) resetTransport();
       setState(played ? 'playing' : 'stopped');
     },
-    stop: resetTransport,
+    stop() {
+      evaluation += 1;
+      resetTransport();
+    },
   };
 });
 `;
