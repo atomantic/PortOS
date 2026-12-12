@@ -33,10 +33,10 @@ describe('startCodeAnimationTask', () => {
     expect(doubles.startRuns).toHaveBeenCalledWith({
       models: [],
       routes: [{ providerId: 'codex', model: 'gpt-5.6-terra' }],
-      storyChallenge: 'story-baseline-v6-30s',
+      storyChallenge: 'story-baseline-v7-30s',
     });
     await startCodeAnimationTask({ taskId: 'story-baseline-v5', durationSec: 90, routes: [{ providerId: 'codex' }] });
-    expect(doubles.startRuns).toHaveBeenLastCalledWith(expect.objectContaining({ storyChallenge: 'story-baseline-v6-90s' }));
+    expect(doubles.startRuns).toHaveBeenLastCalledWith(expect.objectContaining({ storyChallenge: 'story-baseline-v7-90s' }));
   });
 
   it('refuses a paid route unless the run allows it, and passes a variation seed through', async () => {
@@ -55,7 +55,7 @@ describe('startCodeAnimationTask', () => {
     });
     expect(started.providerPolicy).toBe('allow-paid');
     expect(doubles.startRuns).toHaveBeenCalledWith(expect.objectContaining({
-      storyChallenge: 'story-last-resort-variations-v5-150s',
+      storyChallenge: 'story-last-resort-variations-v6-150s',
       pages: ['A quieter factory, same drone.'],
     }));
   });

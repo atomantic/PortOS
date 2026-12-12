@@ -15,7 +15,7 @@ describe('code animation tasks', () => {
     const variations = codeAnimationTask('story-last-resort-variations-v4');
     expect(CODE_ANIMATION_BENCHMARK_DURATIONS).toEqual(HTML_STORY_LAST_RESORT_DURATIONS);
     expect(presentCodeAnimationTask(fixed)).toMatchObject({ storyChallenge: HTML_STORY_BASELINE, durationSec: 30, durations: [30, 60, 90, 150] });
-    expect(presentCodeAnimationTask(variations, 60)).toMatchObject({ storyChallenge: 'story-last-resort-variations-v5-60s', durationSec: 60 });
+    expect(presentCodeAnimationTask(variations, 60)).toMatchObject({ storyChallenge: 'story-last-resort-variations-v6-60s', durationSec: 60 });
     expect(presentCodeAnimationTask(variations)).toMatchObject({ storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS });
     expect(presentCodeAnimationTask(fixed)).toMatchObject({
       id: 'story-baseline-v5',

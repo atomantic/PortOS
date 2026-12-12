@@ -1,12 +1,8 @@
 /**
  * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
  *
- * The offered fixed benchmark is The Last Resort v6 at 30, 60, 90 or 150 s (`story-baseline-v6-<n>s`,
- * default 30 s), in one look with no people before the village. `story-baseline-v4-<n>s` (and variations v3) cut
- * between two picture styles, `story-baseline-v3` is the earlier 150 s cut, `story-baseline-v2`
- * the 50 s cut, and `story-baseline-v1` is Relay Nine: stored runs keep those ids, and new
- * runs cannot select them. Director-mode
- * challenges take one editable seed and plan before they render.
+ * Last Resort fixed v7 and variations v6 offer four lengths. Older challenges
+ * remain readable by id for stored runs. Director challenges plan before rendering.
  */
 
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -170,6 +166,50 @@ Direct a ${durationSec}.000-second variation of this wordless film. An empty aut
 
 Keep that spine, the misdirection and the flower payoff. Choose your own look (palette, drawing style, factory, landscapes, village, the drone's marking) and keep that one look in every shot: the drone's view is only a camera angle, never a separate filter, HUD, overlay or miniature effect. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the looks down, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
 
+// v7 keeps the flight landmarks, with a separate last beat for the children's response.
+function lastResortBriefV7(durationSec) {
+  const { at, motif, end, fadeFrom } = lastResortTimes(durationSec);
+  const country = durationSec === 30 ? 'a field and a desert' : 'a field, a forest and a desert';
+  const pacing = {
+    30: 'Cut on movement. Use one clear pose per action. Skip incidental activity so we have time to see the bowl turn.',
+    60: 'Let the deer listen before it bolts. In the village give the little one time to peek out and see the falling stem before the older child does.',
+    90: 'Follow a loose sheet of tin lifting in the ruins. Match its moving shadow to the shade the deer runs for. Later the younger child peeks out first and tugs the older sleeve to point out the stem.',
+    150: 'Spend the extra time on small stories in continuous motion. Follow rain through a hole in a ruined roof into a puddle. A deer drinks there, startles and leaves widening rings. In the village the children wait for a last drip from a dry spout. The bowl rings empty. Under cover the younger child peeks out, spots the stem and tugs the older sleeve. After the catch, let both look into the bowl before the smaller hand reaches in.',
+  }[durationSec];
+  return `The Last Resort
+
+A machine wakes to one last distress call. On the ground, every creature knows the hum that follows. In the last village an older child shields a smaller one with an empty blue bowl. When the sky rains flowers, the same hands turn that same bowl over to catch one. Tell it so a viewer watching on mute can anticipate danger, flinch, then understand why the child dares to reach up.
+
+Art direction
+${LAST_RESORT_ONE_LOOK}
+- No people until the village. No person, body, hand, portrait or human reflection before ${at(40)} s. Keep the room, factory, city and open country deserted. Hide every flower, petal, floral pattern and hint of the cargo until ${at(48)} s. Keep the daylight steady across the reveal.
+- Follow one slender, missile-shaped courier drone. The drone's chevron and serial are part of the world. Draw the same pale chipped chevron and scratched 07 in the factory and the bay close-up. Reuse that silhouette. In wides let the mark shrink naturally. From ${at(14)} s it travels left to right, nose right, high and level in the upper third. No banking, diving, hovering, reversing or low passes. For close-ups bring the camera up to the drone.
+- Establish depth with overlapping planes, contact shadows and near scenery sliding faster than the horizon. In each straight-down cut carry a landmark across the cut. Let the ground drift left, then ease the framing onto the landmark on a dry tick. Same paint and light at every angle. No HUD, boxes, labels, numbers, blur bands or filters over the image.
+- Keep the frame legible at thumbnail size. Give the children a shot at their own height, the pair filling at least half the frame vertically. Older on the left in ochre, smaller on the right in charcoal. A broad blue enamel bowl with a white chip on the rim is the only saturated blue in the village. Keep the older child's hands on opposite edges. Stage the arms clear of the smaller face. Leave a strip of open sky between their heads for the falling stem.
+
+Timed picture and sound
+This cut is ${durationSec}.000 seconds. ${pacing}
+Choose and declare the music. In every approach tie a three-note descending phrase to the machinery, then let the listener recognize it changing at the release. For in-document synthesis use soft tape hiss and two slightly detuned oscillators. Let the last note die away before the bay opens. No voices, percussion swell or victory chord.
+
+0.0–${at(6)} | The call. Start tight on a curved terminal behind dusty glass. A weak cursor pulses in an otherwise dead room. At ${at(1.5)} s three uneven spikes scratch across it with a burst of carrier noise. The machine prints EXECUTE LAST_RESORT by itself. At ${at(3.5)} s a relay clicks, the cursor locks solid and a green reflection runs down the bezel. Hold the command legible. No other words anywhere. Match that thin light to a seam in the dark factory.
+${at(6)}–${at(14)} | The answer. At ${at(7)} s a deep thump wakes the empty hall. Rows of sodium lamps recede into haze on three notes at ${motif(7).join(', ')} s. Cyan reflections travel over wet steel as identical shells pass through the automated line. At ${at(11)} s one finished drone slides into light with a low scrape. Hold on the chipped mark as the others fall into shadow. Cut on its rightward motion.
+${at(14)}–${at(22)} | What is left. Wind replaces the scrape. The marked drone is already high over roofless blocks. A broken arch casts a crescent across an empty road. Cut straight down at ${at(16)} s, drift over the same road and settle on the crescent at ${at(18)} s with a tick. Dust blows through the opening. Return wide and carry the arch shape into the next cut.
+${at(22)}–${at(32)} | What survives. Beneath a split arch overtaken by ferns, a deer lowers its head and birds hop. At ${at(23.5)} s the hum reaches them. Ears turn, heads lift. The shadow sweeps over them on the first of three notes at ${motif(25).join(', ')} s. Birds scatter, the deer folds low and bolts under the arch by the third. Look straight down from ${at(27.5)} s. Tick at ${at(29)} s on the empty patch. Only disturbed fronds spring back. Return wide.
+${at(32)}–${at(40)} | No cover. Cross ${country}, empty of people and buildings. Match the horizon across cuts. A single bass note hangs as wind bends the vegetation, then combs the sand. Let the tiny drone nearly disappear in glare. At ${at(38)} s the low note cuts out as its shadow clears the last ridge. Keep only wind.
+${at(40)}–${at(48)} | The shelter. Reveal the distant village. Look straight down and settle at ${at(41)} s with a harder tick on two children by a cracked stone trough, the first people we see. Cut to their height. They tip the empty bowl under a dry spout. At ${at(43)} s the same shadow and phrase sweep over them. They look up. The older child raises the bowl upside down, making a little roof like the arch. The smaller one ducks in close. Hold that silhouette at ${at(45)} s. Cut close to 07. At ${at(46)} s the bay opens with one metal clack. Hold the dark gap in silence.
+${at(48)}–${end} | The gift. At ${at(48)} s flowers release and fall. A single ivory bloom with a gold center and a long bent green stem clears the lip first, large against the dark. Repeat the phrase with a lifted middle note and a gentler attack at that instant. Follow this bloom turning broadside, then match its motion into the children's shot. Let a sparse trail drift behind it. Keep the faces and bowl clear. At ${at(51)} s the smaller child peeks out first. Both gazes follow the stem. The older child brings the bowl forward, lowers it and turns it rim-up in one unbroken shot. Finish the turn before the stem reaches the rim. At ${at(54)} s the flower lands inside with a soft brush against enamel. Let it bounce once and come to rest, head above the rim. At ${at(56)} s the older child offers it across. The smaller one reaches out and touches the stem. Hold the two children sharing the bowl as the drone dwindles to the right. No cheering or crowd cutaway. Fade picture and sound together from ${fadeFrom} s to ${end} s.
+
+Review on mute. Compare the fronds outside the arch at ${at(29)} s, the children under the bowl at ${at(45)} s and the same framing at ${at(57)} s. Can you read who protected whom and what changed? Check one frame before ${at(48)} s for spoilers, then follow the bent stem from release to contact at ${at(54)} s. Does it stay in the bowl as it moves? Listen again for the ticks, the silence and the changed phrase. Prioritize these actions and one continuous look over extra scenery or particles.`;
+}
+
+const lastResortSeedV6 = (durationSec) => `The Last Resort
+
+Direct a wordless ${durationSec}.000-second film. In an empty room a terminal receives a final distress call and runs EXECUTE LAST_RESORT by itself. An automated factory wakes in the dark and makes missile-shaped drones. Follow one with a distinctive mark. It flies only left to right, high and level, over a bombed city, ruins reclaimed by plants and animals, then empty open country. Sometimes look straight down and settle on what it passes with a dry tick. Keep one look throughout, no HUD, filter or labels.
+
+Make us fear what will fall. Show animals hear the hum, look up and take cover as the shadow crosses. No people until the remote village. There the first people are children. Give them a small unfinished task. Repeat the shadow and the animals' protective gesture. A child shields another. The marked bay opens. Hold the breath before flowers fall, the very first flowers or petals we see. The drone continues right. Follow one distinctive bloom all the way into the children's world. Return to their framing close enough to see a choice. Turn the protective gesture into an act of giving. Hold the visible result before fading.
+
+Invent your own place, look, marking, object, gestures and music. Choose web-audio, supercollider, portos-music or a mix for window.__MUSIC_CHOICE__. Time the call, factory, overhead views, shadows, bay, release, landing and response across 0.0–${durationSec}.0 s. Bring back an ominous musical phrase with a changed meaning at release. No captions or narration. Picture stays drawn in the document.`;
+
 // Short enough to edit in the seed field (the page-brief cap). The director still writes the timed production brief.
 const lastResortSeed = (durationSec) => `The Last Resort
 
@@ -222,15 +262,17 @@ export const HTML_STORY_BASELINE_V3 = 'story-baseline-v3';
 const HTML_STORY_BASELINE_V4 = 'story-baseline-v4';
 const HTML_STORY_BASELINE_V5 = 'story-baseline-v5';
 const HTML_STORY_BASELINE_V6 = 'story-baseline-v6';
+const HTML_STORY_BASELINE_V7 = 'story-baseline-v7';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V1 = 'story-last-resort-variations';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V2 = 'story-last-resort-variations-v2';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V3 = 'story-last-resort-variations-v3';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V4 = 'story-last-resort-variations-v4';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V5 = 'story-last-resort-variations-v5';
+const HTML_STORY_LAST_RESORT_VARIATIONS_V6 = 'story-last-resort-variations-v6';
 
 /** The story challenge id for a Last Resort benchmark kind (`fixed` or `variations`) at one offered length. */
 export const htmlStoryLastResortId = (kind, durationSec = HTML_STORY_LAST_RESORT_DEFAULT_DURATION) =>
-  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V5 : HTML_STORY_BASELINE_V6}-${durationSec}s`;
+  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V6 : HTML_STORY_BASELINE_V7}-${durationSec}s`;
 const lastResortV4Id = (kind, durationSec) => `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V3 : HTML_STORY_BASELINE_V4}-${durationSec}s`;
 /** The default (30 s) fixed benchmark and variations. */
 export const HTML_STORY_BASELINE = htmlStoryLastResortId('fixed');
@@ -246,7 +288,7 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
     musicChoice: true,
     label: `The Last Resort: fixed benchmark (${durationSec} s)`,
     runLabel: `The Last Resort (${durationSec} s)`,
-    brief: lastResortBriefV5(durationSec),
+    brief: lastResortBriefV7(durationSec),
   })),
   ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
     id: htmlStoryLastResortId('variations', durationSec),
@@ -256,8 +298,10 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
     label: `The Last Resort: variations (${durationSec} s)`,
     runLabel: `The Last Resort variations (${durationSec} s)`,
     seedNote: `Every model gets this seed and writes its own ${durationSec}-second variation, including which music approach to use. Reset seed restores this story.`,
-    brief: lastResortSeedV5(durationSec),
-    planInstructions: lastResortPlanInstructions(durationSec),
+    brief: lastResortSeedV6(durationSec),
+    planInstructions: `Stage a cause and a visible consequence in each beat. Spend the last fifth on the reveal and its aftermath. Give the release, first contact and the child's response distinct times. Describe a matched pair of frames before and after the change, including the hand positions and where the flower stays. In the rubric give the times to compare those frames on mute and the cue to check with sound.
+
+${lastResortPlanInstructions(durationSec)}`,
   })),
   {
     id: HTML_STORY_DIRECTOR,
@@ -311,17 +355,18 @@ const HTML_STORY_RETIRED = Object.freeze([
     brief: lastResortSeed(durationSec),
     planInstructions: lastResortPlanInstructions(durationSec),
   })),
-  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
-    id: `${HTML_STORY_BASELINE_V5}-${durationSec}s`,
+  // The v6 contract update kept the v5 story and direction.
+  ...[HTML_STORY_BASELINE_V5, HTML_STORY_BASELINE_V6].flatMap((version) => HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: `${version}-${durationSec}s`,
     mode: 'fixed',
     durationSec,
     musicChoice: true,
     label: `The Last Resort: fixed benchmark (${durationSec} s)`,
     runLabel: `The Last Resort (${durationSec} s)`,
     brief: lastResortBriefV5(durationSec),
-  })),
-  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
-    id: `${HTML_STORY_LAST_RESORT_VARIATIONS_V4}-${durationSec}s`,
+  }))),
+  ...[HTML_STORY_LAST_RESORT_VARIATIONS_V4, HTML_STORY_LAST_RESORT_VARIATIONS_V5].flatMap((version) => HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: `${version}-${durationSec}s`,
     mode: 'director',
     durationSec,
     musicChoice: true,
@@ -329,7 +374,7 @@ const HTML_STORY_RETIRED = Object.freeze([
     runLabel: `The Last Resort variations (${durationSec} s)`,
     brief: lastResortSeedV5(durationSec),
     planInstructions: lastResortPlanInstructions(durationSec),
-  })),
+  }))),
 ]);
 
 /** Custom benchmark tasks the person writes: `custom-<uuid>`, from 5 s to 5 min. */
