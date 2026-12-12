@@ -202,6 +202,12 @@ function hygiene(root, sources, scans, declarations) {
     if (MODULE_TEST_PATH.test(path)) continue;
     const source = readOptional(root, path) ?? '';
     for (const [, literal] of source.matchAll(/(['"])([^'"\n]+)\1/g)) referencedStrings.add(literal);
+    for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
+      for (const [reference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)/g)) {
+        referencedStrings.add(reference);
+        referencedStrings.add(posix.basename(reference));
+      }
+    }
   }
   for (const path of sources) if (referencedStrings.has(path) || referencedStrings.has(posix.basename(path))) production.add(path);
   const staleDeclarations = declaredReferences(root, sources, production, declarations);
