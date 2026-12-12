@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import LaunchVideoPanel from './LaunchVideoPanel';
 import { listPipelineMusicLibrary } from '../../services/apiPipeline';
@@ -44,6 +44,18 @@ it('lets reviewers expand the selected take’s evidence as plain text', async (
 });
 
 describe('launch video drawer', () => {
+  it('keeps the whole over-limit direction and refuses to queue the video', async () => {
+    await act(async () => { renderPanel('/?launchVideo=true'); });
+    const direction = screen.getByLabelText('Direction (optional)');
+    const text = 'x'.repeat(2_001);
+    fireEvent.change(direction, { target: { value: text } });
+    expect(direction).toHaveValue(text);
+    expect(direction).toHaveAccessibleDescription('2,001 / 2,000 · 1 character over the limit');
+    expect(screen.getByRole('button', { name: 'Queue launch video' })).toBeDisabled();
+    await act(async () => { fireEvent.submit(direction.closest('form')); });
+    expect(createAppLaunchVideo).not.toHaveBeenCalled();
+  });
+
   it('submits options with the agent pin once and leaves the run active on close', async () => {
     let finish;
     createAppLaunchVideo.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

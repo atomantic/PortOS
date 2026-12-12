@@ -19,6 +19,7 @@
  * Every field has an htmlFor/id pairing for screen-reader + click-to-focus.
  */
 
+import LimitedTextarea from './ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link2, X } from './icons';
 import TagPicker from './TagPicker';
@@ -93,10 +94,10 @@ function GenericField({ field, payload, onChange }) {
     return (
       <div>
         <label htmlFor={inputId} className="block text-xs uppercase tracking-wider text-gray-500 mb-1">{label}</label>
-        <textarea
+        <LimitedTextarea
           id={inputId}
           rows={3}
-          maxLength={maxLength}
+          limit={maxLength}
           value={value ?? ''}
           onChange={(e) => onChange(key, e.target.value)}
           className={sharedInput}

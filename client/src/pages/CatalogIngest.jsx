@@ -5,6 +5,7 @@
  * name + description). Full-width page; owns its own scroll.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { uuidv4 } from '../lib/uuid.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from '../lib/router/index.js';
@@ -284,6 +285,7 @@ export default function CatalogIngest() {
     return true;
   };
 
+  const textLimit = babble ? 30000 : undefined;
   const handleIngest = async (e) => {
     e?.preventDefault?.();
     const text = rawText.trim();
@@ -777,13 +779,13 @@ export default function CatalogIngest() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label htmlFor="ingest-text" className="block text-sm font-medium text-white">{babble ? 'Babble freely — no need to organize or judge yet' : 'Raw text'}</label>
-                    <button type="submit" disabled={submitting || !rawText.trim()}
+                    <button type="submit" disabled={submitting || !rawText.trim() || isTextOverLimit(rawText, textLimit)}
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
                       {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                       {submitting ? 'Working…' : babble ? 'Prune into suggestions' : 'Ingest'}
                     </button>
                   </div>
-                  <textarea id="ingest-text" maxLength={babble ? 30000 : undefined} rows={6} value={rawText} onChange={(e) => setRawText(e.target.value)}
+                  <LimitedTextarea id="ingest-text" limit={textLimit} rows={6} value={rawText} onChange={(e) => setRawText(e.target.value)}
                     placeholder="Paste prose, scene notes, character sketches — anything you want catalogued."
                     className="w-full min-h-36 max-h-[55vh] sm:min-h-72 sm:max-h-[70vh] resize-y overflow-y-auto px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono focus:outline-none focus:border-port-accent" />
                   <p className="text-xs text-gray-500 mt-1">{formatCount(rawText.length)}{babble ? ' / 30,000 chars' : ' chars'}</p>

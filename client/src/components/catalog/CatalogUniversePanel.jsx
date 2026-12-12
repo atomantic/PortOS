@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
@@ -92,8 +93,10 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
     setBusy(false);
     if (result) { applyContext(result); setTarget(''); setOpen(false); redesign?.clear?.(); toast.success('Owning universe set'); }
   };
+  const forkTextOverLimit = Object.entries(CATALOG_REDESIGN_FIELDS[ingredient.type] || {}).some(([key, limit]) =>
+    isTextOverLimit(forkFields[key] ?? redesignFields?.[key], limit));
   const fork = async () => {
-    if (forkBlocked || busy || unsaved || !target || !forkName.trim()) return;
+    if (forkBlocked || busy || unsaved || !target || !forkName.trim() || forkTextOverLimit) return;
     const fields = { ...redesignFields, ...forkFields };
     const body = { universeId: target, name: forkName.trim(),
       ...(seeds.size ? { seedImages: [...seeds].sort() } : {}), ...(Object.keys(fields).length ? { fields } : {}) };
@@ -208,7 +211,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
             <p className="text-xs text-gray-400">Edit the descriptions for your new version. The original stays unchanged. These edits do not generate images or call an AI provider.</p>
             {Object.entries(CATALOG_REDESIGN_FIELDS[ingredient.type]).map(([key, limit]) => <div key={key}>
               <label htmlFor={`${fieldId}-fork-${key}`} className="block text-xs capitalize text-gray-400 mb-1">{key.replace(/([A-Z])/g, ' $1').toLowerCase()}</label>
-              <textarea id={`${fieldId}-fork-${key}`} rows={3} maxLength={limit}
+              <LimitedTextarea id={`${fieldId}-fork-${key}`} rows={3} limit={limit}
                 value={forkFields[key] ?? redesignFields?.[key] ?? ingredient.payload?.[key] ?? ''}
                 onChange={(event) => setForkFields((previous) => ({ ...previous, [key]: event.target.value }))}
                 className="w-full rounded border border-port-border bg-port-bg px-2 py-2 text-sm text-white" />
@@ -219,7 +222,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
           <p className="text-xs text-gray-500">A fork gets a new identity and provenance. Production uses, character links, voice bindings and approvals stay with the original. Image files stay in the library when a reference is removed.</p>
           <div className="flex flex-wrap gap-2">
             {!owner && !readOnly && <button type="button" disabled={busy || unsaved || !target} onClick={own} className="px-3 py-2 text-xs rounded border border-port-accent text-port-accent disabled:opacity-40">Set owning universe</button>}
-            <button type="button" disabled={forkBlocked || busy || unsaved || !target || !forkName.trim()} onClick={fork} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-40">
+            <button type="button" disabled={forkBlocked || busy || unsaved || !target || !forkName.trim() || forkTextOverLimit} onClick={fork} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-40">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />} Create fork
             </button>
             <button type="button" onClick={closeFork} disabled={busy} className="min-h-11 rounded border border-port-border px-3 text-sm text-gray-300 disabled:opacity-40">Cancel</button>

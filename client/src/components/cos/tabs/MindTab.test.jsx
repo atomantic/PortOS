@@ -125,7 +125,7 @@ describe('MindTab', () => {
     await screen.findByText('Review the next bounded slice.');
     fireEvent.change(input, { target: { value: 'x'.repeat(9000) } });
     expect(input.value).toHaveLength(9000);
-    expect(screen.getByText('9000 / 8000 — over limit')).toBeInTheDocument();
+    expect(screen.getByText('9,000 / 8,000 · 1,000 characters over the limit')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe('MindTab', () => {
     const input = await screen.findByLabelText('Add a note');
     fireEvent.change(input, { target: { value: 'x'.repeat(8001) } });
     expect(input.value).toHaveLength(8001);
-    expect(screen.getByText('8001 / 8000 — over limit')).toBeInTheDocument();
+    expect(screen.getByText('8,001 / 8,000 · 1 character over the limit')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add note' })).toBeDisabled();
   });
 

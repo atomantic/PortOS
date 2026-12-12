@@ -102,10 +102,11 @@ export default function QuickBrainCapture() {
   const linkNoteOverLimit = isUrl && isTextOverLimit(linkNote, LINK_NOTE_LIMIT);
   const nothingSelected = !INGEST_OPTIONS.some((o) => ingestOpts?.[o.key]);
 
+  const studyOverLimit = !!repoIntake.repo && repoIntake.options.learn && repoIntake.studyContextOverLimit;
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const text = input.trim();
-    if (!text || submittingRef.current || linkNoteOverLimit) return;
+    if (!text || submittingRef.current || linkNoteOverLimit || studyOverLimit) return;
     const note = isUrl ? linkNote.trim() : '';
 
     if (isYoutube) {
@@ -278,7 +279,7 @@ export default function QuickBrainCapture() {
         )}
         <button
           type="submit"
-          disabled={!input.trim() || isSubmitting || linkNoteOverLimit || (isYoutube && (ingest.active || !settingsReady))}
+          disabled={!input.trim() || isSubmitting || linkNoteOverLimit || studyOverLimit || (isYoutube && (ingest.active || !settingsReady))}
           aria-label="Capture"
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[40px]"
         >

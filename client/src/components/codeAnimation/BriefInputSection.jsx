@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { GitFork, Globe, LoaderCircle, PenLine, Sparkles } from '../icons';
 import FilmStylePicker from './FilmStylePicker';
 import UniverseMoodBoardPicker from '../media/UniverseMoodBoardPicker';
@@ -33,7 +34,7 @@ export default function BriefInputSection({
         <FilmStylePicker id="ca-film-style" value={draft.styleGrammarId} onChange={onStyleGrammarChange} labelClass={labelClass} inputClass={inputClass} />
         <div>
           <label htmlFor="ca-style-notes" className={labelClass}>Style refinements <span className="text-gray-600">(optional, applied on top of the universe style)</span></label>
-          <textarea id="ca-style-notes" rows={2} value={draft.styleNotes} maxLength={limits?.styleNotesMax} onChange={(event) => update({ styleNotes: event.target.value })} placeholder="Heavier film grain, slower camera, dusk palette" className={`${inputClass} resize-y`} />
+          <LimitedTextarea id="ca-style-notes" rows={2} value={draft.styleNotes} limit={limits?.styleNotesMax} onChange={(event) => update({ styleNotes: event.target.value })} placeholder="Heavier film grain, slower camera, dusk palette" className={`${inputClass} resize-y`} />
         </div>
         <label className="flex items-center gap-2 text-xs text-gray-300">
           <input type="checkbox" checked={draft.includeMoodBoardImages} onChange={(event) => update({ includeMoodBoardImages: event.target.checked })} />
@@ -102,7 +103,7 @@ export default function BriefInputSection({
           <label htmlFor="ca-seed" className={labelClass}>
             Starting idea <span className="text-gray-600">(optional; what the brief writer starts from)</span>
           </label>
-          <textarea id="ca-seed" rows={2} value={draft.seedIdea} maxLength={limits?.seedIdeaMax} onChange={(event) => update({ seedIdea: event.target.value })} placeholder="A chase through the lower market that ends in silence" className={`${inputClass} resize-y`} />
+          <LimitedTextarea id="ca-seed" rows={2} value={draft.seedIdea} limit={limits?.seedIdeaMax} onChange={(event) => update({ seedIdea: event.target.value })} placeholder="A chase through the lower market that ends in silence" className={`${inputClass} resize-y`} />
           <p className="mt-1 text-xs text-gray-500">
             {draft.universeId
               ? 'Write brief casts the film from this universe\u2019s characters, places, and tone.'
@@ -115,15 +116,15 @@ export default function BriefInputSection({
         </div>
         <div>
           <label htmlFor="ca-concept" className={labelClass}>What happens</label>
-          <textarea id="ca-concept" rows={6} value={draft.concept} maxLength={limits?.conceptMax} onChange={(event) => update({ concept: event.target.value })} placeholder={'A paper lantern drifts over a sleeping harbor town, gathers fireflies, and bursts into a constellation.\n0:00–0:04 Low tracking shot: the lantern bobs past rooftops, curious…'} className={`${inputClass} resize-y`} />
+          <LimitedTextarea id="ca-concept" rows={6} value={draft.concept} limit={limits?.conceptMax} onChange={(event) => update({ concept: event.target.value })} placeholder={'A paper lantern drifts over a sleeping harbor town, gathers fireflies, and bursts into a constellation.\n0:00–0:04 Low tracking shot: the lantern bobs past rooftops, curious…'} className={`${inputClass} resize-y`} />
         </div>
         <div>
           <label htmlFor="ca-cast" className={labelClass}>Characters <span className="text-gray-600">(optional; design bible the animation rigs)</span></label>
-          <textarea id="ca-cast" rows={4} value={draft.cast} maxLength={limits?.castMax} onChange={(event) => update({ cast: event.target.value })} placeholder="Wick — a palm-sized paper lantern: round body, bent-wire handle that droops when sad; palette cream #F3E6C4, ember #E8763A; face: two ink-dot eyes (curious, sleepy, startled, delighted, determined). Identity lock: silhouette and handle never change." className={`${inputClass} resize-y`} />
+          <LimitedTextarea id="ca-cast" rows={4} value={draft.cast} limit={limits?.castMax} onChange={(event) => update({ cast: event.target.value })} placeholder="Wick — a palm-sized paper lantern: round body, bent-wire handle that droops when sad; palette cream #F3E6C4, ember #E8763A; face: two ink-dot eyes (curious, sleepy, startled, delighted, determined). Identity lock: silhouette and handle never change." className={`${inputClass} resize-y`} />
         </div>
         <div>
           <label htmlFor="ca-text" className={labelClass}>On-screen text / narration <span className="text-gray-600">(optional)</span></label>
-          <textarea id="ca-text" rows={2} value={draft.onScreenText} maxLength={limits?.textMax} onChange={(event) => update({ onScreenText: event.target.value })} placeholder={'0:02 "Every night, one light remains"\n0:15 Title card'} className={`${inputClass} resize-y`} />
+          <LimitedTextarea id="ca-text" rows={2} value={draft.onScreenText} limit={limits?.textMax} onChange={(event) => update({ onScreenText: event.target.value })} placeholder={'0:02 "Every night, one light remains"\n0:15 Title card'} className={`${inputClass} resize-y`} />
         </div>
       </section>
     </>

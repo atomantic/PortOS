@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useState } from 'react';
 import { ImagePlus, Loader2, Pencil, Pin, Plus, Shirt, Sparkles, Trash2, Undo2 } from '../icons';
 import toast from '../ui/Toast';
@@ -13,6 +14,8 @@ import { uuidv4 } from '../../lib/uuid';
 import { previewCatalogSheet, renderCatalogSheet } from '../../services/apiCatalog';
 import { BIBLE_LIMITS } from '../../../../server/lib/bibleLimits.js';
 
+const VISUAL_DIRECTION_LIMIT = 1200;
+
 const inputClass = 'w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent';
 const smallIconButton = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
 const smallButton = 'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
@@ -20,8 +23,10 @@ const smallButton = 'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5
 function LookForm({ formId, initial, busy, onSubmit, onCancel }) {
   const [name, setName] = useState(initial?.name || '');
   const [description, setDescription] = useState(initial?.description || '');
+  const descriptionOverLimit = isTextOverLimit(description, BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX);
   const submit = (e) => {
     e.preventDefault();
+    if (descriptionOverLimit) return;
     if (!name.trim() || busy) return;
     onSubmit({ name: name.trim(), description });
   };
@@ -34,12 +39,12 @@ function LookForm({ formId, initial, busy, onSubmit, onCancel }) {
       </div>
       <div>
         <label htmlFor={`${formId}-description`} className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Outfit description</label>
-        <textarea id={`${formId}-description`} value={description} maxLength={BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX} rows={3}
+        <LimitedTextarea id={`${formId}-description`} value={description} limit={BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX} rows={3}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Long grey wool coat, red scarf, scuffed boots" className={inputClass} />
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        <button type="submit" disabled={busy || !name.trim()}
+        <button type="submit" disabled={busy || !name.trim() || descriptionOverLimit}
           className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium">
           {busy && <Loader2 size={12} className="animate-spin" aria-hidden="true" />} Save look
         </button>
@@ -65,6 +70,7 @@ function LookGenerate({ ingredientId, wardrobe, initialUniverseId, blockedReason
     ...(moodBoardChoice !== BOARD_FOLLOW_UNIVERSE ? { moodBoardId: moodBoardChoice === BOARD_NONE ? '' : moodBoardChoice } : {}),
     visualDirection,
   };
+  const directionOverLimit = Object.values(visualDirection).some(text => isTextOverLimit(text, VISUAL_DIRECTION_LIMIT));
   const previewBody = { ...body, savedStamp };
   const requestKey = JSON.stringify(previewBody);
   const fetchPreview = useCallback(({ savedStamp: stamp, ...optionsBody }, options) =>
@@ -125,7 +131,7 @@ function LookGenerate({ ingredientId, wardrobe, initialUniverseId, blockedReason
           ].map(([key, label, placeholder]) => (
             <div key={key}>
               <label htmlFor={`look-${wardrobe.id}-${key}`} className="block text-xs text-gray-400 mb-1">{label}</label>
-              <textarea id={`look-${wardrobe.id}-${key}`} value={visualDirection[key]} rows={2} maxLength={1200}
+              <LimitedTextarea id={`look-${wardrobe.id}-${key}`} value={visualDirection[key]} rows={2} limit={VISUAL_DIRECTION_LIMIT}
                 placeholder={placeholder} className={inputClass}
                 onChange={(e) => setVisualDirection((prev) => ({ ...prev, [key]: e.target.value }))} />
             </div>
@@ -135,7 +141,7 @@ function LookGenerate({ ingredientId, wardrobe, initialUniverseId, blockedReason
       <ModelInputPreview preview={preview} prompt="" />
       {renderBlocked && <p className="text-xs text-port-warning" role="status">{renderBlocked}</p>}
       <div className="flex items-center gap-2 flex-wrap">
-        <button type="button" onClick={handleRender} disabled={busy || !!renderBlocked} title={renderBlocked || undefined}
+        <button type="button" onClick={handleRender} disabled={busy || directionOverLimit || !!renderBlocked} title={renderBlocked || undefined}
           className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium">
           {busy ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Sparkles size={12} aria-hidden="true" />}
           {pending ? 'Rendering…' : 'Render look'}

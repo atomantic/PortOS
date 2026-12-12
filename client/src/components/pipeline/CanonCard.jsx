@@ -10,6 +10,7 @@
  * and thumbnail stay in lock-step with the variation card.
  */
 
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import ScoreLink from '../music/studio/ScoreLink';
 import { themeSeed } from '../music/studio/scoreStarters';
@@ -84,14 +85,14 @@ function DescriptionField({ entry, descField, fallbackField, max, editable, onCo
     );
   }
   return (
-    <textarea
+    <LimitedTextarea
       aria-label="Description"
       value={draft.value}
       onChange={draft.onChange}
       onBlur={draft.onBlur}
       placeholder={placeholder}
       rows={3}
-      maxLength={max}
+      limit={max}
       className="w-full mt-1 px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-gray-200 whitespace-pre-wrap"
     />
   );
@@ -194,13 +195,13 @@ export function RevealTimingField({ entry, editable, onPatch }) {
         <label htmlFor={`${idBase}-surface`} className="text-[10px] uppercase tracking-wider text-gray-500">
           Surface descriptor (pre-reveal stand-in)
         </label>
-        <textarea
+        <LimitedTextarea
           id={`${idBase}-surface`}
           value={surfaceDraft.value}
           onChange={surfaceDraft.onChange}
           onBlur={surfaceDraft.onBlur}
           rows={2}
-          maxLength={BIBLE_LIMITS.SURFACE_DESCRIPTOR_MAX}
+          limit={BIBLE_LIMITS.SURFACE_DESCRIPTOR_MAX}
           placeholder="What the world looks like BEFORE the reveal (e.g. &quot;the locked east wing&quot;). Substituted into drafting context until the reveal issue."
           className="w-full px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-gray-200 whitespace-pre-wrap"
         />
@@ -257,7 +258,7 @@ function WardrobeRow({ wardrobe, editable, onCommit, onRemove }) {
           <Trash2 size={12} />
         </button>
       </div>
-      <textarea
+      <LimitedTextarea
         aria-label="Outfit description"
         value={draftFor('description')}
         onChange={(e) => setDraft('description', e.target.value)}
@@ -265,7 +266,7 @@ function WardrobeRow({ wardrobe, editable, onCommit, onRemove }) {
         placeholder="What's the character wearing? (image-gen-ready prose)"
         rows={2}
         className="w-full px-1.5 py-0.5 text-xs bg-port-bg border border-port-border rounded text-white"
-        maxLength={BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX}
+        limit={BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX}
       />
     </div>
   );

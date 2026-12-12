@@ -1,5 +1,6 @@
 // Collects command palette action inputs with item, error, submitting, onRun, and onBack.
 
+import LimitedTextarea, { isTextOverLimit } from './ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from './icons';
 import { modKey } from '../lib/platform';
@@ -13,11 +14,13 @@ function fieldLabel(name) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+const isMultiline = (name, schema, capture) => !capture && schema.type === 'string' && !schema.enum && MULTILINE_FIELDS.has(name);
+
 function ActionField({ name, schema, required, firstRef, capture, submitting }) {
   const id = useId();
   const label = capture ? 'Capture to Brain' : schema.title || fieldLabel(name);
   const isNumber = schema.type === 'number' || schema.type === 'integer';
-  const multiline = !capture && schema.type === 'string' && !schema.enum && MULTILINE_FIELDS.has(name);
+  const multiline = isMultiline(name, schema, capture);
   const inputProps = {
     name,
     ref: firstRef,
@@ -38,7 +41,7 @@ function ActionField({ name, schema, required, firstRef, capture, submitting }) 
     // checkbox validation would only allow true.
     control = <input id={id} {...inputProps} type="checkbox" required={undefined} className="size-5 accent-port-accent" />;
   } else if (multiline) {
-    control = <textarea id={id} {...inputProps} rows={3} minLength={schema.minLength} maxLength={schema.maxLength} />;
+    control = <LimitedTextarea id={id} {...inputProps} rows={3} minLength={schema.minLength} limit={schema.maxLength} />;
   } else {
     control = (
       <input
@@ -77,9 +80,12 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
   const runRef = useRef(null);
   const [confirmation, setConfirmation] = useState(null);
   const [fieldError, setFieldError] = useState('');
+  const [overLimit, setOverLimit] = useState(false);
   const fields = Object.entries(item.parameters?.properties ?? {});
   const required = item.parameters?.required ?? [];
   const capture = item.id === 'brain_capture';
+  const hasOverLimitText = data => fields.some(([name, schema]) =>
+    isMultiline(name, schema, capture) && isTextOverLimit(data.get(name), schema.maxLength));
 
   useEffect(() => {
     (firstRef.current ?? runRef.current)?.focus();
@@ -90,6 +96,7 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
     if (submitting || confirmation) return;
 
     const data = new FormData(event.currentTarget);
+    if (hasOverLimitText(data)) return;
     const entries = [];
     for (const [name, schema] of fields) {
       const value = data.get(name);
@@ -133,7 +140,8 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
       aria-labelledby={headingId}
       onSubmit={submit}
       onKeyDown={handleKeyDown}
-      onChange={() => {
+      onChange={event => {
+        setOverLimit(hasOverLimitText(new FormData(event.currentTarget)));
         setFieldError('');
         setConfirmation(null);
       }}
@@ -174,7 +182,8 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
               setConfirmation(null);
             } : undefined}
             aria-label={capture ? 'Capture thought' : undefined}
-            aria-disabled={submitting || undefined}
+            disabled={overLimit}
+            aria-disabled={submitting || overLimit || undefined}
             className="flex min-h-10 items-center gap-2 rounded-lg border border-port-accent/40 bg-port-accent/15 px-3 py-2 text-sm text-port-accent hover:bg-port-accent/25 aria-disabled:opacity-50 pointer-coarse:min-h-11"
           >
             {submitting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}

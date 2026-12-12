@@ -1,7 +1,7 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useRef, useState } from 'react';
 import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
 import { RotateCcw } from '../icons';
-import BlurCommitTextarea from '../ui/BlurCommitTextarea';
 import useVoiceLlmProviders from '../../hooks/useVoiceLlmProviders';
 import ChoiceChip from './ChoiceChip';
 import VoiceLlmFields from './VoiceLlmFields';
@@ -174,10 +174,10 @@ export default function ChannelAgentEditor({ number, agent: savedAgent = {}, def
 
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-prompt`} className={LABEL}>Custom prompt</label>
-        <BlurCommitTextarea
+        <LimitedTextarea
           id={`${id}-prompt`}
           rows={2}
-          maxLength={2000}
+          limit={2000}
           value={agent.customPrompt || ''}
           placeholder={persona.customPrompt || 'Default (nothing extra)'}
           onCommit={(customPrompt) => save({ customPrompt: customPrompt.trim() })}

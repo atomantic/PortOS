@@ -20,7 +20,10 @@ vi.mock('../StoryShapes', () => ({
   ArcShapeSparkline: () => <svg />,
   getStoryShape: () => null,
 }));
-vi.mock('./TickingClockEditor.jsx', () => ({ default: () => <div /> }));
+vi.mock('./TickingClockEditor.jsx', async (importOriginal) => ({
+  ...(await importOriginal()),
+  default: () => <div />,
+}));
 vi.mock('./TickingClockCard.jsx', () => ({ default: () => <div /> }));
 vi.mock('./ThemeChips.jsx', () => ({ default: () => <div /> }));
 vi.mock('./FieldLockToggle.jsx', () => ({ default: () => <button type="button">lock</button> }));

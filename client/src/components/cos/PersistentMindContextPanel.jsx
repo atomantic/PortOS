@@ -1,4 +1,5 @@
-import MindInputCount, { overMindLimit } from './MindInputCount.jsx';
+import { overMindLimit } from './MindInputCount.jsx';
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
@@ -218,11 +219,10 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
           <p className="mt-2 text-xs text-port-text-muted">Notes apply only to the selected role. Leave blank to use that role’s built-in instructions.</p>
           <label className="mt-2 block text-xs font-medium text-port-text">
             Extra playbook notes
-            <textarea rows={4} disabled={savingPlaybook} value={playbook.customInstructions}
+            <LimitedTextarea requireLimit limit={limits?.playbook} rows={4} disabled={savingPlaybook} value={playbook.customInstructions}
               onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
               className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
-          <MindInputCount value={playbook.customInstructions} limit={limits?.playbook} />
         </details>
       </section>
 
@@ -257,14 +257,12 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-identity">
             Identity
-            <textarea id="persistent-mind-identity" rows={7} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <LimitedTextarea requireLimit limit={limits?.identity} id="persistent-mind-identity" rows={7} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
-          <MindInputCount value={draft.identity} limit={limits?.identity} />
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-instructions">
             Operating instructions
-            <textarea id="persistent-mind-instructions" rows={7} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <LimitedTextarea requireLimit limit={limits?.instructions} id="persistent-mind-instructions" rows={7} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
-          <MindInputCount value={draft.instructions} limit={limits?.instructions} />
         </div>
       </section>
 

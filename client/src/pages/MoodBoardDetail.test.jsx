@@ -766,7 +766,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     expect(screen.getByTestId('item-indicator-prompt')).toHaveTextContent('Prompt');
     const input = screen.getByLabelText('Item prompt');
     expect(input).toHaveValue('explicit prompt text');
-    expect(input).toHaveAttribute('maxlength', '16000');
+    expect(input).not.toHaveAttribute('maxlength');
   });
 
   it('displays only default caption with no indicator when item has not been analyzed or given a prompt', async () => {
@@ -792,28 +792,28 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       name: 'analyzed prompt',
       item: { id: 'analyzed', type: 'image', analysis: { prompt: 'Original', negativePrompt: 'blur' }, caption: 'Original' },
       label: 'Analyzed prompt',
-      maxLength: '8000',
+      limit: 8000,
       patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'explicit prompt with a separate caption',
       item: { id: 'prompt', type: 'image', prompt: 'Original', caption: 'Keep this caption' },
       label: 'Item prompt',
-      maxLength: '16000',
+      limit: 16000,
       patch: { prompt: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'gallery caption used as a prompt',
       item: { id: 'gallery', type: 'image', mediaKey: 'image:example.png', caption: 'Original' },
       label: 'Item prompt',
-      maxLength: '10000',
+      limit: 10000,
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
     {
       name: 'caption',
       item: { id: 'caption', type: 'text', text: 'A note', caption: 'Original' },
       label: 'Item caption',
-      maxLength: '10000',
+      limit: 10000,
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
     {
@@ -821,19 +821,26 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       item: { id: 'empty', type: 'text', text: 'A note', caption: null },
       label: 'Item caption',
       initial: '',
-      maxLength: '10000',
+      limit: 10000,
       patch: { caption: 'Updated line one\nUpdated line two' },
     },
-  ])('edits the $name as multiline text and saves only on a changed blur', async ({ item, label, initial = 'Original', maxLength, patch }) => {
+  ])('edits the $name as multiline text and saves only on a changed blur', async ({ item, label, initial = 'Original', limit, patch }) => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
     mockUpdateMoodBoardItem.mockResolvedValueOnce({ ...item, ...patch });
     renderPage();
     const field = await screen.findByLabelText(label);
 
     expect(field.tagName).toBe('TEXTAREA');
-    expect(field).toHaveAttribute('maxlength', maxLength);
+    expect(field).not.toHaveAttribute('maxlength');
     expect(field).toHaveValue(initial);
     fireEvent.blur(field);
+    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
+
+    const overLimit = 'x'.repeat(limit + 1);
+    fireEvent.change(field, { target: { value: overLimit } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue(overLimit);
+    expect(field).toHaveAccessibleDescription(/1 character over the limit/);
     expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
 
     fireEvent.change(field, { target: { value: '  Updated line one\nUpdated line two  ' } });
@@ -1091,7 +1098,7 @@ it('keeps one visible item when the gallery returns an already pinned asset', as
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   expect(screen.getAllByRole('button', { name: /^Preview image / })).toHaveLength(1);
-  expect(screen.getByLabelText('Item prompt')).toHaveAttribute('maxlength', '10000');
+  expect(screen.getByLabelText('Item prompt')).not.toHaveAttribute('maxlength');
 });
 
 it('accepts a >2048-char data:image URL without input truncation and surfaces server error messages when pinning fails', async () => {

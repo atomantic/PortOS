@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Music, Sparkles, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
@@ -5,6 +6,8 @@ import { generatePipelineAudioCues, patchPipelineAudioCuePrompt, renderPipelineA
 import toast from '../../ui/Toast';
 import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
+
+const CUE_PROMPT_LIMIT = 2000;
 
 export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, audioModeSaving, generatorStatus, jobsByCue, registerJobs, refreshJobs, onStageUpdate }) {
   const { generators, generatorsError, genEngines, loadGenerators } = generatorStatus;
@@ -50,7 +53,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
   const renderableCueIndices = cues.flatMap((cue, i) => {
     const prompt = cuePromptDrafts[i] ?? cue.prompt ?? '';
     const busy = isAudioRenderActive(jobsByCue.get(i)?.status) || renderingCues.has(i);
-    return !busy && prompt.trim() && !generatorUnavailableReason(engineForCue(cue)) ? [i] : [];
+    return !busy && !isTextOverLimit(prompt, CUE_PROMPT_LIMIT) && prompt.trim() && !generatorUnavailableReason(engineForCue(cue)) ? [i] : [];
   });
   const hasRenderableCue = renderableCueIndices.length > 0;
 
@@ -80,6 +83,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
   };
 
   const saveCuePrompt = (cueIdx, prompt) => {
+    if (isTextOverLimit(prompt, CUE_PROMPT_LIMIT)) return Promise.resolve(false);
     setSavingCueIdxs((prev) => new Set(prev).add(cueIdx));
     const run = cueSaveTailRef.current.then(async () => {
       const cue = latestCuesRef.current[cueIdx];
@@ -122,7 +126,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
     await cueSaveTailRef.current;
     const cue = latestCuesRef.current[cueIdx];
     const engine = engineForCue(cue);
-    if (!cue?.prompt?.trim() || generatorUnavailableReason(engine)) return null;
+    if (isTextOverLimit(cue?.prompt, CUE_PROMPT_LIMIT) || !cue?.prompt?.trim() || generatorUnavailableReason(engine)) return null;
     return { cueIdx, engine: engine.id };
   };
 
@@ -275,13 +279,13 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                       ) : null}
                     </div>
                     <label htmlFor={`cue-prompt-${i}`} className="sr-only">Music prompt for cue {i + 1}</label>
-                    <textarea
+                    <LimitedTextarea
                       id={`cue-prompt-${i}`}
                       value={promptValue}
                       onChange={(e) => setCuePromptDrafts((prev) => ({ ...prev, [i]: e.target.value }))}
                       onBlur={() => void handleCuePromptBlur(i)}
                       rows={2}
-                      maxLength={2000}
+                      limit={CUE_PROMPT_LIMIT}
                       placeholder="e.g. warm ambient pads, slow build"
                       className="w-full px-2 py-1.5 bg-port-card border border-port-border rounded text-white text-sm"
                     />
@@ -302,7 +306,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                     <button
                       type="button"
                       onClick={() => handleRenderCue(i)}
-                      disabled={isRendering || renderingAllCues || derivingCues || cuePromptSaving || !!thisCueEngineReason || !promptValue.trim()}
+                      disabled={isRendering || renderingAllCues || derivingCues || cuePromptSaving || !!thisCueEngineReason || !promptValue.trim() || isTextOverLimit(promptValue, CUE_PROMPT_LIMIT)}
                       title={generatorsError
                         ? "Couldn't check the music engine — Retry above"
                         : !enginesLoaded

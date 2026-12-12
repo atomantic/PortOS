@@ -25,6 +25,7 @@
  * re-picked. It must never silently vanish and must never read as satisfied.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { AlertTriangle } from '../icons';
 import FormField from '../ui/FormField';
 import {
@@ -239,6 +240,9 @@ function StageEvidence({ host, anchors, idPrefix, stageId, stageLabel, evidence,
   );
 }
 
+export const evolutionTextOverLimit = evolution => (evolution?.stages || []).some(stage =>
+  EVOLUTION_STAGE_EDITOR_FIELDS.some(field => isTextOverLimit(stage[field.name], field.max)));
+
 export default function CharacterEvolutionLens({
   idPrefix, evolution, onChange, host = 'pipelineSeries', anchors, psychology,
 }) {
@@ -315,13 +319,13 @@ export default function CharacterEvolutionLens({
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {EVOLUTION_STAGE_EDITOR_FIELDS.map((field) => (
                   <FormField key={field.name} label={field.label} labelClassName={labelClass}>
-                    <textarea
+                    <LimitedTextarea
                       id={`${idPrefix}-${stageId}-${field.name}`}
                       aria-label={`${stageLabel} — ${field.label}`}
                       rows={2}
                       className={inputClass}
                       value={stage?.[field.name] || ''}
-                      maxLength={field.max}
+                      limit={field.max}
                       placeholder={field.placeholder}
                       onChange={(event) => onChange(
                         patchEvolutionStage(evolution, stageId, { [field.name]: event.target.value }),

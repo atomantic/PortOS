@@ -1,3 +1,4 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Loader2, Globe, NotebookPen, PanelLeftClose, Sparkles } from '../../icons';
@@ -22,6 +23,7 @@ import CharacterArcsSection from './CharacterArcsSection';
 
 // Mirrors `STYLE_PROMPT_OVERRIDE_MODES` on the server (series.js). The
 // default lives there too — keep this list in sync if a new mode lands.
+export const STYLE_OVERRIDE_LIMIT = 1000;
 export const STYLE_OVERRIDE_MODE_DEFAULT = 'prepend';
 const STYLE_OVERRIDE_MODE_TABS = [
   { id: 'prepend', label: 'Prepend' },
@@ -151,23 +153,23 @@ export default function BibleSidebar({ series, universes, universesError, univer
       </Field>
 
       <Field compact label="Premise (the bible — fed into every stage's prompt context)">
-        <textarea
+        <LimitedTextarea
           value={series.premise || ''}
           onChange={(e) => patchSeries({ premise: e.target.value })}
           rows={5}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
-          maxLength={PREMISE_MAX}
+          limit={PREMISE_MAX}
           placeholder="Longer free-form premise. World, tone, central conflict, hooks. Fed verbatim into every issue's stage prompts."
         />
       </Field>
 
       <Field compact label="Style notes (tonal / visual)">
-        <textarea
+        <LimitedTextarea
           value={series.styleNotes || ''}
           onChange={(e) => patchSeries({ styleNotes: e.target.value })}
           rows={3}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
-          maxLength={STYLE_NOTES_MAX}
+          limit={STYLE_NOTES_MAX}
           placeholder="moebius linework, washed sepia, slow zooms, ambient drones. Reused as the visual prefix for every image-gen call from this series."
         />
       </Field>
@@ -199,13 +201,13 @@ export default function BibleSidebar({ series, universes, universesError, univer
             {series.titleLogo ? 'Regenerate' : 'Design'}
           </button>
         </div>
-        <textarea
+        <LimitedTextarea
           id="series-title-logo"
           value={series.titleLogo || ''}
           onChange={(e) => patchSeries({ titleLogo: e.target.value })}
           rows={4}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
-          maxLength={SERIES_TITLE_LOGO_MAX}
+          limit={SERIES_TITLE_LOGO_MAX}
           placeholder="A description of the series masthead — letterform, finish, color, motifs. Injected into every cover prompt and TV title screen. Click Design to generate from the bible + universe."
         />
         <p className="text-[11px] text-gray-500 mt-1">
@@ -253,13 +255,13 @@ export default function BibleSidebar({ series, universes, universesError, univer
             ariaLabel="Universe style override mode"
           />
         </div>
-        <textarea
+        <LimitedTextarea
           aria-label="Universe style override"
           value={series.stylePromptOverride || ''}
           onChange={(e) => patchSeries({ stylePromptOverride: e.target.value })}
           rows={2}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
-          maxLength={1000}
+          limit={STYLE_OVERRIDE_LIMIT}
           placeholder="moody noir lighting, high contrast monochrome. Composed with the universe's style for every image-gen call from this series."
         />
         <p className="text-[11px] text-gray-500 mt-1">

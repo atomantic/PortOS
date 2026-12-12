@@ -11,6 +11,7 @@
  * and text fields buffer via useFieldDraft and commit on blur.
  */
 
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { ATTACHMENT_ROLES } from '../../../../server/lib/storyBibleRoles.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
@@ -70,17 +71,17 @@ function AttachmentRow({ attachment, idx, characters, onUpdate, onRemove, disabl
         aria-label={`attachment ${idx + 1} emotion`}
         className={INPUT_CLASS}
       />
-      <textarea
+      <LimitedTextarea
         value={significance.value} onChange={significance.onChange} onBlur={significance.onBlur}
         placeholder="why it matters to THIS character"
-        rows={2} maxLength={L.ATTACHMENT_SIGNIFICANCE_MAX} disabled={disabled}
+        rows={2} limit={L.ATTACHMENT_SIGNIFICANCE_MAX} disabled={disabled}
         aria-label={`attachment ${idx + 1} significance`}
         className={INPUT_CLASS}
       />
-      <textarea
+      <LimitedTextarea
         value={origin.value} onChange={origin.onChange} onBlur={origin.onBlur}
         placeholder="how they came to have it (backstory link)"
-        rows={2} maxLength={L.ATTACHMENT_ORIGIN_MAX} disabled={disabled}
+        rows={2} limit={L.ATTACHMENT_ORIGIN_MAX} disabled={disabled}
         aria-label={`attachment ${idx + 1} origin`}
         className={INPUT_CLASS}
       />

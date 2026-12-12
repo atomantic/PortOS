@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Loader2, X, BookText } from '../../icons';
 import { WORLD_PREMISE_MAX } from '../../../services/apiUniverseBuilder.js';
@@ -45,7 +46,10 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
   const setIssueField = (id, field, value) =>
     setIssues((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: value } : it)));
 
+  const overLimit = isTextOverLimit(bible.premise, WORLD_PREMISE_MAX) || isTextOverLimit(arc.protagonistArc, ARC_LIMITS.PROTAGONIST_ARC_MAX)
+    || issues.some(issue => !issue.ideaLocked && isTextOverLimit(issue.synopsis, DERIVE_SYNOPSIS_MAX));
   const confirm = () => {
+    if (overLimit) return;
     onConfirm({
       arc,
       bible,
@@ -53,7 +57,7 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
       issues: issues.map((it) => ({
         id: it.id,
         title: it.title.slice(0, ISSUE_TITLE_MAX),
-        synopsis: it.ideaLocked ? '' : it.synopsis.slice(0, DERIVE_SYNOPSIS_MAX),
+        synopsis: it.ideaLocked ? '' : it.synopsis,
       })),
     });
   };
@@ -90,12 +94,12 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
       </div>
       <label className="block space-y-1">
         <span className="text-[11px] uppercase tracking-wider text-gray-500">Premise</span>
-        <textarea className={`${inputCls} resize-y`} rows={3} value={bible.premise} maxLength={WORLD_PREMISE_MAX}
+        <LimitedTextarea className={`${inputCls} resize-y`} rows={3} value={bible.premise} limit={WORLD_PREMISE_MAX}
           onChange={(e) => { setBible((b) => ({ ...b, premise: e.target.value })); setArc((a) => ({ ...a, summary: e.target.value })); }} />
       </label>
       <label className="block space-y-1">
         <span className="text-[11px] uppercase tracking-wider text-gray-500">Protagonist arc</span>
-        <textarea className={`${inputCls} resize-y`} rows={2} value={arc.protagonistArc} maxLength={ARC_LIMITS.PROTAGONIST_ARC_MAX}
+        <LimitedTextarea className={`${inputCls} resize-y`} rows={2} value={arc.protagonistArc} limit={ARC_LIMITS.PROTAGONIST_ARC_MAX}
           onChange={(e) => setArc((a) => ({ ...a, protagonistArc: e.target.value }))} />
       </label>
 
@@ -115,11 +119,11 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
                 aria-label={`Title for issue ${it.number}`}
                 onChange={(e) => setIssueField(it.id, 'title', e.target.value)} />
             </div>
-            <textarea
+            <LimitedTextarea
               className={`${inputCls} resize-y`}
               rows={2}
               value={it.synopsis}
-              maxLength={DERIVE_SYNOPSIS_MAX}
+              limit={DERIVE_SYNOPSIS_MAX}
               aria-label={`Synopsis for issue ${it.number}`}
               placeholder={it.ideaLocked ? 'Synopsis locked on this issue — left unchanged' : 'Issue synopsis (seeds idea.input so Verify Arc can read it)'}
               disabled={it.ideaLocked}
@@ -130,7 +134,7 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
       </div>
 
       <div className="flex items-center gap-2 pt-1">
-        <button type="button" onClick={confirm} disabled={committing}
+        <button type="button" onClick={confirm} disabled={committing || overLimit}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium bg-port-accent/20 text-port-accent border border-port-accent/40 hover:bg-port-accent/30 disabled:opacity-40">
           {committing ? <Loader2 size={14} className="animate-spin" /> : <BookText size={14} />}
           Apply — collapse to one volume

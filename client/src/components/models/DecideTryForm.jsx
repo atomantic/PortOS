@@ -1,8 +1,11 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
 import { decide } from '../../services/apiLocalLlm.js';
 import { classifierControlsLink } from './decisionClassifierLinks.js';
+
+const PREMISE_LIMIT = 32000;
 
 const ENGINE_NAMES = Object.fromEntries(DECISION_CLASSIFIER_ENGINES.map(engine => [engine.id, engine.name]));
 const ABUSE_GUARD_PATH = '/models/llms/abuse';
@@ -43,7 +46,7 @@ export default function DecideTryForm({ availability }) {
   const [result, setResult] = useState(null);
 
   const options = optionsText.split('\n').map(value => value.trim()).filter(Boolean);
-  const valid = premise.trim() && question.trim() && options.length >= 2 && options.length <= 12
+  const valid = !isTextOverLimit(premise, PREMISE_LIMIT) && premise.trim() && question.trim() && options.length >= 2 && options.length <= 12
     && new Set(options).size === options.length && options.every(option => option.length <= 200);
   const answering = availability?.profiles?.[profile];
   const missing = answering && !answering.available ? MISSING[answering.code] || MISSING['classifiers-not-installed'] : null;
@@ -71,7 +74,7 @@ export default function DecideTryForm({ availability }) {
         </div>
         <div>
           <label htmlFor="decide-premise" className="mb-1 block text-xs text-gray-300">Text</label>
-          <textarea id="decide-premise" value={premise} maxLength={32000} rows={4} onChange={edit(setPremise)} disabled={busy} className={FIELD_CLASS} />
+          <LimitedTextarea id="decide-premise" value={premise} limit={PREMISE_LIMIT} rows={4} onChange={edit(setPremise)} disabled={busy} className={FIELD_CLASS} />
         </div>
         <div>
           <label htmlFor="decide-options" className="mb-1 block text-xs text-gray-300">Options (2–12 unique answers, one per line)</label>

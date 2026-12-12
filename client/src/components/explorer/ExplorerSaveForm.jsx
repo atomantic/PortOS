@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useId, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { Loader2, Save } from '../icons';
@@ -12,6 +13,8 @@ import { useCatalogTypes } from '../../hooks/useCatalogTypes.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import { exploreFieldClass, explorePrimaryClass } from './ExplorerParts';
+
+const DESCRIPTION_LIMIT = 4000;
 
 // Keep the picked option: a catalog record of the explored kind with this
 // image as its portrait. A cast member opens on Sheets, where the standard
@@ -30,9 +33,10 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
   const fetchUniverses = useCallback(() => listUniverseNames({ silent: true }), []);
   const universes = useListResource(fetchUniverses);
 
+  const overLimit = isTextOverLimit(description, DESCRIPTION_LIMIT);
   const save = async (event) => {
     event.preventDefault();
-    if (saving || !name.trim()) return;
+    if (saving || !name.trim() || overLimit) return;
     setSaving(true); setError('');
     const type = EXPLORE_KINDS[saveKind].type;
     const contentKey = getType(type)?.primaryContentKey || 'description';
@@ -67,7 +71,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
         </div>
       </div>
       <div>
-        <textarea id={`${id}-description`} aria-label="Description" placeholder="Description" rows={3} value={description} maxLength={4000} onChange={(e) => setDescription(e.target.value)} className={exploreFieldClass} />
+        <LimitedTextarea id={`${id}-description`} aria-label="Description" placeholder="Description" rows={3} value={description} limit={DESCRIPTION_LIMIT} onChange={(e) => setDescription(e.target.value)} className={exploreFieldClass} />
       </div>
       <div>
         <select id={`${id}-universe`} aria-label="Universe" value={universeId} onChange={(e) => setUniverseId(e.target.value)} className={`${exploreFieldClass} sm:max-w-sm`}>
@@ -78,7 +82,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
       </div>
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={saving || !name.trim()} className={explorePrimaryClass}>
+        <button type="submit" disabled={saving || !name.trim() || overLimit} className={explorePrimaryClass}>
           {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save
         </button>
         <button type="button" onClick={onCancel} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>

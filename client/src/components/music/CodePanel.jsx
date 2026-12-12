@@ -28,6 +28,7 @@
  * with the language it was written in, so a reload doesn't lose it.
  */
 
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
@@ -193,7 +194,7 @@ export default function CodePanel({
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
-  storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, onSongLoaded = null,
+  storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, briefOverLimit = false, onSongLoaded = null,
   remixSong = null, onRemixLoaded = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
@@ -270,6 +271,7 @@ export default function CodePanel({
   // The track resolveTrackId created, held across re-renders until the parent passes it down.
   const createdTrackRef = useRef(null);
   saveContextRef.current = { trackId: trackId || createdTrackRef.current, description, title, onRendered };
+  const codeOverLimit = isTextOverLimit(code, MUSIC_CODE_MAX);
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const busy = !!writing || !!savePhase || !!variation;
@@ -499,6 +501,7 @@ export default function CodePanel({
   }, [loadDemo]);
 
   const write = async (mode) => {
+    if (briefOverLimit || (mode === 'revise' && codeOverLimit)) return;
     if (!brief) { toast.error('Write the musical description first'); return; }
     setWriting(mode);
     const res = await writeMusicCode({
@@ -562,7 +565,7 @@ export default function CodePanel({
   };
 
   const save = async () => {
-    if (!code.trim() || filmTooLong || pendingRecordingRef.current) return;
+    if (codeOverLimit || briefOverLimit || !code.trim() || filmTooLong || pendingRecordingRef.current) return;
     cancelPendingUpdate();
     // Short-circuits so a known track records in the same tick as the tap.
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
@@ -582,6 +585,7 @@ export default function CodePanel({
   // A score language saves from the page's player, not the compile iframe. The source stored
   // on the take is the last accepted module, so a broken edit is never saved.
   const saveScoreTake = async () => {
+    if (codeOverLimit || briefOverLimit) return;
     const playback = scorePlayback;
     if (!playback?.score || playback.error || !playback.source?.trim() || filmTooLong) {
       if (!playback?.score || !playback?.source?.trim()) toast.error('Play the song before saving a take.');
@@ -814,12 +818,12 @@ export default function CodePanel({
   );
   const writeButtons = (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong || constrained || instructions.length > 4000} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
+            <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || briefOverLimit || !brief || filmTooLong || constrained || instructions.length > 4000} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
               {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
               <span>{writing === 'fresh' ? 'Writing…' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
             </button>
             {hasCode && (
-              <button type="button" onClick={() => write('revise')} disabled={disabled || busy || !brief || filmTooLong || !canRevise || instructions.length > 4000} className={PRIMARY_BTN}>
+              <button type="button" onClick={() => write('revise')} disabled={disabled || busy || briefOverLimit || codeOverLimit || !brief || filmTooLong || !canRevise || instructions.length > 4000} className={PRIMARY_BTN}>
                 {writing === 'revise' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
                 <span>{writing === 'revise' ? 'Revising…' : 'Revise code'}</span>
               </button>
@@ -1011,7 +1015,7 @@ export default function CodePanel({
           resolveTrackId={resolveTrackId ? ensureTrackId : null}
           description={description}
           title={title}
-          disabled={disabled || !!writing || filmTooLong}
+          disabled={disabled || briefOverLimit || codeOverLimit || !!writing || filmTooLong}
           onRendered={onRendered}
         />
         </div>
@@ -1063,7 +1067,7 @@ export default function CodePanel({
             <button
               type="button"
               onClick={saveScoreTake}
-              disabled={disabled || busy || filmTooLong || !canSaveTo || !scorePlayback?.score || scorePlayback?.source !== code || !!scorePlayback?.error}
+              disabled={disabled || busy || briefOverLimit || codeOverLimit || filmTooLong || !canSaveTo || !scorePlayback?.score || scorePlayback?.source !== code || !!scorePlayback?.error}
               className={PRIMARY_BTN}
             >
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -1114,7 +1118,7 @@ export default function CodePanel({
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {studio && <div className="w-28">{lengthField}</div>}
-            <button type="button" onClick={save} disabled={disabled || busy || !frameReady || !hasCode || !canSaveTo || filmTooLong} className={PRIMARY_BTN}>
+            <button type="button" onClick={save} disabled={disabled || busy || briefOverLimit || codeOverLimit || !frameReady || !hasCode || !canSaveTo || filmTooLong} className={PRIMARY_BTN}>
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{savePhase === 'recording' ? 'Recording…' : savePhase === 'uploading' ? 'Saving…' : 'Save as take'}</span>
             </button>

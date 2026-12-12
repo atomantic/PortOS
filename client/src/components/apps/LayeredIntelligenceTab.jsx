@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { Plus, Trash2, Brain } from '../icons';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';
@@ -221,6 +222,8 @@ export function buildLayeredIntelligenceScheduleUpdate(baseline, current) {
  * with a partial update. `sources` updates merge one level deep here so a single
  * toggle doesn't wipe the others.
  */
+export const LAYERED_RULES_LIMIT = 8000;
+
 export default function LayeredIntelligenceTab({ appId, li, onChange, providers, isPortos, loaded, error = false, onRetry }) {
   if (!loaded) {
     return <div className="text-sm text-gray-500">Loading Layered Intelligence config…</div>;
@@ -424,14 +427,14 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
 
       <div>
         <label htmlFor="li-rules" className="block text-sm text-gray-400 mb-1">Guidance rules</label>
-        <textarea
+        <LimitedTextarea
           id="li-rules"
           value={li.rules || ''}
           onChange={e => onChange({ rules: e.target.value })}
           className={`${INPUT_CLASS} font-mono text-sm`}
           rows={4}
           placeholder="Free-text guidance for the loop (e.g. 'Prioritize accessibility fixes; never propose new dependencies.')"
-          maxLength={8000}
+          limit={LAYERED_RULES_LIMIT}
         />
       </div>
 

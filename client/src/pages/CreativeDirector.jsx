@@ -1,3 +1,5 @@
+import { CREATIVE_DIRECTOR_GOAL_MAX } from '../lib/creativeDirectorPlan.js';
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { summarizeCreativeDirectorProject } from '../../../server/lib/creativeDirectorProjectSummary.js';
 import { ASPECT_RATIOS, QUALITIES } from '../../../server/lib/creativeDirectorPresets.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -29,6 +31,9 @@ import ProjectLibrary from '../components/creative-director/ProjectLibrary.jsx';
 import ProjectPreview from '../components/creative-director/ProjectPreview.jsx';
 import { describeCreativeDirectorStatus } from '../lib/creativeDirectorStatus.js';
 import { useSingleFlight } from '../hooks/useSingleFlight';
+
+const STYLE_LIMIT = 5000;
+const STORY_LIMIT = 10000;
 
 
 const STATUS_COLORS = {
@@ -126,9 +131,10 @@ export default function CreativeDirector() {
     return next;
   }, { replace: true });
 
+  const projectTextOverLimit = isTextOverLimit(form.styleSpec, STYLE_LIMIT) || isTextOverLimit(form.userStory, STORY_LIMIT);
   const handleCreate = useSingleFlight(async (e) => {
     e.preventDefault();
-    if (modelsState !== 'ready' || remixPending) return;
+    if (modelsState !== 'ready' || remixPending || projectTextOverLimit) return;
     const modelId = form.modelId || preferredModelId;
     if (!modelId) { toast.error('No video model available'); return; }
     if (!form.name.trim()) { toast.error('Name is required'); return; }
@@ -187,6 +193,7 @@ export default function CreativeDirector() {
   const handleCreateDirective = async () => {
     if (modelsState !== 'ready') return;
     if (!directiveName.trim()) { toast.error('Name is required'); return; }
+    if (isTextOverLimit(directiveDraft.goal, CREATIVE_DIRECTOR_GOAL_MAX)) return;
     if (!directiveDraft.goal.trim()) { toast.error('Directive goal is required'); return; }
     const modelId = form.modelId || preferredModelId;
     if (!modelId) { toast.error('No video model available'); return; }
@@ -458,26 +465,26 @@ export default function CreativeDirector() {
           </label>
           <label className="block text-sm">
             <span className="text-port-text-muted">Style spec</span>
-            <textarea
+            <LimitedTextarea
               value={form.styleSpec}
               onChange={(e) => setForm({ ...form, styleSpec: e.target.value })}
               placeholder="Cinematic, painterly, warm color palette, slow camera dolly…"
               className="w-full mt-1 bg-port-bg border border-port-border rounded px-2 py-1 text-sm h-24 font-mono"
-              maxLength={5000}
+              limit={STYLE_LIMIT}
             />
           </label>
           <label className="block text-sm">
             <span className="text-port-text-muted">User-supplied story (optional — leave blank to let the agent invent one)</span>
-            <textarea
+            <LimitedTextarea
               value={form.userStory}
               onChange={(e) => setForm({ ...form, userStory: e.target.value })}
               placeholder="Open on a foggy mountain. A traveler descends into the valley below…"
               className="w-full mt-1 bg-port-bg border border-port-border rounded px-2 py-1 text-sm h-24 font-mono"
-              maxLength={10000}
+              limit={STORY_LIMIT}
             />
           </label>
           <div className="flex gap-2">
-            <button type="submit" disabled={modelsState !== 'ready' || remixPending} className="bg-port-accent hover:bg-port-accent/80 text-white px-3 py-1.5 rounded text-sm disabled:opacity-50">
+            <button type="submit" disabled={modelsState !== 'ready' || remixPending || projectTextOverLimit} className="bg-port-accent hover:bg-port-accent/80 text-white px-3 py-1.5 rounded text-sm disabled:opacity-50">
               Create
             </button>
             <button type="button" onClick={() => { setShowForm(false); clearRemix(); }} className="bg-port-card border border-port-border px-3 py-1.5 rounded text-sm">
@@ -579,7 +586,7 @@ export default function CreativeDirector() {
           <button onClick={closeDirective} className="px-3 py-1.5 rounded text-sm bg-port-bg border border-port-border">Cancel</button>
           <button
             onClick={handleCreateDirective}
-            disabled={creatingDirective || modelsState !== 'ready' || !directiveName.trim() || !directiveDraft.goal.trim()}
+            disabled={creatingDirective || modelsState !== 'ready' || !directiveName.trim() || !directiveDraft.goal.trim() || isTextOverLimit(directiveDraft.goal, CREATIVE_DIRECTOR_GOAL_MAX)}
             className="px-3 py-1.5 rounded text-sm bg-port-accent text-white disabled:opacity-50"
           >
             {creatingDirective ? 'Creating…' : 'Create directive'}

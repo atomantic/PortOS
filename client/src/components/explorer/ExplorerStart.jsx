@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useId, useState } from 'react';
 import { ImagePlus, Images, Sparkles, X } from '../icons';
 import { useNavigate } from '../../lib/router/index.js';
@@ -41,12 +42,13 @@ export default function ExplorerStart({ kind, options, onOptionsChange }) {
   const render = { referenceImageFiles: references, imageMode: options.imageMode, imageModelId: options.imageModelId };
   const idea = prompt.trim();
   const subject = { kind, prompt: idea, ...castSubject(kind, options, sheetName, features) };
-  const preview = useModelInputPreview(previewExploreRound, { ...subject, ...render }, { enabled: !!idea });
+  const overLimit = isTextOverLimit(prompt, EXPLORE_TEXT_MAX);
+  const preview = useModelInputPreview(previewExploreRound, { ...subject, ...render }, { enabled: !!idea && !overLimit });
   const busy = !!round.busy;
 
   const explore = async (event) => {
     event.preventDefault();
-    if (!idea || busy) return;
+    if (!idea || busy || overLimit) return;
     await round.start(subject, render, { vary: options.vary, aspect: exploreAspect(subject) });
   };
   const { setItems } = board;
@@ -67,9 +69,9 @@ export default function ExplorerStart({ kind, options, onOptionsChange }) {
               <ImagePlus size={18} aria-hidden="true" />
             </button>
           )}
-          <textarea id={`${id}-prompt`} aria-label="Idea" rows={1} value={prompt} maxLength={EXPLORE_TEXT_MAX} disabled={busy}
-            onChange={(e) => setPrompt(e.target.value)} placeholder={PLACEHOLDER[kind]} className={`${exploreBarFieldClass} field-sizing-content max-h-40`} />
-          <button type="submit" disabled={!idea || busy || !!preview.error} data-pending={busy || undefined}
+          <div className="min-w-0 flex-1"><LimitedTextarea id={`${id}-prompt`} aria-label="Idea" rows={1} value={prompt} limit={EXPLORE_TEXT_MAX} disabled={busy}
+            onChange={(e) => setPrompt(e.target.value)} placeholder={PLACEHOLDER[kind]} className={`${exploreBarFieldClass} field-sizing-content max-h-40 w-full`} /></div>
+          <button type="submit" disabled={!idea || busy || overLimit || !!preview.error} data-pending={busy || undefined}
             aria-label={`Explore ${EXPLORE_ROUND_DEFAULT} ${EXPLORE_KINDS[kind].label.toLowerCase()} options`} title={round.busy || `Explore ${EXPLORE_ROUND_DEFAULT} options`} className={exploreSendClass}>
             <Sparkles size={18} aria-hidden="true" />
           </button>

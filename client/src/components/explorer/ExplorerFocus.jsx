@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { LayoutGrid, Save, Sparkles } from '../icons';
@@ -77,12 +78,13 @@ export default function ExplorerFocus({ filename, kind, options, onOptionsChange
   const captionName = sheetName ?? node?.castSheet?.name ?? '';
   const branchOptions = { ...options, castSheet: options.castSheet ?? !!node?.castSheet };
   const subject = { kind: focusKind, parent: filename, ...castSubject(focusKind, branchOptions, captionName, features), ...(steer ? { note: steer } : {}) };
-  const preview = useModelInputPreview(previewExploreRound, { ...subject, ...render }, { enabled: !!node });
+  const overLimit = isTextOverLimit(note, EXPLORE_TEXT_MAX);
+  const preview = useModelInputPreview(previewExploreRound, { ...subject, ...render }, { enabled: !!node && !overLimit });
   const busy = !!round.busy;
 
   const more = async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || overLimit) return;
     if (await round.start(subject, render, { vary: options.vary, aspect: exploreAspect(subject, node) })) setNote('');
   };
   const { drop } = round;
@@ -142,12 +144,12 @@ export default function ExplorerFocus({ filename, kind, options, onOptionsChange
               </select>
             )}
             <div className={exploreBarClass}>
-              <textarea id={`${id}-note`} aria-label="Steer the next options (optional)" rows={1} value={note} maxLength={EXPLORE_TEXT_MAX} disabled={busy}
-                onChange={(e) => setNote(e.target.value)} placeholder="Steer (optional)" className={`${exploreBarFieldClass} field-sizing-content max-h-32`} />
+              <div className="min-w-0 flex-1"><LimitedTextarea id={`${id}-note`} aria-label="Steer the next options (optional)" rows={1} value={note} limit={EXPLORE_TEXT_MAX} disabled={busy}
+                onChange={(e) => setNote(e.target.value)} placeholder="Steer (optional)" className={`${exploreBarFieldClass} field-sizing-content max-h-32`} /></div>
               <button type="button" aria-label="Save to catalog" title="Save to catalog" aria-expanded={saving} onClick={() => setSaving((open) => !open)} className={exploreIconClass}>
                 <Save size={18} aria-hidden="true" />
               </button>
-              <button type="submit" disabled={busy || !!preview.error} data-pending={busy || undefined} aria-label={moreLabel} title={round.busy || moreLabel} className={exploreSendClass}>
+              <button type="submit" disabled={busy || overLimit || !!preview.error} data-pending={busy || undefined} aria-label={moreLabel} title={round.busy || moreLabel} className={exploreSendClass}>
                 <Sparkles size={18} aria-hidden="true" />
               </button>
             </div>

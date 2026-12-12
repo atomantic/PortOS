@@ -1,9 +1,9 @@
-import MindInputCount, { overMindLimit } from '../MindInputCount.jsx';
+import { overMindLimit } from '../MindInputCount.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, X } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
+import LimitedTextarea from '../../ui/LimitedTextarea';
 import FilePickerButton from '../../ui/FilePickerButton';
 import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
@@ -116,7 +116,6 @@ export default function MindConversationPanel({
           paused={isPaused}
           imageCount={messageImages.length}
         />
-        <MindInputCount value={messageText} limit={limits?.message} />
         <div className="flex items-end gap-2 rounded-[1.35rem] border border-port-border bg-port-bg p-1.5 pl-3 focus-within:border-port-accent/70 focus-within:ring-1 focus-within:ring-port-accent/30">
           <FilePickerButton
             accept={UPLOAD_IMAGE_ACCEPT}
@@ -130,7 +129,7 @@ export default function MindConversationPanel({
             {messageImagesUploading ? <RefreshCw size={17} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={18} aria-hidden="true" />}
           </FilePickerButton>
           <label htmlFor="mind-input-text" className="sr-only">Message</label>
-          <AutoSizeTextarea id="mind-input-text" value={messageText} onChange={(event) => changeMessageText(event.target.value)} onKeyDown={handleMessageKeyDown} rows={1} className="min-h-[36px] max-h-[40vh] flex-1 overflow-y-auto bg-transparent py-2 text-sm leading-5 text-port-text outline-none placeholder:text-port-text-muted" placeholder="Message Persistent Mind" />
+          <div className="min-w-0 flex-1"><LimitedTextarea autoSize requireLimit limit={limits?.message} id="mind-input-text" value={messageText} onChange={(event) => changeMessageText(event.target.value)} onKeyDown={handleMessageKeyDown} rows={1} className="min-h-[36px] max-h-[40vh] w-full overflow-y-auto bg-transparent py-2 text-sm leading-5 text-port-text outline-none placeholder:text-port-text-muted" placeholder="Message Persistent Mind" /></div>
           <button type="submit" disabled={(!messageText.trim() && messageImages.length === 0) || submitting || messageImagesUploading || overMindLimit(messageText, limits?.message)} aria-label={submitting ? 'Sending message' : submitError ? 'Retry' : selectedPreset ? `Send with ${selectedPreset.label}` : 'Send message'} title={overMindLimit(messageText, limits?.message) ? 'Message exceeds the limit or limits are unavailable' : selectedPreset ? `Send this one message with ${selectedPreset.label}` : undefined} className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition-colors disabled:cursor-not-allowed disabled:bg-port-border disabled:text-port-text-muted ${selectedPreset ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-port-accent hover:bg-port-accent/85'}`}>
             {submitting ? <RefreshCw size={17} className="animate-spin" aria-hidden="true" /> : <ArrowUp size={19} strokeWidth={2.5} aria-hidden="true" />}
           </button>

@@ -30,6 +30,7 @@ export default function RepoRestudyPanel({ link, onClose, onQueued }) {
   const [pull, setPull] = useState(true);
 
   const [handleSubmit, submitting] = useAsyncAction(async () => {
+    if (study.studyContextOverLimit) return;
     const result = await studyBrainLink(link.id, { pull, ...study.studyPayload() }, { silent: true });
 
     // A pull failure does not stop the study — say so, or the user has no way to
@@ -76,7 +77,7 @@ export default function RepoRestudyPanel({ link, onClose, onQueued }) {
 
       <button
         onClick={handleSubmit}
-        disabled={submitting}
+        disabled={submitting || study.studyContextOverLimit}
         className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded bg-port-accent/20 text-port-accent border border-port-accent/30 hover:bg-port-accent/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {submitting ? <BrailleSpinner /> : <RefreshCw size={12} />}

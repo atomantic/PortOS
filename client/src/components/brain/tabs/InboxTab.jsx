@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import {
@@ -50,6 +51,8 @@ import VoiceCapture from '../VoiceCapture';
 import RepoIntakeOptions from '../RepoIntakeOptions';
 import { useRepoIntake } from '../../../hooks/useRepoIntake.js';
 import { isVoiceSourceId } from '../../../../../server/lib/voice/voiceSourceRoutes.js';
+
+const NOTE_LIMIT = 2000;
 
 // Where a filed entry's "View" button points. A bare-URL capture is filed to the
 // links collection (see captureUrlAsLink) and lives in the Links tab; every
@@ -303,10 +306,13 @@ export default function InboxTab({ onRefresh, settings }) {
     onRefresh?.();
   };
 
+  const studyOverLimit = !!repoIntake.repo && repoIntake.options.learn && repoIntake.studyContextOverLimit;
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (studyOverLimit) return;
     const text = inputText.trim();
     if (!text) return;
+    if (inputIsUrl && isTextOverLimit(linkNote, NOTE_LIMIT)) return;
     const note = inputIsUrl ? linkNote.trim() : '';
 
     // Guard against rapid double-clicks before React flushes the cleared input
@@ -547,7 +553,7 @@ export default function InboxTab({ onRefresh, settings }) {
           </button>
           <button
             type="submit"
-            disabled={!inputText.trim()}
+            disabled={studyOverLimit || !inputText.trim() || (inputIsUrl && isTextOverLimit(linkNote, NOTE_LIMIT))}
             className="shrink-0 min-w-11 min-h-11 justify-center px-4 py-3 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             title="Capture thought" aria-label="Capture thought"
           >
@@ -559,10 +565,10 @@ export default function InboxTab({ onRefresh, settings }) {
             <label htmlFor="inbox-link-note" className="block text-xs text-gray-400 mb-1">
               Why are you saving this link? <span className="text-gray-600">(optional)</span>
             </label>
-            <textarea
+            <LimitedTextarea
               id="inbox-link-note"
               rows={2}
-              maxLength={2000}
+              limit={NOTE_LIMIT}
               value={linkNote}
               onChange={(e) => setLinkNote(e.target.value)}
               placeholder="e.g. Read later, share with the team, or turn into a future task"

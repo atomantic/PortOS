@@ -1,7 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import { updatePipelineSeason } from '../../../services/apiPipeline.js';
+
+const SYNOPSIS_LIMIT = 4000;
 
 export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, seasonLocked = false }) {
   const [draft, setDraft] = useState(season);
@@ -13,6 +16,7 @@ export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, 
   const contentDisabled = seasonLocked;
 
   const save = async () => {
+    if (!seasonLocked && isTextOverLimit(draft.synopsis, SYNOPSIS_LIMIT)) return;
     setSaving(true);
     const patch = seasonLocked
       ? { status: draft.status }
@@ -73,7 +77,7 @@ export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, 
         className={`w-full ${contentInputClass}`}
         maxLength={500}
       />
-      <textarea
+      <LimitedTextarea
         aria-label="Season synopsis"
         value={draft.synopsis || ''}
         onChange={(e) => setDraft({ ...draft, synopsis: e.target.value })}
@@ -81,7 +85,7 @@ export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, 
         placeholder="Season synopsis (~200 words)"
         rows={4}
         className={`w-full ${contentInputClass}`}
-        maxLength={4000}
+        limit={SYNOPSIS_LIMIT}
       />
       <div className="grid grid-cols-2 gap-2">
         <input
@@ -120,7 +124,7 @@ export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, 
         <button
           type="button"
           onClick={save}
-          disabled={saving}
+          disabled={saving || (!seasonLocked && isTextOverLimit(draft.synopsis, SYNOPSIS_LIMIT))}
           className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-50"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : null}

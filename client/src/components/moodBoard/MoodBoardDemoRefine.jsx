@@ -4,6 +4,7 @@
  * and the instructions. The panel under the instructions is the server's exact
  * prompt for those choices, built by the same code as the run.
  */
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import { ImageIcon, X } from '../icons';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
@@ -53,6 +54,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
 
   const pins = refinablePins(board);
   const pickedIds = itemIds.filter((id) => pins.some((pin) => pin.id === id));
+  const overLimit = isTextOverLimit(instructions, MOOD_BOARD_REFINE_INSTRUCTIONS_MAX);
   const trimmed = instructions.trim();
   const request = {
     ...(selection.providerId ? { providerId: selection.providerId } : {}),
@@ -61,7 +63,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
     referenceImage: reference?.filename || null,
   };
   const preview = useModelInputPreview(previewMoodBoardTasteRefine, { boardId: board.id, ...request }, {
-    enabled: Boolean(trimmed) && !running,
+    enabled: Boolean(trimmed) && !running && !overLimit,
     revision: board.taste?.extractedAt,
   });
   const sent = preview.preview;
@@ -77,7 +79,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
   };
 
   const refine = async () => {
-    if (!trimmed || running) return;
+    if (!trimmed || running || overLimit) return;
     setRunning(true);
     const updated = await refineMoodBoardTaste(board.id, {
       ...request,
@@ -155,11 +157,11 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
 
       <div className="space-y-1.5">
         <label htmlFor={`${fieldId}-instructions`} className="block text-gray-300">Instructions</label>
-        <textarea
+        <LimitedTextarea
           id={`${fieldId}-instructions`}
           value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
-          maxLength={MOOD_BOARD_REFINE_INSTRUCTIONS_MAX}
+          limit={MOOD_BOARD_REFINE_INSTRUCTIONS_MAX}
           rows={4}
           disabled={running}
           placeholder="What to change, and what to take from the picked images"
@@ -187,7 +189,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
         <button
           type="button"
           onClick={refine}
-          disabled={!trimmed || running}
+          disabled={!trimmed || running || overLimit}
           className="min-h-[36px] rounded bg-port-accent px-3 text-white hover:bg-port-accent/80 disabled:opacity-50"
         >
           {running ? 'Refining…' : 'Refine demo'}

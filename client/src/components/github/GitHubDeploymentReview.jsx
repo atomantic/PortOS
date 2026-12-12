@@ -1,5 +1,8 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
 import { getGitHubDeploymentReview, reviewGitHubDeployment } from '../../services/apiGithub.js';
+
+const COMMENT_LIMIT = 1000;
 
 // Approve or reject the environments a waiting workflow run is blocked on.
 // Operator only: the server re-checks every id against the run's pending list.
@@ -72,10 +75,10 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
       </fieldset>
       <label htmlFor={`${formId}-comment`} className="block space-y-1 text-gray-400">
         <span className="block">Comment (optional)</span>
-        <textarea
+        <LimitedTextarea
           id={`${formId}-comment`}
           value={comment}
-          maxLength={1000}
+          limit={COMMENT_LIMIT}
           rows={2}
           onChange={(event) => setComment(event.target.value)}
           className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-white"
@@ -85,7 +88,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
         <button
           type="button"
           onClick={() => submit('approved')}
-          disabled={busy || selected.size === 0}
+          disabled={busy || selected.size === 0 || isTextOverLimit(comment, COMMENT_LIMIT)}
           className="min-h-[36px] rounded-lg bg-port-success px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
         >
           {submitting === 'approved' ? 'Approving…' : 'Approve and deploy'}
@@ -93,7 +96,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
         <button
           type="button"
           onClick={() => submit('rejected')}
-          disabled={busy || selected.size === 0}
+          disabled={busy || selected.size === 0 || isTextOverLimit(comment, COMMENT_LIMIT)}
           className="min-h-[36px] rounded-lg border border-port-error/60 px-3 py-1.5 text-xs text-port-error disabled:opacity-50"
         >
           {submitting === 'rejected' ? 'Rejecting…' : 'Reject'}

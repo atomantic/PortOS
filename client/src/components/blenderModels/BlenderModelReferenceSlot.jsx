@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useState } from 'react';
 import { Check, ImagePlus, Images, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
@@ -10,6 +11,8 @@ import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { previewBlenderModelReference } from '../../services/apiBlenderModels.js';
 import { referenceImageUrls } from '../../lib/blenderModels.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
+
+const WORDS_LIMIT = 4000;
 
 const STATUS = { rendering: ['Rendering', 'accent'], review: ['Review', 'warning'], approved: ['Approved', 'success'], superseded: ['Superseded', 'muted'], failed: ['Failed', 'error'] };
 
@@ -79,9 +82,10 @@ export default function BlenderModelReferenceSlot({ model, slot, title, hint = n
   const [removing, setRemoving] = useState(false);
   const words = draft ?? slot.words;
   const overallId = state.references.find((entry) => entry.role === 'overall').approvedImageId;
+  const overLimit = isTextOverLimit(words, WORDS_LIMIT);
   const fetchPreview = useCallback((body, options) => previewBlenderModelReference(state.id, slot.id, body, options), [state.id, slot.id]);
   const preview = useModelInputPreview(fetchPreview, { words }, {
-    enabled: !slot.locked, revision: JSON.stringify([state.name, state.description, state.referenceSource, overallId]),
+    enabled: !slot.locked && !overLimit, revision: JSON.stringify([state.name, state.description, state.referenceSource, overallId]),
   });
   const blocked = preview.error || preview.preview?.refusal;
   const rendering = slot.images.some((image) => image.status === 'rendering') || !!pending[`render:${slot.id}`];
@@ -109,14 +113,14 @@ export default function BlenderModelReferenceSlot({ model, slot, title, hint = n
       {!slot.locked && (
         <div className="max-w-3xl min-w-0 space-y-2">
           <label htmlFor={`bm-words-${slot.id}`} className={labelCls}>Your words (optional)</label>
-          <textarea id={`bm-words-${slot.id}`} rows={2} className={inputCls} value={words} maxLength={4000} onChange={(event) => setDraft(event.target.value)} />
+          <LimitedTextarea id={`bm-words-${slot.id}`} rows={2} className={inputCls} value={words} limit={WORDS_LIMIT} onChange={(event) => setDraft(event.target.value)} />
           <ModelInputPreview preview={preview} prompt={words}
             referencesIntro={slot.role === 'closeup' ? 'The approved overall sheet comes first; the source images follow.' : 'The source images show the object to draw.'} />
           {preview.preview?.refusal && <p role="alert" className="text-xs text-port-warning">{preview.preview.refusal}</p>}
         </div>
       )}
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={primaryCls} disabled={slot.locked || rendering || !preview.preview || !!blocked} onClick={render}>
+        <button type="button" className={primaryCls} disabled={slot.locked || rendering || overLimit || !preview.preview || !!blocked} onClick={render}>
           <ImagePlus size={14} aria-hidden="true" /> {rendering ? 'Rendering…' : slot.images.length ? 'Render again' : 'Render'}
         </button>
         <button type="button" className={buttonCls} disabled={slot.locked || !!pending[`attach:${slot.id}`]} onClick={() => setPicking(true)}>

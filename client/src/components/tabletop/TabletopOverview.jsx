@@ -6,6 +6,7 @@
  * written; the two pins save the moment they change, like the Decks render bar.
  */
 
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useMemo, useState } from 'react';
 import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
@@ -50,9 +51,12 @@ export default function TabletopOverview({ game, mutate }) {
   const playersInvalid = !Number.isNaN(minPlayers) && !Number.isNaN(maxPlayers)
     && minPlayers != null && maxPlayers != null && minPlayers > maxPlayers;
 
+  const overLimit = isTextOverLimit(draft.pitch, TABLETOP_LIMITS.PITCH_MAX)
+    || isTextOverLimit(draft.theme, TABLETOP_LIMITS.STYLE_MAX)
+    || isTextOverLimit(draft.artStyle, TABLETOP_LIMITS.STYLE_MAX);
   const save = async (event) => {
     event.preventDefault();
-    if (!draft.name.trim() || playersInvalid || numbersInvalid) return;
+    if (!draft.name.trim() || playersInvalid || numbersInvalid || overLimit) return;
     setSaving(true);
     const next = await mutate(() => updateTabletopGame(game.id, {
       name: draft.name.trim(),
@@ -76,7 +80,7 @@ export default function TabletopOverview({ game, mutate }) {
         </div>
         <div>
           <label htmlFor="tabletop-pitch" className="mb-1 block text-xs text-gray-400">Pitch — what players do and why it is fun</label>
-          <textarea id="tabletop-pitch" value={draft.pitch} onChange={set('pitch')} maxLength={TABLETOP_LIMITS.PITCH_MAX} rows={4} className={INPUT} />
+          <LimitedTextarea id="tabletop-pitch" value={draft.pitch} onChange={set('pitch')} limit={TABLETOP_LIMITS.PITCH_MAX} rows={4} className={INPUT} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -100,15 +104,15 @@ export default function TabletopOverview({ game, mutate }) {
         {numbersInvalid ? <p className="text-xs text-port-error">Players, play time and age must be whole numbers within their limits, or left blank.</p> : null}
         <div>
           <label htmlFor="tabletop-theme" className="mb-1 block text-xs text-gray-400">Theme and setting</label>
-          <textarea id="tabletop-theme" value={draft.theme} onChange={set('theme')} maxLength={TABLETOP_LIMITS.STYLE_MAX} rows={2} className={INPUT} />
+          <LimitedTextarea id="tabletop-theme" value={draft.theme} onChange={set('theme')} limit={TABLETOP_LIMITS.STYLE_MAX} rows={2} className={INPUT} />
         </div>
         <div>
           <label htmlFor="tabletop-art-style" className="mb-1 block text-xs text-gray-400">Art style — added to every component render</label>
-          <textarea id="tabletop-art-style" value={draft.artStyle} onChange={set('artStyle')} maxLength={TABLETOP_LIMITS.STYLE_MAX} rows={2} placeholder="Hand-painted gouache, muted sea blues and lantern oranges, bold clean shapes" className={INPUT} />
+          <LimitedTextarea id="tabletop-art-style" value={draft.artStyle} onChange={set('artStyle')} limit={TABLETOP_LIMITS.STYLE_MAX} rows={2} placeholder="Hand-painted gouache, muted sea blues and lantern oranges, bold clean shapes" className={INPUT} />
         </div>
         <button
           type="submit"
-          disabled={!dirty || saving || !draft.name.trim() || playersInvalid || numbersInvalid}
+          disabled={!dirty || saving || !draft.name.trim() || playersInvalid || numbersInvalid || overLimit}
           className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {saving ? 'Saving…' : 'Save'}

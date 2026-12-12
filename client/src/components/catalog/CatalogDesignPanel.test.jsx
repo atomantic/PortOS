@@ -153,6 +153,17 @@ describe('Casting design rounds', () => {
     expect(screen.getByRole('button', { name: 'Render 8 takes' })).toBeTruthy();
   });
 
+  it('keeps an over-limit face design idea and blocks writing or rendering it', async () => {
+    mount();
+    const idea = await screen.findByLabelText('Idea');
+    const text = 'x'.repeat(2001);
+    fireEvent.change(idea, { target: { value: text } });
+    expect(idea).toHaveValue(text);
+    expect(idea).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /Write 4 different faces/ })).toBeDisabled();
+    expect(spreadCatalogDesign).not.toHaveBeenCalled();
+  });
+
   it('sends no provider in Auto and sends the fixed selection when writing face designs', async () => {
     spreadCatalogDesign.mockResolvedValue({ lines: ['A', 'B', 'C', 'D'] });
     const view = mount();

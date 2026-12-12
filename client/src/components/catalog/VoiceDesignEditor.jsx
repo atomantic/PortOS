@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -65,10 +66,10 @@ export default function VoiceDesignEditor({ item, onSaved, onDeleted, onReload }
       <div><label htmlFor="voice-design-label" className="block text-sm">Name</label>
         <input id="voice-design-label" maxLength={VOICE_DESIGN_LABEL_MAX} value={label} onChange={e => setField('label', e.target.value)} className={voiceDesignField} /></div>
       <div><label htmlFor="voice-design-description" className="block text-sm">Voice direction</label>
-        <textarea id="voice-design-description" rows={5} maxLength={VOICE_DESIGN_DESCRIPTION_MAX} value={description}
+        <LimitedTextarea id="voice-design-description" rows={5} limit={VOICE_DESIGN_DESCRIPTION_MAX} value={description}
           onChange={e => setField('description', e.target.value)} placeholder="Low, airy alto; warm chest resonance; clipped consonants; long pauses." className={voiceDesignField} /></div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={save} disabled={busy || stale || !dirty || !label.trim() || !description.trim()} className={`${voiceDesignButton} bg-port-accent/15`}>{saving ? 'Saving…' : 'Save voice design'}</button>
+        <button type="button" onClick={save} disabled={busy || stale || !dirty || !label.trim() || !description.trim() || isTextOverLimit(description, VOICE_DESIGN_DESCRIPTION_MAX)} className={`${voiceDesignButton} bg-port-accent/15`}>{saving ? 'Saving…' : 'Save voice design'}</button>
         <button type="button" onClick={() => copyToClipboard(description.trim(), 'Voice direction copied')}
           disabled={!description.trim()} className={voiceDesignButton}>Copy direction</button>
         {item && !dirty && <Link to={`/voices/new?design=${encodeURIComponent(item.id)}`} className={voiceDesignButton}>Audition in Voice Studio</Link>}
@@ -88,14 +89,14 @@ export default function VoiceDesignEditor({ item, onSaved, onDeleted, onReload }
         <summary className="cursor-pointer text-sm font-medium">Draft or refine with AI</summary>
         <div className="mt-3 space-y-3">
           <div><label htmlFor="voice-design-brief" className="block text-sm">Inspiration or brief</label>
-            <textarea id="voice-design-brief" rows={3} maxLength={VOICE_DESIGN_BRIEF_MAX} value={brief}
+            <LimitedTextarea id="voice-design-brief" rows={3} limit={VOICE_DESIGN_BRIEF_MAX} value={brief}
               onChange={e => setField('brief', e.target.value)} placeholder="Blend a smoky, close-miked storyteller with a playful, breathy folk singer." className={voiceDesignField} /></div>
           {description.trim() && <div><label htmlFor="voice-design-feedback" className="block text-sm">Refinement notes</label>
-            <textarea id="voice-design-feedback" rows={2} maxLength={VOICE_DESIGN_BRIEF_MAX} value={feedback} onChange={e => setFeedback(e.target.value)} className={voiceDesignField} /></div>}
+            <LimitedTextarea id="voice-design-feedback" rows={2} limit={VOICE_DESIGN_BRIEF_MAX} value={feedback} onChange={e => setFeedback(e.target.value)} className={voiceDesignField} /></div>}
           <p className="text-xs text-port-text-muted">Your brief, current direction and refinement notes go to the selected provider.</p>
           <MusicVideoLlmPicker idPrefix="voice-design" label="AI provider preset" value={pick} onChange={setPick} disabled={busy}
             emptyProviderOption="Choose a provider" fallbackName="No provider" hint={null} />
-          <button type="button" onClick={draft} disabled={busy || !brief.trim() || !pick.providerId} className={voiceDesignButton}>
+          <button type="button" onClick={draft} disabled={busy || !brief.trim() || !pick.providerId || [brief, feedback].some(text => isTextOverLimit(text, VOICE_DESIGN_BRIEF_MAX))} className={voiceDesignButton}>
             {drafting ? 'Drafting…' : description.trim() ? 'Refine direction' : 'Draft direction'}
           </button>
           {receipt && <SentPromptPanel prompt={receipt.brief} sentPrompt={receipt.sentPrompt} additions={receipt.promptAdditions} />}

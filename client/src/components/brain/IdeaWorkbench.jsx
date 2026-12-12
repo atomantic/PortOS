@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { copyToClipboard } from '../../lib/clipboard';
 import { Link } from '../../lib/router/index.js';
@@ -11,6 +12,9 @@ import {
   getIdeaWorkbenchProviders, queueIdeaWorkbenchDraft, getIdeaWorkbenchDrafts, getIdeaWorkbenchDraft,
   decideIdeaWorkbenchDraft,
 } from '../../services/apiBrain.js';
+
+const DIRECTION_LIMIT = 5000;
+const FEEDBACK_LIMIT = 3000;
 
 const EVENTS = ['review:queue:changed'];
 const NO_EVENTS = [];
@@ -41,7 +45,7 @@ function DevelopIdeaDrawer({ idea, onClose, onQueued }) {
   const [direction, setDirection] = useState('');
   const [queue, saving] = useAsyncAction(input => queueIdeaWorkbenchDraft(idea.id, input, { silent: true }));
   const selected = providers?.find(provider => provider.id === providerId);
-  const canQueue = selected?.models.includes(model) && !saving;
+  const canQueue = selected?.models.includes(model) && !saving && !isTextOverLimit(direction, DIRECTION_LIMIT);
 
   async function submit(event) {
     event.preventDefault();
@@ -77,7 +81,7 @@ function DevelopIdeaDrawer({ idea, onClose, onQueued }) {
         </select>
       </FormField>
       <FormField label="Direction or pasted reference (optional)" htmlFor="idea-workbench-direction">
-        <textarea id="idea-workbench-direction" className={FIELD} rows={4} maxLength={5000} value={direction} onChange={event => setDirection(event.target.value)} />
+        <LimitedTextarea id="idea-workbench-direction" className={FIELD} rows={4} limit={DIRECTION_LIMIT} value={direction} onChange={event => setDirection(event.target.value)} />
       </FormField>
       <button type="submit" className={BUTTON} disabled={!canQueue}>{saving ? 'Queuing…' : 'Queue nightly draft'}</button>
     </form>
@@ -116,11 +120,11 @@ function DraftDetail({ id, linkTo, refreshList }) {
       {draft.sent_prompt && <button type="button" className={BUTTON} onClick={() => copyToClipboard(draft.sent_prompt)}>Copy sent prompt</button>}
     </details>
     {['ready', 'failed'].includes(draft.status) && <FormField label="Revision feedback" htmlFor="idea-workbench-revision">
-      <textarea id="idea-workbench-revision" className={FIELD} rows={3} maxLength={3000} value={feedback} onChange={event => setFeedback(event.target.value)} />
+      <LimitedTextarea id="idea-workbench-revision" className={FIELD} rows={3} limit={FEEDBACK_LIMIT} value={feedback} onChange={event => setFeedback(event.target.value)} />
     </FormField>}
     <div className="flex flex-wrap gap-2">
       {draft.status === 'ready' && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('keep')}>Keep draft</button>}
-      {['ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving || !feedback.trim()} onClick={() => decideAndApply('revise')}>Queue revision</button>}
+      {['ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)} onClick={() => decideAndApply('revise')}>Queue revision</button>}
       {['queued', 'ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('park')}>Park</button>}
     </div>
   </article>;

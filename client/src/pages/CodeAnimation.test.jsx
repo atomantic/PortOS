@@ -1,5 +1,5 @@
 import { onTestFinished, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
@@ -431,6 +431,18 @@ describe('Code Animation page', () => {
     await waitFor(() => expect(listCodeAnimationJobPage).toHaveBeenCalledTimes(2));
     await act(async () => { for (const handler of socketHarness.handlers.get('connect') || []) handler(); });
     await waitFor(() => expect(listCodeAnimationJobPage).toHaveBeenCalledTimes(3));
+  });
+
+  it('keeps an over-limit animation concept and blocks building the prompt', async () => {
+    getCodeAnimationOptions.mockResolvedValueOnce({ ...OPTIONS, limits: { ...OPTIONS.limits, conceptMax: 20 } });
+    await renderPage();
+    const concept = screen.getByLabelText(/what happens/i);
+    const text = 'A paper lantern in a misty harbor';
+    fireEvent.change(concept, { target: { value: text } });
+    expect(concept).toHaveValue(text);
+    expect(concept).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /build prompt/i })).toBeDisabled();
+    expect(buildCodeAnimationPrompt).not.toHaveBeenCalled();
   });
 
   it('builds a universe-styled prompt that follows the universe mood board by default', async () => {

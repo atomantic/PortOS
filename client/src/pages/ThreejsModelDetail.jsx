@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect } from 'react';
 import { ArrowLeft, Box, Code2, Download, LoaderCircle, RefreshCw, Trash2 } from '../components/icons';
 import { Link, useParams } from '../lib/router/index.js';
@@ -15,6 +16,8 @@ import toast from '../components/ui/Toast';
 import { timeAgo } from '../lib/formatters';
 import ModelReviewPanels from '../components/threejsModels/ModelReviewPanels';
 import useThreejsModelActions from '../components/threejsModels/useThreejsModelActions';
+
+const FEEDBACK_LIMIT = 2_000;
 
 export default function ThreejsModelDetail() {
   const { id } = useParams();
@@ -161,11 +164,11 @@ export default function ThreejsModelDetail() {
           <label htmlFor="threejs-feedback" className="mb-1 block text-xs text-gray-400">
             {record.spec ? 'Refinement feedback' : 'Generation direction'}
           </label>
-          <textarea
+          <LimitedTextarea
             id="threejs-feedback"
             value={feedback}
             onChange={(event) => setFeedback(event.target.value)}
-            maxLength={2_000}
+            limit={FEEDBACK_LIMIT}
             rows={3}
             disabled={generating}
             placeholder={record.spec
@@ -177,7 +180,7 @@ export default function ThreejsModelDetail() {
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={generating}
+          disabled={generating || isTextOverLimit(feedback, FEEDBACK_LIMIT)}
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {generating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}

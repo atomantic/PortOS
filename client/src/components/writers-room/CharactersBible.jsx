@@ -1,3 +1,5 @@
+import { evolutionTextOverLimit } from '../character/CharacterEvolutionLens.jsx';
+import { psychologyTextOverLimit } from '../universe/character/PsychologySection.jsx';
 import BibleSection, { BibleAiBadge } from './BibleSection';
 import {
   CHARACTER_ARC_TYPES,
@@ -64,6 +66,7 @@ const FRAMEWORK_FIELDS = [
     seed: seedPsychology,
     marshal: marshalPsychology,
     Component: PsychologyFields,
+    overLimit: psychologyTextOverLimit,
   },
   {
     key: 'relationshipLinks',
@@ -84,6 +87,7 @@ const FRAMEWORK_FIELDS = [
     seed: seedEvolution,
     marshal: marshalEvolution,
     Component: EvolutionFields,
+    overLimit: evolutionTextOverLimit,
   },
 ];
 // The framework is optional by design — a character with no Ghost isn't

@@ -1,9 +1,9 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useState } from 'react';
 import CodePanel from '../music/CodePanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { ensureCodeAnimationSoundtrackTrack } from '../../services/apiCodeAnimation.js';
-import { formatCount } from '../../lib/formatters';
 
 // Mirrors MAX_SCENE in server/services/musicCode.js.
 const SCRIPT_MAX = 20000;
@@ -40,12 +40,9 @@ export default function CodeAnimationCodeScore({
     <div className="space-y-3">
       <div>
         <label htmlFor="ca-soundtrack-script" className={labelClass}>Animation script (sent to the coding model)</label>
-        <textarea id="ca-soundtrack-script" rows={4} value={script} maxLength={SCRIPT_MAX}
+        <LimitedTextarea id="ca-soundtrack-script" rows={4} value={script} limit={SCRIPT_MAX}
           onChange={(event) => setScript(event.target.value)}
           className={`${inputClass} resize-y`} />
-        {script.length > SCRIPT_MAX && (
-          <p role="alert" className="text-xs text-port-warning">The script has {formatCount(script.length)} characters; the limit is {formatCount(SCRIPT_MAX)}.</p>
-        )}
       </div>
       <CodePanel
         trackId={trackId || null}
@@ -53,6 +50,7 @@ export default function CodeAnimationCodeScore({
         resolveTrackId={async () => (await ensureCodeAnimationSoundtrackTrack(job.id, { silent: true }))?.trackId}
         description={description}
         scene={script}
+        briefOverLimit={isTextOverLimit(script, SCRIPT_MAX)}
         fixedLengthSec={filmSec || null}
         title=""
         providerId={selection.providerId}

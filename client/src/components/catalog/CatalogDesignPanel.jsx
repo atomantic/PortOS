@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
@@ -22,6 +23,10 @@ import MoodBoardPinPicker from '../storyboards/MoodBoardPinPicker';
 import TabPills from '../ui/TabPills';
 import CatalogImagePreview from './CatalogImagePreview';
 import MediaImage from '../MediaImage';
+
+const IDEA_LIMIT = 2000;
+const FACE_LINE_LIMIT = 1000;
+const DESIGN_NOTE_LIMIT = 2000;
 
 const fieldClass = 'min-h-11 w-full rounded border border-port-border bg-port-bg px-2 text-sm';
 const buttonClass = 'min-h-11 rounded border border-port-accent px-3 py-2 text-sm text-port-accent hover:bg-port-accent/10 disabled:opacity-40';
@@ -200,9 +205,13 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
   const asWritten = Array.from({ length: count }, () => '');
   const body = { mode: 'open', ...(idea.trim() ? { note: idea.trim() } : {}), lines: lines || asWritten, framing, ...(formId ? { formId } : {}) };
   const fetchPreview = useCallback((input, options) => renderCatalogDesign(ingredientId, input, { ...options, preview: true }), [ingredientId]);
-  const preview = useModelInputPreview(fetchPreview, body, { enabled: !!idea.trim() || !!lines?.every((l) => l.trim()) });
+  const ideaOverLimit = isTextOverLimit(idea, IDEA_LIMIT);
+  const linesOverLimit = lines?.some(line => isTextOverLimit(line, FACE_LINE_LIMIT));
+  const preview = useModelInputPreview(fetchPreview, body, {
+    enabled: (!ideaOverLimit && !!idea.trim()) || (!!lines?.length && !linesOverLimit && lines.every(line => line.trim())),
+  });
   const write = async () => {
-    if (writing || !idea.trim()) return;
+    if (writing || !idea.trim() || ideaOverLimit) return;
     setWriting(true); setError('');
     const result = await spreadCatalogDesign(ingredientId, {
       idea: idea.trim(), count,
@@ -220,7 +229,7 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
   return <div className="rounded border border-port-border p-3 space-y-3">
     <p className="text-sm font-semibold">New faces from an idea</p>
     <label htmlFor={`${id}-idea`} className="block text-xs">Idea</label>
-    <textarea id={`${id}-idea`} value={idea} maxLength={2000} rows={3} disabled={disabled || writing} onChange={(e) => setIdea(e.target.value)}
+    <LimitedTextarea id={`${id}-idea`} value={idea} limit={IDEA_LIMIT} rows={3} disabled={disabled || writing} onChange={(e) => setIdea(e.target.value)}
       placeholder="Who is she? How should the face read?" className="w-full rounded border border-port-border bg-port-bg p-2 text-sm" />
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       <AgeSelect id={`${id}-age`} forms={forms} value={formId} onChange={setFormId} disabled={disabled} />
@@ -238,9 +247,9 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
     {!lines && <div className="space-y-2">
       <DefaultModelRunsOn />
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={write} disabled={disabled || writing || !idea.trim()} className={buttonClass}>
+        <button type="button" onClick={write} disabled={disabled || writing || !idea.trim() || ideaOverLimit} className={buttonClass}>
           {writing ? 'Writing…' : `Write ${count} different faces`}</button>
-        <button type="button" onClick={render} disabled={disabled || writing || !idea.trim() || !preview.preview} className={buttonClass}>
+        <button type="button" onClick={render} disabled={disabled || writing || !idea.trim() || ideaOverLimit || !preview.preview} className={buttonClass}>
           Render {count} takes of my idea as written</button>
       </div>
     </div>}
@@ -248,12 +257,12 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
     {lines && <div className="space-y-2">
       {lines.map((line, i) => <div key={i}>
         <label htmlFor={`${id}-line-${i}`} className="block text-xs text-gray-400">Face {i + 1}</label>
-        <textarea id={`${id}-line-${i}`} value={line} maxLength={1000} rows={2} disabled={disabled}
+        <LimitedTextarea id={`${id}-line-${i}`} value={line} limit={FACE_LINE_LIMIT} rows={2} disabled={disabled}
           onChange={(e) => setLines((prev) => prev.map((l, j) => (j === i ? e.target.value : l)))}
           className="w-full rounded border border-port-border bg-port-bg p-2 text-sm" />
       </div>)}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={render} disabled={disabled || !preview.preview || lines.some((l) => !l.trim())} className={buttonClass}>Render {lines.length} faces</button>
+        <button type="button" onClick={render} disabled={disabled || linesOverLimit || !preview.preview || lines.some((l) => !l.trim())} className={buttonClass}>Render {lines.length} faces</button>
         <button type="button" onClick={() => { setLines(null); setWritten(null); }} disabled={disabled} className="min-h-11 px-3 text-sm text-gray-400">Discard</button>
       </div>
     </div>}
@@ -292,7 +301,7 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
     : { mode: 'age', ...base, count, formId: ageFormId };
   const ready = action === 'refine' ? !!note.trim() : action === 'blend' ? blendFiles.length > 0 : action === 'age' ? !!ageFormId : true;
   const fetchPreview = useCallback((input, options) => renderCatalogDesign(ingredientId, input, { ...options, preview: true }), [ingredientId]);
-  const preview = useModelInputPreview(fetchPreview, body, { enabled: ready });
+  const preview = useModelInputPreview(fetchPreview, body, { enabled: ready && !isTextOverLimit(note, DESIGN_NOTE_LIMIT) });
   const lines = action === 'feature' ? featureLines(feature) : action === 'blend'
     ? blendLines(blendFeatures, { refCount: Math.max(blendFiles.length, 1), strength: strength ? Number(strength) : undefined, count: strengthCount }) : [];
   const toggleBlend = (key) => setBlendFiles((prev) => (prev.includes(key) ? prev.filter((k) => k !== key)
@@ -392,10 +401,10 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
       </select>
     </label>}
     <label htmlFor={`${id}-note`} className="block text-xs">{action === 'refine' ? 'What to change' : 'Note (optional)'}</label>
-    <textarea id={`${id}-note`} value={note} maxLength={2000} rows={2} disabled={disabled} onChange={(e) => setNote(e.target.value)}
+    <LimitedTextarea id={`${id}-note`} value={note} limit={DESIGN_NOTE_LIMIT} rows={2} disabled={disabled} onChange={(e) => setNote(e.target.value)}
       placeholder={action === 'refine' ? 'Less hooded eyes, keep the nose' : action === 'blend' ? 'Keep the hair, change the face structure' : ''} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm" />
     {lines.length > 0 && <p className="text-xs text-gray-400">{lines.length} {lines.length === 1 ? 'take' : 'takes'}: {new Set(lines).size === 1 ? lines[0] : `${lines[0]} … ${lines[lines.length - 1]}`}</p>}
-    <button type="button" onClick={async () => { if (await onRender(body)) setNote(''); }} disabled={disabled || !ready || !preview.preview}
+    <button type="button" onClick={async () => { if (await onRender(body)) setNote(''); }} disabled={disabled || !ready || !preview.preview || isTextOverLimit(note, DESIGN_NOTE_LIMIT)}
       className={buttonClass}>Render {lines.length || count} takes</button>
     {ready && <ModelInputPreview preview={preview} prompt={note} />}
   </div>;

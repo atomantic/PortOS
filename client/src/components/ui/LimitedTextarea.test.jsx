@@ -29,6 +29,12 @@ describe('LimitedTextarea', () => {
     expect(field).not.toHaveAttribute('aria-invalid');
   });
 
+  it('keeps the count in the description when the field sits inside a label', () => {
+    render(<label>Notes<LimitedTextarea defaultValue="An over-limit note" limit={10} /></label>);
+    const field = screen.getByRole('textbox', { name: 'Notes' });
+    expect(field).toHaveAccessibleDescription('18 / 10 · 8 characters over the limit');
+  });
+
   it('keeps an over-limit blur draft and commits it after shortening', () => {
     const onCommit = vi.fn();
     render(<LimitedTextarea aria-label="Notes" value="Saved" limit={10} onCommit={onCommit} />);

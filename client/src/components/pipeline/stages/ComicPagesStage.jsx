@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { Plus, Trash2, Sparkles, Loader2, Wand2, WandSparkles, ImagePlus, Layers } from '../../icons';
 import toast from '../../ui/Toast';
@@ -13,6 +14,8 @@ import {
 import MediaJobThumb from '../MediaJobThumb';
 import ImagePromptCandidates, { PromptCountInput } from '../ImagePromptCandidates';
 import { genConfigToImageOptions, genConfigToRefineOptions, IMAGE_PROMPT_COUNT_DEFAULT } from './VisualGenSettings';
+
+const PANEL_DESCRIPTION_LIMIT = 8000;
 
 // NOTE: `ComicPagesStage` is currently unreachable in the running app —
 // `PipelineIssue.jsx` redirects /comicPages URLs to /comicScript, where
@@ -53,6 +56,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
 
   const persist = async (nextPages) => {
     setPages(nextPages);
+    if (nextPages.some(page => page.panels?.some(panel => isTextOverLimit(panel.description, PANEL_DESCRIPTION_LIMIT)))) return false;
     const updated = await updatePipelineIssue(issue.id, {
       stages: { comicPages: { status: nextPages.length ? 'edited' : 'empty', pages: nextPages } },
     }, { silent: true }).catch((err) => {
@@ -194,7 +198,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
     // description (it builds the prompt from the persisted text). pagesRef
     // holds the latest keystroke that onBlur may not have committed yet.
     const gen = candidateGenRef.current;
-    await persist(pagesRef.current);
+    if (!await persist(pagesRef.current)) { setPromptingKey(null); return; }
     const result = await generatePipelineComicPanelImagePrompts(
       issue.id, pi, ni, { count: promptCount, ...genConfigToRefineOptions(genConfig) }, { silent: true },
     ).catch((err) => {
@@ -344,7 +348,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
                   <li key={ni} className="space-y-2">
                     <div className="flex items-start gap-2">
                       <span className="text-xs text-gray-600 mt-2 w-8 shrink-0">P{ni + 1}</span>
-                      <textarea
+                      <LimitedTextarea
                         aria-label="Panel description"
                         value={panel.description || ''}
                         onChange={(e) => updatePanel(pi, ni, { description: e.target.value })}
@@ -352,7 +356,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
                         placeholder="Panel subject: wide shot, foundry crucible, dusk light, Lina silhouetted against the glow."
                         rows={2}
                         className="flex-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm"
-                        maxLength={8000}
+                        limit={PANEL_DESCRIPTION_LIMIT}
                       />
                       <div className="flex flex-col gap-1 items-stretch w-32">
                         <button

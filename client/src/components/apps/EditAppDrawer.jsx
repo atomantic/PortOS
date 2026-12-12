@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { getDatadogInstances } from '../../services/apiDatadog.js';
 import { Link, useNavigate } from '../../lib/router/index.js';
@@ -24,7 +25,7 @@ import useListResource from '../../hooks/useListResource';
 import { copyToClipboard } from '../../lib/clipboard';
 import AppAuditPrioritiesEditor, { priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
 import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
-import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate } from './LayeredIntelligenceTab';
+import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate, LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
 import { PROVIDER_TYPES } from '../../lib/providers/providerTypes';
 import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../cos/constants';
 import {
@@ -37,6 +38,8 @@ import {
   isAppFeatureEnabled,
 } from './constants';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
+
+const DEPLOYMENT_MODEL_LIMIT = 2000;
 
 // JIRA configuration remains on the app detail page's JIRA tab (/apps/:id/jira),
 // where it sits next to the sprint board it drives. This drawer owns only the
@@ -262,9 +265,11 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     requestClose('jira');
   };
 
+  const textOverLimit = isTextOverLimit(formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT)
+    || isTextOverLimit(liConfig?.rules, LAYERED_RULES_LIMIT);
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || textOverLimit) return;
     setPendingExit(null);
     setError(null);
 
@@ -902,11 +907,11 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               </p>
               <div className="pt-2">
                 <label htmlFor="edit-app-deployment-model" className="block text-sm text-gray-400 mb-1">Deployment model for quality audits</label>
-                <textarea
+                <LimitedTextarea
                   id="edit-app-deployment-model"
                   value={formData.deploymentModel}
                   onChange={e => setFormData(prev => ({ ...prev, deploymentModel: e.target.value }))}
-                  maxLength={2000}
+                  limit={DEPLOYMENT_MODEL_LIMIT}
                   rows={3}
                   placeholder="e.g. One user per install on a private network; background jobs run beside the UI; syncs with the user's other machines."
                   className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
@@ -1083,7 +1088,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || textOverLimit}
               className="px-6 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save Changes'}

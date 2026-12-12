@@ -18,6 +18,7 @@
  * and lets the server sanitizer collapse an all-blank one to null (a real
  * clear), rather than re-implementing that rule with a `.length` test.
  */
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { Plus, Trash2 } from '../icons';
 import {
@@ -87,12 +88,12 @@ export function PsychologyFields({ value, onChange, idPrefix, inputCls }) {
           <label htmlFor={`${idPrefix}-assessmentNote`} className={subLabelCls}>
             {CHARACTER_PSYCHOLOGY_NOTE_FIELD.label}
           </label>
-          <textarea
+          <LimitedTextarea
             id={`${idPrefix}-assessmentNote`}
             value={psychology.assessmentNote || ''}
             onChange={(e) => commit({ assessmentNote: e.target.value })}
             placeholder={CHARACTER_PSYCHOLOGY_NOTE_FIELD.placeholder}
-            maxLength={CHARACTER_PSYCHOLOGY_NOTE_FIELD.max}
+            limit={CHARACTER_PSYCHOLOGY_NOTE_FIELD.max}
             rows={2}
             className={textareaCls}
           />
@@ -101,12 +102,12 @@ export function PsychologyFields({ value, onChange, idPrefix, inputCls }) {
       {CHARACTER_PSYCHOLOGY_EDITOR_FIELDS.map((field) => (
         <div key={field.name}>
           <label htmlFor={`${idPrefix}-${field.name}`} className={subLabelCls}>{field.label}</label>
-          <textarea
+          <LimitedTextarea
             id={`${idPrefix}-${field.name}`}
             value={psychology[field.name] || ''}
             onChange={(e) => commit({ [field.name]: e.target.value })}
             placeholder={field.placeholder}
-            maxLength={field.max}
+            limit={field.max}
             rows={2}
             className={textareaCls}
           />

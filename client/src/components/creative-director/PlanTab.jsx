@@ -1,3 +1,5 @@
+import { CREATIVE_DIRECTOR_GOAL_MAX } from '../../lib/creativeDirectorPlan.js';
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { SkipForward, RotateCw, CheckCircle2, RefreshCw, AlertTriangle, Sparkles, ExternalLink } from '../icons';
@@ -82,6 +84,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
   }, [setSearchParams]);
 
   const submitDirective = async () => {
+    if (isTextOverLimit(draft.goal, CREATIVE_DIRECTOR_GOAL_MAX)) return;
     if (!draft.goal.trim()) { toast.error('Goal is required'); return; }
     setSavingDirective(true);
     const updated = await setCreativeDirectorDirective(project.id, {
@@ -143,7 +146,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
         <button onClick={closeComposer} className="px-3 py-1.5 rounded text-sm bg-port-bg border border-port-border">Cancel</button>
         <button
           onClick={submitDirective}
-          disabled={savingDirective || !draft.goal.trim()}
+          disabled={savingDirective || !draft.goal.trim() || isTextOverLimit(draft.goal, CREATIVE_DIRECTOR_GOAL_MAX)}
           className="px-3 py-1.5 rounded text-sm bg-port-accent text-white disabled:opacity-50"
         >
           {savingDirective ? 'Saving…' : (project.directive ? 'Save & re-plan' : 'Set directive & plan')}

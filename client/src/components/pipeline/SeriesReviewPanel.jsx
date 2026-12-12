@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
@@ -22,6 +23,8 @@ import {
   listPipelineIssues,
 } from '../../services/apiPipeline.js';
 import { severityColor } from './constants.js';
+
+const FEEDBACK_LIMIT = 4000;
 
 const RUN_ENDED = new Set(['complete', 'canceled', 'error']);
 // Why a stored verdict is out of date, keyed by the server's `staleReason`
@@ -344,12 +347,12 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
           <label htmlFor="series-review-feedback" className="text-xs text-gray-400 flex items-center gap-1.5">
             <MessageSquarePlus size={12} /> Anything specific you want the reviewer to look at or fix? (optional)
           </label>
-          <textarea
+          <LimitedTextarea
             id="series-review-feedback"
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
             rows={2}
-            maxLength={4000}
+            limit={FEEDBACK_LIMIT}
             placeholder="e.g. Volume 1 looks complete but little actually develops — check the pacing."
             className="w-full px-2 py-1.5 rounded text-xs bg-port-bg border border-port-border text-gray-200 resize-y"
           />
@@ -501,7 +504,7 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
                   <button
                     type="button"
                     onClick={startFix}
-                    disabled={fixStarting || !canFix}
+                    disabled={fixStarting || !canFix || isTextOverLimit(feedback, FEEDBACK_LIMIT)}
                     title={canFix ? 'Patch each finding at its anchor via the per-finding manuscript fixer' : 'Auto-fixing needs the CoS auto-run domain set to execute'}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-port-accent border border-port-border bg-port-bg hover:border-port-accent/40 disabled:opacity-40"
                   >
