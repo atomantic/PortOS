@@ -1,9 +1,10 @@
 /** Current branch/checkout inventory and bounded recent-retirement display history. */
+import { isDeepStrictEqual } from 'node:util';
 import { sameRetirementCheckout, reconcileInventoryRows } from './branchReconcileInventoryPrune.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { getAppById } from './apps.js';
-import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
+import { ensureExecutionRecord, loadSchedule, readScheduleSnapshot, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 
 /** A fresh scan replaces inventory; omitted historical rows grant no authority. */
 export async function recordBranchReconcileOutcome(appId, { status, reason, remaining, nextAction, remoteInventory }) {
@@ -44,32 +45,71 @@ export async function removeAppBranchReconcileTracking(appId) {
 }
 
 export async function getBranchReconcileOutcome(appId) {
-  const schedule = await loadSchedule();
+  return readOutcome(await loadSchedule(), appId);
+}
+
+function readOutcome(schedule, appId) {
   return resolveExecutionRecord(schedule, 'branch-reconcile', appId)?.branchReconcileOutcome ?? null;
 }
 
-/** Re-read inside the schedule writer so a stale API read cannot overwrite a scan. */
+function hasInventory(outcome) {
+  return Array.isArray(outcome?.remaining) && outcome.remaining.length > 0;
+}
+
+async function observeInventory(app, outcome) {
+  if (!app.repoPath || !hasInventory(outcome)) return null;
+  const observed = outcome.remaining;
+  const remaining = await reconcileInventoryRows(app.repoPath, observed);
+  return isDeepStrictEqual(remaining, observed) ? null : { observed, remaining };
+}
+
+function persistInventories(updates) {
+  return updateSchedule(schedule => {
+    const current = new Map();
+    let changed = false;
+    for (const [appId, { observed, remaining }] of updates) {
+      const record = resolveExecutionRecord(schedule, 'branch-reconcile', appId);
+      const outcome = record?.branchReconcileOutcome ?? null;
+      // A scan may replace the rows while Git is being observed. Keep its result.
+      if (isDeepStrictEqual(outcome?.remaining, observed)) {
+        record.branchReconcileOutcome = { ...outcome, remaining, updatedAt: new Date().toISOString() };
+        changed = true;
+      }
+      current.set(appId, record?.branchReconcileOutcome ?? null);
+    }
+    return { result: current, changed };
+  });
+}
+
 export async function getBranchReconcileInventory(appId) {
   const app = await getAppById(appId);
   if (!app) return null;
-  if (!app.repoPath) return getBranchReconcileOutcome(appId);
-  return updateSchedule(async schedule => {
-    const record = resolveExecutionRecord(schedule, 'branch-reconcile', appId);
-    const outcome = record?.branchReconcileOutcome;
-    if (!Array.isArray(outcome?.remaining)) return { result: outcome ?? null, changed: false };
-    const remaining = await reconcileInventoryRows(app.repoPath, outcome.remaining);
-    const changed = JSON.stringify(remaining) !== JSON.stringify(outcome.remaining);
-    if (changed) record.branchReconcileOutcome = { ...outcome, remaining, updatedAt: new Date().toISOString() };
-    return { result: record.branchReconcileOutcome, changed };
-  });
+  const outcome = readOutcome(await readScheduleSnapshot(), appId);
+  const change = await observeInventory(app, outcome);
+  return change ? (await persistInventories([[appId, change]])).get(appId) : outcome;
 }
 
 export async function annotateMissingCheckouts(status) {
   const outcomes = status?.tasks?.['branch-reconcile']?.reconcileOutcomes;
-  if (!outcomes) return status;
-  const current = await mapWithConcurrency(Object.keys(outcomes), 8, async appId =>
-    [appId, await getBranchReconcileInventory(appId)]);
-  status.tasks['branch-reconcile'].reconcileOutcomes = Object.fromEntries(current.filter(([, outcome]) => outcome));
+  const targets = Object.entries(outcomes ?? {}).filter(([, outcome]) => hasInventory(outcome));
+  if (!targets.length) return status;
+
+  const snapshot = await readScheduleSnapshot();
+  const observations = await mapWithConcurrency(targets, 8, async ([appId]) => {
+    const app = await getAppById(appId);
+    const outcome = app ? readOutcome(snapshot, appId) : null;
+    return { appId, outcome, change: app ? await observeInventory(app, outcome) : null };
+  });
+  const current = new Map(Object.entries(outcomes));
+  const updates = [];
+  for (const { appId, outcome, change } of observations) {
+    current.set(appId, outcome);
+    if (change) updates.push([appId, change]);
+  }
+  if (updates.length) {
+    for (const [appId, outcome] of await persistInventories(updates)) current.set(appId, outcome);
+  }
+  status.tasks['branch-reconcile'].reconcileOutcomes = Object.fromEntries([...current].filter(([, outcome]) => outcome));
   return status;
 }
 

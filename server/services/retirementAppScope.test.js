@@ -38,9 +38,14 @@ vi.mock('./cos/cosState.js', () => ({ readAgentsStateForSafetyCheck: async () =>
 vi.mock('./cos/cosAgentRepository.js', () => ({ listStoredAgentStatuses: async () => [] }));
 vi.mock('./autobiography.js', () => ({ checkAndPrompt: vi.fn() }));
 vi.mock('./goalCheckIn.js', () => ({ runGoalCheckIn: vi.fn() }));
-vi.mock('./branchCompletionPolicy.js', () => ({ readBranchCompletionHold: async () => null }));
+vi.mock('./branchCompletionPolicy.js', async importOriginal => ({
+  ...await importOriginal(),
+  readBranchCompletionHold: async () => null,
+  readBranchCompletionPolicies: async () => [],
+}));
 vi.mock('./taskScheduleStore.js', async importOriginal => ({
   ...await importOriginal(), loadSchedule: async () => injected.schedule,
+  readScheduleSnapshot: async () => structuredClone(injected.schedule),
   updateSchedule: async mutate => {
     if (++injected.scheduleWrites === injected.failScheduleWrite) {
       injected.inventoryFailureArmed = injected.failOrphanInventory;
