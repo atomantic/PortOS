@@ -39,7 +39,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
   return (
     <div
       id="timeline-library"
-      className="order-2 lg:order-1 bg-port-card/50 border border-port-border rounded-lg p-2 max-h-[600px] overflow-y-auto"
+      className="@[1004px]/timeline:-order-1 min-w-0 bg-port-card/50 border border-port-border rounded-lg p-2 max-h-[600px] overflow-y-auto"
     >
       {/* The shared TabPills owns the roving tabindex + arrow-key contract —
           never roll a tab bar (client/src/AGENTS.md). */}

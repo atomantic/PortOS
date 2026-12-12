@@ -424,19 +424,51 @@ describe('header layout — mobile overflow regression (#5425)', () => {
   });
 });
 
-describe('workspace layout — mobile library regression (#5424)', () => {
+describe('workspace layout', () => {
+  it('preserves a square canvas while limiting preview width by the viewport height', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.history = [{ ...api.history[0], width: 1080, height: 1080 }];
+    const { container } = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
+
+    const preview = container.querySelector('video').parentElement;
+    expect(preview.style.aspectRatio).toBe('1 / 1');
+    expect(preview.style.getPropertyValue('--timeline-preview-width')).toBe('min(100%, calc(max(180px, 40dvh) * 1))');
+    expect(preview).toHaveClass('mx-auto', 'w-(--timeline-preview-width)');
+  });
+
+  it('reveals a stacked inspector on selection without animating for reduced motion', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
+    vi.spyOn(inspector.parentElement, 'getBoundingClientRect').mockReturnValue({ top: 250 });
+    const inspectorRect = vi.spyOn(inspector, 'getBoundingClientRect').mockReturnValue({ top: 900 });
+    const reveal = vi.spyOn(inspector, 'scrollIntoView');
+    window.matchMedia.mockReturnValueOnce({ matches: true });
+    const clip = screen.getByRole('button', { name: /^A dramatic sunrise/ });
+
+    fireEvent.click(clip);
+    expect(screen.getByRole('spinbutton', { name: 'In (s)' })).toBeInTheDocument();
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' });
+
+    reveal.mockClear();
+    inspectorRect.mockReturnValue({ top: 250 });
+    fireEvent.click(clip);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it('starts with the library hidden and keeps the workspace before it when opened', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     await renderEditor();
 
     const showLibrary = screen.getByRole('button', { name: 'Show library' });
     const workspace = screen.getByRole('button', { name: 'Play' }).parentElement?.parentElement;
-    const inspector = screen.getByText('Inspector').parentElement;
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
     expect(screen.queryByRole('tablist', { name: 'Clip library' })).not.toBeInTheDocument();
     expect(showLibrary).toHaveAttribute('aria-expanded', 'false');
     expect(showLibrary).toHaveAttribute('aria-controls', 'timeline-library');
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[1fr_240px]');
-    expect(workspace).toHaveClass('order-1', 'lg:order-2');
+    expect(workspace?.parentElement).toHaveClass('@[732px]/timeline:grid-cols-[minmax(0,1fr)_240px]');
     expect(workspace?.compareDocumentPosition(inspector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(showLibrary);
@@ -445,10 +477,10 @@ describe('workspace layout — mobile library regression (#5424)', () => {
     const library = screen.getByRole('tablist', { name: 'Clip library' }).closest('#timeline-library');
     expect(screen.getByRole('button', { name: 'Hide library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide library' })).toHaveAttribute('aria-expanded', 'true');
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[260px_1fr_240px]');
+    expect(workspace?.parentElement).toHaveClass('@[1004px]/timeline:grid-cols-[260px_minmax(0,1fr)_240px]');
     expect(library).toHaveAttribute('id', 'timeline-library');
-    expect(library).toHaveClass('order-2', 'lg:order-1');
-    expect(workspace?.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(library).toHaveClass('@[1004px]/timeline:-order-1');
+    expect(inspector.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
     await waitFor(() => expect(
@@ -467,13 +499,12 @@ describe('workspace layout — mobile library regression (#5424)', () => {
     const library = screen.getByRole('tablist', { name: 'Clip library' }).closest('#timeline-library');
     const workspace = screen.getByRole('button', { name: 'Play' }).parentElement?.parentElement;
     expect(screen.getByRole('button', { name: 'Hide library' })).toBeInTheDocument();
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[260px_1fr_240px]');
-    expect(workspace).toHaveClass('order-1', 'lg:order-2');
-    expect(library).toHaveClass('order-2', 'lg:order-1');
+    expect(workspace?.parentElement).toHaveClass('@[1004px]/timeline:grid-cols-[260px_minmax(0,1fr)_240px]');
+    expect(library).toHaveClass('@[1004px]/timeline:-order-1');
     expect(workspace?.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide library' }));
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[1fr_240px]');
+    expect(workspace?.parentElement).toHaveClass('@[732px]/timeline:grid-cols-[minmax(0,1fr)_240px]');
   });
 
   it('keeps one tab stop on the Clip library bar and switches it with arrow keys (#7244)', async () => {

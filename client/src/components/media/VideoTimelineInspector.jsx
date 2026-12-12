@@ -89,7 +89,7 @@ const MIN_ENTRY_SEC = 0.05;
 const MAX_ENTRY_SEC = 600;
 const MAX_VOLUME = 4;
 
-export function VideoTimelineInspector({ selected, lane, clipVolume, metaFor, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFor, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -101,8 +101,8 @@ export function VideoTimelineInspector({ selected, lane, clipVolume, metaFor, is
   const commitDuration = (lane, key, seconds) => patchLane(lane, key, (e) => fitFadePatch(e, { durationSec: seconds }, seconds));
 
   return (
-    <div className="order-3 bg-port-card/50 border border-port-border rounded-lg p-3 space-y-3">
-      <div className="text-xs uppercase text-gray-500 tracking-wide">Inspector</div>
+    <section ref={ref} aria-labelledby="timeline-inspector-heading" className="min-w-0 bg-port-card/50 border border-port-border rounded-lg p-3 space-y-3">
+      <h2 id="timeline-inspector-heading" className="text-xs uppercase text-gray-500 tracking-wide">Inspector</h2>
 
       {!selected && (
         <div className="text-xs text-gray-500">Select a block on the timeline to edit it.</div>
@@ -232,6 +232,6 @@ export function VideoTimelineInspector({ selected, lane, clipVolume, metaFor, is
           onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }))}
         />
       </div>
-    </div>
+    </section>
   );
 }
