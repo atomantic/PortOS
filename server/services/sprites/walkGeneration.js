@@ -15,10 +15,10 @@ import { buildWalkVideoPrompt } from './prompts.js';
 import { prepareWalkAnchorChromaInput } from './walkPostprocess.js';
 import { WALK_TRACK } from './animationTargets.js';
 import { resolveGrokDuration } from '../../lib/grokVideoClip.js';
-import { GROK_TUI_IDLE_MS, GROK_TUI_TIMEOUT_MS, grokTuiProvider, buildGrokI2vTask, resolveAnimationProvider, isLocalProviderRun } from './animationWorkflow.js';
+import { GROK_TUI_IDLE_MS, GROK_TUI_TIMEOUT_MS, grokTuiProvider, buildGrokI2vTask, resolveAnimationProvider } from './animationWorkflow.js';
 import {
   planLocalAnimationRender, enqueueLocalAnimationRender, localRenderManifest,
-  activeTuiAttachments, verifyLocalAnimationAnchor, localAnimationPrompt,
+  activeTuiAttachments, verifyLocalAnimationAnchor, localAnimationPrompt, attachRenderedClip,
 } from './localAnimationRender.js';
 import {
   withWalkWriteTail as walkWriteTail, loadWalkSet, loadSelection, loadRunRecord,
@@ -34,9 +34,6 @@ import { packageRun } from './walkPackaging.js';
 // render path and leave the rest reaping early.
 const WALK_TUI_IDLE_MS = GROK_TUI_IDLE_MS;
 const WALK_TUI_TIMEOUT_MS = GROK_TUI_TIMEOUT_MS;
-
-// Which lane a run came from, for logs shared by both.
-const runProviderLabel = (run) => (isLocalProviderRun(run) ? 'local' : 'grok-tui');
 
 /**
  * Start one observable grok walk-video render for a direction whose anchor is
@@ -260,42 +257,11 @@ export async function attachTuiWalkResult(recordId, runId, videoAbs, { canceled 
     console.error(`❌ sprite walk run record missing for ${recordId}/${runId} — skipping attach`);
     return;
   }
-  if (await loadWalkSet(recordId)) {
-    console.error(`❌ sprite walk attach skipped for ${recordId}/${runId} — walk set is finalized`);
-    return;
-  }
-  const selection = await loadSelection(recordId);
-  if (selection?.directions?.[run.direction]?.runId === runId) {
-    console.error(`❌ sprite walk attach skipped for ${recordId}/${runId} — run is approved (immutable)`);
-    return;
-  }
-  if (canceled) {
-    run.status = 'error';
-    run.postprocessError = 'The local render was canceled';
-    run.completedAt = new Date().toISOString();
-    await saveRunRecord(recordId, run);
-    console.log(`🚶 sprite walk ${runProviderLabel(run)} run ${recordId}/${runId} → canceled`);
-    return;
-  }
-  if (!await pathExists(videoAbs)) {
-    run.status = 'error';
-    run.postprocessError = isLocalProviderRun(run)
-      ? 'The local render produced no walk video — check the Render Queue for the failed job'
-      : 'Grok finished without writing the walk video — check the shell session output';
-    run.completedAt = new Date().toISOString();
-    await saveRunRecord(recordId, run);
-    console.error(`❌ sprite walk ${runProviderLabel(run)} produced no video ${recordId}/${runId}`);
-    return;
-  }
-  run.sourceVideoSha256 = await sha256File(videoAbs);
-  run.status = 'postprocessing';
-  // Anchors the packaging staleness window (normalizeStaleAnimationRun). It MUST
-  // be measured from here rather than from `createdAt`: a local render can have
-  // been queued hours before packaging starts, so a createdAt-anchored window
-  // reports every healthy local run as interrupted the moment it begins to pack.
-  run.postprocessingStartedAt = new Date().toISOString();
-  await saveRunRecord(recordId, run);
-  await packageRun(recordId, run);
-  await saveRunRecord(recordId, run);
-  console.log(`🚶 sprite walk ${runProviderLabel(run)} run ${recordId}/${runId} → ${run.status}`);
+  await attachRenderedClip({
+    run, recordId, videoAbs, canceled, label: 'walk',
+    isFrozen: () => loadWalkSet(recordId),
+    isApproved: async () => (await loadSelection(recordId))?.directions?.[run.direction]?.runId === runId,
+    save: () => saveRunRecord(recordId, run),
+    pack: () => packageRun(recordId, run),
+  });
 }

@@ -429,6 +429,52 @@ export async function collectLocalAnimationClip({ jobId, videoAbs, label }) {
   }
 }
 
+/** Attach a clip under the caller's per-record write tail. */
+export async function attachRenderedClip({
+  run, recordId, isFrozen, isApproved, label, save, pack, videoAbs, canceled, sourceVideoPath,
+}) {
+  const target = `${recordId}/${run.id}`;
+  if (await isFrozen()) {
+    console.log(`⏭️ sprite ${label} attach skipped for ${target} — ${label} set is finalized`);
+    return;
+  }
+  if (await isApproved()) {
+    console.log(`⏭️ sprite ${label} attach skipped for ${target} — run is approved (immutable)`);
+    return;
+  }
+
+  const local = isLocalProviderRun(run);
+  const provider = local ? 'local' : 'grok-tui';
+  if (canceled) {
+    run.status = 'error';
+    run.postprocessError = 'The local render was canceled';
+    run.completedAt = new Date().toISOString();
+    await save();
+    console.log(`🎞️ sprite ${label} ${provider} run ${target} → canceled`);
+    return;
+  }
+  if (!await pathExists(videoAbs)) {
+    run.status = 'error';
+    run.postprocessError = local
+      ? `The local render produced no ${label} video — check the Render Queue for the failed job`
+      : `Grok finished without writing the ${label} video — check the shell session output`;
+    run.completedAt = new Date().toISOString();
+    await save();
+    console.error(`❌ sprite ${label} ${provider} produced no video ${target}`);
+    return;
+  }
+  run.sourceVideoSha256 = await sha256File(videoAbs);
+  if (sourceVideoPath) run.sourceVideoPath = sourceVideoPath;
+  run.status = 'postprocessing';
+  // A render can sit in the queue for hours. The staleness window starts when
+  // packaging begins so healthy runs aren't mistaken for interrupted ones.
+  run.postprocessingStartedAt = new Date().toISOString();
+  await save();
+  await pack();
+  await save();
+  console.log(`🎞️ sprite ${label} ${provider} run ${target} → ${run.status}`);
+}
+
 /**
  * What the media-job queue says about a `rendering` local run.
  *

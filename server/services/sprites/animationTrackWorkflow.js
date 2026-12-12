@@ -50,7 +50,7 @@ import { GROK_TUI_ID } from '../../lib/grok.js';
 import { resolveGrokDuration } from '../../lib/grokVideoClip.js';
 import {
   planLocalAnimationRender, enqueueLocalAnimationRender, localRenderManifest,
-  activeTuiAttachments, normalizeStaleAnimationRun, verifyLocalAnimationAnchor, localAnimationPrompt,
+  activeTuiAttachments, normalizeStaleAnimationRun, verifyLocalAnimationAnchor, localAnimationPrompt, attachRenderedClip,
 } from './localAnimationRender.js';
 import { getSettings } from '../settings.js';
 import { getRecord, listRecords } from './records.js';
@@ -71,7 +71,7 @@ import { verifyPackagedFrames } from './walkFrames.js';
 import {
   resolveChromaKey, withAnimationWriteTail, lockedAnchorFor, lockedMainFor,
   GROK_TUI_IDLE_MS, GROK_TUI_TIMEOUT_MS, grokTuiProvider, buildGrokI2vTask,
-  resolveAnimationProvider, isLocalProviderRun, runCreatedAtMs,
+  resolveAnimationProvider, runCreatedAtMs,
 } from './animationWorkflow.js';
 
 
@@ -440,35 +440,15 @@ async function runTrackTuiRender(row, recordId, { runId, direction, generatedAbs
 export async function attachTrackTuiResult(trackId, recordId, runId, videoAbs, { canceled = false } = {}) {
   const row = effectiveTrack(trackId);
   const run = await loadRun(recordId, runId);
-  if (!run || run.track !== row.id || await loadSet(row.id, recordId)) return;
-  const selection = await loadSelection(row.id, recordId);
-  if (selection?.directions?.[run.direction]?.runId === runId) return;
-  if (canceled) {
-    run.status = 'error';
-    run.postprocessError = 'The local render was canceled';
-    run.completedAt = new Date().toISOString();
-    await saveRun(recordId, run);
-    return;
-  }
-  if (!await pathExists(videoAbs)) {
-    run.status = 'error';
-    run.postprocessError = isLocalProviderRun(run)
-      ? `The local render produced no ${row.label.toLowerCase()} video — check the Render Queue for the failed job`
-      : `Grok finished without writing the ${row.label.toLowerCase()} video — check the shell session output`;
-    run.completedAt = new Date().toISOString();
-    await saveRun(recordId, run);
-    return;
-  }
-  run.status = 'postprocessing';
-  // Anchors the packaging staleness window (normalizeStaleAnimationRun). It MUST
-  // be measured from here rather than from `createdAt`: a local render can have
-  // been queued hours before packaging starts, so a createdAt-anchored window
-  // reports every healthy local run as interrupted the moment it begins to pack.
-  run.postprocessingStartedAt = new Date().toISOString();
-  run.sourceVideoPath = `${runRelPath(run.id)}/generated/${SOURCE_CLIP_NAME}`;
-  await saveRun(recordId, run);
-  await packageTrackRun(row, recordId, run);
-  await saveRun(recordId, run);
+  if (!run || run.track !== row.id) return;
+  await attachRenderedClip({
+    run, recordId, videoAbs, canceled, label: row.label.toLowerCase(),
+    isFrozen: () => loadSet(row.id, recordId),
+    isApproved: async () => (await loadSelection(row.id, recordId))?.directions?.[run.direction]?.runId === runId,
+    sourceVideoPath: `${runRelPath(run.id)}/generated/${SOURCE_CLIP_NAME}`,
+    save: () => saveRun(recordId, run),
+    pack: () => packageTrackRun(row, recordId, run),
+  });
 }
 
 async function packageTrackRun(row, recordId, run) {
