@@ -16,6 +16,7 @@ import {
 } from './checkoutMutation.js';
 import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
+import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
 export { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
@@ -496,8 +497,8 @@ const ensureLatestTails = new Map();
 /**
  * Ensure workspace has the latest code from origin before agent work begins.
  * Scripted pull: fetch + fast-forward merge on the dev/default branch.
- * If the working tree is dirty, skips the pull — other agents may own those
- * uncommitted changes and stashing could interfere with their work.
+ * Recovers dirt exactly backed by an incoming fast-forward and skips when
+ * uncommitted work remains.
  *
  * @param {string} dir - Git repository directory
  * @returns {{ success: boolean, branch: string, conflict: boolean, error: string|null }}
@@ -583,14 +584,11 @@ async function ensureLatestUnserialized(dir) {
     return { success: true, branch: currentBranch, conflict: false, error: null, upToDate: true };
   }
 
-  // Skip pull if working tree is dirty — other agents may own those changes
-  const status = await getStatus(dir).catch(() => ({ clean: true }));
-  if (!status.clean) {
-    return { success: true, branch: currentBranch, conflict: false, error: null, skipped: 'dirty-working-tree' };
-  }
+  const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, remoteHead);
+  if (dirty.skip) return dirty.skip;
 
   // Try fast-forward merge first (safest — no rewrite)
-  const mergeResult = await execGit(['merge', '--ff-only', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
+  const mergeResult = await execGit(['merge', '--ff-only', dirty.recovered ? remoteHead : `origin/${currentBranch}`], dir, { ignoreExitCode: true });
   if (await rebaseInProgress(dir) || mergeResult.terminated) {
     return { success: false, branch: currentBranch, conflict: true, error: `${summarizeRebaseConflict(mergeResult)} ${SHARED_REBASE_RECOVERY}` };
   }
@@ -613,6 +611,8 @@ async function ensureLatestUnserialized(dir) {
       error: `Cleared an abandoned git lock (${mergeLock}) left by a killed git process. The fast-forward merge did not complete — retry now that the lock is clear.`
     };
   }
+
+  if (dirty.recovered) return reportSharedCheckoutMergeFailure(dir, currentBranch, dirty.behind, mergeResult);
 
   // Fast-forward failed — local branch has diverged. Try rebase.
   const rebaseResult = await execGit(['rebase', `origin/${currentBranch}`], dir, { ignoreExitCode: true });

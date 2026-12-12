@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, afterEach } from 'vitest';
-import { writeFile } from 'fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { ownTestBodies } from '../lib/mockPathsDataRoot.js';
@@ -9,7 +9,7 @@ import { ensureLatest } from './git.js';
 
 // Real git: the regressions here are git's own on-disk rebase state
 // (`.git/rebase-merge`) and what `reset`/`rebase --abort` do to it.
-describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a diverged checkout', () => {
+describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a shared checkout', () => {
   const owned = ownTestBodies(vitestIt);
   const it = owned.it;
   let sandbox;
@@ -24,8 +24,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a diverged checkout', (
   });
 
   const commitFile = async (repo, file, body, msg) => {
+    await mkdir(dirname(join(repo, file)), { recursive: true });
     await writeFile(join(repo, file), body);
-    await execGit(['add', file], repo);
+    await execGit(['add', '--', `:(literal)${file}`], repo);
     await execGit(['commit', '-m', msg], repo);
   };
 
@@ -45,6 +46,60 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a diverged checkout', (
   };
 
   const rebaseDirExists = (repo) => existsSync(join(repo, '.git', 'rebase-merge'));
+  const head = async (repo, ref = 'HEAD') => (await execGit(['rev-parse', ref], repo)).stdout.trim();
+  const incoming = 'new remote content\n';
+  const prepareBehind = async path => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo } = sandbox;
+    const before = await head(repo);
+    await commitFile(repo, path, incoming, 'advance upstream');
+    const remote = await head(repo);
+    await execGit(['push', 'origin', 'main'], repo);
+    await execGit(['reset', '--hard', before], repo);
+    await mkdir(dirname(join(repo, path)), { recursive: true });
+    return { repo, before, remote };
+  };
+
+  for (const path of ['initial.txt', 'nested/[added].txt']) {
+    it(`fast-forwards with remote-identical dirt at ${path}`, async () => {
+      const { repo, remote } = await prepareBehind(path);
+      await writeFile(join(repo, path), incoming);
+
+      expect(await ensureLatest(repo)).toMatchObject({ success: true, branch: 'main', conflict: false });
+      expect(await head(repo)).toBe(remote);
+      expect(await readFile(join(repo, path), 'utf8')).toBe(incoming);
+      expect((await execGit(['status', '--porcelain'], repo)).stdout).toBe('');
+    });
+  }
+
+  for (const kind of ['unstaged user bytes', 'staged incoming bytes']) {
+    it(`skips and preserves ${kind}`, async () => {
+      const path = 'initial.txt';
+      const { repo, before } = await prepareBehind(path);
+      const staged = kind === 'staged incoming bytes';
+      const bytes = Buffer.from(staged ? incoming : 'unfinished\0edit\r\n');
+      await writeFile(join(repo, path), bytes);
+      if (staged) await execGit(['add', '--', path], repo);
+      const index = await head(repo, `:${path}`);
+
+      expect(await ensureLatest(repo)).toMatchObject({ skipped: 'dirty-working-tree', behind: 1, dirtyPaths: [path] });
+      expect(await head(repo)).toBe(before);
+      expect(await head(repo, `:${path}`)).toBe(index);
+      expect(await readFile(join(repo, path))).toEqual(bytes);
+    });
+  }
+
+  const executableModeTest = process.platform === 'win32' ? vitestIt.skip : it;
+  executableModeTest('preserves local executable mode that differs from the incoming blob', async () => {
+    const path = 'initial.txt';
+    const { repo, before } = await prepareBehind(path);
+    await writeFile(join(repo, path), incoming);
+    await chmod(join(repo, path), 0o755);
+
+    expect(await ensureLatest(repo)).toMatchObject({ skipped: 'dirty-working-tree', behind: 1, dirtyPaths: [path] });
+    expect(await head(repo)).toBe(before);
+    expect((await execGit(['diff', '--summary'], repo)).stdout).toContain('mode change 100644 => 100755');
+  });
 
   it('does not advance a pinned detached checkout before an agent runs', async () => {
     sandbox = await makeGitSandbox({ origin: true });

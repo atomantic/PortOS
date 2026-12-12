@@ -23,9 +23,9 @@ const parseCommitLog = (stdout) => stdout.split('\n').filter(Boolean).map((line)
  * file change?", and a partial `git commit -- <path>` exits 1 when that path
  * carries no change.
  */
-export async function getStatus(dir, { paths = [] } = {}) {
+export async function getStatus(dir, { paths = [], expandUntracked = false } = {}) {
   const result = await execGit(
-    ['status', '--porcelain', '-z', ...(paths.length ? ['--', ...paths] : [])],
+    ['status', '--porcelain', '-z', ...(expandUntracked ? ['--untracked-files=all'] : []), ...(paths.length ? ['--', ...paths] : [])],
     dir,
     { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
   );
