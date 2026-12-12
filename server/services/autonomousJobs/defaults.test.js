@@ -130,3 +130,21 @@ describe('Automation Schedule Optimizer shipped default', () => {
     expect(mergedOptimizer(custom).promptTemplate).toBe(custom)
   })
 })
+
+describe('Goal Check-in shipped default', () => {
+  it('adds the provider capability to an existing job and preserves its pins', () => {
+    const saved = {
+      id: 'job-goal-check-in',
+      type: 'script',
+      scriptHandler: 'goal-check-in',
+      providerId: 'example-api',
+      model: 'example-model'
+    }
+    const { data } = mergeWithDefaults({ version: 1, jobs: [saved] })
+    expect(data.jobs.find(job => job.id === saved.id)).toMatchObject({
+      usesProvider: true,
+      providerId: 'example-api',
+      model: 'example-model'
+    })
+  })
+})

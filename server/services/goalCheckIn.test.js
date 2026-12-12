@@ -255,6 +255,17 @@ describe('scheduled and manual goal check-in parity', () => {
     expect(addNotification).toHaveBeenCalledWith(expect.objectContaining({ type: 'goal_check_in', priority: 'high' }));
   });
 
+  it('uses the saved provider and model on Run now and inherits defaults when unpinned', async () => {
+    const pins = { providerId: pinnedProvider.id, model: 'chosen-model' };
+    await executeScriptJob({ ...scriptJob, ...pins }, { manual: true });
+    await executeScriptJob(scriptJob);
+
+    expect(callProviderAISimple).toHaveBeenNthCalledWith(1, pinnedProvider, pins.model, expect.any(String),
+      expect.objectContaining({ background: false }));
+    expect(callProviderAISimple).toHaveBeenNthCalledWith(2, provider, provider.defaultModel, expect.any(String),
+      expect.objectContaining({ background: true }));
+  });
+
   it('collects a malformed answer while saving other successful goals', async () => {
     const failingGoal = { ...goal, id: 'g2', title: 'Other goal' };
     writeFileSync(goalsFile(), JSON.stringify({ goals: [goal, failingGoal] }));

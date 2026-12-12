@@ -115,6 +115,54 @@ it('keeps the provider pickers when an older provider retry fails after a newer 
   expect(screen.queryByText(/Could not load AI providers/)).not.toBeInTheDocument();
 });
 
+describe('script job provider settings', () => {
+  const httpProvider = {
+    id: 'example-api', name: 'Example API', type: 'api', enabled: true,
+    models: ['example-default', 'example-model'], defaultModel: 'example-default',
+  };
+  const goalJob = { ...mockJob, id: 'job-goal-check-in', name: 'Goal Check-in', type: 'script', usesProvider: true };
+  const pins = { providerId: httpProvider.id, model: 'example-model' };
+
+  it.each([
+    ['selects an HTTP provider and model', {}, true],
+    ['preserves saved pins during another edit', pins, false],
+  ])('%s', async (_label, savedPins, selectProvider) => {
+    api.getCosJobs.mockResolvedValue({ jobs: [{ ...goalJob, ...savedPins, effort: 'high' }] });
+    api.getProviders.mockResolvedValue({ providers: [httpProvider] });
+    render(<JobsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+
+    const provider = screen.getByRole('combobox', { name: 'Provider' });
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    expect(screen.queryByRole('combobox', { name: 'Thinking effort' })).not.toBeInTheDocument();
+    if (selectProvider) {
+      fireEvent.change(provider, { target: { value: pins.providerId } });
+      fireEvent.change(model, { target: { value: pins.model } });
+    } else {
+      expect(provider).toHaveValue(pins.providerId);
+      expect(model).toHaveValue(pins.model);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Job name' }), { target: { value: 'Weekly goal check-in' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateCosJob).toHaveBeenCalledWith(
+      goalJob.id, expect.objectContaining({ ...pins, effort: null }), expect.any(Object),
+    ));
+  });
+
+  it.each(['script', 'shell'])('clears stale pins when saving an ordinary %s job', async type => {
+    const job = { ...mockJob, ...pins, type, command: 'echo example', effort: 'high' };
+    api.getCosJobs.mockResolvedValue({ jobs: [job] });
+    api.getProviders.mockResolvedValue({ providers: [httpProvider] });
+    render(<JobsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('combobox', { name: 'Provider' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateCosJob).toHaveBeenCalledWith(
+      job.id, expect.objectContaining({ providerId: null, model: null, effort: null }), expect.any(Object),
+    ));
+  });
+});
+
 describe('JobsTab / JobCard Run Now disable behavior (#4036)', () => {
   it('surfaces a failed execution once and refreshes the recorded run', async () => {
     api.triggerCosJob.mockRejectedValue(Object.assign(new Error('Command exited with code 7'), {

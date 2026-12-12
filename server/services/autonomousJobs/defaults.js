@@ -282,6 +282,7 @@ Phase 4 — Report:
     priority: 'MEDIUM',
     type: 'script',
     scriptHandler: 'goal-check-in',
+    usesProvider: true,
     lastRun: null,
     runCount: 0,
     createdAt: null,
