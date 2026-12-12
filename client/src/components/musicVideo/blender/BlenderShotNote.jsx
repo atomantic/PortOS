@@ -1,5 +1,6 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { BLENDER_NOTE_MAX_LENGTH, BLENDER_NOTE_STATUSES } from '../../../lib/musicVideoBlender.js';
-import { formatCount, timeAgo } from '../../../lib/formatters.js';
+import { timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';
 
 /**
@@ -20,7 +21,7 @@ export default function BlenderShotNote({ blender, shotId }) {
       <div className="grid min-w-0 grid-cols-1 gap-2 @md:grid-cols-[minmax(0,1fr)_11rem]">
         <div className="min-w-0">
           <label htmlFor="mv-blender-note-text" className={labelCls}>Director note</label>
-          <textarea id="mv-blender-note-text" rows={3} maxLength={BLENDER_NOTE_MAX_LENGTH} value={text} disabled={saving}
+          <LimitedTextarea id="mv-blender-note-text" rows={3} limit={BLENDER_NOTE_MAX_LENGTH} value={text} disabled={saving}
             onChange={(event) => blender.editNote(shotId, { text: event.target.value })}
             placeholder="What to change or keep in this shot"
             className="w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-port-accent disabled:opacity-50" />
@@ -34,11 +35,10 @@ export default function BlenderShotNote({ blender, shotId }) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-port-text-muted">
-        <button type="button" className={primaryCls} disabled={!dirty || saving} onClick={() => blender.saveNote(shotId)}>
+        <button type="button" className={primaryCls} disabled={!dirty || saving || isTextOverLimit(text, BLENDER_NOTE_MAX_LENGTH)} onClick={() => blender.saveNote(shotId)}>
           {saving ? 'Saving…' : 'Save note'}
         </button>
         {dirty && !saving && <button type="button" className={buttonCls} onClick={() => blender.discardNote(shotId)}>Discard</button>}
-        <span>{formatCount(text.length)} / {formatCount(BLENDER_NOTE_MAX_LENGTH)}</span>
         {dirty ? <span role="status" className="text-port-warning">Unsaved</span> : saved.updatedAt ? <span>Saved {timeAgo(saved.updatedAt)}</span> : null}
       </div>
     </div>

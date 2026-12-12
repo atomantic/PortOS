@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Film, Image as ImageIcon,
@@ -144,9 +145,10 @@ export default function MakingOfPostCard({
     setEditing(true);
   };
 
+  const bodyOverLimit = isTextOverLimit(body, MAKING_OF_STORY_LIMITS.bodyMaxLength);
   const saveEdit = async (event) => {
     event.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || bodyOverLimit) return;
     const ok = await onUpdate(post.id, {
       title: title.trim(),
       status,
@@ -300,14 +302,14 @@ export default function MakingOfPostCard({
                 {editThreadParts.length > 1 ? ` · ${formatCount(editThreadParts.length)} parts` : ''}
               </span>
             </div>
-            <textarea id={idFor('body')} rows={6} value={body} maxLength={MAKING_OF_STORY_LIMITS.bodyMaxLength}
+            <LimitedTextarea id={idFor('body')} rows={6} value={body} limit={MAKING_OF_STORY_LIMITS.bodyMaxLength}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Write your Making-Of post or multi-part thread here…" className={inputCls} />
           </div>
 
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => setEditing(false)} disabled={busy} className={btnCls}>Cancel</button>
-            <button type="submit" disabled={busy || !title.trim()}
+            <button type="submit" disabled={busy || !title.trim() || bodyOverLimit}
               className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 py-1 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[30px]">
               <Check size={13} aria-hidden="true" /> Save post
             </button>

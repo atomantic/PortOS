@@ -1,8 +1,10 @@
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { bareButtonClass as buttonClass } from '../controlClasses.js';
 import { useState } from 'react';
 import { MessageSquare, X } from '../../icons';
-import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import { formatCount } from '../../../lib/formatters.js';
+
+const FEEDBACK_LIMIT = 2000;
 
 /**
  * Plain-text feedback on a Cast & Sets sheet. Aimed at the whole sheet, the
@@ -33,11 +35,11 @@ export default function CastAndSetsFeedback({ stage, busy, onApply, onRemove, on
     <div className="min-w-0 space-y-2 rounded border border-port-border bg-port-bg/40 p-2">
       {allowApply && <>
       <label htmlFor="mv-cast-feedback" className="block text-xs text-port-text-muted">What should change?</label>
-      <AutoSizeTextarea
+      <LimitedTextarea autoSize
         id="mv-cast-feedback"
         value={text}
         rows={2}
-        maxLength={2000}
+        limit={FEEDBACK_LIMIT}
         onChange={(e) => setText(e.target.value)}
         placeholder="e.g. Fewer light sources, more like eighties analog film"
         className="min-h-[44px] w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm"
@@ -53,7 +55,7 @@ export default function CastAndSetsFeedback({ stage, busy, onApply, onRemove, on
             </select>
           </>
         )}
-        <button type="button" disabled={busy || queued > 0 || !text.trim()} onClick={apply} className={`${buttonClass} bg-port-accent text-white`}>
+        <button type="button" disabled={busy || queued > 0 || !text.trim() || isTextOverLimit(text, FEEDBACK_LIMIT)} onClick={apply} className={`${buttonClass} bg-port-accent text-white`}>
           <MessageSquare size={14} aria-hidden="true" /> Apply feedback without rendering
         </button>
       </div>

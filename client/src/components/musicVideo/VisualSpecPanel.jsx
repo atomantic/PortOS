@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Plus, Palette } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
@@ -56,14 +57,14 @@ export default function VisualSpecPanel({ project, onSave }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <div>
             <label htmlFor={idFor('camera')} className="block text-xs text-port-text-muted mb-1">Camera rules</label>
-            <textarea id={idFor('camera')} rows={2} maxLength={2000}
+            <LimitedTextarea id={idFor('camera')} rows={2} limit={2000}
               value={cameraRules.value} onChange={cameraRules.onChange} onBlur={cameraRules.onBlur}
               placeholder="Lenses, framing, movement — e.g. 35mm, locked-off wides, slow push-ins only"
               className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm" />
           </div>
           <div>
             <label htmlFor={idFor('type')} className="block text-xs text-port-text-muted mb-1">Typography</label>
-            <textarea id={idFor('type')} rows={2} maxLength={1000}
+            <LimitedTextarea id={idFor('type')} rows={2} limit={1000}
               value={typography.value} onChange={typography.onChange} onBlur={typography.onBlur}
               placeholder="On-screen text style — e.g. condensed sans, all caps, lower-third titles"
               className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm" />

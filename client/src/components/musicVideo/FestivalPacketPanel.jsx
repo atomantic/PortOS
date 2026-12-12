@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import { FileText } from '../icons';
@@ -8,6 +9,7 @@ import { formatCount } from '../../lib/formatters.js';
 import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
+const PACKET_TEXT_LIMIT = 12000;
 const inputClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm';
 function PacketEditor({ project }) {
   const [data, setData] = useState(null);
@@ -54,6 +56,8 @@ function PacketEditor({ project }) {
   const fieldId = id => `festival-${project.id}-${id}`;
   const validPreview = preview?.renderId === renderId ? preview : null;
   const measured = validPreview?.measurements;
+  const overLimit = packet && [packet.fields, ...packet.festivals].some(group =>
+    Object.values(group).some(value => isTextOverLimit(value, PACKET_TEXT_LIMIT)));
   const missing = data && packet ? data.fields.filter(field => !packet.fields[field.id]?.trim()) : [];
 
   return <div className="space-y-3">
@@ -81,7 +85,7 @@ function PacketEditor({ project }) {
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {data.fields.filter(field => field.group === group).map(field => <div key={field.id} className="space-y-1">
               <label htmlFor={fieldId(field.id)}>{field.label}</label>
-              <textarea id={fieldId(field.id)} rows={2} maxLength={12000} value={packet.fields[field.id] || ''} placeholder="Unknown — not provided" className={inputClass}
+              <LimitedTextarea id={fieldId(field.id)} rows={2} limit={PACKET_TEXT_LIMIT} value={packet.fields[field.id] || ''} placeholder="Unknown — not provided" className={inputClass}
                 onChange={event => edit({ ...packet, fields: { ...packet.fields, [field.id]: event.target.value } })} />
               <label htmlFor={fieldId(`include-${field.id}`)} className="flex items-center gap-2 pointer-coarse:min-h-11">
                 <input id={fieldId(`include-${field.id}`)} type="checkbox" checked={selected(field.id)} onChange={() => toggle(field.id)} /> Include {field.label}
@@ -106,7 +110,7 @@ function PacketEditor({ project }) {
             <legend>Festival {formatCount(index + 1)}</legend>
             {data.festivalFields.map(field => <div key={field.id}>
               <label htmlFor={fieldId(`note-${index}-${field.id}`)}>{field.label}</label>
-              <textarea id={fieldId(`note-${index}-${field.id}`)} value={festival[field.id] || ''} maxLength={12000} className={inputClass} placeholder="Unknown — not provided"
+              <LimitedTextarea id={fieldId(`note-${index}-${field.id}`)} value={festival[field.id] || ''} limit={PACKET_TEXT_LIMIT} className={inputClass} placeholder="Unknown — not provided"
                 onChange={event => edit({ ...packet, festivals: packet.festivals.map((item, i) => i === index ? { ...item, [field.id]: event.target.value } : item) })} />
             </div>)}
             <label htmlFor={fieldId(`note-${index}-include`)} className="flex gap-2 items-center"><input id={fieldId(`note-${index}-include`)} type="checkbox" checked={festival.include} onChange={event => edit({ ...packet, festivals: packet.festivals.map((item, i) => i === index ? { ...item, include: event.target.checked } : item) })} /> Include these festival notes</label>
@@ -117,8 +121,8 @@ function PacketEditor({ project }) {
         </details>
         <details><summary>Missing fields checklist ({formatCount(missing.length)})</summary><ul>{missing.map(field => <li key={field.id}>{field.label}: unknown</li>)}</ul><p>Rights, music rights and consent: {packet.rights}, {packet.musicRights}, {packet.consent}. Eligibility: unverified.</p></details>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={buttonClass} onClick={save} disabled={saved === JSON.stringify(packet)}>Save festival packet</button>
-          <button type="button" className={buttonClass} onClick={makePreview}>Preview selected export</button>
+          <button type="button" className={buttonClass} onClick={save} disabled={overLimit || saved === JSON.stringify(packet)}>Save festival packet</button>
+          <button type="button" className={buttonClass} onClick={makePreview} disabled={overLimit}>Preview selected export</button>
         </div>
       </fieldset>
       {validPreview && <div className="space-y-2">

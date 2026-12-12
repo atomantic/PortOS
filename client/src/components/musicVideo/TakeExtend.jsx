@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Clapperboard, Loader2 } from '../icons';
 import toast from '../ui/Toast';
@@ -5,6 +6,8 @@ import SentPromptPanel from '../media/SentPromptPanel';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { falExtendModel } from '../../lib/falVideoModels.js';
 import { formatUsd } from '../../lib/formatters.js';
+
+const EXTEND_PROMPT_LIMIT = 20000;
 
 // One history lookup per clip: the offer depends on the model the clip was rendered with.
 const modelByClip = new Map();
@@ -48,6 +51,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
   const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId };
   const input = { assetId: take.assetId, body: { prompt, musicVideo: target, ...(model.bidirectionalExtension ? { direction } : {}) } };
   const inputKey = JSON.stringify(input);
+  const promptOverLimit = isTextOverLimit(prompt, EXTEND_PROMPT_LIMIT);
   const currentPlan = plan?.inputKey === inputKey ? plan : null;
   const call = async (reviewed, dryRun, requestId = null, reviewedPlan = null) => {
     setPending(dryRun ? 'preview' : 'submit');
@@ -102,7 +106,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
         </label>
       )}
       <label htmlFor={promptId} className="block text-port-text-muted">{input.body.direction === 'before' ? 'What happens before this clip' : 'What happens next'} ({model.label})</label>
-      <textarea id={promptId} disabled={pending === 'submit'} value={prompt} rows={3} maxLength={20000}
+      <LimitedTextarea id={promptId} disabled={pending === 'submit'} value={prompt} rows={3} limit={EXTEND_PROMPT_LIMIT}
         onChange={(e) => { invalidatePreview(); setPrompt(e.target.value); }}
         className="w-full rounded border border-port-border bg-port-card px-1 py-0.5 text-[11px]" />
       {currentPlan && (
@@ -116,11 +120,11 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
         </div>
       )}
       <div className="flex flex-wrap gap-1">
-        <button type="button" disabled={working || !prompt.trim()} onClick={preview}
+        <button type="button" disabled={working || !prompt.trim() || promptOverLimit} onClick={preview}
           className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />} Preview price
         </button>
-        <button type="button" disabled={working || !currentPlan} onClick={send}
+        <button type="button" disabled={working || !currentPlan || promptOverLimit} onClick={send}
           className="rounded bg-port-accent/20 px-1.5 py-0.5 text-port-accent pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           Send for {currentPlan ? (currentPlan.estimatedCostUsd == null ? 'unknown price' : formatUsd(currentPlan.estimatedCostUsd)) : 'preview first'}
         </button>

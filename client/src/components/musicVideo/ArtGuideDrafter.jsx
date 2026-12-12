@@ -1,8 +1,11 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { proposeMusicVideoArtGuides } from '../../services/apiMusicVideo.js';
+
+const INSTRUCTION_LIMIT = 4000;
 
 const button = 'min-h-[44px] rounded border border-port-border px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const LABELS = { cast: 'Cast guide', environments: 'Environment guide', visualLanguage: 'Visual language and mood board' };
@@ -61,13 +64,13 @@ function ArtGuideDrafterBody({ project, disabled, onUse, onClose }) {
       <p className="text-xs text-port-text-muted">Drafts the Cast guide, Environment guide and Visual language from your story. Nothing changes until you use a draft and save.</p>
       <DefaultModelRunsOn />
       <label htmlFor={`${fieldId}-instruction`} className="block text-xs text-port-text-muted">Anything to add (optional)
-        <textarea id={`${fieldId}-instruction`} rows={2} maxLength={4000} value={instruction} onChange={(e) => setInstruction(e.target.value)}
+        <LimitedTextarea id={`${fieldId}-instruction`} rows={2} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="For example: she is seen at 8, 17 and 40; nobody sings on camera"
           className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm" />
       </label>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} disabled={busy || disabled} onClick={() => run()}>{busy ? 'Drafting…' : proposal ? 'Draft again' : 'Draft guides'}</button>
-        <button type="button" className={button} disabled={busy || disabled} onClick={() => run(true)}>Preview prompt</button>
+        <button type="button" className={button} disabled={busy || disabled || isTextOverLimit(instruction, INSTRUCTION_LIMIT)} onClick={() => run()}>{busy ? 'Drafting…' : proposal ? 'Draft again' : 'Draft guides'}</button>
+        <button type="button" className={button} disabled={busy || disabled || isTextOverLimit(instruction, INSTRUCTION_LIMIT)} onClick={() => run(true)}>Preview prompt</button>
         <button type="button" className={button} onClick={onClose}>Close</button>
       </div>
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}

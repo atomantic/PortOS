@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { Printer, QrCode } from '../icons';
 import PublishCard from './publish/PublishCard.jsx';
@@ -138,12 +139,14 @@ export default function FlyerPanel({ project, publishKit }) {
             {pickerOpen && <GalleryImagePicker open allowUpload onClose={() => setPickerOpen(false)} onSelect={pickGalleryImage} />}
           </div>
           {TEXT_FIELDS.map(({ key, label, multiline }) => {
-            const Field = multiline ? 'textarea' : 'input';
             return (
               <div key={key} className="space-y-1">
                 <label htmlFor={idFor(key)} className="block font-medium">{label}</label>
-                <Field id={idFor(key)} value={draft[key]} maxLength={FLYER_TEXT_LIMITS[key]} rows={multiline ? 3 : undefined}
-                  onChange={(e) => edit(key, e.target.value)} onBlur={(e) => commit(key, e.target.value)} className={inputClass} />
+                {multiline
+                  ? <LimitedTextarea id={idFor(key)} value={draft[key]} limit={FLYER_TEXT_LIMITS[key]} rows={3}
+                      onChange={(e) => edit(key, e.target.value)} onBlur={(e) => commit(key, e.target.value)} className={inputClass} />
+                  : <input id={idFor(key)} value={draft[key]} maxLength={FLYER_TEXT_LIMITS[key]}
+                      onChange={(e) => edit(key, e.target.value)} onBlur={(e) => commit(key, e.target.value)} className={inputClass} />}
               </div>
             );
           })}

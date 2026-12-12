@@ -1,3 +1,4 @@
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { inputClass } from './controlClasses.js';
 import CodeAuthoringPicker from './CodeAuthoringPicker.jsx';
 import MediaModePicker from './MediaModePicker.jsx';
@@ -21,6 +22,9 @@ import {
   AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_TARGET_DURATION, ORCHESTRATOR_CHECKPOINTS, REUSED_SONG_SKIPPED_CHECKPOINTS, SUNO_LIMITS, SUNO_VOCAL_GENDERS, autonomousRequestFromDraft, emptyAutonomousDraft,
   isSunoModelValid,
 } from '../../lib/musicVideoAutonomous.js';
+
+const PROMPT_LIMIT = 4000;
+const GUIDANCE_LIMIT = 4000;
 
 /**
  * "Autonomous music video" — the alternate entry point: one prompt, no track,
@@ -50,7 +54,7 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
   const reusingSong = !!draft.fromProjectId;
   const checkpointIds = reusingSong ? AUTONOMOUS_CHECKPOINT_IDS.filter((id) => !REUSED_SONG_SKIPPED_CHECKPOINTS.includes(id)) : AUTONOMOUS_CHECKPOINT_IDS;
   const sunoModelValid = reusingSong || draft.songSource !== 'suno' || isSunoModelValid(draft.suno.model);
-  const valid = draft.prompt.trim().length > 0 && authoringReady && sunoModelValid && (!orchestrated || !!orchestratorLlm.selectedProviderId);
+  const valid = !isTextOverLimit(draft.prompt, PROMPT_LIMIT) && !isTextOverLimit(draft.guidance, GUIDANCE_LIMIT) && draft.prompt.trim().length > 0 && authoringReady && sunoModelValid && (!orchestrated || !!orchestratorLlm.selectedProviderId);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -93,10 +97,10 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="mv-auto-prompt" className="block text-xs text-port-text-muted mb-1">Prompt</label>
-          <textarea
+          <LimitedTextarea
             id="mv-auto-prompt"
             rows={4}
-            maxLength={4000}
+            limit={PROMPT_LIMIT}
             value={draft.prompt}
             onChange={(e) => patch({ prompt: e.target.value })}
             placeholder="A courier crosses a rainy neon city at night — melancholic synthwave, a hopeful chorus."
@@ -170,10 +174,10 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
 
         <div>
           <label htmlFor="mv-auto-guidance" className="block text-xs text-port-text-muted mb-1">Guidance (optional)</label>
-          <textarea
+          <LimitedTextarea
             id="mv-auto-guidance"
             rows={2}
-            maxLength={4000}
+            limit={GUIDANCE_LIMIT}
             value={draft.guidance}
             onChange={(e) => patch({ guidance: e.target.value })}
             placeholder="Tone, pacing, what to avoid — the agent writes and plans against this."

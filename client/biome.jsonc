@@ -57,7 +57,7 @@
         "useAriaPropsForRole": "error",
         "useValidAriaProps": "error",
         // DraftNumber renders the caller's <input> through a render prop the rule cannot follow.
-        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["DraftNumber"] } },
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["DraftNumber", "LimitedTextarea"] } },
         "useKeyWithClickEvents": "error",
         "noNoninteractiveElementToInteractiveRole": "error",
         "useFocusableInteractive": "error",

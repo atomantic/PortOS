@@ -1,3 +1,5 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
+import { PROOF_NOTES_LIMIT } from './hooks/useMusicVideoProofReview.js';
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
 const fieldClass = 'mt-1 w-full rounded border border-port-border bg-port-bg p-2 text-sm';
 const timeFieldClass = 'mt-1 block w-24 rounded border border-port-border bg-port-bg p-2 text-sm';
@@ -51,7 +53,7 @@ export default function ProofReviewContent({ proof, fieldId, jump, saved, review
       {/* The review notes belong to a proof; with none to watch they would only be disabled clutter. */}
       {!proofNeedsRender && <>
       <label htmlFor={fieldId('playback-notes')} className="block text-sm">Notes (optional)
-        <textarea id={fieldId('playback-notes')} rows={2} maxLength={4000} disabled={playbackBlocked} value={playback.timecodedNotes} onChange={e => setPlayback({ timecodedNotes: e.target.value })} className={fieldClass}
+        <LimitedTextarea id={fieldId('playback-notes')} rows={2} limit={PROOF_NOTES_LIMIT} disabled={playbackBlocked} value={playback.timecodedNotes} onChange={e => setPlayback({ timecodedNotes: e.target.value })} className={fieldClass}
           placeholder="0:04 — turn lands on the downbeat" />
       </label>
       </>}

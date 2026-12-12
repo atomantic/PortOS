@@ -1,6 +1,6 @@
+import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import CreativeSetupPanel from '../CreativeSetupPanel.jsx';
-import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 
 /** Re-read the song style from its Suno link, for a song imported before excluded styles were kept. */
 function SongStyleFromSuno({ onRead, disabled }) {
@@ -50,11 +50,11 @@ export default function StoryDirection({ board }) {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label htmlFor="mv-concept" className="mb-1 block text-xs text-port-text-muted">Concept</label>
-            <AutoSizeTextarea
+            <LimitedTextarea autoSize
               id="mv-concept"
               value={conceptDraft.value}
               rows={2}
-              maxLength={8000}
+              limit={8000}
               onChange={conceptDraft.onChange}
               onBlur={conceptDraft.onBlur}
               placeholder="The broad creative direction, themes and story arc for the whole video."
@@ -63,11 +63,11 @@ export default function StoryDirection({ board }) {
           </div>
           <div>
             <label htmlFor="mv-style" className="mb-1 block text-xs text-port-text-muted">Visual style</label>
-            <AutoSizeTextarea
+            <LimitedTextarea autoSize
               id="mv-style"
               value={styleDraft.value}
               rows={2}
-              maxLength={2000}
+              limit={2000}
               onChange={styleDraft.onChange}
               onBlur={styleDraft.onBlur}
               placeholder="Art style, palette and mood, added to every frame and shot prompt."
@@ -80,11 +80,11 @@ export default function StoryDirection({ board }) {
                 <label htmlFor="mv-song-style" className="block text-xs text-port-text-muted">Song style</label>
                 {songStyleFromSuno && <SongStyleFromSuno onRead={songStyleFromSuno} disabled={locked || board.conceptSavePending > 0 || Object.hasOwn(board.conceptSaveFailures || {}, 'songStyle')} />}
               </div>
-              <AutoSizeTextarea
+              <LimitedTextarea autoSize
                 id="mv-song-style"
                 value={songStyleDraft.value}
                 rows={2}
-                maxLength={2000}
+                limit={2000}
                 onChange={songStyleDraft.onChange}
                 onBlur={songStyleDraft.onBlur}
                 placeholder="The song's Suno style. Excluded styles start with a minus."

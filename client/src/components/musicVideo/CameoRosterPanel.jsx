@@ -1,3 +1,4 @@
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { ImagePlus, Images, Trash2, X } from '../icons';
@@ -115,7 +116,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
       </div>
       <div>
         <label htmlFor={id('description')} className="text-[11px] text-port-text-muted">Description (for a breed, its ancestry)</label>
-        <textarea key={`desc-${cameo.description}`} id={id('description')} rows={2} defaultValue={cameo.description || ''} maxLength={4000} className={FIELD}
+        <LimitedTextarea key={`desc-${cameo.description}`} id={id('description')} rows={2} defaultValue={cameo.description || ''} limit={4000} className={FIELD}
           onBlur={(e) => blurSave('description', e.target.value)} />
       </div>
 
@@ -131,7 +132,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
           </div>
         </div>
         <label htmlFor={id('notes')} className="text-[11px] text-port-text-muted">Research notes</label>
-        <textarea key={`notes-${research.notes}`} id={id('notes')} rows={2} defaultValue={research.notes || ''} maxLength={8000} className={FIELD}
+        <LimitedTextarea key={`notes-${research.notes}`} id={id('notes')} rows={2} defaultValue={research.notes || ''} limit={8000} className={FIELD}
           onBlur={(e) => { if ((research.notes || '') !== e.target.value.trim()) save({ research: { notes: e.target.value.trim() } }); }} />
         <label htmlFor={id('sources')} className="text-[11px] text-port-text-muted">Sources (one link per line)</label>
         <textarea key={`sources-${(research.sources || []).map((s) => s.url).join(' ')}`} id={id('sources')} rows={2} className={FIELD}
