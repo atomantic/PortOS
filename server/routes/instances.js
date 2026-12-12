@@ -345,10 +345,8 @@ router.post('/peers/sync-categories', asyncHandler(async (req, res) => {
   const { changed } = await instances.applyReciprocalSync(data.instanceId, data.syncCategories, { fullSync: data.fullSync });
   // 200 even when the peer is unknown to us / nothing changed — this is a
   // best-effort convergence signal, not a command that must succeed. We return
-  // only `applied` (not the peer record) — the remote caller doesn't consume it,
-  // and echoing our peer entry would leak our stored proxy-credential metadata
-  // (username + hasPassword) for reaching them across the peer boundary, the
-  // same leak the /announce route guards against with redactPeerForWire.
+  // only `applied` so the sender can report the result without receiving our
+  // stored proxy-credential metadata (username + hasPassword).
   res.json({ applied: changed });
 }));
 

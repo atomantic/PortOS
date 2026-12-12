@@ -104,7 +104,8 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
   // when the peer was offline during an earlier toggle.
   const makeMutual = async () => {
     const result = await reciprocatePeer(peer.id).catch(() => null);
-    if (result?.ok) toast.success(`Asked ${peer.name} to sync the same categories back`);
+    if (result?.ok && result.applied === true) toast.success(`${peer.name} now syncs the same categories back`);
+    else if (result?.ok) toast.info(`The peer already matched or did not apply the changes. Check ${peer.name}.`);
     else if (result) toast.error(result?.error || result?.message || `Couldn't reach ${peer.name} to make sync mutual — try again when it's online`);
     onRefresh();
   };
@@ -157,7 +158,7 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
           <p className="text-[10px] text-gray-600 mb-1.5 leading-snug">
             {fullSync
               ? 'Categories are locked on while full mirror is enabled. Turn it off to choose categories individually.'
-              : <>Enabling a category syncs it both ways — we ask {peer.name || 'the peer'} to sync the same back automatically.</>}
+              : <>Category changes are automatically sent to {peer.name || 'the peer'} to apply in both directions.</>}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-1.5 mb-1.5">
             {/* Available whenever we know the peer's identity — NOT gated on

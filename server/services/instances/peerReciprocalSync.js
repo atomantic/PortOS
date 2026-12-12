@@ -4,11 +4,12 @@ import { autoSubscribePeerToAllRecords } from '../sharing/recordEvents.js';
 import { getSelf, loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
 import { DEFAULT_SYNC_CATEGORIES, PER_RECORD_CATEGORY_KINDS, allSyncCategoriesOn, hasOptedInCategory } from '../../lib/instanceSyncCategories.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 
+const RECIPROCAL_RESPONSE_MAX_BYTES = 64 * 1024;
 const reciprocalSyncQueue = createKeyCachedQueue();
 
 // Per-peer tail that serializes reciprocal-sync sends. Two rapid category
@@ -89,8 +90,7 @@ function sanitizeSyncCategories(input) {
  * but this keeps a misbehaving peer from churning our state).
  */
 export async function applyReciprocalSync(instanceId, categories, { fullSync } = {}) {
-  // The admitted peer's direction and categories are machine-local consent.
-  // Anonymous reciprocal callbacks must never broaden or revoke them.
+  // The route admits only an operator or a peer presenting its own credential.
   const sanitized = sanitizeSyncCategories(categories);
   // A fullSync-only signal (peer asking us to mirror everything) is valid even
   // if the category map didn't sanitize to anything actionable. An explicit
@@ -105,7 +105,7 @@ export async function applyReciprocalSync(instanceId, categories, { fullSync } =
   let changed = false;
   const peer = await withData(async (data, afterCommit) => {
     const entry = data.peers.find(p => p.instanceId === instanceId);
-    if (!entry || entry.syncSecret) return null;
+    if (!entry) return null;
     // Default the baseline so a partial stored map doesn't make absent-vs-false
     // diverge — otherwise sanitized adding `goals:false` to a `prev` missing
     // `goals` reads as a change (`false !== undefined`) and defeats the guard.
@@ -210,7 +210,7 @@ export async function applyReciprocalSync(instanceId, categories, { fullSync } =
  * Sender side: ask `peer` to enable `categories` toward us (mirror what we just
  * enabled toward them). Best-effort and fire-and-forget at the call site — a
  * peer that's offline or on an older version (404s the endpoint) just stays
- * one-directional until the next toggle. Returns `{ ok, reason }`.
+ * one-directional until the next toggle. Returns `{ ok: true, applied }` or `{ ok: false, reason }`.
  */
 export async function requestReciprocalSync(peer, categories, { fullSync } = {}) {
   const self = await getSelf();
@@ -233,12 +233,17 @@ export async function requestReciprocalSync(peer, categories, { fullSync } = {})
       // the all-on syncCategories map we sent. syncCategories defaults to {} so
       // the receiver's required-object schema still parses a fullSync-only send.
       body: JSON.stringify({ instanceId: self.instanceId, syncCategories: sanitized || {}, fullSync: fullSync === true }),
-      signal
+      signal,
+      maxBytes: RECIPROCAL_RESPONSE_MAX_BYTES,
     }, peer);
     if (res.ok) {
+      const body = await readPeerBody(res, 'json', {
+        maxBytes: RECIPROCAL_RESPONSE_MAX_BYTES,
+        idleTimeoutMs: PROBE_TIMEOUT_MS,
+      });
       const enabledList = sanitized ? Object.keys(sanitized).filter(k => sanitized[k]).join(',') : '';
       console.log(`🔁 Requested reciprocal sync from ${peerLogLabel()}: ${fullSync === false ? 'full-mirror-off' : (enabledList || 'none')}`);
-      return { ok: true };
+      return { ok: true, applied: body?.applied === true };
     }
     // 404 = peer predates this endpoint; not an error worth surfacing loudly.
     return { ok: false, reason: `http-${res.status}` };

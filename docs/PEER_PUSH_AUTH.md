@@ -14,10 +14,11 @@ or its network address does not authorize record ingestion.
    one-time setup request, and stores it locally. The secret is never shown in
    the browser or returned by either API. **Retry pairing** resends the existing
    secret; **Rotate pair secret** creates and sends a new one.
-3. Enable sync and the desired categories on each machine. Pairing admits
-   authenticated pushes but does not enable categories. Category and full-mirror
-   changes on one machine do not override the paired machine's local settings
-   through an anonymous reciprocal callback.
+3. Enable sync and choose the desired categories. Pairing alone does not enable
+   categories. Category and full-mirror changes are sent to the other machine
+   to mirror on its matching peer record. The reciprocal route accepts an
+   operator or the paired peer's own credential and refuses unauthenticated
+   remote callbacks.
 4. Use **Sync now** to retry pending records. A missing or mismatched secret
    returns `PEER_SYNC_AUTH_REQUIRED`; pair the peer from its **Instances** page.
    Disabled peers, non-inbound peers, sync-off peers, and disabled categories
@@ -26,7 +27,7 @@ or its network address does not authorize record ingestion.
 
 The one-time `POST /api/instances/peers/pair-secret` bootstrap accepts a verified
 instance-password Basic credential only for the caller's already-registered peer
-identity. A scoped peer token cannot call it or change local peer settings.
+identity. A scoped peer token cannot call it or change other local peer settings.
 Redirects are refused. The saved password is not included in the browser response;
 after the peer confirms the generated token, it can be removed from the peer card.
 
