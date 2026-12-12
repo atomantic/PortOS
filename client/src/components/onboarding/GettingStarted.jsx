@@ -122,7 +122,7 @@ function RecipeCard({ recipe, compact, data, refetch, saving, decide, onCoverage
 }
 
 export default function GettingStarted({ compact = false, onRecipes, showAccessError = false, groupConfigured = false }) {
-  const { data, error, refetch, updateData } = useSocketResource(read, { events: EVENTS });
+  const { data, error, refetch, updateData } = useSocketResource(read, { namespace: 'provider-readiness', events: EVENTS });
   const [saving, setSaving] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [query, setQuery] = useState('');

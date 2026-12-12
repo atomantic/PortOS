@@ -27,6 +27,7 @@ import {
   TerminalSquare,
   Wand2,
 } from '../icons';
+import { isSocketViewVisible, useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { applyRecommendedLocalSetup, getRecommendedLocalSetup } from '../../services/apiProviders.js';
 import {
@@ -43,7 +44,7 @@ import ConfirmModal from '../ui/ConfirmModal';
 import Banner from '../ui/Banner';
 import toast from '../ui/Toast';
 
-const SETUP_EVENTS = ['providers:changed', 'provider-readiness:changed', 'fleet-host:changed'];
+const SETUP_EVENTS = ['providers:changed', 'provider-readiness:changed'];
 const readSetup = ({ signal }) => getRecommendedLocalSetup({ silent: true, signal });
 
 const ACTION_ICONS = { download: Download, play: Play, terminal: TerminalSquare, wand: Wand2 };
@@ -143,6 +144,10 @@ export default function RecommendedLocalModelCard({
     namespace: 'provider-readiness',
     events: SETUP_EVENTS,
   });
+
+  useSocketEvent('fleet-host:changed', () => {
+    if (isSocketViewVisible()) refetch();
+  }, { namespace: 'fleet-host' });
 
   if (status?.configured?.isConfigured && !status.checkUnavailable && !loadError) return null;
   return <RecommendedLocalSteps {...{ status, loadError, refetch, runtimes, onInstallRuntime, onApplied }} />;

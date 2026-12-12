@@ -549,10 +549,12 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'fleet-host:changed': {
+    room: 'fleet-host',
     direction: 'server-to-client', summary: 'Local host readiness or setup changed; no credentials or records.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'fleet-host:usage:changed': {
+    room: 'fleet-host',
     direction: 'server-to-client', summary: 'Local queue or usage ledger changed; read the authenticated usage report.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
@@ -769,6 +771,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'system:health:changed': {
+    room: 'readiness',
     direction: 'server-to-client',
     summary: 'Invalidate health after a service change or changed shared readiness sample.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -779,6 +782,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     payloadSchema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } }, additionalProperties: false },
   },
   'capabilities:changed': {
+    room: 'readiness',
     direction: 'server-to-client',
     summary: 'Invalidate capabilities after a persisted change or changed readiness sample.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -839,6 +843,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'provider-readiness:changed': {
+    room: 'provider-readiness',
     direction: 'server-to-client',
     summary: 'Shared sample changed or failed; reconcile through the existing status endpoint.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },

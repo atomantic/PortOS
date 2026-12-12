@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
@@ -7,6 +7,13 @@ vi.mock('../services/apiAppShell.js', () => ({
   getCapabilities: vi.fn(),
 }));
 
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  const socket = new EventEmitter();
+  return { default: Object.assign(socket, { emit: vi.fn(socket.emit.bind(socket)) }) };
+});
+
+import socket from '../services/socket';
 import * as api from '../services/apiAppShell.js';
 import SetupBanner from './SetupBanner';
 
@@ -42,9 +49,9 @@ describe('SetupBanner', () => {
     expect(await screen.findByText('Finish setup: Enable MagicDNS and a ready AI provider.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Review setup' }));
     expect(await screen.findByRole('link', { name: 'Leave setup' })).toBeInTheDocument();
-    expect(api.getCapabilities).toHaveBeenCalledTimes(1);
+    expect(api.getCapabilities).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole('link', { name: 'Leave setup' }));
-    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalledTimes(3));
   });
 
   it('dismisses only the current setup state for the browser session', async () => {
@@ -55,17 +62,17 @@ describe('SetupBanner', () => {
 
     unmount();
     renderBanner();
-    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalledTimes(4));
     expect(screen.queryByRole('button', { name: 'Review setup' })).not.toBeInTheDocument();
   });
 
   it('reappears when setup progresses to a different incomplete state', async () => {
-    api.getCapabilities.mockResolvedValueOnce(incomplete);
+    api.getCapabilities.mockResolvedValue(incomplete);
     const { unmount } = renderBanner();
     await userEvent.click(await screen.findByRole('button', { name: 'Later' }));
     unmount();
 
-    api.getCapabilities.mockResolvedValueOnce({
+    api.getCapabilities.mockResolvedValue({
       ...incomplete,
       capabilities: incomplete.capabilities.map((entry) => entry.id === 'providers'
         ? { ...entry, summary: '1 enabled · sign-in required' }
@@ -84,5 +91,22 @@ describe('SetupBanner', () => {
     renderBanner();
     await waitFor(() => expect(api.getCapabilities).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Review setup' })).not.toBeInTheDocument();
+    expect(socket.emit).not.toHaveBeenCalledWith('readiness:subscribe');
+  });
+
+  it('hides on a readiness event and releases the subscription', async () => {
+    api.getCapabilities.mockResolvedValue(incomplete);
+    renderBanner();
+    expect(await screen.findByRole('button', { name: 'Review setup' })).toBeInTheDocument();
+    expect(socket.emit).toHaveBeenCalledWith('readiness:subscribe');
+
+    api.getCapabilities.mockResolvedValue({ ...incomplete, setup: { complete: true } });
+    await act(async () => { socket.emit('capabilities:changed', {}); });
+
+    expect(screen.queryByRole('button', { name: 'Review setup' })).not.toBeInTheDocument();
+    expect(socket.emit).toHaveBeenCalledWith('readiness:unsubscribe');
+    socket.emit.mockClear();
+    await act(async () => { socket.emit('connect'); });
+    expect(socket.emit).not.toHaveBeenCalledWith('readiness:subscribe');
   });
 });

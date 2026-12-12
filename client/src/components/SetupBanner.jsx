@@ -9,6 +9,7 @@ import { getCapabilities } from '../services/apiAppShell.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
 import Banner from './ui/Banner';
 
+const setupIsIncomplete = data => data?.setup?.complete === false;
 const CAPABILITY_EVENTS = ['capabilities:changed'];
 const DISMISSED_KEY = 'portos-setup-banner-dismissed';
 
@@ -25,7 +26,11 @@ export default function SetupBanner() {
     if (started.current) return read();
     started.current = true;
     return readShellBootstrap('setup', read);
-  }, { events: CAPABILITY_EVENTS });
+  }, {
+    namespace: 'readiness',
+    events: CAPABILITY_EVENTS,
+    subscribeWhen: setupIsIncomplete,
+  });
 
   useEffect(() => {
     if (wasOnSetupPage.current && !onSetupPage) void refetch();

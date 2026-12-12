@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const providerApi = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ vi.mock('../install/RuntimeInstallModal', () => ({
 
 import RecommendedLocalModelCard from './RecommendedLocalModelCard';
 import GettingStarted from '../onboarding/GettingStarted.jsx';
+import socket from '../../services/socket';
 
 const appleSplashStatus = {
   recommendation: {
@@ -138,6 +139,23 @@ describe('RecommendedLocalModelCard', () => {
       { silent: true },
     ));
     expect(onApplied).toHaveBeenCalled();
+  });
+
+  it('refreshes recommended setup when the fleet host changes', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue(appleSplashStatus);
+    const { unmount } = render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /Install & start Splash/ })).toBeInTheDocument();
+    expect(socket.emit).toHaveBeenCalledWith('fleet-host:subscribe');
+
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({
+      ...appleSplashStatus, configured: { isConfigured: true },
+    });
+    const [, changed] = socket.on.mock.calls.find(([event]) => event === 'fleet-host:changed');
+    await act(async () => { changed({}); });
+    expect(screen.queryByRole('button', { name: /Install & start Splash/ })).not.toBeInTheDocument();
+
+    unmount();
+    expect(socket.emit).toHaveBeenCalledWith('fleet-host:unsubscribe');
   });
 
   it('does not offer setup actions when the recommendation check could not verify this machine', async () => {
