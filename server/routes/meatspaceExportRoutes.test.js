@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { verifyMortalLoomStore } from '../services/mortalLoomSchema.js';
 
 vi.mock('../services/meatspace/meatspaceDailyLog.js', () => ({ readLocalDailyLog: vi.fn() }));
 vi.mock('../services/meatspace/meatspace.js', () => ({ getConfig: vi.fn() }));
@@ -33,8 +34,15 @@ beforeEach(() => {
     birthDate: '1980-02-03', sex: 'female',
     lifestyle: { smokingStatus: 'never', exerciseMinutesPerWeek: 180 },
   });
-  getBloodTests.mockResolvedValue({ tests: [{ date: '2026-01-02', glucose: 91 }] });
-  getEpigeneticTests.mockResolvedValue({ tests: [{ date: '2026-01-03', chronologicalAge: 46, biologicalAge: 44 }] });
+  getBloodTests.mockResolvedValue({ tests: [{
+    id: 'a12b3456-7890-4abc-8def-1234567890ab', date: '2026-01-02', glucose: 91,
+    novelAnalyte: 4.25, createdAt: '2026-01-03T00:00:00Z', updatedAt: '2026-01-04T00:00:00Z',
+    aliasIds: ['a12b3456-7890-4abc-8def-1234567890ac'],
+  }] });
+  getEpigeneticTests.mockResolvedValue({ tests: [
+    { date: '2026-01-03', chronologicalAge: 46, biologicalAge: 44 },
+    { date: '2026-01-04', biologicalAge: 43 },
+  ] });
   getEyeExams.mockResolvedValue({ exams: [{ date: '2026-01-04', leftSphere: -1.25 }] });
   readLocalDailyLog.mockResolvedValue({ entries: [
     { date: '2026-01-05', alcohol: { drinks: [{ name: 'Wine', oz: 5, abv: 13, count: 0 }] }, nicotine: { items: [{ product: 'gum', mgPerUnit: 2, count: 2 }] }, body: { weightLbs: 150, fatPct: 20 } },
@@ -55,8 +63,16 @@ describe('GET /api/meatspace/export/mortalloom', () => {
     expect(response.body.profile.lifestyle).toMatchObject({ exerciseMinutesPerWeek: 180, sleepHoursPerNight: 7.5 });
     expect(response.body.alcoholDrinks[0]).toMatchObject({ name: 'Wine', count: 1, date: '2026-01-05' });
     expect(response.body.nicotineEntries[0]).toMatchObject({ product: 'gum', count: 2 });
-    expect(response.body.bloodTests[0]).toMatchObject({ date: '2026-01-02', markers: { glucose: 91 } });
+    expect(response.body.bloodTests[0]).toMatchObject({
+      id: 'A12B3456-7890-4ABC-8DEF-1234567890AB', date: '2026-01-02',
+      markers: { glucose: 91, novelAnalyte: 4.25 },
+    });
+    expect(Object.values(response.body.bloodTests[0].markers).every(value => typeof value === 'number')).toBe(true);
+    expect(verifyMortalLoomStore(response.body)).toBe(response.body);
+    const repeatedExport = await request(makeApp()).get('/api/meatspace/export/mortalloom');
+    expect(repeatedExport.body.bloodTests[0].id).toBe(response.body.bloodTests[0].id);
     expect(response.body.epigeneticTests[0]).toMatchObject({ chronologicalAge: 46, biologicalAge: 44, paceOfAging: null });
+    expect(response.body.epigeneticTests).toHaveLength(1);
     expect(response.body.eyeExams[0]).toMatchObject({ leftSphere: -1.25, rightSphere: null });
     expect(response.body.bodyEntries).toEqual([{ id: expect.any(String), date: '2026-01-05', weightLbs: 150, bodyFatPct: 20 }]);
     expect(response.body.alcoholPresets[0]).toMatchObject({ name: 'Beer', oz: 12, abv: 5 });
@@ -77,7 +93,7 @@ describe('GET /api/meatspace/export/mortalloom', () => {
     readLocalDailyLog.mockResolvedValue({ entries: [{ date: '2026-02-01' }] });
     getCustomDrinks.mockResolvedValue([]);
     getCustomProducts.mockResolvedValue([]);
-    getGoals.mockResolvedValue({ goals: [{ title: 'Archive', status: 'archived', urgency: 0.2, checkIns: [], progressHistory: [{ timestamp: '2026-02-01T10:00:00Z', value: 80 }], milestones: [{ title: 'Done', completedAt: '2026-02-02T00:00:00Z' }] }] });
+    getGoals.mockResolvedValue({ goals: [{ title: 'Archive', status: 'archived', urgency: 0.2, createdAt: '2026-02-01T00:00:00Z', checkIns: [], progressHistory: [{ timestamp: '2026-02-01T10:00:00Z', value: 80 }], milestones: [{ title: 'Done', completedAt: '2026-02-02T00:00:00Z' }] }] });
 
     const response = await request(makeApp()).get('/api/meatspace/export/mortalloom');
 
