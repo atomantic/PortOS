@@ -46,7 +46,9 @@ export default function JobDetailsPanel({ job, recordLabel, providers, onDelete,
         </details>
       )}
       <JobNotepad jobId={job.id} jobName={job.name} />
-      {isConfirming(job.id) ? (
+      {job.builtIn ? (
+        <p className="text-xs text-gray-400">Built-in job. Turn it off to stop it.</p>
+      ) : isConfirming(job.id) ? (
         <InlineConfirmRow
           autoFocus
           aria-label={`Confirm delete job ${recordLabel}`}

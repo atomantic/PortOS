@@ -1,6 +1,5 @@
 /**
- * Job notepad routes (#17392) at the HTTP boundary with the real notepad service on the file backend.
- * Only the job lookup is mocked; cap enforcement, validation and 404s come from the real route + service.
+ * Job deletion and notepad routes at the HTTP boundary with isolated file stores.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -11,10 +10,16 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-job-notepad-routes-') }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: vi.fn(), reviveBlockedTask: vi.fn() }));
 vi.mock('../services/cos/cos.js', () => ({ forceSpawnTask: vi.fn() }));
-vi.mock('../services/autonomousJobs.js', () => ({ getJob: vi.fn(async (id) => (id === 'job-1' ? { id } : null)) }));
+vi.mock('../services/autonomousJobs.js', async () => {
+  const crud = await import('../services/autonomousJobs/crud.js');
+  return { ...crud, getJob: async (id) => (id === 'job-1' ? { id } : crud.getJob(id)) };
+});
+vi.mock('../services/autonomousJobs/incidents.js', () => ({ listJobIncidents: async () => [] }));
+vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 
 const { default: jobRoutes } = await import('./cosJobRoutes.js');
 const { clearJobNotes, resetJobNotepadStore } = await import('../services/autonomousJobs/notepad.js');
+const { recordJobExecution } = await import('../services/autonomousJobs.js');
 const { MAX_VALUE_BYTES } = await import('../lib/autonomousJobNotepad.js');
 
 const app = express();
@@ -68,5 +73,45 @@ describe('job notepad routes', () => {
     expect((await request(app).get('/api/cos/jobs/missing/notepad')).status).toBe(404);
     expect((await request(app).put('/api/cos/jobs/missing/notepad/a').send({ value: 'x' })).status).toBe(404);
     expect((await request(app).get('/api/cos/jobs/job-1/notepad/absent')).status).toBe(404);
+  });
+});
+
+describe('job deletion routes', () => {
+  it('refuses built-in deletion and preserves settings, run history, and notes', async () => {
+    const url = '/api/cos/jobs/job-system-health-check';
+    const updated = await request(app).put(url).send({ enabled: false, interval: 'weekly', scheduledTime: '09:20' });
+    expect(updated.status).toBe(200);
+    await recordJobExecution('job-system-health-check');
+    const pad = await request(app).put(`${url}/notepad/cursor`).send({ value: 'Keep this cursor' });
+    expect(pad.status).toBe(200);
+    const before = (await request(app).get(url)).body;
+    expect(before).toMatchObject({ enabled: false, interval: 'weekly', scheduledTime: '09:20', runCount: 1, lastRun: expect.any(String) });
+
+    const deletion = await request(app).delete(url);
+
+    expect(deletion.status).toBe(400);
+    expect(deletion.body.code).toBe('BUILTIN_JOB_NOT_DELETABLE');
+    expect(before.builtIn).toBe(true);
+    expect((await request(app).get(url)).body).toEqual(before);
+    expect((await request(app).get(`${url}/notepad`)).body).toEqual(pad.body);
+  });
+
+  it('lists built-in jobs by catalog identity and removes a custom job after successful deletion', async () => {
+    const url = '/api/cos/jobs';
+    const created = await request(app).post(url).send({ name: 'Custom job', interval: 'daily', promptTemplate: 'Run a custom check' });
+    expect(created.status).toBe(200);
+    const { id } = created.body.job;
+    const before = await request(app).get(url);
+    expect(before.status).toBe(200);
+    expect(before.body.jobs.find(job => job.id === 'job-system-health-check')?.builtIn).toBe(true);
+    expect(before.body.jobs.find(job => job.id === id)?.builtIn).toBe(false);
+
+    const deletion = await request(app).delete(`${url}/${id}`);
+
+    expect(deletion.status).toBe(200);
+    expect(deletion.body).toEqual({ success: true });
+    const after = await request(app).get(url);
+    expect(after.status).toBe(200);
+    expect(after.body.jobs.some(job => job.id === id)).toBe(false);
   });
 });

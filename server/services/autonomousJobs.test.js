@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { join } from 'node:path'
 
 // This suite owns scheduler time, not settings or credential I/O.
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }))
@@ -99,7 +100,9 @@ import {
   executeScriptJob,
   initJobs
 } from './autonomousJobs.js'
-import { readJSONFile, atomicWrite } from '../lib/fileUtils.js'
+import { readJSONFile, atomicWrite, PATHS } from '../lib/fileUtils.js'
+import { JOBS_FILE } from './autonomousJobs/constants.js'
+import { getJobNotepad } from './autonomousJobs/notepad.js'
 import { listStoredAgentStatuses } from './cos/cosAgentRepository.js'
 import { cosEvents } from './cos/cosEvents.js'
 import { checkAndPrompt } from './autobiography.js'
@@ -1032,13 +1035,39 @@ describe('autonomousJobs', () => {
   })
 
   describe('deleteJob', () => {
-    it('deletes existing job', async () => {
-      const result = await deleteJob('job-test-1')
+    it('refuses to delete a built-in job before reading or writing its record or notepad', async () => {
+      const id = 'job-system-health-check'
+      const updatedAt = '2025-02-01T00:00:00.000Z'
+      const settings = { enabled: false, interval: 'weekly', intervalMs: 604_800_000, runCount: 3, lastRun: updatedAt }
+      const defaults = await getJob(id)
+      const jobs = { ...mockJobsData, jobs: [{ ...defaults, ...settings, updatedAt }] }
+      const notepadFile = join(PATHS.data, 'autonomous-job-notepads.json')
+      const note = { value: 'Keep this cursor', updatedAt }
+      readJSONFile.mockImplementation(async file => structuredClone(file === notepadFile ? { [id]: { cursor: note } } : jobs))
+      const jobBefore = await getJob(id)
+      const notepadBefore = await getJobNotepad(id)
+      expect(jobBefore).toMatchObject(settings)
+      expect(notepadBefore.notes).toEqual([{ key: 'cursor', ...note }])
+      vi.clearAllMocks()
+
+      await expect(deleteJob(id)).rejects.toMatchObject({ status: 400, code: 'BUILTIN_JOB_NOT_DELETABLE' })
+
+      expect(readJSONFile).not.toHaveBeenCalled()
+      expect(atomicWrite).not.toHaveBeenCalled()
+      expect(cosEvents.emit).not.toHaveBeenCalled()
+      expect(await getJob(id)).toEqual(jobBefore)
+      expect(await getJobNotepad(id)).toEqual(notepadBefore)
+    })
+
+    it('deletes an existing custom job', async () => {
+      const id = 'job-test-1'
+      const result = await deleteJob(id)
 
       expect(result).toBe(true)
-      expect(cosEvents.emit).toHaveBeenCalledWith('jobs:deleted', {
-        id: 'job-test-1'
-      })
+      expect(atomicWrite).toHaveBeenCalledWith(JOBS_FILE, expect.objectContaining({ jobs: expect.any(Array) }))
+      const [, savedJobs] = atomicWrite.mock.calls.find(([file]) => file === JOBS_FILE)
+      expect(savedJobs.jobs.some(job => job.id === id)).toBe(false)
+      expect(cosEvents.emit).toHaveBeenCalledWith('jobs:deleted', { id })
     })
 
     it('returns false for non-existent job', async () => {
