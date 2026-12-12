@@ -545,6 +545,38 @@ describe('<CodePanel>', () => {
     expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
     expect(screen.queryByText(/not a simple stack/)).toBeNull();
   });
+  it('clears frame errors when loading a saved Strudel song and when Undo restores the earlier song', async () => {
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+    const first = 's("bd*4")';
+    listCodeSongs.mockResolvedValueOnce({ items: [
+      { trackId: 'track-a', renderId: 'render-a', title: 'First song', language: 'strudel' },
+    ], total: 2 });
+    getTrack
+      .mockResolvedValueOnce({ id: 'track-a', title: 'First song', renders: [{ id: 'render-a', codeProvenance: { language: 'strudel', source: first } }] });
+    render(<Toaster />);
+    const onSongLoaded = vi.fn();
+    const panel = renderPanel({ layout: 'studio', defaultLanguage: 'strudel', onSongLoaded });
+    vi.spyOn(frame().contentWindow, 'postMessage').mockImplementation(() => {});
+    await act(async () => {});
+    await fromFrame({ type: 'ready' });
+    await fromFrame({ type: 'error', message: 'old song failed' });
+    expect(screen.getByRole('alert')).toHaveTextContent('old song failed');
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
+    fireEvent.click(await screen.findByRole('option', { name: /First song/ }));
+    await waitFor(() => expect(screen.getByLabelText('Strudel code')).toHaveValue(first));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await fromFrame({ type: 'error', message: 'loaded song failed' });
+    expect(screen.getByRole('alert')).toHaveTextContent('loaded song failed');
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    expect(onSongLoaded).toHaveBeenLastCalledWith(null);
+    await act(async () => { toast.dismiss(); });
+    panel.unmount();
+  });
 });
 
 describe('strudelFrame controller', () => {
