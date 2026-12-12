@@ -21,6 +21,8 @@
  *   except the currently-selected one (so a pinned-but-disabled provider still shows
  *   its value). A saved id absent from the caller's list remains visible as
  *   an unavailable option while the user chooses a replacement.
+ * @param {Array} [props.knownProviders] - The full registry when the caller
+ *   already has it, used only to label saved presets outside its option list.
  * @param {string} props.selectedProviderId - Currently selected provider ID
  * @param {string} [props.effectiveProviderId] - The provider a blank selection
  *   actually resolves to at run time (the install's active provider). The select
@@ -152,7 +154,7 @@ function ModelOption({ model, provider, modelAllowed, capability, unlistedModel 
 
 export default function ProviderModelSelector(props) {
   const {
-    selectedProviderId, effectiveProviderId, selectedModel = '', availableModels = [],
+    selectedProviderId, effectiveProviderId, knownProviders, selectedModel = '', availableModels = [],
     onProviderChange, onModelChange, id: idProp, 'aria-describedby': describedBy,
     label = 'Provider', modelLabel = 'Model', disabled = false, loading = false, modelDisabled = false,
     compact = false, dense = false, emptyProviderOption, emptyModelOption,
@@ -175,7 +177,10 @@ export default function ProviderModelSelector(props) {
   const needsComposite = !listedProvider && isCompositeProviderId(lookupId);
   const missingPresetId = !loading && selectedProviderId && !isCompositeProviderId(selectedProviderId)
     && !providerList.some((p) => p.id === selectedProviderId) ? selectedProviderId : null;
-  const presetLookup = useMissingPreset(missingPresetId);
+  const fetchedPreset = useMissingPreset(knownProviders ? null : missingPresetId);
+  const presetLookup = knownProviders
+    ? { record: knownProviders.find((provider) => provider.id === missingPresetId) }
+    : fetchedPreset;
   const catalog = useProviderCatalog(needsComposite);
   const selectedProvider = listedProvider || (needsComposite ? catalog.resolveRef(lookupId) : undefined) || undefined;
   // A blank model ("Default model") runs the provider's own defaultModel, which
