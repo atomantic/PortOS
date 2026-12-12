@@ -11,7 +11,7 @@ import sharp from 'sharp';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
 import { _cleanupTestBrowser, _createTestArtifactsRoot, _waitForTestChrome } from '../htmlComposition/testBrowserCleanup.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
@@ -52,6 +52,7 @@ const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
 const canRun = browserSuiteCanRun('Code Animation frame-exact export', { Chrome: chrome, ffmpeg, ffprobe }, { onUnavailable: cleanupTempDataRoots });
 
+const asciiWork = ownTestBodies(it);
 const WIDTH = 1280;
 const HEIGHT = 720;
 const FPS = 12;
@@ -125,9 +126,14 @@ const asciiRequest = () => {
   return request(app);
 };
 
+// A short stripe sample has the gradient and marker the test needs, while the
+// preset still exports the full 1280 × 720 canvas and all 96 frames.
+const STRIPE_ROWS = 15;
+const GLYPH_SIZE = 16;
+
 async function stripeTexture() {
-  const width = 80;
-  const height = 45;
+  const width = WIDTH / GLYPH_SIZE;
+  const height = STRIPE_ROWS;
   const rgb = Buffer.alloc(width * height * 3);
   // Cyan and orange vertical bands give a known luminance gradient in x.
   for (let x = 0; x < width; x++) {
@@ -141,8 +147,9 @@ async function stripeTexture() {
 }
 
 const markerCentroid = async (png) => {
+  const centeredTop = (HEIGHT - STRIPE_ROWS * GLYPH_SIZE) / 2;
   const { data, info } = await sharp(png).removeAlpha()
-    .extract({ left: 16, top: 4 * 16, width: 16, height: 48 }).raw().toBuffer({ resolveWithObject: true });
+    .extract({ left: GLYPH_SIZE, top: centeredTop + 4 * GLYPH_SIZE, width: GLYPH_SIZE, height: 3 * GLYPH_SIZE }).raw().toBuffer({ resolveWithObject: true });
   let weight = 0;
   let x = 0;
   let y = 0;
@@ -183,7 +190,10 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
     // termination (10s) budgets without cutting off evidence.
   }, 45000);
 
-  afterAll(() => _cleanupTestBrowser({ browser, proc, artifacts, cleanup: cleanupTempDataRoots, detachedProcessGroupId: detachedChromeProcessGroupId() }), 25000);
+  afterAll(async () => {
+    try { await asciiWork.drain(); }
+    finally { await _cleanupTestBrowser({ browser, proc, artifacts, cleanup: cleanupTempDataRoots, detachedProcessGroupId: detachedChromeProcessGroupId() }); }
+  }, 25000);
 
   it('exports duration × fps unique frames from a slow renderFrame, matching direct screenshots, as BT.709 H.264 with the controls hidden', async () => {
     state.html = FIXTURE;
@@ -254,7 +264,7 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
     expect(shots[0]).toBe(shots[2]);
     expect(shots[0]).not.toBe(shots[1]);
   }, 120000);
-  it('uploads and renders an offline ASCII image loop with directional glyph motion, source colors and a seamless MP4', async () => {
+  asciiWork.it('uploads and renders an offline ASCII image loop with directional glyph motion, source colors and a seamless MP4', async ({ signal }) => {
     const api = asciiRequest();
     const input = await stripeTexture();
     const upload = await api.post('/api/uploads').send({ filename: 'stripes.png', data: input.toString('base64') });
@@ -264,7 +274,7 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
     const { directory } = start.body;
     expect(enqueueJob).toHaveBeenCalledWith({ kind: 'html-composition', params: { directory } });
 
-    const page = await openComposition(directory);
+    const page = await openComposition(directory, { signal });
     try {
       const stillAt = async (time) => Buffer.from(await page.evaluate(`(() => {
         globalThis.portosComposition.seek(${time});
@@ -301,16 +311,17 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
       throw error;
     }
 
-    const result = await renderComposition({ directory, jobId: start.body.jobId });
+    const result = await renderComposition({ directory, jobId: start.body.jobId, signal });
     const video = join(PATHS.videos, result.filename);
     const { streams } = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', video]));
     expect(streams).toEqual([expect.objectContaining({ codec_name: 'h264', width: WIDTH, height: HEIGHT, r_frame_rate: '24/1', nb_frames: '96' })]);
-    const bytes = decodeRaw(video, ['-vf', 'scale=320:180:flags=area']);
+    // ffprobe verifies the full stream length. Pipe just the seam samples.
+    const bytes = decodeRaw(video, ['-vf', "select='eq(n,0)+eq(n,1)+eq(n,95)',scale=320:180:flags=area", '-fps_mode', 'passthrough']);
     const previewFrameBytes = 320 * 180 * 3;
-    expect(bytes.length / previewFrameBytes).toBe(96);
+    expect(bytes.length / previewFrameBytes).toBe(3);
     const first = bytes.subarray(0, previewFrameBytes);
     const second = bytes.subarray(previewFrameBytes, 2 * previewFrameBytes);
-    const last = bytes.subarray(95 * previewFrameBytes);
+    const last = bytes.subarray(2 * previewFrameBytes);
     // The final encoded frame advances to the first like a normal step.
     const seam = meanAbsDiff(first, last);
     const firstStep = meanAbsDiff(first, second);

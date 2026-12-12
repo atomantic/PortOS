@@ -1194,12 +1194,12 @@ describe('GitHub repository sync account selection', () => {
     mock.spawn.mockImplementation(() => childReturning('example-user'));
 
     await Promise.all([
-      updateRepoFlags('example-user/example-repo', { flags: { npmProject: true } }),
+      updateRepoFlags('example-user/example-repo', { flags: { deploy: true } }),
       updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] }),
     ]);
 
     expect(persistedRepos().repos['example-user/example-repo']).toMatchObject({
-      flags: { npmProject: true },
+      flags: { deploy: true },
       managedSecrets: ['EXAMPLE_SECRET'],
     });
   });

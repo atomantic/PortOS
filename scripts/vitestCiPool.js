@@ -45,6 +45,8 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
   'routes/catalogGreyboxViewer.browser.test.js',
   // Poster readout captures real Chrome pixels under the same quiet policy.
   'services/codeAnimation/poster.realBrowser.test.js',
+  // The 96-frame ASCII export also shares capture and encoder resources.
+  'services/codeAnimation/export.realBrowser.test.js',
   // Exact SVG-filter screenshots hit the 30s CI budget alongside parallel tests.
   'lib/filmLook.browser.test.js',
   'lib/filmLookGpu.browser.test.js',
