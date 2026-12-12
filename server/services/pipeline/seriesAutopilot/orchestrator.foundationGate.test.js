@@ -865,6 +865,57 @@ describe('autopilot conductor', () => {
     expect(autopilot.__testing.runs.get(seriesId)?.lastPayload?.discardedFindings).toEqual([]);
   });
 
+  it.each(['success', 'rejection', 'local validation'])('counts only observed pre-arc character calls on %s', async outcome => {
+    const { runCharacterFoundation } = await import('./foundationGate.js');
+    const { seriesId } = await seedComplete();
+    h.recordDomainUsage.mockClear();
+    h.establishCharacterFoundation.mockImplementationOnce(async (_id, opts) => {
+      if (outcome !== 'local validation') {
+        for (const id of ['first', 'retry', 'validation']) {
+          opts.onRunCreated(id);
+          opts.onRunSettled(id);
+        }
+      }
+      if (outcome !== 'success') throw Object.assign(new Error('Invalid patch'), { code: 'CHARACTER_REPAIR_INVALID' });
+      return { applied: true, ran: true };
+    });
+    const result = await runCharacterFoundation(seriesId, { seriesId, options: {}, runState: {} });
+    if (outcome === 'local validation') expect(h.recordDomainUsage).not.toHaveBeenCalled();
+    else expect(h.recordDomainUsage).toHaveBeenCalledWith('cos', { actions: 3 });
+    if (outcome !== 'success') expect(result.pauseKind).toBe('inapplicable');
+  });
+
+  it.each([true, false])('bills all character repair calls when the patch returns normally = %s', async succeeds => {
+    state.foundationScore = 7;
+    state.foundationDimensionScores = { worldbuilding: 9, character: 3, structure: 9, craft: 9 };
+    h.recordDomainUsage.mockClear();
+    applyFoundationFix.mockImplementationOnce(async (_id, _dimension, opts) => {
+      for (const id of ['first', 'retry', 'validation']) {
+        opts.onRunCreated(id);
+        opts.onRunSettled(id);
+      }
+      if (!succeeds) throw Object.assign(new Error('Invalid patch'), { code: 'CHARACTER_REPAIR_INVALID' });
+      return { applied: true };
+    });
+    const { seriesId } = await seedComplete();
+    await autopilot.startSeriesAutopilot(seriesId, { maxFoundationRounds: 2, foundationThreshold: 9 });
+    await waitFor(runFinished(seriesId));
+    expect(applyFoundationFix).toHaveBeenCalledWith(seriesId, 'character', expect.any(Object));
+    expect(h.recordDomainUsage).toHaveBeenCalledWith('cos', { actions: 3 });
+  });
+
+  it('distinguishes a rejected character patch from provider failure', async () => {
+    state.foundationScore = 3;
+    state.foundationDimensionScores = { worldbuilding: 9, character: 3, structure: 9, craft: 9 };
+    applyFoundationFix.mockRejectedValueOnce(Object.assign(new Error('Chunk exceeded its allowance'), { code: 'CHARACTER_REPAIR_INVALID' }));
+    const { seriesId } = await seedComplete();
+    await autopilot.startSeriesAutopilot(seriesId, { maxFoundationRounds: 3 });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', pauseKind: 'inapplicable', reason: 'Chunk exceeded its allowance',
+    });
+  });
+
   it('foundation gate: a repair that throws pauses the run instead of erroring it away', async () => {
     state.foundationScore = 3;
     applyFoundationFix.mockRejectedValueOnce(new Error('TUI run timed out after 600000ms'));

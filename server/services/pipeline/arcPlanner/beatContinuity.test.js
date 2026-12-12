@@ -7,12 +7,14 @@ import * as seasonsSvc from '../seasons.js';
 import * as seriesSvc from '../series.js';
 import { visualReady } from '../seriesAutopilot/stepResolver.js';
 import { stageContentOf } from '../textStages.js';
-import { applyBeatResolutions } from './beatContinuity.js';
+import { runStagedLLM } from '../../stageRunner.js';
+import { applyBeatResolutions, resolveBeatContinuity } from './beatContinuity.js';
 import { buildBeatContinuityContext, shapeBeatResolutions } from './context.js';
 
 vi.mock('../../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-beat-continuity-'),
 }));
+vi.mock('../../stageRunner.js', async (original) => ({ ...await original(), runStagedLLM: vi.fn() }));
 vi.mock('../../instances.js', () => mockNoPeers());
 vi.mock('../../sharing/peerSync.js', () => mockNoPeerSync());
 
@@ -28,6 +30,18 @@ afterAll(async () => {
 const ready = (output) => ({ status: 'ready', output });
 
 describe('beat-continuity resolve (#1510)', () => {
+  owned.it('links the initial judgment and repair calls to their autopilot run', async () => {
+    const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    await seriesSvc.updateSeries(series.id, { arc: { logline: 'A', summary: 'Sum' } });
+    const hooks = { onRunCreated: vi.fn(), onRunSettled: vi.fn() };
+    runStagedLLM.mockResolvedValueOnce({ content: { issues: [{ severity: 'high', location: 'episode:1', problem: 'Missing setup' }] } })
+      .mockResolvedValueOnce({ content: { episodes: [] } });
+    await resolveBeatContinuity(series.id, hooks);
+    for (const stage of ['pipeline-beat-continuity', 'pipeline-beat-continuity-resolve']) {
+      expect(runStagedLLM).toHaveBeenCalledWith(stage, expect.anything(), expect.objectContaining(hooks));
+    }
+  });
+
   owned.it('buildBeatContinuityContext renders beats into the tree and counts beat-bearing issues', async () => {
     const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });
     await seriesSvc.updateSeries(series.id, { arc: { logline: 'A', summary: 'Sum' } });

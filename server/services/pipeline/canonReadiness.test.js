@@ -179,6 +179,21 @@ describe('checkIssueCanonReadiness (matches the visual source)', () => {
 });
 
 describe('checkSeriesCanonReadiness (roll-up)', () => {
+  it('checks only the specified pilot without weakening the series-wide report', async () => {
+    canon = { characters: [], places: [], objects: [] };
+    const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    const pilot = await issuesSvc.createIssue({ seriesId: series.id, title: 'I1', number: 1 });
+    await issuesSvc.updateStage(pilot.id, 'comicScript', { status: 'ready', output: 'PAGE 1\nPANEL 1\nRain falls.' });
+    const later = await issuesSvc.createIssue({ seriesId: series.id, title: 'I2', number: 2 });
+    const report = await checkSeriesCanonReadiness(series.id, { issueId: pilot.id });
+    expect(report.ready).toBe(true);
+    expect(report.issues.map((issue) => issue.issueId)).toEqual([pilot.id]);
+    expect((await checkSeriesCanonReadiness(series.id)).blockingIssues).toMatchObject([
+      { issueId: later.id, missingSourceStages: ['comicScript'] },
+    ]);
+    await expect(checkSeriesCanonReadiness(series.id, { issueId: 'missing' })).rejects.toThrow(/no longer belongs/);
+  });
+
   it('aggregates undescribed drawn nouns across issues', async () => {
     canon = { characters: [{ id: 'c1', name: 'Aria', physicalDescription: '' }], places: [], objects: [] };
     const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });

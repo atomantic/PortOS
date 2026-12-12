@@ -13,6 +13,8 @@
  * and land via the legacy-jobId fallback below.
  */
 
+import { join } from 'node:path';
+import { GALLERY_IMAGE_EXTENSIONS, PATHS, isSafeFilename } from '../../lib/fileUtils.js';
 import { parseComicPagesOwner, slotKeyForVariant } from './owners.js';
 import { createFilenameHook } from './filenameHookFactory.js';
 import { buildRenderSlot } from './visualStages.js';
@@ -34,11 +36,26 @@ const legacySlotRecord = (slotKey, job, filename, legacyPrompt) =>
     height: job.params?.height,
   });
 
+// A requested canvas is only a hint to some image providers. Stamp the
+// decoded dimensions when available, leaving the original request on the job.
+async function renderedSize(filename) {
+  if (!isSafeFilename(filename, GALLERY_IMAGE_EXTENSIONS)) return null;
+  try {
+    const { default: sharp } = await import('sharp');
+    const info = await sharp(join(PATHS.images, filename)).metadata();
+    return info.width && info.height ? { width: info.width, height: info.height } : null;
+  } catch {
+    // A missing decoder or inaccessible file must not lose the completion.
+    return null;
+  }
+}
+
 const hook = createFilenameHook({
   name: 'comicPages',
   stageId: 'comicPages',
   parseOwner: parseComicPagesOwner,
-  applyFilename: (currentStage, parsed, job, filename) => {
+  prepareStamp: renderedSize,
+  applyFilename: (currentStage, parsed, job, filename, size) => {
     const slotKey = slotKeyForVariant(parsed.variant);
     // Cover and backCover share the exact same slot shape, so the
     // stamp/migrate logic is identical — only the field name on
@@ -55,7 +72,7 @@ const hook = createFilenameHook({
       // with the older filename.
       if (record[slotKey]?.jobId === job.id) {
         return {
-          patch: { [field]: { ...record, [slotKey]: { ...record[slotKey], filename } } },
+          patch: { [field]: { ...record, [slotKey]: { ...record[slotKey], ...size, filename } } },
           label: `${field}.${slotKey}`,
         };
       }
@@ -68,7 +85,7 @@ const hook = createFilenameHook({
           patch: {
             [field]: {
               ...record,
-              [slotKey]: legacySlotRecord(slotKey, job, filename, record.prompt),
+              [slotKey]: { ...legacySlotRecord(slotKey, job, filename, record.prompt), ...size },
               imageJobId: null,
               filename: null,
             },
@@ -85,7 +102,7 @@ const hook = createFilenameHook({
     if (page[slotKey]?.jobId === job.id) {
       nextPages[parsed.pageIndex] = {
         ...page,
-        [slotKey]: { ...page[slotKey], filename },
+        [slotKey]: { ...page[slotKey], ...size, filename },
       };
       return { patch: { pages: nextPages }, label: `page${parsed.pageIndex}.${slotKey}` };
     }
@@ -95,7 +112,7 @@ const hook = createFilenameHook({
       // the clear is inlined for visibility rather than hidden in a helper.
       nextPages[parsed.pageIndex] = {
         ...page,
-        [slotKey]: legacySlotRecord(slotKey, job, filename, page.prompt),
+        [slotKey]: { ...legacySlotRecord(slotKey, job, filename, page.prompt), ...size },
         imageJobId: null,
         filename: null,
       };

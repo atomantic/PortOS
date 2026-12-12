@@ -96,14 +96,35 @@ export function issueHasBeats(issue) {
   return isStageReady(issue?.stages?.idea);
 }
 
-// Structural script gate (pure): does the comic script parse into >=1 page with
-// >=1 panel? Cheap, no LLM — this is the Phase-1 "verify the scripts work".
+// Validate the same unfiltered parse during verification and again at
+// seeding, since editorial changes can land between the two steps.
+export function comicPageProblem(pages) {
+  let previousEnd = null;
+  let previousSpread = false;
+  for (const [index, page] of pages.entries()) {
+    if (!page.panels?.length) return `Page ${index + 1} has no panels.`;
+    // Bare imports are sequentially numbered by the parser. Leave Roman
+    // numerals and implicit pages alone and respect explicit two-page spreads.
+    const heading = page.rawText?.split('\n', 1)[0] || '';
+    const header = heading.match(/^##\s+Page\s+(\d+)\b(?:\s*[-–—]\s*(\d+)\b(?![- ]panels?\b))?/i);
+    const start = header ? Number(header[1]) : null;
+    if (start !== null && previousEnd !== null && start !== previousEnd + 1
+      && !(previousSpread && start === previousEnd + 2)) {
+      return `Expected page ${previousEnd + 1}, found page ${start}.`;
+    }
+    const range = header && Number(header[2]) === start + 1;
+    previousEnd = range ? start + 1 : start;
+    previousSpread = !range && (/\b(?:DPS|double[- ]page spread)\b/i.test(heading)
+      || /^(?:(?:###\s+)?Panel\s+1\s*\(DPS\)|double[- ]page spread\b)/im.test(page.rawText || ''));
+  }
+  return null;
+}
+
 export function scriptStructurallyReady(issue) {
   const output = issue.stages?.comicScript?.output || '';
   if (!output.trim()) return false;
-  const { pages } = parseComicScript(output);
-  if (!Array.isArray(pages) || pages.length === 0) return false;
-  return pages.some((p) => Array.isArray(p.panels) && p.panels.length > 0);
+  const { pages } = parseComicScript(output, { keepEmptyPages: true });
+  return pages.length > 0 && !comicPageProblem(pages);
 }
 
 // A render slot counts as "enqueued" once it carries a jobId or a stamped
@@ -118,25 +139,17 @@ export const slotEnqueued = (slot) => !!(
     || slot.finalImage?.jobId || slot.finalImage?.filename
     || slot.imageJobId || slot.filename)
 );
-export const pageEnqueued = (page) => !!(
-  page && (page.proofImage?.jobId || page.proofImage?.filename
-    || page.finalImage?.jobId || page.finalImage?.filename
-    || page.imageJobId || page.filename)
-);
+export const pageEnqueued = slotEnqueued;
 
-/**
- * Has an issue's comic art been drafted? True once pages exist, the front cover
- * is enqueued, any authored back cover is enqueued, and every page that HAS
- * panels is enqueued. Pages with no panels can't be rendered, so they don't
- * block readiness.
- */
+// A pre-rendered page can lack panels. A missing page image with no panels
+// needs intervention, otherwise the draft silently drops a page.
 export function visualReady(issue) {
   const cp = issue.stages?.comicPages;
   const pages = Array.isArray(cp?.pages) ? cp.pages : [];
   if (pages.length === 0) return false;
   if (!slotEnqueued(cp?.cover)) return false;
   if (!slotEnqueued(cp?.backCover)) return false; // always drafted (renderer has a fallback)
-  return pages.every((p) => (Array.isArray(p.panels) && p.panels.length > 0 ? pageEnqueued(p) : true));
+  return pages.every(pageEnqueued);
 }
 
 /**
@@ -340,7 +353,10 @@ export function resolveNextStep(series, issues, runState = {}, options = {}) {
   // can't render a name). Runs once per run; the gate blocks (pauses) on
   // undescribed drawn nouns. Only relevant when visuals will be produced.
   if (VISUAL_DRAFT_ENABLED && wantsVisual(options) && wantsComic(series, options) && !runState.canonVerified) {
-    return { kind: 'canonVerify', reason: 'canon descriptive integrity not yet verified this run' };
+    return {
+      kind: 'canonVerify', reason: 'canon descriptive integrity not yet verified this run',
+      ...(options.productionScope === 'first-issue' && production.length ? { issueId: production[0].id } : {}),
+    };
   }
 
   // STEP 6 — draft visuals (cover + back + all interior pages).

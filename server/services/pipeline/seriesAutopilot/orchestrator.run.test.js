@@ -455,11 +455,24 @@ describe('autopilot conductor', () => {
     // an open high finding (e.g. surfaced by the registry checks) — the health
     // gate must catch it and pause before visuals.
     manuscriptReview.getReview.mockResolvedValue({
-      comments: [{ id: 'c1', status: 'open', severity: 'high', category: 'continuity', issueNumber: 1, problem: 'timeline contradiction' }],
+      comments: [
+        { id: 'c1', status: 'open', severity: 'high', category: 'continuity', issueNumber: 1, problem: 'timeline contradiction' },
+        { id: 'c2', status: 'open', severity: 'low', category: 'style', issueNumber: 1, problem: 'word choice' },
+      ],
     });
     const { seriesId } = await seedComplete();
-    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: false });
-    await waitFor(runFinished(seriesId));
+    const frames = [];
+    const collect = (frame) => frames.push(frame);
+    autopilot.autopilotEvents.on(seriesId, collect);
+    try {
+      await autopilot.startSeriesAutopilot(seriesId, { includeVisual: false });
+      await waitFor(runFinished(seriesId));
+    } finally {
+      autopilot.autopilotEvents.off(seriesId, collect);
+    }
+    expect(frames).toContainEqual(expect.objectContaining({
+      type: 'verify:round', scope: 'editorialHealth', findings: 2, blocking: 1,
+    }));
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.type).toBe('paused');
     expect(last?.scope).toBe('editorialHealthGate');
@@ -676,6 +689,29 @@ describe('autopilot conductor', () => {
     expect(descs.some((d) => /canonVerify-stalled/.test(d))).toBe(false);
   });
 
+  it('gates only the pilot when later issues are still outlines', async () => {
+    const { seriesId, seasonId, issueId } = await seedComplete();
+    const later = await issuesSvc.createIssue({ seriesId, seasonId, title: 'Later', number: 2 });
+    await issuesSvc.updateStage(later.id, 'idea', ready('later beats'));
+    await autopilot.startSeriesAutopilot(seriesId, { productionScope: 'first-issue', includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(checkSeriesCanonReadiness).toHaveBeenCalledWith(seriesId, { sourceStages: ['comicScript'], issueId });
+    expect(visualSpies.enqueueComicCover).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports missing scripts instead of zero undescribed nouns', async () => {
+    const { seriesId, issueId } = await seedComplete();
+    state.canonReady = false;
+    state.canonBlockingIssues = [{ issueId, number: 1, none: [], missingSourceStages: ['comicScript'] }];
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', reason: expect.stringContaining('Missing visual scripts'),
+      residualFindings: [expect.objectContaining({ problem: expect.stringContaining('comicScript') })],
+    });
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
   it('proceeds to visuals once canon is ready', async () => {
     state.canonReady = true;
     const { seriesId } = await seedComplete();
@@ -695,6 +731,37 @@ describe('autopilot conductor', () => {
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.type).toBe('paused');
     expect(last?.scope).toBe('scriptVerify');
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
+  it('blocks a script with a missing middle page before extraction drops it', async () => {
+    const script = '## Page 1\nPanel 1\nDescription: Dawn.\n## Page 2\n## Page 3\nPanel 1\nDescription: Dusk.';
+    const { seriesId } = await seedComplete({ script });
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({ type: 'paused', scope: 'scriptVerify' });
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
+  it.each(['## Page 2\n', ''])('checks missing pages again before seeding a revised script (%j)', async middle => {
+    const { runVisualDraft } = await import('./visualSteps.js');
+    const script = `## Page 1\nPanel 1\nDescription: Dawn.\n${middle}## Page 3\nPanel 1\nDescription: Dusk.`;
+    const { seriesId, issueId } = await seedComplete({ script });
+    const before = await issuesSvc.getIssue(issueId);
+    expect(await runVisualDraft(seriesId, issueId, {})).toMatchObject({ pause: true, pauseKind: 'inapplicable' });
+    expect((await issuesSvc.getIssue(issueId)).stages.comicPages).toEqual(before.stages.comicPages);
+    expect(visualSpies.enqueueVisualComicPage).not.toHaveBeenCalled();
+    expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
+  });
+
+  it('blocks a saved empty page before spending on the rest of the draft', async () => {
+    const { seriesId, issueId } = await seedComplete();
+    await issuesSvc.updateStage(issueId, 'comicPages', { pages: [{ panels: [] }] });
+    await autopilot.startSeriesAutopilot(seriesId, { includeVisual: true });
+    await waitFor(runFinished(seriesId));
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload).toMatchObject({
+      type: 'paused', scope: 'visualDraft', reason: expect.stringContaining('page(s) 1'),
+    });
     expect(visualSpies.enqueueComicCover).not.toHaveBeenCalled();
   });
 

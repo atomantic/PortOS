@@ -22,6 +22,13 @@ import {
   readFoundationVerdict, settleFoundationRepair, advanceDimensionConvergence,
 } from './foundationRepair.js';
 
+// A chunked repair can start several calls, or fail local validation before
+// the first one. Preserve the single-call fallback for provider failures.
+async function billFailedRepair(err, calls) {
+  if (!calls && err?.code === 'CHARACTER_REPAIR_INVALID') return;
+  await recordDomainUsage('cos', { actions: Math.max(1, calls) });
+}
+
 // Character-first preflight. This runs only when a macro arc still needs to be
 // generated; the later whole-foundation gate remains the post-arc reconciliation
 // pass after the full synopsis plan exists.
@@ -31,13 +38,21 @@ export async function runCharacterFoundation(seriesId, record) {
   record.runState.characterFoundationEstablished = true;
   const before = await budgetPause();
   if (before) return before;
+  const hooks = providerOverrideOpts(record);
+  let calls = 0;
   let result;
   try {
-    result = await establishCharacterFoundation(seriesId, providerOverrideOpts(record));
+    result = await establishCharacterFoundation(seriesId, {
+      ...hooks,
+      onRunCreated: (runId) => {
+        calls += 1;
+        hooks.onRunCreated(runId);
+      },
+    });
   } catch (err) {
     const detail = (err?.message || String(err)).slice(0, 300);
     console.error(`❌ pre-arc character foundation failed — series=${seriesId.slice(0, 12)}: ${detail}`);
-    await recordDomainUsage('cos', { actions: 1 });
+    await billFailedRepair(err, calls);
     broadcast(seriesId, {
       type: 'foundation:fix', phase: 'pre-arc', dimension: 'character', applied: false, reason: detail,
     });
@@ -46,6 +61,9 @@ export async function runCharacterFoundation(seriesId, record) {
     // the loop a cancellation so it reaches the `canceled` terminal instead of
     // pausing with a "fix the provider" banner nobody asked for.
     if (isRunCanceledError(err)) return { canceled: true };
+    if (err?.code === 'CHARACTER_REPAIR_INVALID') {
+      return { pause: true, pauseKind: 'inapplicable', reason: detail, residual: [] };
+    }
     return {
       pause: true,
       pauseKind: 'providerFailed',
@@ -53,7 +71,7 @@ export async function runCharacterFoundation(seriesId, record) {
       residual: [],
     };
   }
-  if (result?.ran) await recordDomainUsage('cos', { actions: 1 });
+  if (result?.ran) await recordDomainUsage('cos', { actions: Math.max(1, calls) });
   broadcast(seriesId, {
     type: 'foundation:fix', phase: 'pre-arc', dimension: 'character',
     applied: result?.applied === true, reason: result?.reason || null,
@@ -329,7 +347,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
     } catch (err) {
       const detail = (err?.message || String(err)).slice(0, 300);
       console.error(`❌ foundation repair failed (${weak.dimension}) — series=${seriesId.slice(0, 12)}: ${detail}`);
-      await recordDomainUsage('cos', { actions: 1 });
+      await billFailedRepair(err, repairRunIds.length);
       broadcast(seriesId, {
         type: 'foundation:fix', round, dimension: weak.dimension, applied: false, reason: detail,
       });
@@ -337,6 +355,9 @@ async function runFoundationRounds(seriesId, record, { bank }) {
       // failure, so end the run as canceled rather than pausing on a defect the
       // user never hit.
       if (isRunCanceledError(err)) return { canceled: true };
+      if (err?.code === 'CHARACTER_REPAIR_INVALID') {
+        return { pause: true, pauseKind: 'inapplicable', reason: detail, residual: residualFindings(snap.dimensions) };
+      }
       return {
         pause: true,
         pauseKind: 'providerFailed',
@@ -344,7 +365,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
         residual: residualFindings(snap.dimensions),
       };
     }
-    await recordDomainUsage('cos', { actions: Math.max(1, fix?.actions || 1) });
+    await recordDomainUsage('cos', { actions: Math.max(1, repairRunIds.length, fix?.actions || 0) });
     const explicitlyRejectedRunIds = new Set(Array.isArray(fix?.rejectedRunIds) ? fix.rejectedRunIds : []);
     await Promise.all([...explicitlyRejectedRunIds].map((runId) => recordModelOutcome(runId, {
       role: 'creative', stage: 'foundationGate', outcome: 'rejected', target: weak.dimension,

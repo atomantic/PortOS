@@ -15,7 +15,7 @@ import { slotKeyForVariant } from '../owners.js';
 import { enqueueComicCover, enqueueComicBackCover, enqueueVisualComicPage } from '../visualStages.js';
 import { checkSeriesCanonReadiness } from '../canonReadiness.js';
 import { broadcast, fileGap, providerOverrideOpts } from './session.js';
-import { slotEnqueued, pageEnqueued, visualReady } from './stepResolver.js';
+import { comicPageProblem, slotEnqueued, pageEnqueued, visualReady } from './stepResolver.js';
 
 // Turn a render-enqueue result into the { slotKey, slot } pair the render
 // routes persist (proof → proofImage, final → finalImage).
@@ -63,7 +63,15 @@ export async function runVisualDraft(sId, issueId, record) {
   if (!(Array.isArray(cp?.pages) && cp.pages.length > 0)) {
     const source = (issue.stages?.comicScript?.output || '').trim();
     if (source) {
-      const { pages, coverConcept, backCoverConcept } = parseComicScript(source);
+      const { pages, coverConcept, backCoverConcept } = parseComicScript(source, { keepEmptyPages: true });
+      const problem = comicPageProblem(pages);
+      if (problem) {
+        const reason = `Issue ${issue.number ?? issueId}: ${problem} Check PAGE/PANEL headings before rendering.`;
+        return {
+          pause: true, pauseKind: 'inapplicable', reason,
+          residual: [{ severity: 'high', location: 'comicScript', problem: reason }],
+        };
+      }
       await updateStageWithLatest(issueId, 'comicPages', (current) => {
         const coverScript = current?.cover?.script || '';
         const backScript = current?.backCover?.script || '';
@@ -91,6 +99,19 @@ export async function runVisualDraft(sId, issueId, record) {
       context: `issueId=${issueId}`,
     });
     return { pause: true, gapFiled: true, reason: `issue ${issue.number ?? issueId} has no comic pages to render — the script did not parse`, residual: [{ severity: 'high', location: `issue ${issue.number ?? '?'} / comicPages`, problem: 'comic script did not parse into pages' }] };
+  }
+
+  // Fail before spending on covers and sibling pages. Existing image-only
+  // pages are valid, including legacy imports without parsed panel data.
+  const missing = cp.pages.flatMap((page, index) => (
+    pageEnqueued(page) || (Array.isArray(page?.panels) && page.panels.length) ? [] : [index + 1]
+  ));
+  if (missing.length) {
+    const reason = `Issue ${issue.number ?? issueId} has no panels or art for page(s) ${missing.join(', ')}. Check PAGE/PANEL headings before rendering.`;
+    return {
+      pause: true, pauseKind: 'inapplicable', reason,
+      residual: [{ severity: 'high', location: 'comicPages', problem: reason }],
+    };
   }
 
   // Budget-gate + bill each render individually — a comic is many GPU jobs.
@@ -169,11 +190,11 @@ export async function runVisualDraft(sId, issueId, record) {
 // Pauses for human review when a canon noun that appears in the visual source
 // has no description (it can't be drawn). Marks canonVerified when clean so the
 // run proceeds to visual drafting.
-export async function runCanonVerify(sId, record) {
+export async function runCanonVerify(sId, record, issueId) {
   // This gate only precedes comic-page rendering. A hybrid run may be scoped to
   // comics and intentionally omit teleplays, so judge the source this step will
   // actually render; the general series review still requires both formats.
-  const readinessOptions = { sourceStages: ['comicScript'] };
+  const readinessOptions = { sourceStages: ['comicScript'], ...(issueId ? { issueId } : {}) };
   let report = await checkSeriesCanonReadiness(sId, readinessOptions);
   if (!report.ready) {
     const series = await getSeries(sId);
@@ -233,9 +254,11 @@ export async function runCanonVerify(sId, record) {
     // clear the same noun across many later issues without another LLM call.
     report = await checkSeriesCanonReadiness(sId, readinessOptions);
   }
+  const missingSources = (report.blockingIssues || []).filter((item) => item.missingSourceStages?.length);
+  const blockingCount = report.undescribed.length + missingSources.length;
   broadcast(sId, {
     type: 'verify:round', scope: 'canon', round: 1,
-    findings: report.undescribed.length, blocking: report.undescribed.length,
+    findings: blockingCount, blocking: blockingCount,
   });
   if (report.ready) {
     record.runState.canonVerified = true;
@@ -246,6 +269,15 @@ export async function runCanonVerify(sId, record) {
     location: `${n.kind} "${n.name}"`,
     problem: 'Appears where it would be drawn but has no description — can\'t be rendered.',
   }));
+  if (missingSources.length) {
+    return {
+      pause: true,
+      reason: `Missing visual scripts for issue(s) ${missingSources.map((item) => item.number).join(', ')}. Draft the missing scripts before rendering.`,
+      residual: [...residual, ...missingSources.map((item) => ({
+        severity: 'high', location: `Issue ${item.number}`, problem: `Missing visual source: ${item.missingSourceStages.join(', ')}`,
+      }))],
+    };
+  }
   await fileGap(record, sId, {
     gapKind: 'canon-undescribed',
     summary: `${report.undescribed.length} canon noun(s) appear in panels/scenes with no description: ${report.undescribed.map((n) => n.name).join(', ').slice(0, 400)}. Describe them on the Nouns stage before generating pages.`,

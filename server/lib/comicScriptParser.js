@@ -412,7 +412,7 @@ function parsePanelBody(lines) {
  *     carries no scene marker). The render path uses them to chain renders
  *     within a scene and break across one — see `sameComicScene`.
  */
-export function parseComicScript(script) {
+export function parseComicScript(script, { keepEmptyPages = false } = {}) {
   if (typeof script !== 'string' || !script.trim()) {
     return { coverConcept: '', backCoverConcept: '', pages: [] };
   }
@@ -526,7 +526,7 @@ export function parseComicScript(script) {
   flushPanel();
   flushPageRawText();
 
-  const filtered = pages.filter((p) => p.panels.length > 0);
+  const filtered = keepEmptyPages ? pages : pages.filter((p) => p.panels.length > 0);
   const coverConcept = trimTo(
     coverLines.join('\n').replace(/^\s*\n+|\n+\s*$/g, ''),
     PANEL_LIMITS.PAGE_SCRIPT_MAX,

@@ -7,7 +7,12 @@ const STAGE = 'pipeline-character-foundation';
 const CHUNK_MAX = 4_000;
 const MAX_CHUNKS = 40;
 const json = (value) => JSON.stringify(value);
-const fail = (reason) => { throw new Error(`Character foundation overflow repair failed: ${reason}; no edits applied.`); };
+const CONSTRAINT_MAX = 3_000;
+const fail = (reason) => {
+  throw Object.assign(new Error(`Character foundation overflow repair failed: ${reason}; no edits applied.`), {
+    code: 'CHARACTER_REPAIR_INVALID',
+  });
+};
 
 // Keep whole fields where possible, then descend through objects/array entries.
 // Only an oversized string leaf needs lossless text splitting; its path and
@@ -72,17 +77,26 @@ export async function repairOversizedCharacter(character, context, repairableFie
     });
     return result?.content;
   };
-  const constraints = [];
+  // Reserve all JSON wrappers first. Each extraction shares the remaining
+  // space with the chunks still to come, including multi-digit chunk IDs.
+  const constraints = chunks.map((_, index) => ({ chunkId: index + 1, constraints: [] }));
   for (const [index, chunk] of chunks.entries()) {
     const chunkId = index + 1;
-    const result = await run('extract', 'Extract every repair-relevant constraint from this source chunk, including dependencies on other fields. Keep constraints concise; the complete aggregate must fit 3000 characters. Do not repair or discard inconvenient facts. Return {"chunkId":number,"complete":true,"constraints":["specific constraint"]}; use complete:false if uncertain or unable to cover the chunk. An empty list explicitly means no relevant constraints.', {
-      chunkId, chunkCount: chunks.length, chunk,
-    });
-    if (result?.chunkId !== chunkId || result.complete !== true || !Array.isArray(result.constraints)
-      || result.constraints.some((entry) => typeof entry !== 'string' || !entry.trim())) fail(`constraint extraction for chunk ${chunkId}`);
-    constraints.push({ chunkId, constraints: result.constraints });
-    // Never re-summarize or trim the collected constraints to force a fit.
-    if (json(constraints).length > 3_000) fail('complete aggregated constraints exceed the budget');
+    const space = CONSTRAINT_MAX - json(constraints).length;
+    const limit = json([]).length + Math.floor(space / (chunks.length - index));
+    const contract = `Extract only facts in this chunk that constrain the requested patch to canonical fields. Do not restate unchanged supporting detail unless it affects that patch. Preserve dependencies and inconvenient facts. The JSON constraints array for this chunk must fit ${limit} characters including brackets and quotes. Return {"chunkId":number,"complete":true,"constraints":["specific constraint"]}; use complete:false if uncertain or unable to cover the chunk. An empty list explicitly means no relevant constraints.`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await run('extract', attempt ? `The previous array exceeded its allowance. Re-extract from the original. ${contract}` : contract, {
+        chunkId, chunkCount: chunks.length, chunk, constraintLimit: limit,
+      });
+      if (result?.chunkId !== chunkId || result.complete !== true || !Array.isArray(result.constraints)
+        || result.constraints.some((entry) => typeof entry !== 'string' || !entry.trim())) fail(`constraint extraction for chunk ${chunkId}`);
+      if (json(result.constraints).length <= limit) {
+        constraints[index].constraints = result.constraints;
+        break;
+      }
+      if (attempt) fail(`constraints for chunk ${chunkId} exceed ${limit} characters`);
+    }
   }
   const proposal = await run('repair', 'Using ALL aggregated constraints, return {"patch":{"field":"replacement"}} with only changed canonical fields. Each replacement must be complete, within the storage schema, and preserve all established detail. Omit unchanged fields. No new characters or character arcs. Do not return summaries of supporting fields.', { constraints });
   const patch = proposal?.patch;

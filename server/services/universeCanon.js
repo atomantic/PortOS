@@ -95,6 +95,9 @@ export async function extractCanonFromProse(universeId, opts = {}) {
     context: { universe: { id: universe.id, name: universe.name } },
     providerOverride: opts.providerOverride,
     modelOverride: opts.modelOverride,
+    effortDefault: opts.effortDefault,
+    onRunCreated: opts.onRunCreated,
+    onRunSettled: opts.onRunSettled,
     source: `universe-canon-${kind}`,
   }).then((result) => ({ kind, result }));
 
@@ -159,10 +162,19 @@ export async function extractCanonFromProse(universeId, opts = {}) {
       const existingIds = wantsLock ? null : new Set(latest.map((e) => e.id));
       // The merge mutates the array and its entries. Keep cur intact for
       // updateUniverse's change detection and canon projection.
+      const skipped = [];
       const merged = mergeExtractedBible(latest.map((e) => ({ ...e })), result.extracted, kind, {
         ...mergeOpts,
         existingAtExtraction: universe[field] || [],
+        onCapacitySkip: (entry) => skipped.push(entry.name || entry.slugline),
       });
+      if (skipped.length) {
+        const preview = skipped.slice(0, 5).join(', ').slice(0, 300);
+        failures.push({
+          kind,
+          error: `Canon is full. ${skipped.length} new entries could not be saved (${preview}). Review duplicates before extracting again.`,
+        });
+      }
       // Explicit false keeps new unlocked entries unlocked through sanitization.
       patch[field] = wantsLock ? merged : merged.map((e) => existingIds.has(e.id) ? e : { ...e, locked: false });
     }

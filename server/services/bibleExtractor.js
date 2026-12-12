@@ -33,6 +33,7 @@ export async function extractBible({
   context = {},
   providerOverride,
   modelOverride,
+  effortDefault, onRunCreated, onRunSettled,
   source,
 }) {
   const stage = KIND_STAGE[kind];
@@ -51,6 +52,7 @@ export async function extractBible({
   const result = await runStagedLLM(stage, variables, {
     providerOverride,
     modelOverride,
+    effortDefault, onRunCreated, onRunSettled,
     returnsJson: true,
     source: source || `bible-extract-${kind}`,
   });

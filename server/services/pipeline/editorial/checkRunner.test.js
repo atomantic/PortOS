@@ -259,7 +259,9 @@ describe('runEditorialChecks', () => {
   // per-stage pin still wins for an LLM check; a manual route override stays a HARD
   // providerOverride. The LLM check (prose.info-dumping) routes through callStagedLLM.
   it('threads providerDefault (autopilot run provider) into LLM checks as a soft default', async () => {
-    await runEditorialChecks('s1', { checkIds: ['prose.info-dumping'], providerDefault: 'codex' });
+    const hooks = { onRunCreated: vi.fn(), onRunSettled: vi.fn() };
+    await runEditorialChecks('s1', { checkIds: ['prose.info-dumping'], providerDefault: 'codex', ...hooks });
+    expect(runStagedLLM.mock.calls[0][2]).toMatchObject(hooks);
     const opts = runStagedLLM.mock.calls[0][2];
     expect(opts.providerDefault).toBe('codex');
     expect(opts.providerOverride).toBeUndefined();

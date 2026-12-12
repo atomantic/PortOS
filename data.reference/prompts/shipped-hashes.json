@@ -478,7 +478,7 @@
     "retired": []
   },
   "stages/pipeline-comic-script.md": {
-    "current": "f7f4e5949b5af641884e048605de6946",
+    "current": "416a9d6449b76618ffb664e1950224ef",
     "retired": [
       "133d200d069c2e8173b7c129eea58f53",
       "1d380ef4b6c372099ce5fbe09e74b0d9",
@@ -492,7 +492,8 @@
       "dea7d497d1cb38e7574f236f4ff8e644",
       "e530fc76b89cedaef848ad7ec99c934c",
       "e9ee70bf18888492edada6633cd9928a",
-      "49af30c05f008b20f6998a0f113f7d87"
+      "49af30c05f008b20f6998a0f113f7d87",
+      "f7f4e5949b5af641884e048605de6946"
     ]
   },
   "stages/pipeline-continuity-bible.md": {
@@ -905,7 +906,7 @@
     ]
   },
   "stages/pipeline-prose.md": {
-    "current": "49fc3149a84e717ca76da0090b2ea111",
+    "current": "335c10d39c952c0048f66f90b5ec47ad",
     "retired": [
       "25e3d58c2741bd98acd5d08ba70d8a5e",
       "30ac30ec2b9d3e2a9eb869c181732cc6",
@@ -916,7 +917,8 @@
       "bfea5aeeb471aae9749baee765b473a7",
       "d1f8e3f1d214725b5aa67f309a81cd7d",
       "d344d987cf19ddeaa4db021d009ec875",
-      "4cb3ef48309f3673570cf80e4d544b54"
+      "4cb3ef48309f3673570cf80e4d544b54",
+      "49fc3149a84e717ca76da0090b2ea111"
     ]
   },
   "stages/pipeline-reverse-outline.md": {

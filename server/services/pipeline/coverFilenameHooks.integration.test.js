@@ -19,7 +19,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
   return new Proxy(actual, {
     get(target, prop) {
-      if (prop === 'PATHS') return { ...actual.PATHS, data: tempData };
+      if (prop === 'PATHS') return { ...actual.PATHS, data: tempData, images: tempData };
       return target[prop];
     },
   });
@@ -224,6 +224,24 @@ describe('seasonCoverFilenameHook — universe collection auto-file', () => {
 });
 
 describe('comicPagesFilenameHook — universe collection auto-file', () => {
+  it.each(['cover', 'backCover', 'page'])('records delivered pixel dimensions on %s after rendering', async target => {
+    const { default: sharp } = await import('sharp');
+    const filename = 'actual-size.png';
+    await sharp({ create: { width: 64, height: 96, channels: 3, background: 'teal' } }).png().toFile(join(tempData, filename));
+    const issueId = 'iss-resolution';
+    const record = { finalImage: { jobId: 'active', width: 128, height: 192, fromProof: true } };
+    const comicPages = target === 'page' ? { pages: [record] } : { [target]: record };
+    issuesStore.set(issueId, { id: issueId, stages: { comicPages } });
+    mediaJobEvents.emit('completed', {
+      id: 'active', kind: 'image', result: { filename },
+      owner: buildComicPagesOwner({ issueId, target, pageIndex: 0, variant: 'final' }),
+    });
+    await drainHooks();
+    const stage = issuesStore.get(issueId).stages.comicPages;
+    const stamped = target === 'page' ? stage.pages[0] : stage[target];
+    expect(stamped.finalImage).toMatchObject({ filename, width: 64, height: 96, fromProof: true });
+  });
+
   it('files the issue cover into the universe collection on completion', async () => {
     const universeId = 'u-comic-1';
     const seriesId = 'ser-comic-1';

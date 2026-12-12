@@ -12,7 +12,7 @@ import { diagnosisOptedIn } from './diagnosisCore.js';
 
 // runs: Map<seriesId, { runId, clients[], lastPayload, startPayload, cancelRequested, pauseRequested,
 //   finished, cleanupTimer, startedAt, mode, options, runState, activeChild,
-//   activeLlmRunId }>
+//   activeLlmRunIds }>
 // `startPayload` is the run's `start` frame, retained so a client attaching
 // mid-run can still read it (SSE replay only carries `lastPayload`).
 export const runs = new Map();

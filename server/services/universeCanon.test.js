@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { BIBLE_LIMITS } from '../lib/bibleLimits.js';
 import { rmSync, mkdirSync } from 'fs';
 import { mockNoPeerSync, mockNoPeers, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
@@ -628,6 +629,22 @@ describe('universeCanon — extractCanonFromProse passes autoLock + sourceSeries
 });
 
 describe('universeCanon — extractCanonFromProse per-kind resilience', () => {
+  it('reports capacity loss as partial while applying matches and keeping prior entries', async () => {
+    const w = await seedUniverseWithCharacters([]);
+    const objects = Array.from({ length: BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX }, (_, i) => ({ name: `Token ${i}`, locked: false }));
+    await svc.updateUniverse(w.id, { objects });
+    extractBibleMock.mockResolvedValue({
+      extracted: [{ name: 'New item' }, { name: 'Token 1', evidence: ['New evidence'] }],
+    });
+    const result = await canonSvc.extractCanonFromProse(w.id, { corpus: 'draft', kinds: ['object'] });
+    expect(result.universe.objects).toHaveLength(objects.length);
+    expect(result.universe.objects.some((entry) => entry.name === 'New item')).toBe(false);
+    expect(result.universe.objects.find((entry) => entry.name === 'Token 1').evidence).toEqual(['New evidence']);
+    expect(canonSvc.summarizeCanonExtraction(result)).toMatchObject({
+      status: 'partial', failedKinds: ['object'], error: expect.stringContaining('New item'),
+    });
+  });
+
   it('one kind failing still merges the others and reports failures[]', async () => {
     const w = await seedUniverseWithCharacters([]);
     extractBibleMock.mockImplementation(async ({ kind }) => {
@@ -659,11 +676,12 @@ describe('universeCanon — extractCanonFromProse per-kind resilience', () => {
   it('forwards modelOverride to extractBible', async () => {
     const w = await seedUniverseWithCharacters([]);
     extractBibleMock.mockImplementation(async () => ({ extracted: [], runId: 'r', providerId: 'p', model: 'm' }));
+    const route = { effortDefault: 'low', onRunCreated: vi.fn(), onRunSettled: vi.fn() };
     await canonSvc.extractCanonFromProse(w.id, {
-      corpus: 'p', kinds: ['character'], providerOverride: 'anthropic', modelOverride: 'claude-x',
+      corpus: 'p', kinds: ['character'], providerOverride: 'anthropic', modelOverride: 'claude-x', ...route,
     });
     expect(extractBibleMock).toHaveBeenCalledWith(expect.objectContaining({
-      providerOverride: 'anthropic', modelOverride: 'claude-x',
+      providerOverride: 'anthropic', modelOverride: 'claude-x', ...route,
     }));
   });
 });
