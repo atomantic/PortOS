@@ -285,9 +285,10 @@ export function notifyAppsChanged(action = 'update', appId) {
  * Get all apps (injects id from key)
  * @param {Object} options - Filter options
  * @param {boolean} options.includeArchived - Include archived apps (default: true for backwards compatibility)
+ * @param {boolean} options.fresh - Read the registry from disk even when cached
  */
-export async function getAllApps({ includeArchived = true } = {}) {
-  const data = await loadApps();
+export async function getAllApps({ includeArchived = true, fresh = false } = {}) {
+  const data = await loadApps({ fresh });
   const apps = Object.entries(data.apps).map(([id, app]) => ({ id, ...app }));
 
   if (!includeArchived) {

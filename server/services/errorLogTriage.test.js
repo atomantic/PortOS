@@ -1,8 +1,18 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runErrorLogTriage } from './errorLogTriage.js';
+import { fingerprintEntry } from '../lib/errorLogFingerprint.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { PATHS } from '../lib/paths.js';
+
+const registryRoot = () => lazyTempDataRoot('portos-error-triage-registry-');
+vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+  dataRoot: registryRoot,
+  overrides: { dataPath: (...parts) => join(registryRoot(), ...parts) },
+}));
+afterAll(cleanupTempDataRoots);
 
 const FAULT = '❌ Media queue flush timed out while draining pending renders';
 const line = (iso, text = FAULT) => `${iso}: ${text}\n`;
@@ -15,8 +25,10 @@ function fakeTracker(issues = []) {
     comments,
     created,
     searches: 0,
-    async searchIssues() {
+    phrases: [],
+    async searchIssues(phrase) {
       this.searches += 1;
+      this.phrases.push(phrase);
       return issues.map(({ number, state, closedAt }) => ({ number, state, closedAt }));
     },
     async viewIssue(number) {
@@ -47,7 +59,7 @@ describe('runErrorLogTriage', () => {
     logFile = join(logDir, 'portos-server-error.log');
     stateFile = join(dir, 'state.json');
     clock = '2026-10-21T12:00:00.000Z';
-    await import('node:fs/promises').then(({ mkdir }) => mkdir(logDir));
+    await mkdir(logDir);
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
 
@@ -159,5 +171,94 @@ describe('runErrorLogTriage', () => {
     const sent = tracker.comments.map((c) => c.body).join('\n');
     expect(sent).toContain('Nightly backup upload failed on <redacted>');
     for (const leaked of ['studio-mac', 'alice', '192.0.2.10']) expect(sent).not.toContain(leaked);
+  });
+
+  describe('using the install registries', () => {
+    const privateTerms = [
+      'ExampleStudio', 'ExamplePeer', 'example-peer.internal', 'example-relay.internal',
+      'ExampleStudio Render', 'ExampleNightly', 'ExampleDrops', 'ExampleTickets',
+    ];
+    const searchText = 'Repeated background synchronization failed before retry on';
+    const fault = `${searchText} ExampleStudio with examplepeer at https://example-peer.internal via example-relay.internal for ExampleStudio Render during ExampleNightly in ExampleDrops and ExampleTickets on ExampleCheckout and QA`;
+    const timestamp = '2026-10-21T11:00:00.000Z';
+    const readState = async () => JSON.parse(await readFile(stateFile, 'utf8'));
+    const runWithRegistries = (overrides) => run({
+      redactionTerms: undefined, params: { triageMinOccurrences: 1 }, ...overrides,
+    });
+
+    beforeEach(async () => {
+      const writeRegistry = (name, value) => writeFile(join(registryRoot(), name), JSON.stringify(value));
+      await Promise.all(['cos', 'sharing'].map(path => mkdir(join(registryRoot(), path), { recursive: true })));
+      await Promise.all([
+        writeRegistry('instances.json', {
+          self: { name: 'ExampleStudio' },
+          peers: [{ name: 'ExamplePeer', host: 'example-peer.internal', address: 'example-relay.internal' }],
+        }),
+        writeRegistry('apps.json', { apps: {
+          'portos-default': { name: 'ExampleCheckout', repoPath: PATHS.root },
+          render: { name: 'ExampleStudio Render', repoPath: join(registryRoot(), 'example-render'), archived: true },
+          qa: { name: 'QA', repoPath: join(registryRoot(), 'example-qa') },
+        } }),
+        writeRegistry('cos/autonomous-jobs.json', { jobs: [{ id: 'example-job', name: 'ExampleNightly' }] }),
+        writeRegistry('sharing/buckets.json', { buckets: [{ id: 'example-bucket', name: 'ExampleDrops', path: registryRoot() }] }),
+        writeRegistry('jira.json', { instances: { example: { name: 'ExampleTickets' } } }),
+      ]);
+    });
+
+    it.each([
+      { issues: [{ number: 5, state: 'OPEN' }], delivery: 'comments' },
+      { issues: [{ number: 7, state: 'CLOSED', closedAt: '2026-10-20T00:00:00.000Z' }], delivery: 'regressions' },
+      { issues: [], delivery: 'investigations' },
+    ])('redacts registry values from $delivery and tracker searches', async ({ issues, delivery }) => {
+      await writeFile(logFile, line(timestamp, fault) + '    Caused by an ExampleNightly fault\n');
+      const tracker = fakeTracker(issues);
+      const fileInvestigation = vi.fn(async () => 'task-1');
+      expect(await runWithRegistries({ tracker, fileInvestigation })).toMatchObject({ [delivery]: 1 });
+
+      const [record] = Object.values((await readState()).fingerprints);
+      const expected = `${searchText} <redacted> with <redacted> at https://<redacted> via <redacted> for <redacted> during <redacted> in <redacted> and <redacted> on ExampleCheckout and QA`;
+      expect(record.template).toBe(expected);
+      expect(record.excerpt).toBe(`${expected}\n    Caused by an <redacted> fault`);
+      expect(tracker.phrases).toEqual([searchText]);
+      const published = JSON.stringify([tracker.phrases, tracker.comments, tracker.created, fileInvestigation.mock.calls]);
+      for (const term of privateTerms) expect(published.toLowerCase()).not.toContain(term.toLowerCase());
+    });
+
+    it.each(['instances.json', 'apps.json', 'cos/autonomous-jobs.json', 'sharing/buckets.json', 'jira.json'])(
+      'keeps the cursor and outbound actions untouched when %s is unreadable',
+      async (registry) => {
+        const tracker = fakeTracker();
+        const fileInvestigation = vi.fn(async () => 'task-1');
+        await writeFile(logFile, line(timestamp));
+        await runWithRegistries({ tracker: null, fileInvestigation });
+        const before = await readFile(stateFile, 'utf8');
+        await appendFile(logFile, line(timestamp, fault));
+        await writeFile(join(registryRoot(), registry), '{');
+
+        await expect(runWithRegistries({ tracker, fileInvestigation })).rejects.toThrow();
+        expect(await readFile(stateFile, 'utf8')).toBe(before);
+        expect(tracker.phrases).toEqual([]);
+        expect(tracker.comments).toEqual([]);
+        expect(tracker.created).toEqual([]);
+        expect(fileInvestigation).not.toHaveBeenCalled();
+      },
+    );
+
+    it('preserves the fingerprint of ordinary lines and replaces previously stored text', async () => {
+      const ordinary = fingerprintEntry({ head: FAULT });
+      const tracker = fakeTracker();
+      const fileInvestigation = vi.fn(async () => 'task-1');
+      await writeFile(stateFile, JSON.stringify({
+        fingerprints: { [ordinary.fingerprint]: { template: privateTerms[0], excerpt: privateTerms[0], count: 1 } },
+      }));
+      await writeFile(logFile, line(timestamp));
+
+      expect(await runWithRegistries({ tracker, fileInvestigation })).toMatchObject({ investigations: 1 });
+      expect((await readState()).fingerprints).toMatchObject({
+        [ordinary.fingerprint]: { template: ordinary.template, excerpt: ordinary.excerpt, count: 2 },
+      });
+      expect(tracker.phrases).toEqual(['Media queue flush timed out while draining pending renders']);
+      expect(fileInvestigation.mock.calls[0][0].description).not.toContain(privateTerms[0]);
+    });
   });
 });

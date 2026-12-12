@@ -30,7 +30,7 @@
 import { createHash } from 'node:crypto';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir, hostname, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PATHS } from '../lib/paths.js';
 import { atomicWrite } from '../lib/fileCore.js';
 import { readJSONFile, safeJSONParse } from '../lib/jsonIo.js';
@@ -76,13 +76,34 @@ const laterIso = (a, b) => ((toMs(a) ?? -Infinity) >= (toMs(b) ?? -Infinity) ? a
 const earlierIso = (a, b) => ((toMs(a) ?? Infinity) <= (toMs(b) ?? Infinity) ? a : b);
 
 // Install-specific literals the generic redaction patterns cannot know.
-function defaultRedactionTerms() {
-  const terms = [];
+async function defaultRedactionTerms() {
+  const [{ loadData }, { getAllApps }, { loadJobs }, { listBuckets }, { getInstances }] = await Promise.all([
+    import('./instanceIdentity.js'),
+    import('./apps.js'),
+    import('./autonomousJobs/store.js'),
+    import('./sharing/buckets.js'),
+    import('./jira.js'),
+  ]);
+  const [{ self, peers }, apps, { jobs }, buckets, { instances }] = await Promise.all([
+    loadData(),
+    getAllApps({ fresh: true }),
+    loadJobs(),
+    listBuckets(),
+    getInstances(),
+  ]);
   const host = hostname();
-  if (host) terms.push(host, host.split('.')[0]);
   const user = (() => { try { return userInfo().username; } catch { return null; } })();
-  if (user) terms.push(user);
-  return terms;
+  const terms = [
+    host, host.split('.')[0], user, self?.name,
+    ...peers.flatMap(({ name, host, address }) => [name, host, address]),
+    ...apps.filter(({ repoPath }) => !repoPath || resolve(repoPath) !== PATHS.root).map(({ name }) => name),
+    ...jobs.map(({ name }) => name),
+    ...buckets.map(({ name }) => name),
+    ...Object.values(instances).map(({ name }) => name),
+  ];
+  const usableTerms = terms.filter(term => typeof term === 'string').map(term => term.trim()).filter(term => term.length >= 3);
+  // A shorter name may be a word inside another registry's name.
+  return [...new Set(usableTerms)].sort((a, b) => b.length - a.length);
 }
 
 async function readChunk(path, start, end) {
@@ -324,11 +345,13 @@ export async function runErrorLogTriage({
   now = () => new Date(),
   logDir = join(process.env.PM2_HOME || join(homedir(), '.pm2'), 'logs'),
   stateFile = ERROR_LOG_TRIAGE_STATE_FILE,
-  redactionTerms = defaultRedactionTerms(),
+  redactionTerms,
   tracker,
   fileInvestigation = defaultFileInvestigation,
 } = {}) {
   return withTriageLock(async () => {
+    // A failed registry read must leave the log cursors and outbound actions untouched.
+    const extraTerms = redactionTerms ?? await defaultRedactionTerms();
     const { minOccurrences, maxInvestigations } = resolveTriageParams(params);
     const state = await readState(stateFile);
     const runAt = now().toISOString();
@@ -339,13 +362,15 @@ export async function runErrorLogTriage({
     const collected = await collectNewStderr({ logDir, cursors: state.cursors, now: runAt });
     const touched = new Map();
     for (const entry of collected.entries) {
-      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTerms: redactionTerms });
+      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTerms });
       const seenAt = timestamp || runAt;
-      const record = state.fingerprints[fingerprint] || { template, process: entry.processName, count: 0, firstSeen: seenAt, issue: null };
+      const record = state.fingerprints[fingerprint] || { count: 0, firstSeen: seenAt, issue: null };
       record.count += 1;
       record.firstSeen = earlierIso(record.firstSeen, seenAt);
       record.lastSeen = laterIso(record.lastSeen, seenAt);
       record.process = entry.processName;
+      // Only text redacted from this pass may leave triage.
+      record.template = template;
       record.excerpt = excerpt.slice(0, EXCERPT_MAX_CHARS);
       state.fingerprints[fingerprint] = record;
       const run = touched.get(fingerprint) || { count: 0, lastSeen: null, latestKnownAt: null };
