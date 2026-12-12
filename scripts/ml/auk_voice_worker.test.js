@@ -117,7 +117,7 @@ print(json.dumps({"calls": calls, "pitchCalls": pitchCalls}, ensure_ascii=False)
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       designPrompt(direction, dialogue),
-      designPrompt(direction, followUp),
+      `Say the following with the same voice: ${JSON.stringify(followUp)}`,
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       'Raise the pitch by 2 semitones.',
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
