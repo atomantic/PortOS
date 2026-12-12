@@ -41,6 +41,7 @@ describe.skipIf(!runDb)('cos_tasks repository query plans', () => {
                CASE WHEN n % 4 = 0 THEN 'pending' ELSE 'completed' END, n, '{}'
         FROM unnest(ARRAY['user', 'internal']) AS sources(source), generate_series(1, 6000) AS ids(n)`);
       await client.query('ANALYZE cos_tasks');
+      await client.query('SET LOCAL enable_seqscan = off');
 
       const plans = [];
       const explainAndQuery = async (sql, params) => {

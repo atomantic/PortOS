@@ -1566,6 +1566,7 @@ describe.skipIf(!runDb)('mind reflection selection', () => {
         SELECT 'fact', 'Unowned old memory.', NULL, NOW() - INTERVAL '200 days' FROM generate_series(1, 512)`, [mindId]);
       await client.query(migration);
       await client.query('ANALYZE memories');
+      await client.query('SET LOCAL enable_seqscan = off');
 
       const spy = vi.spyOn(dbConnection, 'query').mockImplementation(async (sql, params) => {
         const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, params);
