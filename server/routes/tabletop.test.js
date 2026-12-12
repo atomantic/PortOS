@@ -178,6 +178,9 @@ describe('tabletop component renders', () => {
     const [a, b] = body.components;
     const attached = await attachComponentRender({ gameId: game.id, componentId: a.id, filename: 'job-1.png', jobId: 'job-1' });
     expect(attached).toMatchObject({ imageRefs: ['job-1.png'], primaryImageRef: 'job-1.png' });
+    // A path is not a gallery file, so it is not filed onto the component.
+    expect(await attachComponentRender({ gameId: game.id, componentId: a.id, filename: '../job-1.png', jobId: 'job-x' })).toBeNull();
+    expect(await attachComponentRender({ gameId: game.id, componentId: a.id, filename: 'job-1.png/../../etc', jobId: 'job-y' })).toBeNull();
 
     resolveRenderTargetConfig.mockReturnValue({ mode: 'local', cloud: null });
     enqueueJob.mockResolvedValueOnce({ jobId: 'job-2' });

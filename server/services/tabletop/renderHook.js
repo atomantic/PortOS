@@ -15,13 +15,25 @@ import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 let recordsModule = null;
 const records = () => (recordsModule ||= import('./records.js').catch((err) => { recordsModule = null; throw err; }));
 
+// Same shape as `isValidTabletopId` in store.js. Duplicated here so the hook
+// module does not import the record store at boot (server/AGENTS.md import scoping).
+const GAME_ID = /^tabletop-[A-Za-z0-9-]{1,80}$/;
+// Component ids are minted as `cmp-<uuid>`. Slashes and dots stay out so a tag
+// cannot name a path.
+const COMPONENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+
+/** The component a `tabletopComponent` tag names, or null when the tag is not one of ours. */
+export function tabletopRenderIdentity(tag, job) {
+  if (typeof tag?.gameId !== 'string' || !GAME_ID.test(tag.gameId)) return null;
+  if (typeof tag?.componentId !== 'string' || !COMPONENT_ID.test(tag.componentId)) return null;
+  return { gameId: tag.gameId, componentId: tag.componentId, jobId: typeof job?.id === 'string' && job.id ? job.id : null };
+}
+
 const hook = createMediaJobImageHook({
   label: 'tabletop component',
   initLog: '🎲 Tabletop component render hook initialized',
   tagKey: 'tabletopComponent',
-  identify: (tag, job) => (typeof tag?.gameId === 'string' && typeof tag?.componentId === 'string'
-    ? { gameId: tag.gameId, componentId: tag.componentId, jobId: job?.id || null }
-    : null),
+  identify: (tag, job) => tabletopRenderIdentity(tag, job),
   serializeKey: ({ gameId }) => gameId,
   sceneKey: ({ gameId, componentId }) => `${gameId}:${componentId}`,
   describe: ({ gameId, componentId }) => `${gameId}/${componentId}`,
