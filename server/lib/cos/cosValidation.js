@@ -451,9 +451,15 @@ export const createLoopSchema = z.object({
   name: z.string().optional(),
   cwd: z.string().optional(),
   providerId: z.preprocess(v => v === '' ? undefined : v, z.string().optional()),
-  timeout: z.number().positive().optional(),
+  timeout: z.number().positive().max(60 * 60_000, 'Timeout must be at most 60 minutes').optional(),
   runImmediately: z.boolean().optional(),
 });
+
+export const updateLoopSchema = createLoopSchema.omit({ runImmediately: true }).extend({
+  cwd: createLoopSchema.shape.cwd.nullable(),
+  providerId: createLoopSchema.shape.providerId.nullable(),
+  timeout: createLoopSchema.shape.timeout.nullable(),
+}).partial();
 
 // =============================================================================
 // TASK SCHEDULE SCHEMAS

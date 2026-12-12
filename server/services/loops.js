@@ -376,20 +376,18 @@ export async function stopLoop(id) {
 export async function resumeLoop(id) {
   if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
 
-  let loopRecord;
-  await withLoopsTail(async () => {
+  await ensureDir(LOOPS_OUTPUT_DIR);
+  const loopRecord = await withLoopsTail(async () => {
+    if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
     const loops = await loadLoops();
     const loop = loops.find(l => l.id === id);
     if (!loop) throw new ServerError(`Loop ${id} not found`, { status: 404, code: 'NOT_FOUND' });
     loop.status = 'running';
     loop.stoppedAt = null;
     await saveLoops(loops);
-    loopRecord = loop;
+    startLoopTimer(loop, true);
+    return loop;
   });
-
-  await ensureDir(LOOPS_OUTPUT_DIR);
-  if (activeLoops.has(id)) throw new ServerError(`Loop ${id} is already running`, { status: 409, code: 'INVALID_STATE' });
-  startLoopTimer(loopRecord, true);
 
   loopEvents.emit('resumed', { id });
   console.log(`▶️ Loop ${id} resumed`);
@@ -397,36 +395,38 @@ export async function resumeLoop(id) {
 }
 
 export async function deleteLoop(id) {
-  if (activeLoops.has(id)) {
-    const active = activeLoops.get(id);
-    clearLoopTimer(active);
-    cancelActiveIteration(active);
-    activeLoops.delete(id);
-  }
-
   await withLoopsTail(async () => {
     const loops = await loadLoops();
     const filtered = loops.filter(l => l.id !== id);
     await saveLoops(filtered);
+
+    const active = activeLoops.get(id);
+    if (active) {
+      clearLoopTimer(active);
+      cancelActiveIteration(active);
+      activeLoops.delete(id);
+    }
   });
 
   loopEvents.emit('deleted', { id });
   console.log(`🗑️ Loop ${id} deleted`);
 }
 
+function presentLoop(loop) {
+  const active = activeLoops.get(loop.id);
+  return {
+    ...loop,
+    isRunning: !!active,
+    isExecuting: active?.running || false,
+    currentIteration: active?.iterationCount || loop.iterationCount || 0,
+    lastResult: active?.lastResult || null,
+    history: active?.history || []
+  };
+}
+
 export async function getLoops() {
   const loops = await loadLoops();
-  return loops.map(loop => {
-    const active = activeLoops.get(loop.id);
-    return {
-      ...loop,
-      isRunning: !!active,
-      isExecuting: active?.running || false,
-      currentIteration: active?.iterationCount || loop.iterationCount || 0,
-      lastResult: active?.lastResult || null,
-      history: active?.history || []
-    };
-  });
+  return loops.map(presentLoop);
 }
 
 export async function getLoop(id) {
@@ -445,37 +445,35 @@ export async function triggerLoop(id) {
 }
 
 export async function updateLoop(id, updates) {
-  let updatedRecord;
-  await withLoopsTail(async () => {
+  const updatedRecord = await withLoopsTail(async () => {
     const loops = await loadLoops();
-    const idx = loops.findIndex(l => l.id === id);
-    if (idx < 0) throw new ServerError(`Loop ${id} not found`, { status: 404, code: 'NOT_FOUND' });
+    const loop = loops.find(l => l.id === id);
+    if (!loop) throw new ServerError(`Loop ${id} not found`, { status: 404, code: 'NOT_FOUND' });
 
-    const allowed = ['name', 'prompt', 'interval', 'cwd', 'providerId', 'timeout'];
-    for (const key of allowed) {
-      if (updates[key] !== undefined) {
-        if (key === 'interval') {
-          const ms = typeof updates[key] === 'number' ? updates[key] : parseInterval(updates[key]);
-          if (!isValidLoopInterval(ms)) throw new ServerError(INTERVAL_RANGE_MESSAGE, { status: 400, code: 'VALIDATION_ERROR' });
-          loops[idx].intervalMs = ms;
-        } else {
-          loops[idx][key] = updates[key];
-        }
-      }
+    const { name, prompt, interval, cwd, providerId, timeout } = updates;
+    const previousIntervalMs = loop.intervalMs;
+    if (interval !== undefined) {
+      const ms = typeof interval === 'number' ? interval : parseInterval(interval);
+      if (!isValidLoopInterval(ms)) throw new ServerError(INTERVAL_RANGE_MESSAGE, { status: 400, code: 'VALIDATION_ERROR' });
+      loop.intervalMs = ms;
     }
+    if (prompt !== undefined) loop.prompt = prompt;
+    if (name !== undefined) loop.name = name || loop.prompt.trim().slice(0, 60);
+    if (cwd !== undefined) loop.cwd = cwd;
+    if (providerId !== undefined) loop.providerId = providerId;
+    if (timeout !== undefined) loop.timeout = timeout;
 
     await saveLoops(loops);
-    updatedRecord = loops[idx];
+    const active = activeLoops.get(id);
+    if (active && loop.intervalMs !== previousIntervalMs) {
+      clearLoopTimer(active);
+      active.timer = setInterval(() => runIteration(id), safeIntervalMs(loop));
+    }
+    return loop;
   });
 
-  if (activeLoops.has(id) && updates.interval) {
-    const active = activeLoops.get(id);
-    clearLoopTimer(active);
-    active.timer = setInterval(() => runIteration(id), safeIntervalMs(updatedRecord));
-  }
-
   loopEvents.emit('updated', { loop: updatedRecord });
-  return updatedRecord;
+  return presentLoop(updatedRecord);
 }
 
 export async function getAvailableProviders() {

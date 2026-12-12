@@ -577,30 +577,36 @@ describe('loops.js', () => {
       });
     });
 
-    it('runs the next scheduled iteration with the edited prompt, provider, cwd and timeout', async () => {
+    it('keeps prior results and runs the next scheduled iteration with the edited settings', async () => {
       const loop = await createLoop({
         prompt: 'old prompt',
         interval: '30s',
         cwd: '/old/cwd',
         providerId: 'old-provider',
+        timeout: 600_000,
         runImmediately: false,
       });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mockRunPrompt.mock.calls[0][0].timeout).toBe(600_000);
 
-      await updateLoop(loop.id, {
+      const updated = await updateLoop(loop.id, {
+        name: 'New name',
         prompt: 'new prompt',
         providerId: 'new-provider',
         cwd: '/new/cwd',
-        timeout: 12_345,
+        timeout: 750_000,
       });
+      expect(updated).toMatchObject({ isRunning: true, currentIteration: 1, history: [{ iteration: 1 }] });
 
       await vi.advanceTimersByTimeAsync(30_000);
 
-      expect(mockResolveProvider).toHaveBeenCalledWith({ providerId: 'new-provider' });
-      expect(mockRunPrompt).toHaveBeenCalledTimes(1);
-      expect(mockRunPrompt.mock.calls[0][0]).toMatchObject({
+      expect(mockResolveProvider).toHaveBeenLastCalledWith({ providerId: 'new-provider' });
+      expect(mockRunPrompt).toHaveBeenCalledTimes(2);
+      expect(mockRunPrompt.mock.calls[1][0]).toMatchObject({
+        label: 'Loop: New name #2',
         prompt: 'new prompt',
         cwd: '/new/cwd',
-        timeout: 12_345,
+        timeout: 750_000,
       });
     });
 
@@ -691,6 +697,57 @@ describe('loops.js', () => {
   });
 
   describe('resumeLoop concurrency', () => {
+    it('arms the edited interval when an update completes during resume setup', async () => {
+      let disk = [{ id: 'resume-edit', name: 'race', prompt: 'p', intervalMs: 30_000, status: 'stopped' }];
+      let releaseDir;
+      const dirGate = new Promise(resolve => { releaseDir = resolve; });
+      const { ensureDir } = await import('../lib/fileUtils.js');
+      ensureDir.mockImplementation(() => dirGate);
+      tryReadFile.mockImplementation(async path => String(path).endsWith('loops.json') ? JSON.stringify(disk) : null);
+      atomicWrite.mockImplementation(async (path, data) => {
+        if (String(path).endsWith('loops.json') && Array.isArray(data)) disk = JSON.parse(JSON.stringify(data));
+      });
+
+      try {
+        const resume = resumeLoop('resume-edit');
+        await updateLoop('resume-edit', { interval: '60s' });
+        releaseDir();
+        await resume;
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRunPrompt).toHaveBeenCalledTimes(1); // the immediate run only
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRunPrompt).toHaveBeenCalledTimes(2);
+      } finally {
+        await deleteLoop('resume-edit');
+      }
+    });
+
+    it('clears the timer when deletion is queued during a resume write', async () => {
+      let disk = [{ id: 'resume-delete', name: 'race', prompt: 'p', intervalMs: 30_000, status: 'stopped' }];
+      let releaseWrite;
+      let writeStarted;
+      const writeGate = new Promise(resolve => { releaseWrite = resolve; });
+      const started = new Promise(resolve => { writeStarted = resolve; });
+      tryReadFile.mockImplementation(async path => String(path).endsWith('loops.json') ? JSON.stringify(disk) : null);
+      atomicWrite.mockImplementation(async (_path, data) => {
+        if (data[0]?.status === 'running') {
+          writeStarted();
+          await writeGate;
+        }
+        disk = JSON.parse(JSON.stringify(data));
+      });
+
+      const resume = resumeLoop('resume-delete');
+      await started;
+      const removal = deleteLoop('resume-delete');
+      releaseWrite();
+      await Promise.all([resume, removal]);
+
+      expect(disk).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('arms one timer and rejects the overlapping resume after setup awaits', async () => {
       let disk = [{ id: 'resume-race', name: 'race', prompt: 'p', intervalMs: 60_000, status: 'stopped', iterationCount: 0 }];
       let releaseDir;

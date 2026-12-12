@@ -32,6 +32,7 @@ vi.mock('../services/featureAgents.js', () => featureAgents);
 const loops = vi.hoisted(() => ({
   createLoop: vi.fn(),
   triggerLoop: vi.fn(async () => ({ id: 'loop-1' })),
+  updateLoop: vi.fn(async () => ({ id: 'loop-1' })),
   stopLoop: vi.fn(),
 }));
 vi.mock('../services/loops.js', () => loops);
@@ -92,6 +93,7 @@ describe('agent, loop, provider, GitHub and tool-registry writes behind the defa
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/feature-agents/agent-1/start', {}, featureAgents.activateFeatureAgent, 200],
       ['post', '/api/loops/loop-1/trigger', {}, loops.triggerLoop, 200],
+      ['patch', '/api/loops/loop-1', { cwd: '/example' }, loops.updateLoop, 200],
       ['post', '/api/github/repos/example%2Fexample/archive', {}, github.setRepoArchived, 200],
       ['post', '/api/tools', { id: 'example-tool', name: 'Example tool', category: 'cli', enabled: true, promptHints: 'Use the example tool' }, tools.registerTool, 201],
       ['put', '/api/tools/example-tool', { description: 'Updated example tool' }, tools.updateTool, 200],
@@ -103,6 +105,10 @@ describe('agent, loop, provider, GitHub and tool-registry writes behind the defa
   it('refuses a remote caller on the provider-runtime installer before it spawns anything', async () => {
     await expectRemoteRefusal(mounts, ['post', '/api/providers/runtimes/install?runtime=codex', {}, installer.spawnRuntimeInstaller]);
     expect(installer.getProviderRuntimeStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses a remote caller from editing a loop', async () => {
+    await expectRemoteRefusal(mounts, ['patch', '/api/loops/loop-1', { cwd: '/example' }, loops.updateLoop]);
   });
 
   it('refuses a remote caller on the secret and tool deletes that host control keeps', async () => {
