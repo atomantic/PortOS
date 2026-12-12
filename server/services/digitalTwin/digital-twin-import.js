@@ -8,7 +8,7 @@ import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
 import {
-  getAllTwinContent,
+  getTwinContext,
   updateTraits,
   mergeTraits,
   calculateConfidence,
@@ -500,7 +500,7 @@ export async function analyzeAssessment(content, providerId, model) {
   console.log(`🧪 [${now()}] Assessment analysis: provider=${providerId}, model=${model}, content=${content.length} chars`);
 
   // 1. Load bounded twin context and cap pasted assessment before LLM call
-  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
+  const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS });
   const boundedContent = assertContentFitsWindow(content, { contentMax: MAX_ANALYSIS_INPUT_CHARS, label: 'Assessment' });
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
@@ -599,7 +599,8 @@ export async function analyzeAssessment(content, providerId, model) {
     documentsSkipped,
     newDimensions: parsed.newDimensions || [],
     confidenceDelta: { before: confidenceBefore, after: confidenceAfter },
-    summary: parsed.summary || 'Analysis complete. Twin profile updated.'
+    summary: parsed.summary || 'Analysis complete. Twin profile updated.',
+    context
   };
 
   digitalTwinEvents.emit('interview:analyzed', { analysisResult });

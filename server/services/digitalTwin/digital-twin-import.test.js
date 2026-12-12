@@ -4,7 +4,7 @@ import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
-import { calculateConfidence, getAllTwinContent, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
+import { calculateConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { analyzeAssessment, analyzeImportedData } from './digital-twin-import.js';
 
@@ -22,10 +22,12 @@ vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateD
 vi.mock('./digital-twin-analysis.js', async original => ({
   ...await original(),
   calculateConfidence: vi.fn(),
-  getAllTwinContent: vi.fn(),
+  getTwinContext: vi.fn(),
   getGapRecommendations: vi.fn(),
   updateTraits: vi.fn()
 }));
+
+const twinCtx = (text, extra = {}) => ({ text, truncated: false, chars: text.length, limit: 32_000, ...extra });
 
 const providerId = 'synthetic-provider';
 const model = 'synthetic-model';
@@ -137,7 +139,7 @@ describe('analyzeAssessment', () => {
     const gaps = [{ dimension: 'extraversion', confidence: 0.2 }];
     const documents = [{ id: 'existing-id', filename: 'existing.md' }];
     loadMeta.mockResolvedValue({ documents, confidence: { overall: 0.2 } });
-    getAllTwinContent.mockResolvedValue('');
+    getTwinContext.mockResolvedValue(twinCtx(''));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({
       ...traitsUpdated,
       suggestedDocuments: [
@@ -183,7 +185,7 @@ describe('analyzeAssessment', () => {
 
   it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
-    getAllTwinContent.mockResolvedValue('Bounded twin context');
+    getTwinContext.mockResolvedValue(twinCtx('Bounded twin context'));
     await expect(analyzeAssessment('x'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1), providerId, model))
       .rejects.toThrow(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
     expect(buildPrompt).not.toHaveBeenCalled();
@@ -192,16 +194,17 @@ describe('analyzeAssessment', () => {
 
   it('bounds twinContent and sends an at-limit pastedContent in full', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
-    getAllTwinContent.mockResolvedValue('Bounded twin context');
+    getTwinContext.mockResolvedValue(twinCtx('Bounded twin context', { truncated: true, limit: 20 }));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ summary: 'Bounded analysis.' }) });
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
     getGapRecommendations.mockResolvedValue([]);
 
     const atLimit = 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS);
 
-    await analyzeAssessment(atLimit, providerId, model);
+    const { analysisResult } = await analyzeAssessment(atLimit, providerId, model);
+    expect(analysisResult.context).toEqual({ truncated: true, chars: 20, limit: 20 });
 
-    expect(getAllTwinContent).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
+    expect(getTwinContext).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
     const [, promptVars] = buildPrompt.mock.calls[0];
     expect(promptVars.pastedContent).toBe(atLimit);
   });

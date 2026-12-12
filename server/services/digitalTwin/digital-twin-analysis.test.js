@@ -30,6 +30,7 @@ const { saveMeta, cache } = await import('./digital-twin-meta.js');
 const cacheModule = await import('./digital-twin-cache.js');
 const {
   getAllTwinContent,
+  getTwinContext,
   analyzeTraits,
   calculateConfidence,
   analyzeWritingSamples,
@@ -100,6 +101,13 @@ describe('getAllTwinContent', () => {
     expect(bounded).toContain('[context trimmed to fit the model window]');
 
     expect(await getAllTwinContent({ maxChars: 0 })).toBe('');
+
+    const fullCtx = await getTwinContext();
+    expect(fullCtx).toEqual({ text: full, truncated: false, chars: full.length, limit: null });
+    const cutCtx = await getTwinContext({ maxChars: 450 });
+    expect(cutCtx).toEqual({ text: bounded, truncated: true, chars: bounded.length, limit: 450 });
+    const roomyCtx = await getTwinContext({ maxChars: 100_000 });
+    expect(roomyCtx).toMatchObject({ truncated: false, limit: 100_000 });
   });
 
   it('skips documents listed in meta.json that are missing on disk (ENOENT)', async () => {

@@ -110,6 +110,22 @@ describe('InterviewTab default model routing', () => {
     await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, undefined, undefined, { silent: true }));
   });
 
+  it('shows the shortened-context chip only when the server reports truncation', async () => {
+    analyzeAssessment.mockResolvedValue({ analysisResult: { summary: 'Done', context: { truncated: true, chars: 31_990, limit: 32_000 } }, gaps: [] });
+    const { unmount } = renderTab();
+    fireEvent.change(await screen.findByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    expect(await screen.findByTestId('twin-context-chip')).toHaveTextContent('shortened');
+    unmount();
+
+    analyzeAssessment.mockResolvedValue({ analysisResult: { summary: 'Done', context: { truncated: false, chars: 500, limit: 32_000 } }, gaps: [] });
+    renderTab();
+    fireEvent.change(await screen.findByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await screen.findByText('Done');
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+  });
+
   it('shows the limit in the counter and disables Analyze over it', async () => {
     renderTab();
     const box = await screen.findByLabelText('Personality assessment');
