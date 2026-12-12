@@ -29,7 +29,10 @@ const hook = createMediaJobImageHook({
     }
     : null),
   serializeKey: ({ loomId }) => loomId,
-  sceneKey: ({ loomId, episodeId, nodeId }) => `${loomId}:${episodeId}:${nodeId}`,
+  // Playback roles and transitions are independent slots; re-renders only
+  // supersede another render of the same slot.
+  sceneKey: ({ loomId, episodeId, nodeId, role, transitionId }) =>
+    `${loomId}:${episodeId}:${nodeId}:${role || 'main'}:${transitionId || ''}`,
   describe: ({ loomId, nodeId }) => `${loomId.slice(0, 13)}/${nodeId.slice(0, 13)}`,
   attach: ({ loomId, episodeId, nodeId, role, transitionId, videoHistoryId, job }) => {
     const visualConditioning = job.params?.visualConditioning || null;
