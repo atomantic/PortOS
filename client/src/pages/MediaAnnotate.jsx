@@ -3,22 +3,25 @@ import { useParams, useSearchParams, Link, useNavigate, useLocation } from '../l
 import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
+import ListLoadError from '../components/ui/ListLoadError';
 import AnnotationCanvas from '../components/media/AnnotationCanvas';
 import ModelInputPreview from '../components/media/ModelInputPreview';
 import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import { useAsyncAction } from '../hooks/useAsyncAction';
+import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { uuidv4 } from '../lib/uuid';
 import { undoStrokes, clampSize, DEFAULT_COLOR, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE } from '../lib/sketchCanvas';
 import {
   getMediaSketch,
+  listMediaSketches,
   saveMediaSketch,
   getRegenAvailability,
   rerenderWithAnnotations,
   previewRegenerate,
 } from '../services/apiImageVideo.js';
-import { clamp } from '../lib/formatters.js';
+import { clamp, formatDateTime } from '../lib/formatters.js';
 
 // Default denoise for an annotation re-render — high enough that the drawn marks
 // actually reshape the image (mirrors the server's REGEN_ANNOTATED_STRENGTH_DEFAULT).
@@ -53,6 +56,44 @@ function parseMediaKey(key) {
 
 const COLOR_SWATCHES = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ffffff', '#000000'];
 
+async function fetchRecentSketchPage({ cursor, signal }) {
+  const { items, offset, total } = await listMediaSketches({ offset: cursor ?? 0 }, { signal, silent: true });
+  const nextOffset = offset + items.length;
+  return {
+    items: items.map((sketch) => ({ ...sketch, id: sketch.key })),
+    total,
+    nextCursor: items.length > 0 && nextOffset < total ? nextOffset : null,
+  };
+}
+
+function RecentSketchTile({ sketch }) {
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const key = encodeURIComponent(sketch.key);
+  const query = new URLSearchParams({ w: sketch.width, h: sketch.height, returnTo: '/media/annotate' });
+  return (
+    <Link
+      to={`/media/annotate/${key}?${query}`}
+      className="block min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card hover:border-port-accent focus-visible:outline-port-accent"
+    >
+      <div className="flex aspect-[4/3] items-center justify-center bg-port-bg">
+        {previewFailed
+          ? <ImageOff className="w-6 h-6 text-gray-400" aria-hidden="true" />
+          : <img
+              src={`/api/media/sketches/${key}/png?v=${encodeURIComponent(sketch.updatedAt)}`}
+              alt=""
+              loading="lazy"
+              onError={() => setPreviewFailed(true)}
+              className="h-full w-full object-contain"
+            />}
+      </div>
+      <div className="p-2">
+        <span className="sr-only">Open sketch saved </span>
+        <time dateTime={sketch.updatedAt}>{formatDateTime(sketch.updatedAt)}</time>
+      </div>
+    </Link>
+  );
+}
+
 export default function MediaAnnotate() {
   const { mediaKey } = useParams();
   const continuityNote = useLocation().state?.continuityNote;
@@ -62,6 +103,7 @@ export default function MediaAnnotate() {
   const isImage = parsed?.kind === 'image';
   const isBlank = parsed?.kind === 'sketch';
   const isSupported = isImage || isBlank;
+  const recentSketches = usePagedCollection(fetchRecentSketchPage, { enabled: !mediaKey });
   // Images are served from /data/images/<filename>; the ref IS the filename.
   // A blank sketch has no backing image (the canvas fills a solid background).
   const imageSrc = isImage ? `/data/images/${parsed.ref}` : null;
@@ -253,15 +295,16 @@ export default function MediaAnnotate() {
   }, [rerender, navigate]);
 
   if (!isSupported) {
+    const showEmpty = recentSketches.loaded && recentSketches.items.length === 0;
     return (
-      <div className="p-4 md:p-6 max-w-3xl mx-auto text-sm text-gray-400">
+      <div className="h-full overflow-y-auto p-4 md:p-6 max-w-3xl mx-auto text-sm text-gray-400">
         <Link to="/media/history" className="text-port-accent hover:underline inline-flex items-center gap-1">
           <ArrowLeft className="w-4 h-4" /> Back to Media History
         </Link>
         <div className="mt-6 bg-port-card border border-port-border rounded-xl p-8 text-center">
           <ImageOff className="w-8 h-8 mx-auto mb-2 text-gray-600" />
           <p className="text-gray-300 font-medium">
-            {mediaKey ? 'That media is no longer available' : 'Nothing selected to annotate'}
+            {mediaKey ? 'That media is no longer available' : showEmpty ? 'Nothing selected to annotate' : 'Annotate'}
           </p>
           <p className="mt-2">
             {mediaKey
@@ -284,6 +327,32 @@ export default function MediaAnnotate() {
             </button>
           </div>
         </div>
+        {!mediaKey && !showEmpty && (
+          <section className="mt-6" aria-labelledby="recent-sketches-heading">
+            <h2 id="recent-sketches-heading" className="mb-3 text-base font-medium text-gray-200">Recent sketches</h2>
+            {recentSketches.items.length > 0 && (
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {recentSketches.items.map((sketch) => (
+                  <li key={sketch.id} className="min-w-0"><RecentSketchTile sketch={sketch} /></li>
+                ))}
+              </ul>
+            )}
+            {recentSketches.error ? (
+              <ListLoadError what="recent sketches" onRetry={recentSketches.loadMore} className="mt-3" />
+            ) : recentSketches.loaded && recentSketches.hasMore ? (
+              <button
+                type="button"
+                onClick={recentSketches.loadMore}
+                disabled={recentSketches.loading}
+                className="mt-3 min-h-11 rounded border border-port-border bg-port-card px-3 text-port-accent hover:bg-port-border disabled:opacity-50"
+              >
+                {recentSketches.loading ? 'Loading…' : 'Show more'}
+              </button>
+            ) : !recentSketches.loaded && (
+              <p role="status">Loading recent sketches…</p>
+            )}
+          </section>
+        )}
       </div>
     );
   }
@@ -298,7 +367,7 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} className="text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
+        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
         </Link>
 
@@ -329,11 +398,10 @@ export default function MediaAnnotate() {
               key={c}
               type="button"
               onClick={() => { setColor(c); setMode('draw'); }}
-              className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`}
-              style={{ backgroundColor: c }}
+              className="w-6 h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
               title={`Color ${c}`}
               aria-label={`Color ${c}`}
-            />
+            ><span className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`} style={{ backgroundColor: c }} /></button>
           ))}
           <label htmlFor="annotate-color" className="sr-only">Custom color</label>
           <input
@@ -478,7 +546,8 @@ export default function MediaAnnotate() {
 
         {!regenAvailable ? (
           <div className="mt-3 text-xs text-port-warning">
-            {regenInfo?.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}
+            {regenInfo?.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}{' '}
+            <Link to="/models/media" className="ml-1 inline-flex min-h-11 items-center text-port-accent underline">Set up a model</Link>
           </div>
         ) : (
           <>

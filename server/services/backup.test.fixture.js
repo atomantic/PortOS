@@ -13,7 +13,7 @@ import { it as vitestIt, expect, vi, beforeEach, afterEach, afterAll } from 'vit
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join as joinPath } from 'path';
-import { makePathsProxy, ownTestBodies } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy, ownFixtureWork, ownTestBodies } from '../lib/mockPathsDataRoot.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { registerManagedVisitorCredentialRestore } from './bootHookRegistry.js';
 
@@ -300,6 +300,8 @@ vi.mock('./appleHealthIngest.js', async (importOriginal) => {
 // backup.manifestScope, backup.authority). `bind` receives the fresh paths
 // before each test so the suites keep reading them as plain locals.
 function useManifestVerification(bind) {
+  const restores = ownFixtureWork();
+  const drainRestores = () => restores.drain();
   let tmpRoot;
   let snapshotDir;
   let snapshotDataDir;
@@ -320,8 +322,10 @@ function useManifestVerification(bind) {
   });
 
   afterEach(async () => {
-    try { await authorityBodies.drain(); }
-    finally {
+    try {
+      await drainRestores();
+      await authorityBodies.drain();
+    } finally {
       await realFs?.rm(tmpRoot, { recursive: true, force: true });
       await realFs?.rm(joinPath(PATHS.data, 'restore-integrity'), { recursive: true, force: true });
       await realFs?.rm(joinPath(PATHS.data, 'database-authority.json'), { force: true });
@@ -343,16 +347,21 @@ function useManifestVerification(bind) {
     }));
   }
 
-  async function finishRestore(options = {}) {
-    const proc = fakeProc();
-    spawn.mockReturnValueOnce(proc);
-    const pending = restoreSnapshot(tmpRoot, 'snap-1', options);
-    await flush();
-    proc.emit('close', 0);
-    return pending;
+  function finishRestore(options = {}) {
+    return restores.run('restore', async () => {
+      const proc = fakeProc();
+      spawn.mockImplementationOnce(() => {
+        // Let runRsync attach its listeners before completing the fake child.
+        queueMicrotask(() => proc.emit('close', 0));
+        return proc;
+      });
+      const result = await restoreSnapshot(tmpRoot, 'snap-1', options);
+      expect(spawn).toHaveBeenCalled();
+      return result;
+    });
   }
 
-  return { writeSnapshotFile, writeManifest, finishRestore };
+  return { writeSnapshotFile, writeManifest, finishRestore, drainRestores };
 }
 
 export {

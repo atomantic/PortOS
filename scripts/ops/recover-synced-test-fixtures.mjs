@@ -22,7 +22,7 @@
  *      small, so we never auto-purge WR by size — you decide by name).
  *
  * SAFETY: dry-run by default. Re-run with `--apply` to mutate. Stop the
- * portos-server first (`pm2 stop portos-server`) so sync can't race the cleanup,
+ * portos-server first (`node scripts/pm2-cli.js stop portos-server`) so sync can't race the cleanup,
  * and take a backup:
  *   pg_dump -h localhost -p <port> -d portos -t universes -t pipeline_series \
  *           -t writers_room_works -f backup.sql
@@ -136,4 +136,4 @@ if (existsSync(subsPath)) {
 
 log('\n✅ Done. Universes live: ' + psql(`SELECT count(*) FROM universes WHERE ${jsonbTombstoned()} IS NOT TRUE`) +
     ', series live: ' + psql(`SELECT count(*) FROM pipeline_series WHERE ${jsonbTombstoned()} IS NOT TRUE`));
-log('   Clean every federated machine while sync is paused, then `pm2 start portos-server` to resume.');
+log('   Clean every federated machine while sync is paused, then `node scripts/pm2-cli.js start portos-server` to resume.');

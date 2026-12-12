@@ -81,7 +81,13 @@ describe('production page fallback', () => {
     expect(response.headers['content-type']).toContain('text/html');
   });
 
-  it.each(['/assets/missing.js', '/explorer/missing.js', '/explorer/sub/image.png', '/data/images/missing.png'])('keeps missing assets at 404 for %s', async (path) => {
+  it.each(['/media/annotate/image%3Aexample.png', '/media/annotate/image:example.png'])('opens Media Annotate links to %s', async (path) => {
+    const response = await request(app).get(path);
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+  });
+
+  it.each(['/assets/missing.js', '/explorer/missing.js', '/explorer/sub/image.png', '/media/annotate/a/b.png', '/data/images/missing.png'])('keeps missing assets at 404 for %s', async (path) => {
     expect((await request(app).get(path)).status).toBe(404);
   });
 });

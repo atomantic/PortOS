@@ -6,6 +6,11 @@ import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 
+const undoToastState = vi.hoisted(() => ({ onUndo: null }));
+vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({
+  showBoardUndoToast: (_message, onUndo) => { undoToastState.onUndo = onUndo; },
+}));
+
 // The editor's pure rules live in lib/videoTimelineModel.js and its blocks in
 // components/media/VideoTimelineLanes.jsx, both tested there. What only exists
 // here is the page's own wiring: which lanes render, what counts as a missing
@@ -41,6 +46,8 @@ const api = vi.hoisted(() => ({
   project: null,
   getTimelineProject: vi.fn(),
   getGalleryImages: vi.fn(),
+  getVideoHistoryByIds: vi.fn(),
+  catalog: null,
   history: [],
   gallery: [],
   music: { tracks: [] },
@@ -48,6 +55,7 @@ const api = vi.hoisted(() => ({
   updateTimelineProject: vi.fn(async () => ({ updatedAt: 'u2' })),
   renderTimelineProject: vi.fn(),
   cancelTimelineRender: vi.fn(),
+  listClips: vi.fn(),
   listHistory: vi.fn(),
   listMusic: vi.fn(),
 }));
@@ -58,6 +66,8 @@ vi.mock('../services/apiTracks.js', () => ({
 
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async ({ limit, offset }) => ({ items: api.gallery.slice(offset, offset + limit), total: api.gallery.length, offset, limit }),
+  listMediaGalleryPage: (...args) => api.listClips(...args),
+  getVideoHistoryByIds: (...args) => api.getVideoHistoryByIds(...args),
   getTimelineProject: (...args) => api.getTimelineProject(...args),
   listVideoHistory: (...args) => api.listHistory(...args),
   getGalleryImages: (...args) => api.getGalleryImages(...args),
@@ -81,6 +91,7 @@ const overlayEntry = { type: 'image', assetKind: 'images', assetFile: 'logo.png'
 const bedEntry = { assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
 
 beforeEach(() => {
+  undoToastState.onUndo = null;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   window.matchMedia = vi.fn((query) => ({
     matches: query === '(min-width: 64rem)' && window.innerWidth >= 1024,
@@ -91,10 +102,16 @@ beforeEach(() => {
   toastError.mockClear();
   api.project = project();
   api.history = [{ id: CLIP_A, prompt: 'A dramatic sunrise', filename: 'a.mp4', thumbnail: 'a.jpg', width: 1920, height: 1080, fps: 24, numFrames: 96 }];
+  api.catalog = null;
   api.gallery = [{ filename: 'plate.png' }, { filename: 'logo.png' }];
   api.music = { tracks: [{ filename: 'bed.mp3', label: 'Bed' }] };
   api.galleryThrows = false;
-  api.listHistory.mockReset().mockImplementation(async () => api.history);
+  api.listHistory.mockReset();
+  api.listClips.mockReset().mockImplementation(async ({ limit, offset, q }) => {
+    const matches = (api.catalog ?? api.history).filter(clip => clip.prompt.toLowerCase().includes(q.toLowerCase()));
+    return { items: matches.slice(offset, offset + limit).map(data => ({ kind: 'video', data })), total: matches.length, offset, limit };
+  });
+  api.getVideoHistoryByIds.mockReset().mockImplementation(async ids => api.history.filter(clip => ids.includes(clip.id)));
   api.listMusic.mockReset().mockImplementation(async () => api.music);
   api.getTimelineProject.mockReset().mockImplementation(async () => api.project);
   api.getGalleryImages.mockReset().mockImplementation(async (filenames) => {
@@ -127,6 +144,20 @@ const deferred = () => {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 };
+
+describe('timeline block removal undo', () => {
+  it('restores the removed block at its former position and selects it', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    renderEditorRoute();
+    await screen.findByRole('button', { name: 'Remove plate.png from timeline' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plate.png from timeline' }));
+    expect(screen.queryByRole('button', { name: 'Remove plate.png from timeline' })).not.toBeInTheDocument();
+    expect(undoToastState.onUndo).toBeTypeOf('function');
+    await act(async () => undoToastState.onUndo());
+    expect(await screen.findByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
+    expect(screen.getByText('still · 3.00s').closest('.border-port-accent')).not.toBeNull();
+  });
+});
 
 describe('route and refresh ownership', () => {
   it('keeps B lanes and its save token after a late A read completes', async () => {
@@ -331,9 +362,11 @@ describe('pending lane saves', () => {
     expect(pendingUnload.defaultPrevented).toBe(true);
 
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(1), { timeout: 1500 });
-    const savedUnload = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(savedUnload);
-    expect(savedUnload.defaultPrevented).toBe(false);
+    await waitFor(() => {
+      const savedUnload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(savedUnload);
+      expect(savedUnload.defaultPrevented).toBe(false);
+    });
     view.unmount();
   });
 
@@ -424,19 +457,51 @@ describe('header layout — mobile overflow regression (#5425)', () => {
   });
 });
 
-describe('workspace layout — mobile library regression (#5424)', () => {
+describe('workspace layout', () => {
+  it('preserves a square canvas while limiting preview width by the viewport height', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.history = [{ ...api.history[0], width: 1080, height: 1080 }];
+    const { container } = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
+
+    const preview = container.querySelector('video').parentElement;
+    expect(preview.style.aspectRatio).toBe('1 / 1');
+    expect(preview.style.getPropertyValue('--timeline-preview-width')).toBe('min(100%, calc(max(180px, 40dvh) * 1))');
+    expect(preview).toHaveClass('mx-auto', 'w-(--timeline-preview-width)');
+  });
+
+  it('reveals a stacked inspector on selection without animating for reduced motion', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
+    vi.spyOn(inspector.parentElement, 'getBoundingClientRect').mockReturnValue({ top: 250 });
+    const inspectorRect = vi.spyOn(inspector, 'getBoundingClientRect').mockReturnValue({ top: 900 });
+    const reveal = vi.spyOn(inspector, 'scrollIntoView');
+    window.matchMedia.mockReturnValueOnce({ matches: true });
+    const clip = screen.getByRole('button', { name: /^A dramatic sunrise/ });
+
+    fireEvent.click(clip);
+    expect(screen.getByRole('spinbutton', { name: 'In (s)' })).toBeInTheDocument();
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' });
+
+    reveal.mockClear();
+    inspectorRect.mockReturnValue({ top: 250 });
+    fireEvent.click(clip);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it('starts with the library hidden and keeps the workspace before it when opened', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     await renderEditor();
 
     const showLibrary = screen.getByRole('button', { name: 'Show library' });
     const workspace = screen.getByRole('button', { name: 'Play' }).parentElement?.parentElement;
-    const inspector = screen.getByText('Inspector').parentElement;
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
     expect(screen.queryByRole('tablist', { name: 'Clip library' })).not.toBeInTheDocument();
     expect(showLibrary).toHaveAttribute('aria-expanded', 'false');
     expect(showLibrary).toHaveAttribute('aria-controls', 'timeline-library');
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[1fr_240px]');
-    expect(workspace).toHaveClass('order-1', 'lg:order-2');
+    expect(workspace?.parentElement).toHaveClass('@[732px]/timeline:grid-cols-[minmax(0,1fr)_240px]');
     expect(workspace?.compareDocumentPosition(inspector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(showLibrary);
@@ -445,10 +510,10 @@ describe('workspace layout — mobile library regression (#5424)', () => {
     const library = screen.getByRole('tablist', { name: 'Clip library' }).closest('#timeline-library');
     expect(screen.getByRole('button', { name: 'Hide library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide library' })).toHaveAttribute('aria-expanded', 'true');
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[260px_1fr_240px]');
+    expect(workspace?.parentElement).toHaveClass('@[1004px]/timeline:grid-cols-[260px_minmax(0,1fr)_240px]');
     expect(library).toHaveAttribute('id', 'timeline-library');
-    expect(library).toHaveClass('order-2', 'lg:order-1');
-    expect(workspace?.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(library).toHaveClass('@[1004px]/timeline:-order-1');
+    expect(inspector.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
     await waitFor(() => expect(
@@ -467,13 +532,12 @@ describe('workspace layout — mobile library regression (#5424)', () => {
     const library = screen.getByRole('tablist', { name: 'Clip library' }).closest('#timeline-library');
     const workspace = screen.getByRole('button', { name: 'Play' }).parentElement?.parentElement;
     expect(screen.getByRole('button', { name: 'Hide library' })).toBeInTheDocument();
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[260px_1fr_240px]');
-    expect(workspace).toHaveClass('order-1', 'lg:order-2');
-    expect(library).toHaveClass('order-2', 'lg:order-1');
+    expect(workspace?.parentElement).toHaveClass('@[1004px]/timeline:grid-cols-[260px_minmax(0,1fr)_240px]');
+    expect(library).toHaveClass('@[1004px]/timeline:-order-1');
     expect(workspace?.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide library' }));
-    expect(workspace?.parentElement).toHaveClass('lg:grid-cols-[1fr_240px]');
+    expect(workspace?.parentElement).toHaveClass('@[732px]/timeline:grid-cols-[minmax(0,1fr)_240px]');
   });
 
   it('keeps one tab stop on the Clip library bar and switches it with arrow keys (#7244)', async () => {
@@ -511,7 +575,8 @@ describe('lane caps', () => {
       segments: [clipSegment],
       overlays: Array.from({ length: 50 }, (_, i) => ({ ...overlayEntry, assetFile: `logo${i}.png` })),
     });
-    api.gallery = [{ filename: 'plate.png' }, ...Array.from({ length: 50 }, (_, i) => ({ filename: `logo${i}.png` }))];
+    api.catalog = null;
+  api.gallery = [{ filename: 'plate.png' }, ...Array.from({ length: 50 }, (_, i) => ({ filename: `logo${i}.png` }))];
     await renderEditor();
 
     fireEvent.click(await screen.findByRole('tab', { name: /Stills/ }));
@@ -738,12 +803,59 @@ describe('timeline navigation after save failure', () => {
   });
 });
 
+describe('paged Clips library', () => {
+  it('loads one bounded page, retries a failed next page, and resets to page one for search', async () => {
+    api.catalog = Array.from({ length: 61 }, (_, index) => ({
+      ...api.history[0], id: `page-clip-${index}`, prompt: index === 60 ? 'Ocean horizon' : `Sky ${index}`,
+    }));
+    await renderEditor();
+    const library = within(document.getElementById('timeline-library'));
+    const filters = { limit: 60, offset: 0, kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: '' };
+
+    expect(api.listClips).toHaveBeenCalledExactlyOnceWith(filters, { silent: true });
+    expect(api.listHistory).not.toHaveBeenCalled();
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(60);
+    const showMore = library.getByRole('button', { name: 'Show more (1 remaining)' });
+    const lastTile = library.getAllByRole('button', { name: 'Add to timeline' }).at(-1);
+    expect(lastTile.compareDocumentPosition(showMore) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    api.listClips.mockRejectedValueOnce(new Error('network'));
+    fireEvent.click(showMore);
+    const retry = await library.findByRole('button', { name: 'Retry' });
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(60);
+    fireEvent.click(retry);
+    expect(await library.findByText('Ocean horizon')).toBeInTheDocument();
+    expect(api.listClips).toHaveBeenLastCalledWith({ ...filters, offset: 60 }, { silent: true });
+    expect(library.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument();
+
+    fireEvent.change(library.getByRole('textbox', { name: 'Search clips' }), { target: { value: 'Ocean' } });
+    await waitFor(() => expect(api.listClips).toHaveBeenLastCalledWith({ ...filters, q: 'Ocean' }, { silent: true }));
+    expect(await library.findByText('Ocean horizon')).toBeInTheDocument();
+    expect(library.getAllByRole('button', { name: 'Add to timeline' })).toHaveLength(1);
+  });
+
+  it('hydrates clip metadata and playback duration independently of the visible page', async () => {
+    api.catalog = [{ id: 'search-result', prompt: 'Ocean horizon' }];
+    api.history = [{ ...api.history[0], hidden: true, timelineProjectId: 'example-project', numFrames: 24 }];
+    api.project = project({ segments: [{ ...clipSegment, outSec: 8 }, stillSegment] });
+
+    await renderEditor();
+
+    expect(api.getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith([CLIP_A], { silent: true });
+    expect(screen.queryByText('(missing)')).not.toBeInTheDocument();
+    const clipBlock = screen.getByRole('button', { name: /^A dramatic sunrise/ });
+    expect(clipBlock.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/a.jpg');
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveAttribute('max', '4');
+    expect(within(document.getElementById('timeline-library')).queryByText('A dramatic sunrise')).not.toBeInTheDocument();
+  });
+});
+
 describe('clip and audio library load failures', () => {
   it('shows a failed clip load with Retry instead of the empty copy, and recovers on retry', async () => {
     // Two rejections: the initial load and the first Retry both fail, so the
     // error must stay visible and actionable until a retry actually succeeds.
     const failure = new Error('network');
-    api.listHistory.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+    api.listClips.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
     await renderEditor();
 
     const notice = await screen.findByRole('status');
@@ -751,8 +863,8 @@ describe('clip and audio library load failures', () => {
     expect(screen.queryByText(/No clips/)).not.toBeInTheDocument();
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    await waitFor(() => expect(api.listClips).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't load your clips.");
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Add to timeline' })).toBeInTheDocument();

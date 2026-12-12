@@ -29,10 +29,11 @@ import { publishImageFiles } from './imageGen/publication.js';
 
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { access } from 'fs/promises';
+import { access, readdir } from 'fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir, tryReadFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { isValidKey as isValidMediaKey, parseKey } from '../lib/mediaItemKey.js';
 import { codedError } from '../lib/codedError.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 const SKETCH_DIR = join(PATHS.data, 'media-sketches');
 
@@ -129,6 +130,29 @@ export async function getSketch(key) {
     updatedAt: data.updatedAt || null,
     hasPng: !!data.hasPng,
   };
+}
+
+/** Saved blank canvases, newest first, without stroke vectors or PNG bytes. */
+export async function listSketches() {
+  const entries = await readdir(SKETCH_DIR, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const keys = entries.flatMap((entry) => {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) return [];
+    const id = entry.name.slice(0, -'.json'.length);
+    const key = Buffer.from(id, 'base64url').toString('utf8');
+    return isBlankSketchKey(key) && keyToId(key) === id ? [key] : [];
+  });
+  const sketches = await mapWithConcurrency(keys, 8, async (key) => {
+    const sketch = await getSketch(key);
+    if (!sketch?.strokes.length) return null;
+    const { updatedAt, width, height } = sketch;
+    return { key, updatedAt, width, height };
+  });
+  // Saved timestamps are ISO UTC strings; the key breaks ties across pages.
+  return sketches.filter(Boolean).sort((a, b) =>
+    (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.key.localeCompare(b.key));
 }
 
 /** Raw flattened PNG bytes for a key, or null. */

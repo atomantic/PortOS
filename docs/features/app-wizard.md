@@ -1,54 +1,8 @@
 # App Wizard
 
-The wizard supports two modes for registering apps in PortOS.
+Register an existing project with **Add App** at `/apps/create`. Enter its Project Directory and PortOS detects project details from its files and configuration, including package or project settings, PM2 config, README and icon. Review App Configuration (name, description, icon, UI / Dev UI / API ports, start commands, update command, build command and PM2 process names), then add the app. Standardizing to PM2 is an optional separate step.
 
-## Mode 1: Register Existing App
-
-For apps already running on the system (any path, any user):
-
-### Steps
-
-1. **Basic Info**: Name, description, icon
-2. **Location**: Repo path (file picker or manual entry)
-3. **Ports**: UI port, API port (can auto-detect from running processes)
-4. **Process Config**:
-   - Start command(s)
-   - PM2 process name(s)
-   - Env file location
-5. **Confirm & Register**
-
-### Features
-
-- Detect running processes on specified ports
-- Validate repo path exists
-- Optional: import existing PM2 process into registry
-- No scaffolding, no git operations
-
-## Mode 2: Create New App
-
-Scaffold a new project from template:
-
-### Steps
-
-1. **Basic Info**: Name, description
-2. **Template**: Select template (portos-stack, vite-express, vite-react, express-api, ios-native, xcode-multiplatform)
-3. **Location**: Parent directory for new repo
-4. **Ports**: Allocate from available range
-5. **Git Setup**:
-   - Initialize git
-   - Create GitHub repo (optional, via `gh` CLI)
-6. **Confirm & Create**
-
-### Actions on create
-
-- Copy template files
-- Configure .env with ports
-- Run `npm install`
-- Initialize git + first commit
-- Create GitHub repo (if selected)
-- Generate PM2 ecosystem config
-- Register in PortOS
-- Start with PM2
+Create a new project with **Templates** at `/templates`. Pick a template, enter the App Name and Target Directory, then choose Create. The new app appears on Apps, where you can start it.
 
 ## Keep an app's own runtime
 

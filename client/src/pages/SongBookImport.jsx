@@ -86,6 +86,8 @@ export default function SongBookImport() {
 
   // Shared draft form
   const [title, setTitle] = useState('');
+  const [titleInvalid, setTitleInvalid] = useState(false);
+  const titleInputRef = useRef(null);
   const [artist, setArtist] = useState('');
   const [instrument, setInstrument] = useState('guitar');
   const [stage, setStage] = useState('new');
@@ -200,7 +202,8 @@ export default function SongBookImport() {
 
   const [save, saving] = useAsyncAction(async () => {
     const name = title.trim();
-    if (!name) { toast.error('Give the song a title'); return null; }
+    if (!name) { setTitleInvalid(true); titleInputRef.current?.focus(); return null; }
+    setTitleInvalid(false);
     if (!contentText.trim()) { toast.error('Nothing to save — paste or fetch a tab first'); return null; }
     const body = {
       title: name,
@@ -383,7 +386,8 @@ export default function SongBookImport() {
       >
         <div className="lg:col-span-1">
           <label htmlFor="import-title" className={labelClass}>Title</label>
-          <input id="import-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Example Song" className={inputClass} />
+          <input ref={titleInputRef} id="import-title" type="text" value={title} aria-invalid={titleInvalid} aria-describedby={titleInvalid ? 'import-title-error' : undefined} onChange={(e) => { setTitle(e.target.value); if (e.target.value.trim()) setTitleInvalid(false); }} placeholder="e.g. Example Song" className={inputClass} />
+          {titleInvalid && <p id="import-title-error" role="alert" className="mt-1 text-xs text-port-error">Give the song a title.</p>}
         </div>
         <div>
           <label htmlFor="import-artist" className={labelClass}>Artist</label>

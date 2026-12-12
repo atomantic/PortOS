@@ -5,6 +5,7 @@ import DataManager from './DataManager';
 import { formatBytes } from '../lib/formatters';
 vi.mock('../components/dataManager/CosStoragePanel', () => ({ default: ({ onMaintenanceComplete }) => <button onClick={onMaintenanceComplete}>Complete recording cleanup</button> }));
 import socket from '../services/socket';
+import { getDataBackups, getRetiredFeatureData } from '../services/apiSystem.js';
 import { getTombstoneSweepStatus, sweepTombstonesNow } from '../services/apiPeerSync.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
@@ -482,17 +483,18 @@ describe('DataManager full-width shell (#4145)', () => {
     expect(bar.className).not.toMatch(/overflow-(auto|y-auto|scroll)/);
   });
 
-  it('reserves the same shell in the loading skeleton', async () => {
-    // Never resolves — hold the page in its loading state.
+  it('renders the full-width shell while the storage measurement is pending', async () => {
     getDataOverview.mockReset().mockReturnValue(new Promise(() => {}));
     const { container } = render(<DataManager />);
-
-    const skeleton = container.querySelector('[aria-busy="true"]');
-    expect(skeleton.className).toContain('h-full');
-    const skeletonScrollers = [...skeleton.children].filter((el) => /overflow-y-auto/.test(el.className));
-    expect(skeletonScrollers).toHaveLength(1);
-    expect(skeletonScrollers[0].className).toContain('p-4');
     await act(async () => {});
+
+    const root = container.firstElementChild;
+    const measuring = screen.getByRole('status', { name: 'Measuring storage' });
+    expect(root.className).toContain('h-full');
+    const scrollers = [...root.children].filter((el) => /overflow-auto/.test(el.className));
+    expect(scrollers).toHaveLength(1);
+    expect(scrollers[0].className).toContain('p-4');
+    expect(scrollers[0]).toContainElement(measuring);
   });
 });
 
@@ -577,10 +579,57 @@ describe('DataManager treemap + selection panel', () => {
   });
 });
 
-it('shows an unavailable count rather than an empty directory after enumeration failure', async () => {
-  getDataOverview.mockResolvedValue({ ...overview, totalFileCount: null, categories: [{ ...overview.categories[0], fileCount: null }] });
+it('shows backup and retired-data actions while the first storage measurement is pending', async () => {
+  const cold = Promise.withResolvers();
+  getDataOverview.mockReset().mockReturnValue(cold.promise);
+  getDataBackups.mockResolvedValueOnce([{ name: 'fixture.tar.gz', size: 10, created: '2026-12-01T00:00:00Z' }]);
+  getRetiredFeatureData.mockResolvedValueOnce({ features: [
+    { id: 'fixture', label: 'Retired Example', present: true, dirs: [], tables: [] },
+  ] });
   render(<DataManager />);
-  await waitFor(() => expect(screen.getByText('File count unavailable — refresh to retry')).toBeInTheDocument());
+
+  expect(screen.getByRole('heading', { name: 'Data Manager' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Backup Archives' })).toBeInTheDocument();
+  expect(screen.getByText('Measuring storage…')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Delete backup' })).toBeEnabled();
+  expect(await screen.findByRole('heading', { name: 'Retired feature data' })).toBeInTheDocument();
+  expect(screen.queryByText(UNKNOWN_DESCRIPTION)).not.toBeInTheDocument();
+
+  await act(async () => cold.resolve(overview));
+  expect(screen.getByText(UNKNOWN_DESCRIPTION)).toBeInTheDocument();
+  expect(screen.queryByText('Measuring storage…')).not.toBeInTheDocument();
+});
+
+it('keeps a partial snapshot visible and replaces it on the refresh completion event', async () => {
+  const unknown = { ...overview.categories[1], fileCount: null };
+  const measuredAt = new Date(Date.now() - 11 * 60_000).toISOString();
+  getDataOverview.mockReset().mockResolvedValue({
+    ...overview, measuredAt, refreshing: true, totalFileCount: 12, totalFileCountPartial: true,
+    categories: [overview.categories[0], unknown],
+  });
+  render(<DataManager />);
+  expect(await screen.findByText(/12 files \(partial\)/)).toBeInTheDocument();
+  expect(screen.getByText('Measured 11m ago')).toBeInTheDocument();
+  expect(screen.getByText('Measuring storage…')).toBeInTheDocument();
+  expect(screen.getByText('File count unknown')).toBeInTheDocument();
+
+  getDataOverview.mockResolvedValue({
+    ...overview, measuredAt: new Date().toISOString(), refreshing: false, totalFileCount: 16, totalFileCountPartial: false,
+  });
+  const handler = socket.on.mock.calls.findLast(([event]) => event === 'data:overview:changed')[1];
+  await act(async () => handler({}));
+  expect(screen.getByText(/16 files ·/)).toBeInTheDocument();
+  expect(screen.queryByText('Measuring storage…')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(getDataOverview).toHaveBeenCalledTimes(2);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+  expect(getDataOverview).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
+});
+
+it('shows an unknown count when the storage root could not be enumerated', async () => {
+  getDataOverview.mockResolvedValue({ ...overview, totalFileCount: null, categories: [] });
+  render(<DataManager />);
+  await screen.findByText(/File count unknown/);
   expect(screen.queryByText('0 files')).not.toBeInTheDocument();
 });
 
@@ -769,7 +818,7 @@ describe('DataManager independent read failures (#9446)', () => {
     render(<DataManager />);
     await screen.findByRole('button', { name: 'Retry storage overview' });
     expect(screen.getByRole('button', { name: 'Retry backups' })).toBeInTheDocument();
-    expect(screen.getByText(/Backup count unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Backups unavailable/)).toBeInTheDocument();
     expect(screen.queryByText(/0 files|0 categories|0 backups|0 B/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry storage overview' }));
     await screen.findByText(/0 files · 0 categories/);
@@ -778,7 +827,7 @@ describe('DataManager independent read failures (#9446)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry backups' }));
     await screen.findByText(/0 backups/);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(getDataOverview).toHaveBeenCalledWith({ silent: true });
+    expect(getDataOverview).toHaveBeenCalledWith({ silent: true, signal: expect.any(AbortSignal) });
     expect(getDataBackups).toHaveBeenCalledWith({ silent: true });
   });
 

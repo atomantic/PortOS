@@ -715,7 +715,12 @@ async function pullSharedCheckout({ task, workspacePath, resolvedAppName, wantsW
       return { success: false, error: err.message };
     });
 
-  if (pullResult.skipped) {
+  if (pullResult.skipped === 'dirty-working-tree') {
+    const paths = pullResult.dirtyPaths.slice(0, 5).map(path => JSON.stringify(path)).join(', ');
+    emitLog('warn', `Pre-task git pull skipped: dirty-working-tree (${pullResult.behind} commits behind origin). Local changes: ${paths}`, {
+      taskId: task.id, workspace: workspacePath
+    });
+  } else if (pullResult.skipped) {
     emitLog('debug', `Pre-task git pull skipped: ${pullResult.skipped}`, { taskId: task.id, workspace: workspacePath });
   } else if (pullResult.conflict) {
     return deferForGitConflict({ task, workspacePath, resolvedAppName, pullResult });

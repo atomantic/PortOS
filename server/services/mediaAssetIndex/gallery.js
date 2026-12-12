@@ -97,7 +97,7 @@ async function videosOverSize(videos, threshold) {
 /** Bounded reads; sidecars remain the reconcile authority and test escape hatch. */
 export async function listGalleryPage({
   limit = 60, offset = 0, q = '', hidden, filename, starred = false, rating, summary = false, compact = false, localOnly = false,
-  kind = 'image', media = false, cover = false, videoSnapshot, collectionSnapshot, collectionId, universeId, entryCategory, entryKind, mediaKeys, videoSizeOverBytes,
+  kind = 'image', media = false, cover = false, videoSnapshot, collectionSnapshot, collectionId, universeId, entryCategory, entryKind, mediaKeys, videoSizeOverBytes, excludeTimelineRenders = false,
 } = {}, diskReader) {
   const sizeFiltered = videoSizeOverBytes !== undefined;
   const viewKind = sizeFiltered ? 'video' : kind;
@@ -109,6 +109,7 @@ export async function listGalleryPage({
   const compactVideos = compact && (!q.trim() || !isFileBackend());
   let videos = mixed ? videoSnapshot ?? await (compactVideos
     ? videoReader.loadCompactHistory() : videoReader.loadHistory()) : undefined;
+  if (excludeTimelineRenders && videos) videos = videos.filter(video => !video.timelineProjectId);
   // A copied file is local even if its metadata or hosted entry names a peer.
   // Snapshot filenames once before paging so counts use the same inventory.
   const [localImages, localVideos] = localOnly && !sizeFiltered

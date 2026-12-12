@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { chromium } from 'playwright-core';
+import { createTestPhaseDiagnostics } from '../../lib/testPhaseDiagnostics.js';
 import { startOwnedBrowserFixture } from '../test/browserFixture.js';
 import { createOwnedFixtureSetup } from '../test/ownedFixtureSetup.js';
 import { startRecordedViteServer } from '../../scripts/lib/browserServedFiles.js';
@@ -87,7 +88,11 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
   }));
   afterAll(() => setup.close());
 
-  it('matches interactive source and standalone capture pixels across lenses and landscape/portrait frames', async () => {
+  it('matches interactive source and standalone capture pixels across lenses and landscape/portrait frames', async ({ onTestFailed, onTestFinished, signal }) => {
+    const phase = createTestPhaseDiagnostics(onTestFailed);
+    onTestFinished(async () => {
+      expect(await phase.settle(6000), 'Greybox capture and teardown settled').toBe(true);
+    });
     expect(script).not.toContain(root);
     const captures = [];
     const staticViews = [['16:9', 28], ['9:16', 50], ['21:9', 18]]
@@ -99,34 +104,68 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
     }, '9:16');
     const frames = motionGuideFrames(guide);
     const endpoints = [frames[0], frames.at(-1)].map((frame) => sampleMotionGuide(guide, frame));
-    for (const { scene: layout, shot } of [...staticViews, ...endpoints]) {
-      const tab = await fixture.browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 });
-      const standalone = isolatedHost ? null : await fixture.browser.newPage({ viewport: { width: 600, height: 500 } });
+    const views = [...staticViews, ...endpoints];
+    const captureInPage = (route, options, prepare, onCapture) => phase(`${route}-session`, async () => {
+      const page = await phase(`${route}-page`, () => fixture.browser.newPage(options));
+      let closing;
+      const close = () => closing ??= page.close();
+      const abort = () => { close().catch(() => {}); };
+      signal.addEventListener('abort', abort, { once: true });
       try {
-        await tab.goto(`${server.resolvedUrls.local[0]}greybox-test`);
-        await tab.waitForFunction(() => typeof globalThis.captureGreybox === 'function');
-        const inTab = await tab.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene: layout, shot });
-        if (standalone) {
-          await standalone.setContent(html.replace('<script src="/viewer.js"></script>', ''));
-          await standalone.addScriptTag({ content: script });
+        signal.throwIfAborted();
+        await phase(`${route}-navigation`, () => prepare(page));
+        await phase(`${route}-ready`, () => page.waitForFunction(() => typeof globalThis.captureGreybox === 'function'));
+        // captureGreybox remounts the scene and camera for each sample.
+        for (const [index, view] of views.entries()) {
+          signal.throwIfAborted();
+          const png = await phase(`${route}-capture-${index + 1}`, () =>
+            page.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), view));
+          await onCapture(png.split(',')[1], index);
         }
-        const headless = isolatedHost ? `data:image/png;base64,${await renderGreyboxPng(layout, shot)}`
-          : await standalone.evaluate(({ scene, shot }) => globalThis.captureGreybox(scene, shot), { scene: layout, shot });
-        const reference = await sharp(Buffer.from(inTab.split(',')[1], 'base64')).raw().toBuffer({ resolveWithObject: true });
-        const actual = await sharp(Buffer.from(headless.split(',')[1], 'base64')).raw().toBuffer({ resolveWithObject: true });
+      } finally {
+        signal.removeEventListener('abort', abort);
+        await phase(`${route}-close`, close);
+      }
+    });
+
+    const source = [];
+    await captureInPage('source', { viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 },
+      (page) => page.goto(`${server.resolvedUrls.local[0]}greybox-test`),
+      (png) => { source.push(png); });
+
+    const compare = async (png, index) => {
+      const { shot } = views[index];
+      const [reference, actual] = await phase(`decode-${index + 1}`, () => Promise.all(
+        [source[index], png].map(data => sharp(Buffer.from(data, 'base64')).raw().toBuffer({ resolveWithObject: true })),
+      ));
+      await phase(`pixels-${index + 1}`, () => {
         const { width, height } = greyboxCaptureSettings(shot);
         expect({ width: actual.info.width, height: actual.info.height }).toEqual({ width, height });
         expect(actual.info).toEqual(reference.info);
-        const meanError = actual.data.reduce((sum, value, index) => sum + Math.abs(value - reference.data[index]), 0) / actual.data.length;
+        const meanError = actual.data.reduce((sum, value, i) => sum + Math.abs(value - reference.data[i]), 0) / actual.data.length;
         // Allow GPU antialias rounding: mean absolute channel error <= 1/255.
         expect(meanError).toBeLessThanOrEqual(1);
         const colors = new Set();
-        for (let i = 0; i < actual.data.length; i += actual.info.channels) colors.add(actual.data.subarray(i, i + 3).toString('hex'));
+        for (let i = 0; i < actual.data.length && colors.size <= 20; i += actual.info.channels) {
+          colors.add(actual.data.readUIntBE(i, 3));
+        }
         expect(colors.size).toBeGreaterThan(20);
-        captures.push(headless);
-      } finally { await tab.close(); await standalone?.close(); }
+        captures.push(png);
+      });
+    };
+
+    if (isolatedHost) {
+      // Use the production streaming route so the OS jail and its browser are
+      // acquired once for the five frames, then verified closed on exit.
+      await phase('jailed-render', () => renderGreyboxFrames(views, compare, { signal }));
+    } else {
+      await captureInPage('standalone', { viewport: { width: 600, height: 500 } }, async (page) => {
+        await page.setContent(html.replace('<script src="/viewer.js"></script>', ''));
+        await page.addScriptTag({ content: script });
+      }, compare);
     }
-    expect(new Set(captures).size).toBe(staticViews.length + endpoints.length);
+    expect(fixture.browser.contexts()).toHaveLength(0);
+    expect(new Set(captures).size).toBe(views.length);
   });
 
   it.skipIf(!isolatedHost)('renders with the production OS jail and no Greybox tab, then removes its scratch files', async () => {

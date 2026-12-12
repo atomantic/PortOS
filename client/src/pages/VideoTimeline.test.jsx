@@ -5,19 +5,20 @@ import { MemoryRouter } from '../lib/router/index.js';
 vi.mock('../services/apiImageVideo.js', () => ({
   listTimelineProjects: vi.fn(),
   listVideoHistory: vi.fn(),
+  getVideoHistoryByIds: vi.fn(),
   createTimelineProject: vi.fn(),
   deleteTimelineProject: vi.fn(),
 }));
 vi.mock('../components/ui/Toast');
 
 import VideoTimeline from './VideoTimeline.jsx';
-import { listTimelineProjects, listVideoHistory, deleteTimelineProject } from '../services/apiImageVideo.js';
+import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject } from '../services/apiImageVideo.js';
 
 describe('VideoTimeline page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listTimelineProjects.mockResolvedValue([]);
-    listVideoHistory.mockResolvedValue([]);
+    getVideoHistoryByIds.mockResolvedValue([]);
   });
 
   it('renders ListLoadError with retry on failed timeline projects load', async () => {
@@ -42,22 +43,43 @@ describe('VideoTimeline page', () => {
     expect(screen.getByText(/No timeline projects yet/)).toBeInTheDocument();
   });
 
-  it('reads the stat-free compact clip catalog, not the full history', async () => {
+  it('looks up only each project’s first clip and renders its card image', async () => {
+    listTimelineProjects.mockResolvedValueOnce([
+      { id: 'proj-1', name: 'Example project', segments: [
+        { type: 'clip', clipId: 'first', outSec: 4 },
+        { type: 'clip', clipId: 'second', outSec: 2 },
+      ] },
+      { id: 'proj-2', name: 'Legacy project', clips: [{ clipId: 'legacy', outSec: 3 }] },
+      { id: 'proj-3', name: 'Still project', segments: [{ type: 'still', assetKind: 'images', assetFile: 'still.png', durationSec: 2 }], clips: [{ clipId: 'stale' }] },
+    ]);
+    getVideoHistoryByIds.mockResolvedValueOnce([
+      { id: 'first', thumbnail: 'first.jpg', numFrames: 24, fps: 24 }, { id: 'legacy', thumbnail: 'legacy.jpg' },
+    ]);
     render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
     await act(async () => {});
-    expect(listVideoHistory).toHaveBeenCalledWith({ silent: true, query: { compact: true } });
+
+    expect(listVideoHistory).not.toHaveBeenCalled();
+    expect(getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith(['first', 'legacy'], { silent: true });
+    const imageFor = name => screen.getByRole('link', { name: `Open ${name}` }).querySelector('img');
+    expect(screen.getByText('0:06')).toBeInTheDocument();
+    expect(imageFor('Example project')).toHaveAttribute('src', '/data/video-thumbnails/first.jpg');
+    expect(imageFor('Legacy project')).toHaveAttribute('src', '/data/video-thumbnails/legacy.jpg');
+    expect(imageFor('Still project')).toHaveAttribute('src', '/data/images/still.png');
   });
 
-  it('renders ListLoadError on failed video history load', async () => {
-    listVideoHistory.mockRejectedValueOnce(new Error('History 500 error'));
-    render(
-      <MemoryRouter>
-        <VideoTimeline />
-      </MemoryRouter>
-    );
-    await act(async () => {});
+  it('lets the user retry a failed thumbnail lookup while keeping the project cards', async () => {
+    listTimelineProjects.mockResolvedValueOnce([
+      { id: 'proj-1', name: 'Example project', clips: [{ clipId: 'first', outSec: 4 }] },
+    ]);
+    getVideoHistoryByIds.mockRejectedValueOnce(new Error('History 500 error'));
+    getVideoHistoryByIds.mockResolvedValueOnce([{ id: 'first', thumbnail: 'first.jpg' }]);
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load video history — History 500 error');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load project thumbnails — History 500 error');
+    const cover = screen.getByRole('link', { name: 'Open Example project' });
+    expect(cover.querySelector('img')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(cover.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/first.jpg');
   });
 
   it('deletes a project only after confirmation', async () => {
@@ -77,7 +99,7 @@ describe('VideoTimeline page', () => {
 
   it('renders projects and duration when loaded', async () => {
     listTimelineProjects.mockResolvedValueOnce([
-      { id: 'proj-1', name: 'Cyberpunk Chase', clips: [{ id: 'clip-1', durationSec: 10 }] },
+      { id: 'proj-1', name: 'Cyberpunk Chase', clips: [{ id: 'clip-1', type: 'clip', clipId: 'clip-1', durationSec: 10 }] },
     ]);
     render(
       <MemoryRouter>
@@ -88,7 +110,8 @@ describe('VideoTimeline page', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Cyberpunk Chase')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open Cyberpunk Chase' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Cyberpunk Chase' })).toHaveAttribute('href', '/media/timeline/proj-1');
+    expect(screen.getByText('1 block')).toBeInTheDocument();
     expect(screen.queryByText(/No timeline projects yet/)).not.toBeInTheDocument();
   });
 });

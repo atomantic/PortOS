@@ -1,7 +1,7 @@
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
-import { useMemo, useState } from 'react';
-import { useNavigate } from '../lib/router/index.js';
+import { useCallback, useMemo, useState } from 'react';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Clock } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -9,15 +9,14 @@ import toast from '../components/ui/Toast';
 import useListResource from '../hooks/useListResource';
 import {
   listTimelineProjects,
-  listVideoHistory,
+  getVideoHistoryByIds,
   createTimelineProject,
   deleteTimelineProject,
 } from '../services/apiImageVideo.js';
 import { formatDurationSec } from '../lib/formatters';
-import { projectSummary, historySourceDuration, CLIP_CATALOG_QUERY } from '../lib/videoTimelineModel';
+import { firstProjectClipId, projectSummary } from '../lib/videoTimelineModel';
 
 const loadTimelineProjects = () => listTimelineProjects({ silent: true });
-const loadVideoHistory = () => listVideoHistory({ silent: true, query: CLIP_CATALOG_QUERY });
 
 export default function VideoTimeline() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
@@ -26,11 +25,13 @@ export default function VideoTimeline() {
   const {
     items: projects, state: projectsState, error: projectsError, retry: retryProjects, setItems: setProjects,
   } = projectsResource;
-  const historyResource = useListResource(loadVideoHistory);
+  const firstClipIds = useMemo(() => [...new Set(projects.map(firstProjectClipId).filter(Boolean))], [projects]);
+  const loadThumbnailClips = useCallback(() => getVideoHistoryByIds(firstClipIds, { silent: true }), [firstClipIds]);
+  const thumbnails = useListResource(loadThumbnailClips, { enabled: firstClipIds.length > 0 });
   const {
-    items: history, state: historyState, error: historyError, retry: retryHistory,
-  } = historyResource;
-  const loading = projectsState === 'loading' || historyState === 'loading';
+    items: thumbnailClips, state: thumbnailsState, error: thumbnailsError, retry: retryThumbnails,
+  } = thumbnails;
+  const loading = projectsState === 'loading';
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
 
@@ -59,11 +60,13 @@ export default function VideoTimeline() {
   };
 
   const projectStats = useMemo(() => {
-    const historyMap = new Map(history.map((h) => [h.id, h]));
-    const thumbnailFor = (clipId) => historyMap.get(clipId)?.thumbnail;
-    const sourceDurationFor = (clipId) => historySourceDuration(historyMap.get(clipId));
-    return new Map(projects.map((p) => [p.id, projectSummary(p, thumbnailFor, sourceDurationFor)]));
-  }, [projects, history]);
+    const thumbnailById = new Map(thumbnailClips.map(clip => [clip.id, clip.thumbnail]));
+    // The index reads one clip per card. Its duration comes from the authored lane.
+    return new Map(projects.map(project => {
+      const clipId = firstProjectClipId(project);
+      return [project.id, projectSummary(project, id => id === clipId ? thumbnailById.get(id) : null)];
+    }));
+  }, [projects, thumbnailClips]);
 
   return (
     <div className="space-y-4">
@@ -92,8 +95,8 @@ export default function VideoTimeline() {
         <ListLoadError what="timeline projects" error={projectsError} onRetry={retryProjects} />
       )}
 
-      {historyState === 'error' && (
-        <ListLoadError what="video history" error={historyError} onRetry={retryHistory} />
+      {firstClipIds.length > 0 && thumbnailsState === 'error' && (
+        <ListLoadError what="project thumbnails" error={thumbnailsError} onRetry={retryThumbnails} />
       )}
 
       {!loading && projectsState === 'ready' && projects.length === 0 && (
@@ -109,9 +112,8 @@ export default function VideoTimeline() {
             const { totalSec, blockCount, firstThumb } = projectStats.get(project.id) || { totalSec: 0, blockCount: 0, firstThumb: null };
             return (
               <div key={project.id} className="bg-port-card border border-port-border rounded-xl overflow-hidden hover:border-port-accent/50 transition-colors">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/media/timeline/${project.id}`)}
+                <Link
+                  to={`/media/timeline/${project.id}`}
                   aria-label={`Open ${project.name?.trim() || 'timeline project'}`}
                   className="block w-full aspect-video bg-port-bg relative"
                 >
@@ -122,16 +124,15 @@ export default function VideoTimeline() {
                       <Film className="w-10 h-10" />
                     </div>
                   )}
-                </button>
+                </Link>
                 <div className="p-3 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/media/timeline/${project.id}`)}
+                    <Link
+                      to={`/media/timeline/${project.id}`}
                       className="flex-1 min-w-0 text-left text-sm font-medium text-white hover:text-port-accent transition-colors truncate"
                     >
                       {project.name}
-                    </button>
+                    </Link>
                     {isConfirming(project.id) ? (
                       <ConfirmButtonPair
                         prompt="Delete project?"
@@ -151,7 +152,7 @@ export default function VideoTimeline() {
                     )}
                   </div>
                   <div className="flex items-center gap-3 text-xs text-gray-400">
-                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{blockCount} blocks</span>
+                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{blockCount} {blockCount === 1 ? 'block' : 'blocks'}</span>
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{formatDurationSec(totalSec)}</span>
                   </div>
                 </div>

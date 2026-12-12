@@ -572,6 +572,32 @@ describe('Image Gen Routes', () => {
       expect(empty.body).toEqual({ items: [], total: 0, limit: 60, offset: 0 });
     });
 
+    it('excludes timeline renders from clip search totals and pages when requested', async () => {
+      const historyFile = pathJoin(fileUtils.PATHS.data, 'video-history.json');
+      const videos = [
+        { id: 'render', filename: 'render.mp4', prompt: 'red fox', timelineProjectId: 'p1', createdAt: '2026-01-04' },
+        { id: 'second', filename: 'second.mp4', prompt: 'red fox', createdAt: '2026-01-03' },
+        { id: 'hidden', filename: 'hidden.mp4', prompt: 'red fox', hidden: true, createdAt: '2026-01-02' },
+        { id: 'first', filename: 'first.mp4', prompt: 'red fox', createdAt: '2026-01-01' },
+      ];
+      await writeFile(historyFile, JSON.stringify(videos), { flag: 'wx' });
+      const url = '/api/image-gen/gallery?kind=video&media=true&hidden=false&compact=true&limit=1';
+      try {
+        const first = await request(app).get(`${url}&excludeTimelineRenders=true`);
+        expect(first.status).toBe(200);
+        expect(first.body).toMatchObject({ total: 2, items: [{ kind: 'video', data: { id: 'second' } }] });
+
+        const next = await request(app).get(`${url}&excludeTimelineRenders=true&q=red+fox&offset=1`);
+        expect(next.status).toBe(200);
+        expect(next.body).toMatchObject({ total: 2, items: [{ kind: 'video', data: { id: 'first' } }] });
+
+        const all = await request(app).get(url);
+        expect(all.body).toMatchObject({ total: 3, items: [{ kind: 'video', data: { id: 'render' } }] });
+      } finally {
+        await rm(historyFile, { force: true });
+      }
+    });
+
     it.each(['0', '-1', '1.5', 'Infinity', '9007199254740992'])('rejects an invalid video size threshold %s', async value => {
       expect((await request(app).get(`/api/image-gen/gallery?videoSizeOverBytes=${value}`)).status).toBe(400);
     });

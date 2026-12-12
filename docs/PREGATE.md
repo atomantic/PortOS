@@ -57,6 +57,19 @@ enforces the [4-second per-guard budget](GITHUB_ACTIONS.md#guard-selection-and-r
 Dispatch that job with
 `gh workflow run ci.yml --ref <branch> -f enforce_guard_budget=true`.
 
+## Concurrent pregates on macOS
+
+In ordinary local pregate, linked worktrees sharing a Git repository queue
+the filesystem-heavy repository guard for one shared test slot. Each gate
+runs the rest of its selected tests after the guard, using the existing
+per-workspace worker cap. The digest search uses four Git threads while its
+guard owns the slot. Planning, scans and other test stages
+can run in parallel. A standalone server test run uses its own worker cap and
+can still run alongside the gate. Pregate prints time spent waiting for the
+slot. Queued gates can be interrupted independently of the running gate. The
+empty lock file in Git's common directory remains in place so all waiters use
+the same inode. The operating system releases the lock when its owners exit.
+
 ## Interrupting pregate
 
 On POSIX, Ctrl-C or SIGTERM reaches the active stage's process group.

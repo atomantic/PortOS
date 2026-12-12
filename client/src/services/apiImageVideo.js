@@ -85,9 +85,9 @@ export const repairImageModel = (modelId, { deep = false } = {}) => request(`/im
   body: JSON.stringify({ deep }),
   silent: true,
 });
-export const listImageGalleryPage = ({ limit = 60, offset = 0, q = '', hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes } = {}, options = {}) => {
+export const listImageGalleryPage = ({ limit = 60, offset = 0, q = '', hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes, excludeTimelineRenders } = {}, options = {}) => {
   const params = new URLSearchParams({ limit, offset, q });
-  for (const [key, value] of Object.entries({ hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes })) {
+  for (const [key, value] of Object.entries({ hidden, starred, localOnly, rating, summary, compact, filename, kind, media, collectionId, universeId, entryCategory, entryKind, videoSizeOverBytes, excludeTimelineRenders })) {
     if (value !== undefined) params.set(key, value);
   }
   return request(`/image-gen/gallery?${params}`, options);
@@ -662,6 +662,13 @@ export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/
 // PUT persists strokes + an optional flattened PNG data URL. The persisted PNG
 // is retrievable at GET /media/sketches/:key/png (consumed by phase 2's
 // img2img feedback; the UI's own Export button flattens client-side).
+export const listMediaSketches = ({ limit, offset } = {}, options = {}) => {
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', limit);
+  if (offset != null) params.set('offset', offset);
+  const query = params.toString();
+  return request(`/media/sketches${query ? `?${query}` : ''}`, options);
+};
 export const getMediaSketch = (key, { silent = false } = {}) =>
   request(`/media/sketches/${encodeURIComponent(key)}`, { silent });
 export const saveMediaSketch = (key, payload, { silent = false } = {}) =>

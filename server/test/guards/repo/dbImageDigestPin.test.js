@@ -15,11 +15,15 @@ const runFile = promisify(execFile);
 
 async function digestHolders(root, digest, corpus = createGuardCorpus(root)) {
   const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true };
-  // Search current tracked bytes in Git, including binary files. Disable
-  // text conversion, recursion into submodules and unbounded Git workers.
+  // The shared macOS pregate slot bounds concurrent repository guard runs.
+  // Give its Git scan a small thread budget without increasing the budget of
+  // ordinary standalone or hosted runs.
+  const grepThreads = process.env.PORTOS_PREGATE_REPO_GUARD_SLOT === '1' ? 4 : 1;
+  // Search tracked worktree bytes, including binary files, without text
+  // conversion or recursion into submodules.
   const { stdout, stderr } = await runFile('git', [
     'grep', '-a', '-F', '-l', '-z', '--no-color', '--no-textconv',
-    '--no-recurse-submodules', '--threads=1', '-e', digest, '--',
+    '--no-recurse-submodules', `--threads=${grepThreads}`, '-e', digest, '--',
   ], { ...options, cwd: root, timeout: 30_000 }).catch((error) => {
     if (error.code === 1 && !error.stderr) return { stdout: '', stderr: '' };
     throw error;

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createMemoryRouter, RouterProvider, Routes, Route, Link } from '../lib/router/index.js';
 import MediaAnnotate from './MediaAnnotate';
 import { awaitEnabled } from '../test/enabledBarrier.js';
+import { formatDateTime } from '../lib/formatters.js';
 
 // Re-render (issue #2036 phase 2) is the focus: annotate an image, then feed the
 // flattened markup back through img2img. The canvas itself is exercised by
@@ -33,6 +34,7 @@ vi.mock('../components/media/AnnotationCanvas', async () => {
 });
 
 const getMediaSketch = vi.fn();
+const listMediaSketches = vi.fn();
 const saveMediaSketch = vi.fn();
 const getRegenAvailability = vi.fn();
 const rerenderWithAnnotations = vi.fn();
@@ -40,6 +42,7 @@ const previewRegenerate = vi.fn();
 
 vi.mock('../services/apiImageVideo.js', () => ({
   getMediaSketch: (...a) => getMediaSketch(...a),
+  listMediaSketches: (...a) => listMediaSketches(...a),
   saveMediaSketch: (...a) => saveMediaSketch(...a),
   getRegenAvailability: (...a) => getRegenAvailability(...a),
   rerenderWithAnnotations: (...a) => rerenderWithAnnotations(...a),
@@ -109,6 +112,13 @@ describe('MediaAnnotate re-render with annotations', () => {
     expect(rerenderWithAnnotations).toHaveBeenCalledWith('foo.png', { strength: 0.5, prompt: undefined });
     expect(toastSuccess).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/media/history');
+  });
+
+  it('links to model setup when local re-rendering is unavailable', async () => {
+    getRegenAvailability.mockResolvedValue({ available: false, reason: 'No local FLUX model.' });
+    await renderPage();
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Re-render this image guided by your annotations')));
+    expect(await screen.findByRole('link', { name: 'Set up a model' })).toHaveAttribute('href', '/models/media');
   });
 
   it('shows the carried source negative prompt for a typed prompt, as the server previews it', async () => {
@@ -200,6 +210,76 @@ describe('MediaAnnotate blank-canvas sketch (phase 3)', () => {
     renderBlank('?returnTo=%2Fpipeline%2Fissues%2Fabc%2Fstoryboards');
     const back = await screen.findByRole('link', { name: 'Back' });
     expect(back).toHaveAttribute('href', '/pipeline/issues/abc/storyboards');
+  });
+});
+
+describe('MediaAnnotate index', () => {
+  const newer = { key: 'sketch:22222222-2222-2222-2222-222222222222', updatedAt: '2026-01-02T18:30:00.000Z', width: 640, height: 360 };
+  const older = { key: 'sketch:11111111-1111-1111-1111-111111111111', updatedAt: '2026-01-01T17:00:00.000Z', width: 800, height: 600 };
+  const renderIndex = () => render(
+    <MemoryRouter initialEntries={['/media/annotate']}>
+      <Routes>
+        <Route path="/media/annotate" element={<MediaAnnotate />} />
+        <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getMediaSketch.mockResolvedValue({ sketch: { strokes: [{ mode: 'draw', color: '#ef4444', size: 4, points: [{ x: 1, y: 2 }] }] } });
+    saveMediaSketch.mockResolvedValue({ sketch: {} });
+    listMediaSketches.mockReset().mockResolvedValue({ items: [], total: 0, limit: 24, offset: 0 });
+  });
+
+  it('keeps the blank-canvas empty state after a successful empty read', async () => {
+    renderIndex();
+    expect(await screen.findByText('Nothing selected to annotate')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Blank canvas' })).toBeEnabled();
+    expect(screen.queryByRole('heading', { name: 'Recent sketches' })).toBeNull();
+  });
+
+  it('shows saved sketches, appends the next page, and opens a tile at its saved size', async () => {
+    listMediaSketches
+      .mockResolvedValueOnce({ items: [newer], total: 2, limit: 1, offset: 0 })
+      .mockResolvedValueOnce({ items: [older], total: 2, limit: 1, offset: 1 });
+    renderIndex();
+
+    const recent = screen.getByRole('region', { name: 'Recent sketches' });
+    const newerLink = await within(recent).findByRole('link', { name: `Open sketch saved ${formatDateTime(newer.updatedAt)}` });
+    expect(newerLink.querySelector('img')).toHaveAttribute('src',
+      `/api/media/sketches/${encodeURIComponent(newer.key)}/png?v=${encodeURIComponent(newer.updatedAt)}`);
+    expect(screen.queryByText('Nothing selected to annotate')).toBeNull();
+
+    fireEvent.click(within(recent).getByRole('button', { name: 'Show more' }));
+    expect(await within(recent).findByRole('link', { name: `Open sketch saved ${formatDateTime(older.updatedAt)}` })).toBeInTheDocument();
+    expect(newerLink).toBeInTheDocument();
+    expect(within(recent).queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(listMediaSketches).toHaveBeenNthCalledWith(2, { offset: 1 }, expect.objectContaining({ silent: true }));
+
+    fireEvent.click(newerLink);
+    await screen.findByTestId('stub-canvas');
+    expect(getMediaSketch).toHaveBeenCalledWith(newer.key, { silent: true });
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/media/annotate');
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Save sketch')));
+    await waitFor(() => expect(saveMediaSketch).toHaveBeenCalledWith(
+      newer.key, expect.objectContaining({ width: 640, height: 360 }), { silent: true },
+    ));
+  });
+
+  it('keeps loaded tiles visible when Show more fails and retries the same page', async () => {
+    listMediaSketches
+      .mockResolvedValueOnce({ items: [newer], total: 2, limit: 1, offset: 0 })
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce({ items: [older], total: 2, limit: 1, offset: 1 });
+    renderIndex();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Could not load recent sketches');
+    expect(screen.getByRole('link', { name: `Open sketch saved ${formatDateTime(newer.updatedAt)}` })).toBeInTheDocument();
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: `Open sketch saved ${formatDateTime(older.updatedAt)}` })).toBeInTheDocument();
+    expect(listMediaSketches.mock.calls.map(([query]) => query.offset)).toEqual([0, 1, 1]);
   });
 });
 

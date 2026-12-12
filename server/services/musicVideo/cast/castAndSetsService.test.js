@@ -2553,16 +2553,31 @@ it('requires regeneration when removing or reselecting a rendered camera whose c
 });
 
 it('names the Casting changes since the sheet was built, and an image update clears them', async () => {
-  runPrompt.mockResolvedValue({ text: fixedCastAnswer() });
-  const project = await fixedCastProject();
-  const media = { 'cat-0': [{ mediaKey: 'anika.png', kind: 'portrait' }] };
+  // One linked character exercises a changed reference; the large fixed-cast
+  // fixtures above cover sheet assembly and approval for a larger roster.
+  onDisk('anika.png');
+  const project = await seed({
+    concept: { prompt: 'a vigil', subjects: [
+      { id: 'mvc-anika', kind: 'character', name: 'Anika', role: 'supporting', ingredientId: 'cat-anika' },
+    ] },
+  });
+  runPrompt.mockResolvedValue({ text: JSON.stringify({ ...DIRECTION, cast: [{ name: 'Anika', description: 'Anika as written' }] }) });
+  const records = {
+    'cat-anika': { id: 'cat-anika', type: 'character', name: 'Anika', payload: {} },
+    'cat-new': { id: 'cat-new', type: 'character', name: 'Zora', payload: {} },
+  };
+  const media = { 'cat-anika': [{ mediaKey: 'anika.png', kind: 'portrait' }] };
   const catalog = {
-    getIngredient: async (id) => (id === 'cat-new' ? { id, type: 'character', name: 'Zora', payload: {} } : { id, type: 'character', name: id, payload: {} }),
-    listMediaForIngredient: async (id) => media[id] || [{ mediaKey: id === 'cat-lead' ? 'keeper.png' : `${FIXED_SUPPORTING[Number(id.slice(4))]?.toLowerCase()}.png`, kind: 'portrait' }],
+    getIngredient: async (id) => records[id] || null,
+    listMediaForIngredient: async (id) => media[id] || [],
   };
   service.__setCastAndSetsDepsForTests(testDeps({ catalog }));
   await service.startCastAndSets(project.id);
   await runTo(project.id, 'review');
+  const { artifactId } = (await current(project.id)).castAndSets;
+  const sheet = await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifactId}/file`);
+  expect(sheet.status).toBe(200);
+  expect(sheet.text).toContain('Anika');
   const changes = async () => (await request(app).get(`/api/music-video/${project.id}/cast-and-sets/casting-changes`)).body.changes;
   expect(await changes()).toBeNull();
   // Approval files the sheet's own images as references; they are not a Casting change.
@@ -2571,7 +2586,7 @@ it('names the Casting changes since the sheet was built, and an image update cle
 
   // A new Casting image for a linked character, and a newly linked character with no sheet.
   onDisk('anika-new.png');
-  media['cat-0'] = [{ mediaKey: 'anika-new.png', kind: 'portrait' }];
+  media['cat-anika'] = [{ mediaKey: 'anika-new.png', kind: 'portrait' }];
   await projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, concept: { ...p.concept, subjects: [...p.concept.subjects,
     { id: 'mvc-new', kind: 'character', name: 'Zora', role: 'supporting', description: 'Zora from the catalog', ingredientId: 'cat-new' }] } } }));
   expect(await changes()).toEqual({ images: [{ key: 'cast:anika', label: expect.stringContaining('Anika') }], cast: ['Zora'] });

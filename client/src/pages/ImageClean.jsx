@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import PageHeader from '../components/PageHeader';
+import { Link } from '../lib/router/index.js';
 import { Eraser, Upload, Download, ShieldCheck, Sparkles, Brush, Square, Undo2, X, Cpu, Zap, Save } from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
@@ -510,9 +511,10 @@ export default function ImageClean() {
                   <span className="block text-xs text-gray-500 mt-1">
                     {regen?.available
                       ? `Higher reliability. Model: ${regen.modelId || 'local FLUX'}. GPU-serialized (queued).`
-                      : (regen?.reason || 'No local FLUX runner installed.')}
+                    : (regen?.reason || 'No local FLUX runner installed.')}
                   </span>
                 </button>
+                {!regen?.available && <Link to="/models/media" className="inline-flex min-h-11 items-center text-sm text-port-accent underline">Set up a model</Link>}
                 <button
                   type="button"
                   onClick={() => changeDiffusionMode('cpu')}

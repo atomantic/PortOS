@@ -242,6 +242,15 @@ describe('Image Cleaner GPU jobs', () => {
     });
   });
 
+  it('links to model setup outside the disabled GPU option when FLUX is unavailable', async () => {
+    getRegenAvailability.mockResolvedValue({ available: false, reason: 'No local FLUX runner installed.' });
+    const { container } = renderPage();
+    await upload(container);
+    toggleStep(/diffusion/i);
+    expect(await screen.findByRole('link', { name: 'Set up a model' })).toHaveAttribute('href', '/models/media');
+    expect(screen.getByRole('link', { name: 'Set up a model' }).closest('button')).toBeNull();
+  });
+
   it('selects FLUX from availability but waits for an explicit run, then displays and saves the result', async () => {
     cleanImage.mockResolvedValueOnce(cleanedResponse()).mockResolvedValueOnce({ gpu: true, job: { jobId: 'gpu-1' } });
     fetchCleanResult.mockResolvedValue(cleanedResponse());

@@ -565,7 +565,7 @@ describe('pregate hidden-content invocation', () => {
     expect(selections).not.toContain(clientGuard);
   });
 
-  it('combines focused guards and tests per workspace without guard timing advisories', () => {
+  it('runs each focused guard and test once without guard timing advisories', () => {
     prepareGuardFixture();
     for (const path of [
       'server/test/guards/modules.guard.test.js',
@@ -587,17 +587,34 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
+    const repoGuard = 'server/test/guards/repo.guard.test.js';
+    const serverFiles = [
+      'scripts/ensure-deps.test.js',
+      'scripts/generate-prompt-stage-call-sites.test.js',
+      'server/lib/expensive.test.js',
+      'server/lib/moduleSummaries.test.js',
+      'server/test/guards/modules.guard.test.js',
+      'server/test/guards/runtime.guard.test.js',
+    ];
+    const clientFiles = [clientTest, clientGuard];
+    const sharedSlot = process.platform === 'darwin' && !process.env.CI;
+    const expectedSelections = sharedSlot
+      ? [[repoGuard], serverFiles, clientFiles]
+      : [[...serverFiles, repoGuard], clientFiles];
+    const expectedStages = ['hidden-content scan', 'repository hygiene'];
+    if (sharedSlot) expectedStages.push('server structural guards');
+    expectedStages.push('client/server lint', 'server tests', 'client tests');
+
     for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('Pregate passed: hidden-content scan, repository hygiene, client/server lint, server tests, client tests.');
+      expect(result.stdout).toContain(`Pregate passed: ${expectedStages.join(', ')}.`);
       expect(result.stdout).not.toContain('🐢');
-      const serverGuard = 'server/lib/moduleSummaries.test.js';
       const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
-      expect(selections).toHaveLength(2 * runNumber);
-      expect(selections.slice(-2).map(files => files.sort())).toEqual([
-        ['scripts/ensure-deps.test.js', 'scripts/generate-prompt-stage-call-sites.test.js', 'server/lib/expensive.test.js', serverGuard, 'server/test/guards/modules.guard.test.js', 'server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'], [clientTest, clientGuard],
-      ]);
+      expect(selections).toHaveLength(expectedSelections.length * runNumber);
+      expect(selections.slice(-expectedSelections.length).map(files => files.sort())).toEqual(
+        expectedSelections.map(files => files.toSorted()),
+      );
       const events = readFileSync(join(root, '.cache/events'), 'utf8').trim().split('\n');
       expect(events.filter(event => event === 'catalog')).toHaveLength(runNumber);
       expect(events.filter(event => event === 'lint')).toHaveLength(runNumber);
@@ -946,6 +963,79 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       }
     },
   );
+
+  it.skipIf(process.platform !== 'darwin')('queues test stages across worktrees and cancels an individual waiter', async () => {
+    const testPath = 'server/test/guards/repo.guard.test.js';
+    const otherTest = 'server/lib/apiRouteParity.test.js';
+    write('scripts/scan-diff-hidden-content.js', 'export {};\n');
+    write('scripts/run-ci-tests.js', `
+      const files = JSON.parse(process.env.CI_TEST_FILES);
+      const repoGuardSelected = files.includes(${JSON.stringify(testPath)});
+      if (repoGuardSelected !== (process.env.PORTOS_PREGATE_REPO_GUARD_SLOT === '1')) {
+        throw new Error('Shared guard slot marker did not match the selection');
+      }
+      console.log('fixture test stage entered', files.join(','));
+      if (repoGuardSelected && process.env.FIXTURE_HOLD_TEST_SLOT === '1') process.stdin.resume();
+    `);
+    mkdirSync(dirname(join(root, testPath)), { recursive: true });
+    write(testPath, '// Shared test selection fixture\n');
+    write(otherTest, '// Always-run test selection fixture\n');
+    git('add', '--all');
+    git('commit', '-qm', 'shared test slot fixture');
+    base = git('rev-parse', 'HEAD');
+    const linked = join(scratch, 'linked-worktree');
+    git('worktree', 'add', '--detach', linked, 'HEAD');
+    for (const workspace of ['', 'client', 'server']) {
+      mkdirSync(join(linked, workspace, 'node_modules'));
+    }
+
+    const runs = [];
+    const start = (cwd, hold = false) => {
+      const env = { ...process.env, FIXTURE_HOLD_TEST_SLOT: hold ? '1' : '0' };
+      delete env.CI;
+      const child = spawn(process.execPath, ['scripts/pregate.js', '--base', base, '--skip-lint'], {
+        cwd, env, stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let output = '';
+      child.stdout.on('data', data => { output += data; });
+      child.stderr.on('data', data => { output += data; });
+      const closed = new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', (status, signal) => resolve({ status, signal }));
+      });
+      const run = { child, closed, output: () => output };
+      runs.push(run);
+      return run;
+    };
+    const entered = 'fixture test stage entered';
+    const waiting = 'waiting for the shared local test slot';
+    const first = start(root, true);
+    try {
+      await expect.poll(first.output, { timeout: 10000 }).toContain(entered);
+      const cancelled = start(linked);
+      await expect.poll(cancelled.output, { timeout: 10000 }).toContain(waiting);
+      cancelled.child.kill('SIGTERM');
+      expect(await cancelled.closed).toEqual({ status: null, signal: 'SIGTERM' });
+      expect(cancelled.output()).not.toContain(entered);
+
+      const next = start(linked);
+      await expect.poll(next.output, { timeout: 10000 }).toContain(waiting);
+      expect(next.output()).not.toContain(entered);
+      first.child.stdin.end();
+      expect(await first.closed).toEqual({ status: 0, signal: null });
+      expect(await next.closed).toEqual({ status: 0, signal: null });
+      expect(next.output()).toContain(entered);
+      const selections = next.output().split('\n').filter(line => line.startsWith(entered));
+      expect(selections).toEqual([`${entered} ${testPath}`, `${entered} ${otherTest}`]);
+      expect(next.output()).toContain('Pregate passed');
+    } finally {
+      for (const { child } of runs) {
+        child.stdin.end();
+        child.kill('SIGTERM');
+      }
+      await Promise.allSettled(runs.map(({ closed }) => closed));
+    }
+  });
 
   // Only the fixture-owned scan process is signaled; no real test runner starts.
   it.skipIf(process.platform === 'win32')('attributes owner cancellation to its active stage and preserves SIGTERM', async () => {

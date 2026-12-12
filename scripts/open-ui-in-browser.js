@@ -42,7 +42,7 @@ const CDP_TIMEOUT_MS = 3_000;
 // roomy for a fresh checkout on slow disks; if PortOS still isn't up, the
 // user has bigger problems than the auto-open script.
 const API_TIMEOUT_MS = 90_000;
-// `update.sh`/`update.ps1` do a full `pm2 delete` + `pm2 start` of every
+// `update.sh`/`update.ps1` do a full PM2 delete and start of every
 // ecosystem app, including portos-browser — so Chrome is a COLD launch here,
 // racing the exact moment CPU/disk are busiest (npm install, client build).
 // browser/server.js's own launch-wait is 10s; a single fixed-timeout attempt
@@ -63,7 +63,7 @@ async function poll(checkFn, label, timeoutMs) {
     if (await checkFn()) return true;
     await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
   }
-  console.warn(`⚠️  ${label} didn't respond within ${timeoutMs / 1000}s — skipping auto-open. Check \`pm2 logs portos-server\` for startup errors.`);
+  console.warn(`⚠️  ${label} didn't respond within ${timeoutMs / 1000}s — skipping auto-open. Check \`npm run pm2:logs -- portos-server\` for startup errors.`);
   return false;
 }
 

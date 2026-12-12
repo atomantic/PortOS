@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from '../components/ui/Toast';
-import { getTimelineProject, listVideoHistory, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
+import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
-import { CLIP_CATALOG_QUERY, laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { showBoardUndoToast } from '../components/musicVideo/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
 // Default lengths for a newly-added still/overlay/bed. The bed length is a
@@ -36,22 +37,19 @@ const withLaneEntries = (lanes, lane, next) => {
   return { ...lanes, segments: next };
 };
 
-const CLIPS_LOAD_ERROR = "Couldn't load your clips.";
 const MUSIC_LOAD_ERROR = "Couldn't load the shared music library.";
 
 export function useTimelineProjectData(projectId) {
   const [project, setProject] = useState(null);
-  const [history, setHistory] = useState([]);
+  const [clipMetadata, setClipMetadata] = useState(() => new Map());
+  const [checkedClipIds, setCheckedClipIds] = useState(() => new Set());
   const [images, setImages] = useState([]);
   const [checkedImageNames, setCheckedImageNames] = useState(new Set());
+  const [clipQuery, setClipQuery] = useState('');
   const [imageQuery, setImageQuery] = useState('');
   const [musicTracks, setMusicTracks] = useState([]);
-  // Which catalogues have actually been fetched — see knownAbsent below.
-  const [loaded, setLoaded] = useState({ clips: false, images: false, music: false });
-  // Per-catalogue load failure and in-flight retry for the clip and audio
-  // libraries. A failed list keeps its last good rows; the inline error and
-  // Retry replace the "No clips" / "No audio" copy that would otherwise lie.
-  const [catalogStatus, setCatalogStatus] = useState({ clips: { loadFailure: null, pending: false }, music: { loadFailure: null, pending: false } });
+  const [musicLoaded, setMusicLoaded] = useState(false);
+  const [musicStatus, setMusicStatus] = useState({ loadFailure: null, pending: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // The three lanes live in ONE state object so a save always ships a
@@ -66,6 +64,10 @@ export function useTimelineProjectData(projectId) {
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
   const [libraryTab, setLibraryTab] = useState('clips');
+  const clips = useGalleryPage(
+    { kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: clipQuery.trim() },
+    { media: true, enabled: libraryTab === 'clips' },
+  );
   const stills = useGalleryPage({ q: imageQuery }, { enabled: libraryTab === 'stills' });
   // Local input draft. Editing the canonical state on every keystroke makes the
   // rename onBlur-vs-canonical comparison always-equal.
@@ -80,8 +82,7 @@ export function useTimelineProjectData(projectId) {
   // StrictMode's setup/cleanup cycle and any late conflict-triggered reload.
   const activeRef = useRef(false);
   const refreshGenerationRef = useRef(0);
-  // Per-catalogue retry generations so a superseded Retry cannot overwrite a newer one.
-  const catalogGenerationRef = useRef({ clips: 0, music: 0 });
+  const musicGenerationRef = useRef(0);
   const refresh = useCallback(async () => {
     if (!activeRef.current) return;
     const generation = ++refreshGenerationRef.current;
@@ -92,19 +93,29 @@ export function useTimelineProjectData(projectId) {
     // the two would wipe a populated list on a transient error and then mark
     // every segment, overlay and bed drawing on it as "missing" — sources the
     // server can still render perfectly well.
-    const [proj, hist, library] = await Promise.all([
+    const [proj, library] = await Promise.all([
       getTimelineProject(projectId, { silent: true }).catch((err) => {
         if (isCurrent()) setError(err.message);
         return null;
       }),
-      listVideoHistory({ silent: true, query: CLIP_CATALOG_QUERY }).catch(() => null),
       listMusicLibrary({ silent: true }).catch(() => null),
     ]);
     if (!isCurrent()) return;
     const imageRefs = [...(proj?.segments || []), ...(proj?.overlays || [])].filter(item => item.assetKind === 'images').map(item => item.assetFile);
-    const gallery = proj ? await getGalleryImages(imageRefs, { silent: true }).catch(() => null) : null;
+    const clipIds = [...new Set((proj?.segments || []).filter(item => item.type === 'clip').map(item => item.clipId))];
+    const [gallery, referencedClips] = proj ? await Promise.all([
+      getGalleryImages(imageRefs, { silent: true }).catch(() => null),
+      getVideoHistoryByIds(clipIds, { silent: true }).catch(() => null),
+    ]) : [];
     if (!isCurrent()) return;
-    if (gallery) setCheckedImageNames(new Set(imageRefs));
+    if (Array.isArray(gallery)) {
+      setImages(gallery);
+      setCheckedImageNames(new Set(imageRefs));
+    }
+    if (Array.isArray(referencedClips)) {
+      setClipMetadata(new Map(referencedClips.map(clip => [clip.id, clip])));
+      setCheckedClipIds(new Set(clipIds));
+    }
     if (proj) {
       const nextLanes = {
         segments: withKeys(proj.segments, 'seg'),
@@ -124,44 +135,26 @@ export function useTimelineProjectData(projectId) {
       const entries = laneEntries(nextLanes, lane);
       setSelection(entries?.[index] ? { lane, key: entries[index]._key } : null);
     }
-    if (Array.isArray(hist)) setHistory(hist);
-    if (Array.isArray(gallery)) setImages(gallery);
-    if (library) setMusicTracks(Array.isArray(library.tracks) ? library.tracks : []);
-    // A refresh supersedes any Retry still in flight for the same catalogue.
-    catalogGenerationRef.current.clips += 1;
-    catalogGenerationRef.current.music += 1;
-    setCatalogStatus({
-      clips: { loadFailure: Array.isArray(hist) ? null : CLIPS_LOAD_ERROR, pending: false },
-      music: { loadFailure: library ? null : MUSIC_LOAD_ERROR, pending: false },
-    });
-    // Whether each library actually loaded, so the "missing source" badges can
-    // stay silent about a lane whose catalogue we never received.
-    setLoaded((prev) => ({
-      clips: prev.clips || Array.isArray(hist),
-      images: prev.images || Array.isArray(gallery),
-      music: prev.music || !!library,
-    }));
+    // A refresh supersedes an earlier music-library retry.
+    musicGenerationRef.current += 1;
+    if (library) {
+      setMusicTracks(Array.isArray(library.tracks) ? library.tracks : []);
+      setMusicLoaded(true);
+    }
+    setMusicStatus({ loadFailure: library ? null : MUSIC_LOAD_ERROR, pending: false });
     setLoading(false);
   }, [projectId]);
 
-  // Retries one library without reloading the project, so edits made while
-  // the list was failing stay untouched.
-  const retryCatalog = useCallback(async (kind) => {
-    const generation = ++catalogGenerationRef.current[kind];
-    setCatalogStatus((prev) => ({ ...prev, [kind]: { ...prev[kind], pending: true } }));
-    const fetchCatalog = kind === 'clips' ? listVideoHistory : listMusicLibrary;
-    const result = await fetchCatalog(kind === 'clips' ? { silent: true, query: CLIP_CATALOG_QUERY } : { silent: true }).catch(() => null);
-    if (!activeRef.current || catalogGenerationRef.current[kind] !== generation) return;
-    const ok = kind === 'clips' ? Array.isArray(result) : !!result;
-    if (ok) {
-      if (kind === 'clips') setHistory(result);
-      else setMusicTracks(Array.isArray(result.tracks) ? result.tracks : []);
-      setLoaded((prev) => ({ ...prev, [kind]: true }));
+  const retryMusic = useCallback(async () => {
+    const generation = ++musicGenerationRef.current;
+    setMusicStatus((prev) => ({ ...prev, pending: true }));
+    const library = await listMusicLibrary({ silent: true }).catch(() => null);
+    if (!activeRef.current || musicGenerationRef.current !== generation) return;
+    if (library) {
+      setMusicTracks(Array.isArray(library.tracks) ? library.tracks : []);
+      setMusicLoaded(true);
     }
-    setCatalogStatus((prev) => ({
-      ...prev,
-      [kind]: { loadFailure: ok ? null : (kind === 'clips' ? CLIPS_LOAD_ERROR : MUSIC_LOAD_ERROR), pending: false },
-    }));
+    setMusicStatus({ loadFailure: library ? null : MUSIC_LOAD_ERROR, pending: false });
   }, []);
 
   // Keep the stable-position mirror of the current selection current so refresh()
@@ -189,8 +182,7 @@ export function useTimelineProjectData(projectId) {
   }, [project?.id, project?.name]);
 
   // Clip lookups are shared by the playback, lanes and inspector.
-  const historyMap = useMemo(() => new Map(history.map((h) => [h.id, h])), [history]);
-  const metaFor = useCallback((clipId) => historyMap.get(clipId), [historyMap]);
+  const metaFor = useCallback((clipId) => clipMetadata.get(clipId), [clipMetadata]);
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
   const musicNames = useMemo(() => new Set(musicTracks.map((m) => m.filename)), [musicTracks]);
@@ -203,14 +195,14 @@ export function useTimelineProjectData(projectId) {
   // "absent from the list" is NOT evidence of absence on disk, so say nothing
   // and let the render's MISSING_CLIPS report be the authority.
   const knownAbsent = useCallback((kind, file) => {
-    if (kind === 'images') return loaded.images && checkedImageNames.has(file) && !imageNames.has(file);
-    if (kind === 'music') return loaded.music && !musicNames.has(file);
+    if (kind === 'images') return checkedImageNames.has(file) && !imageNames.has(file);
+    if (kind === 'music') return musicLoaded && !musicNames.has(file);
     return false; // 'video-thumbnails' / 'audio' — no catalogue to check against
-  }, [loaded.images, loaded.music, imageNames, musicNames, checkedImageNames]);
+  }, [musicLoaded, imageNames, musicNames, checkedImageNames]);
 
   const isSegmentMissing = useCallback((seg) => (seg.type === 'still'
     ? knownAbsent(seg.assetKind, seg.assetFile)
-    : loaded.clips && !historyMap.has(seg.clipId)), [knownAbsent, loaded.clips, historyMap]);
+    : checkedClipIds.has(seg.clipId) && !clipMetadata.has(seg.clipId)), [knownAbsent, checkedClipIds, clipMetadata]);
   const isOverlayMissing = useCallback((ov) => knownAbsent(ov.assetKind, ov.assetFile), [knownAbsent]);
   const isBedMissing = useCallback((tr) => knownAbsent(tr.assetKind, tr.assetFile), [knownAbsent]);
 
@@ -334,20 +326,33 @@ export function useTimelineProjectData(projectId) {
   const addToLane = useCallback((lane, entry) => {
     if (laneEntries(lanes, lane).length >= LANE_CAPS[lane].max) {
       toast.error(`${LANE_CAPS[lane].label} limit reached (${LANE_CAPS[lane].max}) — remove one first`);
-      return;
+      return false;
     }
     updateLanes((prev) => withLaneEntries(prev, lane, [...laneEntries(prev, lane), entry]));
     setSelection({ lane, key: entry._key });
+    return true;
   }, [lanes, updateLanes]);
 
   const removeFromLane = useCallback((lane, key) => {
+    const entries = laneEntries(lanes, lane);
+    const index = entries.findIndex((entry) => entry._key === key);
+    const removed = entries[index];
+    if (!removed) return;
     updateLanes((prev) => withLaneEntries(prev, lane, laneEntries(prev, lane).filter((e) => e._key !== key)));
     setSelection((sel) => (sel && sel.key === key ? null : sel));
-  }, [updateLanes]);
+    showBoardUndoToast('Block removed', async () => {
+      updateLanes((prev) => {
+        const current = laneEntries(prev, lane);
+        return withLaneEntries(prev, lane, [...current.slice(0, index), removed, ...current.slice(index)]);
+      });
+      setSelection({ lane, key: removed._key });
+      return true;
+    });
+  }, [lanes, updateLanes]);
 
   const addClip = useCallback((clip) => {
     const fullDur = clip.numFrames && clip.fps ? clip.numFrames / clip.fps : 4;
-    addToLane('segment', {
+    const added = addToLane('segment', {
       _key: laneKey(clip.id, 0),
       type: 'clip',
       clipId: clip.id,
@@ -357,6 +362,8 @@ export function useTimelineProjectData(projectId) {
       fadeOutSec: 0,
       volume: 1,
     });
+    // Keep the metadata for placed clips across searches and tab changes.
+    if (added) setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, [addToLane]);
 
   const addStill = useCallback((image) => {
@@ -407,12 +414,6 @@ export function useTimelineProjectData(projectId) {
     });
   }, [addToLane]);
 
-  // Filter the library: hide outputs of any timeline render so the rail
-  // doesn't grow unbounded with the user's own renders.
-  const libraryClips = useMemo(
-    () => history.filter((h) => !h.timelineProjectId && !h.hidden),
-    [history],
-  );
   const usedClipIds = useMemo(
     () => new Set(lanes.segments.filter((s) => s.type === 'clip').map((s) => s.clipId)),
     [lanes.segments],
@@ -468,8 +469,8 @@ export function useTimelineProjectData(projectId) {
     isOverlayMissing,
     isBedMissing,
     library: {
-      libraryTab, setLibraryTab, imageQuery, setImageQuery, stills,
-      libraryClips, usedClipIds, musicTracks, catalogStatus, retryCatalog,
+      libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
+      usedClipIds, musicTracks, musicStatus, retryMusic,
       addClip, addStill, addOverlay, addBed,
     },
     save: { saveError, savePending, routeGuard, retrySave, discardAndExit, flushForRender },

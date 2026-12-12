@@ -438,7 +438,7 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     page = await openSvgPage(signal);
     const h264 = await page.evaluate(`document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"')`);
     if (!h264) {
-      throw new ServerError('The managed browser cannot decode H.264 video (a Chromium build without proprietary codecs) — point Settings › Browser at Google Chrome', {
+      throw new ServerError('The managed browser cannot decode H.264 video (a Chromium build without proprietary codecs) — point Dev Tools → Browser at Google Chrome', {
         status: 422, code: 'COMPOSITION_BROWSER_CODEC',
       });
     }

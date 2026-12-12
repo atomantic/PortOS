@@ -1,6 +1,6 @@
 /** Backup service suite: restoreSnapshot manifest verification of store-split and older snapshots, OS metadata, selective restore scope, real-rsync byte checks and snapshot source lifetime. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { runFileMigrations, machineHost, fakeProc, flush, useManifestVerification } from './backup.test.fixture.js';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join as joinPath } from 'path';
@@ -25,7 +25,7 @@ describe('restoreSnapshot manifest verification', () => {
   let snapshotDir;
   let snapshotDataDir;
   let realFs;
-  const { writeSnapshotFile, writeManifest, finishRestore } = useManifestVerification(state => ({ tmpRoot, snapshotDir, snapshotDataDir, realFs } = state));
+  const { writeSnapshotFile, writeManifest, finishRestore, drainRestores } = useManifestVerification(state => ({ tmpRoot, snapshotDir, snapshotDataDir, realFs } = state));
 
   describe('snapshot from before a store split (#12626)', () => {
     const legacyPeople = JSON.stringify({ records: {
@@ -34,6 +34,12 @@ describe('restoreSnapshot manifest verification', () => {
     } });
     const live = (...parts) => joinPath(PATHS.data, ...parts);
     const readLive = async (...parts) => JSON.parse(await realFs.readFile(live(...parts), 'utf8'));
+
+    beforeAll(async () => {
+      // The full-scope case still takes both real restore locks. Load their
+      // cold module graphs before timing the Brain conversion itself.
+      await Promise.all([import('./apps.js'), import('./taste-questionnaire.js')]);
+    });
 
     beforeEach(async () => {
       // An upgraded install: split layout at v1 with a record of its own.
@@ -44,6 +50,7 @@ describe('restoreSnapshot manifest verification', () => {
     });
 
     afterEach(async () => {
+      await drainRestores();
       await realFs.rm(live('brain'), { recursive: true, force: true });
     });
 

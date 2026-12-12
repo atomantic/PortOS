@@ -6,9 +6,9 @@ import { beginMaintenance, resumeMaintenance } from '../../services/apiSystem.js
 import { copyToClipboard } from '../../lib/clipboard.js';
 
 const recoveryCommands = [
-  'pm2 stop portos-server portos-cos',
+  'node scripts/pm2-cli.js stop portos-server portos-cos',
   'node scripts/ops/recover-maintenance-transaction.mjs --confirm "Reviewed interrupted maintenance transaction"',
-  'pm2 start portos-server portos-cos',
+  'node scripts/pm2-cli.js start portos-server portos-cos',
 ].join('\n');
 const recoveryCauses = {
   'interrupted-transaction': 'An interrupted journal transaction is holding new work.',

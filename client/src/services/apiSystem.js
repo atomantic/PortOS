@@ -466,7 +466,8 @@ export const deleteRetiredData = (operationId) =>
   request(`/data-maintenance/${encodeURIComponent(operationId)}`, { method: 'DELETE' });
 
 // Data Manager
-export const getDataOverview = (options) => request('/data', options);
+export const getDataOverview = ({ refresh = false, ...options } = {}) =>
+  request(`/data${refresh ? '?refresh=1' : ''}`, options);
 export const getDataCategory = (key, options = {}) => request(`/data/${key}${options.measure ? '?measure=1' : ''}`, options);
 export const archiveDataCategory = (key, opts) => request(`/data/${key}/archive`, { method: 'POST', body: JSON.stringify(opts || {}) });
 export const purgeDataCategory = (key, opts, options = {}) => request(`/data/${key}`, {

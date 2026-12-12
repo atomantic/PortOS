@@ -33,6 +33,7 @@ function TimelineProjectEditor({ projectId }) {
     projectId, hasSegments: segments.length > 0, flushForRender, navigate,
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
+  const inspectorRef = useRef(null);
 
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
@@ -80,6 +81,18 @@ function TimelineProjectEditor({ projectId }) {
   }, [audio.tracks]);
 
   const ready = !loading && !error && !!project;
+  useEffect(() => {
+    const inspector = inspectorRef.current;
+    if (!ready || !selection || !inspector) return;
+
+    // A stacked inspector starts below the grid's first row. Let the browser
+    // reveal it only as far as needed within the media page's scroll area.
+    if (inspector.getBoundingClientRect().top > inspector.parentElement.getBoundingClientRect().top) {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      inspector.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' });
+    }
+  }, [ready, selection]);
+
   // Keep the workspace's clock and zoom mounted through same-project reloads.
   return (
     <>
@@ -104,7 +117,7 @@ function TimelineProjectEditor({ projectId }) {
           </button>
         </div>
       )}
-      <div className={ready ? 'space-y-3' : 'hidden'}>
+      <div className={ready ? '@container/timeline space-y-3' : 'hidden'}>
         {ready && (
           <>
             {(saveError || routeGuard.blocked) && (
@@ -177,9 +190,12 @@ function TimelineProjectEditor({ projectId }) {
             </div>
           </>
         )}
+        {/* Each side rail and gap needs to fit alongside a 480px workspace. */}
         <div className={`grid grid-cols-1 ${
-          showLibrary ? 'lg:grid-cols-[260px_1fr_240px]' : 'lg:grid-cols-[1fr_240px]'
-        } gap-3 min-h-[400px]`}>
+          showLibrary
+            ? '@[1004px]/timeline:grid-cols-[260px_minmax(0,1fr)_240px]'
+            : '@[732px]/timeline:grid-cols-[minmax(0,1fr)_240px]'
+        } items-start gap-3 min-h-[400px]`}>
           <VideoTimelineWorkspace
             visible={ready}
             lanes={lanes}
@@ -199,13 +215,9 @@ function TimelineProjectEditor({ projectId }) {
             isBedMissing={isBedMissing}
           />
 
-          {/* The library follows the workspace in DOM/focus order, then moves
-              into the desktop grid's left rail. */}
-          {ready && showLibrary && (
-            <VideoTimelineLibrary library={library} playheadRef={playheadRef} total={total} />
-          )}
           {ready && (
             <VideoTimelineInspector
+              ref={inspectorRef}
               selected={selected}
               lane={selection?.lane}
               clipVolume={audio.clipVolume}
@@ -215,6 +227,11 @@ function TimelineProjectEditor({ projectId }) {
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}
             />
+          )}
+          {/* The library follows the settings when stacked and moves into
+              the left rail once all three columns fit. */}
+          {ready && showLibrary && (
+            <VideoTimelineLibrary library={library} playheadRef={playheadRef} total={total} />
           )}
         </div>
       </div>
