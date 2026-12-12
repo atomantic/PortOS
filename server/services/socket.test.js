@@ -438,7 +438,8 @@ describe('socket.js — initSocket', () => {
     io.emitted.length = 0;
     dashboardEvents.emit('goals:changed', { privateContent: 'Example goal' });
     dashboardEvents.emit('backup:changed', { destPath: '/private/example' });
-    expect(io.emitted).toEqual([['goals:changed', {}], ['backup:changed', {}]]);
+    dashboardEvents.emit('data:overview:changed', { privateContent: 'Example measurement' });
+    expect(io.emitted).toEqual([['goals:changed', {}], ['backup:changed', {}], ['data:overview:changed', {}]]);
   });
 
   it('retains one CoS/dashboard/settings subscription and forwards through the latest IO after reinitialization', () => {

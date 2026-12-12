@@ -1,4 +1,4 @@
-import { readdir, opendir, stat, lstat, statfs, mkdtemp, open, link, readFile } from 'fs/promises';
+import { readdir, stat, lstat, statfs, mkdtemp, open, link, readFile } from 'fs/promises';
 import { join, relative, resolve, isAbsolute } from 'path';
 import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
@@ -10,6 +10,8 @@ import { PATHS, ensureDir, isTopLevelEntryName, rmGuarded, writeFileGuarded } fr
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { awaitWithAbort, withAbortTimeout } from '../lib/abortTimeout.js';
+import { dashboardEvents } from '../lib/dashboardEvents.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { ARCHIVE_FILENAME, CATEGORIES, dataCacheEntry } from './dataManagerCategories.js';
 import { getEidoversePaths } from './eidoverse/eidoverse.js';
@@ -21,6 +23,8 @@ export { CATEGORIES } from './dataManagerCategories.js';
 const execFileAsync = promisify(execFile);
 const DATA_DIR = PATHS.data;
 const DETAIL_SCAN_CONCURRENCY = 8;
+const OVERVIEW_SCAN_CONCURRENCY = 8;
+const CATEGORY_SCAN_TIMEOUT_MS = 30_000;
 
 // Shown for a directory with no CATEGORIES entry. Phrased as an outcome ("we
 // don't know whether removing this is safe") rather than a mechanism ("unknown
@@ -118,17 +122,16 @@ async function purgeUnprotectedEntries(dir, protectedPaths) {
 // Validate category key contains only safe characters
 const SAFE_NAME = /^[a-z0-9_-]+$/;
 
-// Walk one directory at a time: never buffer an entire tree's path list in a
-// child-process stdout pipe. Failed scans stay unknown, distinct from empty.
-async function countFiles(dirPath, deadline) {
-  if (Date.now() >= deadline) throw new Error('File count timed out');
+// Read each directory in one batch. Symlinks are neither followed nor counted.
+async function countFiles(dirPath, deadline, signal) {
+  if (signal.aborted || Date.now() >= deadline) throw new Error('File count timed out');
+  const entries = await readdir(dirPath, { withFileTypes: true });
   let count = 0;
-  const directory = await opendir(dirPath);
-  for await (const entry of directory) {
-    if (Date.now() >= deadline) throw new Error('File count timed out');
-    if (entry.isDirectory()) count += await countFiles(join(dirPath, entry.name), deadline);
+  for (const entry of entries) {
+    if (entry.isDirectory()) count += await countFiles(join(dirPath, entry.name), deadline, signal);
     else if (entry.isFile()) count++;
   }
+  if (Date.now() >= deadline) throw new Error('File count timed out');
   return count;
 }
 
@@ -145,38 +148,33 @@ export async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
   } else if (!existsSync(dirPath)) {
     return { size: 0, fileCount: 0 };
   }
-  const [duOut, findOut] = await Promise.all([
-    execFileAsync('du', ['-sk', dirPath], { timeout: 30000 })
-      .then(r => r.stdout.trim())
-      .catch((err) => {
-        if (strict) throw err;
-        return '0';
-      }),
-    countFiles(dirPath, Date.now() + 30000).catch((err) => {
-      if (strict) throw err;
-      return null;
+  const [sizeResult, countResult] = await Promise.allSettled([
+    execFileAsync('du', ['-sk', dirPath], { timeout: CATEGORY_SCAN_TIMEOUT_MS }),
+    withAbortTimeout(CATEGORY_SCAN_TIMEOUT_MS, async (signal) => {
+      const deadline = Date.now() + CATEGORY_SCAN_TIMEOUT_MS;
+      return awaitWithAbort(countFiles(dirPath, deadline, signal), signal).catch((error) => {
+        if (signal.aborted) throw new Error('File count timed out');
+        throw error;
+      });
     })
   ]);
-  const kb = typeof duOut === 'string' ? parseInt(duOut.split('\t')[0], 10) : NaN;
-  if (!Number.isFinite(kb) || kb < 0) {
-    if (strict) throw new Error(`Could not parse directory size for ${dirPath}`);
-    return { size: 0, fileCount: findOut };
-  }
-  const fileCount = findOut;
-  return { size: kb * 1024, fileCount };
+  if (strict && sizeResult.status === 'rejected') throw sizeResult.reason;
+  if (strict && countResult.status === 'rejected') throw countResult.reason;
+  const duOut = sizeResult.value?.stdout;
+  const kb = typeof duOut === 'string' ? parseInt(duOut.trim().split('\t')[0], 10) : NaN;
+  const validSize = Number.isFinite(kb) && kb >= 0;
+  if (strict && !validSize) throw new Error(`Could not parse directory size for ${dirPath}`);
+  return { size: validSize ? kb * 1024 : 0, fileCount: countResult.value ?? null };
 }
 
-// The scan is the multi-second part of the overview (du + a recursive walk per
-// category), and the Data page, the resources report and the data-introspection
-// harbor all request it. Share one result per `strict` mode for a short window
-// after it completes and coalesce concurrent callers while it is pending;
-// mutations here invalidate it. Rejections are never
-// cached. Busy state and disk capacity are read fresh on every call.
-const OVERVIEW_SCAN_TTL_MS = 30_000;
+// Reuse the latest measurement while refreshing. Strict report callers still
+// wait for a fresh scan after expiry or invalidation, and see scan failures.
+const OVERVIEW_SCAN_TTL_MS = 10 * 60_000;
 const overviewScans = new Map();
+let overviewRevision = 0;
 
 export function invalidateOverviewScan() {
-  overviewScans.clear();
+  overviewRevision++;
 }
 
 function allocatedSize(fileStat) {
@@ -193,20 +191,19 @@ async function scanDataTree(strict) {
   const dirs = entries.filter(e => e.isDirectory());
   const topFiles = entries.filter(e => e.isFile());
 
-  // The root is the sum of its parts: scanning DATA_DIR itself would re-walk
-  // every category. Top-level files are sized by allocated blocks to match du.
-  // allSettled: a strict failure waits for its sibling scans rather than
-  // leaving them running unobserved after the rejection.
-  const settled = await Promise.allSettled([
-    ...dirs.map(d => getDirSizeAndCount(join(DATA_DIR, d.name), { strict })),
-    ...topFiles.map(f => stat(join(DATA_DIR, f.name)).then(
-      allocatedSize,
-      (err) => {
-        if (strict) throw err;
-        return 0;
-      },
-    )),
-  ]);
+  // The root is the sum of its parts. Top-level files are sized by allocated
+  // blocks to match du. Keep draining the queue if a strict measurement fails.
+  const tasks = [
+    ...dirs.map(d => () => getDirSizeAndCount(join(DATA_DIR, d.name), { strict })),
+    ...topFiles.map(f => () => stat(join(DATA_DIR, f.name)).then(allocatedSize, (err) => {
+      if (strict) throw err;
+      return 0;
+    })),
+  ];
+  const settled = await mapWithConcurrency(tasks, OVERVIEW_SCAN_CONCURRENCY, task => task().then(
+    value => ({ status: 'fulfilled', value }),
+    reason => ({ status: 'rejected', reason }),
+  ));
   const failed = settled.find(r => r.status === 'rejected');
   if (failed) throw failed.reason;
   const values = settled.map(r => r.value);
@@ -214,37 +211,63 @@ async function scanDataTree(strict) {
   const fileSizes = values.slice(dirs.length);
 
   let totalSize = fileSizes.reduce((sum, n) => sum + n, 0);
-  let totalFileCount = rootUnreadable ? null : topFiles.length;
-  for (const r of dirResults) {
-    totalSize += r.size;
-    // A failed non-strict walk or root listing reports a null count; keep the total unknown too.
-    totalFileCount = totalFileCount === null || r.fileCount === null ? null : totalFileCount + r.fileCount;
+  let knownFileCount = topFiles.length;
+  let totalFileCountPartial = false;
+  for (const result of dirResults) {
+    totalSize += result.size;
+    knownFileCount += result.fileCount ?? 0;
+    totalFileCountPartial ||= result.fileCount === null;
   }
-  return { dirs, dirResults, totalSize, totalFileCount };
+  return { dirs, dirResults, totalSize, totalFileCount: rootUnreadable ? null : knownFileCount, totalFileCountPartial };
 }
 
-function getCachedOverviewScan(strict) {
-  const cached = overviewScans.get(strict);
-  // A pending scan is always shared; the TTL starts when it fulfills.
-  if (cached && (cached.at === null || Date.now() - cached.at < OVERVIEW_SCAN_TTL_MS)) return cached.promise;
-  const promise = scanDataTree(strict);
-  const entry = { at: null, promise };
-  overviewScans.set(strict, entry);
-  promise.then(
-    () => { entry.at = Date.now(); },
-    () => {
-      if (overviewScans.get(strict) === entry) overviewScans.delete(strict);
-    },
-  );
-  return promise;
+async function refreshOverviewScan(entry, strict) {
+  const previousSnapshot = entry.snapshot;
+  try {
+    // A mutation can finish while a scan is walking old data. Let that scan
+    // settle without publishing it, then measure again with the same workers.
+    let revision;
+    let result;
+    do {
+      revision = overviewRevision;
+      result = await scanDataTree(strict);
+    } while (revision !== overviewRevision);
+
+    entry.snapshot = { ...result, at: Date.now(), revision };
+    return entry.snapshot;
+  } finally {
+    entry.pending = null;
+    if (!strict && previousSnapshot && entry.snapshot !== previousSnapshot) {
+      dashboardEvents.emit('data:overview:changed');
+    }
+  }
 }
 
-export async function getDataOverview({ strict = false } = {}) {
-  // Capacity of the volume holding data/ so the page can show how much room is
-  // left, not just what PortOS occupies. Null when the platform can't say.
-  // Independent of the scan below, so it runs alongside it.
+async function getCachedOverviewScan(strict, refresh) {
+  let entry = overviewScans.get(strict);
+  if (!entry) {
+    entry = { snapshot: null, pending: null };
+    overviewScans.set(strict, entry);
+  }
+  const { snapshot } = entry;
+  const fresh = snapshot && snapshot.revision === overviewRevision && Date.now() - snapshot.at < OVERVIEW_SCAN_TTL_MS;
+  if (fresh && !refresh && !entry.pending) return { snapshot, refreshing: false };
+
+  if (!entry.pending) {
+    entry.pending = refreshOverviewScan(entry, strict);
+    if (!strict && snapshot) {
+      void entry.pending.catch(error => console.error(`❌ Storage overview refresh failed: ${error.message}`));
+    }
+  }
+  if (strict || !snapshot) return { snapshot: await entry.pending, refreshing: false };
+  return { snapshot, refreshing: true };
+}
+
+export async function getDataOverview({ strict = false, refresh = false } = {}) {
+  // Capacity of the volume holding data/ is independent of the measurement.
   const diskPromise = statfs(DATA_DIR).then(parseFilesystemStats).catch(() => null);
-  const { dirs, dirResults, totalSize, totalFileCount } = await getCachedOverviewScan(strict);
+  const { snapshot, refreshing } = await getCachedOverviewScan(strict, refresh);
+  const { dirs, dirResults, totalSize, totalFileCount, totalFileCountPartial, at } = snapshot;
 
   // Busy state ships with the overview so the Data Manager can drop the Purge
   // button before the user commits, rather than failing on click (#3342). Only
@@ -266,6 +289,9 @@ export async function getDataOverview({ strict = false } = {}) {
   return {
     totalSize,
     totalFileCount,
+    totalFileCountPartial,
+    measuredAt: new Date(at).toISOString(),
+    refreshing,
     categories,
     disk,
     dataDir: 'data'

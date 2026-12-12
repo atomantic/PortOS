@@ -19,7 +19,7 @@ vi.mock('../services/retiredFeatureData.js', () => ({
   removeRetiredFeatureData: vi.fn(),
 }));
 
-const { archiveCategory, deleteBackup, getCategoryDetail, purgeCategory } = await import('../services/dataManager.js');
+const { archiveCategory, deleteBackup, getCategoryDetail, getDataOverview, purgeCategory } = await import('../services/dataManager.js');
 const { listRetiredFeatureData, removeRetiredFeatureData } = await import('../services/retiredFeatureData.js');
 const { default: dataRoutes } = await import('./dataManager.js');
 
@@ -32,6 +32,23 @@ const makeApp = () => {
 };
 
 beforeEach(() => vi.resetAllMocks());
+
+describe('GET /api/data', () => {
+  it('accepts a forced refresh and returns the stale measurement while it runs', async () => {
+    const result = { totalFileCount: 42, totalFileCountPartial: true, measuredAt: '2026-12-01T00:00:00.000Z', refreshing: true };
+    getDataOverview.mockResolvedValue(result);
+    const res = await request(makeApp()).get('/api/data?refresh=1');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(getDataOverview).toHaveBeenCalledWith({ refresh: true });
+  });
+
+  it('refuses an invalid refresh parameter', async () => {
+    const res = await request(makeApp()).get('/api/data?refresh=invalid');
+    expect(res.status).toBe(400);
+    expect(getDataOverview).not.toHaveBeenCalled();
+  });
+});
 
 describe('retired feature data', () => {
   it('lists retired data from its own route rather than as a category named "retired"', async () => {

@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { dashboardEvents } from '../lib/dashboardEvents.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { basename, dirname, join, resolve } from 'path';
@@ -38,7 +40,7 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => {
 });
 
 const root = createTempDataRoot('portos-data-manager-archive-');
-const { archiveCategory, getBackups, deleteBackup } = await import('./dataManager.js');
+const { archiveCategory, getBackups, deleteBackup, getDataOverview } = await import('./dataManager.js');
 const { ingestHealthData } = await import('./appleHealthIngest.js');
 const { importAppleHealthXml } = await import('./appleHealthXml.js');
 const health = join(root, 'health');
@@ -61,6 +63,23 @@ afterEach(() => vi.useRealTimers());
 afterAll(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe('Data Manager recovery archives (#10697)', () => {
+  it('invalidates the storage measurement when an archive removes source files and creates a backup', async () => {
+    await seedHealth();
+    const before = await getDataOverview();
+    expect(before.categories.find(category => category.key === 'health').fileCount).toBe(2);
+    const done = once(dashboardEvents, 'data:overview:changed');
+
+    await archiveCategory('health');
+    expect(await getDataOverview()).toMatchObject({ refreshing: true, measuredAt: before.measuredAt });
+    await done;
+
+    const after = await getDataOverview();
+    expect(after.categories).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'health', fileCount: 1 }),
+      expect.objectContaining({ key: 'backup', fileCount: 1 }),
+    ]));
+  });
+
   it('keeps both same-second health selections recoverable and supports new and legacy archive names', async () => {
     await seedHealth();
     const first = await archiveCategory('health', { daysToKeep: 365 });
