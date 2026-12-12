@@ -90,11 +90,15 @@ const stillSegment = { type: 'still', assetKind: 'images', assetFile: 'plate.png
 const overlayEntry = { type: 'image', assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 2, x: 0, y: 0, width: 0.25, opacity: 1, fadeInSec: 0, fadeOutSec: 0 };
 const bedEntry = { assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
 
+let prefersReducedMotion;
+
 beforeEach(() => {
+  prefersReducedMotion = false;
   undoToastState.onUndo = null;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   window.matchMedia = vi.fn((query) => ({
-    matches: query === '(min-width: 64rem)' && window.innerWidth >= 1024,
+    matches: (query === '(min-width: 64rem)' && window.innerWidth >= 1024)
+      || (query === '(prefers-reduced-motion: reduce)' && prefersReducedMotion),
     media: query,
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
@@ -471,6 +475,7 @@ describe('workspace layout', () => {
   });
 
   it('reveals a stacked inspector on selection without animating for reduced motion', async () => {
+    prefersReducedMotion = true;
     api.project = project({ segments: [clipSegment] });
     await renderEditor();
 
@@ -478,7 +483,6 @@ describe('workspace layout', () => {
     vi.spyOn(inspector.parentElement, 'getBoundingClientRect').mockReturnValue({ top: 250 });
     const inspectorRect = vi.spyOn(inspector, 'getBoundingClientRect').mockReturnValue({ top: 900 });
     const reveal = vi.spyOn(inspector, 'scrollIntoView');
-    window.matchMedia.mockReturnValueOnce({ matches: true });
     const clip = screen.getByRole('button', { name: /^A dramatic sunrise/ });
 
     fireEvent.click(clip);
