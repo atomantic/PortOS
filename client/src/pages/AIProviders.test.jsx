@@ -36,6 +36,13 @@ describe('AIProviders page load error handling', () => {
     localModels.value = { ctxById: {}, installed: { ollama: null, lmstudio: null } };
   });
 
+  it('keeps provider status unavailable visible when the status observation fails', async () => {
+    api.getProviders.mockResolvedValue({ providers: [], activeProvider: null });
+    api.getProviderStatuses.mockRejectedValue(new Error('status 503'));
+    await renderPage();
+    expect(await screen.findByText('Provider readiness status unavailable. Showing the last known state.')).toBeInTheDocument();
+  });
+
   it('renders one CLI/TUI card with one install check, explicit default modes and a TUI shell link', async () => {
     const executionModes = [{ id: 'example', type: 'cli' }, { id: 'example-tui', type: 'tui' }];
     api.getProviders.mockResolvedValue({ activeProvider: 'example', providers: [
