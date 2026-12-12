@@ -144,10 +144,25 @@ describe('investigation dependency wait through persisted task events', () => {
       failureCount: '2', totalSpawnCount: '2', blockedCategory: 'internal-dependency',
       taskOutcome: { status: 'incomplete', recovery: { mode: 'dependency-wait' } } } });
     expect(await service.reconcile()).toEqual({ resumed: [] });
-    const restarted = makeService(); const unbind = restarted.bind(cosEvents);
+    const restarted = makeService();
+    let wakeListener;
+    let resolveWake;
+    const wake = new Promise(resolve => { resolveWake = resolve; });
+    const unbind = restarted.bind({
+      on: (event, listener) => {
+        wakeListener = data => {
+          const result = listener(data);
+          if (result) resolveWake(result);
+          return result;
+        };
+        cosEvents.on(event, wakeListener);
+      },
+      off: event => cosEvents.off(event, wakeListener),
+    });
     try {
       await complete();
-      await vi.waitFor(async () => expect((await getTaskById('sys-investigation')).status).toBe('pending'));
+      await wake;
+      expect((await getTaskById('sys-investigation')).status).toBe('pending');
       expect((await getTaskById('sys-investigation')).metadata).toMatchObject({ failureCount: '2', totalSpawnCount: '2',
         lastErrorCategory: 'task-incomplete', existingBranch: 'agent-investigator',
         investigationDependencyWait: { phase: 'ready', proof: { head: sha, mergeCommit: sha } } });
