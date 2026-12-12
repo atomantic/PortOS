@@ -4,7 +4,7 @@
  * preview and the attention row. Each step's own wiring is covered beside its
  * container in `components/musicVideo/stages/use*StageWiring.test.jsx`.
  */
-import { beforeAll, describe, it, expect, onTestFailed, vi } from 'vitest';
+import { describe, it, expect, onTestFailed, vi } from 'vitest';
 import { createTestPhaseDiagnostics } from '../../../lib/testPhaseDiagnostics.js';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
@@ -20,8 +20,8 @@ import {
   STAGE_TABS,
   openSettings,
   closeSettings,
-  openStage,
-  openProject,
+  openStage as openPageStage,
+  openProject as openPageProject,
   LocationProbe,
   NavTo,
   installMusicVideoPageHooks,
@@ -36,13 +36,22 @@ import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 
 installMusicVideoPageHooks();
-beforeAll(async () => {
-  // Keep cold Vite transforms out of interaction waits on a loaded test host.
-  await Promise.all([
-    import('../components/musicVideo/stages/ProduceStage.jsx'),
-    import('../components/musicVideo/stages/ReviewStage.jsx'),
-  ]);
-});
+
+// Keep cold transforms out of interaction waits for the tests that enter these stages.
+const stagePreloads = {
+  produce: () => import('../components/musicVideo/stages/ProduceStage.jsx'),
+  review: () => import('../components/musicVideo/stages/ReviewStage.jsx'),
+};
+
+async function openStage(stage, selectFirstScene) {
+  await stagePreloads[stage]?.();
+  return openPageStage(stage, selectFirstScene);
+}
+
+async function openProject(project, stage, phase) {
+  await stagePreloads[stage]?.();
+  return openPageProject(project, stage, phase);
+}
 
 describe('MusicVideo project load recovery (#9761)', () => {
   it('reports workspace readiness when a selected project never loads', async () => {
@@ -463,6 +472,7 @@ describe('MusicVideo open project synchronization', () => {
   });
 
   it('warns about a remote shot edit when another project update is queued in the same batch', async () => {
+    await stagePreloads.produce();
     const subscriptions = vi.spyOn(socket, 'on');
     getMusicVideoProject.mockResolvedValue(initial);
     render(
@@ -865,6 +875,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
 
   // Uniquely catches Edit shot losing its route (Shots) or the shot's card not opening in the side panel.
   it('opens the shot playing in the preview on Shots in the side panel', async () => {
+    await stagePreloads.produce();
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, scenes: [{ ...PROJECT_WITH_CLIP.scenes[0], startSec: 0 }] }]);
     renderAt('/music-video/mv-1/cast-sets');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
@@ -942,6 +953,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
   });
 
   it('opens the stage named in the URL, falls back to the project\'s own stage for an unknown one, and the tabs navigate', async () => {
+    await stagePreloads.produce();
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     renderAt('/music-video/mv-1/produce');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
@@ -1329,6 +1341,7 @@ describe('MusicVideo main page project cards', () => {
   });
 
   it('opens an existing final directly in Final render from the project card', async () => {
+    await stagePreloads.review();
     const project = { ...PROJECT_WITH_CLIP, renderHistoryId: 'example-final' };
     listMusicVideoProjects.mockResolvedValue([project]);
     render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
@@ -1448,6 +1461,7 @@ describe('MusicVideo main page project cards', () => {
 
 describe('direct production review navigation', () => {
   it.each([true, false])('opens replacement controls for a registered proof (approved: %s) and restores navigation', async (approved) => {
+    await Promise.all([stagePreloads.review(), stagePreloads.produce()]);
     const project = { ...PROJECT_ANALYZED,
       productionReview: { proof: { excerptId: 'proof-1', basis: 'old' }, approvals: approved ? { proof: { excerptId: 'proof-1' } } : {} },
       excerpts: [{ id: 'proof-1', status: 'complete', filename: 'proof.mp4', startSec: 0, endSec: 12, dependencyState: { status: 'stale' } }],
@@ -1467,6 +1481,7 @@ describe('direct production review navigation', () => {
   });
 
   it('focuses the exact step on repeated clicks and restores its deep link with Back/Forward without approval', async () => {
+    await stagePreloads.review();
     const project = { ...PROJECT_ANALYZED, scenes: [], castAndSets: { status: 'skipped' }, composition: { mode: 'document' },
       productionReview: { draft: { storyboardSource: 'document', storyboard: [{ id: 'shot-1' }, { id: 'shot-2' }] } },
       productionReadiness: { readyForProduction: false, basis: {}, art: { approved: false, problems: [] },
@@ -1596,6 +1611,7 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
   });
 
   it('updates the URL when a scene is expanded and removes it when collapsed', async () => {
+    await stagePreloads.produce();
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     render(
       <MemoryRouter initialEntries={[`/music-video/${PROJECT_WITH_CLIP.id}/produce`]}>
@@ -1620,6 +1636,7 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
   });
 
   it('keeps scene routing and focus together when j/k switches the inspector', async () => {
+    await stagePreloads.produce();
     const first = { ...PROJECT_WITH_CLIP.scenes[0], sceneId: 's1', order: 0 };
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, scenes: [first, { ...first, sceneId: 's2', order: 1 }] }]);
     render(<MemoryRouter initialEntries={[`/music-video/${PROJECT_WITH_CLIP.id}/produce/scene/s1`]}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
