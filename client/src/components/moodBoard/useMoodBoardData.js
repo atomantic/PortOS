@@ -108,8 +108,11 @@ export default function useMoodBoardData(id) {
         if (!active || !boardLoadedRef.current) return;
       }
       const current = ++sequence;
-      const fresh = await getMoodBoard(id, { silent: true }).catch(() => null);
-      if (!active || current !== sequence || !mountedRef.current || !fresh) return;
+      let error = null;
+      const fresh = await getMoodBoard(id, { silent: true }).catch((err) => { error = err; return null; });
+      if (!active || current !== sequence || !mountedRef.current) return;
+      if (error && !error.toasted) toast.error(error.message);
+      if (!fresh) return;
       setBoard((prev) => (prev ? { ...prev, items: fresh.items, updatedAt: fresh.updatedAt } : prev));
       reportRenderFailure();
     };
@@ -128,14 +131,18 @@ export default function useMoodBoardData(id) {
   const nameDirty = Boolean(board) && name.trim() !== (board.name || '');
   const descriptionDirty = Boolean(board) && description !== (board.description || '');
   const metaDirty = nameDirty || descriptionDirty;
+  const reportMutationError = (err) => {
+    if (mountedRef.current && !err.toasted) toast.error(err.message);
+    return null;
+  };
   const handleSaveMeta = async () => {
     if (!mountedRef.current) return;
     if (!name.trim()) { toast.error('Board name is required'); return; }
     setSavingMeta(true);
-    const updated = await updateMoodBoard(id, { name: name.trim(), description }, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoard(id, { name: name.trim(), description }, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
     setSavingMeta(false);
-    if (!updated) { toast.error('Failed to save board'); return; }
+    if (!updated) return;
     setBoard(updated);
     toast.success('Board saved');
   };
@@ -147,20 +154,14 @@ export default function useMoodBoardData(id) {
     if (isAnalyzed) {
       patch.analysis = { ...item.analysis, prompt: nextText || '' };
       patch.prompt = nextText || null;
-      if (!item.caption || item.caption.trim() === (item.analysis?.prompt || '').trim()) {
-        patch.caption = nextText ? nextText.slice(0, 2000) : null;
-      }
     } else if (item.prompt) {
       patch.prompt = nextText || null;
-      if (!item.caption || item.caption.trim() === item.prompt.trim()) {
-        patch.caption = nextText ? nextText.slice(0, 2000) : null;
-      }
     } else {
       patch.caption = nextText || null;
     }
-    const updated = await updateMoodBoardItem(id, item.id, patch, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoardItem(id, item.id, patch, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
-    if (!updated) { toast.error('Failed to update'); return; }
+    if (!updated) return;
     setBoard((prev) => (prev
       ? { ...prev, items: (prev.items || []).map((it) => (it.id === item.id ? updated : it)) }
       : prev));
@@ -173,14 +174,9 @@ export default function useMoodBoardData(id) {
     if (!mountedRef.current) return;
     const analysis = moodBoardAnalysisFromResult(item, result);
     if (!analysis) return;
-    // The caption mirrors the prompt: fill it when empty or when it still holds
-    // the previous analysis prompt, but never overwrite a caption the user wrote.
-    const prevCaption = (item.caption || '').trim();
-    const captionFollows = !prevCaption || prevCaption === (item.analysis?.prompt || '').trim();
-    const patch = captionFollows ? { analysis, caption: analysis.prompt.slice(0, 2000) } : { analysis };
-    const updated = await updateMoodBoardItem(id, item.id, patch, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoardItem(id, item.id, { analysis }, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
-    if (!updated) { toast.error('Analysis ran but could not be saved to the item'); return; }
+    if (!updated) return;
     setBoard((prev) => (prev
       ? { ...prev, items: (prev.items || []).map((it) => (it.id === item.id ? updated : it)) }
       : prev));
@@ -189,9 +185,9 @@ export default function useMoodBoardData(id) {
 
   const handleClearAnalysis = async (itemId) => {
     if (!mountedRef.current) return;
-    const updated = await updateMoodBoardItem(id, itemId, { analysis: null }, { silent: true }).catch(() => null);
+    const updated = await updateMoodBoardItem(id, itemId, { analysis: null }, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
-    if (!updated) { toast.error('Failed to remove analysis'); return; }
+    if (!updated) return;
     setBoard((prev) => (prev
       ? { ...prev, items: (prev.items || []).map((it) => (it.id === itemId ? updated : it)) }
       : prev));
@@ -240,9 +236,9 @@ export default function useMoodBoardData(id) {
 
   const handleRemoveItem = async (itemId) => {
     if (!mountedRef.current) return;
-    const updated = await removeMoodBoardItem(id, itemId, { silent: true }).catch(() => null);
+    const updated = await removeMoodBoardItem(id, itemId, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
-    if (!updated) { toast.error('Failed to remove item'); return; }
+    if (!updated) return;
     setBoard((prev) => (prev ? { ...prev, items: (prev.items || []).filter((it) => it.id !== itemId) } : prev));
   };
 

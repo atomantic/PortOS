@@ -9,6 +9,7 @@ import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource } 
 import {
   isMoodBoardItemAnalyzed, moodBoardItemHasPrompt, moodBoardItemPrompt, moodBoardItemSendLinks,
 } from '../../lib/moodBoardAnalysis';
+import { isMoodBoardPromptCaption } from '../../../../server/lib/moodBoardStyleContext.js';
 import { isHttpUrl } from '../../lib/urlNormalize';
 
 function MoodBoardItemTextField({ item, displayText, isAnalyzed, hasPrompt, onUpdate }) {
@@ -49,6 +50,7 @@ export default function MoodBoardItemCard({
   const hasPrompt = moodBoardItemHasPrompt(item);
   const promptText = moodBoardItemPrompt(item);
   const displayText = promptText || item.caption || '';
+  const userCaption = isMoodBoardPromptCaption(item) ? '' : item.caption?.trim();
   const sendLinks = moodBoardItemSendLinks(item);
   const textField = (
     <MoodBoardItemTextField
@@ -180,12 +182,12 @@ export default function MoodBoardItemCard({
               <span>Caption</span>
             )}
           </span>
-          {item.caption && promptText && item.caption.trim() !== promptText.trim() ? (
+          {promptText && userCaption !== promptText ? (
             <span
               className="text-[10px] text-gray-500 truncate max-w-[120px]"
-              title={`Default caption: ${item.caption}`}
+              title={userCaption ? `Caption: ${userCaption}` : `Default caption: ${promptText}`}
             >
-              {item.caption}
+              {userCaption || 'Default caption'}
             </span>
           ) : null}
           <button

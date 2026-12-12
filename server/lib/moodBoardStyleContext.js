@@ -78,6 +78,14 @@ export function moodBoardItemCaption(item) {
   return item.caption.trim();
 }
 
+// Older pins can store a full or truncated copy of a prompt as their caption.
+export function isMoodBoardPromptCaption(item) {
+  const caption = typeof item?.caption === 'string' ? item.caption.trim().replace(/…$/, '').trimEnd() : '';
+  return Boolean(caption) && [item.analysis?.prompt, item.prompt].some(
+    (prompt) => typeof prompt === 'string' && prompt.trim().startsWith(caption),
+  );
+}
+
 /**
  * Reduce a board to the style-relevant text fragments the LLM sees. An item
  * contributes only what it actually carries: a text note, a caption that did
@@ -96,7 +104,7 @@ export function collectBoardStyleContext(board) {
       entry.note = trimTo(it.text, CONTEXT_FIELD_MAX);
     }
     const caption = moodBoardItemCaption(it);
-    if (caption) entry.caption = trimTo(caption, CONTEXT_FIELD_MAX);
+    if (caption && !isMoodBoardPromptCaption(it)) entry.caption = trimTo(caption, CONTEXT_FIELD_MAX);
     if (typeof it.prompt === 'string' && it.prompt.trim()) {
       entry.prompt = trimTo(it.prompt, CONTEXT_FIELD_MAX);
     }
