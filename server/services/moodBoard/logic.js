@@ -395,9 +395,8 @@ export function settleItemRender(board, itemId, { jobId, status, error = null })
   return { board: replaceItem(board, items, idx, item), item, changed: true };
 }
 
-// Turn the rendered note into an image item. The note text becomes the caption
-// (the schema's caption bound) and the submitted prompt the item prompt, so the
-// board's analyze step skips it. Skips a stale job, as settleItemRender does.
+// Keep the original note as the image caption and the submitted render input
+// as the item prompt. Skip stale jobs, as settleItemRender does.
 export function applyRenderedItem(board, itemId, { jobId, filename, prompt }) {
   const { items, idx } = findItemIndex(board, itemId);
   const current = items[idx];
@@ -411,8 +410,8 @@ export function applyRenderedItem(board, itemId, { jobId, filename, prompt }) {
     mediaKey: `image:${filename}`,
     imageUrl: null,
     text: null,
-    prompt: isStr(prompt) && prompt.trim() ? prompt.trim().slice(0, 8000) : null,
-    caption: current.text.slice(0, 2000),
+    prompt: isStr(prompt) && prompt.trim() ? prompt : null,
+    caption: current.text,
     source: current.source ?? null,
     createdAt: current.createdAt,
     renderedAt: nowIso(),

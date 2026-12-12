@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AtSign, Download, Link2, RefreshCw, Unlink } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
+import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
 import { formatCount, timeAgo } from '../../lib/formatters';
 import {
@@ -19,21 +20,21 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const [pinUrl, setPinUrl] = useState(board.pinterest?.boardUrl || '');
   const [linking, setLinking] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [importingPinterest, setImportingPinterest] = useState(false);
+  const [importPin, importingPinterest] = useAsyncAction((url) => importMoodBoardPinterest(id, url, { silent: true }));
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
 
   // X.com (Twitter) post import — one-shot, no persisted link.
   const [xPostUrl, setXPostUrl] = useState('');
-  const [importingXPost, setImportingXPost] = useState(false);
+  const [importPost, importingXPost] = useAsyncAction((url) => importMoodBoardXPost(id, url, { silent: true }));
 
   const handleLinkPinterest = async () => {
     if (!mountedRef.current) return;
     if (!pinUrl.trim()) { toast.error('Enter a Pinterest board URL'); return; }
     setLinking(true);
-    const updated = await linkMoodBoardPinterest(id, pinUrl.trim(), { silent: true }).catch(() => null);
+    const updated = await linkMoodBoardPinterest(id, pinUrl.trim()).catch(() => null);
     if (!mountedRef.current) return;
     setLinking(false);
-    if (!updated) { toast.error('Could not link that Pinterest URL — is it a public board?'); return; }
+    if (!updated) return;
     onBoardChange(updated);
     setPinUrl(updated.pinterest?.boardUrl || pinUrl.trim());
     toast.success('Pinterest board linked');
@@ -42,9 +43,9 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const handleUnlinkPinterest = async () => {
     if (!mountedRef.current) return;
     setConfirmingUnlink(false);
-    const updated = await unlinkMoodBoardPinterest(id, { silent: true }).catch(() => null);
+    const updated = await unlinkMoodBoardPinterest(id).catch(() => null);
     if (!mountedRef.current) return;
-    if (!updated) { toast.error('Failed to unlink'); return; }
+    if (!updated) return;
     onBoardChange(updated);
     setPinUrl('');
   };
@@ -52,10 +53,10 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const handleSyncPinterest = async () => {
     if (!mountedRef.current) return;
     setSyncing(true);
-    const result = await syncMoodBoardPinterest(id, { silent: true }).catch(() => null);
+    const result = await syncMoodBoardPinterest(id).catch(() => null);
     if (!mountedRef.current) return;
     setSyncing(false);
-    if (!result?.board) { toast.error('Pinterest sync failed — the feed may be private or rate-limited'); return; }
+    if (!result?.board) return;
     onBoardChange(result.board);
     toast.success(result.added > 0
       ? `Added ${result.added} new pin${result.added === 1 ? '' : 's'}`
@@ -65,14 +66,9 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const handleImportPinterest = async () => {
     if (!mountedRef.current || importingPinterest) return;
     if (!pinUrl.trim()) { toast.error('Enter a Pinterest Pin or board URL'); return; }
-    setImportingPinterest(true);
-    const result = await importMoodBoardPinterest(id, pinUrl.trim(), { silent: true }).catch(() => null);
+    const result = await importPin(pinUrl.trim());
     if (!mountedRef.current) return;
-    setImportingPinterest(false);
-    if (!result?.board) {
-      toast.error('Could not import that Pin or board — check the URL and sign in to Pinterest in the PortOS browser');
-      return;
-    }
+    if (!result?.board) return;
     onBoardChange(result.board);
     toast.success(result.added > 0
       ? `Added ${formatCount(result.added)} of ${formatCount(result.found)} Pinterest pin${result.found === 1 ? '' : 's'}`
@@ -82,11 +78,9 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const handleImportXPost = async () => {
     if (!mountedRef.current) return;
     if (!xPostUrl.trim()) { toast.error('Enter an x.com/twitter.com post URL'); return; }
-    setImportingXPost(true);
-    const result = await importMoodBoardXPost(id, xPostUrl.trim(), { silent: true }).catch(() => null);
+    const result = await importPost(xPostUrl.trim());
     if (!mountedRef.current) return;
-    setImportingXPost(false);
-    if (!result?.board) { toast.error('Could not import that post — check the URL or try again'); return; }
+    if (!result?.board) return;
     onBoardChange(result.board);
     setXPostUrl('');
     toast.success(`Added ${result.added} item${result.added === 1 ? '' : 's'} from the post`);

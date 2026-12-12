@@ -78,7 +78,8 @@ const imageUrlSchema = z.string().trim().min(1).superRefine((value, ctx) => {
   if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
 });
 
-const captionSchema = z.string().max(2000).nullable().optional();
+const ITEM_NOTE_MAX = 10000;
+const captionSchema = z.string().max(ITEM_NOTE_MAX).nullable().optional();
 const sourceSchema = z.string().max(2048).nullable().optional();
 const promptSchema = z.string().trim().max(GENERATION_METADATA_LIMITS.prompt).nullable().optional();
 
@@ -190,7 +191,7 @@ export const moodBoardItemCreateSchema = z.object({
   type: z.enum(MOOD_BOARD_ITEM_TYPES),
   mediaKey: mediaKeySchema.nullable().optional(),
   imageUrl: imageUrlSchema.nullable().optional(),
-  text: z.string().trim().max(10000).nullable().optional(),
+  text: z.string().trim().max(ITEM_NOTE_MAX).nullable().optional(),
   prompt: promptSchema,
   caption: captionSchema,
   source: sourceSchema,
@@ -267,7 +268,7 @@ export const moodBoardItemAnalysisSchema = z.object({
 export const moodBoardItemUpdateSchema = z.object({
   caption: captionSchema,
   source: sourceSchema,
-  text: z.string().trim().max(10000).nullable().optional(),
+  text: z.string().trim().max(ITEM_NOTE_MAX).nullable().optional(),
   imageUrl: imageUrlSchema.nullable().optional(),
   mediaKey: mediaKeySchema.nullable().optional(),
   prompt: promptSchema,

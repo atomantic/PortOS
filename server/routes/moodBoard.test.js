@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
 // Stub the service graph — this test verifies routing + the pagination envelope,
 // not the DB-backed board logic (covered by moodBoard/db.test.js).
@@ -187,6 +187,17 @@ describe('mood-board routes', () => {
       expect(composeBoardPrompt).toHaveBeenCalledWith({ board, providerId: 'ollama', model: 'qwen', effort: 'high' });
       expect(svc.updateBoard).toHaveBeenCalledWith('mb-1', { style });
       expect(res.body.style.prompt).toBe('ink wash dusk');
+    });
+
+    it('returns the composer error without writing a style', async () => {
+      svc.getBoard.mockResolvedValueOnce({ id: 'mb-1', name: 'Ink' });
+      composeBoardPrompt.mockRejectedValueOnce(new ServerError('Invalid or oversized board style', {
+        status: 502, code: 'COMPOSITE_BAD_JSON',
+      }));
+      const res = await request(makeApp()).post('/api/mood-boards/mb-1/compose-prompt').send({});
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe('COMPOSITE_BAD_JSON');
+      expect(svc.updateBoard).not.toHaveBeenCalled();
     });
 
     it('400s on an unknown body key', async () => {

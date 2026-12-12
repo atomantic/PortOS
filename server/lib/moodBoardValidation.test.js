@@ -172,8 +172,10 @@ describe('isVideoItemMediaKey', () => {
 });
 
 describe('moodBoardItemUpdateSchema', () => {
-  it('accepts a caption-only patch', () => {
-    expect(moodBoardItemUpdateSchema.parse({ caption: 'c' }).caption).toBe('c');
+  it('allows a full note as a caption and rejects longer text', () => {
+    const caption = 'x'.repeat(10000);
+    expect(moodBoardItemUpdateSchema.parse({ caption }).caption).toBe(caption);
+    expect(moodBoardItemUpdateSchema.safeParse({ caption: caption + 'x' }).success).toBe(false);
   });
   it('accepts a prompt patch', () => {
     expect(moodBoardItemUpdateSchema.parse({ prompt: 'new prompt' }).prompt).toBe('new prompt');

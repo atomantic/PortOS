@@ -619,17 +619,18 @@ describe('re-hosting external media', () => {
 });
 
 describe('text note render lifecycle (#10531)', () => {
-  const note = { id: 'n1', type: 'text', text: 'Palette: violet and cyan', caption: null, source: 'autonomous music video', createdAt: '2026-01-01T00:00:00.000Z' };
+  const note = { id: 'n1', type: 'text', text: 'x'.repeat(9000), caption: null, source: 'autonomous music video', createdAt: '2026-01-01T00:00:00.000Z' };
   const board = () => ({ id: 'mb-1', items: [{ id: 'i0', type: 'image', mediaKey: 'image:a.png' }, note, { id: 'n2', type: 'text', text: 'Motif' }] });
 
   it('turns the claimed note into an image in place, keeping its words as the caption', () => {
     const claimed = claimItemRender(board(), 'n1').board;
     const queued = settleItemRender(claimed, 'n1', { jobId: 'job-1', status: 'queued' }).board;
-    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png', prompt: ' the prompt ' });
+    const prompt = `Mood board reference image: ${note.text}`;
+    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png', prompt });
     expect(changed).toBe(true);
     expect(done.items.map((it) => it.id)).toEqual(['i0', 'n1', 'n2']);
     expect(item).toMatchObject({
-      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt: 'the prompt',
+      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt,
       caption: note.text, source: note.source, createdAt: note.createdAt,
     });
     expect(item.render).toBeUndefined();
