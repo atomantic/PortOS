@@ -117,7 +117,7 @@ import { getAppWorkspace } from './agentAppWorkspace.js';
 import { getAppById } from '../apps.js';
 import { PINNED_HEAD_MOVED, createWorktree, adoptWorktree, findAdoptableWorktreeForBranch, listWorktrees, mergeBaseIntoFeatureWorktree, releaseIdleSiblingNextHolder, releaseOwnerlessForeignHolder, unlinkWorktreeDependencies } from '../worktreeManager.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { creativeDirectorScratchCwd } from '../../lib/spawnCwd.js';
+import { creativeDirectorScratchCwd, doReviewScratchCwd } from '../../lib/spawnCwd.js';
 
 beforeEach(() => { vi.clearAllMocks(); recoveryCheck.mockReset().mockResolvedValue(null); pendingGuardCheck.mockReset().mockResolvedValue(null); listWorktrees.mockResolvedValue([]); });
 
@@ -134,6 +134,28 @@ describe('Feature Agent manual-task workspace', () => {
     expect(createWorktree).toHaveBeenCalledTimes(2);
     expect(getFeatureAgent).not.toHaveBeenCalled();
     expect(mergeBaseIntoFeatureWorktree).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepareAgentWorkspace — Do:Review delivery', () => {
+  const task = { id: 't-review', taskType: 'user', metadata: {
+    app: 'app-123', slashdoCommand: 'review', externalRepositoryOutput: true, useWorktree: false,
+  } };
+
+  it('launches in a separate git root without inspecting or updating the managed checkout', async () => {
+    const r = await prepareAgentWorkspace({ agentId: 'agent-review-delivery', task });
+    expect(r).toMatchObject({ outcome: 'ready', workspacePath: doReviewScratchCwd('agent-review-delivery'), worktreeInfo: null });
+    expect(execGit).toHaveBeenCalledWith(['init'], r.workspacePath);
+    expect(getAppWorkspace).not.toHaveBeenCalled();
+    expect(ensureLatest).not.toHaveBeenCalled();
+    expect(createWorktree).not.toHaveBeenCalled();
+  });
+
+  it('blocks instead of launching from the app if the separate git root cannot initialize', async () => {
+    execGit.mockRejectedValueOnce(new Error('disk full'));
+    const r = await prepareAgentWorkspace({ agentId: 'agent-review-fail', task });
+    expect(r).toMatchObject({ outcome: 'blocked', reason: expect.stringContaining('disk full') });
+    expect(getAppWorkspace).not.toHaveBeenCalled();
   });
 });
 

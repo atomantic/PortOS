@@ -14,7 +14,7 @@
  * narrowed to a single request, so the security-scan → review pipeline that
  * normally sweeps every external PR can be pointed at one. `/do-review` runs the
  * bundled `/do:review` workflow against one request with the install's Code
- * Review Defaults and publishes an inline review — the only one of the three
+ * Review Defaults and publishes a review — the only one of the three
  * that offers a review on EVERY open GitHub PR, whoever opened it, because
  * `pr-reviewer` covers untrusted contributors alone. `/merge` is the one that
  * queues nothing and spends nothing: the forge's own merge button, for a change
@@ -35,6 +35,8 @@ import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema } from 
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
+import { parsePullRequestUrl } from '../../lib/gitForge.js';
+import { canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
 import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
 import { isTruthyMeta } from '../../services/agent/agentState.js';
 import { resolveReviewLoopOptions } from '../../services/codeReview.js';
@@ -111,6 +113,28 @@ async function resolveReviewEligibility(app, result) {
 const isDoReviewablePullRequest = (result, pullRequest) =>
   result.forge === 'github' && !!pullRequest.url;
 
+// A writable fork is not permission to run contributor code with host access.
+// Match the normal PR handback policy; do not derive trust from an allowlist
+// used only to watch PRs, or from a claim in the PR itself.
+async function resolveDoReviewDelivery(app, result, pullRequest) {
+  if (![PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.MERGE_ON_GREEN].includes(app.defaultPrCompletion)
+    || app.defaultUseWorktree === false || app.defaultOpenPR === false || pullRequest.isDraft
+    || !canRunHostPrRemediation(resolvePullRequestWriteAccess(pullRequest).reason, pullRequest.forkHead)
+    || !/^[a-f0-9]{40}$/i.test(pullRequest.headSha || '')) return null;
+  const parsed = parsePullRequestUrl(pullRequest.url);
+  if (!parsed || parsed.number !== pullRequest.number || !/^[a-z0-9_.-]+$/i.test(parsed.owner)
+    || !/^[a-z0-9_.-]+$/i.test(parsed.repo) || !/^[a-z0-9.-]+$/i.test(parsed.host)
+    || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== result.fullName?.toLowerCase()) return null;
+  const scope = await resolvePrReviewerTargetScope(app).catch(() => null);
+  if (!scope?.ok || scope.hostname?.toLowerCase() !== parsed.host.toLowerCase()
+    || scope.repoFullName?.toLowerCase() !== result.fullName?.toLowerCase()
+    || scope.defaultBranch !== pullRequest.baseBranch
+    || !/^[a-z0-9][a-z0-9_-]*$/i.test(scope.selfLogin || '')
+    || !(await scope.actorTrust?.isTrusted(pullRequest.author))
+    || !(await scope.actorTrust?.canPush?.())) return null;
+  return { repoSpec: `${parsed.host}/${parsed.owner}/${parsed.repo}`, headSha: pullRequest.headSha, login: scope.selfLogin };
+}
+
 // The find-and-project contract shared by the two single-task actions, with the
 // matcher passed in. Written once so the "unreadable tasks is not the same as no
 // action" rule (`!tasks` → null, never a cheerful empty answer) cannot be
@@ -120,6 +144,8 @@ function actionFor(pullRequest, tasks, appId, matches) {
   const task = tasks.find(candidate => matches(candidate, appId, pullRequest));
   return task ? { taskId: task.id, status: task.status } : null;
 }
+
+const doReviewDeliveryMode = task => isTruthyMeta(task?.metadata?.externalRepositoryOutput) ? 'fix-and-merge' : 'review-only';
 
 const taskResponse = task => task ? {
   id: task.id,
@@ -224,6 +250,12 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     });
   }
 
+  const deliveryRun = tasks?.find(task => isDoReviewTaskFor(task, app.id, pullRequest) && doReviewDeliveryMode(task) === 'fix-and-merge');
+  if (deliveryRun) {
+    throw new ServerError('Do:Review is already handling delivery for this pull request. Open its task to follow progress.', {
+      status: 409, code: 'PULL_REQUEST_DELIVERY_IN_PROGRESS',
+    });
+  }
   const existing = tasks?.find(task => isResolveTaskFor(task, app.id, pullRequest));
   if (existing) {
     res.json({
@@ -432,8 +464,8 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
   // Deliberately NOT `listWithActionState`: that annotates every row with all
   // four action fields, and its `resolveReviewEligibility` spends a `gh repo
   // view`, a `gh api user`, and one collaborator-permission call per distinct PR
-  // author — for `reviewEligible`, which this route never reads. `/review` skips
-  // it for the same reason. The two reads are independent, so they overlap.
+  // author. Delivery eligibility looks up only this one PR after the cheap
+  // policy and same-repo checks. The two reads here are independent.
   const [result, tasks] = await Promise.all([listAppPullRequests(app), readActiveTasks()]);
   throwForgeReadError(result);
 
@@ -473,11 +505,18 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
       appName: app.name,
       number,
       doReviewAction: { taskId: existing.id, status: existing.status },
+      deliveryMode: doReviewDeliveryMode(existing),
       duplicate: true,
     });
     return;
   }
 
+  const delivery = await resolveDoReviewDelivery(app, result, pullRequest);
+  if (delivery && tasks.some(task => isResolveTaskFor(task, app.id, pullRequest))) {
+    throw new ServerError('Resolve & merge is already handling delivery for this pull request. Open its task to follow progress.', {
+      status: 409, code: 'PULL_REQUEST_DELIVERY_IN_PROGRESS',
+    });
+  }
   const queued = await spawnPrDoReviewTask({
     app,
     pullRequest,
@@ -487,6 +526,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
     effort,
     selfReview: isSelfReviewMode(runSettings.reviewMode),
     reviewerConfig: reviewerConfigMetadata(runSettings),
+    ...(delivery ? { delivery } : {}),
   });
   if (!queued.task) {
     throw new ServerError('Could not queue the pull-request review agent', {
@@ -501,6 +541,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
     number,
     doReviewAction: { taskId: queued.task.id, status: queued.task.status },
     duplicate: queued.duplicate,
+    deliveryMode: doReviewDeliveryMode(queued.task),
     // Same `started` / `queueReason` pair /resolve returns, so the tab's one
     // toast builder reads both actions the same way.
     started: queued.dispatch.started,

@@ -39,7 +39,7 @@ import { resolveTypeFailureSignal } from './agentErrorAnalysis.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { resolveTaskHookType } from '../taskTypeHooks.js';
 import { processAgentCompletion } from './agentCompletion.js';
-import { usesCreativeDirectorScratchCwd, removeCreativeDirectorScratchCwd } from '../../lib/spawnCwd.js';
+import { usesCreativeDirectorScratchCwd, removeCreativeDirectorScratchCwd, usesDoReviewScratchCwd, removeDoReviewScratchCwd } from '../../lib/spawnCwd.js';
 import { applyDeliverySettlement } from './agentSuccessCriteria.js';
 import { resolveForgeOutcome } from './agentForgeSettlement.js';
 import { completionTaskFence } from './agentDeliveryRecovery.js';
@@ -453,6 +453,14 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   if (usesCreativeDirectorScratchCwd(task)) {
     await removeCreativeDirectorScratchCwd(agentId).catch((err) => {
       emitLog('warn', `⚠️ CD scratch cleanup failed for ${agentId}: ${err.message}`, { agentId });
+    });
+  }
+
+  if (usesDoReviewScratchCwd(task)) {
+    // This directory is only the Git bootstrap cwd. A blocked run's separate
+    // clone may contain valuable unpublished fixes and is not deleted here.
+    await removeDoReviewScratchCwd(agentId).catch((err) => {
+      emitLog('warn', `⚠️ Do:Review scratch cleanup failed for ${agentId}: ${err.message}`, { agentId });
     });
   }
 

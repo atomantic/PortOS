@@ -13,7 +13,7 @@ export async function createGithubActorTrust({ runGh, host, repoFullName, curren
   const validTarget = typeof runGh === 'function' && typeof host === 'string'
     && /^[a-z0-9.-]+$/i.test(host) && typeof repoFullName === 'string'
     && /^[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(repoFullName);
-  if (!validTarget) return { currentUser: null, isTrusted: async () => false };
+  if (!validTarget) return { currentUser: null, isTrusted: async () => false, canPush: async () => false };
 
   const read = async (endpoint) => {
     const raw = await runGh(['api', '--hostname', host, '--method', 'GET', endpoint]).catch(() => null);
@@ -25,6 +25,9 @@ export async function createGithubActorTrust({ runGh, host, repoFullName, curren
   const permissions = new Map();
   return {
     currentUser: self,
+    async canPush() {
+      return !!self && (await read(`repos/${repoFullName}`))?.permissions?.push === true;
+    },
     async isTrusted(login) {
       const actor = loginKey(login);
       if (!actor) return false;

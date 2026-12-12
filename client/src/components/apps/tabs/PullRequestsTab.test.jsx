@@ -515,6 +515,20 @@ describe('PullRequestsTab', () => {
     expect(toastMock.success).toHaveBeenCalledWith('Started an agent to run /do:review against GitHub #17');
   });
 
+  it('confirms when Do:Review owns delivery instead of only posting findings', async () => {
+    doReviewAppPullRequest.mockResolvedValueOnce({
+      doReviewAction: { taskId: 'task-delivery', status: 'pending' },
+      started: true, deliveryMode: 'fix-and-merge',
+    });
+    await renderTab();
+    await screen.findByText('Fix the save path');
+    fireEvent.click(screen.getByRole('button', { name: 'Do:Review' }));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith(
+      'Started an agent to review, fix, and merge when ready: GitHub #17',
+    ));
+    expect(await screen.findByRole('link', { name: /Do:Review: Queued/ })).toBeInTheDocument();
+  });
+
   it('hides Do:Review on a GitLab forge, where slashdo PR mode cannot run', async () => {
     getAppPullRequests.mockResolvedValue({
       ...okPayload([{ ...PULL_REQUEST, reviewEligible: false, doReviewEligible: false }]),

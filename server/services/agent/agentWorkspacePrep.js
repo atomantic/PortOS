@@ -41,7 +41,7 @@ import { getRepoBranches, isRepo, notGitRepoMessage } from '../git/status.js';
 import { checkout, createBranch, ensureLatest, fetchOrigin } from '../git/sync.js';
 import { detectConflicts } from '../taskConflict.js';
 import { PINNED_HEAD_MOVED, createWorktree, adoptWorktree, findAdoptableWorktreeForBranch, isBranchCheckedOutElsewhereError, listWorktrees, releaseIdleSiblingNextHolder, releaseOwnerlessForeignHolder, unlinkWorktreeDependencies, mergeBaseIntoFeatureWorktree } from '../worktreeManager.js';
-import { resolveSpawnCwd, usesCreativeDirectorScratchCwd, creativeDirectorScratchCwd } from '../../lib/spawnCwd.js';
+import { resolveSpawnCwd, usesCreativeDirectorScratchCwd, creativeDirectorScratchCwd, usesDoReviewScratchCwd, doReviewScratchCwd } from '../../lib/spawnCwd.js';
 import { enforceSafeBranchUpstream } from '../../lib/branchUpstreamGuard.js';
 import { resolveTaskTargetBranch, resolveTaskRemoteBranch } from '../../lib/taskTargetBranch.js';
 import { canRunHostPrRemediation } from '../../lib/prHandbackPolicy.js';
@@ -440,6 +440,23 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
     const workspacePath = privateSecurityScratchCwd(agentId);
     await ensureDir(workspacePath);
+    return onPrepared({ outcome: 'ready', workspacePath, resolvedApp: null, resolvedAppName: null, worktreeInfo: null,
+      jiraTicket: null, jiraBranchName: null, explicitWorktree: false });
+  }
+
+  // A slashdo delivery starts inside a new import-free git root. Even if the
+  // provider fails to switch to its independent clone, there are no app refs
+  // or remotes here for gh checkout to mutate. This is Git isolation, not a jail.
+  if (usesDoReviewScratchCwd(task)) {
+    const workspacePath = doReviewScratchCwd(agentId);
+    await ensureDir(workspacePath);
+    try {
+      await execGit(['init'], workspacePath);
+    } catch (err) {
+      const reason = `Could not prepare an isolated Do:Review workspace: ${err.message}`;
+      await blockTask(task, reason, 'workspace-invalid');
+      return onPrepared({ outcome: 'blocked', reason });
+    }
     return onPrepared({ outcome: 'ready', workspacePath, resolvedApp: null, resolvedAppName: null, worktreeInfo: null,
       jiraTicket: null, jiraBranchName: null, explicitWorktree: false });
   }
