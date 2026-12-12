@@ -1,12 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { RECEIPT_MANIFEST_BYTES, RECEIPT_SEGMENT_BYTES } from '../../lib/usageReceiptSegments.js';
-import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
-const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-peer-usage-' });
+const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-peer-usage-' });
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
   return makeProxy(actual);
@@ -54,7 +53,11 @@ const { TRANSCRIPT_USAGE_FILE } = await import('../claudeCodeTranscriptUsage.js'
 const { recordLocalQuotaCards, readLocalQuotaCards, PROVIDER_QUOTAS_FILE } = await import('../provider/providerQuotaShare.js');
 const { PROVIDER_BILLING_CLASSES_FILE, declareProviderBillingClass } = await import('../provider/providerBillingClasses.js');
 
-afterAll(cleanup);
+const receiptWork = ownTestBodies(it);
+afterAll(async () => {
+  try { await receiptWork.drain(); }
+  finally { cleanup(); }
+});
 
 // A minimal but realistic usage shape: one provider/model day bucket plus the
 // all-time totals the report folds in on an unbounded window.
@@ -110,6 +113,8 @@ const peerEntry = (overrides = {}) => {
 const readStoreFile = async () => JSON.parse(await readFile(PEER_USAGE_FILE, 'utf8'));
 
 beforeEach(async () => {
+  // Vitest may stop waiting for a timed-out receipt case before its writes end.
+  await receiptWork.drain();
   localUsage = usageFixture();
   // Reset the stores between cases — every test starts with no peer digests
   // and no quota readings of our own.
@@ -1023,67 +1028,74 @@ describe('selected-period hourly and image observations', () => {
 });
 
 describe('segmented fleet image history', () => {
-  it('converges past 10,000 receipts, forwards, and atomically retries a changed projection', async () => {
-    const { ensureRenderAggregate, getImageRenderUsage, summarizeRenderReceipts } = await import('../imageRenderUsage.js');
-    const { PATHS } = await import('../../lib/fileUtils.js');
-    const directory = join(PATHS.data, 'image-render-usage');
-    const origin = self.instanceId;
-    const oldest = '2025-01-01';
-    const newDay = '2026-08-30';
-    const makeReceipt = (i, day = newDay) => {
-      const id = createHash('sha256').update(String(i)).digest('hex');
-      return { version: 1, id, renderKey: id, occurredAt: `${day}T00:00:00.000Z`,
-        timestampSource: 'createdAt', identitySource: 'codex-session', driverModel: null,
-        driverTokens: { reportedTotal: 12, source: 'codex-cli-footer' },
-        imageTokens: null, imageCostUsd: null, allowanceUnits: null, source: 'portos-saved-render' };
-    };
-    const receipts = [makeReceipt(0, oldest), ...Array.from({ length: 10_000 }, (_, i) => makeReceipt(i + 1))];
-    const writeReceipt = receipt => writeFile(join(directory, `${receipt.id}.json`), JSON.stringify(receipt));
-    const parts = new Map();
-    // A real source capture through the aggregate and part endpoints. Freeze its
-    // responses to simulate a different machine receiving via the sync service.
-    async function capture() {
-      const { data } = await getUsageSnapshot({ slots: [origin], receiptSegments: true });
-      const entry = data.instances[origin];
-      const options = { slot: origin, fingerprint: entry.imageReceiptProjection };
-      expect(entry).not.toHaveProperty('imageReceipts');
-      expect(Buffer.byteLength(JSON.stringify(entry))).toBeLessThan(4096);
-      const manifest = await getUsageReceiptPart(options);
-      expect(Buffer.byteLength(JSON.stringify(manifest))).toBeLessThan(RECEIPT_MANIFEST_BYTES);
-      const pieces = new Map([[undefined, manifest]]);
-      const previous = parts.get(options.fingerprint);
-      for (const { key } of manifest.segments) {
-        const part = previous?.get(key) ?? await getUsageReceiptPart({ ...options, segment: key });
-        expect(part.rows.length).toBeLessThanOrEqual(128);
-        expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(RECEIPT_SEGMENT_BYTES);
-        pieces.set(key, part);
-      }
-      parts.set(options.fingerprint, pieces);
-      return data;
+  const directory = join(tempRoot, 'image-render-usage');
+  const origin = self.instanceId;
+  const oldest = '2025-01-01';
+  const makeReceipt = (i, day = '2026-08-30') => {
+    const id = createHash('sha256').update(String(i)).digest('hex');
+    return { version: 1, id, renderKey: id, occurredAt: `${day}T00:00:00.000Z`,
+      timestampSource: 'createdAt', identitySource: 'codex-session', driverModel: null,
+      driverTokens: { reportedTotal: 12, source: 'codex-cli-footer' },
+      imageTokens: null, imageCostUsd: null, allowanceUnits: null, source: 'portos-saved-render' };
+  };
+  const writeReceipt = receipt => writeFile(join(directory, `${receipt.id}.json`), JSON.stringify(receipt));
+
+  afterEach(receiptWork.drain);
+
+  // Freeze real endpoint responses to replay them to a different instance.
+  async function capture(parts) {
+    const { data } = await getUsageSnapshot({ slots: [origin], receiptSegments: true });
+    const entry = data.instances[origin];
+    const options = { slot: origin, fingerprint: entry.imageReceiptProjection };
+    expect(entry).not.toHaveProperty('imageReceipts');
+    expect(Buffer.byteLength(JSON.stringify(entry))).toBeLessThan(4096);
+    const manifest = await getUsageReceiptPart(options);
+    expect(Buffer.byteLength(JSON.stringify(manifest))).toBeLessThan(RECEIPT_MANIFEST_BYTES);
+    const pieces = new Map([[undefined, manifest]]);
+    const previous = parts.get(options.fingerprint);
+    for (const { key } of manifest.segments) {
+      const part = previous?.get(key) ?? await getUsageReceiptPart({ ...options, segment: key });
+      expect(part.rows.length).toBeLessThanOrEqual(128);
+      expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThan(RECEIPT_SEGMENT_BYTES);
+      pieces.set(key, part);
     }
+    parts.set(options.fingerprint, pieces);
+    return data;
+  }
+
+  receiptWork.it('converges past 10,000 receipts, forwards, and atomically retries a changed projection', async ({ signal }) => {
+    const { getImageRenderUsage, recordRenderReceipt, summarizeRenderReceipts } = await import('../imageRenderUsage.js');
+    const receipts = [makeReceipt(0, oldest), ...Array.from({ length: 10_000 }, (_, i) => makeReceipt(i + 1))];
+    const parts = new Map();
     try {
       await mkdir(directory, { recursive: true });
-      await mapWithConcurrency(receipts, 32, writeReceipt);
-      await ensureRenderAggregate({ directory });
-      const first = await capture();
+      // Await every write in each batch even when one fails, before removing the ledger.
+      const batchSize = 32;
+      for (let start = 0; start < receipts.length; start += batchSize) {
+        if (signal.aborted) return;
+        const writes = await Promise.allSettled(receipts.slice(start, start + batchSize).map(writeReceipt));
+        const failures = writes.filter(write => write.status === 'rejected');
+        if (failures.length) throw new AggregateError(failures.map(write => write.reason), 'Receipt seeding failed');
+      }
+      if (signal.aborted) return;
+      const first = await capture(parts);
       const local = await getImageRenderUsage({ directory, from: oldest, to: oldest });
       const legacy = await getUsageSnapshot({ slots: [origin] });
       expect(legacy.data.instances[origin].imageReceipts).toMatchObject({ complete: false });
       expect(legacy.data.instances[origin].imageReceipts.receipts).toHaveLength(10_000);
       expect(legacy.data.instances[origin].imageReceipts.receipts.every(row => !row.occurredAt.startsWith(oldest))).toBe(true);
 
+      if (signal.aborted) return;
       localUsage = usageFixture({ tokensOut: 6000, lastUpdated: '2026-08-30T14:00:00.000Z' });
-      const counters = await capture();
+      const counters = await capture(parts);
       expect(counters.instances[origin].imageReceiptProjection).toBe(first.instances[origin].imageReceiptProjection);
       const added = makeReceipt(10_001, oldest);
-      await writeReceipt(added);
-      const next = await capture();
+      // Append through the normal indexed write path instead of invalidating all 10,001 rows.
+      expect(await recordRenderReceipt(added, { directory })).toBe(true);
+      const next = await capture(parts);
       const nextFingerprint = next.instances[origin].imageReceiptProjection;
       expect(await getUsageReceiptPart({ slot: origin, fingerprint: first.instances[origin].imageReceiptProjection })).toBeNull();
-      // A real damaged receipt leaves a complete transfer of an incomplete ledger.
-      await writeFile(join(directory, `${'f'.repeat(64)}.json`), 'invalid');
-      const damaged = await capture();
-
+      if (signal.aborted) return;
       await rm(directory, { recursive: true });
       self.instanceId = 'forwarder';
       await applyUsageRemote(legacy.data);
@@ -1130,16 +1142,36 @@ describe('segmented fleet image history', () => {
       expect((await apply(next)).applied).toBe(true);
       expect(fetchReceiptPart.mock.calls.map(([, , segment]) => segment)).toEqual([undefined, `${oldest}:`]);
       expect((await getFleetUsage()).imageRenders.savedOutputs).toBe(receipts.length + 1);
-
-      fetchReceiptPart.mockClear();
-      expect((await apply(damaged)).applied).toBe(true);
-      expect(fetchReceiptPart.mock.calls.map(([, , segment]) => segment)).toEqual([undefined]);
-      expect((await getFleetUsage()).imageRenders).toMatchObject({ savedOutputs: receipts.length + 1, incomplete: true });
     } finally {
       self.instanceId = origin;
       await rm(directory, { recursive: true, force: true });
     }
   }, 30_000);
+
+  receiptWork.it('transfers a damaged ledger as incomplete without refetching unchanged rows', async () => {
+    const parts = new Map();
+    try {
+      await mkdir(directory, { recursive: true });
+      await writeReceipt(makeReceipt(0));
+      const first = await capture(parts);
+      await writeFile(join(directory, `${'f'.repeat(64)}.json`), 'invalid');
+      const damaged = await capture(parts);
+
+      await rm(directory, { recursive: true });
+      self.instanceId = 'forwarder';
+      const fetchReceiptPart = vi.fn(async (_slot, fingerprint, segment) => parts.get(fingerprint)?.get(segment));
+      expect(await applyUsageRemote(first, null, { fetchReceiptPart })).toEqual({ applied: true, count: 1 });
+      expect((await getFleetUsage()).imageRenders).toMatchObject({ savedOutputs: 1, incomplete: false });
+
+      fetchReceiptPart.mockClear();
+      expect(await applyUsageRemote(damaged, null, { fetchReceiptPart })).toEqual({ applied: true, count: 1 });
+      expect(fetchReceiptPart.mock.calls.map(([, , segment]) => segment)).toEqual([undefined]);
+      expect((await getFleetUsage()).imageRenders).toMatchObject({ savedOutputs: 1, incomplete: true });
+    } finally {
+      self.instanceId = origin;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('fleet rolling 30-day cost', () => {
@@ -1399,7 +1431,10 @@ describe('federated subscription-quota readings', () => {
   });
 
   it('leaves out a peer that published no readings', async () => {
-    await applyUsageRemote({ instances: { 'inst-peer': peerEntry() } });
+    expect(await applyUsageRemote({ instances: { 'inst-peer': peerEntry() } })).toEqual({ applied: true, count: 1 });
+    expect(await getFleetQuotaEntries({ includeEmpty: true })).toEqual([
+      expect.objectContaining({ instanceId: 'inst-peer', quotas: [], quotaReported: false }),
+    ]);
     expect(await getFleetQuotaEntries()).toEqual([]);
   });
 
