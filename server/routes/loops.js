@@ -1,7 +1,8 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import * as loopsService from '../services/loops.js';
-import { createLoopSchema } from '../lib/cos/cosValidation.js';
+import { validateRequest } from '../lib/validateRequest.js';
+import { createLoopSchema, updateLoopSchema } from '../lib/cos/cosValidation.js';
 
 const router = Router();
 
@@ -34,6 +35,12 @@ router.post('/', asyncHandler(async (req, res) => {
     runImmediately: runImmediately !== false
   });
   res.status(201).json(loop);
+}));
+
+// PATCH /api/loops/:id
+router.patch('/:id', asyncHandler(async (req, res) => {
+  const patch = validateRequest(updateLoopSchema, req.body);
+  res.json(await loopsService.updateLoop(req.params.id, patch));
 }));
 
 // POST /api/loops/:id/stop

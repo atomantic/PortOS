@@ -4,11 +4,12 @@ import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import {
-  RefreshCw, Play, Square, Trash2, Plus, Clock, Zap, ChevronDown, ChevronRight,
+  RefreshCw, Play, Square, Trash2, Plus, Clock, Zap, ChevronDown, ChevronRight, Pencil,
   Bot, AlertCircle, CheckCircle, Loader2
 } from '../components/icons';
 import {
   createLoop,
+  updateLoop,
   stopLoop,
   resumeLoop,
   triggerLoop,
@@ -28,12 +29,12 @@ import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 
 const INTERVAL_PRESETS = [
-  { label: '30s', value: '30s' },
-  { label: '1m', value: '1m' },
-  { label: '5m', value: '5m' },
-  { label: '10m', value: '10m' },
-  { label: '30m', value: '30m' },
-  { label: '1h', value: '1h' },
+  { value: '30s', ms: 30_000 },
+  { value: '1m', ms: 60_000 },
+  { value: '5m', ms: 300_000 },
+  { value: '10m', ms: 600_000 },
+  { value: '30m', ms: 1_800_000 },
+  { value: '1h', ms: 3_600_000 },
 ];
 
 function StatusBadge({ loop }) {
@@ -54,147 +55,194 @@ function StatusBadge({ loop }) {
   );
 }
 
-function CreateLoopForm({ providers, onCreated, promptRef }) {
-  const [prompt, setPrompt] = useState('');
-  const [intervalPreset, setIntervalPreset] = useState('10m');
-  const [customInterval, setCustomInterval] = useState('');
-  const [name, setName] = useState('');
-  const [providerId, setProviderId] = useState('');
-  const [cwd, setCwd] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  // Pairs the "Interval" label with the custom-interval input for click-to-focus
-  // and screen-reader association (the preset buttons carry their own names).
+function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
+  const editing = Boolean(loop);
+  const [initial] = useState(() => ({
+    prompt: loop?.prompt ?? '',
+    interval: loop ? INTERVAL_PRESETS.find(preset => preset.ms === loop.intervalMs)?.value ?? `${loop.intervalMs}ms` : '10m',
+    name: loop?.name ?? '',
+    cwd: loop?.cwd ?? '',
+    providerId: loop?.providerId ?? '',
+    timeout: loop?.timeout == null ? '' : String(loop.timeout / 60_000),
+  }));
+  const [prompt, setPrompt] = useState(initial.prompt);
+  const [intervalPreset, setIntervalPreset] = useState(initial.interval);
+  const [customInterval, setCustomInterval] = useState(() => (
+    INTERVAL_PRESETS.some(preset => preset.value === initial.interval) ? '' : initial.interval
+  ));
+  const [name, setName] = useState(initial.name);
+  const [providerId, setProviderId] = useState(initial.providerId);
+  const [cwd, setCwd] = useState(initial.cwd);
+  const [timeoutMinutes, setTimeoutMinutes] = useState(initial.timeout);
+  const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState(editing);
   const customIntervalId = useId();
+  const titleId = useId();
+  const interval = customInterval || intervalPreset;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!prompt.trim()) return;
-    setCreating(true);
-    const data = {
-      prompt,
-      interval: customInterval || intervalPreset,
-      name: name.trim() || undefined,
-      cwd: cwd.trim() || undefined,
-      providerId: providerId || undefined,
-    };
-    createLoop(data)
-      .then(() => {
+    if (!prompt.trim() || saving) return;
+    const draft = { prompt, interval, name, cwd, providerId, timeout: timeoutMinutes };
+    const timeout = timeoutMinutes === '' ? null : Math.round(Number(timeoutMinutes) * 60_000);
+    const values = { prompt, interval, name: name.trim(), cwd: cwd.trim() || null, providerId: providerId || null, timeout };
+    setSaving(true);
+    try {
+      if (editing) {
+        const patch = Object.fromEntries(Object.entries(values).filter(([key]) => draft[key] !== initial[key]));
+        if (Object.keys(patch).length) await onSave(loop.id, patch);
+        onClose();
+      } else {
+        await createLoop({
+          ...values,
+          name: values.name || undefined,
+          cwd: values.cwd ?? undefined,
+          providerId: values.providerId ?? undefined,
+          timeout: values.timeout ?? undefined,
+        });
         setPrompt('');
         setName('');
         setCwd('');
+        setTimeoutMinutes('');
         setCustomInterval('');
         onCreated();
-      })
-      .catch(() => {})
-      .finally(() => setCreating(false));
+      }
+    } catch {
+      // The API wrapper already shows the error. Keep the form open for correction.
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
+    <form onSubmit={handleSubmit} aria-labelledby={titleId} className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
       <div className="flex items-center gap-2 mb-2">
-        <Plus size={16} className="text-port-accent" />
-        <h2 className="text-sm font-medium text-gray-200">New Loop</h2>
+        {editing ? <Pencil size={16} className="text-port-accent" /> : <Plus size={16} className="text-port-accent" />}
+        <h2 id={titleId} className="text-sm font-medium text-gray-200">{editing ? 'Edit Loop' : 'New Loop'}</h2>
       </div>
 
-      <textarea
-        ref={promptRef}
-        aria-label="Loop prompt"
-        value={prompt}
-        onChange={e => setPrompt(e.target.value)}
-        placeholder="What should this loop do? e.g., check if the deployment finished and report status"
-        className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-gray-200 placeholder-gray-500 resize-y min-h-[60px]"
-        rows={2}
-      />
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <textarea
+          ref={promptRef}
+          aria-label="Loop prompt"
+          value={prompt}
+          onChange={e => setPrompt(e.target.value)}
+          placeholder="What should this loop do? e.g., check if the deployment finished and report status"
+          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-gray-200 placeholder-gray-500 resize-y min-h-[60px]"
+          rows={2}
+        />
 
-      <div className="flex flex-wrap gap-3 items-end">
-        <div>
-          <label htmlFor={customIntervalId} className="block text-xs text-gray-400 mb-1">Interval</label>
-          <div className="flex gap-1">
-            {INTERVAL_PRESETS.map(p => (
-              <button
-                key={p.value}
-                type="button"
-                onClick={() => { setIntervalPreset(p.value); setCustomInterval(''); }}
-                className={`px-2 py-1 text-xs rounded border ${
-                  intervalPreset === p.value && !customInterval
-                    ? 'border-port-accent bg-port-accent/20 text-port-accent'
-                    : 'border-port-border text-gray-400 hover:border-gray-500'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-            <input
-              id={customIntervalId}
-              type="text"
-              value={customInterval}
-              onChange={e => setCustomInterval(e.target.value)}
-              placeholder="custom"
-              className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+        <div className="flex flex-wrap gap-3 items-end">
+          <div>
+            <label htmlFor={customIntervalId} className="block text-xs text-gray-400 mb-1">Interval</label>
+            <div className="flex flex-wrap gap-1">
+              {INTERVAL_PRESETS.map(p => (
+                <button
+                  key={p.value}
+                  type="button"
+                  aria-pressed={interval === p.value}
+                  onClick={() => { setIntervalPreset(p.value); setCustomInterval(''); }}
+                  className={`px-2 py-1 text-xs rounded border ${
+                    interval === p.value
+                      ? 'border-port-accent bg-port-accent/20 text-port-accent'
+                      : 'border-port-border text-gray-400 hover:border-gray-500'
+                  }`}
+                >
+                  {p.value}
+                </button>
+              ))}
+              <input
+                id={customIntervalId}
+                type="text"
+                value={customInterval}
+                onChange={e => setCustomInterval(e.target.value)}
+                placeholder="custom"
+                className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 min-w-[150px]">
+            <ProviderModelSelector
+              label="AI Provider"
+              providers={providers}
+              selectedProviderId={providerId}
+              emptyProviderOption="Active provider (default)"
+              onProviderChange={setProviderId}
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            className="px-2 py-1 border border-port-border rounded text-xs text-gray-400 hover:text-gray-300 flex items-center gap-1"
+          >
+            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Advanced
+          </button>
         </div>
 
-        <div className="flex-1 min-w-[150px]">
-          <ProviderModelSelector
-            label="AI Provider"
-            providers={providers}
-            selectedProviderId={providerId}
-            emptyProviderOption="Active provider (default)"
-            onProviderChange={setProviderId}
-          />
+        {expanded && (
+          <div className="flex flex-wrap gap-3">
+            <FormField className="flex-1 min-w-[200px]" label="Name (optional)" labelClassName="block text-xs text-gray-400 mb-1">
+              <input
+                type="text"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Loop name for display"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+              />
+            </FormField>
+            <FormField className="flex-1 min-w-[200px]" label="Working Directory (optional)" labelClassName="block text-xs text-gray-400 mb-1">
+              <input
+                type="text"
+                value={cwd}
+                onChange={e => setCwd(e.target.value)}
+                placeholder="/path/to/project"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+              />
+            </FormField>
+            <FormField label="Timeout (minutes)" hint="Up to 60 minutes. Leave blank for the 5-minute default." labelClassName="block text-xs text-gray-400 mb-1">
+              <input
+                type="number"
+                step="any"
+                max={Math.max(60, Number(initial.timeout))}
+                value={timeoutMinutes}
+                onChange={e => setTimeoutMinutes(e.target.value)}
+                placeholder="5"
+                className="w-24 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
+              />
+            </FormField>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={!prompt.trim() || saving}
+            className="px-4 py-1.5 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          >
+            {saving ? <BrailleSpinner /> : !editing && <Play size={14} />}
+            {editing ? 'Save' : 'Start Loop'}
+          </button>
+          {editing && (
+            <button type="button" onClick={onClose} className="px-4 py-1.5 border border-port-border rounded text-sm text-gray-300 hover:bg-port-border">
+              Cancel
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setExpanded(!expanded)}
-          className="text-xs text-gray-400 hover:text-gray-300 flex items-center gap-1"
-        >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Advanced
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="flex flex-wrap gap-3">
-          <FormField className="flex-1 min-w-[200px]" label="Name (optional)" labelClassName="block text-xs text-gray-400 mb-1">
-            <input
-              type="text"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Loop name for display"
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
-            />
-          </FormField>
-          <FormField className="flex-1 min-w-[200px]" label="Working Directory (optional)" labelClassName="block text-xs text-gray-400 mb-1">
-            <input
-              type="text"
-              value={cwd}
-              onChange={e => setCwd(e.target.value)}
-              placeholder="/path/to/project"
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 placeholder-gray-600"
-            />
-          </FormField>
-        </div>
-      )}
-
-      <button
-        type="submit"
-        disabled={!prompt.trim() || creating}
-        className="px-4 py-1.5 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-      >
-        {creating ? <BrailleSpinner /> : <Play size={14} />}
-        Start Loop
-      </button>
+      </fieldset>
     </form>
   );
 }
 
-function LoopCard({ loop, onAction, pending, expandedId, onToggle }) {
+function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onToggle }) {
+  const [editing, setEditing] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const outputRef = useRef(null);
   const [liveOutput, setLiveOutput] = useState([]);
   const expanded = expandedId === loop.id;
+  const actionDisabled = pending || editing;
 
   useEffect(() => {
     const appendOutput = (entry) => {
@@ -263,17 +311,20 @@ function LoopCard({ loop, onAction, pending, expandedId, onToggle }) {
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center gap-2 pointer-events-none [&_button]:pointer-events-auto">
+          <button type="button" disabled={actionDisabled} onClick={() => setEditing(true)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Edit" aria-label="Edit">
+            <Pencil size={14} />
+          </button>
           {loop.isRunning ? (
             <>
-              <button type="button" disabled={pending} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Run now" aria-label="Run now">
+              <button type="button" disabled={actionDisabled} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title="Run now" aria-label="Run now">
                 <Zap size={14} />
               </button>
-              <button type="button" disabled={pending} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
+              <button type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
                 <Square size={14} />
               </button>
             </>
           ) : (
-            <button type="button" disabled={pending} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
+            <button type="button" disabled={actionDisabled} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
               <Play size={14} />
             </button>
           )}
@@ -281,18 +332,20 @@ function LoopCard({ loop, onAction, pending, expandedId, onToggle }) {
             <ConfirmButtonPair
               prompt="Delete loop?"
               onConfirm={() => confirmDelete(() => onAction('delete', loop.id))}
-              busy={pending}
+              busy={actionDisabled}
               onCancel={cancelDelete}
               className="flex-wrap"
             />
           ) : (
-            <button type="button" disabled={pending} onClick={() => requestDelete(loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-error disabled:opacity-50 disabled:cursor-not-allowed" title="Delete" aria-label="Delete">
+            <button type="button" disabled={actionDisabled} onClick={() => requestDelete(loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-error disabled:opacity-50 disabled:cursor-not-allowed" title="Delete" aria-label="Delete">
               <Trash2 size={14} />
             </button>
           )}
           {expanded ? <ChevronDown size={14} className="text-gray-500" /> : <ChevronRight size={14} className="text-gray-500" />}
         </div>
       </div>
+
+      {editing && <LoopForm loop={loop} providers={providers} onSave={onSave} onClose={() => setEditing(false)} />}
 
       {expanded && (
         <div className="border-t border-port-border">
@@ -376,7 +429,7 @@ function LoopsContent() {
   const [expandedId, setExpandedId] = useState(null);
   const [pendingLoopIds, setPendingLoopIds] = useState(() => new Set());
   const loadLoops = useCallback(() => getLoops({ silent: true }), []);
-  const { data, loading, error, refetch: fetchLoops } = useSocketResource(loadLoops, {
+  const { data, loading, error, refetch: fetchLoops, updateData } = useSocketResource(loadLoops, {
     namespace: 'loops', events: LOOP_EVENTS,
   });
   const loops = data ?? [];
@@ -407,6 +460,12 @@ function LoopsContent() {
     toast.success(entry.msg);
   };
 
+  const saveLoop = async (id, patch) => {
+    const updated = await updateLoop(id, patch);
+    updateData(previous => previous.map(loop => loop.id === id ? updated : loop), { reconcilePending: true });
+    toast.success('Loop updated');
+  };
+
   const runningCount = loops.filter(l => l.isRunning).length;
 
   return (
@@ -426,7 +485,7 @@ function LoopsContent() {
         </div>
       </div>
 
-      {data !== null && <CreateLoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
+      {data !== null && <LoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-gray-500">
@@ -451,6 +510,8 @@ function LoopsContent() {
                 <LoopCard
                   key={loop.id}
                   loop={loop}
+                  providers={providers}
+                  onSave={saveLoop}
                   onAction={handleAction}
                   pending={pendingLoopIds.has(loop.id)}
                   expandedId={expandedId}

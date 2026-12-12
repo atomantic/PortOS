@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../services/apiLoops.js', () => ({
   getLoops: vi.fn(() => Promise.resolve([])),
   getLoopProviders: vi.fn(() => Promise.resolve({ providers: [] })),
   createLoop: vi.fn(() => Promise.resolve({})),
+  updateLoop: vi.fn(),
   stopLoop: vi.fn(() => Promise.resolve({})),
   resumeLoop: vi.fn(() => Promise.resolve({})),
   deleteLoop: vi.fn(() => Promise.resolve({})),
@@ -20,7 +21,7 @@ vi.mock('../components/ui/Toast');
 
 import Loops from './Loops';
 import socket from '../services/socket';
-import { createLoop, deleteLoop, getLoops, stopLoop, triggerLoop } from '../services/apiLoops.js';
+import { createLoop, deleteLoop, getLoops, getLoopProviders, stopLoop, triggerLoop, updateLoop } from '../services/apiLoops.js';
 import toast from '../components/ui/Toast';
 
 describe('Loops action feedback (#8621)', () => {
@@ -38,7 +39,7 @@ describe('Loops action feedback (#8621)', () => {
     const run = screen.getByRole('button', { name: 'Run now' });
     for (const action of [
       disclosure, run, screen.getByRole('button', { name: 'Stop' }),
-      screen.getByRole('button', { name: 'Delete' }),
+      screen.getByRole('button', { name: 'Delete' }), screen.getByRole('button', { name: 'Edit' }),
     ]) {
       expect(action.parentElement.closest('button, [role="button"], [role="link"]')).toBeNull();
     }
@@ -219,4 +220,88 @@ describe('Loops refresh errors with retained data', () => {
     expect(screen.getByText('No loops yet')).toBeInTheDocument();
     expect(screen.getByLabelText('Loop prompt')).toBeInTheDocument();
   });
+});
+
+it('prefills a loop editor and applies a saved edit without waiting for a refetch', async () => {
+  const user = userEvent.setup();
+  const loop = {
+    id: 'loop-edit', name: 'Watch release', prompt: 'Original prompt', intervalMs: 75_000,
+    cwd: '/old', providerId: 'provider-1', timeout: 600_000, isRunning: true, currentIteration: 3,
+  };
+  getLoops.mockResolvedValueOnce([loop]);
+  getLoopProviders.mockResolvedValueOnce({ providers: [{ id: 'provider-1', name: 'Example provider', type: 'cli' }] });
+  const patch = {
+    name: 'Watch deployment', prompt: '  Updated prompt\n', interval: '5m', cwd: '/new', providerId: null, timeout: 750_000,
+  };
+  updateLoop.mockResolvedValueOnce({ ...loop, ...patch, intervalMs: 300_000 });
+  render(<Loops />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+
+  const editor = within(screen.getByRole('form', { name: 'Edit Loop' }));
+  const name = editor.getByLabelText('Name (optional)');
+  const prompt = editor.getByLabelText('Loop prompt');
+  const directory = editor.getByLabelText('Working Directory (optional)');
+  const provider = editor.getByLabelText('AI Provider');
+  const timeout = editor.getByLabelText('Timeout (minutes)');
+  expect(name).toHaveValue('Watch release');
+  expect(prompt).toHaveValue('Original prompt');
+  expect(directory).toHaveValue('/old');
+  expect(provider).toHaveValue('provider-1');
+  expect(timeout).toHaveValue(10);
+  expect(editor.getByLabelText('Interval')).toHaveValue('75000ms');
+  await user.clear(name);
+  await user.type(name, patch.name);
+  await user.clear(prompt);
+  await user.paste(patch.prompt);
+  await user.click(editor.getByRole('button', { name: '5m' }));
+  await user.clear(directory);
+  await user.type(directory, patch.cwd);
+  await user.selectOptions(provider, '');
+  await user.clear(timeout);
+  await user.type(timeout, '12.5');
+  await user.click(editor.getByRole('button', { name: 'Save' }));
+
+  expect(updateLoop).toHaveBeenCalledExactlyOnceWith(loop.id, patch);
+  expect(await screen.findByRole('button', { name: patch.name })).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Edit Loop' })).not.toBeInTheDocument();
+  expect(screen.getByText('#3 iterations')).toBeInTheDocument();
+  expect(screen.getByText('Active')).toBeInTheDocument();
+});
+
+it('keeps a legacy timeout when saving a different field and drops cancelled edits', async () => {
+  const user = userEvent.setup();
+  const loop = {
+    id: 'loop-existing', name: 'Watch release', prompt: 'Original prompt', intervalMs: 60_000, timeout: 7_200_000,
+  };
+  getLoops.mockResolvedValueOnce([loop]);
+  updateLoop.mockClear();
+  updateLoop.mockResolvedValueOnce({ ...loop, name: 'Renamed loop' });
+  render(<Loops />);
+  const editButton = await screen.findByRole('button', { name: 'Edit' });
+  await user.click(editButton);
+  const form = () => within(screen.getByRole('form', { name: 'Edit Loop' }));
+  await user.clear(form().getByLabelText('Name (optional)'));
+  await user.click(form().getByRole('button', { name: 'Cancel' }));
+  expect(updateLoop).not.toHaveBeenCalled();
+
+  await user.click(editButton);
+  const name = form().getByLabelText('Name (optional)');
+  expect(name).toHaveValue('Watch release');
+  expect(form().getByLabelText('Timeout (minutes)')).toHaveValue(120);
+  await user.clear(name);
+  await user.type(name, 'Renamed loop');
+  await user.click(form().getByRole('button', { name: 'Save' }));
+  expect(updateLoop).toHaveBeenCalledExactlyOnceWith(loop.id, { name: 'Renamed loop' });
+  expect(await screen.findByRole('button', { name: 'Renamed loop' })).toBeInTheDocument();
+});
+
+it('submits a timeout longer than five minutes when creating a loop', async () => {
+  const user = userEvent.setup();
+  render(<Loops />);
+  await user.type(await screen.findByLabelText('Loop prompt'), 'Watch deployment');
+  await user.click(screen.getByRole('button', { name: 'Advanced' }));
+  const timeout = screen.getByLabelText('Timeout (minutes)');
+  await user.type(timeout, '10');
+  await user.click(screen.getByRole('button', { name: 'Start Loop' }));
+  expect(createLoop.mock.lastCall?.[0].timeout).toBe(600_000);
 });
