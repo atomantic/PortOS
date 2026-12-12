@@ -10,12 +10,14 @@ export const resetMemories = async () => {
   await query('DELETE FROM memory_tombstones');
 };
 
-// Observe real graph statements on their pool connection; do not replace SQL
-// results. This also checks settings immediately after COMMIT/ROLLBACK, before
-// that same connection is released.
-export function observeGraph({ afterNodes, afterSnapshot, beforeSimilarity, embeddedCount, failSimilarity = false, explain = false } = {}) {
+// Observe graph statements on their pool connection and check settings after
+// COMMIT/ROLLBACK, before releasing that connection.
+export function observeGraph({
+  afterNodes, afterSnapshot, beforeSimilarity, embeddedCount, countOffset = 0,
+  failSimilarity = false, explain = false,
+} = {}) {
   const original = pg.Client.prototype.query;
-  const observation = { statements: [], settings: null, restored: null, directed: [], plan: null };
+  const observation = { statements: [], settings: null, restored: null, directed: [], plan: null, snapshot: null };
   const graphClients = new Set();
   const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (...args) {
     const sql = args[0];
@@ -36,10 +38,16 @@ export function observeGraph({ afterNodes, afterSnapshot, beforeSimilarity, embe
       const result = await original.apply(this, args);
       if (sql.includes('SELECT id, type, category, summary, importance')) await afterNodes?.();
       if (sql.includes('count(embedding)')) {
+        const snapshot = result.rows[0];
+        observation.snapshot = { ...snapshot };
         await afterSnapshot?.();
-        // Exercise both query shapes at the byte boundary on a small real
-        // fixture, avoiding hundreds of millions of distances in CI.
-        if (embeddedCount !== undefined) result.rows[0].embedded_count = String(embeddedCount);
+        // Shift both counts equally to reach the byte boundary with a small
+        // fixture while preserving which real rows each SQL aggregate counts.
+        if (countOffset) {
+          snapshot.active_count = String(Number(snapshot.active_count) + countOffset);
+          snapshot.embedded_count = String(Number(snapshot.embedded_count) + countOffset);
+        }
+        if (embeddedCount !== undefined) snapshot.embedded_count = String(embeddedCount);
       }
       if (sql.includes('CROSS JOIN LATERAL')) observation.directed = result.rows;
       if (sql === 'COMMIT' || sql === 'ROLLBACK') {
