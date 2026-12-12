@@ -10,7 +10,9 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * the filename. Everything else — idempotent init, error logging, log
  * narrative on success, test reset — is identical.
  *
- * `applyFilename(currentStage, parsed, job, filename)` returns either
+ * Optional prepareStamp(filename) reads asset metadata once outside the
+ * synchronous stage reducer. The reducer still checks ownership after the read.
+ * `applyFilename(currentStage, parsed, job, filename, prepared)` returns either
  *   { patch, label }  → stage gets the patch; label is logged
  * or `null` to skip (e.g. stale jobId after a re-render — see AGENTS.md
  * "Pending socket-request tracking" for the same generation-aware idea).
@@ -57,7 +59,7 @@ export function createHookRunTracker() {
   return { track, drain };
 }
 
-export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, applyFilename, onStamped = null }) {
+export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, applyFilename, prepareStamp = null, onStamped = null }) {
   let registeredHandler = null;
   const runs = createHookRunTracker();
 
@@ -70,6 +72,7 @@ export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, 
       const parsed = parseOwner(job.owner);
       if (!parsed) return;
 
+      const prepared = prepareStamp ? await prepareStamp(filename) : undefined;
       const shortId = String(job.id || '').slice(0, 8);
       // Track BOTH "reducer chose to stamp" AND "write actually committed."
       // The reducer flag alone isn't enough: if updateStageWithLatest throws
@@ -82,7 +85,7 @@ export function createFilenameHook({ name, stageId, kind = 'image', parseOwner, 
         parsed.issueId,
         stageId,
         (currentStage) => {
-          const result = applyFilename(currentStage, parsed, job, filename);
+          const result = applyFilename(currentStage, parsed, job, filename, prepared);
           if (!result) return {};
           stampedLabel = result.label || null;
           return result.patch || {};
