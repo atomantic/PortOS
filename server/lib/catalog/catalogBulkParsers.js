@@ -247,9 +247,10 @@ function tokenizeCsv(text) {
  * also recognizes the two structured sections that exporter writes inside a
  * `## ` block:
  *   - a ` ```json … ``` ` fence carrying the non-primary payload keys, which
- *     is parsed back into `payload.*` (merged under the body's primary key);
- *   - a `### Scraps` subsection of `- (kind) text` bullets, preserved as a
- *     sibling `scraps[]` array for a lossless round-trip.
+ *     carries non-primary payload keys and a sibling `scraps` array with
+ *     complete source text;
+ *   - a legacy `### Scraps` subsection of `- (kind) text` bullets, used
+ *     when the JSON fence does not contain `scraps`.
  * (Per-row export role rides only the JSON bundle's `roleForExportedRef`; the
  * markdown format does not carry it, so markdown re-import falls back to the
  * route's default role — lossy on role by design.)
@@ -303,7 +304,7 @@ export function parseMarkdownBulk(payload) {
         current = null;
         continue;
       }
-      current = { type, name, bodyLines: [], tags: [], payload: {}, scraps: [], section: 'body', fence: null };
+      current = { type, name, bodyLines: [], tags: [], payload: {}, scraps: [], fenceScraps: false, section: 'body', fence: null };
       continue;
     }
     if (!current) continue;
@@ -316,7 +317,14 @@ export function parseMarkdownBulk(payload) {
         if (parsedFence && typeof parsedFence === 'object' && !Array.isArray(parsedFence)) {
           // Merge the non-primary payload keys back in. The body's primary
           // key is applied in flush() and wins on collision.
-          for (const [k, v] of Object.entries(parsedFence)) current.payload[k] = v;
+          for (const [k, v] of Object.entries(parsedFence)) {
+            if (k === 'scraps' && Array.isArray(v)) {
+              current.scraps = v;
+              current.fenceScraps = true;
+            } else {
+              current.payload[k] = v;
+            }
+          }
         } else {
           warnings.push(`Malformed JSON fence in "## ${capitalize(current.type)}: ${current.name}" — skipped`);
         }
@@ -344,7 +352,7 @@ export function parseMarkdownBulk(payload) {
     }
     if (current.section === 'scraps') {
       const bullet = scrapBulletRe.exec(line);
-      if (bullet) {
+      if (bullet && !current.fenceScraps) {
         const sourceKind = bullet[1].trim() || 'unknown';
         const rawText = bullet[2].trim();
         current.scraps.push({ sourceKind, rawText });
@@ -396,9 +404,8 @@ export function parseBulkPayload(format, payload) {
 
 /**
  * Render a single ingredient as a `## <Type>: <Name>` block with body +
- * tags + scraps. Inverse of parseMarkdownBulk (lossy on payload keys that
- * aren't the primary content key — they're still dumped as a JSON code
- * fence so round-tripping power users don't lose data).
+ * tags + scraps. The JSON fence carries non-primary payload keys and whole
+ * scrap text for parseMarkdownBulk to restore.
  */
 export function ingredientToMarkdown(ing) {
   const lines = [];
@@ -415,22 +422,16 @@ export function ingredientToMarkdown(ing) {
     lines.push(`tags: ${ing.tags.join(', ')}`);
     lines.push('');
   }
-  // Dump remaining payload keys as a JSON fence so power users keep the
-  // full canon shape on round-trip. Empty {} is suppressed.
+  // Carry remaining payload keys and whole scraps in the JSON fence.
   const remainder = { ...payload };
   delete remainder[primaryKey];
+  if (Array.isArray(ing.scraps) && ing.scraps.length > 0) {
+    remainder.scraps = ing.scraps.map(({ sourceKind, rawText }) => ({ sourceKind, rawText }));
+  }
   if (Object.keys(remainder).length > 0) {
     lines.push('```json');
     lines.push(JSON.stringify(remainder, null, 2));
     lines.push('```');
-    lines.push('');
-  }
-  if (Array.isArray(ing.scraps) && ing.scraps.length > 0) {
-    lines.push('### Scraps');
-    lines.push('');
-    for (const s of ing.scraps) {
-      lines.push(`- (${s.sourceKind || 'unknown'}) ${truncate(s.rawText || '', 500)}`);
-    }
     lines.push('');
   }
   return lines.join('\n');
@@ -446,10 +447,6 @@ function attachNonEnumerable(target, key, value) {
 function capitalize(s) {
   if (!s) return '';
   return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function truncate(s, n) {
-  return s.length > n ? `${s.slice(0, n).trimEnd()}…` : s;
 }
 
 /**
