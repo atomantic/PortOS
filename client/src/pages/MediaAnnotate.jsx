@@ -298,7 +298,7 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} className="text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
+        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
         </Link>
 
@@ -329,11 +329,10 @@ export default function MediaAnnotate() {
               key={c}
               type="button"
               onClick={() => { setColor(c); setMode('draw'); }}
-              className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`}
-              style={{ backgroundColor: c }}
+              className="w-6 h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
               title={`Color ${c}`}
               aria-label={`Color ${c}`}
-            />
+            ><span className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`} style={{ backgroundColor: c }} /></button>
           ))}
           <label htmlFor="annotate-color" className="sr-only">Custom color</label>
           <input
@@ -478,7 +477,8 @@ export default function MediaAnnotate() {
 
         {!regenAvailable ? (
           <div className="mt-3 text-xs text-port-warning">
-            {regenInfo?.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}
+            {regenInfo?.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}{' '}
+            <Link to="/models/media" className="ml-1 inline-flex min-h-11 items-center text-port-accent underline">Set up a model</Link>
           </div>
         ) : (
           <>

@@ -1,7 +1,7 @@
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useMemo, useState } from 'react';
-import { useNavigate } from '../lib/router/index.js';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Clock } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -109,9 +109,8 @@ export default function VideoTimeline() {
             const { totalSec, blockCount, firstThumb } = projectStats.get(project.id) || { totalSec: 0, blockCount: 0, firstThumb: null };
             return (
               <div key={project.id} className="bg-port-card border border-port-border rounded-xl overflow-hidden hover:border-port-accent/50 transition-colors">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/media/timeline/${project.id}`)}
+                <Link
+                  to={`/media/timeline/${project.id}`}
                   aria-label={`Open ${project.name?.trim() || 'timeline project'}`}
                   className="block w-full aspect-video bg-port-bg relative"
                 >
@@ -122,16 +121,15 @@ export default function VideoTimeline() {
                       <Film className="w-10 h-10" />
                     </div>
                   )}
-                </button>
+                </Link>
                 <div className="p-3 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/media/timeline/${project.id}`)}
+                    <Link
+                      to={`/media/timeline/${project.id}`}
                       className="flex-1 min-w-0 text-left text-sm font-medium text-white hover:text-port-accent transition-colors truncate"
                     >
                       {project.name}
-                    </button>
+                    </Link>
                     {isConfirming(project.id) ? (
                       <ConfirmButtonPair
                         prompt="Delete project?"
@@ -151,7 +149,7 @@ export default function VideoTimeline() {
                     )}
                   </div>
                   <div className="flex items-center gap-3 text-xs text-gray-400">
-                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{blockCount} blocks</span>
+                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{blockCount} {blockCount === 1 ? 'block' : 'blocks'}</span>
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{formatDurationSec(totalSec)}</span>
                   </div>
                 </div>

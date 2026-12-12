@@ -5,6 +5,7 @@ import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { CLIP_CATALOG_QUERY, laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { showBoardUndoToast } from '../components/musicVideo/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
 // Default lengths for a newly-added still/overlay/bed. The bed length is a
@@ -341,9 +342,21 @@ export function useTimelineProjectData(projectId) {
   }, [lanes, updateLanes]);
 
   const removeFromLane = useCallback((lane, key) => {
+    const entries = laneEntries(lanes, lane);
+    const index = entries.findIndex((entry) => entry._key === key);
+    const removed = entries[index];
+    if (!removed) return;
     updateLanes((prev) => withLaneEntries(prev, lane, laneEntries(prev, lane).filter((e) => e._key !== key)));
     setSelection((sel) => (sel && sel.key === key ? null : sel));
-  }, [updateLanes]);
+    showBoardUndoToast('Block removed', async () => {
+      updateLanes((prev) => {
+        const current = laneEntries(prev, lane);
+        return withLaneEntries(prev, lane, [...current.slice(0, index), removed, ...current.slice(index)]);
+      });
+      setSelection({ lane, key: removed._key });
+      return true;
+    });
+  }, [lanes, updateLanes]);
 
   const addClip = useCallback((clip) => {
     const fullDur = clip.numFrames && clip.fps ? clip.numFrames / clip.fps : 4;
