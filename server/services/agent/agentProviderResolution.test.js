@@ -9,7 +9,7 @@
  * regression here would otherwise surface as a confusing spawn failure.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn() } }));
 vi.mock('../provider/providers.js', () => ({
@@ -23,10 +23,16 @@ vi.mock('../provider/providerStatus.js', () => ({
   getProviderStatus: vi.fn(),
 }));
 vi.mock('./agentModelSelection.js', () => ({ selectModelForTask: vi.fn(), selectModelForRole: vi.fn() }));
+vi.mock('../../lib/provider/providerFallbackChainCache.js', () => ({ peekFallbackChain: vi.fn(() => []) }));
+vi.mock('../compositeProviders.js', () => ({ withCompositeCandidates: vi.fn() }));
+vi.mock('../creativeDirector/videoExecution.js', () => ({ assertVideoAttemptDispatch: vi.fn() }));
 
 import { storedForm } from '../../lib/cos/cosTaskRows.js';
+import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache.js';
 import { resolveAgentProviderAndModel } from './agentProviderResolution.js';
+import { withCompositeCandidates } from '../compositeProviders.js';
 import { emitLog } from '../cos/cosEvents.js';
+import { assertVideoAttemptDispatch } from '../creativeDirector/videoExecution.js';
 import { getActiveProvider, getAllProviders, getProviderById } from '../provider/providers.js';
 import { isProviderAvailable, getFallbackProvider, getProviderStatus } from '../provider/providerStatus.js';
 import { selectModelForRole, selectModelForTask } from './agentModelSelection.js';
@@ -188,6 +194,29 @@ describe('resolveAgentProviderAndModel', () => {
     expect(r.provider).toBe(fallback);
     // The fallback's configured model pin wins over the normal selection.
     expect(r).toMatchObject({ selectedModel: 'fb-model', usedFallback: true, fallbackEffort: 'low' });
+  });
+
+  it('materializes a composite from the configured chain before selecting a fallback', async () => {
+    const primary = { id: 'p1', type: 'cli' };
+    const fallback = { id: 'claude.cli@example-service', type: 'cli' };
+    getActiveProvider.mockResolvedValue(primary);
+    isProviderAvailable.mockReturnValue(false);
+    getProviderStatus.mockReturnValue({ message: 'down', reason: 'unavailable' });
+    getAllProviders.mockResolvedValue({ providers: [primary] });
+    peekFallbackChain.mockReturnValueOnce([{ providerId: fallback.id }]);
+    withCompositeCandidates.mockImplementationOnce(async (providersMap) => {
+      providersMap[fallback.id] = fallback;
+      return providersMap;
+    });
+    getFallbackProvider.mockImplementationOnce(async (_providerId, providersMap) => {
+      expect(providersMap[fallback.id]).toBe(fallback);
+      return { provider: fallback, model: 'fb-model', source: 'system' };
+    });
+
+    await expect(resolveAgentProviderAndModel(TASK))
+      .resolves.toMatchObject({ ok: true, provider: fallback, selectedModel: 'fb-model', usedFallback: true });
+    expect(withCompositeCandidates).toHaveBeenCalledWith(expect.any(Object), [fallback.id]);
+    expect(withCompositeCandidates).toHaveBeenCalledBefore(getFallbackProvider);
   });
 
   it('attaches the sibling key when a fallback pick is a gateway wrapper', async () => {
@@ -445,6 +474,55 @@ describe('resolveAgentProviderAndModel', () => {
   });
 });
 
+describe('reviewed Video production provider', () => {
+  const provider = { id: 'video-cli', type: 'cli', enabled: true };
+  const model = 'reviewed-video-model';
+  const task = { metadata: { videoProduction: { projectId: 'project-1', attemptId: 'attempt-1', kind: 'evaluate' } } };
+
+  beforeEach(() => {
+    assertVideoAttemptDispatch.mockResolvedValue({
+      videoExecution: { choices: { evaluation: { providerId: provider.id, model } } },
+    });
+  });
+
+  it('refuses a dispatch rejected by the reviewed project', async () => {
+    assertVideoAttemptDispatch.mockRejectedValueOnce(new Error('Attempt changed'));
+
+    await expect(resolveAgentProviderAndModel(task)).resolves.toMatchObject({
+      ok: false, permanent: true, error: expect.stringContaining('paused or changed'),
+    });
+    expect(assertVideoAttemptDispatch).toHaveBeenCalledWith('project-1', 'attempt-1');
+    expect(getProviderById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing', null, true],
+    ['disabled', { ...provider, enabled: false }, true],
+    ['non-process', { ...provider, type: 'api' }, true],
+    ['unavailable', provider, false],
+  ])('refuses a %s reviewed provider', async (_description, reviewedProvider, available) => {
+    getProviderById.mockResolvedValueOnce(reviewedProvider);
+    isProviderAvailable.mockReturnValue(available);
+
+    await expect(resolveAgentProviderAndModel(task)).resolves.toMatchObject({
+      ok: false, permanent: true, error: expect.stringContaining('reviewed Video agent provider is unavailable'),
+    });
+    expect(getFallbackProvider).not.toHaveBeenCalled();
+  });
+
+  it('uses the reviewed evaluation provider and model for an evaluate task', async () => {
+    getProviderById.mockResolvedValueOnce(provider);
+
+    await expect(resolveAgentProviderAndModel(task)).resolves.toMatchObject({
+      ok: true, provider, selectedModel: model, modelSelection: { model, tier: 'user-specified' },
+    });
+    expect(assertVideoAttemptDispatch).toHaveBeenCalledWith('project-1', 'attempt-1');
+    expect(getProviderById).toHaveBeenCalledWith(provider.id);
+    expect(isProviderAvailable).toHaveBeenCalledWith(provider.id);
+    expect(selectModelForTask).not.toHaveBeenCalled();
+  });
+});
+
 // ─── public-review stages ───────────────────────────────────────────────────
 //
 // A public-review stage must NOT go through the ordinary pin → active →
@@ -479,11 +557,22 @@ describe('resolveAgentProviderAndModel — public-review stages', () => {
     const pipeline = { securityScan: { usedLargeInputFallback: true } };
     getAllProviders.mockResolvedValue({ providers: [{ ...CLAUDE, models: ['available-model'] }], activeProvider: null });
     expect(await resolveAgentProviderAndModel(gateTask({ pipeline, provider: 'missing', model: 'large-model' })))
-      .toMatchObject({ ok: false, permanent: true });
+      .toMatchObject({ ok: false, permanent: true, infrastructureCode: 'public-review-provider-pin-unavailable' });
     expect(await resolveAgentProviderAndModel(gateTask({ pipeline, provider: CLAUDE.id, model: 'missing-model' })))
-      .toMatchObject({ ok: false, permanent: true });
+      .toMatchObject({ ok: false, permanent: true, infrastructureCode: 'public-review-model-pin-unavailable' });
     expect(await resolveAgentProviderAndModel(gateTask({ pipeline, provider: CLAUDE.id, model: 'available-model' })))
       .toMatchObject({ ok: true, selectedModel: 'available-model' });
+  });
+
+  it.each([
+    ['provider', { model: 'available-model' }, 'public-review-provider-pin-unavailable'],
+    ['model', { provider: CLAUDE.id }, 'public-review-model-pin-unavailable'],
+  ])('refuses large-input fallback with no %s pin', async (_description, pins, infrastructureCode) => {
+    const pipeline = { securityScan: { usedLargeInputFallback: true } };
+    getAllProviders.mockResolvedValue({ providers: [{ ...CLAUDE, models: ['available-model'] }], activeProvider: null });
+
+    await expect(resolveAgentProviderAndModel(gateTask({ ...pins, pipeline })))
+      .resolves.toMatchObject({ ok: false, permanent: true, infrastructureCode });
   });
 
   it.each(['eligibility', 'actions'])('blocks an unsupported PR %s pin without selecting another provider', async (role) => {
@@ -513,6 +602,16 @@ describe('resolveAgentProviderAndModel — public-review stages', () => {
     // An unsupported provider pin must never route the model to another vendor.
     await expect(resolveAgentProviderAndModel(gateTask({ provider: 'opencode', model: 'grok-4' })))
       .resolves.toMatchObject({ ok: false, permanent: true });
+  });
+
+  it('uses the inferred provider default when a model is pinned without a provider', async () => {
+    useRealisticModelSelection();
+    const provider = { ...GROK, defaultModel: 'grok-default', models: ['grok-default', 'grok-pinned'] };
+    getAllProviders.mockResolvedValue({ providers: [provider], activeProvider: null });
+
+    await expect(resolveAgentProviderAndModel(gateTask({ model: 'grok-pinned' }))).resolves.toMatchObject({
+      ok: true, provider, selectedModel: provider.defaultModel, modelSelection: { model: provider.defaultModel, tier: 'medium' },
+    });
   });
 
   // A stage pin outlives edits to the provider's own model list: the live
@@ -699,6 +798,24 @@ describe('orchestration profiles (#5992)', () => {
 // Regression: a private assessment must never inherit an active cloud provider
 // or regain write/publishing privileges from user-editable task metadata.
 describe('private assessment provider boundary', () => {
+  const provider = {
+    id: 'claude-ollama', type: 'cli', command: 'claude', enabled: true,
+    ollamaBacked: true, endpoint: 'http://127.0.0.1:11434',
+  };
+  const localModel = 'example-local';
+  const pinnedTask = (model) => ({
+    metadata: { analysisType: 'private-security-assessment', provider: provider.id, model },
+  });
+  let platformSpy;
+
+  beforeEach(() => {
+    platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+  });
+
+  afterEach(() => {
+    platformSpy.mockRestore();
+  });
+
   it('requires explicit local pins and never invokes the ordinary fallback resolver', async () => {
     const task = { metadata: { analysisType: 'private-security-assessment', openPR: true, pipeline: { stage: 'publish' } } };
     expect(await resolveAgentProviderAndModel(task)).toMatchObject({ ok: false, permanent: true });
@@ -708,13 +825,30 @@ describe('private assessment provider boundary', () => {
     expect(getFallbackProvider).not.toHaveBeenCalled();
   });
 
-  it.skipIf(process.platform !== 'darwin')('honors the exact local pin and refuses a remote endpoint after provider edits', async () => {
-    const task = { metadata: { analysisType: 'private-security-assessment', provider: 'claude-ollama', model: 'example-local' } };
-    const provider = { id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true };
-    getProviderById.mockResolvedValue(provider);
-    expect(await resolveAgentProviderAndModel(task)).toMatchObject({ ok: true, selectedModel: 'example-local' });
-    getProviderById.mockResolvedValue({ ...provider, envVars: { ANTHROPIC_BASE_URL: 'https://example.com' } });
-    expect(await resolveAgentProviderAndModel(task)).toMatchObject({ ok: false, permanent: true });
+  it('honors the exact local provider and model pin on macOS', async () => {
+    getProviderById.mockResolvedValueOnce(provider);
+
+    await expect(resolveAgentProviderAndModel(pinnedTask(localModel))).resolves.toMatchObject({
+      ok: true, provider, selectedModel: localModel, modelSelection: { model: localModel, tier: 'user-specified' },
+    });
+  });
+
+  it.each([
+    { reason: 'a disabled provider', changes: { enabled: false } },
+    { reason: 'a remote endpoint', changes: { endpoint: 'https://example.com' } },
+    { reason: 'an unsupported vendor', changes: { command: 'example-cli' } },
+    { reason: 'a non-string model', model: 42 },
+    { reason: 'a blank model', model: ' ' },
+    { reason: 'a cloud model ID', model: 'example:cloud' },
+    { reason: 'a model tier', model: 'medium' },
+    { reason: 'a non-macOS host', platform: 'linux' },
+  ])('refuses $reason without falling back', async ({ changes, model = localModel, platform = 'darwin' }) => {
+    getProviderById.mockResolvedValueOnce({ ...provider, ...changes });
+    platformSpy.mockReturnValue(platform);
+
+    await expect(resolveAgentProviderAndModel(pinnedTask(model)))
+      .resolves.toMatchObject({ ok: false, permanent: true });
+    expect(getActiveProvider).not.toHaveBeenCalled();
     expect(getFallbackProvider).not.toHaveBeenCalled();
   });
 });
