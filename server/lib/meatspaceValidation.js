@@ -144,15 +144,11 @@ export const customNicotineProductUpdateSchema = customNicotineProductSchema.par
 // BLOOD TESTS
 // =============================================================================
 
-export const bloodTestSchema = z.object({
-  date: calendarDateSchema,
-  metabolicPanel: z.record(z.number().nullable()).optional(),
-  cbc: z.record(z.number().nullable()).optional(),
-  lipids: z.record(z.number().nullable()).optional(),
-  thyroid: z.record(z.number().nullable()).optional(),
-  hormones: z.record(z.number().nullable()).optional(),
-  homocysteine: z.number().nullable().optional()
-});
+const reservedBloodFields = ['id', 'createdAt', 'updatedAt', 'aliasIds', 'markers'];
+export const bloodTestSchema = z.object({ date: calendarDateSchema })
+  .catchall(z.number().finite().nullable())
+  .refine(row => Object.keys(row).some(key => key !== 'date'), 'Provide at least one analyte')
+  .refine(row => !reservedBloodFields.some(key => Object.hasOwn(row, key)), 'Reserved blood test field');
 
 // =============================================================================
 // BODY COMPOSITION

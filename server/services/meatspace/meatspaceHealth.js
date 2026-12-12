@@ -136,11 +136,12 @@ export async function getBloodTests() {
 export async function addBloodTest(test) {
   if (await isMortalLoomEnabled()) {
     const { date, id, markers, createdAt, updatedAt: _updatedAt, aliasIds: _aliasIds, ...flat } = test;
+    // MortalLoom stores markers as numbers; null represents an absent measurement.
     const stored = await mlPush('bloodTests', {
       ...(id ? { id } : {}),
       createdAt: createdAt || new Date().toISOString(),
       date,
-      markers: { ...(isPlainObject(markers) ? markers : {}), ...flat },
+      markers: { ...(isPlainObject(markers) ? markers : {}), ...Object.fromEntries(Object.entries(flat).filter(([, value]) => value !== null)) },
     });
     console.log(`🩸 Blood test added for ${stored.date}`);
     return flattenBloodRow(stored);

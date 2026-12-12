@@ -42,7 +42,7 @@ const badRowId = 'x'.repeat(201);
 describe.each([
   {
     resource: 'blood', listKey: 'tests', deleteBy: 'id', malformed: badRowId,
-    fields: { metabolicPanel: { glucose: 91 } }, invalid: { metabolicPanel: { glucose: 'high' } },
+    fields: { glucose: 91, ldl: 110, optionalMarker: null }, invalid: { glucose: 'high' },
   },
   {
     resource: 'body', deleteBy: 'date', malformed: badRowId,
@@ -106,6 +106,18 @@ describe.each([
       });
     });
   }
+});
+
+it('refuses empty, reserved and nested blood test fields without writing', async () => {
+  const path = '/api/meatspace/blood';
+  for (const body of [
+    { date },
+    ...['id', 'createdAt', 'updatedAt', 'aliasIds', 'markers'].map(key => ({ date, glucose: 90, [key]: 1 })),
+    { date, lipids: { ldl: 110 } },
+  ]) {
+    expect(await request(app).post(path).send(body)).toMatchObject({ status: 400, body: { code: 'VALIDATION_ERROR' } });
+  }
+  expect(await request(app).get(path)).toMatchObject({ status: 200, body: { tests: [] } });
 });
 
 it('refuses empty, date-only and unparsed body composition submissions without writing', async () => {
