@@ -865,6 +865,26 @@ describe('persistent mind adapter', () => {
     } else expect(request.apiResponseFormat).toBeUndefined();
   });
 
+  it('uses Claude native structured text without changing the Mind action contract', async () => {
+    mock.runPrompt.mockResolvedValue({ text: '{"message":"Ready."}' });
+    const provider = { id: 'claude-splash', type: 'cli', command: 'claude',
+      args: ['--print', '--output-format=json', '--json-schema', '{}'] };
+    await createPersistentMindTurnAdapter().run({
+      ...profile, provider, turnId: 'claude-schema', wake: { kind: 'self' }, context: { text: '' },
+    });
+
+    const request = mock.runPrompt.mock.calls[0][0];
+    expect(request).toMatchObject({ toolFree: true, allowFallback: false });
+    expect(request.provider.args.slice(0, -1)).toEqual(['--print', '--output-format', 'text', '--json-schema']);
+    const schema = JSON.parse(request.provider.args.at(-1));
+    expect(schema).not.toHaveProperty('$schema');
+    expect(schema).toMatchObject({ type: 'object', additionalProperties: false, properties: {
+      toolCalls: { type: 'array', items: { properties: { arguments: { type: 'object' } } } },
+    } });
+    expect(request.responseSchema.safeParse({ toolCalls: [{ name: 'example', arguments: [] }] }).success).toBe(false);
+    expect(provider.args).toContain('--output-format=json');
+  });
+
   it.each([
     ['stop', 'The model responded, but not in the format Mind requires'],
     ['length', 'The model reached its output limit before completing a valid Mind response'],
