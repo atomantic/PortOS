@@ -1,3 +1,4 @@
+import MindInputCount, { overMindLimit } from './MindInputCount.jsx';
 import { useId, useState } from 'react';
 import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
@@ -107,7 +108,7 @@ export const MIND_CONTEXT_VIEWS = [
   { id: 'inspect', label: 'Inspect context' },
 ];
 
-export default function PersistentMindContextPanel({ context, view, onViewChange, onOpenTools, onOpenProfile, runtimeDetails }) {
+export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onOpenProfile, runtimeDetails }) {
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
@@ -130,7 +131,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
   const roleOptions = playbookOptions.length ? playbookOptions : [{ id: playbook.mode, label: 'Current role' }];
 
   const savePlaybook = async () => {
-    if (savingPlaybook) return;
+    if (savingPlaybook || overMindLimit(playbook.customInstructions, limits?.playbook)) return;
     setSavingPlaybook(true);
     setSaveError(null);
     await updateCosConfig({ persistentMindPlaybook: playbook }, { silent: true })
@@ -147,7 +148,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
   };
 
   const savePrompt = async () => {
-    if (saving) return;
+    if (saving || overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions)) return;
     setSaving(true);
     setSaveError(null);
     await updateCosConfig({ persistentMindPrompt: draft }, { silent: true })
@@ -185,7 +186,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
             <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>
             <p className="mt-1 text-xs text-port-text-muted">Choose a role. Saving starts no wakes and grants no tools.</p>
           </div>
-          <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+          <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data || overMindLimit(playbook.customInstructions, limits?.playbook)} title={overMindLimit(playbook.customInstructions, limits?.playbook) ? 'Notes exceed the limit or limits are unavailable' : undefined} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
             <Save size={14} aria-hidden="true" /> {savingPlaybook ? 'Saving…' : 'Save playbook'}
           </button>
         </div>
@@ -217,10 +218,11 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
           <p className="mt-2 text-xs text-port-text-muted">Notes apply only to the selected role. Leave blank to use that role’s built-in instructions.</p>
           <label className="mt-2 block text-xs font-medium text-port-text">
             Extra playbook notes
-            <textarea rows={4} maxLength={6000} disabled={savingPlaybook} value={playbook.customInstructions}
+            <textarea rows={4} disabled={savingPlaybook} value={playbook.customInstructions}
               onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
               className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
+          <MindInputCount value={playbook.customInstructions} limit={limits?.playbook} />
         </details>
       </section>
 
@@ -248,19 +250,21 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
             <h3 id="mind-prompt-heading" className="text-sm font-semibold text-port-text">Identity and operating prompt</h3>
             <p className="mt-1 text-xs text-port-text-muted">These are injected verbatim on every wake. Saving changes context only; it never starts inference.</p>
           </div>
-          <button type="button" onClick={savePrompt} disabled={saving || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+          <button type="button" onClick={savePrompt} disabled={saving || !data || overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions)} title={overMindLimit(draft.identity, limits?.identity) || overMindLimit(draft.instructions, limits?.instructions) ? 'Prompt exceeds the limit or limits are unavailable' : undefined} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
             <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save prompt'}
           </button>
         </div>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-identity">
             Identity
-            <textarea id="persistent-mind-identity" rows={7} maxLength={4000} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <textarea id="persistent-mind-identity" rows={7} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
+          <MindInputCount value={draft.identity} limit={limits?.identity} />
           <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-instructions">
             Operating instructions
-            <textarea id="persistent-mind-instructions" rows={7} maxLength={12000} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+            <textarea id="persistent-mind-instructions" rows={7} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
+          <MindInputCount value={draft.instructions} limit={limits?.instructions} />
         </div>
       </section>
 

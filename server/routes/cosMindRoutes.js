@@ -23,8 +23,9 @@ import {
 } from '../lib/persistent/persistentMindJournal.js';
 import { normalizePersistentMindProfile } from '../lib/persistent/persistentMindProfile.js';
 import { normalizePersistentMindThinkingPresets } from '../lib/persistent/persistentMindThinkingPresets.js';
-import { normalizePersistentMindPrompt } from '../lib/persistent/persistentMindPrompt.js';
-import { composePersistentMindInstructions, normalizePersistentMindPlaybook, PERSISTENT_MIND_PLAYBOOK_CATALOG } from '../lib/persistent/persistentMindPlaybook.js';
+import { PERSISTENT_MIND_LIMITS } from '../lib/persistent/persistentMind.js';
+import { normalizePersistentMindPrompt, PERSISTENT_MIND_PROMPT_LIMITS } from '../lib/persistent/persistentMindPrompt.js';
+import { composePersistentMindInstructions, normalizePersistentMindPlaybook, PERSISTENT_MIND_PLAYBOOK_CATALOG, PERSISTENT_MIND_PLAYBOOK_LIMITS } from '../lib/persistent/persistentMindPlaybook.js';
 import { PERSISTENT_MIND_RESPONSIBILITIES } from '../lib/persistent/persistentMindResponsibilities.js';
 import { resolvePersistentMindPlaybookPhase } from '../services/persistent/persistentMindPlaybookSignals.js';
 import { publicPersistentMindState } from '../lib/persistent/persistentMindPublic.js';
@@ -78,6 +79,7 @@ import { getCosToolCatalog, readCosToolRecipeCatalog } from '../services/cos/cos
 import { readPersistentMindManagedApps } from '../services/persistent/persistentMindManagedApps.js';
 import { mindBundleApplySchema, mindBundleExportSchema, mindBundlePreviewSchema } from '../lib/mindBundleValidation.js';
 import {
+  PERSISTENT_MIND_MEMORY_CONTENT_LIMIT,
   mindReadSchema,
   visibilityReadSchema,
   messageSchema,
@@ -136,6 +138,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
   const { snapshot, ...publicHistory } = history;
   res.json({
     ...publicHistory,
+    limits: { message: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, annotation: PERSISTENT_MIND_LIMITS.MAX_MESSAGE_CHARS, memory: PERSISTENT_MIND_MEMORY_CONTENT_LIMIT, identity: PERSISTENT_MIND_PROMPT_LIMITS.identityChars, instructions: PERSISTENT_MIND_PROMPT_LIMITS.instructionsChars, playbook: PERSISTENT_MIND_PLAYBOOK_LIMITS.customInstructionsChars },
     identity: { mindId: PERSISTENT_MIND_ID, name: await readPersistentMindName(PERSISTENT_MIND_ID) },
     turnExecutions: publicPersistentMindTurnExecutions(snapshot),
     state: publicPersistentMindState(state),

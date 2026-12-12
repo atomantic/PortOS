@@ -154,7 +154,7 @@ it('lets the user pick an operator role without activating Mind or granting acce
   };
   const refetch = vi.fn().mockResolvedValue(undefined);
   updateCosConfig.mockResolvedValue({});
-  render(<MemoryRouter><PersistentMindContextPanel context={{ data, refetch }} view="role"
+  render(<MemoryRouter><PersistentMindContextPanel limits={{ playbook: 6000, identity: 4000, instructions: 12000 }} context={{ data, refetch }} view="role"
     onOpenTools={onOpenTools} onOpenProfile={onOpenProfile} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('radio', { name: 'Run this PortOS instance' }));
   expect(screen.getByLabelText('Extra playbook notes')).toHaveValue('');
@@ -185,7 +185,7 @@ it('rehearses the responsibility without enabling it, and saves only the explici
     playbookCatalog: [{ id: 'default', label: 'Default' }, { id: 'portos-maintainer', label: 'PortOS Maintainer', responsibilities: [id] }],
     responsibilitiesCatalog: [{ id, label, evidence: 'Recent failures.', action: 'Follow existing recovery.' }],
   };
-  render(<MemoryRouter><PersistentMindContextPanel view="role" context={{ data, refetch: vi.fn() }} /></MemoryRouter>);
+  render(<MemoryRouter><PersistentMindContextPanel limits={{ playbook: 6000, identity: 4000, instructions: 12000 }} view="role" context={{ data, refetch: vi.fn() }} /></MemoryRouter>);
   const control = screen.getByRole('switch', { name: label });
   expect(control).not.toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Rehearse scheduled failures' }));
@@ -200,4 +200,14 @@ it('rehearses the responsibility without enabling it, and saves only the explici
   await waitFor(() => expect(updateCosConfig).toHaveBeenCalledWith({
     persistentMindPlaybook: { schemaVersion: 1, mode: 'portos-maintainer', customInstructions: '', responsibilities: [] },
   }, { silent: true }));
+});
+
+
+it('retains over-limit identity and disables saving', () => {
+  render(<MemoryRouter><PersistentMindContextPanel limits={{ playbook: 6, identity: 4, instructions: 12 }} view="identity" context={{ data: { prompt: {}, playbook: {} } }} /></MemoryRouter>);
+  const input = screen.getByLabelText('Identity');
+  fireEvent.change(input, { target: { value: '12345' } });
+  expect(input).toHaveValue('12345');
+  expect(screen.getByText('5 / 4 — over limit')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save prompt' })).toBeDisabled();
 });

@@ -1,3 +1,4 @@
+import MindInputCount, { overMindLimit } from './MindInputCount.jsx';
 import { useId, useState } from 'react';
 import { Database, Plus } from '../icons';
 import { createPersistentMindMemory } from '../../services/apiAgents.js';
@@ -8,7 +9,7 @@ const EMPTY_MEMORY = {
   content: '', summary: '', type: 'observation', category: 'other', tags: [], importance: 0.5, protection: 'standard',
 };
 
-export default function PersistentMindCuratedMemories({ context }) {
+export default function PersistentMindCuratedMemories({ context, limits }) {
   const { data, loading, error, refetch } = context;
   const memories = data?.memories ?? [];
   if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading curated memories" /></div>;
@@ -23,7 +24,7 @@ export default function PersistentMindCuratedMemories({ context }) {
             <h3 id="mind-memory-heading" className="flex items-center gap-2 text-sm font-semibold text-port-text"><Database size={16} aria-hidden="true" /> Curated memories</h3>
             <p className="mt-1 text-xs text-port-text-muted">Memories created by the persistent mind and memories added here enter its bounded context automatically. Core identity and important memories survive cleanup and receive priority in bounded context. Existing memories are standard until explicitly protected; an importance score alone does not protect them.</p>
           </div>
-          <MemoryCreator onCreated={refetch} />
+          <MemoryCreator onCreated={refetch} limit={limits?.memory} />
           <div className="mt-3 space-y-2">
             {memories.length === 0 ? (
               <p className="rounded border border-dashed border-port-border p-4 text-center text-xs text-port-text-muted">No curated memories yet.</p>
@@ -48,14 +49,14 @@ function MemoryProtectionSelect({ id, value, onChange, disabled }) {
   );
 }
 
-function MemoryCreator({ onCreated }) {
+function MemoryCreator({ onCreated, limit }) {
   const id = useId();
   const [draft, setDraft] = useState(EMPTY_MEMORY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const create = async (event) => {
     event.preventDefault();
-    if (!draft.content.trim() || saving) return;
+    if (!draft.content.trim() || saving || overMindLimit(draft.content, limit)) return;
     setSaving(true);
     setError(null);
     await createPersistentMindMemory({
@@ -74,9 +75,10 @@ function MemoryCreator({ onCreated }) {
     <form onSubmit={create} className="mt-3 rounded border border-port-border bg-port-bg/30 p-3">
       <label htmlFor={`${id}-content`} className="text-xs font-medium text-port-text">Add a durable memory</label>
       <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-        <input id={`${id}-content`} value={draft.content} maxLength={10240} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} placeholder="A stable fact, preference, decision, or context…" className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
-        <button type="submit" disabled={saving || !draft.content.trim()} className="flex items-center justify-center gap-2 rounded border border-port-accent px-3 py-2 text-xs font-medium text-port-accent disabled:opacity-50"><Plus size={14} aria-hidden="true" /> {saving ? 'Adding…' : 'Add memory'}</button>
+        <input id={`${id}-content`} value={draft.content} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} placeholder="A stable fact, preference, decision, or context…" className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
+        <button type="submit" disabled={saving || !draft.content.trim() || overMindLimit(draft.content, limit)} title={overMindLimit(draft.content, limit) ? 'Memory exceeds the limit or limits are unavailable' : undefined} className="flex items-center justify-center gap-2 rounded border border-port-accent px-3 py-2 text-xs font-medium text-port-accent disabled:opacity-50"><Plus size={14} aria-hidden="true" /> {saving ? 'Adding…' : 'Add memory'}</button>
       </div>
+      <MindInputCount value={draft.content} limit={limit} />
       <div className="mt-3"><MemoryProtectionSelect id={`${id}-protection`} value={draft.protection} disabled={saving} onChange={(protection) => setDraft((current) => ({ ...current, protection }))} /></div>
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
     </form>
