@@ -45,7 +45,7 @@ describe('PromptManager tab routes', () => {
   it('lands a legacy job-skills link on its route', async () => {
     await renderPage('/prompts?tab=job-skills&skill=code-fixer');
 
-    await screen.findByText('Job code-fixer', { selector: 'h3' });
+    await screen.findByText('Job code-fixer', { selector: 'h2' });
     expect(currentPathname()).toBe('/prompts/job-skills');
     expect(currentSearch()).toBe('?skill=code-fixer');
   });
