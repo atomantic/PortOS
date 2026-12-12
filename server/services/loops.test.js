@@ -336,6 +336,24 @@ describe('loops.js', () => {
       expect(result).toEqual({ triggered: true });
     });
 
+    it('refuses a second trigger while an iteration is running', async () => {
+      const loop = await createLoop({ prompt: 'trigger test', interval: '30s', runImmediately: false });
+      tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls[0][1]));
+      mockRunPrompt.mockImplementation(({ onRunCreated }) => {
+        onRunCreated?.('run-123', {});
+        return new Promise(() => {});
+      });
+
+      await triggerLoop(loop.id);
+      await flushAsync();
+      await expect(triggerLoop(loop.id)).rejects.toMatchObject({
+        status: 409,
+        code: 'INVALID_STATE',
+        message: 'An iteration is already running',
+      });
+      expect(mockRunPrompt).toHaveBeenCalledOnce();
+    });
+
     it('throws when loop id does not exist in saved file', async () => {
       tryReadFile.mockResolvedValue('[]');
       await expect(triggerLoop('ghost-id')).rejects.toThrow('not found');

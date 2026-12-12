@@ -438,7 +438,9 @@ export async function triggerLoop(id) {
   const loops = await loadLoops();
   const loop = loops.find(l => l.id === id);
   if (!loop) throw new ServerError(`Loop ${id} not found`, { status: 404, code: 'NOT_FOUND' });
-  if (!activeLoops.has(id)) throw new ServerError(`Loop ${id} is not running`, { status: 409, code: 'INVALID_STATE' });
+  const active = activeLoops.get(id);
+  if (!active) throw new ServerError(`Loop ${id} is not running`, { status: 409, code: 'INVALID_STATE' });
+  if (active.running) throw new ServerError('An iteration is already running', { status: 409, code: 'INVALID_STATE' });
 
   runIteration(id);
   return { triggered: true };

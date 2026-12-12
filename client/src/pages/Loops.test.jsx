@@ -30,6 +30,14 @@ describe('Loops action feedback (#8621)', () => {
     currentIteration: 0, lastRun: null,
   };
 
+  it('disables Run now while an iteration is executing', async () => {
+    getLoops.mockResolvedValueOnce([{ ...runningLoop, isExecuting: true }]);
+    render(<Loops />);
+    const run = await screen.findByRole('button', { name: 'Run now' });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', 'An iteration is running');
+  });
+
   it('exposes expanded state and keeps row actions outside its disclosure button', async () => {
     getLoops.mockResolvedValueOnce([runningLoop]);
     const user = userEvent.setup();
