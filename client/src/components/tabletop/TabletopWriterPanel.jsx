@@ -10,7 +10,7 @@
  * its issues and "Load into editor" hands it to the rules editor unsaved.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
@@ -26,19 +26,28 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
   const [result, setResult] = useState(null);
   const [kept, setKept] = useState(() => new Set());
   const [adding, setAdding] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   const inputId = `tabletop-writer-${target}`;
   const body = () => ({ target, ...(kind ? { kind } : {}), request: request.trim() });
 
   const showPrompt = async () => {
-    const next = await previewTabletopWriter(game.id, body(), silent).catch((err) => { toast.error(err.message); return null; });
-    if (next) setPreview(next);
+    const next = await previewTabletopWriter(game.id, body(), silent).catch((err) => {
+      if (mountedRef.current) toast.error(err.message);
+      return null;
+    });
+    if (mountedRef.current && next) setPreview(next);
   };
 
   const draft = async (event) => {
     event.preventDefault();
     if (running || !request.trim()) return;
     setRunning(true);
-    const next = await runTabletopWriter(game.id, body(), silent).catch((err) => { toast.error(`Writer failed: ${err.message}`); return null; });
+    const next = await runTabletopWriter(game.id, body(), silent).catch((err) => {
+      if (mountedRef.current) toast.error(`Writer failed: ${err.message}`);
+      return null;
+    });
+    if (!mountedRef.current) return;
     setRunning(false);
     if (!next) return;
     const items = next.components || next.sections || [];

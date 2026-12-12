@@ -62,9 +62,14 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
     const byId = new Map(result.jobs.map((j) => [j.componentId, j.jobId]));
     setGame((prev) => (prev ? {
       ...prev,
-      components: prev.components.map((c) => (byId.has(c.id)
-        ? { ...c, render: { jobId: byId.get(c.id), status: 'queued', mode: result.mode, error: null } }
-        : c)),
+      components: prev.components.map((c) => {
+        const jobId = byId.get(c.id);
+        if (!jobId) return c;
+        // A completion that already landed for this job (the slot's live
+        // subscription can beat this response) keeps its finished record.
+        if (c.render?.jobId === jobId && c.render.status === 'completed') return c;
+        return { ...c, render: { jobId, status: 'queued', mode: result.mode, error: null } };
+      }),
     } : prev));
   };
 

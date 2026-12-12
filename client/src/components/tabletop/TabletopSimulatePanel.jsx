@@ -7,9 +7,9 @@
  * Match `i` uses seed `seed + i`; the Play tab replays any of them.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, FlaskConical, Pause } from '../icons';
-import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
+import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
 const SLICE_MATCHES = 10;
@@ -24,19 +24,24 @@ export default function TabletopSimulatePanel({ game }) {
   const [players, setPlayers] = useState(range.min);
   const [matches, setMatches] = useState(TABLETOP_SIM_LIMITS.DEFAULT_MATCHES);
   const [seed, setSeed] = useState(1);
-  const [seats, setSeats] = useState(() => Array(8).fill(TABLETOP_BOTS[1]));
+  const [seats, setSeats] = useState(() => Array(TABLETOP_LIMITS.PLAYERS_MAX).fill(TABLETOP_BOTS[1]));
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
   const [previous, setPrevious] = useState(null);
   const [error, setError] = useState(null);
   const stopRef = useRef(false);
+  const mountedRef = useRef(true);
+  const playerCount = Math.min(range.max, Math.max(range.min, players));
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const run = async () => {
     setError(null);
     stopRef.current = false;
     let sim;
     try {
-      sim = createTabletopSimulation(game.rules, game, { matches, players, bots: seats.slice(0, players), seed });
+      sim = createTabletopSimulation(game.rules, game, {
+        matches, players: playerCount, bots: seats.slice(0, playerCount), seed,
+      });
     } catch (err) {
       setError(err.message);
       return;
@@ -45,11 +50,14 @@ export default function TabletopSimulatePanel({ game }) {
     setResult(null);
     setProgress({ completed: 0, total: sim.total });
     for (;;) {
+      if (!mountedRef.current) return;
       const step = sim.runBatch(SLICE_MATCHES);
+      if (!mountedRef.current) return;
       setProgress({ completed: step.completed, total: step.total });
       if (step.done || stopRef.current) break;
       await yieldToPaint();
     }
+    if (!mountedRef.current) return;
     setResult(sim.result());
     setProgress(null);
   };
@@ -63,7 +71,7 @@ export default function TabletopSimulatePanel({ game }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label htmlFor="tabletop-sim-players" className="mb-1 block text-xs text-gray-400">Players</label>
-            <select id="tabletop-sim-players" value={players} onChange={(e) => setPlayers(Number(e.target.value))} disabled={running} className={INPUT}>
+            <select id="tabletop-sim-players" value={playerCount} onChange={(e) => setPlayers(Number(e.target.value))} disabled={running} className={INPUT}>
               {Array.from({ length: range.max - range.min + 1 }, (_, i) => range.min + i).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
@@ -86,14 +94,19 @@ export default function TabletopSimulatePanel({ game }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {Array.from({ length: players }, (_, i) => (
+          {Array.from({ length: playerCount }, (_, i) => (
             <div key={i} className="min-w-[9rem]">
               <label htmlFor={`tabletop-sim-seat-${i}`} className="mb-1 block text-xs text-gray-400">Seat {i + 1}</label>
               <select
                 id={`tabletop-sim-seat-${i}`}
-                value={seats[i]}
+                value={seats[i] || TABLETOP_BOTS[1]}
                 disabled={running}
-                onChange={(e) => setSeats((s) => s.map((v, j) => (j === i ? e.target.value : v)))}
+                onChange={(e) => setSeats((s) => {
+                  const next = s.slice();
+                  while (next.length <= i) next.push(TABLETOP_BOTS[1]);
+                  next[i] = e.target.value;
+                  return next;
+                })}
                 className={INPUT}
               >
                 {TABLETOP_BOTS.map((bot) => <option key={bot} value={bot}>{TABLETOP_BOT_LABELS[bot]}</option>)}

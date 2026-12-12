@@ -16,6 +16,6 @@ export {
   tabletopRulesErrors,
 } from '../../../server/lib/tabletop/tabletopRules.js';
 export { createTabletopEngine } from '../../../server/lib/tabletop/tabletopEngine.js';
-export { TABLETOP_BOT, TABLETOP_BOTS, TABLETOP_BOT_LABELS, chooseTabletopMove } from '../../../server/lib/tabletop/tabletopBots.js';
+export { TABLETOP_BOT, TABLETOP_BOTS, TABLETOP_BOT_LABELS, chooseTabletopMove, tabletopDecisionRandom } from '../../../server/lib/tabletop/tabletopBots.js';
 export { TABLETOP_SIM_LIMITS, createTabletopSimulation } from '../../../server/lib/tabletop/tabletopSimulate.js';
 export { seededRandom } from '../../../server/lib/seededRandom.js';

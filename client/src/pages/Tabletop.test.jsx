@@ -62,6 +62,7 @@ vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: 
 
 import * as api from '../services/apiTabletop.js';
 import { starterTabletopRules } from '../lib/tabletop.js';
+import { playerRange } from '../components/tabletop/TabletopPlayPanel.jsx';
 import Tabletop from './Tabletop.jsx';
 
 const renderAt = (path) => render(
@@ -117,6 +118,12 @@ describe('Tabletop page', () => {
     expect(await screen.findByText(/no issues — ready to play/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(api.setTabletopRules).toHaveBeenCalledWith('tabletop-1', starterTabletopRules(baseGame), { silent: true }));
+  });
+
+  it('keeps a declared player count inside the playable range', () => {
+    expect(playerRange({ players: { min: 10, max: 12 } })).toEqual({ min: 10, max: 12 });
+    expect(playerRange({ players: { min: null, max: null } })).toEqual({ min: 2, max: 4 });
+    expect(playerRange({ players: { min: 3, max: 1 } })).toEqual({ min: 3, max: 3 });
   });
 
   it('plays a human move from the saved rules', async () => {

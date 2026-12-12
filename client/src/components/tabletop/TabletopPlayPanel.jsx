@@ -10,16 +10,20 @@
  * the player whose turn it is; hidden zones always show a count.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Pause, Play, RotateCcw, Undo2, User } from '../icons';
 import {
-  chooseTabletopMove, createTabletopEngine, seededRandom, TABLETOP_BOT_LABELS, TABLETOP_BOTS,
+  chooseTabletopMove, createTabletopEngine, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, tabletopDecisionRandom,
 } from '../../lib/tabletop.js';
 
 const BOT_DELAY_MS = 450;
 const HUMAN = 'human';
 const SEAT_LABELS = { [HUMAN]: 'Human', ...TABLETOP_BOT_LABELS };
+
+function seatKindAt(seats, index) {
+  return seats[index] || (index === 0 ? HUMAN : TABLETOP_BOTS[1]);
+}
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50';
 
@@ -38,9 +42,13 @@ export function useTabletopEngine(game) {
 }
 
 export function playerRange(game) {
-  const min = game.players.min || 2;
-  const max = Math.max(min, game.players.max || Math.max(min, 4));
-  return { min, max: Math.min(max, 8) };
+  const cap = TABLETOP_LIMITS.PLAYERS_MAX;
+  const min = Math.min(cap, Math.max(1, game.players.min || 2));
+  // An omitted maximum still offers a small table; a declared one is kept,
+  // and the maximum never falls below the minimum (a min above 8 used to
+  // produce an empty player dropdown).
+  const declared = game.players.max || Math.max(min, 4);
+  return { min, max: Math.min(cap, Math.max(min, declared)) };
 }
 
 export function NoEngine({ game, problem }) {
@@ -58,21 +66,20 @@ export default function TabletopPlayPanel({ game }) {
   const { engine, problem } = useTabletopEngine(game);
   const range = playerRange(game);
   const [players, setPlayers] = useState(range.min);
-  const [seats, setSeats] = useState(() => [HUMAN, ...Array(7).fill(TABLETOP_BOTS[1])]);
+  const [seats, setSeats] = useState(() => [HUMAN, ...Array(TABLETOP_LIMITS.PLAYERS_MAX - 1).fill(TABLETOP_BOTS[1])]);
   const [seed, setSeed] = useState(randomSeed);
   const [history, setHistory] = useState(null);
   const [paused, setPaused] = useState(false);
   const [moveError, setMoveError] = useState(null);
-  const botRand = useRef(null);
+  const playerCount = Math.min(range.max, Math.max(range.min, players));
 
   const state = history?.at(-1) || null;
-  const seatKind = state ? seats[state.current] : null;
+  const seatKind = state ? seatKindAt(seats, state.current) : null;
   const botTurn = Boolean(state && !state.over && seatKind !== HUMAN);
 
   const start = () => {
     setMoveError(null);
-    botRand.current = seededRandom((seed ^ 0x5bd1e995) >>> 0);
-    setHistory([engine.newMatch({ players, seed })]);
+    setHistory([engine.newMatch({ players: playerCount, seed })]);
     setPaused(false);
   };
 
@@ -91,7 +98,7 @@ export default function TabletopPlayPanel({ game }) {
   useEffect(() => {
     if (!botTurn || paused || !engine) return undefined;
     const timer = setTimeout(() => {
-      const move = chooseTabletopMove(engine, state, seatKind, botRand.current);
+      const move = chooseTabletopMove(engine, state, seatKind, tabletopDecisionRandom(state.seed, state.moves));
       if (!move) return;
       try {
         const next = engine.applyMove(state, move);
@@ -107,7 +114,7 @@ export default function TabletopPlayPanel({ game }) {
   const undo = () => setHistory((h) => {
     // Step back to the previous state where a human was to move.
     for (let i = h.length - 2; i >= 0; i -= 1) {
-      if (seats[h[i].current] === HUMAN && !h[i].over) return h.slice(0, i + 1);
+      if (seatKindAt(seats, h[i].current) === HUMAN && !h[i].over) return h.slice(0, i + 1);
     }
     return h.slice(0, 1);
   });
@@ -120,7 +127,7 @@ export default function TabletopPlayPanel({ game }) {
         <div className="grid gap-3 sm:grid-cols-[8rem_10rem_minmax(0,1fr)]">
           <div>
             <label htmlFor="tabletop-play-players" className="mb-1 block text-xs text-gray-400">Players</label>
-            <select id="tabletop-play-players" value={players} onChange={(e) => setPlayers(Number(e.target.value))} className={INPUT}>
+            <select id="tabletop-play-players" value={playerCount} onChange={(e) => setPlayers(Number(e.target.value))} className={INPUT}>
               {Array.from({ length: range.max - range.min + 1 }, (_, i) => range.min + i).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
@@ -129,13 +136,18 @@ export default function TabletopPlayPanel({ game }) {
             <input id="tabletop-play-seed" type="number" min={1} value={seed} onChange={(e) => setSeed(Math.max(1, Number(e.target.value) || 1))} className={INPUT} />
           </div>
           <div className="flex min-w-0 flex-wrap gap-2">
-            {Array.from({ length: players }, (_, i) => (
+            {Array.from({ length: playerCount }, (_, i) => (
               <div key={i} className="min-w-[9rem]">
                 <label htmlFor={`tabletop-seat-${i}`} className="mb-1 block text-xs text-gray-400">Player {i + 1}</label>
                 <select
                   id={`tabletop-seat-${i}`}
-                  value={seats[i]}
-                  onChange={(e) => setSeats((s) => s.map((v, j) => (j === i ? e.target.value : v)))}
+                  value={seatKindAt(seats, i)}
+                  onChange={(e) => setSeats((s) => {
+                    const next = s.slice();
+                    while (next.length <= i) next.push(TABLETOP_BOTS[1]);
+                    next[i] = e.target.value;
+                    return next;
+                  })}
                   className={INPUT}
                 >
                   {[HUMAN, ...TABLETOP_BOTS].map((kind) => <option key={kind} value={kind}>{SEAT_LABELS[kind]}</option>)}
@@ -172,7 +184,7 @@ export default function TabletopPlayPanel({ game }) {
 
 function MatchView({ engine, state, seats, onMove, moveError }) {
   const moves = engine.legalMoves(state);
-  const human = seats[state.current] === HUMAN;
+  const human = seatKindAt(seats, state.current) === HUMAN;
   const phase = engine.phases[state.phase];
   const maxRounds = engine.rules.end.maxRounds;
   const shared = engine.zones.filter((z) => z.owner === 'shared');
@@ -191,7 +203,7 @@ function MatchView({ engine, state, seats, onMove, moveError }) {
             <p className="text-white">
               <span className="font-semibold">Player {state.current + 1}</span>
               <span className="text-gray-400"> · {phase.name} · round {state.round} of {maxRounds}</span>
-              {!human ? <span className="ml-2 text-sm text-gray-400">({TABLETOP_BOT_LABELS[seats[state.current]]} thinking…)</span> : null}
+              {!human ? <span className="ml-2 text-sm text-gray-400">({TABLETOP_BOT_LABELS[seatKindAt(seats, state.current)]} thinking…)</span> : null}
             </p>
           )}
           {moveError ? <p role="alert" className="mt-2 text-sm text-port-error">{moveError}</p> : null}
@@ -226,7 +238,7 @@ function MatchView({ engine, state, seats, onMove, moveError }) {
               className={`min-w-0 space-y-2 rounded-xl border bg-port-card p-4 ${i === state.current && !state.over ? 'border-port-accent' : 'border-port-border'}`}
             >
               <h3 className="flex items-center gap-2 font-semibold text-white">
-                {seats[i] === HUMAN ? <User className="h-4 w-4" aria-hidden="true" /> : <Bot className="h-4 w-4" aria-hidden="true" />}
+                {seatKindAt(seats, i) === HUMAN ? <User className="h-4 w-4" aria-hidden="true" /> : <Bot className="h-4 w-4" aria-hidden="true" />}
                 Player {i + 1}
                 {state.over && state.winners.includes(i) && !state.draw ? <span className="text-xs font-normal text-port-success">winner</span> : null}
               </h3>
@@ -247,7 +259,7 @@ function MatchView({ engine, state, seats, onMove, moveError }) {
                   state={state}
                   zone={zone}
                   player={i}
-                  faceUp={zone.visibility === 'public' || (zone.visibility === 'owner' && (state.over || (i === state.current && seats[i] === HUMAN)))}
+                  faceUp={zone.visibility === 'public' || (zone.visibility === 'owner' && (state.over || (i === state.current && seatKindAt(seats, i) === HUMAN)))}
                 />
               ))}
             </section>
@@ -276,6 +288,7 @@ function ZoneView({ engine, state, zone, player, faceUp }) {
       <div className="mb-1 text-xs text-gray-400">{zone.name} · {cards.length}</div>
       {faceUp && cards.length ? (
         <ul className="flex flex-wrap gap-1">
+          {cards.length > 40 ? <li className="self-center text-xs text-gray-500">+{cards.length - 40} more</li> : null}
           {cards.slice(-40).map((card) => {
             const component = engine.component(card.componentId);
             return (

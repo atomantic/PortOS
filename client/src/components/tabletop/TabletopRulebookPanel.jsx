@@ -92,8 +92,14 @@ function SectionEditor({ game, section, index, count, mutate }) {
     event.preventDefault();
     if (!title.trim()) return;
     setSaving(true);
-    await patch({ title: title.trim(), body }, 'Section saved');
+    const next = await patch({ title: title.trim(), body }, 'Section saved');
     setSaving(false);
+    // The server trims. Adopt that text so a saved section does not stay dirty.
+    const saved = next?.rulebook?.find((s) => s.id === section.id);
+    if (saved) {
+      setTitle(saved.title);
+      setBody(saved.body);
+    }
   };
 
   return (

@@ -15,7 +15,12 @@ import { updateTabletopGame } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
-const numberOrNull = (v) => (v === '' ? null : Number(v));
+// Empty clears the field. Anything else must be a whole number the schema accepts.
+const intOrNull = (v, max) => {
+  if (v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : Number.NaN;
+};
 
 function draftFrom(game) {
   return {
@@ -37,20 +42,26 @@ export default function TabletopOverview({ game, mutate }) {
   const baseline = useMemo(() => draftFrom(game), [game]);
   const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
-  const playersInvalid = draft.minPlayers !== '' && draft.maxPlayers !== '' && Number(draft.minPlayers) > Number(draft.maxPlayers);
+  const minPlayers = intOrNull(draft.minPlayers, TABLETOP_LIMITS.PLAYERS_MAX);
+  const maxPlayers = intOrNull(draft.maxPlayers, TABLETOP_LIMITS.PLAYERS_MAX);
+  const playTimeMinutes = intOrNull(draft.playTimeMinutes, TABLETOP_LIMITS.PLAY_TIME_MAX);
+  const minAge = intOrNull(draft.minAge, TABLETOP_LIMITS.AGE_MAX);
+  const numbersInvalid = [minPlayers, maxPlayers, playTimeMinutes, minAge].some((n) => Number.isNaN(n));
+  const playersInvalid = !Number.isNaN(minPlayers) && !Number.isNaN(maxPlayers)
+    && minPlayers != null && maxPlayers != null && minPlayers > maxPlayers;
 
   const save = async (event) => {
     event.preventDefault();
-    if (!draft.name.trim() || playersInvalid) return;
+    if (!draft.name.trim() || playersInvalid || numbersInvalid) return;
     setSaving(true);
     const next = await mutate(() => updateTabletopGame(game.id, {
       name: draft.name.trim(),
       pitch: draft.pitch,
       theme: draft.theme,
       artStyle: draft.artStyle,
-      players: { min: numberOrNull(draft.minPlayers), max: numberOrNull(draft.maxPlayers) },
-      playTimeMinutes: numberOrNull(draft.playTimeMinutes),
-      minAge: numberOrNull(draft.minAge),
+      players: { min: minPlayers, max: maxPlayers },
+      playTimeMinutes,
+      minAge,
     }, silent), 'Saved');
     setSaving(false);
     if (next) setDraft(draftFrom(next));
@@ -86,6 +97,7 @@ export default function TabletopOverview({ game, mutate }) {
           </div>
         </div>
         {playersInvalid ? <p className="text-xs text-port-error">Min players must not exceed max players.</p> : null}
+        {numbersInvalid ? <p className="text-xs text-port-error">Players, play time and age must be whole numbers within their limits, or left blank.</p> : null}
         <div>
           <label htmlFor="tabletop-theme" className="mb-1 block text-xs text-gray-400">Theme and setting</label>
           <textarea id="tabletop-theme" value={draft.theme} onChange={set('theme')} maxLength={TABLETOP_LIMITS.STYLE_MAX} rows={2} className={INPUT} />
@@ -96,7 +108,7 @@ export default function TabletopOverview({ game, mutate }) {
         </div>
         <button
           type="submit"
-          disabled={!dirty || saving || !draft.name.trim() || playersInvalid}
+          disabled={!dirty || saving || !draft.name.trim() || playersInvalid || numbersInvalid}
           className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {saving ? 'Saving…' : 'Save'}
