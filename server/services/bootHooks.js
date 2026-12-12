@@ -24,6 +24,11 @@ import './featureAgents.js';
 import { registerAutoReviewCompletionListeners } from './musicVideo/autoReviewCompletionListeners.js';
 
 const agentManagement = () => import('./agent/agentManagement.js');
+const managedVisitors = () => import('./managedVisitors.js');
+const branchReconcile = () => import('./branchReconcile.js');
+const musicVideoRender = () => import('./musicVideo/render.js');
+const musicVideoExcerptRender = () => import('./musicVideo/excerptRender.js');
+const autonomousJobIncidents = () => import('./autonomousJobs/incidents.js');
 const tag = key => job => job.params?.[key];
 const musicProject = job => job.params?.musicVideo || job.params?.musicVideoProjectId;
 const collectionOwned = job => ['deckCard', 'moodBoardPoster', 'storyboardPanelRender', 'fableLoom', 'creativeDirector', 'spriteRef']
@@ -147,17 +152,26 @@ export const buildMediaBootWarmupLoads = (
 
 export const warmMediaBootHooks = (options) => warmModuleLoads(buildMediaBootWarmupLoads(), options);
 
+export const warmOtherBootHooks = (options) => warmModuleLoads([
+  ['Agent management', agentManagement],
+  ['Managed visitors', managedVisitors],
+  ['Branch reconciliation', branchReconcile],
+  ['Music Video render', musicVideoRender],
+  ['Music Video excerpt render', musicVideoExcerptRender],
+  ['Autonomous job incidents', autonomousJobIncidents],
+], options);
+
 export function registerBootHooks() {
   registerAutoReviewCompletionListeners();
   registerManagedVisitorCredentialRestore(async operation => {
-    const { getManagedVisitorBroker } = await import('./managedVisitors.js');
+    const { getManagedVisitorBroker } = await managedVisitors();
     return getManagedVisitorBroker().withLiveCredentialRestore(operation);
   });
   registerCosOrphanRecoveryHandlers({
     cleanupOrphanedAgents: async (...args) => (await agentManagement()).cleanupOrphanedAgents(...args),
     handleOrphanedTask: async (...args) => (await agentManagement()).handleOrphanedTask(...args),
   });
-  registerMergedBranchCleanup(async (...args) => (await import('./branchReconcile.js')).cleanupMerged(...args));
+  registerMergedBranchCleanup(async (...args) => (await branchReconcile()).cleanupMerged(...args));
   registerMediaRuntimeModules(mediaRuntimeLoaders);
   registerMediaJobTerminalHooks(mediaTerminalHooks.map(([matches, load, initialize]) => [
     matches, async () => initialize(await load()),
@@ -165,8 +179,8 @@ export function registerBootHooks() {
   // Render and excerpt recovery are boot-only. The modules stay off the static
   // boot closure so a leaf split in that pipeline does not saturate the cap (#17692).
   registerMusicVideoRecovery({
-    recoverRenders: () => import('./musicVideo/render.js').then(m => m.recoverStuckMusicVideoRenders()),
-    recoverExcerpts: () => import('./musicVideo/excerptRender.js').then(m => m.recoverStuckMusicVideoExcerpts()),
+    recoverRenders: () => musicVideoRender().then(m => m.recoverStuckMusicVideoRenders()),
+    recoverExcerpts: () => musicVideoExcerptRender().then(m => m.recoverStuckMusicVideoExcerpts()),
   });
-  registerAutonomousJobIncidentCleanup(async () => (await import('./autonomousJobs/incidents.js')).cleanStaleJobIncidentNotifications());
+  registerAutonomousJobIncidentCleanup(async () => (await autonomousJobIncidents()).cleanStaleJobIncidentNotifications());
 }
