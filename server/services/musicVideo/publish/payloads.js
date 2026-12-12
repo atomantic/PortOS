@@ -105,9 +105,10 @@ function youtubeDescription(kit, options) {
   const copy = text(kit.copy?.youtube?.description);
   const links = otherPosts(kit, options, copy, { exclude: ['youtube'] });
   const body = withLines(copy, links.lines);
-  // YouTube makes chapters from the description's timestamps; add them unless the copy already has them.
-  const chapters = Array.isArray(kit.chapters) && kit.chapters.length && !/(^|\n)0:00\s/.test(body) ? `\n\nChapters\n${chaptersText(kit.chapters)}` : '';
-  return { description: `${body}${chapters}`.trim(), crossLinks: links.carried };
+  // Hand-written timestamps already define chapters, even when the kit is opted in.
+  const appendChapters = options.includeChapters === true && Array.isArray(kit.chapters) && kit.chapters.length && !/^\s*0{1,2}:00\s/m.test(body);
+  const description = appendChapters ? withLines(body, ['Chapters', chaptersText(kit.chapters)]) : body;
+  return { description, crossLinks: links.carried };
 }
 
 const SUNO_CAPTION_MAX = 500;

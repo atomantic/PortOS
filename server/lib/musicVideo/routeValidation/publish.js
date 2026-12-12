@@ -207,6 +207,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   firstComment: kitText(10000),
   // LinkedIn, Facebook: put the full video and song links in a first comment (default on).
   linksComment: z.boolean(),
+  includeChapters: z.boolean(),
   // Facebook: turn on the post's AI label (default on).
   aiLabel: z.boolean(),
   territory: z.string().max(40),

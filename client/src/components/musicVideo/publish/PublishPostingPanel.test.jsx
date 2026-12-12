@@ -129,6 +129,18 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenLastCalledWith(target, { linksComment: false });
   });
 
+  it('offers generated YouTube chapters as an opt-in for this release', () => {
+    const publishing = hook();
+    render(<PublishPostingPanel project={project({ chapters: [{ startSec: 0, label: 'Intro' }] })} publishing={publishing} />);
+    expandAll();
+    const card = within(row('YouTube'));
+    const chapters = card.getByRole('checkbox', { name: 'Add chapters to the YouTube description' });
+    expect(chapters).not.toBeChecked();
+    fireEvent.click(chapters);
+    fireEvent.click(card.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('youtube', { includeChapters: true });
+  });
+
   it('turns on the Facebook AI label unless the director turns it off', () => {
     const publishing = hook();
     render(<PublishPostingPanel project={project()} publishing={publishing} />);

@@ -15,7 +15,7 @@ import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
 export const PUBLISH_TARGETS = [
-  { target: 'youtube', label: 'YouTube', note: 'The final render, with chapters, thumbnail and captions' },
+  { target: 'youtube', label: 'YouTube', note: 'The final render with thumbnail and captions' },
   { target: 'suno', label: 'Suno', note: 'Publishes the song with the cover and a link to the video' },
   { target: 'sunoHook', label: 'Suno Hook', note: 'A 9:16 cut (the newest by default) set to its window of the song. You press Post' },
   { target: 'x', label: 'X thread', note: 'Hook with the social video (up to 1080p), then the story, prompt and links' },
@@ -205,6 +205,15 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </select>));
   };
   if (VERTICAL_TARGETS.includes(target)) return <div className="grid sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
+  if (target === 'youtube' && kit.chapters?.length) {
+    return (
+      <label htmlFor={idFor('includeChapters')} className="flex min-h-11 items-center gap-2 text-xs">
+        <input id={idFor('includeChapters')} type="checkbox" checked={options.includeChapters === true}
+          onChange={(e) => setOption('includeChapters', e.target.checked)} />
+        Add chapters to the YouTube description
+      </label>
+    );
+  }
   if (target === 'sunoHook') {
     return (
       <div className="grid sm:grid-cols-2 gap-2 items-end">
