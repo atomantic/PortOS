@@ -6,9 +6,10 @@
  * the way every other harness's `<cli> models` answer is read.
  *
  * The Harnesses page also uses this probe. It passes the resolved command,
- * arguments and environment without needing a provider record (#8497).
+ * arguments without needing a provider record (#8497).
  */
 import { spawn } from '../../childProcess.js';
+import { cliProbeEnv } from '../../processEnv.js';
 import { withSpawnCwdEnv } from '../../spawnCwd.js';
 import { withCodexShippedModels } from './codexShippedModels.js';
 
@@ -18,9 +19,8 @@ const probeError = (probeFailure, message) => Object.assign(new Error(message), 
 /**
  * @param {string} command - the resolved (Windows-safe) executable.
  * @param {string[]} args - argv, expected to end in `app-server`.
- * @param {{ envVars?: NodeJS.ProcessEnv }|null} provider - only `envVars` is
- *   read (a toolkit provider record, or `null` for a bare harness probe with
- *   no per-record overrides — `services/provider/providerRuntimeInstaller.js`).
+ * @param {object|null} provider - provider identity and environment overrides,
+ *   or null for a bare Codex harness probe.
  * @param {{ timeoutMs?: number, label?: string }} [options]
  * @returns {Promise<string[]>} de-duplicated, non-hidden model ids, followed by
  *   any shipped preset id the CLI's (lagging) catalog does not list yet.
@@ -28,7 +28,7 @@ const probeError = (probeFailure, message) => Object.assign(new Error(message), 
 export function probeCodexModelsViaAppServer(command, args, provider, options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = options.label ?? `'${command} ${args.join(' ')}'`;
-  const childEnv = withSpawnCwdEnv({ ...process.env, ...provider?.envVars }, options.cwd);
+  const childEnv = withSpawnCwdEnv(cliProbeEnv(provider ?? { command: 'codex' }), options.cwd);
   return new Promise((resolve, reject) => {
     let settled = false;
     let child;

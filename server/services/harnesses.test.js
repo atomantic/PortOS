@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The npm-prefix probe shells out; PATH adoption is covered by lib/npmGlobalBin.test.js.
 const npmGlobalBin = vi.hoisted(() => ({ adoptNpmGlobalBinDir: vi.fn(async () => null) }));
@@ -483,13 +483,20 @@ describe('refreshHarnessModels', () => {
     expect(run).not.toHaveBeenCalledWith('opencode', ['models'], expect.anything());
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it('writes the harness catalog only to providers that draw from it', async () => {
+    vi.stubEnv('HOME', '/example/home');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault');
     const run = vi.fn(async (command, args) => (args[0] === 'models' ? OPENCODE_MODELS : '1.18.27'));
 
     const result = await refreshHarnessModels('opencode', { run, ...found });
 
     expect(result.ok).toBe(true);
     expect(result.models).toEqual(['opencode/big-pickle', 'opencode/mimo-v2.5-free']);
+    const [, , { env }] = run.mock.calls.find(([, args]) => args.includes('models'));
+    expect(env.HOME).toBe('/example/home');
+    expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
     expect(result.updated.sort()).toEqual(['opencode-zen-cli', 'opencode-zen-tui']);
     expect(providerService.updateProvider).toHaveBeenCalledTimes(2);
     for (const [, patch] of providerService.updateProvider.mock.calls) {

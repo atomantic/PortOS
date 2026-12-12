@@ -26,7 +26,7 @@ import { hasCredentialBootstrap, resolveCliSpawn } from '../lib/credentialBootst
 import { commandOutput } from '../lib/commandExists.js';
 import { compareHarnessVersions, parseHarnessModels, parseNpmLatestVersion } from '../lib/harnessOutput.js';
 import { isDerivedPreset } from '../lib/provider/providerGraphRecords.js';
-import { findCommandOnPath } from '../lib/processEnv.js';
+import { cliProbeEnv, findCommandOnPath } from '../lib/processEnv.js';
 import { primeOpencodeCatalogCache } from '../lib/opencodeCatalogCache.js';
 import { getOpencodeLocalProviderNamespace, isConfiguredDefaultModel } from '../lib/provider/providerModels.js';
 import { providerRuntimeKey } from '../lib/provider/providerPrerequisites.js';
@@ -369,20 +369,21 @@ export async function refreshHarnessModels(id, { run = commandOutput, providerId
     // `execFile` refuses. A credentialed bucket skips the PATH walk (`resolveCliSpawn`
     // resolves the bootstrap binary's shim).
     const resolved = group.probeAs ? null : await findCommand(runtime.command);
+    const env = cliProbeEnv(group.probeAs ?? { command: runtime.command });
     if (listModelsImpl) {
       // A harness-specific lister owns its spawn shape; per-bucket so one credential's
       // failure doesn't fail the others.
       const listed = await listModelsImpl({
         probeAs: group.probeAs,
         resolvedCommand: resolved || runtime.command,
-        env: process.env,
+        env,
         timeoutMs: MODELS_PROBE_TIMEOUT_MS,
       }).catch((err) => ({ error: err?.message || `${runtime.label} failed to list its models.` }));
       if (Array.isArray(listed) && listed.length > 0) return { group, listed };
       return { group, failure: Array.isArray(listed) ? `${runtime.label} returned no models.` : listed.error };
     }
-    const probe = resolveCliSpawn(group.probeAs, resolved || runtime.command, [...runtime.modelsArgs], process.env);
-    const listed = parseHarnessModels(runtime.id, await run(probe.command, probe.args, { timeoutMs: MODELS_PROBE_TIMEOUT_MS }));
+    const probe = resolveCliSpawn(group.probeAs, resolved || runtime.command, [...runtime.modelsArgs], env);
+    const listed = parseHarnessModels(runtime.id, await run(probe.command, probe.args, { timeoutMs: MODELS_PROBE_TIMEOUT_MS, env }));
     if (listed.length > 0) return { group, listed };
     // Name what RAN; only send the user to a terminal when one could help (not for a credentialed harness).
     const ran = `\`${probe.command} ${probe.args.join(' ')}\` returned no models.`;

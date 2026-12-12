@@ -329,7 +329,10 @@ describe('credentialBootstrap', () => {
 });
 
 describe('resolveBootstrapEnv', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
   const profile = { safetyProfile: PUBLIC_REVIEW_GATE_EXECUTION_PROFILE };
   const record = (id, script) => ({ id, credentialBootstrap: {
     command: 'never-run-wrapper', envCommand: [process.execPath, '-e', script],
@@ -351,6 +354,21 @@ describe('resolveBootstrapEnv', () => {
     const changed = record(provider.id, 'console.log("ANTHROPIC_AUTH_TOKEN=changed")');
     expect((await resolveBootstrapEnv(changed, profile)).ANTHROPIC_AUTH_TOKEN).toBe('changed');
     expect(spawn).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the cloud profile and explicit settings while dropping server credentials', async () => {
+    vi.stubEnv('AWS_PROFILE', 'example-profile');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault');
+    vi.stubEnv('OPENAI_API_KEY', 'example-openai');
+    const provider = {
+      ...record('cloud-profile-example', [
+        'if (process.env.PRIVACY_VAULT_KEY || process.env.OPENAI_API_KEY) process.exit(1);',
+        'console.log("MINTED=" + process.env.AWS_PROFILE + "/" + process.env.BOOTSTRAP_ACCOUNT);',
+      ].join(' ')),
+      envVars: { BOOTSTRAP_ACCOUNT: 'example-account' },
+    };
+
+    await expect(resolveBootstrapEnv(provider)).resolves.toEqual({ MINTED: 'example-profile/example-account' });
   });
 
   it('passes the review deadline and cancellation signal to credential preparation', async () => {

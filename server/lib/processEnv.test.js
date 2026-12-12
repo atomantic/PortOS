@@ -2,7 +2,22 @@ import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, delimiter, dirname, join } from 'path';
-import { adoptPathDirs, buildSafeCliBaseEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
+import { adoptPathDirs, buildSafeCliBaseEnv, cliProbeEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
+
+describe('cliProbeEnv', () => {
+  it('keeps the selected vendor auth and runtime keys with explicit overrides', () => {
+    const env = {
+      Path: '/example/bin', PATHEXT: '.EXE;.CMD', HOME: '/example/home',
+      OPENAI_API_KEY: 'example-openai', ANTHROPIC_API_KEY: 'example-anthropic',
+      PGPASSWORD: 'example-db', PRIVACY_VAULT_KEY: 'example-vault', PORTOS_API_TOKEN: 'example-portos',
+    };
+    const probe = cliProbeEnv({ command: 'codex', envVars: { HOME: '/example/config', PRESET_FLAG: 'on' } }, null, env);
+    expect(probe).toEqual({
+      Path: '/example/bin', PATHEXT: '.EXE;.CMD', HOME: '/example/config',
+      OPENAI_API_KEY: 'example-openai', PRESET_FLAG: 'on',
+    });
+  });
+});
 
 describe('softwareInstallerEnv', () => {
   it('disables Homebrew auto-updates and implicit dependent upgrades', () => {

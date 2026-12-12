@@ -44,10 +44,9 @@ import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';
 import { adoptNpmGlobalBinDir, inspectNpmGlobalCommand } from '../../lib/npmGlobalBin.js';
-import { artifactDownloadEnv, findCommandOnPath, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
+import { artifactDownloadEnv, cliProbeEnv, findCommandOnPath, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
 import { PROVIDER_VENDORS } from '../../lib/provider/providerVendors.js';
 import { isTestRunner } from '../../lib/runtimeEnv.js';
-import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../../lib/aiToolkit/internal/windowsSafeSpawn.js';
 
 // Stand-in for `findCommandOnPath` OR `commandOutput` when a real PATH scan /
 // spawn is skipped (below) — both answer "nothing to report" (`null`) on any
@@ -136,14 +135,8 @@ const RUNTIME_ROWS = [
         import('../../lib/credentialBootstrap.js'),
         import('../../lib/aiToolkit/internal/codexModelListProbe.js'),
       ]);
-      const spawned = resolveCliSpawn(probeAs, resolvedCommand, ['app-server'], env);
-      const isWin32 = process.platform === 'win32';
-      const resolvedBin = resolveWindowsExecutable(spawned.command, isWin32, env) || spawned.command;
-      const { command, args } = prepareWindowsSafeSpawn(resolvedBin, spawned.args, isWin32);
-      // No toolkit `provider` record at this layer — the harness probe runs
-      // under the ambient/bootstrap `env` already resolved above, with no
-      // per-record `envVars` overlay to merge.
-      return probeCodexModelsViaAppServer(command, args, null, { timeoutMs, label: `'${spawned.command} ${spawned.args.join(' ')}'` });
+      const { command, args } = resolveCliSpawn(probeAs, resolvedCommand, ['app-server'], env);
+      return probeCodexModelsViaAppServer(command, args, probeAs, { timeoutMs });
     },
   },
   {
@@ -296,7 +289,8 @@ async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSp
   // `where <cmd>` can select npm's extensionless POSIX shim before the working
   // `.cmd` wrapper on Windows. The filesystem resolver gives us the real
   // executable; prepareCliSpawn then probes that same safe launch shape.
-  const versionProbe = resolved ? prepareCliSpawn(resolved, ['--version']) : null;
+  const env = cliProbeEnv(runtime);
+  const versionProbe = resolved ? prepareCliSpawn(resolved, ['--version'], env) : null;
   // ONE probe contract: `commandOutput` answers the `--version` banner as a
   // STRING, or `null` when the binary could not run. Availability and version
   // both come from that single child — `parseHarnessVersion` already answers
@@ -305,7 +299,7 @@ async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSp
   // outside the contract (an injected probe answering a bare boolean) fails
   // SAFE as not-installed instead of reporting a `false` as present.
   const probed = versionProbe
-    ? await probeCommand(versionProbe.command, versionProbe.args, { timeoutMs: PROBE_TIMEOUT_MS })
+    ? await probeCommand(versionProbe.command, versionProbe.args, { timeoutMs: PROBE_TIMEOUT_MS, env })
     : null;
   const installed = typeof probed === 'string';
   const { parseHarnessVersion } = await import('../../lib/harnessOutput.js');

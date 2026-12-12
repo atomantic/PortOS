@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Server } from '../lib/realtime/server.js';
@@ -38,6 +38,8 @@ describe('shell:start payload validation', () => {
     commandOutput.mockReset();
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it('validates the saved shell speed, records only the request and refuses unsupported authentication', async () => {
     const provider = { id: 'codex-tui', type: 'tui', command: 'codex', codexAuthMode: 'chatgpt', defaultModel: 'alpha', executionOptions: { serviceTier: 'fast' } };
     getProviderById.mockResolvedValue(provider);
@@ -63,10 +65,12 @@ describe('shell:start payload validation', () => {
         }),
       },
     });
+    vi.stubEnv('PORTOS_API_TOKEN', 'example-portos');
     commandOutput.mockResolvedValue('opencode v2.4.1');
     const { handlers, socket } = setup();
     await handlers['shell:start']({ providerId: 'opencode-splash-tui', cwd: '/tmp/project' });
     expect(commandOutput).toHaveBeenCalledWith(expect.stringMatching(/opencode(?:\.exe|\.cmd)?$/i), ['--version'], expect.objectContaining({ cwd: '/tmp/project' }));
+    expect(commandOutput.mock.lastCall[2].env).not.toHaveProperty('PORTOS_API_TOKEN');
     const [, opts] = createShellSession.mock.calls[0];
     expect(opts.initialCommand).toMatch(/ --standalone --continue$/);
     expect(opts.initialCommand).not.toMatch(/--(?:agent|model)|fixture-key/);

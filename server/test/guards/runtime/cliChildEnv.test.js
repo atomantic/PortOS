@@ -14,7 +14,6 @@ describe('no spawn site rebuilds the CLI child env by hand', () => {
   // Files allowed to compose the tuple themselves, each with the reason.
   const EXEMPT = new Map([
     ['lib/cliChildEnv.js', 'this module IS the shared composer'],
-    ['lib/aiToolkit/internal/codexModelListProbe.js', 'metadata-only JSON-RPC probe; no inference or workspace writes'],
   ]);
 
   // Two independent markers, because either one alone has a blind spot: a new

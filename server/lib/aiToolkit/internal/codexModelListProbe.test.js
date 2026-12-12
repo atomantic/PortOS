@@ -1,11 +1,14 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { withCodexShippedModels } from './codexShippedModels.js';
 import { EventEmitter } from 'events';
 
 // A fake child speaks the JSON-RPC handshake back, so this pins the PROTOCOL
 // (initialize → initialized + model/list, hidden filtering, error/timeout/exit
 // handling) rather than whether `codex` happens to be installed.
-vi.mock('../../childProcess.js', () => ({ spawn: vi.fn() }));
+vi.mock('../../childProcess.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  spawn: vi.fn(),
+}));
 const { spawn } = await import('../../childProcess.js');
 const { probeCodexModelsViaAppServer } = await import('./codexModelListProbe.js');
 
@@ -18,25 +21,26 @@ function fakeChild() {
 }
 
 describe('probeCodexModelsViaAppServer', () => {
-  it('merges a provider record\'s envVars over process.env for the spawned child', async () => {
-    const child = fakeChild();
-    spawn.mockReturnValue(child);
+  afterEach(() => vi.unstubAllEnvs());
 
-    probeCodexModelsViaAppServer('codex', ['app-server'], { envVars: { OPENAI_API_KEY: 'example-key' } });
+  it.each([null, { command: 'codex', envVars: { OPENAI_API_KEY: 'example-override' } }])(
+    'lists models with only the selected vendor credentials (provider %j)',
+    async (provider) => {
+      vi.stubEnv('OPENAI_API_KEY', 'example-ambient');
+      vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault');
+      const child = fakeChild();
+      spawn.mockReturnValue(child);
 
-    const [, , spawnOptions] = spawn.mock.calls[0];
-    expect(spawnOptions.env).toMatchObject({ ...process.env, OPENAI_API_KEY: 'example-key' });
-  });
+      const pending = probeCodexModelsViaAppServer('codex', ['app-server'], provider);
 
-  it('runs under plain process.env when there is no provider record (a bare harness probe)', async () => {
-    const child = fakeChild();
-    spawn.mockReturnValue(child);
-
-    probeCodexModelsViaAppServer('codex', ['app-server'], null);
-
-    const [, , spawnOptions] = spawn.mock.calls[0];
-    expect(spawnOptions.env).toEqual(process.env);
-  });
+      const [, , { env }] = spawn.mock.lastCall;
+      expect(env.OPENAI_API_KEY).toBe(provider?.envVars.OPENAI_API_KEY ?? 'example-ambient');
+      expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+      child.stdout.emit('data', JSON.stringify({ id: 1, result: {} }) + '\n');
+      child.stdout.emit('data', JSON.stringify({ id: 2, result: { data: ['example-model'] } }) + '\n');
+      await expect(pending).resolves.toContain('example-model');
+    },
+  );
 
   it('drives initialize → initialized + model/list, filters hidden entries, and de-dupes', async () => {
     const child = fakeChild();
