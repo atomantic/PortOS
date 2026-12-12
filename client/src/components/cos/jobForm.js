@@ -104,10 +104,10 @@ export function validateJobForm(form, { providers, activeProviderId, providerRes
 }
 
 // Request body for create and update. `locked` holds the values a surface fixes (e.g. an app's id).
-export function jobFormPayload(form, locked = {}) {
+export function jobFormPayload(form, locked = {}, options) {
   return normalizeJobPayload({
     ...form,
     name: form.name.trim(),
     ...locked
-  });
+  }, options);
 }

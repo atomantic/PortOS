@@ -6,9 +6,6 @@ export const JOB_TYPE_OPTIONS = [
   { value: 'shell', label: 'Shell Command' }
 ];
 
-// App scope, provider/model override, and prompt template only apply to
-// AI-agent jobs — shell/script jobs run a fixed command and never reach the
-// AI runner.
 export const isAgentJobType = (type) => type !== 'shell' && type !== 'script';
 
 // Interval-mode job with the no-recurrence cadence: never due, never scheduled,
@@ -23,7 +20,7 @@ export const BRIEFING_CONFIG_OPTIONS = [
   { key: 'dailyImage', label: 'Daily Image', desc: 'Generate an image via Stable Diffusion (requires image gen API)' }
 ];
 
-export function normalizeJobPayload(formData) {
+export function normalizeJobPayload(formData, { usesProvider = false } = {}) {
   const payload = { ...formData };
   if (isAgentJobType(payload.type)) {
     payload.command = null;
@@ -34,10 +31,11 @@ export function normalizeJobPayload(formData) {
     // appId left over from when the job was an agent type — otherwise the saved
     // job shows a misleading app badge while executing in root.
     payload.appId = null;
-    // Provider/model/effort overrides only apply to AI-agent jobs — clear any
-    // leftover selection so a shell/script job doesn't carry a misleading AI badge.
-    payload.providerId = null;
-    payload.model = null;
+    // Some script handlers call a provider directly, without agent execution settings.
+    if (payload.type !== 'script' || !usesProvider) {
+      payload.providerId = null;
+      payload.model = null;
+    }
     payload.effort = null;
     if (payload.executionOptions !== undefined) payload.executionOptions = {};
     payload.dataInputs = [];

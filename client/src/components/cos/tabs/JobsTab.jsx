@@ -155,7 +155,7 @@ export default function JobsTab() {
               job={job}
               recordLabel={jobLabels.get(job.id)}
               apps={apps}
-              providers={providers}
+              providers={job.usesProvider ? rawProviders : providers}
               activeProviderId={activeProviderId}
               timezone={timezone}
               dataInputCatalog={dataInputCatalog}
