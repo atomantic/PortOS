@@ -9,7 +9,9 @@
  * a workflow called by release.yml cannot hold `issues: write`): a red run writes
  * the failing jobs and the merges since the last GREEN run to the step summary and
  * retries failed jobs before opening a "main is red" issue. A conclusive
- * green run closes the open issue. A cancelled run changes nothing.
+ * green run closes the open issue. A cancelled run changes nothing. A run that is green
+ * only on a re-run files its first-attempt test failures as `Flaky on main: <file>`
+ * issues (scripts/lib/flakyTestRecorder.js).
  *
  * CI run and job state must be readable before changing the alert. Compare
  * lookups are diagnostic and best-effort. An unreadable base
@@ -26,6 +28,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   currentRunTargetFromEnv, fetchRunJobOutcomes, formatFailedJob, githubJson, githubRequest, isCapacityOnly, isSuccess,
 } from './lib/githubActionsApi.js';
+import { recordFlakyTests } from './lib/flakyTestRecorder.js';
 import { safeWorkflowText, writeStepSummary } from './lib/githubOutput.js';
 
 /** The compare API pages at 100 commits; a day's merges plus their parents fit. */
@@ -344,7 +347,10 @@ export async function reportMainHealth({
     report = `Green on attempt ${runAttempt}. ${detail}`;
     logger.log(report);
     writeSummary(report);
-    return { ...noChange, report };
+    // A green re-run hides the flake; leave one tracking issue per failing test file (#23029).
+    const flaky = await recordFlakyTests({ fetchImpl, target, runId, runAttempt, runUrl, logger });
+    if (flaky.summary) writeSummary(flaky.summary);
+    return { ...noChange, report, syncFailed: !flaky.ok };
   }
 
   let issueBody = '';

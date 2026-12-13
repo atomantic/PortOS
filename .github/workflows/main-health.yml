@@ -44,7 +44,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `issues: write` creates, updates and closes the one issue; `actions: write`
-    # lists jobs and requests a failed-job rerun. Nothing here writes code, checks or releases.
+    # lists jobs, reads first-attempt job logs and requests a failed-job rerun. Filing a flaky-test
+    # issue needs nothing beyond these. Nothing here writes code, checks or releases.
     permissions:
       contents: read
       actions: write
