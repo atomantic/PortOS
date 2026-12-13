@@ -8,6 +8,7 @@ import react from '../../vite.react.js';
 import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
+import { ASYNC_UTIL_TIMEOUT_MS } from '../test/timeouts.js';
 
 const chrome = resolveTestChrome();
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -198,15 +199,25 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=0`);
       const main = page.locator('#fixture-main');
       await main.evaluate(element => { element.scrollTop = 300; });
-      const selected = page.getByRole('tab', { selected: true });
-      await selected.evaluate(element => element.focus({ preventScroll: true }));
+      const initial = page.getByRole('tab', { name: 'Example section 0', selected: true, exact: true });
+      expect(await tabIsInsideStrip(initial)).toBe(true);
+      await initial.evaluate(element => element.focus({ preventScroll: true }));
+      const strip = page.getByRole('tablist');
+      await strip.evaluate(element => {
+        window.tabScrollEnded = false;
+        element.addEventListener('scrollend', () => { window.tabScrollEnded = true; }, { once: true });
+      });
       await page.keyboard.press('End');
-      await expect.poll(() => tabIsInsideStrip(selected)).toBe(true);
+      await expect.poll(() => page.evaluate(() => window.tabScrollEnded), {
+        message: 'Expected the tab strip to finish scrolling after End',
+        timeout: ASYNC_UTIL_TIMEOUT_MS,
+      }).toBe(true);
+      const selected = page.getByRole('tab', { name: 'Example section 11', selected: true, exact: true });
+      expect(await tabIsInsideStrip(selected)).toBe(true);
       expect(await selected.textContent()).toBe('Example section 11');
       expect(await main.evaluate(element => element.scrollTop)).toBe(300);
       expect(await page.evaluate(() => window.tabScrollBehaviors)).toEqual([reducedMotion === 'reduce' ? 'instant' : 'smooth']);
 
-      const strip = page.getByRole('tablist');
       await strip.locator('..').getByRole('button', { name: 'Scroll tabs left' }).evaluate(button => button.click());
       await expect.poll(() => tabIsInsideStrip(selected)).toBe(false);
       expect(await selected.textContent()).toBe('Example section 11');
