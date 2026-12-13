@@ -76,7 +76,7 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
               export const getJobSkill = async (name) => ({ content: '# ' + name, jobName: 'Job ' + name, jobId: 'job-' + name, category: 'maintenance', interval: 'daily' });
               const none = async () => ({});
               export const createPrompt = none, savePrompt = none, deletePrompt = none, previewPrompt = none, getPromptUsage = none,
-                createPromptVariable = none, savePromptVariable = none, deletePromptVariable = none, saveJobSkill = none, previewJobSkill = none;
+                createPromptVariable = none, savePromptVariable = none, deletePromptVariable = none, saveJobSkill = none, deleteJobSkill = none, previewJobSkill = none;
             `;
             if (id === '\0prompt-providers') return 'export const getProviders = async () => ({ providers: [], activeProvider: null });';
             if (id === '\0prompt-tabs-header') return 'export default function SettingsTabsHeader() { return null; }';
