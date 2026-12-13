@@ -99,6 +99,30 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('commitsSince against a real repository'
     expect(await commitsSince(repo, SINCE, { committerEmail: [PINNED.email, 'other@example.com'] })).toBe(2);
   });
 
+  it('counts a commit under the identity git derives when no user.email is configured', async () => {
+    // No config key anywhere: git takes the identity from the environment, as an unconfigured install does.
+    const emptyConfig = join(sandbox.scratch, 'empty-gitconfig');
+    await writeFile(emptyConfig, '');
+    const keys = ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE'];
+    const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    try {
+      await git(['config', '--unset', 'user.email']);
+      await git(['config', '--unset', 'user.name']);
+      Object.assign(process.env, {
+        GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_SYSTEM: emptyConfig,
+        GIT_COMMITTER_NAME: 'Env Agent', GIT_COMMITTER_EMAIL: 'env-agent@example.com', GIT_COMMITTER_DATE: INSIDE,
+        GIT_AUTHOR_NAME: 'Env Agent', GIT_AUTHOR_EMAIL: 'env-agent@example.com', GIT_AUTHOR_DATE: INSIDE,
+      });
+      await commitFile('env.txt', {});
+      expect(await commitsSince(repo, SINCE)).toBe(1);
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
   it('is unknown, never zero, when no committer identity resolves', async () => {
     await commitFile('mine.txt', agentEnv(INSIDE));
     await git(['config', 'user.email', '']);

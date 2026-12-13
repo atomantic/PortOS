@@ -13,16 +13,19 @@ import { resolveRemoteDefaultRef } from './primaryCheckoutGuard.js';
 
 /**
  * The committer emails that count as this run's own: every explicit one the caller knows (the spawn
- * env's `GIT_COMMITTER_EMAIL`), plus the checkout's effective `user.email`, since a commit made under
- * the checkout's identity inside the run's own checkout is still local work. Empty when none resolves.
+ * env's `GIT_COMMITTER_EMAIL`), plus the identity git itself would commit with in the checkout
+ * (`git var GIT_COMMITTER_IDENT`), since a commit made under the checkout's identity inside the
+ * run's own checkout is still local work. Empty when none resolves.
  */
 async function resolveCommitterEmails(workspacePath, committerEmail) {
   const explicit = (Array.isArray(committerEmail) ? committerEmail : [committerEmail])
     .filter(email => typeof email === 'string' && email.trim())
     .map(email => email.trim());
-  const result = await execGit(['config', '--get', 'user.email'], workspacePath, { ignoreExitCode: true, timeout: 10_000 })
+  // The address git itself would stamp on a commit here: it also comes from the environment or the
+  // user and host name, so `user.email` alone is not enough.
+  const result = await execGit(['var', 'GIT_COMMITTER_IDENT'], workspacePath, { ignoreExitCode: true, timeout: 10_000 })
     .catch(() => null);
-  const configured = result?.exitCode === 0 ? result.stdout.trim() : '';
+  const configured = result?.exitCode === 0 ? /<([^<>]+)>/.exec(String(result.stdout))?.[1]?.trim() || '' : '';
   return [...new Set(configured ? [...explicit, configured] : explicit)];
 }
 

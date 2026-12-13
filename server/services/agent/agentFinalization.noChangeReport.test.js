@@ -25,7 +25,7 @@ vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
 const resolveForgeForRepoMock = vi.fn();
 vi.mock('../forgeAuth.js', () => ({
   resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args),
-  resolveForgeTokenEnv: vi.fn(async () => ({})),
+  resolveForgeTokenEnv: vi.fn(async () => ({})), resolveForgeTokenState: vi.fn(async () => ({ overlay: {}, pinned: false })),
 }));
 vi.mock('../git/status.js', () => ({
   getDefaultBranch: vi.fn(async () => 'main'),

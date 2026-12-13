@@ -50,6 +50,7 @@ import { mergeGateOwed } from '../../lib/mergeGateContract.js';
 import { probePrForBranch } from '../prProbe.js';
 import { getBranch } from '../git/status.js';
 import { resolveForgeTokenEnv } from '../forgeAuth.js';
+import { recordRunCommitterEmail } from './agentRunIdentity.js';
 import { spawnTuiSessionViaRunner, classifyRunnerSpawnFailure, RUNNER_SPAWN_REFUSED, RUNNER_SPAWN_AMBIGUOUS } from '../cos/cosRunnerClient.js';
 import { providerSuppliesGithubToken } from '../../lib/provider/providerModels.js';
 import { isPublicReviewRestrictedProfile } from '../../lib/agent/agentExecutionProfiles.js';
@@ -159,6 +160,9 @@ export async function createAgentTuiSession({
   const env = restricted
     ? buildCliChildEnv({ before: credentialEnv, provider: launchProvider, model, cwd, guard: true, safetyProfile })
     : { ...composeProviderEnv({ before: credentialEnv, provider: launchProvider, model }), ...agentGuardEnv() };
+  // Not awaited: session creation must reach the shell service within the same microtask turns, and
+  // the record is only read at completion. It never rejects.
+  void recordRunCommitterEmail(agentId, env);
   // How this session identifies itself in the Shell UI and the session registry.
   // Identical for all three spawn shapes below — an attached human sees the same
   // tab whichever one opened the PTY.

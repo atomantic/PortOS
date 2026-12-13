@@ -502,10 +502,14 @@ describe('spawnTuiAgent runtime', () => {
     let resolveComplete;
     const completeDone = new Promise((r) => { resolveComplete = r; });
     vi.mocked(agentLifecycle.finalizeAgent).mockImplementation(async () => { resolveComplete(); });
-    vi.mocked(gitService.resolveForgeTokenEnv).mockResolvedValueOnce({ GH_TOKEN: 'ghp_pinned_owner_token' });
+    vi.mocked(gitService.resolveForgeTokenEnv).mockResolvedValueOnce({ GH_TOKEN: 'ghp_pinned_owner_token', GIT_COMMITTER_EMAIL: 'pinned@example.com' });
 
     runSpawn({ workspacePath: '/tmp/ws' });
     await flushMicrotasks();
+
+    // The identity the session is spawned with is recorded for completion-time commit probes.
+    const { recordRunCommitterEmail } = await import('./agentRunIdentity.js');
+    expect(recordRunCommitterEmail).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ GIT_COMMITTER_EMAIL: 'pinned@example.com' }));
 
     // Resolved against the agent's workspace and folded into the session env.
     expect(gitService.resolveForgeTokenEnv).toHaveBeenCalledWith('/tmp/ws');

@@ -360,12 +360,22 @@ async function resolveForgeCredentials(dir, { timeoutMs, signal, pinned }) {
  * @returns {Promise<{ GH_TOKEN?: string, GH_ENTERPRISE_TOKEN?: string, GH_HOST?: string, GIT_AUTHOR_NAME?: string, GIT_AUTHOR_EMAIL?: string,
  *                     GIT_COMMITTER_NAME?: string, GIT_COMMITTER_EMAIL?: string }>}
  */
-export async function resolveForgeTokenEnv(dir, { timeoutMs = 10000, forgeAccount = null, githubAccount = null } = {}) {
+export async function resolveForgeTokenEnv(dir, options = {}) {
+  return (await resolveForgeTokenState(dir, options)).overlay;
+}
+
+/**
+ * `resolveForgeTokenEnv` plus whether a forge account was pinned for the checkout, so a caller can
+ * tell "no pin" from "pinned, but the identity lookup yielded no committer email" (the latter is
+ * unknown, not an absence of an override).
+ * @returns {Promise<{ overlay: object, pinned: boolean }>}
+ */
+export async function resolveForgeTokenState(dir, { timeoutMs = 10000, forgeAccount = null, githubAccount = null } = {}) {
   if (githubAccount) {
     // Preserve the explicit account API while sharing launch identity checks
     // with inbox tasks; this selector alone carries no automation policy grant.
     const { resolveNotificationAgentEnv } = await import('./github/githubNotificationAgentAuth.js');
-    return resolveNotificationAgentEnv({ metadata: { githubAccount } });
+    return { overlay: await resolveNotificationAgentEnv({ metadata: { githubAccount } }), pinned: true };
   }
   // Keep the whole lookup inside the agent-spawn budget. The shared abort signal
   // kills whichever gh subprocess is active when the outer budget expires and
@@ -394,9 +404,10 @@ export async function resolveForgeTokenEnv(dir, { timeoutMs = 10000, forgeAccoun
   const minted = resolved?.host && resolved.env !== process.env;
   const tokenKey = minted ? tokenKeyForHost(resolved.host) : null;
   const token = tokenKey ? resolved.env[tokenKey] : null;
-  if (!token) return {};
+  const pinned = !!pinState.account;
+  if (!token) return { overlay: {}, pinned };
   const identity = resolved.identity;
-  return {
+  const overlay = {
     GH_HOST: resolved.host,
     [tokenKey]: token,
     ...(identity ? {
@@ -406,6 +417,7 @@ export async function resolveForgeTokenEnv(dir, { timeoutMs = 10000, forgeAccoun
       GIT_COMMITTER_EMAIL: identity.email,
     } : {}),
   };
+  return { overlay, pinned };
 }
 
 // Scope probe results, keyed by a digest of the token so the secret itself is

@@ -46,6 +46,7 @@ import { analyzeAgentFailureOnResidue } from './agentFailureClass.js';
 import { appendRunEvent } from './agentRunEventLog.js';
 import { toEpochMs } from '../../lib/gitCommitProbe.js';
 import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
+import { recordRunCommitterEmail } from './agentRunIdentity.js';
 import { providerSuppliesGithubToken } from '../../lib/provider/providerModels.js';
 import { canTypeSlashCommands } from '../../lib/slashdoInvocation.js';
 import { composeProviderEnv } from '../../lib/cliChildEnv.js';
@@ -280,6 +281,12 @@ export async function spawnViaRunner(agentId, task, opts) {
 
   let result;
   try {
+    const runnerEnv = composeProviderEnv({
+      before: { ...forgeTokenEnv, ...claudeSettingsEnv, ...agentApiEnv },
+      provider: await resolveSplashHarnessContext(provider, model),
+      model,
+    });
+    await recordRunCommitterEmail(agentId, runnerEnv);
     result = await spawnAgentViaRunner({
       agentId,
       taskId: task.id,
@@ -294,11 +301,7 @@ export async function spawnViaRunner(agentId, task, opts) {
       // override wins, and the OpenCode declared-models map after it so the
       // injected `--model ollama/<id>` is accepted (#2243/#2190 — this path was
       // the site that sweep originally missed).
-      envVars: composeProviderEnv({
-        before: { ...forgeTokenEnv, ...claudeSettingsEnv, ...agentApiEnv },
-        provider: await resolveSplashHarnessContext(provider, model),
-        model,
-      }),
+      envVars: runnerEnv,
       cliCommand: cliConfig.command,
       cliArgs: cliConfig.args
     });
@@ -687,7 +690,7 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
     const runStartedAt = toEpochMs(agent.startedAt);
     let effectiveSuccess = success;
     if (!effectiveSuccess && task?.id && !agent.startupErrorAnalysis && !fallbackAnalysis) {
-      const commitFound = workspacePath && await committedDuringRunAsRun(workspacePath, runStartedAt);
+      const commitFound = workspacePath && await committedDuringRunAsRun(workspacePath, runStartedAt, { agentId, taskMetadata: task?.metadata });
       if (commitFound) {
         emitLog('warn', `Agent ${agentId} reported failure (exit ${exitCode}) but work completed - commit found for task ${task.id}`, { agentId, taskId: task.id, exitCode });
         effectiveSuccess = true;
