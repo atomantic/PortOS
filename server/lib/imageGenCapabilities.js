@@ -7,11 +7,12 @@ import { getRunwayImageModel } from './runwayImageModels.js';
 // Shared by server and browser: import only dependency-free catalogs (a service module pulls
 // `lib/errorHandler.js` and Node's `events`, which the client cannot load).
 
-import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES } from './generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES, configuredSdUrl } from './generationModes.js';
 import { FAL_IMAGE_MIN_INPUT_IMAGES, falImageFamily } from './falImageModels.js';
 import { HIGGSFIELD_IMAGE_MAX_INPUT_IMAGES, higgsfieldImageFamily } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MAX_INPUT_IMAGES, googleImageFamily } from './googleImageModels.js';
 import { GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES } from './geminiWebImage.js';
+import { isSelfManagedLocalImageModelId } from './imageRuntimeRemedies.js';
 
 // Defined in the dependency-free leaf so schema-only callers skip this module.
 export { IMAGE_REFERENCE_REQUEST_LIMIT } from './referenceLimits.js';
@@ -174,5 +175,20 @@ export const cloudPromptRequired = (mode, hasInputImage) => {
   return !hasInputImage || caps.promptRequiredWithInputImage === true;
 };
 
-// The install default lives beside the render ladder that consumes it (#23018).
-export { resolveDefaultImageMode } from './renderModeLadder.js';
+// Cloud CLI backends in the order an unset install prefers them (#21639).
+const UNSET_MODE_CLI_PREFERENCE = Object.freeze([IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.AGY]);
+
+/**
+ * THE install default image backend (#21639, #23018): every unpinned resolver in `renderModeLadder.js` (and through it the queue resolver and the browser previews) starts from it, so one settings blob names one backend.
+ * Reads stored settings only (no process/network probe) so server and client agree: stored mode, else external when an SD API URL is stored, else local when a local runtime is configured (a python path or a stored self-managed local model),
+ * else the first enabled of codex/grok/agy, else external (an immediate "No SD API URL configured" refusal rather than a queued job the local runtime may not run).
+ */
+export function resolveDefaultImageMode(settings) {
+  const ig = settings?.imageGen || {};
+  if (ig.mode) return ig.mode;
+  if (configuredSdUrl(settings)) return IMAGE_GEN_MODE.EXTERNAL;
+  // A stored self-managed local model (the torch venv / Swift runners need no pythonPath) is a
+  // configured local runtime too, as #21639 specified and `isLocalImageConfigured` reads it.
+  if (ig.local?.pythonPath || isSelfManagedLocalImageModelId(ig.local?.modelId)) return IMAGE_GEN_MODE.LOCAL;
+  return UNSET_MODE_CLI_PREFERENCE.find((m) => ig[m]?.enabled === true) || IMAGE_GEN_MODE.EXTERNAL;
+}

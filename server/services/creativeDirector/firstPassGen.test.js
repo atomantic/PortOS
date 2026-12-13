@@ -172,6 +172,13 @@ describe('enqueueFirstPassPortraits', () => {
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('skips on an unconfigured install with no saved mode instead of queueing local jobs (#23018)', async () => {
+    getSettings.mockResolvedValue({ imageGen: {} });
+    const out = await enqueueFirstPassPortraits([{ ingredientId: 'a' }]);
+    expect(out).toEqual({ mode: 'external', enqueued: [], skipped: [], reason: 'IMAGE_GEN_NOT_CONFIGURED' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('returns an empty summary for no members (never reads settings)', async () => {
     const out = await enqueueFirstPassPortraits([]);
     expect(out).toEqual({ mode: null, enqueued: [], skipped: [] });

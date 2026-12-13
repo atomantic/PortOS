@@ -101,6 +101,9 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
     ['saved external mode with a URL and codex enabled', {
       imageGen: { mode: IMAGE_GEN_MODE.EXTERNAL, external: { sdapiUrl: SD_URL }, codex: { enabled: true } },
     }, IMAGE_GEN_MODE.EXTERNAL],
+    ['no saved mode, a stored self-managed local model and codex enabled', {
+      imageGen: { local: { modelId: 'flux2-klein-9b' }, codex: { enabled: true } },
+    }, IMAGE_GEN_MODE.LOCAL],
     ['shipped seed settings', SEED_SETTINGS, IMAGE_GEN_MODE.CODEX],
   ];
 
@@ -108,12 +111,32 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
     expect(answers(Object.keys(RESOLVERS), settings, null)).toEqual(every(Object.keys(RESOLVERS), expected));
   });
 
-  // #21639 keeps External as the install default when nothing is configured, so the Image Gen
-  // page shows its "No SD API URL configured" guidance. Every resolver that hands a job to the
-  // queue falls through to a backend that can run it instead (hosted, then local).
-  it('nothing configured: the install default stays External, render ladders fall to local', () => {
-    expect(resolveDefaultImageMode({ imageGen: {} })).toBe(IMAGE_GEN_MODE.EXTERNAL);
-    expect(answers(LADDERS, { imageGen: {} }, null)).toEqual(every(LADDERS, IMAGE_GEN_MODE.LOCAL));
+  // Nothing configured: #21639 keeps External as the install default, and the render-target
+  // resolvers (deck, tabletop, universe bible, CD first pass, tagged generate, and this preview)
+  // keep it, so each refuses at once with "No SD API URL configured" instead of queueing a local
+  // job the runtime may not run. Kept as before this change: the candidate ladder (pipeline
+  // visuals, sprites) and the queue resolver (FableLoom auto) end on local.
+  it('nothing configured: render targets keep the External refusal, the candidate and queue ladders end on local', () => {
+    const settings = { imageGen: {} };
+    const external = ['resolveDefaultImageMode', 'resolveRenderTargetPins', 'resolveRenderCfg'];
+    expect(answers(external, settings, null)).toEqual(every(external, IMAGE_GEN_MODE.EXTERNAL));
+    const local = ['pickUsableMode', 'resolveQueueImageMode'];
+    expect(answers(local, settings, null)).toEqual(every(local, IMAGE_GEN_MODE.LOCAL));
+  });
+
+  // Targets whose renders carry input images or a multi-zone layout never derive External
+  // (it takes no input image): an SD URL alone leaves them on the ladder they used before.
+  it.each([
+    ['only an SD URL', { imageGen: { external: { sdapiUrl: SD_URL } } }, IMAGE_GEN_MODE.LOCAL],
+    ['an SD URL and codex enabled', { imageGen: { external: { sdapiUrl: SD_URL }, codex: { enabled: true } } }, IMAGE_GEN_MODE.CODEX],
+    ['nothing configured', { imageGen: {} }, IMAGE_GEN_MODE.LOCAL],
+  ])('character sheets and sprite derives with %s', (_label, settings, expected) => {
+    expect(resolveRenderTargetPins(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET).mode).toBe(expected);
+    expect(pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.SPRITE_REFERENCE))).toBe(expected);
+    expect(resolveRenderCfg(settings, { target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET }).mode).toBe(expected);
+    // A SAVED External stays exact, so those surfaces keep their existing refusal.
+    const saved = { imageGen: { ...settings.imageGen, mode: IMAGE_GEN_MODE.EXTERNAL } };
+    expect(resolveRenderTargetPins(saved, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET).mode).toBe(IMAGE_GEN_MODE.EXTERNAL);
   });
 
   // Kept on purpose: comic pages (the pipeline-visual target) prefer a hosted backend when no

@@ -338,8 +338,10 @@ describe('resolveRenderTargetConfig (#3231)', () => {
     expect(resolveRenderTargetConfig(auto, 'universe-bible').mode).toBe(IMAGE_GEN_MODE.EXTERNAL);
     const saved = withDefaults({ mode: IMAGE_GEN_MODE.GROK, grok: { enabled: true } }, {});
     expect(resolveRenderTargetConfig(saved, 'universe-bible').mode).toBe(IMAGE_GEN_MODE.GROK);
-    // Nothing configured: the derived External default cannot run, so the ladder ends on local.
-    expect(resolveRenderTargetConfig(withDefaults({}, {}), 'universe-bible').mode).toBe(IMAGE_GEN_MODE.LOCAL);
+    // Nothing configured: the derived External stays, so dispatch refuses with "No SD API URL
+    // configured"; a target that needs input images falls through to local as it did before.
+    expect(resolveRenderTargetConfig(withDefaults({}, {}), 'universe-bible').mode).toBe(IMAGE_GEN_MODE.EXTERNAL);
+    expect(resolveRenderTargetConfig(withDefaults({}, {}), 'universe-character-sheet').mode).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 
   it('threads the target imageModel pin into the cloud provider params', () => {
