@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
 
 vi.mock('../lib/fileUtils.js', () => ({
   PATHS: { data: '/tmp/portos-test-data' },
+  sleep: vi.fn(async () => {}),
   ensureDir: vi.fn(async () => {}),
   // Independent snapshots, like the real JSON read — a shared object reference would hide the
   // lost-update race by letting concurrent writers mutate the same record.
