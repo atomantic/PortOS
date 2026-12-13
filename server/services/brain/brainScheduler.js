@@ -257,5 +257,16 @@ export function startBrainScheduler() {
         .catch(err => console.error(`❌ Idea Workbench scheduler failed: ${err.code ?? err.name}`));
     },
   });
+  schedule({
+    id: 'catalog-idea-review-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'brainScheduler' },
+    handler: () => {
+      void import('../catalog/ideaReviews.js')
+        .then(({ checkQueuedIdeaReviews }) => checkQueuedIdeaReviews())
+        .catch(err => console.error(`❌ Catalog idea review failed: ${err.code ?? err.name}`));
+    },
+  });
   console.log('🧠 Scheduler: Brain scheduler started');
 }

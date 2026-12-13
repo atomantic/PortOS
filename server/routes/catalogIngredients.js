@@ -33,6 +33,24 @@ import {
 
 const router = Router();
 
+const ideaReviews = () => import('../services/catalog/ideaReviews.js');
+router.get('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
+  res.json(await (await ideaReviews()).getIdeaReview(req.params.id));
+}));
+router.put('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
+  const { ideaRatingInput, saveIdeaRating } = await ideaReviews();
+  res.json(await saveIdeaRating(req.params.id, validateRequest(ideaRatingInput, req.body)));
+}));
+router.post('/ingredients/:id/idea-review/queue', asyncHandler(async (req, res) => {
+  res.status(202).json(await (await ideaReviews()).queueIdeaReview(req.params.id));
+}));
+
+router.post('/ideas/review-queue', asyncHandler(async (req, res) => {
+  const { ideaReviewBatchInput, queueSelectedIdeaReviews } = await ideaReviews();
+  const { ids } = validateRequest(ideaReviewBatchInput, req.body);
+  res.status(202).json(await queueSelectedIdeaReviews(ids));
+}));
+
 // Tag-picker autocomplete. `?q=` does a prefix-then-substring match on the
 // canonical tag labels; absent `q` returns the most-recently-created tags.
 router.get('/tags', asyncHandler(async (req, res) => {

@@ -17,7 +17,7 @@ const REMIX_TARGETS = [
 
 const fetchPlaceSeries = () => listPipelineSeriesNames({ silent: true });
 
-export default function CatalogSelectionBar({ count, activePopover, onPopoverChange, universesResource, onRemix, onPlace, onClear }) {
+export default function CatalogSelectionBar({ count, activePopover, onPopoverChange, universesResource, onRemix, onPlace, onClear, ideaReviews }) {
   const remixTriggerRef = useRef(null);
   const ownerTriggerRef = useRef(null);
   const membershipTriggerRef = useRef(null);
@@ -136,6 +136,12 @@ export default function CatalogSelectionBar({ count, activePopover, onPopoverCha
           menu and this row a containing block — `relative`, `transform`,
           `filter`, `contain` — silently re-anchors the menus. */}
       <div className="relative flex flex-wrap items-center gap-2">
+        {ideaReviews && <button type="button" onClick={ideaReviews.onQueue}
+          disabled={ideaReviews.pending || ideaReviews.count > 200}
+          title={ideaReviews.count > 200 ? 'Select up to 200 ideas at a time' : 'Use local Splash and Inkling only'}
+          className="px-3 py-2 min-h-[40px] rounded-lg border border-port-border text-sm disabled:opacity-50">
+          {ideaReviews.pending ? 'Queuing…' : `Assess ${ideaReviews.count} with Inkling`}
+        </button>}
         <div className="flex-1 sm:relative sm:flex-none">
           <button
             type="button"
