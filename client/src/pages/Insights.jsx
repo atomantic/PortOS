@@ -245,7 +245,7 @@ export function OverviewTab() {
 
             {action?.choice && (
               <div className="mt-3">
-                <InsightModelPicker choice={action.choice} disabled={action.disabled} label={`${label} provider`} />
+                <InsightModelPicker choice={action.choice} disabled={action.disabled} label={`${label} provider`} modelLabel={`${label} model`} />
               </div>
             )}
 
