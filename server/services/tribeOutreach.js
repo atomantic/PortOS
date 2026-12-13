@@ -262,7 +262,7 @@ export function groupUnansweredThreads(events, { now = Date.now(), staleAfterMs 
   return out;
 }
 
-// Detection-pass cache (#6025). The scan reads up to EVENT_CAP rows per scope
+// Detection-pass cache (#6025). The scan reads up to MAX_EVENT_PAGES pages of EVENT_PAGE_SIZE rows per scope and direction
 // across the timeline's largest table, and its verdict changes only when new
 // messages land — but the dashboard alert widget polls every 120s and the Tribe
 // page hits the same detection on mount, so back-to-back callers used to each pay
@@ -279,11 +279,14 @@ export function invalidateUnansweredThreadsCache() {
 
 /**
  * Detect unanswered inbound threads from Tribe people via the activity timeline.
- * No LLM — pure timeline + Tribe reads. Returns [] on any read failure (a nudge
- * source that quietly yields nothing beats one that throws into the alert sweep).
+ * No LLM — pure timeline + Tribe reads. A failed Tribe-context read rejects; a failed
+ * per-source timeline read drops only that source (reported by
+ * `findUnansweredTribeOutreach` as a skipped scope). The proactive-alert caller
+ * catches the rejection itself.
  *
- * Results are cached for DETECTION_CACHE_TTL_MS per detection window; a failed
- * pass is never cached.
+ * Results are cached for DETECTION_CACHE_TTL_MS per detection window; a rejected
+ * pass, or one with a failed read, is never cached (a busy source cut off by the
+ * page budget is deterministic and may be).
  */
 export async function findUnansweredTribeThreads(opts = {}) {
   return (await findUnansweredTribeOutreach(opts)).threads;
@@ -311,7 +314,9 @@ export async function findUnansweredTribeOutreach({
       });
     detectionCache = entry;
   }
-  const { threads, skippedScopes } = await detectionCache.promise;
+  const entry = detectionCache;
+  const { threads, skippedScopes, hadReadFailure } = await entry.promise;
+  if (hadReadFailure && detectionCache === entry) detectionCache = null;
   return { threads: threads.slice(0, Math.max(0, limit)), skippedScopes };
 }
 
@@ -352,23 +357,27 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
     import('./messageAccounts.js'),
   ]);
 
-  const ctx = await loadResolverContext().catch(() => null);
-  if (!ctx) return { threads: [], skippedScopes: [] };
+  const ctx = await loadResolverContext();
+  if (!ctx) return { threads: [], skippedScopes: [], hadReadFailure: false };
   const now = Date.now();
   const withinMs = withinDays * DAY_MS;
   // Per-account two-way gate: which chat sources to scan source-wide, which email
   // accounts to scan per-account, and which inbound events are trustworthy (chat
   // source-wide, email only from sent-ingesting accounts whose reply-evidence
   // watermark covers the detection window).
-  const { emailAccounts: twoWayEmailAccounts, isTwoWay } = buildTwoWayGate(
-    await listAccounts().catch(() => []),
-    { now, coverageMs: withinMs }
-  );
+  const rawSkips = [];
+  let hadReadFailure = false;
+  const accounts = await listAccounts().catch((err) => {
+    hadReadFailure = true;
+    rawSkips.push({ source: 'email', reason: `account list read failed: ${err.message}` });
+    return [];
+  });
+  const { emailAccounts: twoWayEmailAccounts, isTwoWay } = buildTwoWayGate(accounts, { now, coverageMs: withinMs });
   const ringById = new Map((ctx.people || []).map((p) => [p.id, p.ring]));
   const nameById = new Map((ctx.people || []).map((p) => [p.id, p.name]));
   // No non-external Tribe people → nothing to nudge about; skip the timeline scan.
   const hasTribe = (ctx.people || []).some((p) => p.ring && p.ring !== 'external');
-  if (!hasTribe) return { threads: [], skippedScopes: [] };
+  if (!hasTribe) return { threads: [], skippedScopes: mergeSkippedScopes(rawSkips), hadReadFailure };
 
   const from = new Date(now - withinMs).toISOString();
   const received = [];
@@ -387,7 +396,6 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
   // `received` — reporting an answered thread as unanswered. Better no nudge for
   // that (very heavy) scope than a false one. (received-cap is a false-negative
   // only, but skip either to be safe.)
-  const skippedScopes = [];
   const fetchScope = (label, filter) =>
     Promise.all([
       fetchScopeKind(listEvents, filter, 'message.received', from),
@@ -395,14 +403,15 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
     ]).then(([r, s]) => {
       if (r.truncated || s.truncated) {
         console.log(`🤝 Skipping ${label} outreach scan — more than ${EVENT_PAGE_SIZE * MAX_EVENT_PAGES} timeline rows in the window (can't verify reply state)`);
-        skippedScopes.push({ source: label, reason: `more than ${EVENT_PAGE_SIZE * MAX_EVENT_PAGES} messages in the last ${withinDays} days` });
+        rawSkips.push({ source: label, reason: `more than ${EVENT_PAGE_SIZE * MAX_EVENT_PAGES} messages in the last ${withinDays} days` });
         return;
       }
       received.push(...r.events); sent.push(...s.events);
     }).catch((err) => {
       // partial read → drop this scope to avoid false nudges, and say so
       console.warn(`🤝 Skipping ${label} outreach scan — timeline read failed: ${err.message}`);
-      skippedScopes.push({ source: label, reason: `timeline read failed: ${err.message}` });
+      hadReadFailure = true;
+      rawSkips.push({ source: label, reason: `timeline read failed: ${err.message}` });
     });
 
   // Chat sources are queried source-wide (both directions carry the same source,
@@ -454,7 +463,21 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
     withinMs,
   });
   console.log(`🤝 Outreach scan: ${threads.length} unanswered thread(s) from ${received.length} inbound turn(s) in ${Date.now() - now}ms`);
-  return { threads, skippedScopes };
+  return { threads, skippedScopes: mergeSkippedScopes(rawSkips), hadReadFailure };
+}
+
+// One entry per source: email is scanned per account, and two accounts of one source
+// would otherwise render as identical, indistinguishable lines.
+function mergeSkippedScopes(entries) {
+  const bySource = new Map();
+  for (const { source, reason } of entries) {
+    const prev = bySource.get(source);
+    if (!prev) bySource.set(source, { source, reason, count: 1 });
+    else prev.count += 1;
+  }
+  return [...bySource.values()].map(({ source, reason, count }) => (
+    { source, reason: count > 1 ? `${count} accounts affected, e.g. ${reason}` : reason }
+  ));
 }
 
 // Map one timeline event to a synthetic message (buildThreadContext /
