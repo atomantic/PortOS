@@ -26,6 +26,8 @@ import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 import toast from '../components/ui/Toast';
 import { listCatalogIngredients, getCatalogFacets, createCatalogIngredient, listCatalogStories, joinCatalogStory } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
+import useListResource from '../hooks/useListResource';
+import ListLoadError from '../components/ui/ListLoadError';
 import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUrlParams from '../hooks/useUrlParams';
@@ -150,24 +152,16 @@ export default function CreativeLibrary({ libraryId }) {
   }, []);
   const totalForType = facets?.types?.find((t) => t.type === library.type)?.count;
 
-  const [universeNames, setUniverseNames] = useState([]);
-  useEffect(() => {
-    let active = true;
-    listUniverseNames({ silent: true }).then((data) => { if (active && Array.isArray(data)) setUniverseNames(data); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const fetchUniverseNames = useCallback(() => listUniverseNames({ silent: true }), []);
+  const universes = useListResource(fetchUniverseNames);
+  const universeNames = universes.items;
 
-  const [stories, setStories] = useState([]);
-  const [storiesNonce, setStoriesNonce] = useState(0);
-  useEffect(() => {
-    let active = true;
-    listCatalogStories(library.type, { silent: true })
-      .then((data) => { if (active) setStories(Array.isArray(data?.stories) ? data.stories : []); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [library.type, storiesNonce]);
+  const fetchStories = useCallback(() => listCatalogStories(library.type, { silent: true }).then((data) => (Array.isArray(data?.stories) ? data.stories : [])), [library.type]);
+  const storiesResource = useListResource(fetchStories, { retainOnRetry: true });
+  const stories = storiesResource.items;
+  const storiesFailed = storiesResource.state === 'error';
   const scopeStories = useMemo(() => (scope && scope !== UNLINKED ? stories.filter((st) => st.universeIds.includes(scope)) : []), [stories, scope]);
-  const story = storyParam
+  const story = storyParam && !storiesFailed
     ? stories.find((st) => st.kind === storyParam.kind && st.id === storyParam.id) || { ...storyParam, name: 'Story', count: 0, universeIds: [], joinable: false }
     : null;
 
@@ -204,7 +198,7 @@ export default function CreativeLibrary({ libraryId }) {
   const [picking, setPicking] = useState(false);
   const refreshAfterJoin = () => {
     page.reload();
-    setStoriesNonce((n) => n + 1);
+    storiesResource.retry();
   };
   const addExisting = async (picked) => {
     setPicking(false);
@@ -295,6 +289,7 @@ export default function CreativeLibrary({ libraryId }) {
           <span className="truncate flex-1">All</span>
           {totalForType != null && <span className="text-[11px] text-gray-500 tabular-nums">{formatCount(totalForType)}</span>}
         </button>
+        {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} />}
         {universeNames.map((universe) => (
           <div key={universe.id}>
             <button type="button" aria-pressed={scope === universe.id && !storyParam} onClick={() => updateParams({ scope: universe.id, story: '' })}
@@ -392,6 +387,7 @@ export default function CreativeLibrary({ libraryId }) {
         </div>
 
         <div className="lg:hidden flex flex-col gap-2">
+          {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} />}
           <div className="flex items-center gap-2 -mx-3 px-3 overflow-x-auto scrollbar-hide touch-pan-x sm:mx-0 sm:px-0 sm:flex-wrap" role="group" aria-label="Filter by universe">
             {[{ id: '', name: 'All' }, ...universeNames, { id: UNLINKED, name: 'Not in a universe' }].map((chip) => (
               <button key={chip.id || 'all'} type="button" aria-pressed={scope === chip.id} onClick={() => updateParams({ scope: chip.id, story: '' })} className={chipClass(scope === chip.id)}>
@@ -415,6 +411,7 @@ export default function CreativeLibrary({ libraryId }) {
           )}
         </div>
 
+        {storyParam && storiesFailed && <ListLoadError what="stories" error={storiesResource.error} onRetry={storiesResource.retry} />}
         {story && <StoryHeader story={story} library={library} onDraft={() => updateParams({ create: 'prompt' })} onAddExisting={() => setPicking(true)} onLinked={refreshAfterJoin} />}
 
         {cards.error && <p role="alert" className="text-sm text-port-error">Could not refresh card context. <button type="button" onClick={cards.retry} className="underline">Retry cards</button></p>}

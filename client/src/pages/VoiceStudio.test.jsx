@@ -90,6 +90,16 @@ describe('Voice Studio', () => {
     expect(api.cancelVoiceStudioSetup).toHaveBeenCalledWith({ silent: true });
     expect(screen.getByRole('button', { name: 'Generate & save preview' })).toBeDisabled();
   });
+  it('retries a failed universe read from the character choices alert', async () => {
+    const { listUniverseNames } = await import('../services/apiUniverseBuilder');
+    listUniverseNames.mockRejectedValueOnce(new Error('Universe store down'));
+    open('/voices');
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(retry.closest('p')).toHaveTextContent('Unable to load character choices');
+    fireEvent.click(retry);
+    expect(await screen.findByRole('option', { name: 'Example Universe' })).toBeInTheDocument();
+    expect(listUniverseNames).toHaveBeenCalledTimes(2);
+  });
   it('shows a stale voice URL as missing instead of silently selecting another voice', async () => {
     api.getStudioVoice.mockRejectedValue(new Error('Not found'));
     open('/voices/deleted');

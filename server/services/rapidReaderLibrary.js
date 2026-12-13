@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 
 export const RAPID_READER_LIBRARY_SCHEMA_VERSION = 1;
 export const MAX_RAPID_READER_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_RAPID_READER_PAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TITLE_LENGTH = 200;
 const now = () => new Date().toISOString();
 const textBytes = (text) => Buffer.byteLength(text, 'utf8');
@@ -67,7 +68,12 @@ export async function createPastedRapidReaderEntry({ title, author, text }) {
   return saveEntry({ id: uuidv4(), title: cleanTitle, author: normalizeTitle(author) || null, sourceUrl: null, sourceType: 'paste', text: cleanText, wordCount: countWords(cleanText), addedAt: timestamp, updatedAt: timestamp });
 }
 export async function fetchRapidReaderEntry({ url, title }) {
-  const source = await fetchPublicText(url, { blockPrivate: true, maxBytes: MAX_RAPID_READER_TEXT_BYTES, timeoutMs: 20_000 });
+  // The raw HTML cap is looser than the text cap: markup is most of a page, and
+  // assertText judges the extracted text against the real limit.
+  const source = await fetchPublicText(url, {
+    blockPrivate: true, maxBytes: MAX_RAPID_READER_PAGE_BYTES, timeoutMs: 20_000,
+    onOversize: () => { throw new ServerError('Page is larger than 8 MiB', { status: 400, code: 'VALIDATION_ERROR' }); },
+  });
   if (!source) throw new ServerError('Could not fetch the requested URL', { status: 502, code: 'FETCH_FAILED' });
   const text = normalizeText(htmlToText(source)); assertText(text);
   const timestamp = now(); const derivedTitle = normalizeTitle(title) || normalizeTitle(titleFromHtml(source)) || hostnameFor(url);

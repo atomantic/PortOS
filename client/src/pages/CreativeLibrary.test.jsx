@@ -228,6 +228,28 @@ describe('CreativeLibrary', () => {
     );
   });
 
+  it('shows a retryable error instead of an empty sidebar when universes fail to load', async () => {
+    const { listUniverseNames } = await import('../services/apiUniverseBuilder');
+    listUniverseNames.mockRejectedValueOnce(new Error('Universe store down'));
+    listCatalogIngredients.mockResolvedValue({ items: [] });
+    renderLibrary('casting', '/casting');
+    const alerts = await screen.findAllByText(/Could not load universes — Universe store down/);
+    expect(alerts.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
+    expect((await screen.findAllByText('Example Universe')).length).toBeGreaterThan(0);
+  });
+
+  it('shows a retryable error, not a placeholder story, when stories fail to load', async () => {
+    listCatalogStories.mockRejectedValueOnce(new Error('Stories store down'));
+    listCatalogIngredients.mockResolvedValue({ items: [] });
+    renderLibrary('casting', '/casting?scope=u-1&story=storyboard:sb-1');
+    expect(await screen.findByText(/Could not load stories — Stories store down/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Story' })).not.toBeInTheDocument();
+    listCatalogStories.mockResolvedValue({ stories: [{ kind: 'storyboard', id: 'sb-1', name: 'Example Story', universeIds: ['u-1'], count: 1, joinable: true }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Example Story' })).toBeInTheDocument();
+  });
+
   // The story filter lists a storyboard's members (its refs and panel cast)
   // and offers creating cast that joins it.
   it('narrows to a story in the universe and drafts new cast that joins it', async () => {

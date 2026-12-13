@@ -269,6 +269,16 @@ describe('fetchPublicText — opt-in maxBytes cap', () => {
     expect(await fetchPublicText('https://example.com/page', { maxBytes: 1024 })).toBe('hello');
   });
 
+  it('calls onOversize only when the cap is exceeded', async () => {
+    const onOversize = vi.fn();
+    fetchMock.mockResolvedValue(res({ text: 'hello' }));
+    await fetchPublicText('https://example.com/page', { maxBytes: 1024, onOversize });
+    expect(onOversize).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(res({ text: 'x', headers: { 'content-length': String(99 * 1024 * 1024) } }));
+    expect(await fetchPublicText('https://example.com/page', { maxBytes: 1024, onOversize })).toBeNull();
+    expect(onOversize).toHaveBeenCalledOnce();
+  });
+
   it('returns null when the declared Content-Length exceeds the cap', async () => {
     fetchMock.mockResolvedValue(res({ text: 'x', headers: { 'content-length': String(99 * 1024 * 1024) } }));
     expect(await fetchPublicText('https://example.com/page', { maxBytes: 1024 })).toBeNull();

@@ -359,8 +359,10 @@ export async function fetchPublicResponse(url, { timeoutMs, headers, blockPrivat
  * returns null when it's exceeded, bounding peak memory exactly like
  * fetchPublicBinary. An optional signal bounds DNS, redirects and body reads.
  * acceptResponse receives the response and final URL and may decline the body.
+ * onOversize runs (and may throw a specific error) when `maxBytes` is exceeded,
+ * so a caller can tell an oversize body from any other null result.
  */
-export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, blockPrivate = false, throwOnUnsafe = true, signal, acceptResponse } = {}) {
+export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, blockPrivate = false, throwOnUnsafe = true, signal, acceptResponse, onOversize } = {}) {
   const result = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal });
   if (!result) return null;
   const { response: res } = result;
@@ -370,7 +372,8 @@ export async function fetchPublicText(url, { timeoutMs, headers, maxBytes, block
   }
   if (!maxBytes) return res.text();
   const buffer = await readBodyCapped(res, maxBytes);
-  return buffer === null ? null : buffer.toString('utf-8');
+  if (buffer === null) { onOversize?.(); return null; }
+  return buffer.toString('utf-8');
 }
 
 /**
