@@ -62,3 +62,21 @@ it('exposes the selected profile and questionnaire answers inside their named gr
   expect(never).toHaveAttribute('aria-pressed', 'true');
   expect(former).toHaveAttribute('aria-pressed', 'false');
 });
+
+it('flags edits to either section as unsaved until Save succeeds, and names the sex source plainly', async () => {
+  getMeatspaceConfig.mockResolvedValueOnce({ sex: 'female', sexSource: 'mortalloom', lifestyle: { smokingStatus: 'never' } });
+  render(<LifestyleTab />);
+
+  expect(await screen.findByText('synced from MortalLoom')).toBeInTheDocument();
+  expect(screen.queryByText('Unsaved changes')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Male' }));
+  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Female' }));
+  expect(screen.queryByText('Unsaved changes')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Former' }));
+  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+  expect(screen.queryByText('Unsaved changes')).toBeNull();
+});

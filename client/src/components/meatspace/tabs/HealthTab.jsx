@@ -19,6 +19,8 @@ const RANGES = [
   { id: '1y', label: '1y', days: 365 }
 ];
 
+const WORKOUT_PAGE = 8;
+
 function getFromDate(days) {
   // Calendar-key shift, not toISOString: day files are named from the export's
   // local timestamp prefix, and a UTC day drops or adds a file near midnight.
@@ -36,6 +38,7 @@ export default function HealthTab() {
   const [expandedSections, setExpandedSections] = useState(new Set());
   const [correlationData, setCorrelationData] = useState(null);
   const [workouts, setWorkouts] = useState([]);
+  const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
   const [workoutsFailed, setWorkoutsFailed] = useState(false);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
   const [initialized, setInitialized] = useState(false);
@@ -136,7 +139,7 @@ export default function HealthTab() {
             type="button"
             aria-pressed={range === r.id}
             onClick={() => setRange(r.id)}
-            className={`px-3 py-1.5 text-sm rounded-lg transition-colors font-medium ${
+            className={`px-3 py-1.5 text-sm rounded-lg transition-colors font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
               range === r.id
                 ? 'bg-port-accent/10 text-port-accent'
                 : 'text-gray-400 hover:text-white hover:bg-port-border/50'
@@ -149,7 +152,9 @@ export default function HealthTab() {
 
       <section className="border border-port-border rounded-lg overflow-hidden">
         <div className="px-4 py-3 border-b border-port-border bg-port-bg/40">
-          <h2 className="text-sm font-medium text-white">Workouts</h2>
+          <h2 className="text-sm font-medium text-white">
+            {workoutsFailed ? 'Workouts' : `Workouts (${workouts.length})`}
+          </h2>
         </div>
         {workoutsFailed ? (
           <div className="p-3">
@@ -159,7 +164,7 @@ export default function HealthTab() {
           <p className="px-4 py-3 text-sm text-gray-500">No workouts logged yet.</p>
         ) : (
           <div>
-            {workouts.slice(0, 8).map((workout, index) => {
+            {workouts.slice(0, visibleWorkouts).map((workout, index) => {
               const id = workout.id || `${workout.date}-${index}`;
               return (
                 <CollapsibleListItem
@@ -171,12 +176,12 @@ export default function HealthTab() {
                     setRemovingWorkoutId(null);
                   }}
                 >
-                  <div className="px-4 py-3 flex items-center justify-between gap-4 border-b border-port-border/70">
+                  <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-port-border/70">
                     <div className="min-w-0">
                       <p className="text-sm text-white truncate">{workout.type}</p>
                       {workout.notes && <p className="text-xs text-gray-500 truncate">{workout.notes}</p>}
                     </div>
-                    <div className="shrink-0 flex items-center gap-2">
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                       <div className="text-right text-xs text-gray-400">
                         <div>{workout.date}</div>
                         <div>
@@ -210,6 +215,17 @@ export default function HealthTab() {
                 </CollapsibleListItem>
               );
             })}
+            {workouts.length > visibleWorkouts && (
+              <div className="px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setVisibleWorkouts(count => count + WORKOUT_PAGE)}
+                  className="border border-port-border rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-border/30 pointer-coarse:min-h-11"
+                >
+                  Show more
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

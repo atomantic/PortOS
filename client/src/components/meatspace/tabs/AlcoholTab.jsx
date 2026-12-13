@@ -169,7 +169,7 @@ export default function AlcoholTab() {
             type="button"
             aria-expanded={managingButtons}
             onClick={() => setManagingButtons(v => !v)}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded-lg transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 text-xs rounded-lg transition-colors pointer-coarse:min-h-11 ${
               managingButtons ? 'bg-port-accent/20 text-port-accent' : 'text-gray-500 hover:text-gray-300'
             }`}
             title="Manage quick-add buttons"
@@ -193,7 +193,7 @@ export default function AlcoholTab() {
                 key={`${drink.name}-${idx}`}
                 onClick={() => handleQuickAdd(drink, date)}
                 disabled={logging}
-                className="flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs bg-port-border/50 text-gray-300 rounded-lg hover:bg-port-accent/10 hover:text-port-accent transition-colors disabled:opacity-50"
+                className="flex items-center gap-1 px-3 py-2 min-h-[40px] pointer-coarse:min-h-11 text-xs bg-port-border/50 text-gray-300 rounded-lg hover:bg-port-accent/10 hover:text-port-accent transition-colors disabled:opacity-50"
               >
                 <Plus size={12} />
                 {drink.name}
@@ -230,7 +230,7 @@ export default function AlcoholTab() {
                     <button
                       type="button"
                       onClick={() => setButtonForm(f => ({ ...f, volumeUnit: f.volumeUnit === 'oz' ? 'ml' : 'oz' }))}
-                      className="px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
+                      className="px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
                       aria-label={`Switch drink button volume unit, currently ${buttonVolumeUnit}`}
                     >
                       {buttonVolumeUnit}
@@ -303,7 +303,7 @@ export default function AlcoholTab() {
                   type="button"
                   onClick={() => setButtonForm(f => ({ ...f, volumeUnit: f.volumeUnit === 'oz' ? 'ml' : 'oz' }))}
                   aria-label={`Switch new drink button volume unit, currently ${buttonVolumeUnit}`}
-                  className="px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
+                  className="px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
                 >
                   {buttonVolumeUnit}
                 </button>
@@ -348,7 +348,7 @@ export default function AlcoholTab() {
               <button
                 type="button"
                 onClick={() => setVolumeUnit(u => u === 'oz' ? 'ml' : 'oz')}
-                className="px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
+                className="px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
               >
                 {volumeUnit}
               </button>
@@ -396,7 +396,7 @@ export default function AlcoholTab() {
           <button
             type="submit"
             disabled={logging || !oz || !abv}
-            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
           >
             {logging ? <BrailleSpinner /> : <Plus size={16} />}
             Log
@@ -485,7 +485,7 @@ export default function AlcoholTab() {
                                 <button
                                   type="button"
                                   onClick={() => setEditForm(f => ({ ...f, volumeUnit: f.volumeUnit === 'oz' ? 'ml' : 'oz' }))}
-                                  className="px-1 py-0.5 text-[10px] pointer-coarse:min-h-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
+                                  className="px-1 py-0.5 text-[10px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 font-medium rounded bg-port-border/50 text-gray-400 hover:text-port-accent hover:bg-port-accent/10 transition-colors"
                                   aria-label={`Switch entry volume unit, currently ${editVolumeUnit}`}
                                 >
                                   {editVolumeUnit}

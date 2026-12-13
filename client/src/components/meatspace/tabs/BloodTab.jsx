@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { HeartPulse } from '../../icons';
 import { getBloodTests, removeBloodTest } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -48,7 +49,8 @@ export default function BloodTab() {
           <LoadFailureNotice message="Could not load blood tests. Retry." onRetry={fetchData} />
         ) : bloodTests.length === 0 ? (
           <div className="bg-port-card border border-port-border rounded-xl p-6">
-            <p className="text-gray-500 text-sm">No blood test data. Import your health spreadsheet or add tests manually.</p>
+            <p className="text-gray-500 text-sm mb-3">No blood test data.</p>
+            <Link to="/meatspace/settings" className="inline-block border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11">Import health data</Link>
           </div>
         ) : (
           <div>

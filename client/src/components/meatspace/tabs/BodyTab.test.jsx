@@ -26,6 +26,7 @@ import {
   updateEyeExam,
 } from '../../../services/apiMeatspace.js';
 import BodyTab from './BodyTab';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 const EXISTING_EXAM = { id: 'exam-1', date: '2026-02-10', leftSphere: -1 };
 
@@ -60,7 +61,7 @@ const click = async name => {
 
 describe('BodyTab measurement dates', () => {
   it('shows and saves the browser-local day for new blood pressure readings and eye exams', async () => {
-    await act(async () => { render(<BodyTab />); });
+    await act(async () => { render(<MemoryRouter><BodyTab /></MemoryRouter>); });
     await click('Add Reading');
     expect(screen.getByLabelText('Date')).toHaveValue('2026-03-14');
     changeField('Systolic', '120');
@@ -76,7 +77,7 @@ describe('BodyTab measurement dates', () => {
   });
 
   it('preserves backdated entries and the stored date when editing an existing exam', async () => {
-    await act(async () => { render(<BodyTab />); });
+    await act(async () => { render(<MemoryRouter><BodyTab /></MemoryRouter>); });
     await click('Edit eye exam for 2026-02-10');
     expect(screen.getByLabelText('Date')).toHaveValue(EXISTING_EXAM.date);
     changeField('L SPH', '-1.5');
