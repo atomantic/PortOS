@@ -28,11 +28,12 @@ export const artistStyleFor = (name) => deps.artistStyle(name);
 /**
  * The install's own image generator for music videos: the Music Video render
  * default, else the PortOS image default (local, Codex, Grok, …). Null when
- * that backend cannot take a queued job or its cloud toggle is off.
+ * that backend cannot take a queued job or its cloud toggle is off. `needsInputImages`
+ * (a reference image rides along) skips an install default that takes none.
  */
-export async function defaultImageRoute(settings) {
+export async function defaultImageRoute(settings, { needsInputImages = false } = {}) {
   const { resolveRenderTargetConfig } = await import('../imageGen/cloudProviderConfig.js');
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { usableInstallFallback: true });
+  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { usableInstallFallback: true, needsInputImages });
   if (!QUEUEABLE_IMAGE_MODES.includes(resolved.mode) || (resolved.cloud && !resolved.cloud.enabled)) return null;
   return { mode: resolved.mode, model: null };
 }

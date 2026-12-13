@@ -109,6 +109,7 @@ export async function resolveCatalogImageTarget(id) {
   const pin = recordRenderPin(universe || {});
   return { universe, ...resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
     recordMode: pin.mode, recordModel: pin.modelId,
+    fallbackMode: IMAGE_GEN_MODE.LOCAL,
   }, 'Choose a queueable image backend in Settings before refining references') };
 }
 
@@ -118,7 +119,8 @@ export async function resolveCatalogImageTarget(id) {
  * a request's own local model choice.
  */
 export function resolveImageTargetLimits(settings, renderTarget, pins, refusal, localModelId = undefined) {
-  const target = resolveRenderTargetConfig(settings, renderTarget, pins);
+  // These renders are image-conditioned and refuse External below.
+  const target = resolveRenderTargetConfig(settings, renderTarget, { ...pins, needsInputImages: true });
   if (target.mode === IMAGE_GEN_MODE.EXTERNAL || !QUEUEABLE_IMAGE_MODES.includes(target.mode)) throw new ServerError(refusal, { status: 400 });
   const cloud = target.cloud;
   if (cloud && !cloud.enabled) throw cloud.disabledError;

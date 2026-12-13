@@ -1,6 +1,7 @@
 /** Manage queued Music Video artwork renders and reconcile interrupted requests at project read time. */
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { getSettings } from '../settings.js';
 import { musicVideoEvents } from './events.js';
@@ -69,11 +70,15 @@ export function createArtworkImageRequest({
     const projectId = project.id;
     const deps = getDeps();
     const settings = await deps.getSettings();
-    const route = await deps.defaultRoute(settings);
-    if (!route) throw new ServerError('Image generation is not set up. Choose an image generator in Settings and try again', {
+    const notSetUp = () => new ServerError('Image generation is not set up. Choose an image generator in Settings and try again', {
       status: 409, code: errors.routeCode,
     });
+    let route = await deps.defaultRoute(settings);
+    if (!route) throw notSetUp();
     const { common, reservation } = prepare();
+    // A reference image needs a backend that takes one (#23018).
+    if (requestTakesInputImages(common)) route = await deps.defaultRoute(settings, { needsInputImages: true });
+    if (!route) throw notSetUp();
     const requestId = randomUUID();
     // Reserve before enqueue so even an immediate completion finds its request.
     await write(projectId, (artwork) => {

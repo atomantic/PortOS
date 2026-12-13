@@ -614,17 +614,20 @@ async function startReferenceGenerationImpl(recordId, body, upload = null) {
   // (matching resolveRenderTargetConfig's per-rung gating) instead of a
   // disabled record pin swallowing the target pin; resolveQueueImageMode
   // keeps the historical gate for an explicit body.mode.
-  const spritePin = recordRenderPin(record);
-  const mode = resolveQueueImageMode(
-    body.mode || pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.SPRITE_REFERENCE, record)),
-    settings,
-  );
-
+  // The plan comes first so a derive from an init image never defaults to a
+  // backend that takes no input image (#23018).
   const designPrompt = typeof body.designPrompt === 'string' ? body.designPrompt.trim() : '';
   const planner = REFERENCE_PLANNERS[target] ?? planAnchorRender;
   const {
     anchorId, direction, prompt, initImagePath, initImageStrength, designReferencePath, correctionPrompt,
   } = await planner({ recordId, record, manifest, body, upload, designPrompt, genKey, directional });
+  const spritePin = recordRenderPin(record);
+  const mode = resolveQueueImageMode(
+    body.mode || pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.SPRITE_REFERENCE, record, {
+      needsInputImages: Boolean(initImagePath),
+    })),
+    settings,
+  );
   const { cleanC2PA, denoise, cloud, cloudJobParams, effectiveModel } = resolveReferenceRenderRoute(settings, body, mode, spritePin);
   const baseParams = {
     prompt,

@@ -18,6 +18,7 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { IMAGE_GEN_MODE, configuredSdUrl } from '../../lib/generationModes.js';
+import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
 import { writeLocalImageSidecarIfMissing } from './imageRecords.js';
 
 const PROGRESS_POLL_INTERVAL = 500;
@@ -45,8 +46,7 @@ export function sdTarget(url) {
 }
 
 export function externalImageJobParams(settings, params) {
-  if (params.initImagePath || params.initImageFile || params.referenceImagePaths?.length
-    || params.referenceImageFiles?.length || params.loraPaths?.length || params.loraFilenames?.length) {
+  if (requestTakesInputImages(params) || params.loraPaths?.length || params.loraFilenames?.length) {
     throw new ServerError('External image generation supports text-to-image only. Remove input images and LoRAs or choose another backend.', {
       status: 400, code: 'EXTERNAL_IMAGE_INPUT_UNSUPPORTED',
     });

@@ -78,7 +78,7 @@ describe('renderDeckCards', () => {
   it('queues one tagged local job per renderable card with the composed prompt and stamps the card', async () => {
     resolveRenderTargetConfig.mockReturnValue({ mode: 'local', cloud: null });
     const result = await renderDeckCards('d1', { onlyMissing: true, seed: 7 });
-    expect(resolveRenderTargetConfig).toHaveBeenCalledWith(expect.anything(), 'deck', expect.objectContaining({ recordMode: null }));
+    expect(resolveRenderTargetConfig).toHaveBeenCalledWith(expect.anything(), 'deck', expect.objectContaining({ recordMode: null, fallbackMode: 'external' }));
     expect(result).toEqual({ mode: 'local', jobs: [{ cardId: 'a', key: 'spades-A', jobId: 'job-1' }], skipped: 2 });
     expect(enqueueJob).toHaveBeenCalledTimes(1);
     const { kind, params, owner } = enqueueJob.mock.calls[0][0];
