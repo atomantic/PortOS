@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ZodError } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
+import { atomicWrite, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
 import { appendMindEvent } from '../agent/agentRunEventLog.js';
@@ -15,6 +16,14 @@ import { adjustPersistentMindLocalContext, getPersistentMindLocalContextCatalog 
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('portos-mind-local-context-'),
 }));
+vi.mock('../../lib/fileUtils.js', async original => {
+  const actual = await original();
+  return {
+    ...actual,
+    atomicWrite: vi.fn(actual.atomicWrite),
+    readJSONFileStrict: vi.fn(actual.readJSONFileStrict),
+  };
+});
 vi.mock('../../lib/systemCapabilities.js', () => ({ detectSystemCapabilities: vi.fn() }));
 vi.mock('../../lib/memoryStats.js', () => ({ getMemoryStats: vi.fn() }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ appendMindEvent: vi.fn() }));
@@ -62,7 +71,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
   await mkdir(PATHS.cos, { recursive: true });
-  await rm(historyPath, { force: true });
+  await rm(historyPath, { force: true, recursive: true });
   configureMind({ adjustLocalContext: true });
   getProviderById.mockImplementation(async (id) => (id === profile.providerId ? provider : null));
   detectSystemCapabilities.mockResolvedValue({ totalMemoryGb: 32 });
@@ -72,7 +81,10 @@ beforeEach(async () => {
   appendMindEvent.mockResolvedValue(undefined);
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 afterAll(cleanupTempDataRoots);
 
 it.each([undefined, { adjustLocalContext: false }, { adjustLocalContext: 'true' }])(
@@ -91,6 +103,7 @@ it.each([undefined, { adjustLocalContext: false }, { adjustLocalContext: 'true' 
 it.each([
   ['another turn', { ...caller(), turnId: 'example-old-turn' }],
   ['a missing request id', { turnId: activeTurn.id }],
+  ['a non-string request id', caller(42)],
   ['an aborted call', { ...caller(), signal: AbortSignal.abort() }],
 ])('refuses %s even when the capability is granted', async (_label, context) => {
   expect(await adjustPersistentMindLocalContext(args, context)).toEqual({
@@ -170,6 +183,112 @@ it.each([512, 131072])('accepts the inclusive wire bound %d when the host suppor
   detectSystemCapabilities.mockResolvedValue({ totalMemoryGb: 128, cuda: { status: 'available', maxVramGb: 40 } });
   getMemoryStats.mockResolvedValue({ free: 90 * gibibyte });
   expect(await adjustPersistentMindLocalContext({ ...args, numCtx }, caller())).toMatchObject({ ok: true, numCtx });
+});
+
+it.each([
+  ['corrupt JSON', '{"schemaVersion":1,"history": ['],
+  ['a non-object root', 'null'],
+  ['a future schema version', '{"schemaVersion":2,"history":[]}'],
+  ['a missing schema version', '{"history":[]}'],
+  ['a non-array history', '{"schemaVersion":1,"history":{}}'],
+  ['a non-object row', '{"schemaVersion":1,"history":[null]}'],
+  ['an array row', '{"schemaVersion":1,"history":[[]]}'],
+  ['an invalid debit timestamp', '{"schemaVersion":1,"history":[{"requestId":"example","at":"unknown"}]}'],
+])('refuses %s without changing the ledger or provider', async (_label, original) => {
+  await writeFile(historyPath, original);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await adjustPersistentMindLocalContext(args, caller())).toMatchObject({
+    ok: false,
+    error: expect.stringContaining('Local context adjustment ledger'),
+  });
+  expect(updateProvider).not.toHaveBeenCalled();
+  expect(ensureContextWindow).not.toHaveBeenCalled();
+  expect(atomicWrite).not.toHaveBeenCalled();
+  expect(await readFile(historyPath, 'utf8')).toBe(original);
+});
+
+it('refuses a filesystem read error without changing the ledger or provider', async () => {
+  // Reading a directory as a file raises EISDIR on both supported platforms.
+  await mkdir(historyPath);
+  const original = join(historyPath, 'example-file');
+  await writeFile(original, 'preserve me');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await adjustPersistentMindLocalContext(args, caller())).toEqual({
+    ok: false,
+    error: 'Local context adjustment ledger is unreadable',
+  });
+  expect(updateProvider).not.toHaveBeenCalled();
+  expect(ensureContextWindow).not.toHaveBeenCalled();
+  expect(atomicWrite).not.toHaveBeenCalled();
+  expect(await readFile(original, 'utf8')).toBe('preserve me');
+});
+
+it('never changes the provider if the debit cannot be persisted', async () => {
+  const writeError = new Error('Example ledger write failed');
+  atomicWrite.mockRejectedValueOnce(writeError);
+  await expect(adjustPersistentMindLocalContext(args, caller())).rejects.toBe(writeError);
+  await expectNoAdjustment();
+});
+
+it('keeps the debit and refuses to replay an unconfirmed provider update', async () => {
+  const updateError = new Error('Example provider update failed');
+  updateProvider.mockImplementationOnce(async () => {
+    const { history } = JSON.parse(await readFile(historyPath, 'utf8'));
+    expect(history).toEqual([expect.objectContaining({ ...caller(), ...args })]);
+    throw updateError;
+  });
+  await expect(adjustPersistentMindLocalContext(args, caller())).rejects.toBe(updateError);
+  const reserved = await readFile(historyPath, 'utf8');
+  expect(await adjustPersistentMindLocalContext(args, caller())).toEqual({
+    ok: false,
+    error: 'Previous local context adjustment outcome is unconfirmed',
+  });
+  expect(await adjustPersistentMindLocalContext(args, caller('another-request'))).toEqual({
+    ok: false,
+    error: 'Local context adjustments must be spaced apart',
+  });
+  expect(await readFile(historyPath, 'utf8')).toBe(reserved);
+  expect(updateProvider).toHaveBeenCalledTimes(1);
+  expect(ensureContextWindow).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('preserves the debit on an outcome read error (daemon failure: %s)', async daemonFails => {
+  const originalRow = { ...args, requestId: 'previous-request', at: new Date(now - day).toISOString() };
+  await writeFile(historyPath, JSON.stringify({ schemaVersion: 1, history: [originalRow] }));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const reloadError = new Error('Example daemon reload failed');
+  let reserved;
+  ensureContextWindow.mockImplementationOnce(async () => {
+    reserved = await readFile(historyPath, 'utf8');
+    readJSONFileStrict.mockResolvedValueOnce({ ok: false });
+    if (daemonFails) throw reloadError;
+    return { applied: true };
+  });
+
+  const adjustment = adjustPersistentMindLocalContext(args, caller());
+  if (daemonFails) {
+    await expect(adjustment).rejects.toBe(reloadError);
+  } else {
+    await expect(adjustment).resolves.toMatchObject({ ok: true, daemon: { applied: true } });
+  }
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Could not record local context adjustment outcome'));
+  expect(atomicWrite).toHaveBeenCalledTimes(1);
+  expect(await readFile(historyPath, 'utf8')).toBe(reserved);
+  expect(JSON.parse(reserved).history[0]).toEqual(originalRow);
+});
+
+it('replays a version 1 debit created before provider confirmation was recorded', async () => {
+  const row = { ...caller(), ...args, at: new Date(now).toISOString(), providerId: profile.providerId };
+  await writeFile(historyPath, JSON.stringify({ schemaVersion: 1, history: [row] }));
+  expect(await adjustPersistentMindLocalContext(args, caller())).toEqual({
+    ok: true,
+    duplicate: true,
+    numCtx: args.numCtx,
+    providerId: profile.providerId,
+  });
+  expect(updateProvider).not.toHaveBeenCalled();
+  expect(ensureContextWindow).not.toHaveBeenCalled();
+  expect(atomicWrite).not.toHaveBeenCalled();
 });
 
 it('persists an Ollama adjustment and reuses the recorded request without repeating side effects', async () => {
