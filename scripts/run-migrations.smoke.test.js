@@ -72,8 +72,14 @@ async function runScratchChild({ rootDir, mode, closedPort, args = [FILE_MIGRATI
     const lastMigration = lines(error.stdout, '✅ Migration applied: ').at(-1) ?? 'none';
     // A migration that started and never finished is the one holding the deadline.
     const lastStarted = lines(error.stdout, '🔄 Running migration: ').at(-1) ?? 'none';
+    const startedCount = lines(error.stdout, '🔄 Running migration: ').length;
+    let totals = 'no loop totals recorded';
+    try {
+      const { applied, loopMs, slowest } = readJson(join(rootDir, 'migration-progress.json'));
+      totals = `${startedCount} started, ${applied} applied in ${loopMs}ms of migration time, slowest ${slowest ? `${slowest.file} (${slowest.ms}ms)` : 'none'}`;
+    } catch { /* the child died before its first migration finished */ }
     throw new Error(
-      `migration smoke (${mode}) ${failed}. Last completed stage: ${lastStage}. Last applied migration: ${lastMigration}. Last started migration: ${lastStarted}.\n`
+      `migration smoke (${mode}) ${failed}. Last completed stage: ${lastStage}. Last applied migration: ${lastMigration}. Last started migration: ${lastStarted}. Migration loop: ${totals}.\n`
         + (error.stderr?.trim().slice(-4000) || error.message),
     );
   }
@@ -114,10 +120,11 @@ it('reports a slow child timeout and removes its scratch root', async () => {
       args: ['-e', [
         "require('node:fs').writeFileSync(process.env.PORTOS_DATA_ROOT + '/in-progress', 'started')",
         "console.log('migration-smoke: scratch seed (1ms)')",
+        "require('node:fs').writeFileSync(process.env.PORTOS_DATA_ROOT + '/migration-progress.json', JSON.stringify({ applied: 3, loopMs: 900, slowest: { file: '002-a.js', ms: 400 } }))",
         "console.log('🔄 Running migration: 999-slow.js')",
         'setInterval(() => {}, 1000)',
       ].join('\n')],
-    })).rejects.toThrow(/timed out after \d+ms \(deadline 5000ms, signal SIGKILL\).*Last completed stage: scratch seed.*Last started migration: 999-slow\.js/);
+    })).rejects.toThrow(/timed out after \d+ms \(deadline 5000ms, signal SIGKILL\).*Last completed stage: scratch seed.*Last started migration: 999-slow\.js\. Migration loop: 1 started, 3 applied in 900ms of migration time, slowest 002-a\.js \(400ms\)/);
     expect(existsSync(join(rootDir, 'in-progress'))).toBe(true);
   });
   expect(existsSync(scratch)).toBe(false);

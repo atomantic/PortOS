@@ -478,13 +478,12 @@ function terminatePosixTree(rootPid, killSignal) {
 }
 
 /**
- * Assertion message for an updater run. The raw stdout opens with the first `STEP:waiting` line, so a bare
- * stdout message reads as a step assertion even when the real failure is the exit status; lead with the
- * status and signal and keep only the last lines, where the stop shows.
+ * Assertion message for an updater run. The raw output opens with the first `STEP:waiting` line, so a bare
+ * output message reads as a step assertion even when the real failure is the exit status; lead with the
+ * status and signal, then keep the whole output (stdout and stderr arrive interleaved in one stream).
  */
 export function updateOutcome({ status, signal, stdout }) {
-  const tail = String(stdout).split(/\r?\n/).slice(-25).join('\n');
-  return `updater exited with status ${status}${signal ? ` (signal ${signal})` : ''}; last output:\n${tail}`;
+  return `updater exited with status ${status}${signal ? ` (signal ${signal})` : ''}; output (stdout and stderr):\n${stdout}`;
 }
 
 export function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead } = {}) {
