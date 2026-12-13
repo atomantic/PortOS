@@ -736,7 +736,7 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await act(async () => {});
   });
 
-  it('saves tool rounds per turn and refuses out-of-range or blank values inline', async () => {
+  it('saves tool rounds per turn and never saves a prefix of a refused value', async () => {
     voiceApi.getVoiceConfig.mockResolvedValue({
       ...structuredClone(config),
       llm: { ...config.llm, tools: { enabled: true, maxIterations: 3 } },
@@ -744,16 +744,20 @@ describe('VoiceTab fast-path and footer refresh', () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     const rounds = await screen.findByLabelText('Tool rounds per turn');
     expect(rounds).toHaveValue(3);
+    // Real typing: "1" is valid on its own, then "11" is refused.
+    fireEvent.change(rounds, { target: { value: '1' } });
     fireEvent.change(rounds, { target: { value: '11' } });
+    fireEvent.blur(rounds);
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 10.');
-    fireEvent.change(rounds, { target: { value: '' } });
-    expect(screen.getByRole('alert')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
-    // The refused values were never patched: a save still carries the saved 3.
     await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledTimes(1));
     expect(voiceApi.updateVoiceConfig.mock.calls[0][0].llm.tools.maxIterations).toBe(3);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.change(rounds, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
     fireEvent.change(rounds, { target: { value: '6' } });
     expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(rounds);
     fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledTimes(2));
     expect(voiceApi.updateVoiceConfig.mock.calls[1][0].llm.tools.maxIterations).toBe(6);

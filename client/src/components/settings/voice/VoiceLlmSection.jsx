@@ -36,9 +36,14 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
   const [roundsText, setRoundsText] = useState(null);
   const roundsValid = roundsText === null || isValidToolRounds(roundsText);
   const roundsError = roundsValid ? null : `Enter a whole number from ${VOICE_TOOL_ROUNDS_MIN} to ${VOICE_TOOL_ROUNDS_MAX}.`;
-  const changeRounds = (text) => {
-    setRoundsText(text);
-    if (isValidToolRounds(text)) patch('llm.tools.maxIterations', Number(text));
+  // Commit on blur or Enter only: patching per keystroke would save the valid
+  // prefix of a refused value ("1" while typing "11"). An invalid draft stays
+  // visible with its error and the saved value is untouched.
+  const commitRounds = () => {
+    if (roundsText === null) return;
+    if (!isValidToolRounds(roundsText)) return;
+    patch('llm.tools.maxIterations', Number(roundsText));
+    setRoundsText(null);
   };
 
   useEffect(() => {
@@ -243,8 +248,9 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
           max={VOICE_TOOL_ROUNDS_MAX}
           step="1"
           value={roundsText ?? cfg.llm.tools?.maxIterations ?? DEFAULT_TOOL_ROUNDS}
-          onChange={(e) => changeRounds(e.target.value)}
-          onBlur={() => setRoundsText(null)}
+          onChange={(e) => setRoundsText(e.target.value)}
+          onBlur={commitRounds}
+          onKeyDown={(e) => { if (e.key === 'Enter') commitRounds(); }}
           disabled={cfg.llm.tools?.enabled !== true}
           aria-invalid={roundsError ? true : undefined}
           className={`${inputCls} disabled:opacity-50`}
