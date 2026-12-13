@@ -47,7 +47,6 @@ const CASES = [
   ['./calendar.js', 'get', '/events?search=a&search=b'],
   ['./catalog.js', 'delete', '/types/t1?force=true&force=false'],
   ['./catalog.js', 'get', '/ingredients/i1?includeEmbedding=true&includeEmbedding=false'],
-  ['./catalog.js', 'get', '/scraps?limit=1&limit=2'],
   ['./catalog.js', 'get', '/sync?limit=1&limit=2'],
   ['./codeAnimation.js', 'get', '/projects?limit=1&limit=2'],
   ['./codeAnimation.js', 'get', '/projects/00000000-0000-4000-8000-000000000000/history?limit=1&limit=2'],

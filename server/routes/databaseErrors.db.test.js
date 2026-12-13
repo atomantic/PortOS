@@ -38,8 +38,8 @@ it('returns a safe conflict for a duplicate person ID and preserves the original
       error: 'A record with that identifier already exists.',
       timestamp: expect.any(Number),
     });
-    const original = await request(app).get('/api/tribe/people/' + id);
-    expect(original.body.name).toBe('Original');
+    const original = await query('SELECT name FROM tribe_people WHERE id = $1', [id]);
+    expect(original.rows[0].name).toBe('Original');
   } finally {
     await query('DELETE FROM tribe_people WHERE id = $1', [id]);
   }
