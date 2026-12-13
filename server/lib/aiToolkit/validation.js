@@ -293,7 +293,17 @@ export const runSchema = z.object({
   command: z.string().optional(),
   prompt: z.string().optional(),
   screenshots: z.array(z.string()).optional(),
-  timeout: z.number().int().min(MIN_TIMEOUT).max(MAX_TIMEOUT).optional()
+  timeout: z.number().int().min(MIN_TIMEOUT).max(MAX_TIMEOUT).optional(),
+  // With this set, `prompt` is the new instructions and the server assembles
+  // the continuation from the stored run (`internal/runContinuation.js`).
+  continueFromRunId: z.string().min(1).max(200).optional()
+});
+
+// POST /runs/:id/continuation-preview: the same inputs that choose the sent text and its limit.
+export const runContinuationPreviewSchema = z.object({
+  prompt: z.string().optional().default(''),
+  providerId: providerRefSchema.optional(),
+  model: z.string().optional()
 });
 
 // Prompt routes: free-form maps stay `z.record`; a wrong-typed top level bounces as a 400.
