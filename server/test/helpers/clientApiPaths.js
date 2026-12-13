@@ -392,7 +392,12 @@ function foldReferencedLiteral(literal, context) {
   return paths.length ? paths : null;
 }
 
-/** A missing options argument uses the transport default. Later properties can override it. */
+/**
+ * A missing options argument uses the transport default. Later properties override earlier ones, so a
+ * spread after a literal `method:` could in theory replace it; the scanner keeps the literal because
+ * `findWrapperCallsPassingMethod` guarantees no wrapper caller supplies a `method`. A spread with no
+ * literal method before it, a computed key or a method-named accessor leaves the method unknown.
+ */
 function readMethod(options, defaultMethod) {
   if (!options) return defaultMethod;
   if (!options.startsWith('{')) return null;
@@ -400,28 +405,39 @@ function readMethod(options, defaultMethod) {
   if (end !== options.length - 1 || options[end] !== '}') return null;
 
   let method = defaultMethod;
+  let literal = false;
   for (const property of splitArguments(text)) {
     const { text: key, end: colon } = scanTo(property, 0, [':']);
     const name = key.trim();
-    if (/^(?:\.\.\.|\[)/.test(name)) {
+    if (name.startsWith('...')) {
+      if (!literal) method = null;
+    } else if (name.startsWith('[')) {
       method = null;
+      literal = false;
     } else if (name === 'method' || stringLiteralValue(name) === 'method') {
       const value = property.slice(colon + 1).trim();
-      method = /^(['"`])[A-Za-z]+\1$/.test(value) ? value.slice(1, -1).toUpperCase() : null;
+      literal = /^(['"`])[A-Za-z]+\1$/.test(value);
+      method = literal ? value.slice(1, -1).toUpperCase() : null;
     } else if (/^(?:(?:get|set)\s+)?method\s*\(/.test(name)) {
       method = null;
+      literal = false;
     }
   }
   return method;
 }
 
-function callMethod(call, expression, argsAfterPath) {
+/** A wrapper that hands its own `options` parameter to the transport adds no method of its own. */
+const FORWARDED_OPTIONS = /^(?:options|opts)$/;
+
+function callMethod(call, expression, argsAfterPath, forwardsOptions) {
   if (call === 'EventSource') return 'GET';
   if (expression.startsWith('...')) return null;
   const defaultMethod = call.startsWith('api.') ? call.slice(4).toUpperCase() : 'GET';
   const optionsAt = /^(POST|PUT|PATCH)$/.test(defaultMethod) ? 1 : 0;
   if (optionsAt === 1 && argsAfterPath[0]?.startsWith('...')) return null;
-  return readMethod(argsAfterPath[optionsAt], defaultMethod);
+  const options = argsAfterPath[optionsAt];
+  if (forwardsOptions && FORWARDED_OPTIONS.test(options ?? '')) return defaultMethod;
+  return readMethod(options, defaultMethod);
 }
 
 /**
@@ -467,6 +483,8 @@ function apiFactoryScopes(source, file, helpers, calls) {
 function scanFile(source, { file, forward, paths, unresolved, referenced, factoryCalls }) {
   const helpers = parsePathHelpers(source);
   const context = { helpers, scope: API_BASE_SCOPE };
+  // `options` is the wrapper's own parameter unless the module declares a local of that name.
+  const forwardsOptions = isScannedWrapper(file) && !/\b(?:const|let|var)\s+(?:options|opts)\b/.test(source);
   const factoryScopes = isScannedWrapper(file) ? apiFactoryScopes(source, file, helpers, factoryCalls) : [];
 
   // Literal spans first: a call-shaped text INSIDE a string (`'api.get("/x")'` in help text or a log)
@@ -508,7 +526,7 @@ function scanFile(source, { file, forward, paths, unresolved, referenced, factor
     const callPaths = resolved.filter(isNamedApiPath);
     if (directUrl && !callPaths.length) callPaths.push(...(foldReferencedLiteral(expression, context) ?? []));
     const argsAfterPath = source[end] === ',' ? splitArguments(scanTo(source, end + 1, []).text) : [];
-    const method = callMethod(call, expression, argsAfterPath);
+    const method = callMethod(call, expression, argsAfterPath, forwardsOptions);
     for (const path of callPaths) referenced.push({ path, method });
     if (callPaths.length) callArguments.push([start, end]);
 
@@ -757,6 +775,51 @@ export function scanClientApiPaths({ repoRoot, sources } = {}) {
   }
 
   return { paths, unresolved, referenced };
+}
+
+/** True when an object literal argument names `method` as one of its own keys. */
+function objectLiteralHasMethodKey(argument) {
+  if (!argument.startsWith('{')) return false;
+  const { text, end } = scanTo(argument, 1, []);
+  if (argument[end] !== '}') return false;
+  return splitArguments(text).some((property) => {
+    const name = scanTo(property, 0, [':', '(']).text.trim().replace(/^(?:(?:get|set|async)\s+)/, '');
+    return name === 'method' || stringLiteralValue(name) === 'method';
+  });
+}
+
+/**
+ * Client call sites that pass `method` inside the options object handed to a service wrapper
+ * (`updateThing(id, { method: 'DELETE' })`). `readMethod` keeps a wrapper's literal method over a
+ * later `...options` spread and treats a forwarded `options` as the transport default; both are
+ * only sound while no caller overrides the method, so this is the guard that makes them true.
+ * `sources` injects `{ 'components/Panel.jsx': '<source>' }` the way `scanClientApiPaths` does.
+ */
+export function findWrapperCallsPassingMethod({ repoRoot, sources } = {}) {
+  const files = sources
+    ? Object.entries(sources).filter(([file]) => !CLIENT_TEST_FILE.test(file))
+    : listClientSourceFiles(repoRoot).map((file) => [file, readFileSync(join(repoRoot, CLIENT_SRC_DIR, file), 'utf8')]);
+  const found = [];
+  for (const [file, raw] of files) {
+    const source = stripComments(raw);
+    const imported = new Set();
+    for (const [, names, module] of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+      if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module) || /(?:^|\/)apiCore(?:\.js)?$/.test(module)) continue;
+      for (const part of names.split(',')) {
+        const local = part.trim().split(/\s+as\s+/).pop();
+        if (local) imported.add(local);
+      }
+    }
+    for (const name of imported) {
+      for (const call of source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(name)}\\s*\\(`, 'g'))) {
+        const { text } = scanTo(source, call.index + call[0].length, []);
+        if (splitArguments(text).some(objectLiteralHasMethodKey)) {
+          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: name });
+        }
+      }
+    }
+  }
+  return found;
 }
 
 /** Client call sites whose path no mounted server route can serve. */
