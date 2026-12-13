@@ -2,18 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams, useLocation, Link } from '../../lib/router/index.js';
 import {
   Sparkles, Check, ChevronRight, AlertTriangle,
-  Plus, Loader2, Lightbulb, FileInput, RefreshCw,
+  Plus, Loader2, Lightbulb, FileInput, RefreshCw, Trash2,
 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import TabPills from '../ui/TabPills';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useListResource from '../../hooks/useListResource';
+import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useStoryImportIntake from './useStoryImportIntake';
 import { useCatalogTypes } from '../../hooks/useCatalogTypes.jsx';
 import { getCatalogType, payloadSnippet } from '../../lib/catalogTypes';
 import { formatCount } from '../../lib/formatters';
-import { listStorySessions, createStorySession } from '../../services/apiStoryBuilder.js';
+import { listStorySessions, createStorySession, deleteStorySession } from '../../services/apiStoryBuilder.js';
 import { listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter.js';
 import ProviderModelPicker from './ProviderModelPicker';
@@ -198,7 +201,20 @@ export default function StoryBuilderIndex() {
     state: sessionsState,
     error: sessionsError,
     retry: retrySessions,
+    setItems: setSessions,
   } = useListResource(fetchSessions);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const [deletingId, setDeletingId] = useState(null);
+  const [removingId, setRemovingId] = useState(null);
+
+  const removeSession = async (session) => {
+    setDeletingId(session.id);
+    const removed = await deleteStorySession(session.id, { silent: true })
+      .then(() => true)
+      .catch((err) => { toast.error(err?.message || `Could not delete ${session.title}`); return false; });
+    setDeletingId(null);
+    if (removed) setRemovingId(session.id);
+  };
   const sessionsLoading = sessionsState === 'loading';
   const [mode, setMode] = useDrawerTab('intake', 'seed', INTAKE_TABS);
   const [title, setTitle] = useState('');
@@ -361,15 +377,55 @@ export default function StoryBuilderIndex() {
             >
               {sessionsError.message || 'Failed to load your saved stories'}
             </Banner>
-          ) : sessions.map((s) => (
-            <Link
-              key={s.id} to={`/story-builder/${s.id}/${s.currentStep || 'idea'}`}
-              className="flex items-center justify-between gap-2 bg-port-card border border-port-border rounded-lg px-4 py-3 hover:border-port-accent"
-            >
-              <span className="font-medium truncate min-w-0">{s.title}</span>
-              <span className="text-xs text-gray-500 whitespace-nowrap">at “{s.currentStep}” <ChevronRight className="w-4 h-4 inline" /></span>
-            </Link>
-          ))}
+          ) : (
+            <div>
+              {sessions.map((s) => (
+                <CollapsibleListItem
+                  key={s.id}
+                  removing={removingId === s.id}
+                  onExited={() => {
+                    setSessions((prev) => prev.filter((row) => row.id !== s.id));
+                    setRemovingId(null);
+                  }}
+                >
+                  {isConfirming(s.id) || deletingId === s.id ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-port-card border border-port-error/40 rounded-lg px-4 py-3">
+                      <span className="text-sm truncate min-w-0">Delete “{s.title}”?</span>
+                      <ConfirmButtonPair
+                        confirmText="Delete"
+                        confirmIcon={Trash2}
+                        busy={deletingId === s.id}
+                        busyText="Deleting"
+                        ariaLabel={`Delete “${s.title}”?`}
+                        confirmAriaLabel={`Confirm delete ${s.title}`}
+                        onConfirm={() => confirmDelete(() => removeSession(s))}
+                        onCancel={cancelDelete}
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-stretch gap-1 min-w-0">
+                      <Link
+                        to={`/story-builder/${s.id}/${s.currentStep || 'idea'}`}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-2 bg-port-card border border-port-border rounded-lg px-4 py-3 hover:border-port-accent"
+                      >
+                        <span className="font-medium truncate min-w-0">{s.title}</span>
+                        <span className="text-xs text-gray-500 whitespace-nowrap">at “{s.currentStep}” <ChevronRight className="w-4 h-4 inline" /></span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => requestDelete(s.id)}
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-port-error hover:border-port-error/40"
+                        title={`Delete ${s.title}`}
+                        aria-label={`Delete ${s.title}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </CollapsibleListItem>
+              ))}
+            </div>
+          )}
         </section>
       )}
       </div>
