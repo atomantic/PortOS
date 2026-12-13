@@ -15,6 +15,7 @@ import {
   resolveMindLocalContextClamp,
 } from '../../lib/mindLocalContextClamp.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
@@ -43,17 +44,20 @@ const queueStoreWrite = createFileWriteQueue();
 const emptyStore = () => ({ schemaVersion: STORE_SCHEMA_VERSION, history: [] });
 
 async function loadStore() {
-  const { ok, value } = await readJSONFileStrict(STORE_PATH, emptyStore());
-  if (!ok || !value || typeof value !== 'object' || !Array.isArray(value.history)) {
-    return emptyStore();
+  const { ok, value } = await readJSONFileStrict(STORE_PATH, emptyStore(), { logError: false });
+  if (!ok) throw new Error('Local context adjustment ledger is unreadable');
+  if (!isPlainObject(value) || value.schemaVersion !== STORE_SCHEMA_VERSION || !Array.isArray(value.history)
+    || value.history.some(row => !isPlainObject(row) || typeof row.requestId !== 'string' || !row.requestId
+      || typeof row.at !== 'string' || !Number.isFinite(Date.parse(row.at)))) {
+    throw new Error('Local context adjustment ledger has an invalid or unsupported format');
   }
-  return { schemaVersion: STORE_SCHEMA_VERSION, history: value.history.filter((row) => row && typeof row === 'object') };
+  return value.history;
 }
 
-function saveStore(store) {
+function saveStore(history) {
   return queueStoreWrite(() => atomicWrite(STORE_PATH, {
     schemaVersion: STORE_SCHEMA_VERSION,
-    history: Array.isArray(store.history) ? store.history.slice(-40) : [],
+    history: history.slice(-40),
   }));
 }
 
@@ -136,19 +140,25 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
     const root = await loadState();
     const mind = root.persistentMind;
     const fail = (error, extra = {}) => ({ ok: false, error, ...extra });
-    if (signal?.aborted || !turnId || !requestId || mind?.activeTurn?.id !== turnId || !mind?.started || !mind?.enabled) {
+    if (signal?.aborted || !turnId || typeof requestId !== 'string' || !requestId
+      || mind?.activeTurn?.id !== turnId || !mind?.started || !mind?.enabled) {
       return fail('Request requires the active mind turn');
     }
     const grants = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
     if (!grants.adjustLocalContext) return fail('adjustLocalContext is not granted');
 
-    const store = await loadStore();
-    const history = store.history;
+    let history;
+    try {
+      history = await loadStore();
+    } catch (error) {
+      console.warn(`⚠️ ${error.message}`);
+      return fail(error.message);
+    }
     const prior = history.find((entry) => entry.requestId === requestId);
     if (prior) {
-      return prior.numCtx === parsed.numCtx && prior.reason === parsed.reason
-        ? { ok: true, duplicate: true, numCtx: prior.numCtx, providerId: prior.providerId }
-        : fail('Request id already used');
+      if (prior.numCtx !== parsed.numCtx || prior.reason !== parsed.reason) return fail('Request id already used');
+      if (prior.providerPending) return fail('Previous local context adjustment outcome is unconfirmed');
+      return { ok: true, duplicate: true, numCtx: prior.numCtx, providerId: prior.providerId };
     }
     const now = Date.now();
     const recent = history.filter((entry) => Date.parse(entry.at) > now - MIND_LOCAL_CONTEXT_LIMITS.rollingWindowMs);
@@ -172,8 +182,6 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
     }
 
     const previous = Number.isFinite(Number(provider.numCtx)) ? Number(provider.numCtx) : null;
-    await updateProvider(provider.id, { numCtx: clamped.numCtx });
-
     const entry = {
       requestId,
       turnId,
@@ -184,7 +192,9 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
       reason: parsed.reason,
       clampMax: clamped.clamp.max,
     };
-    await saveStore({ history: [...history, entry] });
+    // Debit before any provider change, and keep it if the change cannot be confirmed.
+    await saveStore([...history, { ...entry, providerPending: true }]);
+    await updateProvider(provider.id, { numCtx: clamped.numCtx });
     return { entry, mindId: mind.mindId, clamp: publicClamp(clamped.clamp, facts),
       reloadOllama: localRuntimeForProvider(provider)?.kind === 'ollama', model: profile.model || null };
   }, 'adjustPersistentMindLocalContext');
@@ -202,10 +212,18 @@ export async function adjustPersistentMindLocalContext(args, { turnId, requestId
   } finally {
     // Process errors can include local paths. History only needs the outcome.
     const { error: _error, ...outcome } = daemon || {};
-    await withStateLock(async () => {
-      const { history } = await loadStore();
-      await saveStore({ history: history.map(row => row.requestId === requestId ? { ...row, daemon: daemon && outcome } : row) });
-    }, 'recordPersistentMindLocalContextOutcome');
+    try {
+      await withStateLock(async () => {
+        const history = await loadStore();
+        const index = history.findIndex(row => row.requestId === requestId);
+        if (index === -1) return;
+        const { providerPending: _pending, ...record } = history[index];
+        history[index] = { ...record, daemon: daemon && outcome };
+        await saveStore(history);
+      }, 'recordPersistentMindLocalContextOutcome');
+    } catch (error) {
+      console.warn(`⚠️ Could not record local context adjustment outcome: ${error.code ?? error.message}`);
+    }
     await appendMindEvent({
       kind: 'mind.local-context.adjusted',
       mindId,

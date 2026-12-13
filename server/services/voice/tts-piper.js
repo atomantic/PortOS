@@ -8,6 +8,7 @@ import { delimiter, join } from 'path';
 import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voiceModelAssets.js';
 
 const PIPER_TIMEOUT_MS = 30_000;
@@ -61,15 +62,20 @@ export const synthesizePiper = (text, cfg, signal) => {
         : piperLib;
     }
     const child = spawn(piperBin, args, safeChildProcessOptions({ stdio: ['pipe', 'pipe', 'pipe'], env }));
+    // A failed spawn or early exit can close stdin while the delivery helper loads.
+    const guardEarlyStdin = () => {};
+    child.stdin.on('error', guardEarlyStdin);
     const chunks = [];
     let errBuf = '';
     let killed = false;
     let settled = false;
+    let escalation = null;
 
     const settle = (fn) => (arg) => {
       if (settled) return;
       settled = true;
       clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
       fn(arg);
     };
     const doResolve = settle(resolve);
@@ -86,18 +92,23 @@ export const synthesizePiper = (text, cfg, signal) => {
       doReject(new Error(`piper timed out after ${PIPER_TIMEOUT_MS}ms`));
     }, PIPER_TIMEOUT_MS);
 
-    if (signal) {
-      signal.addEventListener('abort', () => {
-        killed = true;
-        try { child.kill('SIGTERM'); } catch { /* already gone */ }
-        doReject(new Error('piper synthesis aborted'));
-      }, { once: true });
-    }
+    const onAbort = () => {
+      killed = true;
+      try {
+        escalation = killWithEscalation(child, { label: 'piper synthesis', stillRunning: () => true });
+      } catch (error) {
+        console.error(`❌ piper synthesis SIGTERM failed: ${error.message}`);
+      }
+      doReject(new Error('piper synthesis aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => { errBuf += c.toString(); });
     child.on('error', (err) => { doReject(err); });
     child.on('close', (code, signal) => {
+      // The caller is rejected immediately on abort, but the child may still be running.
+      clearTimeout(escalation);
       if (killed) return doReject(new Error('piper synthesis aborted'));
       if (code !== 0) {
         const outcome = signal ? `killed by ${signal}` : `exited ${code}`;
@@ -112,16 +123,12 @@ export const synthesizePiper = (text, cfg, signal) => {
       }
     });
 
-    // Guard the pipe before writing — a piper binary that fails to spawn or
-    // exits before reading stdin emits EPIPE, and an unlistened stream
-    // 'error' here crashes the server rather than rejecting this promise.
-    // See guardChildStdin. Loaded lazily (this module is reached by every
-    // suite touching the voice pipeline) so the eager import cost only lands
-    // on a call that actually synthesizes — see "Import scoping" in
-    // server/AGENTS.md.
+    // Keep the delivery helper scoped to actual Piper calls.
     import('../../lib/bufferedSpawn.js')
       .then(({ guardChildStdin, deliverChildStdin }) => {
+        if (settled) return;
         guardChildStdin(child);
+        child.stdin.off('error', guardEarlyStdin);
         deliverChildStdin(child, text, 'piper synthesis');
       })
       .catch(doReject);

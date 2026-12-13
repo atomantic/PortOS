@@ -2,68 +2,81 @@
 import { existsSync, mkdirSync, cpSync, readFileSync, appendFileSync, readdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
-import { homedir, platform } from 'os';
+import { homedir } from 'os';
+import { commandExists } from './ensure-ffmpeg.js';
+import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const rootDir = join(__dirname, '..');
-const home = homedir();
-const isMac = platform() === 'darwin';
+const defaultRootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const ghosttyInstalled = (() => {
-  const paths = [
+/** Single-quotes a value for POSIX shells, where nothing inside expands. */
+const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** Copies the themes and, outside Windows, sources shell/ghostty.sh from ~/.zshrc. */
+export function setupGhostty({
+  platform = process.platform,
+  env = process.env,
+  home = homedir(),
+  rootDir = defaultRootDir,
+  exists = existsSync,
+  log = console.log,
+} = {}) {
+  const isMac = platform === 'darwin';
+  const hasApp = isMac && [
     '/Applications/Ghostty.app',
     join(home, 'Applications/Ghostty.app'),
     join(home, 'Documents/Ghostty.app'),
-  ];
-  if (paths.some(p => existsSync(p))) return true;
-  try {
-    execSync('command -v ghostty', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
+  ].some(p => exists(p));
+
+  if (!hasApp && !commandExists('ghostty', { platform, env })) {
+    log('👻 Ghostty not detected — skipping shell integration setup');
+    return;
   }
-})();
 
-if (!ghosttyInstalled) {
-  console.log('👻 Ghostty not detected — skipping shell integration setup');
-  process.exit(0);
-}
+  log('👻 Setting up Ghostty shell integration...');
 
-console.log('👻 Setting up Ghostty shell integration...');
+  // 1. Copy themes → platform-specific themes directory
+  const themeSrc = join(rootDir, 'shell/themes');
+  const themeDest = isMac
+    ? join(home, 'Library/Application Support/com.mitchellh.ghostty/themes')
+    : join(home, '.config/ghostty/themes');
+  mkdirSync(themeDest, { recursive: true });
 
-// 1. Copy themes → platform-specific themes directory
-const themeSrc = join(rootDir, 'shell/themes');
-const themeDest = isMac
-  ? join(home, 'Library/Application Support/com.mitchellh.ghostty/themes')
-  : join(home, '.config/ghostty/themes');
-mkdirSync(themeDest, { recursive: true });
+  const themeFiles = readdirSync(themeSrc).filter(f => f.endsWith('.conf'));
+  for (const file of themeFiles) {
+    cpSync(join(themeSrc, file), join(themeDest, file));
+  }
+  log(`✅ Copied ${themeFiles.length} themes → ${themeDest}`);
 
-const themeFiles = readdirSync(themeSrc).filter(f => f.endsWith('.conf'));
-for (const file of themeFiles) {
-  cpSync(join(themeSrc, file), join(themeDest, file));
-}
-console.log(`✅ Copied ${themeFiles.length} themes → ${themeDest}`);
+  if (platform === 'win32') {
+    log('⚠️  Skipping shell integration — it is zsh-only and not supported on Windows');
+    return;
+  }
 
-// 2. Add source line to zshrc (ghostty.sh uses zsh-specific hooks)
-const zshrcPath = join(home, '.zshrc');
-const sourceLine = `source "${join(rootDir, 'shell/ghostty.sh')}"`;
+  // 2. Add source line to zshrc (ghostty.sh uses zsh-specific hooks)
+  const zshrcPath = join(home, '.zshrc');
+  const scriptPath = join(rootDir, 'shell/ghostty.sh');
+  const sourceLine = `source ${shellQuote(scriptPath)}`;
+  // Earlier releases wrote the path double-quoted; that entry still counts.
+  const legacyLine = `source "${scriptPath}"`;
 
-if (!existsSync(zshrcPath)) {
-  console.log('⚠️  ~/.zshrc not found — Ghostty shell integration requires zsh');
-  console.log('   To set up manually, add this to your zsh config:');
-  console.log(`   ${sourceLine}`);
-} else {
-  const rcContent = readFileSync(zshrcPath, 'utf8');
-  if (rcContent.includes(sourceLine)) {
-    console.log(`✅ Shell integration already in ${zshrcPath}`);
+  if (!existsSync(zshrcPath)) {
+    log('⚠️  ~/.zshrc not found — Ghostty shell integration requires zsh');
+    log('   To set up manually, add this to your zsh config:');
+    log(`   ${sourceLine}`);
   } else {
-    appendFileSync(zshrcPath, `\n# PortOS Ghostty shell integration\n${sourceLine}\n`);
-    console.log(`✅ Added source line to ${zshrcPath}`);
+    const rcContent = readFileSync(zshrcPath, 'utf8');
+    if (rcContent.includes(sourceLine) || rcContent.includes(legacyLine)) {
+      log(`✅ Shell integration already in ${zshrcPath}`);
+    } else {
+      appendFileSync(zshrcPath, `\n# PortOS Ghostty shell integration\n${sourceLine}\n`);
+      log(`✅ Added source line to ${zshrcPath}`);
+    }
   }
+
+  log('');
+  log('👻 Ghostty setup complete!');
+  log('   Restart your shell or run: source ~/.zshrc');
+  log('   Try: proj . blue');
 }
 
-console.log('');
-console.log('👻 Ghostty setup complete!');
-console.log('   Restart your shell or run: source ~/.zshrc');
-console.log('   Try: proj . blue');
+if (isDirectlyInvoked(import.meta.url)) setupGhostty();

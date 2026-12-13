@@ -208,35 +208,61 @@ async function preservedSubmodules(contract, agentId) {
   return true;
 }
 
+/**
+ * Read one dispatch's evidence and prove `agentId` still owns it on this install; null when it does not.
+ * Records are cloned so a store that mutates in place cannot make a replaced dispatch look unchanged.
+ */
+async function loadVerifiedRepairDispatch(task, agentId) {
+  const [{ getTaskById }, { getAgentRecord }, { getInstanceId, UNKNOWN_INSTANCE_ID }, { checkUpdateRepoReadiness }] = await Promise.all([
+    import('./cos/cosTaskStore.js'), import('./cos/cosAgentLifecycle.js'),
+    import('./instanceIdentity.js'), import('./updateRepoReadiness.js'),
+  ]);
+  const [live, owner, instanceId] = await Promise.all([
+    getTaskById(task.id).then(structuredClone), getAgentRecord(agentId).then(structuredClone), getInstanceId(),
+  ]);
+  if (!instanceId || instanceId === UNKNOWN_INSTANCE_ID) return null;
+  if (live?.status !== 'in_progress' || live.metadata?.claimedBy !== instanceId) return null;
+  if (owner?.id !== agentId || owner.metadata?.instanceId !== instanceId) return null;
+  if (!owner.metadata.workspacePath || resolve(owner.metadata.workspacePath) !== resolve(PATHS.root)) return null;
+  if (!matchesCompletionTaskDispatch(owner, task) || !matchesCompletionTaskDispatch(owner, live)) return null;
+  return {
+    live, owner, instanceId,
+    checkReadiness: () => checkUpdateRepoReadiness({ repoPath: resolve(PATHS.root), excludeAgentId: agentId }),
+    // Inspection awaits Git, the forge and the registry: never lend its proof to a replacement dispatch.
+    isCurrent: async () => isDeepStrictEqual(await getTaskById(task.id), live)
+      && isDeepStrictEqual(await getAgentRecord(agentId), owner),
+  };
+}
+
+/** The immutable v1/v2 contract must name this task and this installation's own checkout. */
+function contractTargetsCheckout(contract, task, workspacePath) {
+  if (contract.taskId !== task.id || task.taskType !== 'internal' || task.metadata?.app !== PORTOS_APP_ID) return false;
+  return contract.repoPath === resolve(PATHS.root) && resolve(workspacePath || '') === contract.repoPath;
+}
+
 /** Read-only completion proof; never runs the update or changes dispatch/retry accounting. */
 async function verifyBoundRepoRepairCompletion(task, agentId, workspacePath) {
-  const { getInstanceId, UNKNOWN_INSTANCE_ID } = await import('./instanceIdentity.js');
-  const { redactRemoteUrlCredentials } = await import('../lib/gitRemote.js');
-  const { getAgentRecord } = await import('./cos/cosAgentLifecycle.js');
-  const { getTaskById } = await import('./cos/cosTaskStore.js');
-  const { checkUpdateRepoReadiness } = await import('./updateRepoReadiness.js');
-  const { fetchOrigin } = await import('./git/fetch.js');
   const contract = contractSchema.parse(task?.metadata?.repoRepairContract);
-  const [owner, live, instanceId] = await Promise.all([getAgentRecord(agentId).then(structuredClone), getTaskById(task.id).then(structuredClone), getInstanceId()]);
-  const binding = owner?.metadata?.completionTaskDispatch;
-  if (contract.taskId !== task.id || task.taskType !== 'internal' || task.metadata?.app !== PORTOS_APP_ID
-    || contract.instanceId !== instanceId || instanceId === UNKNOWN_INSTANCE_ID
-    || contract.repoPath !== resolve(PATHS.root) || resolve(workspacePath || '') !== contract.repoPath
-    || owner?.id !== agentId || owner.status !== 'running' || owner.metadata?.instanceId !== instanceId
-    || resolve(owner.metadata?.workspacePath || '') !== contract.repoPath || owner.metadata?.isWorktree
-    || live?.status !== 'in_progress' || live.metadata.claimedBy !== instanceId || !matchesCompletionTaskDispatch(owner, task) || !matchesCompletionTaskDispatch(owner, live)
-    || !isDeepStrictEqual(live.metadata.repoRepairContract, contract) || !isDeepStrictEqual(binding.repoRepairContract, contract)
-    || redactRemoteUrlCredentials(await git(contract.repoPath, ['remote', 'get-url', 'origin'])) !== contract.origin) return false;
+  if (!contractTargetsCheckout(contract, task, workspacePath)) return false;
+  const dispatch = await loadVerifiedRepairDispatch(task, agentId);
+  if (!dispatch) return false;
+  const { live, owner, instanceId } = dispatch;
+  if (contract.instanceId !== instanceId) return false;
+  // A repair runs in the live checkout itself, while its agent is still running.
+  if (owner.status !== 'running' || owner.metadata.isWorktree) return false;
+  // Neither the stored task nor the dispatch receipt may have moved the goalposts.
+  if (!isDeepStrictEqual(live.metadata.repoRepairContract, contract)
+    || !isDeepStrictEqual(owner.metadata.completionTaskDispatch.repoRepairContract, contract)) return false;
+  const { redactRemoteUrlCredentials } = await import('../lib/gitRemote.js');
+  if (redactRemoteUrlCredentials(await git(contract.repoPath, ['remote', 'get-url', 'origin'])) !== contract.origin) return false;
   // Completion requires a fresh origin read. The normal UI readiness poll may use cached refs.
+  const { fetchOrigin } = await import('./git/fetch.js');
   await fetchOrigin(contract.repoPath);
-  const ready = await checkUpdateRepoReadiness({ repoPath: contract.repoPath, excludeAgentId: agentId });
-  if (!ready.ready || !ready.defaultBranch || ready.branch !== ready.defaultBranch || ready.ahead !== 0
-    || ready.interrupted !== null || !Number.isFinite(ready.behind)
-    || !await preservedWork(contract, ready.defaultBranch) || !await preservedSubmodules(contract, agentId)) return false;
-  // Forge/Git reads await I/O: do not lend this proof to a replacement dispatch.
-  const after = await checkUpdateRepoReadiness({ repoPath: contract.repoPath, excludeAgentId: agentId });
-  return isDeepStrictEqual(after, ready) && isDeepStrictEqual(await getTaskById(task.id), live)
-    && isDeepStrictEqual(await getAgentRecord(agentId), owner);
+  const ready = await dispatch.checkReadiness();
+  if (!ready.ready || !ready.defaultBranch || ready.branch !== ready.defaultBranch) return false;
+  if (ready.ahead !== 0 || ready.interrupted !== null || !Number.isFinite(ready.behind)) return false;
+  if (!await preservedWork(contract, ready.defaultBranch) || !await preservedSubmodules(contract, agentId)) return false;
+  return isDeepStrictEqual(await dispatch.checkReadiness(), ready) && dispatch.isCurrent();
 }
 
 export const REPO_REPAIR_TASK_DESCRIPTION = 'Restore the PortOS checkout to a clean default branch so automatic updates can run';
@@ -254,20 +280,9 @@ export async function verifyUpdateRepoRepairCompletion(task, agentId, workspaceP
   if (!isUpdateRepoRepairTask(task) || !agentId || !workspacePath || resolve(workspacePath) !== resolve(PATHS.root)) return false;
   const contract = task.metadata.repoRepair;
   if (contract !== undefined && (contract?.version !== 1 || contract.repoPath !== PATHS.root)) return false;
-  const [{ getTaskById }, { getAgentRecord }, { getInstanceId }, { checkUpdateRepoReadiness }] = await Promise.all([
-    import('./cos/cosTaskStore.js'), import('./cos/cosAgentLifecycle.js'),
-    import('./instanceIdentity.js'), import('./updateRepoReadiness.js'),
-  ]);
-  const [live, owner, instanceId] = await Promise.all([getTaskById(task.id), getAgentRecord(agentId), getInstanceId()]);
-  if (!live || live.status !== 'in_progress' || !isUpdateRepoRepairTask(live)
-    || !isDeepStrictEqual(task.metadata.repoRepair, live.metadata.repoRepair)
-    || owner?.id !== agentId || owner.taskId !== task.id
-    || owner.metadata?.instanceId !== instanceId || live.metadata.claimedBy !== instanceId
-    || !owner.metadata.workspacePath || resolve(owner.metadata.workspacePath) !== resolve(PATHS.root)
-    || !matchesCompletionTaskDispatch(owner, live) || !matchesCompletionTaskDispatch(owner, task)) return false;
-  const verdict = await checkUpdateRepoReadiness({ repoPath: PATHS.root, excludeAgentId: agentId });
-  if (!verdict.ready) return false;
-  // Inspection awaits Git and the registry; do not reuse evidence for a changed dispatch.
-  return isDeepStrictEqual(await getTaskById(task.id), live)
-    && isDeepStrictEqual(await getAgentRecord(agentId), owner);
+  const dispatch = await loadVerifiedRepairDispatch(task, agentId);
+  if (!dispatch || !isUpdateRepoRepairTask(dispatch.live)
+    || !isDeepStrictEqual(task.metadata.repoRepair, dispatch.live.metadata.repoRepair)) return false;
+  const verdict = await dispatch.checkReadiness();
+  return verdict.ready && dispatch.isCurrent();
 }

@@ -339,6 +339,39 @@ describe('persistent mind workspace preflight', () => {
     expect(assessPersistentMindWorkspaceReadiness(preflight, ['reviewers']).blockers).toEqual([]);
   });
 
+  it('reports a required local-LLM reviewer from its backend reachability, probed once per batch', async () => {
+    await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
+    for (const [reachability, status] of [
+      [async () => ({ ollama: true }), 'ready'],
+      [async () => ({ ollama: false }), 'unavailable'],
+      [async () => ({ ollama: null }), 'unknown'],
+      [async () => { throw new Error('probe failed'); }, 'unknown'],
+    ]) {
+      const dependencies = createDependencies();
+      dependencies.getCodeReviewDefaults.mockResolvedValue({ reviewers: ['ollama'], usernames: [], optionalReviewers: [] });
+      dependencies.getLocalReviewerReachability = vi.fn(reachability);
+      const entries = await readPersistentMindWorkspacePreflights([
+        appFor(repoPath, { id: 'fixture-one' }),
+        appFor(repoPath, { id: 'fixture-two' }),
+      ], { force: true, now: 2_700, dependencies });
+
+      for (const entry of entries) {
+        expect(entry.preflight.reviewers.required, status).toMatchObject({ configured: 1, status });
+      }
+      expect(dependencies.getLocalReviewerReachability).toHaveBeenCalledTimes(1);
+      expect(dependencies.getLocalReviewerReachability).toHaveBeenCalledWith(['ollama']);
+    }
+  });
+
+  it('does not probe local backends when no local-LLM reviewer is configured', async () => {
+    await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
+    const dependencies = createDependencies();
+    dependencies.getLocalReviewerReachability = vi.fn(async () => ({}));
+    await readPersistentMindWorkspacePreflight(appFor(repoPath), { now: 2_700, dependencies });
+
+    expect(dependencies.getLocalReviewerReachability).not.toHaveBeenCalled();
+  });
+
   it('treats a newer patch of an exact engine pin as compatible drift, not a broken workspace', async () => {
     await writeManifest(repoPath, 'package.json', { engines: { bun: '1.4.4' } });
     const dependencies = createDependencies();

@@ -7,7 +7,7 @@
  * instead of loading mtcute's WebAssembly module: chat traffic is small, and it removes a binary artifact.
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, pbkdf2, randomFillSync } from 'node:crypto';
-import { deflateSync, gunzipSync, inflateSync } from 'node:zlib';
+import { gzipSync, gunzipSync, inflateSync } from 'node:zlib';
 import { connectTcp } from '@fuman/node';
 import { IntermediatePacketCodec } from '@mtcute/core';
 import { factorizePQSync } from '@mtcute/core/utils.js';
@@ -65,7 +65,7 @@ export function createNodeCryptoProvider() {
     }),
     gzip: (data, maxSize) => {
       try {
-        return toU8(deflateSync(data, { maxOutputLength: maxSize }));
+        return toU8(gzipSync(data, { maxOutputLength: maxSize }));
       } catch (error) {
         // mtcute sends the payload uncompressed when compression would not help.
         if (error.code === 'ERR_BUFFER_TOO_LARGE') return null;

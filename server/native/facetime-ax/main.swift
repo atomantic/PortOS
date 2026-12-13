@@ -33,6 +33,11 @@ struct Result: Encodable {
   }
 }
 
+struct Target: Decodable {
+  let handle: String
+  let identity: String
+}
+
 func emit(_ result: Result, exit: Int32 = 0) -> Never {
   let data = try! JSONEncoder().encode(result)
   FileHandle.standardOutput.write(data)
@@ -290,18 +295,19 @@ func ambiguous(_ command: String, state: State = .unknown) -> Never {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count == 4, ["probe", "call", "answer", "hangup"].contains(arguments[1]) else {
-  emit(Result(ok: false, command: arguments.dropFirst().first ?? "unknown", state: .unknown, authorized: AXIsProcessTrusted(), action: "none", message: "usage: facetime-ax probe|call|answer|hangup <handle> <identity>", errorCode: "invalid-arguments"), exit: 2)
+let command = arguments.dropFirst().first ?? "unknown"
+let supportedCommand = ["probe", "call", "answer", "hangup"].contains(command)
+guard arguments.count == 2, supportedCommand,
+      let input = try? FileHandle.standardInput.readToEnd(),
+      let target = try? JSONDecoder().decode(Target.self, from: input) else {
+  emit(Result(ok: false, command: supportedCommand ? command : "unknown", state: .unknown, authorized: false, action: "none", message: "Expected a FaceTime command and a JSON target on standard input", errorCode: "invalid-arguments"), exit: 2)
 }
 
-let command = arguments[1]
-let handle = arguments[2]
-let identity = arguments[3]
 guard AXIsProcessTrusted() else {
   emit(Result(ok: false, command: command, state: .unknown, authorized: false, action: "none", message: "Accessibility permission is required", errorCode: "accessibility-denied"), exit: 1)
 }
 
-let matcher = IdentityMatcher(handle: handle, identity: identity)
+let matcher = IdentityMatcher(handle: target.handle, identity: target.identity)
 guard !matcher.phrases.isEmpty || !matcher.phoneNumbers.isEmpty else {
   emit(Result(ok: false, command: command, state: .unknown, authorized: true, action: "none", message: "Configured FaceTime identity is invalid", errorCode: "invalid-identity"), exit: 2)
 }
@@ -311,7 +317,7 @@ if command == "probe" {
 }
 
 if command == "call" {
-  guard let escaped = handle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+  guard let escaped = target.handle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
         let url = URL(string: "facetime-audio://\(escaped)"),
         NSWorkspace.shared.open(url) else {
     emit(Result(ok: false, command: command, state: .unknown, authorized: true, action: "none", message: "Invalid FaceTime handle", errorCode: "invalid-handle"), exit: 2)

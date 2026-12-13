@@ -15,7 +15,7 @@
 
 import { Loader2, X } from '../icons';
 import { useState, useEffect, useRef } from 'react';
-import { writeClipboardSilently } from '../../lib/clipboard.js';
+import { writeClipboardSilently } from '../../lib/clipboardCore.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard.js';
 

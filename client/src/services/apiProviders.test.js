@@ -59,3 +59,21 @@ describe('shared providers snapshot', () => {
     expect(request.mock.calls.filter(([path]) => path === '/providers')).toHaveLength(3);
   });
 });
+
+describe('provider id paths', () => {
+  it('encodes reserved characters in every id-addressed mutation', async () => {
+    request.mockResolvedValue({});
+    const api = await import('./apiProviders.js');
+    const id = 'a/b?c#d';
+    await api.updateProvider(id, {});
+    await api.deleteProvider(id);
+    await api.addProviderTuiMode(id);
+    await api.testProvider(id);
+    await api.refreshProviderModels(id);
+    await api.recoverProvider(id);
+    const base = '/providers/a%2Fb%3Fc%23d';
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      base, base, `${base}/modes/tui`, `${base}/test`, `${base}/refresh-models`, `${base}/status/recover`,
+    ]);
+  });
+});

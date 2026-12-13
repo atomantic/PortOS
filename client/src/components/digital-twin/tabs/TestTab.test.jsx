@@ -42,6 +42,7 @@ import {
   getDigitalTwinPersonas,
   runSoulMultiTests,
   runSoulTests,
+  submitBehavioralFeedback,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
@@ -195,5 +196,106 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(await screen.findByText('Recent Test Runs')).toBeInTheDocument();
     await user.click(within(alerts[0]).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('option', { name: 'Alice Example' })).toBeInTheDocument();
+  });
+});
+
+describe('TestTab result-row disclosure (#22889)', () => {
+  it('renders a test\'s details directly beneath its own row and wires aria-expanded/aria-controls', async () => {
+    const user = userEvent.setup();
+    getDigitalTwinTests.mockResolvedValue([
+      { testId: 1, testName: 'Honesty', prompt: 'first prompt', expectedBehavior: 'e', failureSignals: 'f' },
+      { testId: 2, testName: 'Humor', prompt: 'second prompt', expectedBehavior: 'e', failureSignals: 'f' },
+    ]);
+    runSoulTests.mockResolvedValue({
+      score: 1, passed: 2, total: 2, model: 'alpha', providerId: 'p1',
+      results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
+    });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+
+    const toggle = await screen.findByRole('button', { name: /1\. Honesty/ });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const detail = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(detail).not.toBeNull();
+    expect(within(detail).getByText('first prompt')).toBeInTheDocument();
+    // The panel is the row immediately after the clicked row, ahead of test #2.
+    expect(toggle.closest('tr').nextElementSibling).toBe(detail);
+    expect(detail.nextElementSibling).toBe(screen.getByRole('button', { name: /2\. Humor/ }).closest('tr'));
+    expect(detail.querySelector('td')).toHaveAttribute('colspan', '2');
+    // The spanning cell is tied back to its test's row header for table navigation.
+    expect(document.getElementById(detail.querySelector('td').getAttribute('headers'))).toBe(toggle.closest('th'));
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('first prompt')).not.toBeInTheDocument();
+  });
+});
+
+describe('TestTab expanded model response status (#22890)', () => {
+  it('labels the expanded response heading with visible status text and hides the decorative icon', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
+
+    const heading = await screen.findByRole('heading', { name: /alpha Response/ });
+    expect(heading).toHaveTextContent('alpha Response Failed');
+    expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+});
+
+describe('TestTab selection state is exposed to assistive tech (#22888)', () => {
+  it('reports model chip selection through aria-pressed inside a provider-labelled group', async () => {
+    const user = userEvent.setup();
+    render(<TestTab onRefresh={vi.fn()} />);
+
+    const group = await screen.findByRole('group', { name: 'P1' });
+    const alpha = within(group).getByRole('button', { name: 'alpha' });
+    const beta = within(group).getByRole('button', { name: 'beta' });
+    expect(alpha).toHaveAttribute('type', 'button');
+    expect(alpha).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(alpha);
+    expect(alpha).toHaveAttribute('aria-pressed', 'true');
+    expect(beta).toHaveAttribute('aria-pressed', 'false');
+
+    // Keyboard activation toggles the same state.
+    beta.focus();
+    await user.keyboard(' ');
+    expect(beta).toHaveAttribute('aria-pressed', 'true');
+    await user.keyboard('{Enter}');
+    expect(beta).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks the submitted feedback rating as pressed and the others as not pressed', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
+    submitBehavioralFeedback.mockResolvedValue({});
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+
+    await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
+
+    const ratings = screen.getByRole('group', { name: 'Does this response sound like you?' });
+    const yes = within(ratings).getByRole('button', { name: /Sounds like me/ });
+    const notQuite = within(ratings).getByRole('button', { name: /Not quite/ });
+    const no = within(ratings).getByRole('button', { name: /Not me/ });
+    for (const b of [yes, notQuite, no]) expect(b).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(notQuite);
+    await waitFor(() => expect(submitBehavioralFeedback).toHaveBeenCalled());
+    expect(notQuite).toHaveAttribute('aria-pressed', 'true');
+    expect(yes).toHaveAttribute('aria-pressed', 'false');
+    expect(no).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Feedback saved: Not quite');
   });
 });

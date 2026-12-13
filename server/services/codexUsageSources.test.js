@@ -325,6 +325,17 @@ describe('Codex accounting inventory', () => {
       fastTokensIn: 50,
       fastTokensOut: 15,
     });
+    // A prebuilt index resolves the same boundary, holds no canonical key, and
+    // picks up legacy entries merged into the map after it was built.
+    const index = sources.indexLegacyCodexKeys(highWater);
+    expect(index.keys.has(sources.codexSessionClaimKey(sessionId))).toBe(false);
+    expect(sources.resolveCodexBoundary(session, highWater, undefined, index)).toEqual(sources.resolveCodexBoundary(session, highWater));
+    const late = [[`/example/moved/rollout-${rawUuid}.jsonl`, { tokensOut: 500 }]];
+    highWater.set(...late[0]);
+    sources.indexLegacyCodexKeys(late, index);
+    expect(sources.resolveCodexBoundary(session, highWater, undefined, index).tokensOut).toBe(500);
+    expect(index.hashes.size).toBe(1);
+
     expect(sources.codexSpeedRepairId(sessionId)).toBe(`codex-speed:v1:${sessionId}`);
     expect(sources.codexSpeedRepairId(sessionId, '2026-07-01')).toBe(`codex-speed:v1:${sessionId}:2026-07-01`);
   });

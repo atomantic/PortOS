@@ -31,10 +31,12 @@ export default function TabletopSimulatePanel({ game }) {
   const [previous, setPrevious] = useState(null);
   const [error, setError] = useState(null);
   const stopRef = useRef(false);
+  // Synchronous lock: a second click can arrive before React swaps in the Stop button.
+  const runningRef = useRef(false);
   const mountedRef = useMounted();
   const playerCount = Math.min(range.max, Math.max(range.min, players));
 
-  const run = async () => {
+  const simulate = async () => {
     setError(null);
     stopRef.current = false;
     let sim;
@@ -60,6 +62,16 @@ export default function TabletopSimulatePanel({ game }) {
     if (!mountedRef.current) return;
     setResult(sim.result());
     setProgress(null);
+  };
+
+  const run = async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    try {
+      await simulate();
+    } finally {
+      runningRef.current = false;
+    }
   };
 
   if (!engine) return <NoEngine game={game} problem={problem} />;

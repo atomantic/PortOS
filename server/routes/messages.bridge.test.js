@@ -48,7 +48,7 @@ vi.mock('../services/settings.js', async () => ({
 }));
 vi.mock('../services/auth.js', async () => {
   const { extractToken, extractTokens } = await import('../../lib/portosAuthCore.js');
-  const verifySession = vi.fn(async token => token === 'example-operator-session');
+  const verifySession = vi.fn(async token => ['example-operator-session', 'example-agent-session'].includes(token));
   return {
     extractToken,
     isAuthEnabled: vi.fn().mockResolvedValue(false),
@@ -209,7 +209,7 @@ const { errorMiddleware, errorEvents } = await import('../lib/errorHandler.js');
 // Refused requests publish on errorEvents; an `error` event with no listener would throw.
 const observeError = () => {};
 errorEvents.on('error', observeError);
-const { authGate } = await import('../services/authGate.js');
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { isAuthEnabled } = await import('../services/auth.js');
 const { default: messagesRoutes } = await import('./messages.js');
 const { __resetBridgeManager, __setBridgeIo, startMessageBridges, stopMessageBridges } = await import('../services/messageBridges/bridgeManager.js');
@@ -220,11 +220,15 @@ const permissiveIo = () => {
   return { emit, except: () => ({ emit }), to: () => ({ emit }) };
 };
 
-const createApp = (io = permissiveIo()) => {
+const createApp = (io = permissiveIo(), { remote = false } = {}) => {
   const app = express();
   app.set('io', io);
   app.use(express.json());
-  app.use(authGate);
+  if (remote) app.use((req, _res, next) => {
+    Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10' });
+    next();
+  });
+  app.use(authGate, hostControlRouteGate);
   app.use('/api/messages', messagesRoutes);
   app.use(errorMiddleware);
   return { app, io };
@@ -1312,5 +1316,42 @@ describe('Slack workspace bridge routes', () => {
     expect(revoked).toEqual(['work']);
     expect(existsSync(join(sessionsDir, `${work}.enc`))).toBe(false);
     expect(existsSync(join(sessionsDir, `${home}.enc`))).toBe(true);
+  });
+
+  it('requires host control before listing Slack channels can reconnect a bridge', async () => {
+    const { slack } = setupSlack();
+    const { app, io } = createApp();
+    __setBridgeIo(io);
+    const id = await makeAccount(app, 'Slack channel authorization');
+    const state = stateFrom(await start(app, id));
+    expect((await bridgeRequest(app, id, { step: 'slack-callback', code: 'work', state })).status).toBe(200);
+    await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({ accountId: id })));
+
+    const channelsPath = `/api/messages/accounts/${id}/bridge/slack/channels`;
+    const beforeSlackCalls = slack.mock.calls.length;
+
+    isAuthEnabled.mockResolvedValue(false);
+    const remote = createApp(undefined, { remote: true }).app;
+    const remoteResponse = await request(remote).get(channelsPath);
+    expect([remoteResponse.status, remoteResponse.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    const appTokenResponse = await request(app).get(channelsPath).set('Authorization', 'Bearer mu1_fixture');
+    expect([appTokenResponse.status, appTokenResponse.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(slack).toHaveBeenCalledTimes(beforeSlackCalls);
+
+    const beforeLocalListing = slack.mock.calls.filter(([url]) => url.pathname.endsWith('conversations.list')).length;
+    const localResponse = await request(app).get(channelsPath);
+    expect(localResponse.status).toBe(200);
+    expect(localResponse.body.channels.map(({ id: channelId }) => channelId)).toEqual(['COTHER', 'CCHAN']);
+    expect(slack.mock.calls.filter(([url]) => url.pathname.endsWith('conversations.list')).length).toBeGreaterThan(beforeLocalListing);
+
+    isAuthEnabled.mockResolvedValue(true);
+    for (const token of ['example-operator-session', 'example-agent-session']) {
+      const beforeOperatorListing = slack.mock.calls.filter(([url]) => url.pathname.endsWith('conversations.list')).length;
+      const operatorResponse = await request(remote).get(channelsPath).set('Authorization', `Bearer ${token}`);
+      expect(operatorResponse.status).toBe(200);
+      expect(operatorResponse.body.channels.map(({ id: channelId }) => channelId)).toEqual(['COTHER', 'CCHAN']);
+      expect(slack.mock.calls.filter(([url]) => url.pathname.endsWith('conversations.list')).length).toBeGreaterThan(beforeOperatorListing);
+    }
+    await request(app).delete(`/api/messages/accounts/${id}`);
   });
 });

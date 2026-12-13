@@ -92,6 +92,15 @@ const mkserve = vi.hoisted(() => ({
 }));
 vi.mock('./mkserveRuntimeInstall.js', () => mkserve);
 vi.mock('./mkserveRuntimeManager.js', () => mkserve);
+const omlx = vi.hoisted(() => ({
+  supportsOmlx: vi.fn(),
+  readInstalledOmlxVersion: vi.fn(),
+  OMLX_UNSUPPORTED_REASON: 'Managed oMLX requires Apple Silicon.',
+  installOmlxRuntime: vi.fn(),
+  startOmlxServer: vi.fn(),
+}));
+vi.mock('./omlxManagedRuntime.js', () => omlx);
+vi.mock('./omlxServerManager.js', () => omlx);
 const providerSync = vi.hoisted(() => ({ syncRuntimeProviderModels: vi.fn(async () => false) }));
 vi.mock('./localRuntimeProviderSync.js', () => providerSync);
 // The SGLang project on disk, and the CUDA probe its start row consults BEFORE
@@ -113,7 +122,10 @@ vi.mock('../lib/wslDistro.js', async (importOriginal) => ({ ...(await importOrig
 const cuda = vi.hoisted(() => ({ getCudaCapability: vi.fn() }));
 vi.mock('../lib/cudaCapability.js', () => cuda);
 
-import { describeRuntimeSetup, readRuntimeWeights, runLocalRuntimeSetup, SETUP_ACTIONS, SETUP_RUNTIME_KINDS } from './localRuntimeSetup.js';
+import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
+import {
+  describeRuntimeSetup, readRuntimeWeights, runLocalRuntimeSetup, runtimeSetupBlockedReason, SETUP_ACTIONS,
+} from './localRuntimeSetup.js';
 
 const unreachable = { reachable: false, models: null, error: 'ECONNREFUSED' };
 const reachable = (models = ['mtplx']) => ({ reachable: true, models, error: null });
@@ -156,10 +168,6 @@ afterEach(async () => {
 });
 
 describe('describeRuntimeSetup', () => {
-  it('covers every runtime the readiness checklist can report', () => {
-    expect([...SETUP_RUNTIME_KINDS].sort()).toEqual(['llama', 'lmstudio', 'mkserve', 'mtplx', 'ollama', 'sglang', 'slotstream', 'splash', 'vllm']);
-  });
-
   it('offers install AND start when nothing is there yet', () => {
     const restore = pinPlatform('darwin');
     expect(describeRuntimeSetup('mtplx', { installed: false, running: false })).toEqual({
@@ -1072,6 +1080,48 @@ describe.each([
     })).toMatchObject({ success: false, error: expect.stringContaining('Use that endpoint') });
     expect(install).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe('one-click omlx setup', () => {
+  const runtime = { ...LOCAL_RUNTIMES.omlx, kind: 'omlx', endpoint: LOCAL_RUNTIMES.omlx.defaultBaseUrl };
+
+  beforeEach(() => {
+    omlx.supportsOmlx.mockResolvedValue(true);
+    omlx.readInstalledOmlxVersion.mockResolvedValue(null);
+    // The real manager resolves with data, never a `{ success }` verdict.
+    omlx.installOmlxRuntime.mockResolvedValue({ version: '0.0.0' });
+    omlx.startOmlxServer.mockResolvedValue({ endpoint: runtime.endpoint, online: true });
+    probe.probeOpenAiModels.mockResolvedValueOnce(unreachable).mockResolvedValueOnce(unreachable).mockResolvedValue(reachable());
+  });
+
+  it('installs then starts, with no model download named', async () => {
+    expect(describeRuntimeSetup('omlx', { installed: false, running: false })).toMatchObject({
+      action: 'install-start', actionLabel: 'Install & start oMLX', provisions: false,
+    });
+    expect(await runLocalRuntimeSetup('omlx', { action: 'install-start' })).toMatchObject({ success: true });
+    expect(omlx.installOmlxRuntime.mock.invocationCallOrder[0])
+      .toBeLessThan(omlx.startOmlxServer.mock.invocationCallOrder[0]);
+  });
+
+  it('only starts an existing install', async () => {
+    omlx.readInstalledOmlxVersion.mockResolvedValue('0.0.0');
+    expect(describeRuntimeSetup('omlx', { installed: true, running: false })).toMatchObject({ action: 'start' });
+    expect(await runLocalRuntimeSetup('omlx', { action: 'start' })).toMatchObject({ success: true });
+    expect(omlx.installOmlxRuntime).not.toHaveBeenCalled();
+    expect(omlx.startOmlxServer).toHaveBeenCalledOnce();
+  });
+
+  it('reports an unsupported host or a non-default endpoint as blocked', async () => {
+    expect(await runtimeSetupBlockedReason(runtime)).toBeNull();
+    expect(await runtimeSetupBlockedReason({ ...runtime, endpoint: 'http://127.0.0.1:9100/v1' }))
+      .toContain('Use that endpoint');
+    omlx.supportsOmlx.mockResolvedValue(false);
+    const blockedReason = await runtimeSetupBlockedReason(runtime);
+    expect(describeRuntimeSetup('omlx', { installed: false, running: false, blockedReason }))
+      .toMatchObject({ action: null, blockedReason: omlx.OMLX_UNSUPPORTED_REASON });
+    expect(await runLocalRuntimeSetup('omlx', { action: 'install-start' })).toMatchObject({ success: false });
+    expect(omlx.installOmlxRuntime).not.toHaveBeenCalled();
   });
 });
 

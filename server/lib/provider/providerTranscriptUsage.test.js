@@ -4,6 +4,7 @@ import {
   decodeGrokSessionDir,
   parseAgyHistory,
   parseAgyTranscript,
+  parseAgyTranscriptLines,
   parseClaudeTranscript,
   parseClaudeTranscriptLines,
   parseCodexRollout,
@@ -877,6 +878,24 @@ describe('parseAgyTranscript', () => {
     expect(parsed.tokensOut).toBe(180);
     expect(parsed.cacheReadTokens).toBe(850);
     expect(parsed.messages).toBe(2);
+  });
+});
+
+describe('parseAgyTranscriptLines', () => {
+  it('matches the string parser, including ordinal keys, and reports each counted step', async () => {
+    const lines = [
+      '[1]',
+      agyStep({ index: 0, type: 'USER_INPUT', content: 'u'.repeat(40) }),
+      '{"truncated',
+      '',
+      JSON.stringify({ type: 'GENERIC', created_at: '2026-07-01T10:00:00Z', content: 'no step_index' }),
+      agyStep({ index: 2, type: 'PLANNER_RESPONSE', content: 'p'.repeat(10), inputTokens: 5, outputTokens: 2 })
+    ];
+    const counted = [];
+    async function* stream() { yield* lines; }
+    const streamed = await parseAgyTranscriptLines(stream(), { onCount: (key) => counted.push(key) });
+    expect(streamed).toEqual(parseAgyTranscript(lines.join('\n')));
+    expect(counted).toEqual(['step-0', '#2', 'step-2']);
   });
 });
 

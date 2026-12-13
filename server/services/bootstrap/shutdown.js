@@ -75,6 +75,9 @@ const PEER_SYNC_STOP_GRACE_MS = 1000;
 // Covers an install step's SIGTERM-to-SIGKILL escalation (1s) plus settling.
 const RUNTIME_INSTALL_CANCEL_GRACE_MS = 2000;
 
+// Covers a voice trainer's SIGTERM-to-SIGKILL escalation plus its final record write.
+const FINE_TUNE_STOP_GRACE_MS = 2500;
+
 // A shutdown at or above this logs one numbers-only line naming where the time
 // went (#12853). A step's loop lag is time the event loop could not run timers —
 // a synchronous block — rather than asynchronous waiting.
@@ -206,6 +209,16 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         .catch((err) => logBootstrapFailure('❌ AvatarForcing shutdown failed', err)),
       Promise.resolve().then(() => runShutdownHook('realtimeSidecar:stop'))
         .catch((err) => logBootstrapFailure('❌ Realtime voice shutdown failed', err)),
+      Promise.resolve().then(() => runShutdownHook('aukRuntime:stop'))
+        .catch((err) => logBootstrapFailure('❌ AuK worker shutdown failed', err)),
+      hasShutdownHook('voiceFineTuning:stop')
+        ? withGrace('Voice fine-tune stop', FINE_TUNE_STOP_GRACE_MS, ({ finish, finishWithError }) => {
+            Promise.resolve(runShutdownHook('voiceFineTuning:stop')).then(
+              () => finish(),
+              (err) => finishWithError('❌ Voice fine-tune shutdown failed', err),
+            );
+          })
+        : Promise.resolve(),
       // Bounded: a step that cannot be aborted (llama.cpp's own installer) must not hold teardown.
       hasShutdownHook('runtimeInstall:cancel')
         ? withGrace('Runtime install cancel', RUNTIME_INSTALL_CANCEL_GRACE_MS, ({ finish, finishWithError }) => {
@@ -384,6 +397,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
       runShutdownHook('jev:drain'),
       runShutdownHook('layaWorker:drain'),
       runShutdownHook('guardCandidateWorker:drain'),
+      runShutdownHook('realtimeSidecar:drain'),
       runShutdownHook('mediaCapture:drain'),
     ]);
     clearTimeout(forceExitTimer);

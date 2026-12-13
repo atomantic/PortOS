@@ -22,17 +22,19 @@ export const SLACK_CHANNEL_SELECTION_LIMIT = 25;
 export const SLACK_APP_TOKEN_PATTERN = /^xapp-[a-zA-Z0-9-]{4,508}$/;
 export const SLACK_CHANNEL_ID_PATTERN = /^[CGD][A-Z0-9]{2,31}$/;
 
+// `abuseGuardSource` names the Abuse Guard policy (PRIVATE_UNTRUSTED_CONTENT_SOURCES) that screens
+// this account's inbound text.
 export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
-  gmail: Object.freeze({ sendVia: 'api', email: true, modelTriage: false, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: false, actions: EMAIL_MESSAGE_ACTIONS }),
-  outlook: Object.freeze({ sendVia: 'playwright', email: true, modelTriage: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: true, actions: EMAIL_MESSAGE_ACTIONS }),
-  teams: Object.freeze({ sendVia: 'playwright', email: false, modelTriage: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  gmail: Object.freeze({ sendVia: 'api', email: true, modelTriage: false, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: false, actions: EMAIL_MESSAGE_ACTIONS, abuseGuardSource: 'email' }),
+  outlook: Object.freeze({ sendVia: 'playwright', email: true, modelTriage: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: true, actions: EMAIL_MESSAGE_ACTIONS, abuseGuardSource: 'email' }),
+  teams: Object.freeze({ sendVia: 'playwright', email: false, modelTriage: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'email' }),
   // PortOS-owned chat bridges (#22244): a linked login on this machine, paired from Messages, with its
   // session in the encrypted bridge store. A chat reaches a conversation, never a mailbox.
-  telegram: Object.freeze({ label: 'Telegram', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  slack: Object.freeze({ channelSelection: 'slackChannelIds', label: 'Slack', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  signal: Object.freeze({ bridgeActivityOwner: 'live', label: 'Signal', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  whatsapp: Object.freeze({ bridgeActivityFormat: 'chat-export', label: 'WhatsApp', sendVia: null, email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  imessage: Object.freeze({ bridgeActivityOwner: 'reader', label: 'iMessage', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
+  telegram: Object.freeze({ label: 'Telegram', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'messages' }),
+  slack: Object.freeze({ channelSelection: 'slackChannelIds', label: 'Slack', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'messages' }),
+  signal: Object.freeze({ bridgeActivityOwner: 'live', label: 'Signal', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'signal' }),
+  whatsapp: Object.freeze({ bridgeActivityFormat: 'chat-export', label: 'WhatsApp', sendVia: null, email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'messages' }),
+  imessage: Object.freeze({ bridgeActivityOwner: 'reader', label: 'iMessage', sendVia: 'bridge', email: false, modelTriage: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS, abuseGuardSource: 'imessage' })
 });
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));

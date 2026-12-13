@@ -11,6 +11,7 @@ import {
   scheduleRealtimeIdleStop,
   stopRealtimeSidecar,
 } from './realtimeRuntime.js';
+import { runShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 
 const roots = [];
 const tempRoot = () => { const dir = mkdtempSync(join(tmpdir(), 'realtime-')); roots.push(dir); return dir; };
@@ -159,6 +160,24 @@ describe('ensureRealtimeSidecar', () => {
 
     expect(firstChild.kill).toHaveBeenCalledWith('SIGTERM');
     expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('signals the sidecar from the shutdown stop hook and leaves waiting for its exit to the drain hook', async () => {
+    const home = fakeInstall();
+    const child = fakeChild({ autoCloseOnKill: false });
+    const start = ensureRealtimeSidecar({ home }, { launch: () => child });
+    child.stdout.write('{"ready": true}\n');
+    await start;
+
+    expect(runShutdownHook('realtimeSidecar:stop')).toBeUndefined();
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+
+    let drained = false;
+    const drain = runShutdownHook('realtimeSidecar:drain').then(() => { drained = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(drained).toBe(false);
+    child.emit('close', 0);
+    await drain;
   });
 
   it('clears state when the sidecar exits before ready so a retry can launch cleanly', async () => {

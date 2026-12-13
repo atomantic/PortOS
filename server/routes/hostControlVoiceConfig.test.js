@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
+import { COOKIE_NAME } from '../../lib/portosAuthCore.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -89,8 +90,12 @@ import voiceRoutes from './voice.js';
 
 const storedVoice = {
   enabled: true,
-  stt: { engine: 'whisper', coreml: false, modelPath: 'example-models/example.bin' },
-  tts: { engine: 'piper', rate: 1, piper: { voicePath: 'example-voices/example.onnx' } },
+  hotkey: 'Space',
+  stt: { engine: 'whisper', language: 'en', coreml: false, modelPath: 'example-models/example.bin', vocabularyPrompt: 'Synthetic vocabulary' },
+  tts: { engine: 'piper', rate: 1, piper: { voice: 'example-voice', voicePath: 'example-voices/example.onnx' } },
+  vad: { endOfSpeechMs: 800, minUtteranceMs: 300 },
+  facetime: { targetHandle: 'contact@example.com', targetName: 'Example Contact' },
+  realtime: { home: '/example/voice-runtime' },
   llm: {
     provider: 'ollama',
     model: 'auto',
@@ -134,6 +139,36 @@ beforeEach(() => {
 });
 
 describe('voice config behind the default-deny gate (#10990, #13055, #16114)', () => {
+  it('returns the widget config to a password-free remote caller', async () => {
+    const response = await callRoute(await hostControlApp(REMOTE_ADDRESS, mounts), ['get', '/api/voice/config']);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      enabled: true,
+      hotkey: 'Space',
+      stt: { engine: 'whisper', language: 'en' },
+      tts: { engine: 'piper', voice: 'example-voice', rate: 1 },
+      vad: storedVoice.vad,
+      llm: { provider: 'ollama', model: 'auto', fastPath: null, personality: storedVoice.llm.personality },
+    });
+  });
+
+  it.each(['local', 'human', 'agent'])('returns full voice config to a %s operator', async (authority) => {
+    const local = authority === 'local';
+    const headers = {};
+    auth.enabled = !local;
+    if (!local) {
+      const { createSession } = await import('../services/auth.js');
+      const agent = authority === 'agent';
+      const { token } = await createSession(agent ? { label: 'agent' } : undefined);
+      if (agent) headers.Authorization = `Bearer ${token}`;
+      else headers.Cookie = `${COOKIE_NAME}=${token}`;
+    }
+    const response = await callRoute(await hostControlApp(local ? '127.0.0.1' : REMOTE_ADDRESS, mounts), ['get', '/api/voice/config'], headers);
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.body).toEqual(storedVoice);
+  });
+
   it('requires operator authority before reading voice readiness', async () => {
     const workflow = ['get', '/api/voice/status', undefined, bootstrap.verifyBinaries, 200];
     await expectRemoteRefusal(mounts, workflow);

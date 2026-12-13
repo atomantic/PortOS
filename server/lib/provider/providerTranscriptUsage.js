@@ -294,7 +294,11 @@ export function parseClaudeTranscript(jsonlText, opts = {}) {
  * `exclude` behavior are identical.
  */
 export async function parseClaudeTranscriptLines(lines, opts = {}) {
-  const fold = createClaudeTranscriptFold(opts);
+  return foldJsonLines(lines, createClaudeTranscriptFold(opts));
+}
+
+/** Streaming twin of `parseJsonLines`: feed each parsed object to `fold`, then finish it. */
+async function foldJsonLines(lines, fold) {
   for await (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -1110,7 +1114,22 @@ function agyStepChars(entry) {
  *   before windowing — the sentinel separating "unreadable/empty transcript"
  *   from "read, and this window's share is zero".
  */
-export function parseAgyTranscript(jsonlText, { from = null, to = null, exclude = null } = {}) {
+export function parseAgyTranscript(jsonlText, opts = {}) {
+  const fold = createAgyTranscriptFold(opts);
+  for (const entry of parseJsonLines(jsonlText)) fold.add(entry);
+  return fold.finish();
+}
+
+/** `parseAgyTranscript` over an async-iterable of lines; see `parseClaudeTranscriptLines`. */
+export async function parseAgyTranscriptLines(lines, opts = {}) {
+  return foldJsonLines(lines, createAgyTranscriptFold(opts));
+}
+
+/**
+ * Incremental fold behind `parseAgyTranscript` and `parseAgyTranscriptLines`.
+ * `onCount(key)` fires synchronously as each step is counted.
+ */
+export function createAgyTranscriptFold({ from = null, to = null, exclude = null, onCount = null } = {}) {
   let charsIn = 0;
   let charsOut = 0;
   let contextChars = 0;
@@ -1123,18 +1142,21 @@ export function parseAgyTranscript(jsonlText, { from = null, to = null, exclude 
   let tokensOut = 0;
   let cacheReadTokens = 0;
   let hasMeasuredTokens = false;
+  // Ordinal among all parsed lines, typed or not.
+  let ordinal = 0;
 
-  for (const [index, entry] of parseJsonLines(jsonlText).entries()) {
-    if (typeof entry.type !== 'string') continue;
+  const add = (entry) => {
+    const index = ordinal++;
+    if (typeof entry.type !== 'string') return;
     steps += 1;
     const stepChars = agyStepChars(entry);
     const replayed = runningContext;
     runningContext += stepChars;
-    if (!inWindow(toEpoch(entry.created_at), from, to)) continue;
+    if (!inWindow(toEpoch(entry.created_at), from, to)) return;
     // `step_index` is the CLI's own ordinal and is stable across appends; the
     // parse ordinal only fills in for a step that somehow lacks one.
     const key = Number.isFinite(entry.step_index) ? `step-${entry.step_index}` : `#${index}`;
-    if (exclude?.has(key)) continue;
+    if (exclude?.has(key)) return;
 
     if (entry.type === 'PLANNER_RESPONSE') {
       charsOut += stepChars;
@@ -1150,9 +1172,10 @@ export function parseAgyTranscript(jsonlText, { from = null, to = null, exclude 
       charsIn += stepChars;
     }
     counted.push(key);
-  }
+    onCount?.(key);
+  };
 
-  return {
+  const finish = () => ({
     charsIn,
     charsOut,
     contextChars,
@@ -1164,7 +1187,9 @@ export function parseAgyTranscript(jsonlText, { from = null, to = null, exclude 
     cacheReadTokens,
     cacheWriteTokens: 0,
     measured: hasMeasuredTokens,
-  };
+  });
+
+  return { add, finish };
 }
 
 /**

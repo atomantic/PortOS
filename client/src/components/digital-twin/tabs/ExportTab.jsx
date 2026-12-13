@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react';
+import { useCallback, useState, useEffect, useId } from 'react';
 import {Download,
   Copy,
   Check,
@@ -23,6 +23,7 @@ const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 const fetchFormats = () => getDigitalTwinExportFormats({ silent: true });
 
 export default function ExportTab({ onRefresh: _onRefresh }) {
+  const formatHeadingId = useId();
   const documentsResource = useListResource(fetchDocuments);
   const formatsResource = useListResource(fetchFormats);
   const { items: documents, retry: retryDocuments } = documentsResource;
@@ -138,24 +139,33 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       {/* Configuration */}
       <div className="space-y-4 sm:space-y-6">
         {/* Format Selection */}
-        <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h2 className="font-semibold text-white mb-4">Export Format</h2>
+        <fieldset aria-labelledby={formatHeadingId} className="bg-port-card rounded-lg border border-port-border p-4 min-w-0">
+          <h2 id={formatHeadingId} className="font-semibold text-white mb-4">Export Format</h2>
           <div className="space-y-2">
             {formats.map(format => {
               const Icon = getFormatIcon(format.id);
               return (
-                <button
+                <label
                   key={format.id}
-                  onClick={() => {
-                    setSelectedFormat(format.id);
-                    setExportResult(null);
-                  }}
-                  className={`w-full flex items-start gap-3 p-3 min-h-[60px] rounded-lg border transition-colors text-left ${
+                  className={`w-full flex items-start gap-3 p-3 min-h-[60px] rounded-lg border transition-colors text-left cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-port-accent ${
                     selectedFormat === format.id
                       ? 'border-port-accent bg-port-accent/10'
                       : 'border-port-border hover:border-gray-500'
                   }`}
                 >
+                  <input
+                    type="radio"
+                    name="digital-twin-export-format"
+                    value={format.id}
+                    checked={selectedFormat === format.id}
+                    onChange={() => setSelectedFormat(format.id)}
+                    // onClick, not onChange: re-activating the already-checked
+                    // format fires no change but still dismisses the result.
+                    // Chromium sends no click for Space on a checked radio.
+                    onClick={() => setExportResult(null)}
+                    onKeyDown={(e) => { if (e.key === ' ') setExportResult(null); }}
+                    className="sr-only"
+                  />
                   <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${
                     selectedFormat === format.id ? 'text-port-accent' : 'text-gray-400'
                   }`} />
@@ -167,11 +177,11 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
                     </div>
                     <div className="text-sm text-gray-400">{format.description}</div>
                   </div>
-                </button>
+                </label>
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
         {/* Document Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">

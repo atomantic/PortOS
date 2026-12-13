@@ -266,6 +266,136 @@ async function breakingUpgradeFor(channel, status, verdict) {
   return marked ? { reason: 'breaking-change', detail: `${marked} incoming commit(s) on ${target} mark a breaking change; ${MANUAL_UPDATE_HINT}` } : null;
 }
 
+/** A failed checkout read is a refusal, never a ready checkout. */
+const readRepo = (fetch) => checkUpdateRepoReadiness({ fetch })
+  .catch((err) => ({ ready: false, needsAgent: false, reasons: ['git-unreadable'], summary: err.message, repairable: [] }));
+
+/** Queue the repair agent for a checkout no script may fix, at most once per cooldown window. */
+async function queueRepairIfDue(read, config, runtime, now) {
+  // A live owner (or an unreadable owner registry) means the repair agent could
+  // only stand down — the claim-ownership coordinator refuses it while another
+  // agent holds the checkout. Dispatching anyway would burn the repair cooldown
+  // on a run that cannot act; defer so the first tick after the owners release
+  // the checkout enqueues the repair instead.
+  const ownerHoldsCheckout = read.reasons?.includes('agent-at-work') || read.reasons?.includes('agent-check-unreadable');
+  if (!read.needsAgent || ownerHoldsCheckout || !config.resolveBlockersWithAgent || !repairDispatchDue(runtime, config.minIntervalMs, now)) return;
+  const task = await queueRepoRepairTask(read);
+  // Stamp only on a REAL dispatch. `addTask`'s dedup (cosTaskStore.js)
+  // only collapses repeat ticks onto one task while that task stays open
+  // — once the agent completes (fixed or not), the task flips to
+  // `completed` and the very next tick would queue a fresh one with
+  // nothing else to stop it. `repairDispatchDue` above makes a stand-down
+  // cost one dispatch per cooldown window instead of one per 5-minute
+  // tick; stamping unconditionally here (including on a failed enqueue,
+  // where `task` is null) would lock out every retry for the same
+  // window while nothing was actually queued.
+  if (task?.id) {
+    await writeRuntime({ repairQueuedAt: new Date().toISOString() }, 'repair-queued');
+  }
+}
+
+/**
+ * The tail both paths share: idle gate, checkout preparation, launch and record.
+ *
+ * @param {object} options
+ * @param {object} options.config
+ * @param {string} options.detail - what this run is updating to.
+ * @param {() => Promise<{verdict: object, actions: string[]}>} options.prepare - runs only after the idle gate.
+ * @param {() => Promise<{ok: boolean, message?: string}>} options.launch
+ */
+async function runIdleGatedLaunch({ config, detail, prepare, launch }) {
+  // Idle is checked immediately before anything is written, so the window it
+  // reports is as close as this can get to the window the update runs in. The
+  // update path's own preflight re-checks the agent and Persistent Mind halves
+  // under the update lock — this gate is broader (renders, queued work), not a
+  // replacement for it.
+  const processing = await getSystemActivity().catch(() => null);
+  if (!processing) return standDown('activity-unknown', 'could not read the activity snapshot');
+  const blockers = processing.activity.blockers.filter(b => !['agents-queued', 'mind-queued'].includes(b.kind) && !String(b.kind ?? '').startsWith('media-queued:'));
+  if (blockers.length) {
+    return standDown('busy', describeActivityBlockers(blockers));
+  }
+
+  const { verdict, actions } = await prepare();
+  if (!verdict.ready) return standDown('repo-not-ready', verdict.summary);
+  if (actions.length) console.log(`🧹 Auto-update prepared the checkout: ${actions.join(', ')}`);
+
+  lastLoggedSkip = null;
+  console.log(`⬆️ Auto-update starting (${config.channel} channel) — ${detail}`);
+  await writeRuntime({
+    lastAttemptAt: new Date().toISOString(),
+    lastSkip: null,
+  }, 'attempt');
+
+  const outcome = await launch().catch((err) => ({ ok: false, message: err.message }));
+  if (!outcome.ok) {
+    console.error(`❌ Auto-update could not start: ${outcome.message}`);
+    await writeRuntime({ lastOutcome: `failed: ${outcome.message}` }, 'outcome');
+    return { ran: false, reason: 'launch-failed', detail: outcome.message, channel: config.channel };
+  }
+
+  // `lastRunAt` is stamped at the LAUNCH, not at a completion this process will
+  // not live to see: update.sh pm2-deletes this server partway through. Without
+  // it, a restart that lands before the update result is recorded would find
+  // the interval already elapsed and immediately launch a second update.
+  //
+  // The launch has already happened by this point — `setUpdateInProgress`'s
+  // persisted lock (acquired inside `launch`, not here) is what actually
+  // prevents a second dispatch, not this bookkeeping write. If IT fails, the
+  // launch itself must not be undone or retried; the tick result just carries
+  // a degradation flag so callers know the runtime record may be stale until a
+  // later write succeeds.
+  const recorded = await writeRuntime({
+    lastRunAt: new Date().toISOString(),
+    lastOutcome: `started (${config.channel})`,
+  }, 'launch-record');
+  return {
+    ran: true,
+    channel: config.channel,
+    detail,
+    ...(recorded ? {} : { persistenceWarning: 'launched, but could not record it — cooldown timing may be stale until the next successful write' }),
+  };
+}
+
+/**
+ * The only thing allowed during cooldown: on `main`, run code a bare `git pull`
+ * already put on disk. It never fetches, changes branches, repairs the index,
+ * dispatches an agent or declines an upgrade — the normal scheduled tick can
+ * still do those later.
+ */
+async function tryCooldownLocalReconcile({ config, runtime, lastUpdateResult, now, cooldown, io }) {
+  if (config.channel !== 'main') return cooldown();
+  const attemptTimes = [runtime.lastAttemptAt, lastUpdateResult?.success === false ? lastUpdateResult.completedAt : null]
+    .map(value => Date.parse(value)).filter(Number.isFinite);
+  if (attemptTimes.some(at => now - at < RECONCILE_RETRY_MS)) return cooldown();
+  // Only a changed local HEAD warrants the expensive install check during
+  // cooldown. A branch switch or rollback will fail its ancestry check.
+  const { getBootCommit } = await import('./installState.js');
+  const boot = getBootCommit();
+  if (!boot) return cooldown();
+  const head = await execGit(['rev-parse', 'HEAD'], PATHS.root, { ignoreExitCode: true }).catch(() => null);
+  if (head?.exitCode !== 0) return cooldown();
+  const localHead = head.stdout.trim();
+  if (boot === localHead || !/^[a-f0-9]{40}$/.test(localHead)) return cooldown();
+
+  const status = await updateChecker.getUpdateStatus().catch(() => null);
+  if (!status) return standDown('status-unavailable', 'could not read the update status');
+  if (!status.installState?.runningStaleCode || status.installState.currentCommit !== localHead) return cooldown();
+
+  const read = await readRepo(false);
+  if (!read.ready || read.branch !== 'main') return standDown('repo-not-ready', read.summary || 'local reconciliation requires a clean main checkout');
+
+  return runIdleGatedLaunch({
+    config,
+    detail: 'reconciling code already checked out during the update cooldown',
+    prepare: async () => ({ verdict: read, actions: [] }),
+    launch: async () => {
+      await startPortosSelfUpdate({ io, mode: 'reconcile', automatic: true, localHead });
+      return { ok: true };
+    },
+  });
+}
+
 /**
  * One scheduler tick. Exported for the suite and for a "run the check now"
  * caller; it performs at most one update and never throws.
@@ -307,146 +437,52 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
   const now = Date.now();
   const baselineAt = updateBaselineAt(runtime, lastUpdateResult, now);
   const elapsedMs = now - baselineAt;
-  const coolingDown = elapsedMs < config.minIntervalMs;
-  const cooldown = () => standDown('cooldown', `${Math.ceil((config.minIntervalMs - elapsedMs) / 60000)} minute(s) left of the ${config.minIntervalHours}h minimum interval`);
-  let localHead;
-  if (coolingDown) {
-    if (config.channel !== 'main') return cooldown();
-    const attemptTimes = [runtime.lastAttemptAt, lastUpdateResult?.success === false ? lastUpdateResult.completedAt : null]
-      .map(value => Date.parse(value)).filter(Number.isFinite);
-    if (attemptTimes.some(at => now - at < RECONCILE_RETRY_MS)) return cooldown();
-    // Only a changed local HEAD warrants the expensive install check during
-    // cooldown. A branch switch or rollback will fail its ancestry check.
-    const { getBootCommit } = await import('./installState.js');
-    const boot = getBootCommit();
-    if (!boot) return cooldown();
-    const head = await execGit(['rev-parse', 'HEAD'], PATHS.root, { ignoreExitCode: true }).catch(() => null);
-    if (head?.exitCode !== 0) return cooldown();
-    localHead = head.stdout.trim();
-    if (boot === localHead || !/^[a-f0-9]{40}$/.test(localHead)) return cooldown();
+  if (elapsedMs < config.minIntervalMs) {
+    const cooldown = () => standDown('cooldown', `${Math.ceil((config.minIntervalMs - elapsedMs) / 60000)} minute(s) left of the ${config.minIntervalHours}h minimum interval`);
+    return tryCooldownLocalReconcile({ config, runtime, lastUpdateResult, now, cooldown, io });
   }
 
   const status = await updateChecker.getUpdateStatus().catch(() => null);
   if (!status) return standDown('status-unavailable', 'could not read the update status');
-  if (localHead && (!status.installState?.runningStaleCode || status.installState.currentCommit !== localHead)) return cooldown();
 
   // READ the checkout — never write to it yet. The write half
-  // (`prepareUpdateRepo`) is deliberately held until after the idle gate
-  // below: `git checkout main` in the primary checkout under a live
+  // (`prepareUpdateRepo`) is deliberately held until after the idle gate:
+  // `git checkout main` in the primary checkout under a live
   // `useWorktree: false` CoS agent is a branch-jack, and the whole point of the
   // idle gate is to prove nothing is running before this process touches
   // anything. Reading early is still right, because the one remedy that takes
   // TIME is the repair agent — queued now, it is work the idle gate then waits
   // on, and the window after it finishes is the one that updates.
-  const read = await checkUpdateRepoReadiness({ fetch: !localHead })
-    .catch((err) => ({ ready: false, needsAgent: false, reasons: ['git-unreadable'], summary: err.message, repairable: [] }));
-  // Early reconciliation must not change branches, repair the index, or
-  // dispatch an agent. The normal scheduled tick can still do those later.
-  if (localHead && (!read.ready || read.branch !== 'main')) return standDown('repo-not-ready', read.summary || 'local reconciliation requires a clean main checkout');
+  const read = await readRepo(true);
   if (!read.ready && !isRepairableOnly(read)) {
-    // A live owner (or an unreadable owner registry) means the repair agent could
-    // only stand down — the claim-ownership coordinator refuses it while another
-    // agent holds the checkout. Dispatching anyway would burn the repair cooldown
-    // on a run that cannot act; defer so the first tick after the owners release
-    // the checkout enqueues the repair instead.
-    const ownerHoldsCheckout = read.reasons?.includes('agent-at-work') || read.reasons?.includes('agent-check-unreadable');
-    if (read.needsAgent && !ownerHoldsCheckout && config.resolveBlockersWithAgent && repairDispatchDue(runtime, config.minIntervalMs, now)) {
-      const task = await queueRepoRepairTask(read);
-      // Stamp only on a REAL dispatch. `addTask`'s dedup (cosTaskStore.js)
-      // only collapses repeat ticks onto one task while that task stays open
-      // — once the agent completes (fixed or not), the task flips to
-      // `completed` and the very next tick would queue a fresh one with
-      // nothing else to stop it. `repairDispatchDue` above makes a stand-down
-      // cost one dispatch per cooldown window instead of one per 5-minute
-      // tick; stamping unconditionally here (including on a failed enqueue,
-      // where `task` is null) would lock out every retry for the same
-      // window while nothing was actually queued.
-      if (task?.id) {
-        await writeRuntime({ repairQueuedAt: new Date().toISOString() }, 'repair-queued');
-      }
-    }
+    await queueRepairIfDue(read, config, runtime, now);
     return standDown('repo-not-ready', read.summary);
   }
 
-  const availability = localHead
-    ? { available: true, detail: 'reconciling code already checked out during the update cooldown' }
-    : await updateAvailableFor(config.channel, status, read);
+  const availability = await updateAvailableFor(config.channel, status, read);
   if (!availability.available) return standDown('up-to-date', availability.detail);
 
-  // A local reconcile only runs code already on disk, so there is no upgrade left to decline.
-  if (!localHead) {
-    const breaking = await breakingUpgradeFor(config.channel, status, read);
-    if (breaking) return standDown(breaking.reason, breaking.detail);
-  }
+  const breaking = await breakingUpgradeFor(config.channel, status, read);
+  if (breaking) return standDown(breaking.reason, breaking.detail);
 
-  // Idle is checked immediately before anything is written, so the window it
-  // reports is as close as this can get to the window the update runs in. The
-  // update path's own preflight re-checks the agent and Persistent Mind halves
-  // under the update lock — this gate is broader (renders, queued work), not a
-  // replacement for it.
-  const processing = await getSystemActivity().catch(() => null);
-  if (!processing) return standDown('activity-unknown', 'could not read the activity snapshot');
-  const blockers = processing.activity.blockers.filter(b => !['agents-queued', 'mind-queued'].includes(b.kind) && !String(b.kind ?? '').startsWith('media-queued:'));
-  if (blockers.length) {
-    return standDown('busy', describeActivityBlockers(blockers));
-  }
-
-  // Only NOW may the checkout be written to. `prepareUpdateRepo` re-reads before
-  // and after its remedies, so a checkout that went dirty since the read above
-  // is refused here rather than repaired blindly.
-  const { verdict, actions } = localHead ? { verdict: read, actions: [] } : await prepareUpdateRepo().catch((err) => ({
-    verdict: { ready: false, reasons: ['git-unreadable'], summary: err.message },
-    actions: [],
-  }));
-  if (!verdict.ready) return standDown('repo-not-ready', verdict.summary);
-  if (actions.length) console.log(`🧹 Auto-update prepared the checkout: ${actions.join(', ')}`);
-
-  lastLoggedSkip = null;
-  console.log(`⬆️ Auto-update starting (${config.channel} channel) — ${availability.detail}`);
-  await writeRuntime({
-    lastAttemptAt: new Date().toISOString(),
-    lastSkip: null,
-  }, 'attempt');
-
-  const outcome = await launchUpdateFor(config.channel, io, localHead).catch((err) => ({ ok: false, message: err.message }));
-  if (!outcome.ok) {
-    console.error(`❌ Auto-update could not start: ${outcome.message}`);
-    await writeRuntime({ lastOutcome: `failed: ${outcome.message}` }, 'outcome');
-    return { ran: false, reason: 'launch-failed', detail: outcome.message, channel: config.channel };
-  }
-
-  // `lastRunAt` is stamped at the LAUNCH, not at a completion this process will
-  // not live to see: update.sh pm2-deletes this server partway through. Without
-  // it, a restart that lands before the update result is recorded would find
-  // the interval already elapsed and immediately launch a second update.
-  //
-  // The launch has already happened by this point — `setUpdateInProgress`'s
-  // persisted lock (acquired inside `launchUpdateFor`, not here) is what
-  // actually prevents a second dispatch, not this bookkeeping write. If IT
-  // fails, the launch itself must not be undone or retried; the tick result
-  // just carries a degradation flag so callers know the runtime record may be
-  // stale until a later write succeeds.
-  const recorded = await writeRuntime({
-    lastRunAt: new Date().toISOString(),
-    lastOutcome: `started (${config.channel})`,
-  }, 'launch-record');
-  return {
-    ran: true,
-    channel: config.channel,
+  return runIdleGatedLaunch({
+    config,
     detail: availability.detail,
-    ...(recorded ? {} : { persistenceWarning: 'launched, but could not record it — cooldown timing may be stale until the next successful write' }),
-  };
+    // `prepareUpdateRepo` re-reads before and after its remedies, so a checkout
+    // that went dirty since the read above is refused rather than repaired blindly.
+    prepare: () => prepareUpdateRepo().catch((err) => ({
+      verdict: { ready: false, reasons: ['git-unreadable'], summary: err.message },
+      actions: [],
+    })),
+    launch: () => launchUpdateFor(config.channel, io),
+  });
 }
 
 /**
  * Dispatch the channel's action — the SAME service call its button makes.
  * Nothing about the update lifecycle belongs here.
  */
-async function launchUpdateFor(channel, io, localHead) {
-  if (localHead) {
-    await startPortosSelfUpdate({ io, mode: 'reconcile', automatic: true, localHead });
-    return { ok: true };
-  }
+async function launchUpdateFor(channel, io) {
   if (channel === 'release') {
     await startPortosSelfUpdate({ io, mode: 'release', automatic: true });
     return { ok: true };

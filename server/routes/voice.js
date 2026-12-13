@@ -13,7 +13,8 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
 
 import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
-import { voiceConfigChangedPayload } from '../lib/voiceClientConfig.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
+import { projectVoiceClientConfig, voiceConfigChangedPayload } from '../lib/voiceClientConfig.js';
 import {
   voicePiperFetchBodySchema,
   facetimeActionSchema,
@@ -90,8 +91,9 @@ let reconcileFailed = false;
 const reconcileRelevantChanged = (a, b) => reconcileFailed || !a || !isDeepStrictEqual(reconcileRelevant(a), reconcileRelevant(b));
 
 // GET /api/voice/config — current merged voice settings
-router.get('/config', asyncHandler(async (_req, res) => {
-  res.json(await getVoiceConfig());
+router.get('/config', asyncHandler(async (req, res) => {
+  const config = await getVoiceConfig();
+  res.set('Cache-Control', 'private, no-store').json(requestHasHostControl(req) ? config : projectVoiceClientConfig(config));
 }));
 
 // PUT /api/voice/config — deep-merge patch, save, and reconcile PM2 state

@@ -28,6 +28,7 @@ import {
   getDigitalTwinConfidence,
   getDigitalTwinGaps,
   getDigitalTwinCompleteness,
+  detectSoulContradictions,
   updateSoulSettings,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -130,6 +131,51 @@ describe('OverviewTab completeness failure', () => {
   });
 });
 
+describe('OverviewTab announcements (#22890)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true, defaultModel: 'm' }] });
+  });
+
+  it('announces the completeness analysis while it loads', async () => {
+    getDigitalTwinCompleteness.mockReturnValue(new Promise(() => {}));
+    renderTab();
+    expect(await screen.findByRole('status')).toHaveTextContent('Analyzing completeness…');
+  });
+
+  it('renders a failed contradiction check in an alert', async () => {
+    detectSoulContradictions.mockRejectedValue(new Error('provider timed out'));
+    renderTab();
+    await screen.findByTestId('picker');
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+  });
+
+  it('shows contradiction severity as visible text, not color alone', async () => {
+    detectSoulContradictions.mockResolvedValue({
+      summary: 'Found 4',
+      issues: [
+        { severity: 'high', docs: ['A.md', 'B.md'], explanation: 'x' },
+        { severity: 'medium', docs: ['C.md'], explanation: 'y' },
+        { severity: 'low', docs: ['D.md'], explanation: 'z' },
+        { severity: 'constructor', docs: ['E.md'], explanation: 'w' },
+      ],
+    });
+    renderTab();
+    await screen.findByTestId('picker');
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
+    expect(await screen.findByText('A.md & B.md')).toBeInTheDocument();
+    expect(screen.getByText('High')).toHaveTextContent('High severity');
+    expect(screen.getByText('Medium')).toBeInTheDocument();
+    // An unrecognized (or inherited-key) severity falls back to a labelled Low.
+    expect(screen.getAllByText('Low')).toHaveLength(2);
+  });
+});
+
 describe('OverviewTab CoS integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -146,5 +192,28 @@ describe('OverviewTab CoS integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByLabelText(/inject soul context/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
+  });
+});
+
+describe('OverviewTab document category tiles', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [] });
+  });
+
+  it('renders each tile as a native link to the documents page', async () => {
+    render(
+      <MemoryRouter>
+        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+      </MemoryRouter>
+    );
+    const core = await screen.findByRole('link', { name: 'Core Identity: 1 document' });
+    expect(core.tagName).toBe('A');
+    expect(core.getAttribute('href')).toBe('/digital-twin/documents');
+    expect(screen.getByRole('link', { name: /: 3 documents$/ }).getAttribute('href')).toBe('/digital-twin/documents');
   });
 });

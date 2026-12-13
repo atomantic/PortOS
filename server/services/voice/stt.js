@@ -10,7 +10,7 @@ export const STT_TIMEOUT_MS = 30_000;
 // Vocabulary bias: whisper.cpp's `prompt` field seeds the decoder with context
 // so proper nouns and PortOS-specific terms are transcribed correctly instead
 // of being mapped to common English homophones ("brain inbox" → "green inbox").
-const DEFAULT_STT_PROMPT = 'PortOS, Chief of Staff, brain inbox, brain capture, task, agent, TASKS.md, Tailscale, Socket.IO, LM Studio, Whisper, Kokoro, Piper.';
+const DEFAULT_STT_PROMPT = 'PortOS, Chief of Staff, brain inbox, brain capture, task, agent, TASKS.md, Tailscale, Socket.IO, LM Studio, Whisper, Piper.';
 
 /**
  * Transcribe a Buffer/Uint8Array of audio bytes.
