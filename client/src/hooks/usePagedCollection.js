@@ -63,7 +63,10 @@ export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh
         nextCursor: refresh && overlaps && !rebase && !replace && !(prune && result.nextCursor == null) ? state.current.nextCursor : result.nextCursor ?? null, loaded: true, loading: false, error: null });
     } catch (error) {
       if (generation.current === epoch) {
-        retryRefresh.current = { refresh, rebase, replace, prune };
+        // A cursor the server no longer decodes (minted before an upgrade) can never succeed: retry from the first page.
+        retryRefresh.current = !refresh && error?.code === 'INVALID_CURSOR'
+          ? { refresh: true, rebase: true, replace: false, prune: false }
+          : { refresh, rebase, replace, prune };
         commit({ ...state.current, loading: false, error });
       }
     } finally {

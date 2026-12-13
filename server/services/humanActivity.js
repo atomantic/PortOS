@@ -30,7 +30,7 @@ import { getUserTimezone } from './userTimezone.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { emitToOperators } from './socketIo.js';
 import { invalidateUnansweredThreadsCache } from './tribe/outreachCache.js';
-import { ServerError } from '../lib/http/serverError.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isPgTimestampText } from '../lib/http/keysetCursor.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid } from '../lib/gmailThreadKey.js';
 
@@ -752,18 +752,10 @@ export async function listEvents(filters = {}) {
 // Opaque keyset cursor over (happened_at, id). happened_at travels as Postgres
 // text so microsecond precision survives; a JS Date would truncate to ms and let
 // rows sharing a millisecond be skipped or repeated at a page boundary.
-const encodeEventCursor = (row) => Buffer.from(JSON.stringify({ at: row.cursor_at, id: row.id })).toString('base64url');
-// The exact text shape `happened_at::text` emits (e.g. 2026-07-04 15:00:00.123456+00). JavaScript's
-// lenient Date.parse accepts strings Postgres refuses, which would surface as a 500 instead of a 400.
-const PG_TIMESTAMPTZ_TEXT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:\d{2})?)?$/;
+const encodeEventCursor = (row) => encodeKeysetCursor([row.cursor_at, row.id]);
 export function decodeEventCursor(cursor) {
-  try {
-    const { at, id } = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
-    if (typeof at === 'string' && PG_TIMESTAMPTZ_TEXT.test(at) && typeof id === 'string' && id.length > 0 && !id.includes(String.fromCharCode(0))) return { at, id };
-  } catch {
-    // fall through to the refusal below
-  }
-  throw new ServerError('Invalid cursor', { status: 400, code: 'BAD_REQUEST' });
+  const [at, id] = decodeKeysetCursor(cursor, { arity: 2, validators: [isPgTimestampText] });
+  return { at, id };
 }
 
 /**

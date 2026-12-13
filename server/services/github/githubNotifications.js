@@ -16,6 +16,7 @@
  */
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isPgTimestampText } from '../../lib/http/keysetCursor.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -467,33 +468,8 @@ export async function listActionableNotifications({ limit = 100 } = {}) {
 
 // Keyset cursor over the list order (gh_updated_at, account_id, thread_id, all
 // descending). The timestamp travels as Postgres text so microseconds survive.
-const encodeCursor = (row) => Buffer.from(JSON.stringify([row.cursor_ts, row.account_id, row.thread_id])).toString('base64url');
-const CURSOR_TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/;
-// Shape plus calendar validity (month 13 or day 45 matches the shape but Postgres rejects it).
-const isCursorTimestamp = (text) => {
-  if (!CURSOR_TIMESTAMP.test(text)) return false;
-  const [year, month, day, hour, minute, second] = text.match(/\d+/g).slice(0, 6).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-    && hour < 24 && minute < 60 && second < 60;
-};
-const decodeCursor = (cursor) => {
-  const parts = (() => {
-    try {
-      return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    } catch {
-      return null;
-    }
-  })();
-  // Exactly what encodeCursor emits for a timestamptz (`gh_updated_at::text`), which Postgres re-parses
-  // without error, and no NUL, which it rejects in text: anything else is a forged cursor, not a 500.
-  const hasNul = (part) => [...part].some((char) => char.charCodeAt(0) === 0);
-  if (!Array.isArray(parts) || parts.length !== 3 || !parts.every((part) => typeof part === 'string' && !hasNul(part))
-    || !isCursorTimestamp(parts[0])) {
-    throw new ServerError('Invalid notifications cursor', { status: 400, code: 'GITHUB_NOTIFICATIONS_BAD_CURSOR' });
-  }
-  return parts;
-};
+const encodeCursor = (row) => encodeKeysetCursor([row.cursor_ts, row.account_id, row.thread_id]);
+const decodeCursor = (cursor) => decodeKeysetCursor(cursor, { arity: 3, validators: [isPgTimestampText] });
 
 export async function listNotifications({ accountId = null, view = 'needs-you', cursor = null, repo = null, limit = LIST_LIMIT } = {}) {
   const accounts = (await listAccounts()).filter(isActive);

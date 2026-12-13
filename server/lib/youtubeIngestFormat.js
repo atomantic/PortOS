@@ -12,6 +12,8 @@
  * `server/services/youtubeIngest.js`.
  */
 
+import { decodeKeysetCursor, encodeKeysetCursor } from './http/keysetCursor.js';
+
 /**
  * Normalize yt-dlp's `--dump-single-json` payload down to the handful of fields
  * the ingest actually stores.
@@ -185,8 +187,6 @@ export function buildAgentTaskContext({ meta, url, agentPrompt, transcriptPath, 
 // INGEST HISTORY CURSOR PAGINATION (#8267)
 // =============================================================================
 
-const INGEST_CURSOR_VERSION = 1;
-
 /**
  * Deterministic newest-first order for ingest records: `ingestedAt` descending
  * with `videoId` descending as an explicit tie-breaker, so two records ingested
@@ -199,34 +199,16 @@ export function compareIngestsDesc(a, b) {
   return String(b?.videoId || '').localeCompare(String(a?.videoId || ''));
 }
 
-/**
- * Opaque continuation token: the sort key of the last record on a page.
- * Not exported — only `paginateIngests` below produces one; callers only
- * ever need to decode a cursor they were handed, never mint one directly.
- */
-function encodeIngestCursor(record) {
-  const payload = JSON.stringify({ v: INGEST_CURSOR_VERSION, ingestedAt: record.ingestedAt, videoId: record.videoId });
-  return Buffer.from(payload, 'utf8').toString('base64url');
-}
+/** Opaque continuation token: the sort key of the last record on a page (only `paginateIngests` mints one). */
+const encodeIngestCursor = (record) => encodeKeysetCursor([record.ingestedAt, record.videoId]);
 
 /**
- * Decode a cursor produced by `encodeIngestCursor`. Returns null (never
- * throws) on anything malformed, so the route can turn it into one
- * consistent 400 rather than leaking a JSON/base64 parse error.
+ * Decode a cursor produced by `paginateIngests`. Throws the coded 400 `INVALID_CURSOR` on anything else.
+ * `ingestedAt` is only ever string-compared (never cast by SQL), so it carries no timestamp validator.
  */
 export function decodeIngestCursor(cursor) {
-  let payload;
-  try {
-    payload = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
-  } catch {
-    return null;
-  }
-  if (!payload || payload.v !== INGEST_CURSOR_VERSION
-    || typeof payload.ingestedAt !== 'string' || !payload.ingestedAt
-    || typeof payload.videoId !== 'string' || !payload.videoId) {
-    return null;
-  }
-  return { ingestedAt: payload.ingestedAt, videoId: payload.videoId };
+  const [ingestedAt, videoId] = decodeKeysetCursor(cursor, { arity: 2 });
+  return { ingestedAt, videoId };
 }
 
 /**

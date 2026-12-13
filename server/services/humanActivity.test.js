@@ -312,17 +312,17 @@ describe('decodeEventCursor', () => {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
   it('accepts the exact timestamp text Postgres emits', () => {
-    expect(decodeEventCursor(encode({ at: '2026-07-04 15:00:00.123456+00', id: 'evt-1' })))
+    expect(decodeEventCursor(encode(['2026-07-04 15:00:00.123456+00', 'evt-1'])))
       .toEqual({ at: '2026-07-04 15:00:00.123456+00', id: 'evt-1' });
   });
 
   it.each([
-    ['a timestamp Date.parse accepts but Postgres refuses', { at: '1', id: 'evt-1' }],
-    ['a non-string timestamp', { at: 5, id: 'evt-1' }],
-    ['an empty id', { at: '2026-07-04 15:00:00+00', id: '' }],
-    ['an id containing a NUL character', { at: '2026-07-04 15:00:00+00', id: `evt${String.fromCharCode(0)}1` }],
+    ['a timestamp Date.parse accepts but Postgres refuses', ['1', 'evt-1']],
+    ['a non-string timestamp', [5, 'evt-1']],
+    ['an empty id', ['2026-07-04 15:00:00+00', '']],
+    ['an id containing a NUL character', ['2026-07-04 15:00:00+00', `evt${String.fromCharCode(0)}1`]],
   ])('refuses %s with a 400', (_label, value) => {
-    expect(() => decodeEventCursor(encode(value))).toThrow(expect.objectContaining({ status: 400 }));
+    expect(() => decodeEventCursor(encode(value))).toThrow(expect.objectContaining({ status: 400, code: 'INVALID_CURSOR' }));
   });
 
   it('refuses a cursor that is not encoded JSON', () => {

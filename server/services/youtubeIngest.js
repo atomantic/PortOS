@@ -198,12 +198,7 @@ export async function listIngests({ limit, cursor } = {}) {
   const index = await loadIndex();
   const sorted = Object.values(index).sort(compareIngestsDesc);
   if (limit === undefined) return sorted;
-  let decodedCursor = null;
-  if (cursor) {
-    decodedCursor = decodeIngestCursor(cursor);
-    if (!decodedCursor) throw new ServerError('Invalid ingest cursor', { status: 400, code: 'INVALID_CURSOR' });
-  }
-  return paginateIngests(sorted, { limit, cursor: decodedCursor });
+  return paginateIngests(sorted, { limit, cursor: cursor ? decodeIngestCursor(cursor) : null });
 }
 
 export async function getIngest(videoId) {

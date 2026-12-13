@@ -640,6 +640,17 @@ export default function IMessageTab() {
     let failure = null;
     const res = await getImessageConversationEvents(key, { limit: 200, cursor: nextCursor, silent: true }).catch((err) => { failure = err; return null; });
     if (selectedKeyRef.current !== key) return;
+    if (!res && failure?.code === 'INVALID_CURSOR') {
+      // A cursor minted before a server upgrade no longer decodes: restart paging from the newest page, keeping what is loaded.
+      const first = await getImessageConversationEvents(key, { limit: 200, silent: true }).catch((err) => { failure = err; return null; });
+      if (selectedKeyRef.current !== key) return;
+      setLoadingOlder(false);
+      if (first) {
+        setEvents((prev) => mergeNewest(prev, first.events));
+        setNextCursor(first.nextCursor || null);
+        return;
+      }
+    }
     setLoadingOlder(false);
     if (!res) {
       toast.error(failureMessage('Could not load older events', failure));
