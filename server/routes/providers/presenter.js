@@ -62,6 +62,8 @@ export const executionOptionKeysForHarness = id => Object.values(EXECUTION_OPTIO
  * the way out only — the field is never persisted.
  */
 export const presentProvider = (provider, capabilities = captureSystemCapabilities()) => {
+  // No record (no active provider configured) presents as the same absent value.
+  if (!provider) return provider;
   const decorated = withProviderHardwareCompatibility(
     withTuiLaunchCommand(withRefreshCapability(provider)),
     capabilities,
