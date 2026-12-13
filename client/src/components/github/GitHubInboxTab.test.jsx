@@ -15,6 +15,8 @@ vi.mock('../../services/apiGithub.js', () => ({
   getGitHubNotifications: api.getGitHubNotifications,
   syncGitHubNotifications: api.syncGitHubNotifications,
 }));
+const toasts = vi.hoisted(() => ({ warning: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: toasts }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('./GitHubThreadDrawer', () => ({ default: () => null }));
 
@@ -57,5 +59,30 @@ describe('GitHubInboxTab sync status', () => {
     await act(async () => { syncs['acct-b'].resolve([]); });
     const done = await screen.findByRole('button', { name: /Refresh/ });
     expect(done.disabled).toBe(false);
+  });
+});
+
+describe('GitHubInboxTab mark done', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubAccounts.mockResolvedValue(accounts);
+    api.getGitHubNotifications.mockResolvedValue({ ...list, counts: { clearable: 3 } });
+    api.syncGitHubNotifications.mockResolvedValue([]);
+  });
+
+  it('warns with the counts and the first error when only some threads were marked done', async () => {
+    api.clearFinishedGitHubNotifications.mockResolvedValue({ cleared: 1, failed: 2, firstError: 'GitHub said no' });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /finished or read done/ }));
+    await screen.findByRole('button', { name: /finished or read done/ });
+    expect(toasts.warning).toHaveBeenCalledWith('Marked 1 done; 2 failed: GitHub said no');
+  });
+
+  it('adds no warning of its own when the clear was refused (the request layer toasts the server message)', async () => {
+    api.clearFinishedGitHubNotifications.mockRejectedValue(new Error('GitHub would not mark 3 notifications done: GitHub said no'));
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /finished or read done/ }));
+    await screen.findByRole('button', { name: /finished or read done/ });
+    expect(toasts.warning).not.toHaveBeenCalled();
   });
 });

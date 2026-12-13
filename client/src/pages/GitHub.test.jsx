@@ -99,6 +99,7 @@ vi.mock('../services/socket', () => {
 });
 import socket from '../services/socket';
 
+import toast from '../components/ui/Toast';
 import GitHub, { GITHUB_PAGE_TABS } from './GitHub';
 
 const renderTab = (tab) => render(
@@ -306,6 +307,23 @@ describe('GitHub account setup', () => {
     expect(await screen.findByText('GitHub CLI required')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Sign in with GitHub' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Sync Repos' })).toBeDisabled();
+  });
+
+  it('shows a load error with Retry when the secrets read fails, and warns when a secret sync reaches too few repos', async () => {
+    mock.getGitHubStatus.mockResolvedValue({
+      authenticated: true, status: 'ok', login: 'example-user', remedy: null, githubUser: 'example-user', lastRepoSync: null,
+    });
+    mock.getGitHubSecrets.mockRejectedValueOnce(new Error('settings unreadable'));
+    renderTab('repos');
+    expect(await screen.findByText(/Could not load managed secrets — settings unreadable/)).toBeTruthy();
+
+    mock.getGitHubSecrets.mockResolvedValue({ EXAMPLE_SECRET: { hasValue: true, updatedAt: null } });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const warning = vi.spyOn(toast, 'warning').mockImplementation(() => {});
+    mock.syncGitHubSecret.mockResolvedValue({ synced: 0, failed: 3, errors: [{ repo: 'example-org/example-repo', error: 'HTTP 403' }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync to Repos' }));
+    await waitFor(() => expect(warning).toHaveBeenCalledWith('Sync of EXAMPLE_SECRET: synced to 0 repos, 3 failed: example-org/example-repo: HTTP 403'));
+    warning.mockRestore();
   });
 
   it('blocks cached-repository actions until the newly active account is synced', async () => {
@@ -672,6 +690,27 @@ describe('GitHub inbox tab', () => {
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(runUrl);
   });
 
+  it('shows the server message and a Retry when a deployment review fails', async () => {
+    const deployment = { runId: 4242, name: 'Deploy (prod)', headBranch: 'main', displayTitle: 'Example change', htmlUrl: 'https://github.com/octocat/hello/actions/runs/4242' };
+    mock.getGitHubNotifications.mockResolvedValue({
+      notifications: [{ ...NOTIFICATION, reason: 'approval_requested', subjectType: 'WorkflowRun', decision: 'surface-high', htmlUrl: deployment.htmlUrl, deployment }],
+      sync: {},
+    });
+    mock.getGitHubDeploymentReview.mockResolvedValue({
+      runId: 4242,
+      environments: [{ environmentId: 11, name: 'prod', canApprove: true, waitTimer: 0, reviewers: ['octocat'] }],
+    });
+    mock.reviewGitHubDeployment.mockRejectedValueOnce(new Error('GitHub refused the review'));
+    mock.reviewGitHubDeployment.mockResolvedValue({ ...NOTIFICATION, state: 'done' });
+    await renderInbox();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and deploy' }));
+    expect(await screen.findByText('GitHub refused the review')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(mock.reviewGitHubDeployment).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
+  });
+
   it('approves a waiting deployment from its row, only for environments you can approve', async () => {
     const deployment = { runId: 4242, name: 'Deploy (prod)', headBranch: 'main', displayTitle: 'Example change', htmlUrl: 'https://github.com/octocat/hello/actions/runs/4242' };
     mock.getGitHubNotifications.mockResolvedValue({
@@ -692,7 +731,7 @@ describe('GitHub inbox tab', () => {
     expect(screen.getByLabelText(/prod-eu/).disabled).toBe(true);
     expect(screen.getByText(/only release-team can approve/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Approve and deploy' }));
-    await waitFor(() => expect(mock.reviewGitHubDeployment).toHaveBeenCalledWith('github-com', '101', { state: 'approved', environmentIds: [11] }));
+    await waitFor(() => expect(mock.reviewGitHubDeployment).toHaveBeenCalledWith('github-com', '101', { state: 'approved', environmentIds: [11] }, { silent: true }));
     expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
   });
 
@@ -1260,7 +1299,7 @@ describe('GitHub audit tab', () => {
     mock.runGitHubAudit.mockResolvedValue({ audit: AUDIT });
     mock.applyGitHubAuditSuggestion.mockResolvedValue({ id: '5', kind: 'unwatch', repo: 'acme/noisy' });
     renderTab('audit');
-    expect(await screen.findByText('Nothing changes until you tap Apply on a suggestion.')).toBeTruthy();
+    expect(await screen.findByText(/No audit since PortOS started/)).toBeTruthy();
     expect(mock.runGitHubAudit).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Run audit/ }));

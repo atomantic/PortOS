@@ -17,6 +17,7 @@ import PageSkeleton from '../ui/PageSkeleton';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import LoadFailedState from '../ui/LoadFailedState';
+import ListLoadError from '../ui/ListLoadError';
 
 const FILTERS = ['all', 'npm', 'secrets', 'archived'];
 const GITHUB_LOGIN_COMMAND = 'gh auth login --hostname github.com --web --clipboard';
@@ -29,9 +30,21 @@ const UNAVAILABLE_AUTH_STATUS = Object.freeze({
   githubUser: null,
 });
 
+// A sync that reached no repo, or only some, is not a success: name the first failure.
+function notifySecretSync(label, { synced, failed, errors = [] }) {
+  if (!failed) {
+    toast.success(`${label}: synced to ${synced} repos`);
+    return;
+  }
+  const first = errors[0];
+  toast.warning(`${label}: synced to ${synced} repos, ${failed} failed${first ? `: ${first.repo}: ${first.error}` : ''}`);
+}
+
 export default function GitHubReposTab() {
   const [repos, setRepos] = useState({});
   const [secrets, setSecrets] = useState({});
+  // A failed read is not "no secrets configured": keep the error and offer Retry.
+  const [secretsError, setSecretsError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [reposFailed, setReposFailed] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -63,7 +76,12 @@ export default function GitHubReposTab() {
     ]);
     setReposFailed(reposResult.status === 'rejected');
     if (reposResult.status === 'fulfilled') setRepos(reposResult.value || {});
-    if (secretsResult.status === 'fulfilled') setSecrets(secretsResult.value || {});
+    if (secretsResult.status === 'fulfilled') {
+      setSecrets(secretsResult.value || {});
+      setSecretsError(null);
+    } else {
+      setSecretsError(secretsResult.reason || new Error('Request failed'));
+    }
     const statusData = statusResult.status === 'fulfilled' ? statusResult.value : UNAVAILABLE_AUTH_STATUS;
     setAuthStatus(statusData);
     setLastSync(statusData?.lastRepoSync || null);
@@ -110,6 +128,17 @@ export default function GitHubReposTab() {
     }
   };
 
+  const reloadSecrets = async () => {
+    const secretsData = await getGitHubSecrets({ silent: true }).catch((err) => {
+      setSecretsError(err);
+      return null;
+    });
+    if (secretsData) {
+      setSecrets(secretsData);
+      setSecretsError(null);
+    }
+  };
+
   const handleSaveSecret = async () => {
     if (!newSecretName.trim() || !newSecretValue) return;
     setSavingSecret(true);
@@ -118,12 +147,10 @@ export default function GitHubReposTab() {
       return null;
     });
     if (result) {
-      toast.success(`Secret ${newSecretName} saved. Synced to ${result.synced} repos${result.failed ? `, ${result.failed} failed` : ''}`);
+      notifySecretSync(`Secret ${newSecretName} saved`, result);
       setNewSecretName('');
       setNewSecretValue('');
-      // Reload secrets metadata
-      const secretsData = await getGitHubSecrets({ silent: true }).catch(() => ({}));
-      setSecrets(secretsData || {});
+      await reloadSecrets();
     }
     setSavingSecret(false);
   };
@@ -135,7 +162,7 @@ export default function GitHubReposTab() {
       return null;
     });
     if (result) {
-      toast.success(`${name} synced to ${result.synced} repos${result.failed ? `, ${result.failed} failed` : ''}`);
+      notifySecretSync(`Sync of ${name}`, result);
     }
     setSyncingSecret(null);
   };
@@ -503,6 +530,7 @@ export default function GitHubReposTab() {
           <div className="bg-port-card rounded-lg border border-port-border p-4 sm:p-6">
             <h2 className="text-lg font-bold text-white mb-4">Secrets Management</h2>
 
+            {secretsError && <ListLoadError what="managed secrets" error={secretsError} onRetry={reloadSecrets} className="mb-4" />}
             {secretEntries.length > 0 && (
               <div className="space-y-2 mb-4">
                 {secretEntries.map(([name, meta]) => (

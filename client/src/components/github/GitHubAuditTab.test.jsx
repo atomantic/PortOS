@@ -63,7 +63,7 @@ describe('GitHubAuditTab', () => {
     renderTab();
 
     expect(await screen.findByText(/Could not load the last audit/)).toBeTruthy();
-    expect(screen.queryByText(/Nothing changes until you tap Apply/)).toBeNull();
+    expect(screen.queryByText(/No audit since PortOS started/)).toBeNull();
 
     let resolveRetry;
     api.getGitHubAudit.mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
@@ -71,7 +71,7 @@ describe('GitHubAuditTab', () => {
 
     // An in-flight read is neither an error nor "no audit yet".
     expect(await screen.findByText('Loading the last audit…')).toBeTruthy();
-    expect(screen.queryByText(/Nothing changes until you tap Apply/)).toBeNull();
+    expect(screen.queryByText(/No audit since PortOS started/)).toBeNull();
 
     await act(async () => { resolveRetry({ audit }); });
     expect(await screen.findByText(/12 notifications in 3 repos/)).toBeTruthy();

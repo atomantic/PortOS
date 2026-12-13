@@ -186,7 +186,7 @@ export default function GitHubAuditTab() {
         {audit && !audit.watchedListed && <p className="text-xs text-port-warning">GitHub did not list your watched repos, so there are no unwatch suggestions this time.</p>}
         {!audit && !running && auditState === 'loading' && accountId && <p className="text-xs text-gray-500">Loading the last audit…</p>}
         {!audit && !running && auditState === 'error' && <ListLoadError what="the last audit" onRetry={() => setAuditAttempt((n) => n + 1)} />}
-        {!audit && !running && auditState === 'ready' && <p className="text-xs text-gray-500">Nothing changes until you tap Apply on a suggestion.</p>}
+        {!audit && !running && auditState === 'ready' && <p className="text-xs text-gray-500">No audit since PortOS started. Tap Run audit; nothing changes until you tap Apply on a suggestion.</p>}
         <div className="flex items-center gap-2">
           <input
             id="github-audit-monthly"

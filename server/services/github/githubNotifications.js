@@ -602,7 +602,7 @@ async function markThreadsDone(account, whereSql, { actor = 'operator', limit = 
      ORDER BY gh_updated_at DESC${limit ? ` LIMIT ${limit}` : ''}`,
     [account.id],
   );
-  if (!rows.length) return { cleared: 0, failed: 0, matched: 0 };
+  if (!rows.length) return { cleared: 0, failed: 0, matched: 0, firstError: null };
   // Resolved once up front: an account gh cannot act as fails every row at once
   // instead of spawning a doomed `gh` process per thread.
   let env = suppliedEnv;
@@ -611,12 +611,13 @@ async function markThreadsDone(account, whereSql, { actor = 'operator', limit = 
       env = await requireAccountEnv(account);
     } catch (error) {
       console.error(`❌ Could not mark finished GitHub notifications done for ${account.host}: ${error.message}`);
-      return { cleared: 0, failed: rows.length, matched: rows.length };
+      return { cleared: 0, failed: rows.length, matched: rows.length, firstError: error.message };
     }
   }
   let cleared = 0;
   let failed = 0;
   let accountFailed = false;
+  let firstError = null;
   await mapWithConcurrency(rows, BULK_GH_CONCURRENCY, async (row) => {
     if (accountFailed) {
       failed += 1;
@@ -628,6 +629,7 @@ async function markThreadsDone(account, whereSql, { actor = 'operator', limit = 
       cleared += 1;
     } catch (error) {
       failed += 1;
+      firstError ??= error.message;
       if (ACCOUNT_FAILURES.has(error.code)) {
         if (!accountFailed) console.error(`❌ Could not mark finished GitHub notifications done for ${account.host}: ${error.message}`);
         accountFailed = true;
@@ -636,7 +638,7 @@ async function markThreadsDone(account, whereSql, { actor = 'operator', limit = 
       }
     }
   });
-  return { cleared, failed, matched: rows.length };
+  return { cleared, failed, matched: rows.length, firstError };
 }
 
 /**
@@ -648,14 +650,20 @@ export async function clearFinishedNotifications({ accountId = null } = {}) {
   const accounts = (await listAccounts()).filter(isActive).filter((account) => !accountId || account.id === accountId);
   let cleared = 0;
   let failed = 0;
+  let firstError = null;
   for (const account of accounts) {
     const result = await markThreadsDone(account, `${CLEARABLE_SQL} AND ${VISIBLE_SQL}`);
     cleared += result.cleared;
     failed += result.failed;
+    firstError ??= result.firstError;
     if (result.matched) githubNotificationEvents.emit('changed', { accountId: account.id });
   }
   console.log(`🧹 Marked ${cleared} finished or read GitHub notification(s) done${failed ? `, ${failed} failed` : ''}`);
-  return { cleared, failed };
+  // A clear where nothing worked is a failure, not a 200 the client can mistake for "all done".
+  if (failed && !cleared) {
+    throw new ServerError(`GitHub would not mark ${failed} notification${failed === 1 ? '' : 's'} done: ${firstError}`, { status: 502, code: 'GITHUB_NOTIFICATIONS_CLEAR_FAILED' });
+  }
+  return { cleared, failed, firstError };
 }
 
 // An automation action can be undone while the thread is still where it left
@@ -728,7 +736,7 @@ export async function deleteLearnedRule(id) {
 /** One thread with its triage evidence and action log, newest event first. */
 export async function getNotification(accountId, threadId) {
   const account = await getAccount(accountId);
-  const row = (await query(`SELECT *, (${HAS_MUTE_SQL}) AS muted_in_portos FROM github_notifications WHERE account_id = $1 AND thread_id = $2`, [account.id, threadId])).rows[0];
+  const row = await readRow(account.id, threadId);
   if (!row) throw new ServerError('Notification not found', { status: 404, code: 'GITHUB_NOTIFICATION_NOT_FOUND' });
   const events = await query(
     'SELECT actor, kind, detail, created_at FROM github_notification_events WHERE account_id = $1 AND thread_id = $2 ORDER BY created_at DESC, id DESC LIMIT 50',
@@ -876,6 +884,11 @@ export async function setNotificationCadence(cadence) {
   return getAutomationsOverview();
 }
 
+/** One stored thread with the computed mute flag every list read carries. */
+async function readRow(accountId, threadId) {
+  return (await query(`SELECT *, (${HAS_MUTE_SQL}) AS muted_in_portos FROM github_notifications WHERE account_id = $1 AND thread_id = $2`, [accountId, threadId])).rows[0];
+}
+
 /**
  * Resolve with agent: hand one thread to its lane now, then return it.
  * `perRun` is the operator's provider/model/effort for this run, or undefined
@@ -885,7 +898,7 @@ export async function resolveWithAgent(accountId, threadId, perRun) {
   const account = await getAccount(accountId);
   const { handOffThread } = await import('./githubNotificationAutopilot.js');
   await handOffThread(account, threadId, perRun);
-  const row = (await query('SELECT * FROM github_notifications WHERE account_id = $1 AND thread_id = $2', [account.id, threadId])).rows[0];
+  const row = await readRow(account.id, threadId);
   githubNotificationEvents.emit('changed', { accountId: account.id });
   return toApi(row, new Map([[account.id, account]]));
 }
@@ -894,7 +907,7 @@ export async function actOnPullRequest(accountId, threadId, options) {
   const account = await getAccount(accountId);
   const { actOnNotificationPullRequest } = await import('./githubNotificationPullRequest.js');
   const result = await actOnNotificationPullRequest(account, threadId, options);
-  const row = (await query('SELECT * FROM github_notifications WHERE account_id = $1 AND thread_id = $2', [account.id, threadId])).rows[0];
+  const row = await readRow(account.id, threadId);
   return { notification: toApi(row, new Map([[account.id, account]])), ...result };
 }
 
