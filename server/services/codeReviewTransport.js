@@ -140,28 +140,36 @@ export async function getProviderReviewCapability() {
 
 const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
 
+async function probeLocalReviewerBackend(backend, timeoutMs) {
+  // One deadline covers resolving the endpoint and listing its models, so a
+  // stalled endpoint resolver reads unknown instead of holding the batch.
+  const deadline = Date.now() + timeoutMs
+  const endpoint = await withAbortTimeout(timeoutMs, (signal) => awaitWithAbort(BACKEND_BASE_URLS[backend](), signal))
+    .catch(() => null)
+  const baseUrl = normalizeOpenAiBaseUrl(String(endpoint || ''))
+  const remainingMs = deadline - Date.now()
+  if (!baseUrl || remainingMs <= 0) return null
+  const probe = await probeOpenAiModels(baseUrl, { timeoutMs: remainingMs }).catch(() => null)
+  if (!probe) return null
+  if (probe.reachable) return true
+  return probe.error === 'timed out' ? null : false
+}
+
 /**
  * Whether each named local-LLM reviewer's backend answers right now, asked of
  * the same live endpoint `runReviewerCompletion` sends the review to.
  *
  * `true` when the daemon answered its model listing, `false` when nothing is
- * listening (connection refused, DNS failure), and `null` when the probe could
- * not decide — an endpoint that could not be resolved, or a timeout (a wedged
- * or slow host is not proof the backend is down). Not memoized: callers batch.
+ * answers (connection refused or reset, DNS failure), and `null` when the probe could
+ * not decide — an endpoint that could not be resolved in time, or a timeout (a
+ * wedged or slow host is not proof the backend is down). Not memoized: callers batch.
  *
  * @param {string[]} reviewers - reviewer tokens; non-local ones are ignored
  * @returns {Promise<Record<string, boolean|null>>}
  */
 export async function getLocalReviewerReachability(reviewers, { timeoutMs = LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS } = {}) {
   const backends = [...new Set(Array.isArray(reviewers) ? reviewers : [])].filter(isLocalLlmReviewer)
-  const entries = await Promise.all(backends.map(async (backend) => {
-    const baseUrl = normalizeOpenAiBaseUrl(String(await BACKEND_BASE_URLS[backend]().catch(() => '') || ''))
-    if (!baseUrl) return [backend, null]
-    const probe = await probeOpenAiModels(baseUrl, { timeoutMs }).catch(() => null)
-    if (!probe) return [backend, null]
-    if (probe.reachable) return [backend, true]
-    return [backend, probe.error === 'timed out' ? null : false]
-  }))
+  const entries = await Promise.all(backends.map(async (backend) => [backend, await probeLocalReviewerBackend(backend, timeoutMs)]))
   return Object.fromEntries(entries)
 }
 

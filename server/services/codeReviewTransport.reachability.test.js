@@ -16,10 +16,11 @@ const listen = (handler) => new Promise((resolve) => {
   servers.push(server);
   server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
 });
-const closedPort = async () => {
+// Holds its port for the whole test and resets every connection, so the
+// "nothing answers" case never depends on a released port staying free.
+const resetting = async () => {
   const url = await listen(() => {});
-  const server = servers.pop();
-  await new Promise((resolve) => server.close(resolve));
+  servers.at(-1).on('connection', (socket) => socket.destroy());
   return url;
 };
 
@@ -32,7 +33,7 @@ afterEach(async () => {
 });
 
 describe('getLocalReviewerReachability', () => {
-  it('reports answering, refused, hung and unresolvable backends at their live endpoints', async () => {
+  it('reports answering, resetting, hung and unresolvable backends at their live endpoints', async () => {
     const paths = [];
     const answering = await listen((req, res) => {
       paths.push(req.url);
@@ -41,7 +42,7 @@ describe('getLocalReviewerReachability', () => {
     });
     const hung = await listen(() => {});
     ollama.getBaseUrl.mockReturnValue(answering);
-    lmstudio.getBaseUrl.mockReturnValue(await closedPort());
+    lmstudio.getBaseUrl.mockReturnValue(await resetting());
     mtplx.getMtplxServerEndpoint.mockResolvedValue(`${hung}/v1`);
 
     const result = await getLocalReviewerReachability(['ollama', 'lmstudio', 'mtplx', 'codex', 'ollama'], { timeoutMs: 300 });
@@ -51,6 +52,10 @@ describe('getLocalReviewerReachability', () => {
 
     mtplx.getMtplxServerEndpoint.mockRejectedValue(new Error('daemon state unreadable'));
     expect(await getLocalReviewerReachability(['mtplx'], { timeoutMs: 300 })).toEqual({ mtplx: null });
+
+    // A resolver that never settles is bounded by the same deadline.
+    mtplx.getMtplxServerEndpoint.mockReturnValue(new Promise(() => {}));
+    expect(await getLocalReviewerReachability(['mtplx', 'ollama'], { timeoutMs: 300 })).toEqual({ mtplx: null, ollama: true });
   });
 
   it('probes nothing when no local reviewer is named', async () => {
