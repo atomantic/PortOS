@@ -288,6 +288,45 @@ describe('automatic provider selection requires a resolvable model', () => {
     const floored = { ...local, id: 'floored', defaultModel: 'example-floored' };
     const roomy = { ...cloud, id: 'roomy', defaultModel: 'example-roomy' };
     const pr = { source: 'github-pr', content: 'x'.repeat(6000) };
+    const splash = {
+      ...local, id: 'splash', endpoint: 'http://127.0.0.1:8001/v1', splashBacked: true,
+      defaultModel: 'example-other', models: ['inkling2-mini', 'example-other'],
+      modelContextWindows: { 'inkling2-mini': 65_536 },
+    };
+    it('prefers local Splash with Inkling over an earlier viable Ollama provider for unpinned content', async () => {
+      mocks.providers.mockResolvedValue({ providers: [{ ...local, numCtx: 32768 }, splash] });
+      expect(await getContributionAssessmentReadiness()).toMatchObject({
+        ready: true,
+        sources: {
+          'github-pr': { providerId: 'splash', model: 'inkling2-mini' },
+          'github-issue': { providerId: 'splash', model: 'inkling2-mini' },
+        },
+      });
+      expect(await runUntrustedContentAnalysis({ ...args, ...pr })).toMatchObject({ ok: true, providerId: 'splash', model: 'inkling2-mini' });
+      const [url, request] = mocks.fetch.mock.calls.at(-1);
+      expect(url).toBe(`${splash.endpoint}/chat/completions`);
+      expect(JSON.parse(request.body)).toMatchObject({ model: 'inkling2-mini' });
+      expect(JSON.parse(request.body)).not.toHaveProperty('tools');
+    });
+    it.each([
+      { enabled: false },
+      { endpoint: 'https://api.example.com/v1' },
+      { models: ['example-other'] },
+      { modelContextWindows: { 'inkling2-mini': 4096 } },
+    ])('preserves the usual Automatic ordering if the recommended pair is unsuitable (%j)', async (change) => {
+      mocks.providers.mockResolvedValue({ providers: [roomy, { ...splash, ...change }] });
+      expect(await getContributionAssessmentReadiness()).toMatchObject({ sources: { 'github-pr': { providerId: 'roomy' } } });
+    });
+    it('keeps explicit provider and model choices when the recommended pair is available', async () => {
+      mocks.providers.mockResolvedValue({ providers: [roomy, splash] });
+      mocks.read.mockResolvedValue({ corrupt: false, settings: {
+        untrustedContent: { sources: { 'github-pr': { providerId: 'roomy' }, 'github-issue': { model: 'example-roomy' } } },
+      } });
+      expect(await getContributionAssessmentReadiness()).toMatchObject({ sources: {
+        'github-pr': { providerId: 'roomy', model: 'example-roomy' },
+        'github-issue': { providerId: 'roomy', model: 'example-roomy' },
+      } });
+    });
     it('prefers a candidate with a viable window over an earlier 4096-floored one', async () => {
       mocks.providers.mockResolvedValue({ providers: [floored, roomy] });
       expect(await getContributionAssessmentReadiness()).toMatchObject({ sources: { 'github-pr': { ready: true, providerId: 'roomy' } } });

@@ -91,6 +91,24 @@ describe('content safety policy configuration', () => {
     expect(screen.getByRole('status')).toHaveTextContent('The pinned provider has no default model');
   });
 
+  it('shows the recommended Splash and Inkling pair as the effective Automatic choice', async () => {
+    getProviders.mockResolvedValueOnce({ providers: [
+      {
+        id: 'ollama', name: 'Ollama', type: 'api', endpoint: 'http://127.0.0.1:11434/v1',
+        defaultModel: 'example-local', untrustedContentWindows: { defaultWindow: 32_768 },
+      },
+      {
+        id: 'splash', name: 'Splash (local)', type: 'api', endpoint: 'http://127.0.0.1:8001/v1',
+        defaultModel: 'example-other', models: ['inkling2-mini'],
+        untrustedContentWindows: { defaultWindow: 4_096, byModel: { 'inkling2-mini': 65_536 } },
+      },
+    ] });
+    render(<UntrustedContentPolicyPanel />);
+    expect(await screen.findByText('Resolves to Splash (local) with model inkling2-mini.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Analysis API provider')).toHaveValue('');
+    expect(screen.getByText(/Automatic prefers local Splash with Inkling 2 Mini/)).toBeInTheDocument();
+  });
+
   it('uses the model-specific window for Automatic and keeps private sources on loopback', async () => {
     getProviders.mockResolvedValueOnce({ providers: [
       {

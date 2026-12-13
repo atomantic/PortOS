@@ -94,7 +94,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
   return (
     <div className="border-t border-port-border pt-4 space-y-3 min-w-0">
       <h3 className="text-sm font-medium text-white">Content safety policies</h3>
-      <p className="text-sm text-gray-300 max-w-2xl">Choose how each source is screened and which provider analyzes it.</p>
+      <p className="text-sm text-gray-300 max-w-2xl">Choose how each source is screened and which provider analyzes it. Automatic prefers local Splash with Inkling 2 Mini when configured and suitable.</p>
       <details className="text-xs text-gray-400 max-w-2xl">
         <summary className="cursor-pointer text-port-accent">How sources inherit settings</summary>
         <p className="mt-2 leading-relaxed">Shared defaults apply to every source. Messages adds defaults for email, iMessage, and Signal; each channel can override them. Social messages and replies come from managed apps and may use a cloud text API when you pin one. Private analysis stays on this machine. Screening never gives external text authority or the analysis model tools. GitHub review schedules are configured separately.</p>
@@ -174,7 +174,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
               {providerState === 'ready' && (resolution.code
                 ? <p role="status" className="text-xs text-port-warning">Analysis is not ready for {source === 'defaults' ? 'sources that use shared defaults' : 'this source'}: {problem}</p>
                 : <p className="text-xs text-gray-400">Resolves to {resolution.provider.name || resolution.provider.id} with model {resolution.model}.</p>)}
-              <p className="text-xs text-gray-500">{isPrivate ? 'Only local API endpoints are eligible for private messages. Cloud APIs, CLI agents, and provider fallback are blocked.' : 'Choose an API provider for text analysis. Automatic selection uses an eligible API provider; a failed provider never falls back. Cloud APIs may receive public sources.'} <Link to="/ai" className="text-port-accent hover:underline">Configure providers</Link></p>
+              <p className="text-xs text-gray-500">{isPrivate ? 'Only local API endpoints are eligible for private messages. Cloud APIs, CLI agents, and provider fallback are blocked.' : 'Choose an API provider for text analysis. If the recommended setup is not configured or has insufficient context, Automatic can select another eligible API provider before running. A failed call never falls back. Cloud APIs may receive public sources.'} <Link to="/ai" className="text-port-accent hover:underline">Configure providers</Link></p>
             </div>
             <ActorPresetsEditor
               presets={config.actorPresets}
