@@ -8,7 +8,6 @@ import {
   activeSessions,
   beginHostedSessionCreation,
   endHostedSession,
-  sanitizeHostedSession,
   revokeAllHostedSessions,
   revokeHostedSessionsByOwner,
   sweepExpiredHostedSessions,
@@ -50,8 +49,6 @@ const seedSession = (overrides = {}) => {
   activeSessions.set(id, session);
   return session;
 };
-
-const getHostedSession = (id) => sanitizeHostedSession(_getInternalSession(id));
 
 describe('fableLoom hostedSessionRegistry', () => {
   afterEach(() => {
