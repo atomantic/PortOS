@@ -517,10 +517,11 @@ export default function EnrichTab({ onRefresh }) {
           const Icon = config.icon;
 
           return (
-            <button
+            // The card is a div so its heading and progressbar keep their roles; the title
+            // button's ::after overlay stretches the click target over the whole card.
+            <div
               key={key}
-              onClick={() => startCategory(key)}
-              className={`p-4 min-h-[120px] bg-port-card rounded-lg border transition-all text-left hover:border-port-accent ${
+              className={`relative p-4 min-h-[120px] bg-port-card rounded-lg border transition-all text-left hover:border-port-accent has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-port-accent ${
                 isComplete ? 'border-port-success/30' : 'border-port-border'
               }`}
             >
@@ -529,13 +530,24 @@ export default function EnrichTab({ onRefresh }) {
                   <Icon className={`w-5 h-5 ${iconBadgeClasses(config.color).text}`} />
                 </div>
                 {isComplete ? (
-                  <Check className="w-5 h-5 text-port-success" />
+                  <span className="flex items-center gap-1 text-xs font-medium text-port-success">
+                    <Check className="w-4 h-4" />
+                    Complete
+                  </span>
                 ) : (
                   <ChevronRight className="w-5 h-5 text-gray-500" />
                 )}
               </div>
 
-              <h3 className="font-semibold text-white mb-1">{config.label}</h3>
+              <h3 className="font-semibold text-white mb-1">
+                <button
+                  type="button"
+                  onClick={() => startCategory(key)}
+                  className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
+                >
+                  {config.label}
+                </button>
+              </h3>
               <p className="text-sm text-gray-400 mb-3 line-clamp-2">{config.description}</p>
 
               {!progressError && (
@@ -560,7 +572,7 @@ export default function EnrichTab({ onRefresh }) {
                   />
                 </>
               )}
-            </button>
+            </div>
           );
         })}
       </div>
