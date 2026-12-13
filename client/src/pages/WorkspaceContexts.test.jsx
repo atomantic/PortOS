@@ -14,8 +14,11 @@ vi.mock('../components/ui/Toast');
 import WorkspaceContexts from './WorkspaceContexts';
 import { listWorkspaceContexts, getWorkspaceContext, restoreWorkspaceContext } from '../services/apiWorkspaceContexts.js';
 
+import { useParams } from '../lib/router/index.js';
+const ShellProbe = () => <div>shell {useParams().id}</div>;
+
 const renderPage = async (path = '/workspace-contexts') => {
-  render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/workspace-contexts/:appId?" element={<WorkspaceContexts />} /></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/workspace-contexts/:appId?" element={<WorkspaceContexts />} /><Route path="/shell/:id" element={<ShellProbe />} /></Routes></MemoryRouter>);
   await act(async () => {});
 };
 
@@ -67,6 +70,7 @@ describe('WorkspaceContexts detail', () => {
   it('shows live and gone shells and the branch line after Compare with now', async () => {
     getWorkspaceContext.mockResolvedValue(detail);
     restoreWorkspaceContext.mockResolvedValue({
+      saved: detail.saved,
       restorable: { shellSessions: [{ sessionId: 's1', label: 'dev' }], missingShellSessionIds: ['s2'], branchMatches: false },
     });
     await renderPage('/workspace-contexts/app-1');
@@ -77,6 +81,30 @@ describe('WorkspaceContexts detail', () => {
     expect(result).toHaveTextContent('gone');
     expect(result).toHaveTextContent('s2');
     expect(result).toHaveTextContent('Branch differs');
-    expect(screen.getByRole('button', { name: /Open/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Open/ }));
+    expect(await screen.findByText('shell s1')).toBeInTheDocument();
+  });
+
+  it('disables Save and Delete while a compare is in flight', async () => {
+    getWorkspaceContext.mockResolvedValue(detail);
+    restoreWorkspaceContext.mockReturnValue(new Promise(() => {}));
+    await renderPage('/workspace-contexts/app-1');
+    fireEvent.click(await screen.findByRole('button', { name: /Compare with now/ }));
+    expect(screen.getByRole('button', { name: /Save context/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+  });
+
+  it('does not show a comparison computed against a different saved record', async () => {
+    getWorkspaceContext.mockResolvedValueOnce(detail).mockResolvedValue({
+      ...detail, saved: { ...detail.saved, savedAt: '2020-01-01T00:00:00.000Z' },
+    });
+    restoreWorkspaceContext.mockResolvedValue({
+      saved: detail.saved,
+      restorable: { shellSessions: [], missingShellSessionIds: ['s2'], branchMatches: true },
+    });
+    await renderPage('/workspace-contexts/app-1');
+    fireEvent.click(await screen.findByRole('button', { name: /Compare with now/ }));
+    await act(async () => {});
+    expect(screen.queryByTestId('comparison-result')).toBeNull();
   });
 });
