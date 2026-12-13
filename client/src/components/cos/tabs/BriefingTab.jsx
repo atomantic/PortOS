@@ -15,6 +15,7 @@ import {
 } from '../../icons';
 import { triggerCosJob, getCosBriefings, getCosBriefing, getCosLatestBriefing } from '../../../services/apiAgents.js';
 import { RapidReaderTrigger } from '../../RapidReader';
+import MarkdownOutput from '../MarkdownOutput';
 import BrailleSpinner from '../../BrailleSpinner';
 import { formatWeekdayDate } from '../../../lib/formatters';
 import EmptyState from '../../EmptyState';
@@ -64,105 +65,40 @@ const stripMarkdown = (md) => {
     .replace(/\.{2,}/g, '.');
 };
 
+// Splits a briefing into its title, the text before the first `## ` section (intro)
+// and the sections, each keeping its raw markdown for MarkdownOutput. A briefing with
+// no `## ` section is `whole`: the entire document, rendered as written. Fenced code
+// is skipped so a `## ` line inside it never starts a section.
 const parseBriefingMarkdown = (content) => {
-  if (!content) return { title: '', sections: [] };
+  if (!content) return { title: '', intro: '', sections: [], whole: '' };
 
-  const lines = content.split('\n');
   let title = '';
+  let inFence = false;
+  const intro = [];
   const sections = [];
-  let currentSection = null;
+  let current = null;
 
-  for (const line of lines) {
-    if (line.startsWith('# ') && !title) {
-      title = line.replace('# ', '');
+  for (const line of content.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (!inFence && line.startsWith('## ')) {
+      current = { title: line.slice(3).trim(), lines: [] };
+      sections.push(current);
       continue;
     }
-
-    if (line.startsWith('## ')) {
-      if (currentSection) sections.push(currentSection);
-      currentSection = { title: line.replace('## ', ''), lines: [] };
+    if (!inFence && !title && !current && line.startsWith('# ')) {
+      title = line.slice(2).trim();
       continue;
     }
-
-    if (line.startsWith('### ') && currentSection) {
-      currentSection.lines.push({ type: 'subheading', text: line.replace('### ', '') });
-      continue;
-    }
-
-    if (currentSection && line.trim()) {
-      currentSection.lines.push({ type: 'text', text: line });
-    }
+    (current ? current.lines : intro).push(line);
   }
 
-  if (currentSection) sections.push(currentSection);
-  return { title, sections };
-};
-
-const renderLine = (line, idx) => {
-  if (line.type === 'subheading') {
-    return (
-      <h4 key={idx} className="text-sm font-semibold text-port-accent mt-3 mb-1">
-        {line.text}
-      </h4>
-    );
-  }
-
-  const text = line.text;
-
-  // Numbered list item
-  if (/^\d+\.\s/.test(text)) {
-    return (
-      <div key={idx} className="flex gap-2 py-0.5 pl-2">
-        <span className="text-port-accent font-mono text-xs mt-0.5 shrink-0">{text.match(/^\d+/)[0]}.</span>
-        <span className="text-sm text-gray-300">{renderInlineFormatting(text.replace(/^\d+\.\s+/, ''))}</span>
-      </div>
-    );
-  }
-
-  // Bullet list item
-  if (text.startsWith('- ')) {
-    return (
-      <div key={idx} className="flex gap-2 py-0.5 pl-2">
-        <span className="text-gray-500 mt-1 shrink-0">&#8226;</span>
-        <span className="text-sm text-gray-300">{renderInlineFormatting(text.slice(2))}</span>
-      </div>
-    );
-  }
-
-  // Indented bullet
-  if (text.startsWith('  - ')) {
-    return (
-      <div key={idx} className="flex gap-2 py-0.5 pl-6">
-        <span className="text-gray-600 mt-1 shrink-0">&#8226;</span>
-        <span className="text-sm text-gray-400">{renderInlineFormatting(text.slice(4))}</span>
-      </div>
-    );
-  }
-
-  // Regular paragraph
-  return (
-    <p key={idx} className="text-sm text-gray-300 py-0.5">
-      {renderInlineFormatting(text)}
-    </p>
-  );
-};
-
-const renderInlineFormatting = (text) => {
-  // Split on **bold** markers and render
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i} className="text-white font-medium">{part.slice(2, -2)}</strong>;
-    }
-    // Handle `code` backticks
-    const codeParts = part.split(/(`[^`]+`)/g);
-    return codeParts.map((cp, j) => {
-      if (cp.startsWith('`') && cp.endsWith('`')) {
-        return <code key={`${i}-${j}`} className="text-xs bg-port-bg px-1 py-0.5 rounded text-port-accent font-mono">{cp.slice(1, -1)}</code>;
-      }
-      return cp;
-    });
-  });
+  if (sections.length === 0) return { title: '', intro: '', sections: [], whole: content };
+  return {
+    title,
+    intro: intro.join('\n').trim(),
+    sections: sections.map(section => ({ title: section.title, body: section.lines.join('\n').trim() })),
+    whole: '',
+  };
 };
 
 export default function BriefingTab() {
@@ -207,19 +143,34 @@ export default function BriefingTab() {
     resourceKey: selectedDate,
     matchesEvent: isDailyBriefingAgent,
   });
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const completionCheckRef = useRef(null);
   const briefings = data?.briefings || [];
   const currentBriefing = data?.briefing;
 
   useEffect(() => {
     const onCompleted = agent => {
       if (!isDailyBriefingAgent(agent)) return;
-      setGeneration(previous => previous === 'pending'
-        ? (agent.result?.success === false ? 'failed' : 'idle')
-        : previous);
+      const failed = agent.result?.success === false;
+      setGeneration(previous => previous === 'pending' ? (failed ? 'failed' : 'idle') : previous);
+      if (failed) return;
+      // A green run can still end without saving anything (the server records that on
+      // the job). Remember what was loaded now; the read this event triggers settles it.
+      if (!failed) completionCheckRef.current = { seen: dataRef.current };
     };
     const stopAGENTCOMPLETED = subscribeSocketEvent(AGENT_COMPLETED, onCompleted);
     return () => stopAGENTCOMPLETED();
   }, []);
+
+  // The first read after a green completion that still finds no briefing means the run
+  // saved nothing: show the same warning as a failed run instead of an unexplained empty tab.
+  useEffect(() => {
+    const check = completionCheckRef.current;
+    if (!check || !data || data === check.seen) return;
+    completionCheckRef.current = null;
+    if (!data.briefing) setGeneration('failed');
+  }, [data]);
 
   useEffect(() => {
     if (!currentBriefing) return;
@@ -328,42 +279,56 @@ export default function BriefingTab() {
           {error && (
             <ListLoadError what="the latest briefing" error={error} onRetry={() => refetch()} />
           )}
-          {/* Briefing Title */}
-          {parsed.title && (
-            <div className="bg-gradient-to-r from-port-accent/10 to-transparent border border-port-accent/20 rounded-lg p-4">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-port-accent" />
-                <h3 className="text-base font-semibold text-white">{parsed.title}</h3>
-              </div>
+          {parsed.whole ? (
+            <div className="bg-port-card border border-port-border rounded-lg p-4">
+              <MarkdownOutput content={parsed.whole} />
             </div>
-          )}
-
-          {/* Sections */}
-          {parsed.sections.map((section, idx) => {
-            const SectionIcon = getSectionIcon(section.title);
-            const isExpanded = expandedSections[idx] !== false;
-            return (
-              <div key={idx} className="bg-port-card border border-port-border rounded-lg overflow-hidden">
-                <h3>
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() => toggleSection(idx)}
-                    className="flex items-center gap-2 w-full text-left p-3 hover:bg-port-bg/50 transition-colors"
-                  >
-                    {isExpanded ? <ChevronDown size={16} className="text-gray-500" /> : <ChevronRight size={16} className="text-gray-500" />}
-                    <SectionIcon size={16} className="text-port-accent" />
-                    <span className="font-medium text-white text-sm">{section.title}</span>
-                  </button>
-                </h3>
-                {isExpanded && (
-                  <div className="px-4 pb-3 pt-0">
-                    {section.lines.map((line, lineIdx) => renderLine(line, lineIdx))}
+          ) : (
+            <>
+              {/* Briefing Title */}
+              {parsed.title && (
+                <div className="bg-gradient-to-r from-port-accent/10 to-transparent border border-port-accent/20 rounded-lg p-4">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-port-accent" />
+                    <h3 className="text-base font-semibold text-white">{parsed.title}</h3>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                </div>
+              )}
+
+              {parsed.intro && (
+                <div className="px-1">
+                  <MarkdownOutput content={parsed.intro} baseLevel={2} />
+                </div>
+              )}
+
+              {/* Sections */}
+              {parsed.sections.map((section, idx) => {
+                const SectionIcon = getSectionIcon(section.title);
+                const isExpanded = expandedSections[idx] !== false;
+                return (
+                  <div key={idx} className="bg-port-card border border-port-border rounded-lg overflow-hidden">
+                    <h3>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleSection(idx)}
+                        className="flex items-center gap-2 w-full text-left p-3 hover:bg-port-bg/50 transition-colors"
+                      >
+                        {isExpanded ? <ChevronDown size={16} className="text-gray-500" /> : <ChevronRight size={16} className="text-gray-500" />}
+                        <SectionIcon size={16} className="text-port-accent" />
+                        <span className="font-medium text-white text-sm">{section.title}</span>
+                      </button>
+                    </h3>
+                    {isExpanded && section.body && (
+                      <div className="px-4 pb-3 pt-0">
+                        <MarkdownOutput content={section.body} baseLevel={2} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
 
           {/* Footer */}
           <div className="text-xs text-gray-600 text-center pt-2">

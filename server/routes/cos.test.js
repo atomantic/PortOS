@@ -83,6 +83,7 @@ vi.mock('../services/cos/cosReports.js', () => ({
   listBriefings: vi.fn(),
   getLatestBriefing: vi.fn(),
   getBriefing: vi.fn(),
+  saveBriefing: vi.fn(),
   getTodayActivity: vi.fn(),
   getWhileAwayActivity: vi.fn(),
   getRecentTasks: vi.fn()

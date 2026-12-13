@@ -7,13 +7,15 @@
 
 import { readFile, readdir } from 'fs/promises';
 import { existsSync } from 'fs';
+import { atomicWrite } from '../../lib/fileCore.js';
+import { createMutex } from '../../lib/asyncMutex.js';
 import { join } from 'path';
 import { loadState, ensureDirectories, REPORTS_DIR, isDaemonRunning } from './cosState.js';
 import { readArchivedAgentMetadata, selectArchivedCompletions } from './cosAgentIndex.js';
 import { projectArchivedAgent } from '../../lib/cos/cosAgentCompletionOrder.js';
 import { formatDuration } from '../../lib/fileUtils.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
-import { localDayWindowUtc } from '../../lib/timezone.js';
+import { localDayWindowUtc, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
 const UTC_DAY_MS = 86400000;
@@ -101,6 +103,16 @@ export async function listBriefings() {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
+const withBriefingWriteLock = createMutex();
+
+// Writes `<date>-briefing.md` inside REPORTS_DIR. `date` is a validated calendar
+// date (cosBriefingDateParamsSchema), so no request text reaches the path.
+export async function saveBriefing(date, content) {
+  await ensureDirectories();
+  await withBriefingWriteLock(() => atomicWrite(join(REPORTS_DIR, `${date}-briefing.md`), content));
+  return { date, content };
+}
+
 export async function getBriefing(date) {
   const briefingFile = join(REPORTS_DIR, `${date}-briefing.md`);
 
@@ -110,6 +122,15 @@ export async function getBriefing(date) {
 
   const content = await readFile(briefingFile, 'utf-8');
   return { date, content };
+}
+
+/**
+ * Today's briefing in the user's timezone, or null when none with content was saved.
+ * The one check "briefing ready" and the job's incident record both depend on.
+ */
+export async function getTodaysBriefing() {
+  const briefing = await getBriefing(todayInTimezone(await getUserTimezone()));
+  return briefing?.content?.trim() ? briefing : null;
 }
 
 /**

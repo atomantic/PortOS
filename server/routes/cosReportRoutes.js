@@ -3,8 +3,8 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { cosBriefingDateParamsSchema, whileAwayQuerySchema } from '../lib/cos/cosValidation.js';
-import { getBriefing, getLatestBriefing, getTodayActivity, getWhileAwayActivity, listBriefings } from '../services/cos/cosReports.js';
+import { cosBriefingBodySchema, cosBriefingDateParamsSchema, whileAwayQuerySchema } from '../lib/cos/cosValidation.js';
+import { getBriefing, saveBriefing, getLatestBriefing, getTodayActivity, getWhileAwayActivity, listBriefings } from '../services/cos/cosReports.js';
 import * as claudeChangelog from '../services/claudeChangelog.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -34,6 +34,13 @@ router.get('/briefings/:date', asyncHandler(async (req, res) => {
     throw new ServerError('Briefing not found', { status: 404, code: 'NOT_FOUND' });
   }
   res.json(briefing);
+}));
+
+// PUT /api/cos/briefings/:date - Save the briefing for a date (the Daily Briefing agent's output)
+router.put('/briefings/:date', asyncHandler(async (req, res) => {
+  const { date } = validateRequest(cosBriefingDateParamsSchema, req.params);
+  const { content } = validateRequest(cosBriefingBodySchema, req.body);
+  res.json(await saveBriefing(date, content));
 }));
 
 // GET /api/cos/claude-changelog - Get Claude Code changelog (fetches Atom feed)

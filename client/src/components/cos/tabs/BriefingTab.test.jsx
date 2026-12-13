@@ -263,3 +263,59 @@ it('loads a historical briefing directly from the date query parameter', async (
   expect(api.getCosBriefing).toHaveBeenCalledWith('2026-09-11', { silent: true });
   expect(api.getCosLatestBriefing).not.toHaveBeenCalled();
 });
+
+it('renders the intro text, links and image lines around the sections', async () => {
+  api.getCosLatestBriefing.mockResolvedValue({
+    date: '2026-09-11',
+    content: [
+      '# Today',
+      'Intro before any section.',
+      '![Daily image](/data/images/daily.png)',
+      '## Releases',
+      'See [the release notes](https://example.com/release) and `code`.',
+      '```',
+      '## not a section',
+      '```',
+    ].join('\n'),
+  });
+  renderTab();
+
+  expect(await screen.findByText('Intro before any section.')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Daily image' })).toHaveAttribute('src', '/data/images/daily.png');
+  expect(screen.getByRole('link', { name: 'the release notes' })).toHaveAttribute('href', 'https://example.com/release');
+  expect(screen.getByRole('button', { name: 'Releases', expanded: true })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'not a section' })).not.toBeInTheDocument();
+  expect(screen.getByText('## not a section')).toBeInTheDocument();
+});
+
+it('renders the whole document when the briefing has no sections', async () => {
+  api.getCosLatestBriefing.mockResolvedValue({
+    date: '2026-09-11',
+    content: '# Plain\n\nJust a paragraph with [a link](https://example.com/a).\n\n- a bullet',
+  });
+  renderTab();
+
+  expect(await screen.findByRole('heading', { name: 'Plain' })).toBeInTheDocument();
+  expect(screen.getByText(/Just a paragraph/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'a link' })).toHaveAttribute('href', 'https://example.com/a');
+  expect(screen.getByText('a bullet')).toBeInTheDocument();
+});
+
+it('warns when a successful Daily Briefing run left no briefing', async () => {
+  api.getCosLatestBriefing.mockResolvedValue(null);
+  renderTab();
+  await act(async () => {});
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  await act(async () => socket.receive('cos:agent:completed', { metadata: { jobId: 'job-daily-briefing' }, result: { success: true } }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('ended without producing a briefing');
+});
+
+it('shows no warning when a successful run saved its briefing', async () => {
+  api.getCosLatestBriefing.mockResolvedValueOnce(null).mockResolvedValue({ date: '2026-09-12', content: '# Saved\n## Focus\nDone' });
+  renderTab();
+  await act(async () => {});
+  await act(async () => socket.receive('cos:agent:completed', { metadata: { jobId: 'job-daily-briefing' }, result: { success: true } }));
+  expect(await screen.findByRole('button', { name: 'Focus' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

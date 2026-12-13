@@ -7,9 +7,15 @@ const shippedRepoMaintenance = () => DEFAULT_JOBS.find(j => j.id === REPO_MAINTE
 
 // The body shipped before the fixed-username fix. Rebuilt from the current
 // shipped text so the test does not carry a second copy of the prompt.
-const retiredRepoMaintenanceBody = () => shippedRepoMaintenance().promptTemplate.replace(
+const MAINTENANCE_SAVE_LINE = 'Put the report in your final summary; do not write it to a file.'
+const retiredRepoMaintenanceBody = () => retiredMaintenanceSaveLine().replace(
   `${LOGIN_LINE}\n\n`,
   'My GitHub username is: atomantic\n\n'
+)
+// The body before the save line stopped naming a nonexistent report system.
+const retiredMaintenanceSaveLine = () => shippedRepoMaintenance().promptTemplate.replace(
+  MAINTENANCE_SAVE_LINE,
+  'Save the report via the CoS report system.'
 )
 
 const storedJob = (promptTemplate, extra = {}) => ({
@@ -37,6 +43,12 @@ describe('GitHub Repo Maintenance shipped default', () => {
     expect(job._shippedDefaults.promptTemplate).toBe(shippedRepoMaintenance().promptTemplate)
   })
 
+  it('upgrades an untouched copy that still named the nonexistent CoS report system', () => {
+    const retired = retiredMaintenanceSaveLine()
+    expect(retired).not.toBe(shippedRepoMaintenance().promptTemplate)
+    expect(mergedRepoMaintenance(storedJob(retired)).promptTemplate).toBe(shippedRepoMaintenance().promptTemplate)
+  })
+
   it('leaves a user-edited prompt alone', () => {
     const edited = 'My own maintenance prompt for my repos.'
     const job = mergedRepoMaintenance(storedJob(edited))
@@ -46,6 +58,24 @@ describe('GitHub Repo Maintenance shipped default', () => {
 
 describe('Daily Briefing shipped default', () => {
   const shipped = DEFAULT_JOBS.find(j => j.id === 'job-daily-briefing')
+  const SAVE_PARAGRAPH = shipped.promptTemplate.slice(shipped.promptTemplate.indexOf('Write the briefing as markdown'))
+  const OLD_ENDING = 'Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.'
+  const withOldSaveLine = (body) => body.replace(SAVE_PARAGRAPH, OLD_ENDING)
+
+  it('names the authenticated route that saves the briefing and the date to use', () => {
+    expect(shipped.promptTemplate).toContain('-X PUT {portosApiUrl}/api/cos/briefings/<date>')
+    expect(shipped.promptTemplate).toContain('Authorization: Bearer ${PORTOS_API_TOKEN:-}')
+    expect(shipped.promptTemplate).not.toContain('CoS report')
+  })
+
+  it('upgrades an untouched copy of the prompt that never said how to save', () => {
+    const retired = withOldSaveLine(shipped.promptTemplate)
+    expect(retired).not.toBe(shipped.promptTemplate)
+    const merged = (promptTemplate) => mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
+      .data.jobs.find(j => j.id === shipped.id).promptTemplate
+    expect(merged(retired)).toBe(shipped.promptTemplate)
+    expect(merged(`${retired}\nMine.`)).toBe(`${retired}\nMine.`)
+  })
 
   it('uses compact task and activity reads for the briefing', () => {
     const endpoints = Array.from(shipped.promptTemplate.matchAll(/GET (\/api\/[\w/-]+)/g), match => match[1])
@@ -61,7 +91,7 @@ describe('Daily Briefing shipped default', () => {
   })
 
   it('upgrades an untouched retired job prompt and preserves an edited prompt', () => {
-    const retired = shipped.promptTemplate
+    const retired = withOldSaveLine(shipped.promptTemplate)
       .replace('Review the open user tasks', 'Review pending user tasks')
       .replace('Review the open internal CoS tasks', 'Check internal CoS tasks')
       .replace("Review today's CoS activity and accomplishments (GET /api/cos/activity/today)",
