@@ -20,17 +20,17 @@ const api = (method, path = '', body) => request(app)[method](`/api/artists${pat
 const read = async (id) => (await api('get')).body.find((a) => a.id === id);
 
 describe('artists routes', () => {
-  it('creates an artist that reads back by id and in the list, then patches and soft-deletes it', async () => {
+  it('creates an artist that reads back in the list, then patches and soft-deletes it', async () => {
     const created = await api('post', '', { name: 'Nova', genre: 'indie folk' });
     expect(created.status).toBe(201);
     const { id } = created.body;
 
-    expect((await read(id))).toMatchObject({ id, name: 'Nova', genre: 'indie folk' });
+    expect(await read(id)).toMatchObject({ id, name: 'Nova', genre: 'indie folk' });
     expect((await api('get')).body.map((a) => a.id)).toContain(id);
 
     const patched = await api('patch', `/${id}`, { name: 'Nova Star' });
     expect(patched.status).toBe(200);
-    expect((await read(id))).toMatchObject({ name: 'Nova Star', genre: 'indie folk' });
+    expect(await read(id)).toMatchObject({ name: 'Nova Star', genre: 'indie folk' });
 
     expect((await api('delete', `/${id}`)).status).toBe(200);
     expect(await read(id)).toBeUndefined();
@@ -58,7 +58,7 @@ describe('artists routes', () => {
     const { body: { id } } = await api('post', '', { name: 'Press Kit' });
     const ok = await api('patch', `/${id}`, { bioShort: '  Makes songs.  ', sunoUrl: 'https://suno.com/@nova' });
     expect(ok.status).toBe(200);
-    expect((await read(id))).toMatchObject({ bioShort: 'Makes songs.', sunoUrl: 'https://suno.com/@nova' });
+    expect(await read(id)).toMatchObject({ bioShort: 'Makes songs.', sunoUrl: 'https://suno.com/@nova' });
 
     expect((await api('patch', `/${id}`, { bioOneLine: 'x'.repeat(301) })).status).toBe(400);
     expect((await read(id)).bioOneLine).toBe('');

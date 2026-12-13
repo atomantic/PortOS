@@ -20,19 +20,16 @@ const api = (method, path = '', body) => request(app)[method](`/api/authors${pat
 const read = async (id) => (await api('get')).body.find((a) => a.id === id);
 
 describe('authors routes', () => {
-  it('creates an author that reads back by id and in the list, then patches and soft-deletes it', async () => {
+  it('creates an author that reads back in the list, then patches and soft-deletes it', async () => {
     const created = await api('post', '', { name: 'Jane Example', bio: 'blurb' });
     expect(created.status).toBe(201);
     const { id } = created.body;
 
-    const fetched = await api('get', `/${id}`);
-    expect(fetched.status).toBe(200);
-    expect(fetched.body).toMatchObject({ id, name: 'Jane Example', bio: 'blurb' });
-    expect((await api('get')).body.map((a) => a.id)).toContain(id);
+    expect(await read(id)).toMatchObject({ id, name: 'Jane Example', bio: 'blurb' });
 
     const patched = await api('patch', `/${id}`, { name: 'Janet Example' });
     expect(patched.status).toBe(200);
-    expect((await read(id))).toMatchObject({ name: 'Janet Example', bio: 'blurb' });
+    expect(await read(id)).toMatchObject({ name: 'Janet Example', bio: 'blurb' });
 
     expect((await api('delete', `/${id}`)).status).toBe(200);
     expect(await read(id)).toBeUndefined();

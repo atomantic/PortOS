@@ -20,7 +20,7 @@ const api = (method, path = '', body) => request(app)[method](`/api/tools${path}
 const read = async (id) => (await api('get')).body.find((t) => t.id === id);
 
 describe('tools routes', () => {
-  it('registers a tool that reads back by id and in the list, then updates, disables and deletes it', async () => {
+  it('registers a tool that reads back in the list, then updates, disables and deletes it', async () => {
     const created = await api('post', '', { id: 'sd-api', name: 'Stable Diffusion', category: 'image-generation', description: 'SD API tool', promptHints: 'use for pictures' });
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ id: 'sd-api', enabled: true });
