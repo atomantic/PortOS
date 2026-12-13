@@ -703,11 +703,13 @@ async function performPersistentMindPromotion({
     (event) => event.kind === 'mind.memory.promoted' && event.data?.promotionId === promotionId
   );
   if (previous) {
-    return { success: true, duplicate: true, memory: { id: previous.data.memoryId } };
+    return { success: true, duplicate: true, auditRecorded: true, memory: { id: previous.data.memoryId } };
   }
-  const memory = await memoryApi.createMemory({
+  const normalizedContent = content.trim().slice(0, 10_240);
+  const existing = await findExistingAutomaticMemory({ memoryApi, mindId, turnId, content: normalizedContent });
+  const memory = existing || await memoryApi.createMemory({
     type,
-    content: content.trim().slice(0, 10_240),
+    content: normalizedContent,
     summary: typeof summary === 'string' ? summary.trim().slice(0, 500) : undefined,
     category,
     tags: persistentMindMemoryTags(tags, 'standard'),
@@ -715,7 +717,7 @@ async function performPersistentMindPromotion({
     sourceAgentId: mindId,
     status: 'active',
   });
-  await appendMindEvent({
+  const event = await appendMindEvent({
     kind: 'mind.memory.promoted',
     mindId,
     turnId,
@@ -729,13 +731,13 @@ async function performPersistentMindPromotion({
       approved: true,
     },
   });
-  return { success: true, memory };
+  return { success: true, duplicate: Boolean(existing), auditRecorded: Boolean(event?.appended || event?.duplicate), memory };
 }
 
 export function promotePersistentMindMemory(input = {}) {
   const key = typeof input.id === 'string' ? input.id.trim() : '';
   if (key && promotionRuns.has(key)) return promotionRuns.get(key);
-  const run = performPersistentMindPromotion(input).finally(() => promotionRuns.delete(key));
+  const run = queueMemoryWrite(() => performPersistentMindPromotion(input)).finally(() => promotionRuns.delete(key));
   if (key) promotionRuns.set(key, run);
   return run;
 }

@@ -85,7 +85,7 @@ beforeEach(() => {
   mock.memoryApi.peekMemories.mockReset().mockResolvedValue([]);
   mock.memoryApi.recordMemoryAccess.mockReset().mockResolvedValue(0);
   mock.memoryApi.updateMemory.mockReset();
-  mock.memoryApi.createMemory.mockClear();
+  mock.memoryApi.createMemory.mockReset().mockImplementation(async (input) => ({ id: 'memory-automatic-1', ...input }));
   mock.memoryApi.archiveMemory.mockReset().mockImplementation(async (id) => ({ success: true, id }));
 });
 
@@ -723,7 +723,11 @@ describe('trajectory annotations and Brain promotion', () => {
   });
 
   it('requires explicit approval before creating a Brain memory', async () => {
-    const memoryApi = { createMemory: vi.fn(async (input) => ({ id: 'memory-1', ...input })) };
+    const memoryApi = {
+      getMemories: vi.fn(async () => ({ memories: [] })),
+      peekMemories: vi.fn(async () => []),
+      createMemory: vi.fn(async (input) => ({ id: 'memory-1', ...input })),
+    };
 
     await expect(promotePersistentMindMemory({
       id: 'promotion-refused',
@@ -773,6 +777,67 @@ describe('trajectory annotations and Brain promotion', () => {
       memoryApi,
     })).resolves.toMatchObject({ success: true, duplicate: true, memory: { id: 'memory-1' } });
     expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses a promoted memory when its trajectory append failed', async () => {
+    const records = [];
+    const memoryApi = {
+      getMemories: vi.fn(async ({ sourceAgentId, sourceTaskId }) => ({
+        memories: records.filter((memory) => memory.sourceAgentId === sourceAgentId && memory.sourceTaskId === sourceTaskId),
+      })),
+      peekMemories: vi.fn(async (ids) => records.filter((memory) => ids.includes(memory.id))),
+      createMemory: vi.fn(async (input) => {
+        const memory = { id: 'memory-promoted-retry', ...input };
+        records.push(memory);
+        return memory;
+      }),
+    };
+    mock.appendMindEvent.mockResolvedValueOnce({ appended: false, error: 'disk unavailable' });
+
+    const input = {
+      id: 'promotion-retry', approved: true, mindId: 'mind-retry', turnId: 'turn-retry',
+      content: '  Keep this durable fact.  ', memoryApi,
+    };
+    await expect(promotePersistentMindMemory(input)).resolves.toMatchObject({
+      success: true, duplicate: false, auditRecorded: false, memory: { id: 'memory-promoted-retry' },
+    });
+    await expect(promotePersistentMindMemory(input)).resolves.toMatchObject({
+      success: true, duplicate: true, auditRecorded: true, memory: { id: 'memory-promoted-retry' },
+    });
+
+    expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+    expect(memoryApi.getMemories).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'active', sourceAgentId: 'mind-retry', sourceTaskId: 'turn-retry',
+    }));
+  });
+
+  it('serializes promotion with archival on the shared memory write queue', async () => {
+    let finishCreate;
+    const createPending = new Promise((resolve) => { finishCreate = resolve; });
+    const operations = [];
+    mock.memoryApi.getMemories.mockImplementation(async () => {
+      operations.push('read');
+      return { memories: [] };
+    });
+    mock.memoryApi.createMemory.mockImplementation(async (input) => {
+      operations.push('create-start');
+      const memory = await createPending;
+      operations.push('create-finish');
+      return { id: 'memory-queued', ...input, ...memory };
+    });
+    mock.appendMindEvent.mockImplementation(async () => {
+      operations.push('append');
+      return { appended: true };
+    });
+
+    const promotion = promotePersistentMindMemory({ id: 'promotion-queued', approved: true, content: 'Queued fact' });
+    await vi.waitFor(() => expect(operations).toContain('create-start'));
+    const archival = archivePersistentMindMemories();
+    expect(operations).toEqual(['read', 'create-start']);
+
+    finishCreate({});
+    await Promise.all([promotion, archival]);
+    expect(operations).toEqual(['read', 'create-start', 'create-finish', 'append', 'read']);
   });
 });
 

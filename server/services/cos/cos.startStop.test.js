@@ -70,6 +70,10 @@ vi.mock('../appActivity.js', async (importOriginal) => ({
   ...(await importOriginal()),
   clearStaleActiveAgents: vi.fn(async () => ({ cleared: [] })),
 }));
+vi.mock('../investigationDependencyWait.js', () => ({
+  bindInvestigationDependencyEvents: vi.fn(),
+  reconcileInvestigationDependencies: vi.fn(async () => {}),
+}));
 vi.mock('./cosAgentArchive.js', async (importOriginal) => ({
   ...(await importOriginal()),
   archiveStaleAgents: vi.fn(async () => ({ archived: 0 })),
