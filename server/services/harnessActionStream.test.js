@@ -4,7 +4,7 @@
  * These cases cover what the extraction ADDED: the update and remove lanes, and
  * the guards that keep them from doing an install's thing.
  */
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -50,6 +50,7 @@ const snitch = vi.hoisted(() => ({
   publishGrokLittleSnitchReview: vi.fn(),
 }));
 vi.mock('./grokLittleSnitchReview.js', () => snitch);
+vi.mock('./softwareHistory.js', () => ({ recordSoftwareMaintenance: async () => {} }));
 afterEach(() => vi.unstubAllEnvs());
 
 
@@ -71,6 +72,39 @@ const makeChild = () => {
   child.stderr = new PassThrough();
   child.kill = vi.fn();
   return child;
+};
+
+const makeResponse = () => {
+  const res = new EventEmitter();
+  res.writableEnded = false;
+  res.writeHead = vi.fn();
+  res.write = vi.fn();
+  res.end = vi.fn(() => { res.writableEnded = true; });
+  return res;
+};
+
+const responseText = (res) => res.write.mock.calls.flat().join('');
+
+const withActionChild = async (params, inspect) => {
+  const child = makeChild();
+  const res = makeResponse();
+  launch.mockReturnValueOnce(child);
+  try {
+    await streamHarnessAction({}, res, params);
+    expectLaunch(params.runtime, params.action);
+    await inspect?.(child);
+  } finally {
+    // The coordinator can outlive the response. Observe release even when an
+    // assertion interrupts the protocol before the child exits.
+    const settled = child.listenerCount('close') ? once(runtimeUpdateEvents, 'changed') : null;
+    child.emit('exit', 0);
+    child.stdout.end();
+    child.stderr.end();
+    child.emit('close', 0);
+    await settled;
+  }
+  expect(res.end).toHaveBeenCalledOnce();
+  return responseText(res);
 };
 
 const app = () => {
@@ -98,6 +132,7 @@ const runAction = async (query, { code = 0, stdout = '' } = {}) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  launch.mockReset();
   __resetHarnessActionGuard();
   installer.getProviderRuntime.mockImplementation((id) => RUNTIMES[id] || null);
   installer.getRuntimeUninstallTarget.mockReturnValue({ prefix: '/fixture/private-prefix' });
@@ -467,21 +502,23 @@ describe('streamHarnessAction — guards', () => {
 
   it.skipIf(!supervised)('lets the wrapper exit only after it is alone in its process group', async () => {
     installer.getProviderRuntimeStatus.mockResolvedValue(statusOf('opencode'));
-    group.isSupervisorOnly.mockResolvedValue(true);
-    const child = makeChild();
-    launch.mockReturnValueOnce(child);
-    const res = new EventEmitter();
-    res.writableEnded = false;
-    res.writeHead = vi.fn(); res.write = vi.fn(); res.end = vi.fn(() => { res.writableEnded = true; });
-    await streamHarnessAction({}, res, { runtime: 'opencode', action: 'update' });
-    child.emit('message', { type: 'harness-action-ready', ownerId: 'fixture-owner' });
-    await vi.waitFor(() => expect(child.send).toHaveBeenCalledOnce());
-    child.emit('message', { type: 'harness-action-draining', ownerId: 'fixture-owner' });
-    await vi.waitFor(() => expect(child.send).toHaveBeenCalledWith({ type: 'harness-action-finish', ownerId: 'fixture-owner' }, expect.any(Function)));
-    expect(gate.harnessActions.finish).not.toHaveBeenCalled();
-    child.emit('exit', 0);
-    child.stdout.end(); child.stderr.end(); child.emit('close', 0);
-    await vi.waitFor(() => expect(gate.harnessActions.finish).toHaveBeenCalledWith('fixture-owner', 123));
+    const inspection = Promise.withResolvers();
+    group.isSupervisorOnly.mockReturnValue(inspection.promise);
+    const text = await withActionChild({ runtime: 'opencode', action: 'update' }, async (child) => {
+      try {
+        child.emit('message', { type: 'harness-action-ready', ownerId: 'fixture-owner' });
+        expect(child.send).toHaveBeenCalledWith({ type: 'harness-action-go', ownerId: 'fixture-owner' }, expect.any(Function));
+        child.emit('message', { type: 'harness-action-draining', ownerId: 'fixture-owner' });
+        expect(group.isSupervisorOnly).toHaveBeenCalledWith(child.pid);
+        expect(child.send).toHaveBeenCalledOnce();
+      } finally {
+        inspection.resolve(true);
+      }
+      await vi.waitFor(() => expect(child.send).toHaveBeenCalledWith({ type: 'harness-action-finish', ownerId: 'fixture-owner' }, expect.any(Function)));
+      expect(gate.harnessActions.finish).not.toHaveBeenCalled();
+    });
+    expect(gate.harnessActions.finish).toHaveBeenCalledWith('fixture-owner', 123);
+    expect(text).toContain('"type":"complete"');
   });
 
   it('refuses a stale inline update when the installed version changed', async () => {
@@ -510,20 +547,14 @@ describe('streamHarnessAction — guards', () => {
     // npm's global prefix is one directory; an update racing an install there is
     // exactly the corruption this guard exists to prevent.
     installer.getProviderRuntimeStatus.mockResolvedValue(statusOf('opencode'));
-    const child = makeChild();
-    launch.mockReturnValueOnce(child);
-
-    const first = request(app()).post('/action?runtime=opencode&action=update').then((r) => r);
-    await vi.waitFor(() => expect(launch).toHaveBeenCalled());
-
-    const second = await request(app()).post('/action?runtime=opencode&action=uninstall');
-    expect(second.text).toContain('Another harness install is already running');
-    expect(launch).toHaveBeenCalledTimes(1);
-
-    child.stdout.end();
-    child.stderr.end();
-    child.emit('close', 0);
-    await first;
+    const text = await withActionChild({ runtime: 'opencode', action: 'update' }, async () => {
+      const second = makeResponse();
+      await streamHarnessAction({}, second, { runtime: 'opencode', action: 'uninstall' });
+      expect(responseText(second)).toContain('Another harness install is already running');
+      expect(second.end).toHaveBeenCalledOnce();
+      expect(launch).toHaveBeenCalledTimes(1);
+    });
+    expect(text).toContain('"type":"complete"');
   });
 });
 
@@ -531,7 +562,6 @@ it('switches a runnable legacy Grok to Unified using the authorized install lane
   installer.getProviderRuntimeStatus
     .mockResolvedValueOnce(statusOf('grok', { method: 'native', version: '1.0.96', installUnified: true }))
     .mockResolvedValueOnce(statusOf('grok', { method: 'native', version: '2.0.5', unified: true }));
-  const response = await runAction('runtime=grok&action=install');
-  expectLaunch('grok', 'install');
-  expect(response.text).toContain('installed and available to PortOS (2.0.5)');
+  const text = await withActionChild({ runtime: 'grok', action: 'install' });
+  expect(text).toContain('installed and available to PortOS (2.0.5)');
 });
