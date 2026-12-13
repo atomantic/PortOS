@@ -99,6 +99,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Private performance directions and their saved briefs.
   'GET /api/catalog/voice-designs',
   'GET /api/catalog/voice-designs/:id',
+  'GET /api/catalog/ingredients/:id/idea-review',
   'GET /api/voice/status',
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
   'GET /api/workspace-contexts',

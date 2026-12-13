@@ -15,6 +15,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from '../lib/router/index.js';
 import { Image as ImageIcon, UserRound, LayoutGrid, Images, Clapperboard, Shirt, Box, Wand2, Aperture, Map as MapIcon } from '../components/icons';
 import toast from '../components/ui/Toast';
+import IdeaReviewPanel from '../components/catalog/ingredient/IdeaReviewPanel.jsx';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills from '../components/ui/TabPills';
@@ -235,6 +236,10 @@ function IngredientEditor() {
               genDescription={genDescription} onUnlocked={editor.applyLock} />
           </Suspense>
         )}
+
+        {activeTab === 'profile' && record.type === 'idea' && !identityReadOnly &&
+          <IdeaReviewPanel key={record.id} id={record.id} revision={record.updatedAt}
+            draft={editor.ideaReviewDraft} onDraftChange={editor.setIdeaReviewDraft} />}
 
         {activeTab === 'profile' && (
           <CatalogMergePanel record={record}

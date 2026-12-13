@@ -154,6 +154,17 @@ export const catalogDdl = [
        ON catalog_ingredients USING hnsw (embedding vector_cosine_ops)
        WITH (m = 16, ef_construction = 64)`,
     `CREATE INDEX IF NOT EXISTS idx_catalog_ing_fts ON catalog_ingredients USING gin (search_tsv)`,
+    `CREATE TABLE IF NOT EXISTS catalog_idea_reviews (
+      ingredient_id TEXT PRIMARY KEY REFERENCES catalog_ingredients(id) ON DELETE CASCADE,
+      rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+      ready BOOLEAN NOT NULL DEFAULT false,
+      digest TEXT,
+      status TEXT CHECK (status IN ('queued', 'reviewed', 'failed', 'stale')),
+      requested_at TIMESTAMPTZ,
+      result JSONB
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_catalog_idea_reviews_queue
+      ON catalog_idea_reviews (requested_at, ingredient_id) WHERE status = 'queued'`,
     `CREATE INDEX IF NOT EXISTS idx_catalog_ing_type ON catalog_ingredients (type)`,
     `CREATE INDEX IF NOT EXISTS idx_catalog_ing_tags ON catalog_ingredients USING gin (tags)`,
     `CREATE INDEX IF NOT EXISTS idx_catalog_ing_sync_seq ON catalog_ingredients (sync_sequence)`,

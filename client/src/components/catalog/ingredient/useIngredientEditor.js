@@ -30,6 +30,8 @@ export default function useIngredientEditor({ id, tabParam, library, backPath, n
   const [record, setRecord] = useState(null);
   const [mergeVersion, setMergeVersion] = useState(0);
   const [mergeBusy, setMergeBusy] = useState(false);
+  // Unsaved idea rating/readiness fields, kept here so they survive Profile tab switches.
+  const [ideaReviewDraft, setIdeaReviewDraft] = useState({});
   const identityReadOnly = record?.sharedIdentity?.writable === false;
   const identityReason = identityReadOnly ? 'This shared identity is read-only here. Inspect its ownership notice and agreement.' : null;
   const [loading, setLoading] = useState(true);
@@ -351,7 +353,7 @@ export default function useIngredientEditor({ id, tabParam, library, backPath, n
   ));
   // Tab switches within this record change the pathname but not the editor;
   // scope the guard to the record so only a real exit asks to discard.
-  const routeGuard = useUnsavedChangesGuard(isDirty, {
+  const routeGuard = useUnsavedChangesGuard(isDirty || Object.keys(ideaReviewDraft).length > 0, {
     scopePath: library ? `${library.path}/${encodeURIComponent(id || '')}` : undefined,
   });
 
@@ -359,7 +361,7 @@ export default function useIngredientEditor({ id, tabParam, library, backPath, n
     detailView, mountedRef, activeVisitRef, editSnapshot,
     record, setRecord, loading, identityReadOnly, identityReason,
     draft: { name, setName, tags, setTags, payload, setPayload, updatePayload, patchPayload },
-    isDirty, routeGuard, videoDescriptionLimit, overlongVideoDescription,
+    isDirty, routeGuard, videoDescriptionLimit, overlongVideoDescription, ideaReviewDraft, setIdeaReviewDraft,
     saving, unlocking, setUnlocking, lookSaving, setLookSaving, greyboxBusy, setGreyboxBusy,
     characterActionBusy, setCharacterActionBusy, mergeBusy, setMergeBusy,
     reloadAfterMerge: () => setMergeVersion((version) => version + 1),

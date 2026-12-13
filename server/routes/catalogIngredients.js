@@ -18,6 +18,7 @@ import {
   catalogEmbeddingsBackfillSchema, catalogRevisionQuerySchema, catalogRelatedImagesQuerySchema,
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
+  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -32,6 +33,24 @@ import {
 } from '../services/catalog/catalogPrimitives.js';
 
 const router = Router();
+
+const ideaReviews = () => import('../services/catalog/ideaReviews.js');
+router.get('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
+  res.json(await (await ideaReviews()).getIdeaReview(req.params.id));
+}));
+router.put('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
+  const rating = validateRequest(catalogIdeaRatingSchema, req.body);
+  res.json(await (await ideaReviews()).saveIdeaRating(req.params.id, rating));
+}));
+router.post('/ingredients/:id/idea-review/queue', asyncHandler(async (req, res) => {
+  validateRequest(catalogIdeaReviewQueueSchema, req.body);
+  res.status(202).json(await (await ideaReviews()).queueIdeaReview(req.params.id));
+}));
+
+router.post('/ideas/review-queue', asyncHandler(async (req, res) => {
+  const { ids } = validateRequest(catalogIdeaReviewBatchSchema, req.body);
+  res.status(202).json(await (await ideaReviews()).queueSelectedIdeaReviews(ids));
+}));
 
 // Tag-picker autocomplete. `?q=` does a prefix-then-substring match on the
 // canonical tag labels; absent `q` returns the most-recently-created tags.

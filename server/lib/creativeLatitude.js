@@ -183,6 +183,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'sandbox-delegation-evaluator',
   'activity-digest',
   'idea-workbench-planning', // Build and research briefs.
+  'catalog-idea-assessment', // Evaluate an existing idea; do not draft it.
   'ai-app-detect',
   'ask', // Ask Yourself answers over personal sources; reached as a run only through an MoA preset
   'autobiography-evaluate',

@@ -67,7 +67,7 @@ export const catalogIdentityDdl = [
       RETURN NEW;
     END $$`,
   ...['catalog_ingredients', 'catalog_ingredient_sources', 'catalog_ingredient_refs', 'catalog_ingredient_media',
-    'catalog_ingredient_relations', 'catalog_ingredient_revisions'].flatMap(table => [
+    'catalog_ingredient_relations', 'catalog_ingredient_revisions', 'catalog_idea_reviews'].flatMap(table => [
     `DROP TRIGGER IF EXISTS trg_catalog_identity_member ON ${table}`,
     `CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON ${table}
       FOR EACH ROW EXECUTE FUNCTION guard_catalog_identity_member()`,

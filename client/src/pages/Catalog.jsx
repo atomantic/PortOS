@@ -34,6 +34,7 @@ import {
   getCatalogFacets,
   rerunCatalogMigration,
   getCatalogExportUrl,
+  queueSelectedCatalogIdeaReviews,
 } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
@@ -124,6 +125,7 @@ export default function Catalog() {
   // so the "Add to universe/series" action can derive each one's ref role
   // without a re-fetch (selection can span grid + albums).
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [queueingIdeaReviews, setQueueingIdeaReviews] = useState(false);
   const [selectedItems, setSelectedItems] = useState(() => new Map());
   const [activePopover, setActivePopover] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -474,6 +476,22 @@ export default function Catalog() {
       return next;
     });
   };
+
+  const selectedIdeas = [...selectedItems.values()].filter(item => item.type === 'idea');
+  async function queueSelectedIdeas() {
+    setQueueingIdeaReviews(true);
+    try {
+      const result = await queueSelectedCatalogIdeaReviews(selectedIdeas.map(item => item.id), { silent: true });
+      const parts = [`Queued ${result.queued} for local Inkling`];
+      if (result.alreadyCurrent) parts.push(`${result.alreadyCurrent} already current or queued`);
+      if (result.skipped) parts.push(`${result.skipped} skipped (not an editable idea, no text, or too long)`);
+      toast.success(parts.join(' · '));
+    } catch (error) {
+      toast.error(error.message || 'Could not queue selected ideas.');
+    } finally {
+      setQueueingIdeaReviews(false);
+    }
+  }
 
   // Hand the selected ids off to the chosen remix target with a GENERIC state
   // key (`remix.ingredientIds`) so any future destination reads the same shape.
@@ -869,6 +887,7 @@ export default function Catalog() {
           onRemix={handleRemix}
           onPlace={handleAddToRef}
           onClear={clearSelection}
+          ideaReviews={selectedIdeas.length ? { count: selectedIdeas.length, pending: queueingIdeaReviews, onQueue: queueSelectedIdeas } : null}
         />
       )}
       </div>

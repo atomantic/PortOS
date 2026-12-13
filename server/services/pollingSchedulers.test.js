@@ -11,6 +11,7 @@ import { execGh } from './github/github.js';
 
 vi.mock('./brain/brainStorage.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
 vi.mock('./brain/brain.js', () => ({}));
+vi.mock('./catalog/ideaReviews.js', () => ({ checkQueuedIdeaReviews: vi.fn(async () => {}) }));
 vi.mock('./sourceWatches.js', () => ({ checkDueSourceWatches: vi.fn(async () => {}) }));
 vi.mock('./activityDigest.js', () => ({ getSettings: vi.fn(async () => ({ enabled: false })) }));
 vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: vi.fn(async () => {}) }));
@@ -39,6 +40,7 @@ describe('periodic checks', () => {
       'brain-schedule-check': 60_000,
       'brain-source-watch-check': 60_000,
       'brain-idea-workbench-check': 60_000,
+      'catalog-idea-review-check': 60_000,
       'activity-digest-check': 60_000,
       'twin-enrichment-check': 3_600_000,
       'update-check': 1_800_000,

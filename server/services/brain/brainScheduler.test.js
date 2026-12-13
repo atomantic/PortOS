@@ -7,10 +7,12 @@ const runWeeklyReview = vi.hoisted(() => vi.fn());
 const getUserTimezone = vi.hoisted(() => vi.fn());
 const held = vi.hoisted(() => vi.fn(() => false));
 const checkDueSourceWatches = vi.hoisted(() => vi.fn());
+const checkQueuedIdeaReviews = vi.hoisted(() => vi.fn());
 vi.mock('./brainStorage.js', () => ({ loadMeta, updateMeta }));
 vi.mock('./brain.js', () => ({ runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED: 'TOOL_FREE_REQUIRED' }));
 vi.mock('../userTimezone.js', () => ({ getUserTimezone }));
 vi.mock('../sourceWatches.js', () => ({ checkDueSourceWatches }));
+vi.mock('../catalog/ideaReviews.js', () => ({ checkQueuedIdeaReviews }));
 vi.mock('../../lib/maintenanceAdmission.js', async (importOriginal) => ({ ...(await importOriginal()), maintenance: { held } }));
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -29,6 +31,7 @@ describe('brainScheduler opt-in', () => {
     getUserTimezone.mockReset().mockResolvedValue('UTC');
     held.mockReset().mockReturnValue(false);
     checkDueSourceWatches.mockReset().mockResolvedValue(undefined);
+    checkQueuedIdeaReviews.mockReset().mockResolvedValue(undefined);
     ({ startBrainScheduler } = await import('./brainScheduler.js'));
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });

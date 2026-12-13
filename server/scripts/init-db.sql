@@ -779,6 +779,19 @@ CREATE INDEX IF NOT EXISTS idx_catalog_ing_embedding
 
 CREATE INDEX IF NOT EXISTS idx_catalog_ing_fts ON catalog_ingredients USING gin (search_tsv);
 
+CREATE TABLE IF NOT EXISTS catalog_idea_reviews (
+      ingredient_id TEXT PRIMARY KEY REFERENCES catalog_ingredients(id) ON DELETE CASCADE,
+      rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+      ready BOOLEAN NOT NULL DEFAULT false,
+      digest TEXT,
+      status TEXT CHECK (status IN ('queued', 'reviewed', 'failed', 'stale')),
+      requested_at TIMESTAMPTZ,
+      result JSONB
+    );
+
+CREATE INDEX IF NOT EXISTS idx_catalog_idea_reviews_queue
+      ON catalog_idea_reviews (requested_at, ingredient_id) WHERE status = 'queued';
+
 CREATE INDEX IF NOT EXISTS idx_catalog_ing_type ON catalog_ingredients (type);
 
 CREATE INDEX IF NOT EXISTS idx_catalog_ing_tags ON catalog_ingredients USING gin (tags);
@@ -1250,6 +1263,11 @@ CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON 
 DROP TRIGGER IF EXISTS trg_catalog_identity_member ON catalog_ingredient_revisions;
 
 CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON catalog_ingredient_revisions
+      FOR EACH ROW EXECUTE FUNCTION guard_catalog_identity_member();
+
+DROP TRIGGER IF EXISTS trg_catalog_identity_member ON catalog_idea_reviews;
+
+CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON catalog_idea_reviews
       FOR EACH ROW EXECUTE FUNCTION guard_catalog_identity_member();
 
 DO $$ BEGIN
@@ -2828,6 +2846,10 @@ CREATE TRIGGER trg_catalog_user_types_audit AFTER UPDATE OR DELETE ON catalog_us
 DROP TRIGGER IF EXISTS trg_catalog_voice_designs_audit ON catalog_voice_designs;
 
 CREATE TRIGGER trg_catalog_voice_designs_audit AFTER UPDATE OR DELETE ON catalog_voice_designs FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_catalog_idea_reviews_audit ON catalog_idea_reviews;
+
+CREATE TRIGGER trg_catalog_idea_reviews_audit AFTER UPDATE OR DELETE ON catalog_idea_reviews FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_creative_director_projects_audit ON creative_director_projects;
 

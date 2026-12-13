@@ -427,3 +427,13 @@ export const scoreCatalogLookAroundClip = (id, clipId, options = {}) =>
   request(`/catalog/ingredients/${enc(id)}/look-around/${enc(clipId)}/frames`, { method: 'POST', body: '{}', ...options });
 export const saveCatalogLookAroundAngles = (id, clipId, body, options = {}) =>
   request(`/catalog/ingredients/${enc(id)}/look-around/${enc(clipId)}/angles`, { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const queueSelectedCatalogIdeaReviews = (ids, options) =>
+  request('/catalog/ideas/review-queue', { method: 'POST', body: JSON.stringify({ ids }), ...options });
+
+const ideaReviewPath = (id) => `/catalog/ingredients/${enc(id)}/idea-review`;
+export const getCatalogIdeaReview = (id, options) => request(ideaReviewPath(id), options);
+export const saveCatalogIdeaRating = (id, rating, options) =>
+  request(ideaReviewPath(id), { method: 'PUT', body: JSON.stringify(rating), ...options });
+export const queueCatalogIdeaReview = (id, options) =>
+  request(`${ideaReviewPath(id)}/queue`, { method: 'POST', body: JSON.stringify({}), ...options });
