@@ -132,19 +132,6 @@ export function verifyHostedHostToken(sessionId, token) {
 }
 
 /**
- * Retrieve active session by ID.
- */
-export function getHostedSession(sessionId) {
-  if (!sessionId) return null;
-  const session = activeSessions.get(sessionId);
-  if (!session) return null;
-  if (session.status === 'active' && isExpired(session)) {
-    session.status = 'ended';
-  }
-  return sanitizeHostedSession(session);
-}
-
-/**
  * Internal session record retrieval for socket and service operations.
  *
  * Evaluates the TTL, so an expired record reads as absent even when nothing has

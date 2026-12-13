@@ -279,6 +279,14 @@ describe('Tribe Routes', () => {
     expect(tribe.updatePerson).not.toHaveBeenCalled();
   });
 
+  it('rejects a non-UUID person id path param with 400 on every surviving id route', async () => {
+    for (const [method, path] of [['put', ''], ['delete', ''], ['get', '/touchpoints'], ['get', '/memories']]) {
+      const response = await request(app)[method](`/api/tribe/people/not-a-uuid${path}`).send({ name: 'Ada' });
+      expect(response.status, `${method} ${path}`).toBe(400);
+    }
+    expect(tribe.updatePerson).not.toHaveBeenCalled();
+  });
+
   it('rejects an out-of-enum ring query param with 400', async () => {
     const response = await request(app).get('/api/tribe/people?ring=outer-space');
 

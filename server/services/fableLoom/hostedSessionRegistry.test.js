@@ -8,7 +8,7 @@ import {
   activeSessions,
   beginHostedSessionCreation,
   endHostedSession,
-  getHostedSession,
+  sanitizeHostedSession,
   revokeAllHostedSessions,
   revokeHostedSessionsByOwner,
   sweepExpiredHostedSessions,
@@ -51,6 +51,8 @@ const seedSession = (overrides = {}) => {
   return session;
 };
 
+const getHostedSession = (id) => sanitizeHostedSession(_getInternalSession(id));
+
 describe('fableLoom hostedSessionRegistry', () => {
   afterEach(() => {
     _resetHostedSessions();
@@ -77,7 +79,7 @@ describe('fableLoom hostedSessionRegistry', () => {
     activeSessions.get('session-1').expiresAt = new Date(Date.now() - 1000).toISOString();
     expect(verifyHostedToken('session-1', 'audience-secret')).toBe(false);
     expect(_getInternalSession('session-1')).toBeNull();
-    expect(getHostedSession('session-1')?.status).toBe('ended');
+    expect(activeSessions.get('session-1').status).toBe('ended');
   });
 
   it('blocks in-flight and future creations when revoked globally or by owner', () => {

@@ -813,12 +813,6 @@ export async function setActiveDraft(workId, draftId) {
   });
 }
 
-export async function getDraftBody(workId, draftId) {
-  const manifest = await getWork(workId);
-  if (!manifest.drafts.find((d) => d.id === draftId)) throw notFound('Draft version');
-  return readDraftFile(workId, draftId);
-}
-
 // ---------- exercise sessions ----------
 
 export async function listExercises({ workId } = {}) {

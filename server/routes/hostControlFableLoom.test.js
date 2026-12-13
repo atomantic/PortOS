@@ -58,7 +58,6 @@ vi.mock('../services/fableLoom/index.js', () => ({
   weaveEpisode: vi.fn(async () => ({ id: 'example-record' })),
   checkHostedSessionReadiness: vi.fn(async () => ({ id: 'example-record' })),
   createHostedSession: vi.fn(async () => ({ id: 'example-record' })),
-  getHostedSession: vi.fn(async () => ({ id: 'example-record' })),
   updateHostedSession: vi.fn(async () => ({ id: 'example-record' })),
   endHostedSession: vi.fn(async () => ({ id: 'example-record' })),
   planEpisodeProduction: vi.fn(async () => ({ id: 'example-record' })),

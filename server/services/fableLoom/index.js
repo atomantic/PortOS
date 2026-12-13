@@ -99,7 +99,6 @@ export {
   checkHostedSessionReadiness,
   createHostedSession,
   endHostedSession,
-  getHostedSession,
   initialPhaseForNode,
   processHostedUtterance,
   releaseHostedSpeechOutput,

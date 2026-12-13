@@ -10,7 +10,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import { applyRemoteChanges } from './catalogSync.js';
-import { getScrap, listScraps } from '../catalogDB/scraps.js';
+import { getScrap } from '../catalogDB/scraps.js';
 import { up as migrateInbox } from '../../scripts/db-migrations/011-catalog-pending-applies.js';
 
 const health = await checkHealth();
@@ -53,7 +53,7 @@ describe.skipIf(!ready)('durable Catalog parent deferral', () => {
     expect((await pending(id))[0].payload).toEqual(child);
     if (kind === 'scraps') {
       expect(await getScrap(id)).toBeNull();
-      expect((await listScraps({ limit: 10000 })).items.some((row) => row.id === id)).toBe(false);
+      expect((await query('SELECT 1 FROM catalog_scraps WHERE id = $1 AND deleted = false AND parent_scrap_id IS NULL', [id])).rowCount).toBe(0);
     }
 
     // failed=0 lets the real pull caller advance this kind's page cursor.

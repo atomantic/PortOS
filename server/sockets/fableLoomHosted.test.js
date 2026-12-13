@@ -9,7 +9,7 @@ import {
   _getInternalSession,
   _resetHostedSessions,
   createHostedSession,
-  getHostedSession,
+  sanitizeHostedSession,
 } from '../services/fableLoom/hostedSession.js';
 import * as records from '../services/fableLoom/records.js';
 import * as weave from '../services/fableLoom/weave.js';
@@ -23,6 +23,8 @@ import * as toolkitState from '../lib/aiToolkitState.js';
 import * as autoFixer from '../services/autoFixer.js';
 import * as tuiRunner from '../services/tuiPromptRunner.js';
 import { createProviderStatusService } from '../lib/aiToolkit/providerStatus.js';
+
+const getHostedSession = (id) => sanitizeHostedSession(_getInternalSession(id));
 
 describe('fableLoomHosted Socket.IO namespace', () => {
   const mockLoom = {

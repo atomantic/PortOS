@@ -12,7 +12,7 @@ import {
   checkHostedSessionReadiness,
   createHostedSession,
   endHostedSession,
-  getHostedSession,
+  sanitizeHostedSession,
   initialPhaseForNode,
   processHostedUtterance,
   releaseHostedSpeechOutput,
@@ -37,6 +37,8 @@ import * as voiceProfiles from '../voice/profiles.js';
 import * as universeBuilder from '../universeBuilder.js';
 import { registerFableLoomHostedNamespace } from '../../sockets/fableLoomHosted.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
+
+const getHostedSession = (id) => sanitizeHostedSession(_getInternalSession(id));
 
 describe('fableLoom hostedSession', () => {
   const mockLoom = {

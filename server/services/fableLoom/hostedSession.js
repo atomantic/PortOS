@@ -38,7 +38,7 @@ import { protagonistVoiceCharacter } from './hostedSessionUtterance.js';
 
 export {
   DEFAULT_SESSION_TTL_MINUTES, HOSTED_SESSION_SWEEP_INTERVAL_MS, MAX_SESSION_TTL_MINUTES,
-  _getInternalSession, _resetHostedSessions, endHostedSession, getHostedSession,
+  _getInternalSession, _resetHostedSessions, endHostedSession,
   revokeAllHostedSessions, revokeHostedSessionsByOwner, sanitizeHostedSession,
   startHostedSessionSweep, stopHostedSessionSweep, sweepExpiredHostedSessions,
   verifyHostedHostToken, verifyHostedToken,
