@@ -10,9 +10,8 @@ default), and evaluation and configuration changes reconcile the same service.
 A cadence may fire late by one health-check interval. There is no additional
 polling timer. Paused CoS, revoked grants, full capacity, unknown ownership and
 exhausted autonomy budgets defer writes. The generic Improve switch does not
-stop this separately opted-in role from scanning or handling pull-request
-maintenance, but it must be enabled before the watchdog queues new issue-claim
-batches. Agent execution retains normal provider budget and capacity gates.
+stop this separately opted-in role from scanning, but it must be enabled before
+the watchdog queues new issue-claim batches. Agent execution retains normal provider budget and capacity gates.
 
 The Schedule page's **Development Watchdog** Run Now invokes the programmatic
 handler. `POST /api/cos/mind/maintainer/watchdog` with `{ "dryRun": true }` performs
@@ -32,14 +31,13 @@ Receipts contain `schemaVersion`, `checkedAt`, `complete`, `source`, `dryRun`,
 PR rows carry current head SHA, first observed time and an evidence fingerprint.
 Counts distinguish queued work, owned skips and duplicate admissions prevented;
 none claims to measure an agent that was actually duplicated. The service makes
-zero model calls and performs no autonomous merge itself: eligible PRs queue the
-existing review-then-merge workflow. Pending CI, drafts, ownership and unchanged
-failed evidence need no resolution agent.
+zero model calls and never adopts a pull request: a PR's review loop belongs to
+the agent that opened it and to the operator's PR automations (`pr-watcher`,
+`pr-reviewer`). A trusted PR quiet for two hours is reported as `idle` so the
+maintainer can surface it, never resolved, reviewed or merged by the watchdog.
 
 The latest receipt and 24 historical receipts use the existing machine-local
-CoS runtime state, not a new record store. A bounded current-PR dispatch ledger
-survives restarts and prevents repeated resolution of unchanged evidence. Queue
-admission shares structured work identity across the user/internal task queues and
+CoS runtime state, not a new record store. Queue admission shares structured work identity across the user/internal task queues and
 existing scheduler/manual follow-up producers. Untargeted claims reserve their
 app's issue lane. Full-sync peers participate in ownership reads; unrelated
 peers do not block the scan. Failed or capped participating-peer and forge reads
