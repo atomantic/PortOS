@@ -4,7 +4,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { ideaWorkbenchDraftIdSchema, ideaWorkbenchIdeaIdSchema, ideaWorkbenchQueueSchema, ideaWorkbenchDecisionSchema } from '../lib/ideaWorkbenchValidation.js';
-import { queueBrainIdeaDraft, listIdeaDraftProviders, signalIdeaDraftReview } from '../services/brain/ideaWorkbench.js';
+import { queueBrainIdeaDraft, listIdeaDraftProviders, signalIdeaDraftReview, assertRevisionFits, withRevisability } from '../services/brain/ideaWorkbench.js';
 import { decideDraft, listDrafts, readDraft } from '../services/brain/ideaWorkbenchStore.js';
 
 const router = Router();
@@ -33,7 +33,7 @@ router.get('/workbench/drafts', asyncHandler(async (req, res) => {
 router.get('/workbench/drafts/:draftId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { draftId } = validateRequest(ideaWorkbenchDraftIdSchema, req.params);
-  res.json(await readDraft(draftId));
+  res.json(withRevisability(await readDraft(draftId)));
 }));
 router.post('/workbench/ideas/:ideaId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
@@ -43,7 +43,9 @@ router.post('/workbench/ideas/:ideaId', asyncHandler(async (req, res) => {
 router.post('/workbench/drafts/:draftId/decision', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { draftId } = validateRequest(ideaWorkbenchDraftIdSchema, req.params);
-  const draft = await decideDraft(draftId, validateRequest(ideaWorkbenchDecisionSchema, req.body));
+  const decision = validateRequest(ideaWorkbenchDecisionSchema, req.body);
+  if (decision.action === 'revise') await assertRevisionFits(draftId, decision.feedback);
+  const draft = await decideDraft(draftId, decision);
   await signalIdeaDraftReview();
   res.json(draft);
 }));

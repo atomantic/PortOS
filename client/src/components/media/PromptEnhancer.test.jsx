@@ -101,6 +101,25 @@ describe('PromptEnhancer', () => {
     expect(screen.getByText(/Enhance: a simple cat/)).toBeInTheDocument();
   });
 
+  it('stays quiet about fields it neither applies nor shows', async () => {
+    vi.mocked(refineMediaPrompt).mockResolvedValue({
+      prompt: 'an enhanced detailed prompt', negativePrompt: 'blur', rationale: 'long', truncatedFields: ['negativePrompt', 'rationale', 'changes'],
+    });
+    render(<PromptEnhancer kind="video" prompt="a simple cat" setPrompt={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^enhance$/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Prompt enhanced!'));
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('names the negative prompt when it applies one that was shortened', async () => {
+    vi.mocked(refineMediaPrompt).mockResolvedValue({
+      prompt: 'an enhanced detailed prompt', negativePrompt: 'blur', truncatedFields: ['negativePrompt', 'changes'],
+    });
+    render(<PromptEnhancer kind="image" prompt="a simple cat" setPrompt={vi.fn()} setNegativePrompt={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^enhance$/i }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Prompt enhanced, then shortened: negative prompt'));
+  });
+
   // reactor.inc rejects a prompt over its cap outright, so the enhancer has to
   // be told the budget rather than handing back a richer, unrenderable prompt.
   it('forwards the render backend prompt cap and reports a trimmed result', async () => {

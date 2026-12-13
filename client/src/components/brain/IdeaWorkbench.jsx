@@ -98,6 +98,7 @@ function DraftDetail({ id, linkTo, refreshList }) {
   if (loading) return <p>Loading draft…</p>;
   if (error || !draft) return <div><p role="alert">Could not open this draft.</p><button type="button" className={BUTTON} onClick={refetch}>Retry</button></div>;
 
+  const revisable = draft.revisable !== false;
   const decideAndApply = async action => {
     const result = await decide(action === 'revise' ? { action, feedback } : { action });
     if (!result) return;
@@ -111,7 +112,7 @@ function DraftDetail({ id, linkTo, refreshList }) {
       <h3 className="break-words font-semibold">{draft.title} · v{draft.version}</h3>
       <p className="text-sm text-port-text-muted">{STATUSES[draft.status]} · {draft.request.model}</p>
     </header>
-    {draft.status === 'failed' && <p role="alert">{draft.failure_reason ?? 'A response wasn’t saved.'} Check the idea and the selected provider and model, then request a new version or park it.</p>}
+    {draft.status === 'failed' && <p role="alert">{draft.failure_reason ?? 'A response wasn’t saved.'}{draft.revisable !== false && ' Check the idea and the selected provider and model, then request a new version or park it.'}</p>}
     {draft.output && <div className="whitespace-pre-wrap break-words">{draft.output}</div>}
     {draft.parent_id && <Link className="text-port-accent" to={draftUrl(draft.parent_id)}>Previous version</Link>}
     <details>
@@ -119,12 +120,12 @@ function DraftDetail({ id, linkTo, refreshList }) {
       <div className="mt-2 whitespace-pre-wrap break-words text-sm">{draft.sent_prompt || JSON.stringify(draft.request.idea, null, 2)}</div>
       {draft.sent_prompt && <button type="button" className={BUTTON} onClick={() => copyToClipboard(draft.sent_prompt)}>Copy sent prompt</button>}
     </details>
-    {['ready', 'failed'].includes(draft.status) && <FormField label="Revision feedback" htmlFor="idea-workbench-revision">
+    {revisable && ['ready', 'failed'].includes(draft.status) && <FormField label="Revision feedback" htmlFor="idea-workbench-revision">
       <LimitedTextarea id="idea-workbench-revision" className={FIELD} rows={3} limit={FEEDBACK_LIMIT} value={feedback} onChange={event => setFeedback(event.target.value)} />
     </FormField>}
     <div className="flex flex-wrap gap-2">
       {draft.status === 'ready' && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('keep')}>Keep draft</button>}
-      {['ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)} onClick={() => decideAndApply('revise')}>Queue revision</button>}
+      {revisable && ['ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)} onClick={() => decideAndApply('revise')}>Queue revision</button>}
       {['queued', 'ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('park')}>Park</button>}
     </div>
   </article>;

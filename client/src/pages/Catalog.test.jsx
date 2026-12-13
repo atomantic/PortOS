@@ -112,6 +112,19 @@ beforeEach(() => {
 });
 
 describe('Catalog page', () => {
+  it('caps the titles listed per skip reason', async () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({ id: `idea-${i}`, name: `Idea ${i}`, type: 'idea', payload: {}, tags: [] }));
+    listCatalogIngredients.mockResolvedValue({ items, nextOffset: 7 });
+    queueSelectedCatalogIdeaReviews.mockResolvedValue({ queued: 0, alreadyCurrent: 0, skipped: 7,
+      skippedIdeas: items.map((item) => ({ id: item.id, title: item.name, reason: 'no-text' })) });
+    renderCatalog();
+    await screen.findByText('Idea 0');
+    for (const item of items) fireEvent.click(screen.getByLabelText(`Select ${item.name}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Assess 7 with Inkling' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith('Queued 0 for local Inkling · 7 with no text: Idea 0, Idea 1, Idea 2, Idea 3, Idea 4 and 2 more');
+  });
+
   it('names each idea the batch assessment skipped and why', async () => {
     listCatalogIngredients.mockResolvedValue({ items: [
       { id: 'idea-1', name: 'Tide Clock', type: 'idea', payload: {}, tags: [] },

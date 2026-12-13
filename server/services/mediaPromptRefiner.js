@@ -19,7 +19,7 @@ const tidy = (value) => (typeof value === 'string' ? value.trim() : '');
 // Display-only bullets: cut to size, and say so when any bullet or bullet beyond the count was dropped.
 function cleanChanges(changes) {
   if (!Array.isArray(changes)) return { changes: [], truncated: false };
-  const clamped = changes.map((c) => clampToCharLimit(c, MAX_CHANGE_LEN)).filter((c) => c.text);
+  const clamped = changes.map((c) => clampToCharLimit(tidy(c), MAX_CHANGE_LEN)).filter((c) => c.text);
   return {
     changes: clamped.slice(0, MAX_CHANGES).map((c) => c.text),
     truncated: clamped.length > MAX_CHANGES || clamped.some((c) => c.truncated),
@@ -211,9 +211,10 @@ export async function refineMediaPrompt({
   // read as the model losing detail on its own.
   const promptLimit = Number.isFinite(maxPromptLength) && maxPromptLength > 0 ? Math.min(maxPromptLength, MAX_PROMPT_LEN) : MAX_PROMPT_LEN;
   const clamped = {
-    prompt: clampToCharLimit(parsed.prompt, promptLimit),
-    negativePrompt: clampToCharLimit(parsed.negativePrompt, MAX_PROMPT_LEN),
-    rationale: clampToCharLimit(parsed.rationale, MAX_REASON_LEN),
+    // Trim first: edge whitespace must not count against a tight render cap, and a blank field comes back empty.
+    prompt: clampToCharLimit(tidy(parsed.prompt), promptLimit),
+    negativePrompt: clampToCharLimit(tidy(parsed.negativePrompt), MAX_PROMPT_LEN),
+    rationale: clampToCharLimit(tidy(parsed.rationale), MAX_REASON_LEN),
   };
   const cleaned = cleanChanges(parsed.changes);
   const truncatedFields = [

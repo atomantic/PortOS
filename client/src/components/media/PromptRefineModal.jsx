@@ -11,6 +11,7 @@ import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { getRenderConfigForItem } from './normalize';
 import SentPromptPanel from './SentPromptPanel';
+import { shortenedLabels } from './shortenedFields';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 
 // Refine→queue forces text-to-video; the source image/last-frame from the
@@ -84,7 +85,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
       setRefinedPrompt(result.prompt || '');
       setRefinedNegative(result.negativePrompt || '');
       setRationale(result.rationale || '');
-      setShortened(result.truncatedFields ?? []);
+      setShortened(shortenedLabels(result.truncatedFields, ['prompt', 'negativePrompt', 'rationale']));
       setSent(typeof result.sentPrompt === 'string' ? { sentPrompt: result.sentPrompt, additions: result.promptAdditions || [] } : null);
     } catch {
       // request() already toasted the server's error message.

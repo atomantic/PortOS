@@ -19,6 +19,14 @@ const GENERIC_FAILURE = 'The draft failed; see the server log.';
 const HANDLED_CODES = new Set(['IDEA_DRAFT_PROVIDER', 'IDEA_DRAFT_OVER_LIMIT', CONTENT_OVER_WINDOW_CODE]);
 const SHOWN_CODES = new Set([...HANDLED_CODES, 'IDEA_DRAFT_NO_TEXT']);
 
+// A revision copies the draft's saved request, so over-long idea notes stay over the limit until the idea is edited and developed again.
+function assertPromptFits(prompt) {
+  const tokens = estimateTokens(prompt);
+  if (tokens > INPUT_TOKEN_LIMIT) {
+    throw new ServerError(`Draft input is about ${tokens} tokens (${prompt.length} characters), over the ${INPUT_TOKEN_LIMIT}-token Workbench limit. Park this draft, shorten the idea's notes or direction, then develop the idea again.`, { status: 422, code: 'IDEA_DRAFT_OVER_LIMIT' });
+  }
+}
+
 export const failureReasonFor = err => SHOWN_CODES.has(err?.code) ? err.message : GENERIC_FAILURE;
 
 const draftRunSource = kind => ['story', 'visual'].includes(kind) ? 'idea-workbench-creative' : 'idea-workbench-planning';
@@ -34,6 +42,19 @@ export function buildIdeaDraftPrompt(draft, priorOutput = null) {
     material,
   ].join('\n\n');
   return isCreativeRunSource(draftRunSource(kind)) ? withCreativeLatitude(prompt) : prompt;
+}
+
+/** Refuse a revision now, with the size and limit, when the copied request would fail again at its night slot. */
+export async function assertRevisionFits(draftId, feedback) {
+  const { readDraft } = await import('./ideaWorkbenchStore.js');
+  const draft = await readDraft(draftId);
+  assertPromptFits(buildIdeaDraftPrompt({ ...draft, feedback }, draft.output));
+}
+
+/** Adds `revisable`: false when this draft's own text already exceeds the limit, so the page offers the steps that work instead of a revision. */
+export function withRevisability(draft) {
+  const prompt = buildIdeaDraftPrompt({ ...draft, feedback: null }, draft.output);
+  return { ...draft, revisable: estimateTokens(prompt) <= INPUT_TOKEN_LIMIT };
 }
 
 export async function listIdeaDraftProviders() {
@@ -92,10 +113,7 @@ export async function checkIdeaWorkbench(now = new Date()) {
         }
         const prior = draft.parent_id ? await store.readDraft(draft.parent_id) : null;
         const prompt = buildIdeaDraftPrompt(draft, prior?.output);
-        const tokens = estimateTokens(prompt);
-        if (tokens > INPUT_TOKEN_LIMIT) {
-          throw new ServerError(`Draft input is about ${tokens} tokens (${prompt.length} characters), over the ${INPUT_TOKEN_LIMIT}-token Workbench limit; shorten the idea notes, direction or feedback.`, { code: 'IDEA_DRAFT_OVER_LIMIT' });
-        }
+        assertPromptFits(prompt);
         if (!await store.updateRunningPrompt(draft.id, prompt)) return;
         const { runPromptThroughProvider } = await import('../promptRunner.js');
         startedAt = Date.now();

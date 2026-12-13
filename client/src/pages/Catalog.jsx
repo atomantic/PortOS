@@ -64,6 +64,8 @@ const PAGE_SIZE = 60;
 
 const fetchPlaceUniverses = () => listUniverseNames({ silent: true });
 
+// A batch holds up to 200 ideas; list only the first few titles per reason so the toast stays readable.
+const MAX_LISTED_TITLES = 5;
 const SKIP_LABELS = {
   'over-limit': (n) => `${n} too long to review`,
   'no-text': (n) => `${n} with no text`,
@@ -75,7 +77,8 @@ const SKIP_LABELS = {
 function describeSkippedIdeas(skippedIdeas = []) {
   const byReason = Map.groupBy(skippedIdeas, (idea) => idea.reason);
   return [...byReason].map(([reason, ideas]) => {
-    const titles = ideas.map((idea) => idea.title).filter(Boolean).join(', ');
+    const named = ideas.map((idea) => idea.title).filter(Boolean);
+    const titles = named.slice(0, MAX_LISTED_TITLES).join(', ') + (named.length > MAX_LISTED_TITLES ? ` and ${named.length - MAX_LISTED_TITLES} more` : '');
     const label = (SKIP_LABELS[reason] ?? ((n) => `${n} skipped`))(ideas.length);
     const limit = reason === 'over-limit' ? ` (limit ${ideas[0].limit} tokens)` : '';
     return `${label}${limit}${titles ? `: ${titles}` : ''}`;
