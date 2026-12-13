@@ -23,3 +23,4 @@ export const addStackerNewsAnalysisFeedback = (id, feedback, options = {}) => re
 export const createStackerNewsAction = (data, options = {}) => request('/stacker-news/actions', { method: 'POST', body: JSON.stringify(data), ...options });
 export const reviewStackerNewsAction = (id, data, options = {}) => request(`/stacker-news/actions/${id}/review`, { method: 'POST', body: JSON.stringify(data), ...options });
 export const executeStackerNewsAction = (id, options = {}) => request(`/stacker-news/actions/${id}/execute`, { method: 'POST', ...options });
+export const deleteStackerNewsAccount = (id, options = {}) => request(`/stacker-news/accounts/${id}`, { method: 'DELETE', ...options });

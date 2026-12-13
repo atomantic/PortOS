@@ -168,6 +168,7 @@ const itemView = (row) => ({
     rulesHash: row.latest_analysis_rules_hash,
     policyVersion: row.latest_analysis_policy_version,
     result: row.latest_analysis_result || {},
+    moderatorFeedback: row.latest_analysis_moderator_feedback ?? '',
     createdAt: row.latest_analysis_created_at,
   } : null,
 });
@@ -399,7 +400,7 @@ export async function listItems(accountId) {
        a.provider AS latest_analysis_provider, a.model AS latest_analysis_model,
        a.status AS latest_analysis_status, a.source_content_hash AS latest_analysis_source_content_hash,
        a.rules_hash AS latest_analysis_rules_hash, a.policy_version AS latest_analysis_policy_version,
-       a.result AS latest_analysis_result, a.created_at AS latest_analysis_created_at
+       a.result AS latest_analysis_result, a.moderator_feedback AS latest_analysis_moderator_feedback, a.created_at AS latest_analysis_created_at
      FROM (
        SELECT ranked.*, ROW_NUMBER() OVER (
          PARTITION BY territory_id
