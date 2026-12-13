@@ -85,7 +85,7 @@ beforeEach(() => {
   mock.memoryApi.peekMemories.mockReset().mockResolvedValue([]);
   mock.memoryApi.recordMemoryAccess.mockReset().mockResolvedValue(0);
   mock.memoryApi.updateMemory.mockReset();
-  mock.memoryApi.createMemory.mockClear();
+  mock.memoryApi.createMemory.mockReset().mockImplementation(async (input) => ({ id: 'memory-automatic-1', ...input }));
   mock.memoryApi.archiveMemory.mockReset().mockImplementation(async (id) => ({ success: true, id }));
 });
 
@@ -723,7 +723,11 @@ describe('trajectory annotations and Brain promotion', () => {
   });
 
   it('requires explicit approval before creating a Brain memory', async () => {
-    const memoryApi = { createMemory: vi.fn(async (input) => ({ id: 'memory-1', ...input })) };
+    const memoryApi = {
+      getMemories: vi.fn(async () => ({ memories: [] })),
+      peekMemories: vi.fn(async () => []),
+      createMemory: vi.fn(async (input) => ({ id: 'memory-1', ...input })),
+    };
 
     await expect(promotePersistentMindMemory({
       id: 'promotion-refused',
@@ -773,6 +777,161 @@ describe('trajectory annotations and Brain promotion', () => {
       memoryApi,
     })).resolves.toMatchObject({ success: true, duplicate: true, memory: { id: 'memory-1' } });
     expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses a promoted memory when its trajectory append failed', async () => {
+    const records = [];
+    const memoryApi = {
+      getMemories: vi.fn(async ({ sourceAgentId, sourceTaskId }) => ({
+        memories: records.filter((memory) => memory.sourceAgentId === sourceAgentId && memory.sourceTaskId === sourceTaskId),
+      })),
+      peekMemories: vi.fn(async (ids) => records.filter((memory) => ids.includes(memory.id))),
+      createMemory: vi.fn(async (input) => {
+        const memory = { id: 'memory-promoted-retry', ...input };
+        records.push(memory);
+        return memory;
+      }),
+    };
+    mock.appendMindEvent.mockResolvedValueOnce({ appended: false, error: 'disk unavailable' });
+
+    const input = {
+      id: 'promotion-retry', approved: true, mindId: 'mind-retry', turnId: 'turn-retry',
+      content: '  Keep this durable fact.  ', memoryApi,
+    };
+    await expect(promotePersistentMindMemory(input)).resolves.toMatchObject({
+      success: true, duplicate: false, auditRecorded: false, memory: { id: 'memory-promoted-retry' },
+    });
+    await expect(promotePersistentMindMemory(input)).resolves.toMatchObject({
+      success: true, duplicate: true, auditRecorded: true, memory: { id: 'memory-promoted-retry' },
+    });
+
+    expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+    expect(memoryApi.getMemories).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'active', sourceAgentId: 'mind-retry', sourceTaskId: 'turn-retry',
+    }));
+  });
+
+  it.each([
+    ['continuation note', { id: 'memory-note', sourceTaskId: 'turn-special', tags: ['mind:continuation-note', 'mind:important'] }],
+    ['chosen-name record', { id: 'memory-name', sourceTaskId: null, tags: ['mind:chosen-name', 'name', 'mind:core-identity'] }],
+  ])('does not reuse a mutable %s as a promoted memory', async (_label, specialMemory) => {
+    const memory = {
+      ...specialMemory,
+      content: 'Approved fact.',
+      sourceAgentId: 'mind-special',
+      status: 'active',
+    };
+    const memoryApi = {
+      getMemories: vi.fn(async ({ sourceAgentId, sourceTaskId }) => ({
+        memories: sourceAgentId === memory.sourceAgentId && sourceTaskId === memory.sourceTaskId ? [memory] : [],
+      })),
+      peekMemories: vi.fn(async (ids) => ids.includes(memory.id) ? [memory] : []),
+      createMemory: vi.fn(async (input) => ({ id: 'memory-promoted-special', ...input })),
+    };
+
+    await expect(promotePersistentMindMemory({
+      id: `promotion-${specialMemory.id}`, approved: true, mindId: 'mind-special',
+      turnId: specialMemory.sourceTaskId, content: memory.content, memoryApi,
+    })).resolves.toMatchObject({
+      success: true, duplicate: false, memory: { id: 'memory-promoted-special' },
+    });
+    expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('records separate audit events for distinct promotions that reuse one memory', async () => {
+    const records = [];
+    const memoryApi = {
+      getMemories: vi.fn(async () => ({ memories: records })),
+      peekMemories: vi.fn(async (ids) => records.filter((memory) => ids.includes(memory.id))),
+      createMemory: vi.fn(async (input) => {
+        const memory = { id: 'memory-shared-promotion', ...input };
+        records.push(memory);
+        return memory;
+      }),
+    };
+    mock.appendMindEvent.mockImplementation(async (event) => {
+      mock.history.push(event);
+      return { appended: true, event };
+    });
+
+    for (const [id, sourceEventId] of [['promotion-first', 'event-first'], ['promotion-second', 'event-second']]) {
+      await expect(promotePersistentMindMemory({
+        id, approved: true, mindId: 'mind-shared', turnId: 'turn-shared', sourceEventId,
+        content: 'A shared durable fact.', memoryApi,
+      })).resolves.toMatchObject({ success: true, auditRecorded: true, memory: { id: 'memory-shared-promotion' } });
+    }
+
+    expect(memoryApi.createMemory).toHaveBeenCalledTimes(1);
+    expect(mock.appendMindEvent).toHaveBeenCalledTimes(2);
+    const auditEvents = mock.appendMindEvent.mock.calls.map(([entry]) => entry);
+    expect(auditEvents.map(({ data }) => data.promotionId)).toEqual(['promotion-first', 'promotion-second']);
+    expect(auditEvents.map(({ data }) => data.sourceEventId)).toEqual(['event-first', 'event-second']);
+    expect(new Set(auditEvents.map(({ eventId }) => eventId)).size).toBe(2);
+  });
+
+  it('does not reuse a same-content memory when approved promotion metadata differs', async () => {
+    const existing = {
+      id: 'memory-existing-metadata', type: 'fact', content: 'A shared durable fact.',
+      summary: 'Existing summary', category: 'other', tags: [], sourceAgentId: 'mind-metadata',
+      sourceTaskId: 'turn-metadata', status: 'active',
+    };
+    const memoryApi = {
+      getMemories: vi.fn(async () => ({ memories: [existing] })),
+      peekMemories: vi.fn(async () => [existing]),
+      createMemory: vi.fn(async (input) => ({ id: 'memory-new-metadata', ...input })),
+    };
+
+    await expect(promotePersistentMindMemory({
+      id: 'promotion-metadata', approved: true, mindId: 'mind-metadata', turnId: 'turn-metadata',
+      content: existing.content, summary: 'Approved summary', type: 'decision', category: 'science', tags: ['approved'], memoryApi,
+    })).resolves.toMatchObject({
+      success: true, duplicate: false, memory: { id: 'memory-new-metadata' },
+    });
+    expect(memoryApi.createMemory).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'decision', summary: 'Approved summary', category: 'science', tags: ['approved'],
+    }));
+  });
+
+  it('does not coalesce a refused request with an approved request that shares its id', async () => {
+    const refused = promotePersistentMindMemory({
+      id: 'shared-request-id', approved: false, content: 'Not approved yet.',
+    });
+    const approved = promotePersistentMindMemory({
+      id: 'shared-request-id', approved: true, content: 'Approved fact.',
+    });
+
+    await expect(refused).resolves.toEqual({ success: false, error: 'Explicit user approval is required' });
+    await expect(approved).resolves.toMatchObject({ success: true, memory: { id: 'memory-automatic-1' } });
+    expect(mock.memoryApi.createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('serializes promotion with archival on the shared memory write queue', async () => {
+    let finishCreate;
+    const createPending = new Promise((resolve) => { finishCreate = resolve; });
+    const operations = [];
+    mock.memoryApi.getMemories.mockImplementation(async () => {
+      operations.push('read');
+      return { memories: [] };
+    });
+    mock.memoryApi.createMemory.mockImplementation(async (input) => {
+      operations.push('create-start');
+      const memory = await createPending;
+      operations.push('create-finish');
+      return { id: 'memory-queued', ...input, ...memory };
+    });
+    mock.appendMindEvent.mockImplementation(async () => {
+      operations.push('append');
+      return { appended: true };
+    });
+
+    const promotion = promotePersistentMindMemory({ id: 'promotion-queued', approved: true, content: 'Queued fact' });
+    await vi.waitFor(() => expect(operations).toContain('create-start'));
+    const archival = archivePersistentMindMemories();
+    expect(operations).toEqual(['read', 'create-start']);
+
+    finishCreate({});
+    await Promise.all([promotion, archival]);
+    expect(operations).toEqual(['read', 'create-start', 'create-finish', 'append', 'read']);
   });
 });
 

@@ -234,7 +234,7 @@ describe('persistent mind routes', () => {
     });
     mocks.deletePersistentMindAttachment.mockResolvedValue({ success: true, attachmentId: 'attachment-1' });
     mocks.appendPersistentMindAnnotation.mockResolvedValue({ appended: true, duplicate: false });
-    mocks.promotePersistentMindMemory.mockResolvedValue({ success: true, memory: { id: 'memory-1' } });
+    mocks.promotePersistentMindMemory.mockResolvedValue({ success: true, auditRecorded: true, memory: { id: 'memory-1' } });
     mocks.startPersistentMind.mockResolvedValue({ success: true });
     mocks.pausePersistentMind.mockResolvedValue({ success: true });
     mocks.resumePersistentMind.mockResolvedValue({ success: true });
@@ -753,6 +753,22 @@ describe('persistent mind routes', () => {
       id: 'promotion-2', approved: true, content: 'Safe summary', type: 'pattern',
     })).status).toBe(201);
     expect(mocks.promotePersistentMindMemory).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'observation' }));
+  });
+
+  it('surfaces an audit append failure as retryable after preserving the created memory', async () => {
+    mocks.promotePersistentMindMemory.mockResolvedValue({
+      success: true, auditRecorded: false, memory: { id: 'memory-1' },
+    });
+
+    const res = await post('/mind/events/event-1/promote', {
+      id: 'promotion-retry', approved: true, content: 'Safe summary',
+    });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({
+      code: 'MIND_PROMOTION_AUDIT_UNAVAILABLE',
+      error: 'The memory was saved, but its audit event could not be recorded. Retry this promotion to finish it.',
+    });
   });
 
   it('refuses action annotations for an event outside the retained mind ledger', async () => {

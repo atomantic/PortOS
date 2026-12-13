@@ -65,7 +65,6 @@ const ROLLUP_PATH = join(PATHS.cos, 'persistent-mind-rollups.json');
 const ROLLUP_STORE_SCHEMA_VERSION = 1;
 const queueRollupWrite = createFileWriteQueue();
 const queueMemoryWrite = createFileWriteQueue();
-const promotionRuns = new Map();
 const memoryCreationRuns = new Map();
 
 const emptyStore = () => ({ schemaVersion: ROLLUP_STORE_SCHEMA_VERSION, rollups: [] });
@@ -567,7 +566,7 @@ export function createPersistentMindMemory({ mindId = PERSISTENT_MIND_ID, protec
   })));
 }
 
-async function findExistingAutomaticMemory({ memoryApi, mindId, turnId, content }) {
+async function findExistingAutomaticMemory({ memoryApi, mindId, turnId, content, matches = () => true }) {
   const result = await memoryApi.getMemories({
     status: 'active',
     sourceAgentId: mindId,
@@ -578,7 +577,7 @@ async function findExistingAutomaticMemory({ memoryApi, mindId, turnId, content 
   const ids = (result.memories || []).map((candidate) => candidate.id);
   if (ids.length === 0) return null;
   const hydrated = await memoryApi.peekMemories(ids);
-  return hydrated.find((memory) => memory?.content === content) ?? null;
+  return hydrated.find((memory) => memory?.content === content && matches(memory)) ?? null;
 }
 
 async function performAutomaticMemoryCreation({
@@ -703,23 +702,41 @@ async function performPersistentMindPromotion({
     (event) => event.kind === 'mind.memory.promoted' && event.data?.promotionId === promotionId
   );
   if (previous) {
-    return { success: true, duplicate: true, memory: { id: previous.data.memoryId } };
+    return { success: true, duplicate: true, auditRecorded: true, memory: { id: previous.data.memoryId } };
   }
-  const memory = await memoryApi.createMemory({
+  const normalizedContent = content.trim().slice(0, 10_240);
+  const normalizedSummary = typeof summary === 'string' && summary.trim() ? summary.trim().slice(0, 500) : undefined;
+  const normalizedTags = persistentMindMemoryTags(tags, 'standard');
+  const expectedTags = [...normalizedTags].sort();
+  const existing = await findExistingAutomaticMemory({
+    memoryApi,
+    mindId,
+    turnId,
+    content: normalizedContent,
+    matches: (memory) => !isPersistentMindContinuationNote(memory)
+      && !isPersistentMindChosenNameRecord(memory)
+      && memory.type === type
+      && memory.category === category
+      && (normalizedSummary === undefined || memory.summary === normalizedSummary)
+      && Array.isArray(memory.tags)
+      && memory.tags.length === expectedTags.length
+      && [...memory.tags].sort().every((tag, index) => tag === expectedTags[index]),
+  });
+  const memory = existing || await memoryApi.createMemory({
     type,
-    content: content.trim().slice(0, 10_240),
-    summary: typeof summary === 'string' ? summary.trim().slice(0, 500) : undefined,
+    content: normalizedContent,
+    summary: normalizedSummary,
     category,
-    tags: persistentMindMemoryTags(tags, 'standard'),
+    tags: normalizedTags,
     sourceTaskId: turnId,
     sourceAgentId: mindId,
     status: 'active',
   });
-  await appendMindEvent({
+  const event = await appendMindEvent({
     kind: 'mind.memory.promoted',
     mindId,
     turnId,
-    eventId: `mind-memory:${memory.id}`,
+    eventId: `mind-memory-promotion:${sha256Text(`${mindId}:${promotionId}`).slice(0, 32)}`,
     data: {
       promotionId,
       memoryId: memory.id,
@@ -729,15 +746,11 @@ async function performPersistentMindPromotion({
       approved: true,
     },
   });
-  return { success: true, memory };
+  return { success: true, duplicate: Boolean(existing), auditRecorded: Boolean(event?.appended || event?.duplicate), memory };
 }
 
 export function promotePersistentMindMemory(input = {}) {
-  const key = typeof input.id === 'string' ? input.id.trim() : '';
-  if (key && promotionRuns.has(key)) return promotionRuns.get(key);
-  const run = performPersistentMindPromotion(input).finally(() => promotionRuns.delete(key));
-  if (key) promotionRuns.set(key, run);
-  return run;
+  return queueMemoryWrite(() => performPersistentMindPromotion(input));
 }
 
 /** Review only the resident mind's own records; caller context is runtime-owned. */

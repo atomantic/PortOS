@@ -543,6 +543,12 @@ router.post('/mind/events/:eventId/promote', asyncHandler(async (req, res) => {
   const input = validateRequest(promotionSchema, req.body);
   await requireMindEvent(sourceEventId);
   const result = requireSuccess(await promotePersistentMindMemory({ ...input, sourceEventId }));
+  if (result.auditRecorded !== true) {
+    throw new ServerError('The memory was saved, but its audit event could not be recorded. Retry this promotion to finish it.', {
+      status: 503,
+      code: 'MIND_PROMOTION_AUDIT_UNAVAILABLE',
+    });
+  }
   res.status(201).json({ success: true, memoryId: result.memory?.id || null });
 }));
 
