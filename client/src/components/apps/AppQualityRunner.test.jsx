@@ -356,7 +356,10 @@ it('explains extended Deep and preserves old evidence without offering legacy re
   expect(await screen.findByText(/8\/32 pass requirements/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Resume Deep audit' })).not.toBeInTheDocument();
   expect(screen.getByText(/Historical exhaustive audit/)).toBeInTheDocument();
-  expect(screen.getByText(/multiple worthwhile issues in one run/)).toBeInTheDocument();
+  expect(screen.getByText(/thoroughly filing worthwhile findings as issues/)).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Deep — extended investigation and thorough issue filing' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'fix' } });
+  expect(screen.getByText(/fixing multiple worthwhile issues in one run/)).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Deep — extended investigation and multiple fixes' })).toBeInTheDocument();
 });
 

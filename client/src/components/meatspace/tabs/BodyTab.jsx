@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { Scale, Eye, Plus, Pencil, Trash2, Check, X } from '../../icons';
 import { getEyeExams, addEyeExam, updateEyeExam, removeEyeExam } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -122,7 +123,7 @@ export default function BodyTab() {
           {!showEyeForm && editingEyeId == null && (
             <button
               onClick={() => { setShowEyeForm(true); setEyeForm({ ...EMPTY_EYE_FORM, date: localDateKey() }); }}
-              className="flex items-center gap-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
             >
               <Plus size={14} /> Add Exam
             </button>
@@ -204,7 +205,8 @@ export default function BodyTab() {
           <LoadFailureNotice message="Could not load eye exams. Retry." onRetry={fetchEyes} />
         ) : eyeExams.length === 0 ? (
           <div className="bg-port-card border border-port-border rounded-xl p-6">
-            <p className="text-gray-500 text-sm">No eye exam data. Import your health spreadsheet or add exams manually.</p>
+            <p className="text-gray-500 text-sm mb-3">No eye exam data. Add an exam manually or import your health data.</p>
+            <Link to="/meatspace/settings" className="inline-block border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11">Import health data</Link>
           </div>
         ) : (
           <div className="bg-port-card border border-port-border rounded-xl overflow-hidden overflow-x-auto">

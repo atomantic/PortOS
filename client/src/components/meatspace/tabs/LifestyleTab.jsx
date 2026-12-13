@@ -30,10 +30,20 @@ const STRESS_OPTIONS = [
   { value: 'high', label: 'High' }
 ];
 
+const SEX_SOURCE_LABELS = {
+  genome: 'auto-detected from genome',
+  questionnaire: 'set by you',
+  mortalloom: 'synced from MortalLoom'
+};
+
+// An absent answer and a cleared one (null) are the same saved state.
+const sameAnswers = (a, b) => Object.keys({ ...a, ...b }).every(key => (a?.[key] ?? null) === (b?.[key] ?? null));
+
 export default function LifestyleTab() {
   const [config, setConfig] = useState(null);
   const [lifestyle, setLifestyle] = useState(null);
   const [sex, setSex] = useState(null);
+  const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -53,7 +63,7 @@ export default function LifestyleTab() {
     setLoadFailed(false);
     setConfig(data);
     setSex(data.sex ?? null);
-    setLifestyle(data.lifestyle || {
+    const loaded = data.lifestyle || {
       smokingStatus: 'never',
       exerciseMinutesPerWeek: 150,
       sleepHoursPerNight: 7.5,
@@ -61,7 +71,9 @@ export default function LifestyleTab() {
       stressLevel: 'moderate',
       bmi: null,
       chronicConditions: []
-    });
+    };
+    setLifestyle(loaded);
+    setSaved({ sex: data.sex ?? null, lifestyle: loaded });
     setLoading(false);
   }, []);
 
@@ -82,6 +94,8 @@ export default function LifestyleTab() {
     setSaving(false);
     if (result) {
       setConfig(result);
+      // Baseline is what was sent, so edits made during the save stay dirty.
+      setSaved({ sex, lifestyle });
       toast.success('Lifestyle updated — death clock recalculated');
     }
   };
@@ -102,8 +116,23 @@ export default function LifestyleTab() {
     return <LoadFailureNotice message="Could not load your lifestyle profile." onRetry={fetchData} />;
   }
 
+  const isDirty = saved != null && (sex !== saved.sex || !sameAnswers(lifestyle, saved.lifestyle));
+
   return (
     <div className="space-y-6">
+      <div className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
+        <span role="status" className="text-sm text-port-warning">{isDirty ? 'Unsaved changes' : ''}</span>
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 pointer-coarse:min-h-11"
+        >
+          <Save size={14} />
+          {saving ? 'Saving...' : 'Save'}
+        </button>
+      </div>
+
       {/* Sex */}
       <div className="bg-port-card border border-port-border rounded-xl p-6">
         <div className="flex items-center gap-2 mb-4">
@@ -113,20 +142,20 @@ export default function LifestyleTab() {
         <div>
           <div className="flex items-center justify-between mb-2">
             <span className="block text-xs text-gray-500 uppercase">Biological Sex</span>
-            {config?.sexSource && (
+            {SEX_SOURCE_LABELS[config?.sexSource] && (
               <span className="text-[10px] text-gray-600 italic">
-                {config.sexSource === 'genome' ? 'auto-detected from genome' : `source: ${config.sexSource}`}
+                {SEX_SOURCE_LABELS[config.sexSource]}
               </span>
             )}
           </div>
-          <div className="flex gap-2" role="group" aria-label="Biological Sex">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Biological Sex">
             {SEX_OPTIONS.map(opt => (
               <button
                 key={opt.label}
                 type="button"
                 aria-pressed={sex === opt.value}
                 onClick={() => setSex(opt.value)}
-                className={`px-3 py-1.5 text-sm rounded-lg border ${
+                className={`px-3 py-1.5 text-sm rounded-lg border pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
                   sex === opt.value
                     ? 'border-port-accent bg-port-accent/20 text-port-accent'
                     : 'border-port-border text-gray-400 hover:border-gray-500'
@@ -144,29 +173,19 @@ export default function LifestyleTab() {
 
       {/* Lifestyle Questionnaire */}
       <div className="bg-port-card border border-port-border rounded-xl p-6">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Lifestyle Questionnaire</h2>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
-          >
-            <Save size={14} />
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-6">Lifestyle Questionnaire</h2>
 
         <div className="space-y-5">
           {/* Smoking */}
           <FieldGroup label="Smoking Status">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {SMOKING_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
                   type="button"
                   aria-pressed={lifestyle?.smokingStatus === opt.value}
                   onClick={() => updateField('smokingStatus', opt.value)}
-                  className={`px-3 py-1.5 text-sm rounded-lg border ${
+                  className={`px-3 py-1.5 text-sm rounded-lg border pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
                     lifestyle?.smokingStatus === opt.value
                       ? 'border-port-accent bg-port-accent/20 text-port-accent'
                       : 'border-port-border text-gray-400 hover:border-gray-500'
@@ -224,14 +243,14 @@ export default function LifestyleTab() {
 
           {/* Diet Quality */}
           <FieldGroup label="Diet Quality">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {DIET_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
                   type="button"
                   aria-pressed={lifestyle?.dietQuality === opt.value}
                   onClick={() => updateField('dietQuality', opt.value)}
-                  className={`px-3 py-1.5 text-sm rounded-lg border ${
+                  className={`px-3 py-1.5 text-sm rounded-lg border pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
                     lifestyle?.dietQuality === opt.value
                       ? 'border-port-accent bg-port-accent/20 text-port-accent'
                       : 'border-port-border text-gray-400 hover:border-gray-500'
@@ -245,14 +264,14 @@ export default function LifestyleTab() {
 
           {/* Stress Level */}
           <FieldGroup label="Stress Level">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {STRESS_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
                   type="button"
                   aria-pressed={lifestyle?.stressLevel === opt.value}
                   onClick={() => updateField('stressLevel', opt.value)}
-                  className={`px-3 py-1.5 text-sm rounded-lg border ${
+                  className={`px-3 py-1.5 text-sm rounded-lg border pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
                     lifestyle?.stressLevel === opt.value
                       ? 'border-port-accent bg-port-accent/20 text-port-accent'
                       : 'border-port-border text-gray-400 hover:border-gray-500'

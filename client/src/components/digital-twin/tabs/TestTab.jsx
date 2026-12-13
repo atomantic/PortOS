@@ -302,7 +302,7 @@ export default function TestTab({ onRefresh }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Provider Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h3 className="font-semibold text-white mb-4">Select Providers & Models</h3>
+          <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
           <div className="space-y-3 max-h-64 overflow-y-auto">
             {providers.map(provider => (
               <div key={provider.id} className="space-y-2">
@@ -335,7 +335,7 @@ export default function TestTab({ onRefresh }) {
         {/* Test Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-white">Select Tests ({selectedTests.length}/{tests.length})</h3>
+            <h2 className="font-semibold text-white">Select Tests ({selectedTests.length}/{tests.length})</h2>
             <div className="flex gap-3">
               <button
                 onClick={() => setSelectedTests(tests.map(t => t.testId))}
@@ -447,10 +447,10 @@ export default function TestTab({ onRefresh }) {
       {showGenerated && generatedTests.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-accent-2/30 overflow-hidden">
           <div className="p-4 border-b border-port-border flex items-center justify-between">
-            <h3 className="font-semibold text-white flex items-center gap-2">
+            <h2 className="font-semibold text-white flex items-center gap-2">
               <Wand2 className="w-5 h-5 text-port-accent-2" />
               AI-Generated Tests ({generatedTests.length})
-            </h3>
+            </h2>
             <button
               onClick={() => setShowGenerated(false)}
               className="text-sm text-gray-400 hover:text-white"
@@ -504,17 +504,18 @@ export default function TestTab({ onRefresh }) {
       {results.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
           <div className="p-4 border-b border-port-border">
-            <h3 className="font-semibold text-white">Results</h3>
+            <h2 className="font-semibold text-white">Results</h2>
           </div>
 
           {/* Results Table */}
           <div className="overflow-x-auto -mx-4 sm:mx-0">
             <table className="w-full min-w-[500px]">
+              <caption className="sr-only">Test results by model</caption>
               <thead>
                 <tr className="border-b border-port-border">
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
+                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
                   {results.map(r => (
-                    <th key={`${r.providerId}-${r.model}`} className="px-4 py-3 text-left text-sm font-medium text-gray-400">
+                    <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
                       {r.model}
                     </th>
                   ))}
@@ -526,7 +527,7 @@ export default function TestTab({ onRefresh }) {
                     key={test.testId}
                     className="border-b border-port-border last:border-b-0 hover:bg-port-border/30"
                   >
-                    <td className="px-4 py-3">
+                    <th scope="row" className="px-4 py-3 text-left font-normal">
                       <button
                         onClick={() => setExpandedTest(expandedTest === test.testId ? null : test.testId)}
                         className="flex items-center gap-2 text-sm text-white"
@@ -538,7 +539,7 @@ export default function TestTab({ onRefresh }) {
                         )}
                         {test.testId}. {test.testName}
                       </button>
-                    </td>
+                    </th>
                     {results.map(r => {
                       const testResult = r.results?.find(tr => tr.testId === test.testId);
                       return (
@@ -561,7 +562,7 @@ export default function TestTab({ onRefresh }) {
 
                 {/* Summary Row */}
                 <tr className="bg-port-border/30">
-                  <td className="px-4 py-3 font-medium text-white">Total Score</td>
+                  <th scope="row" className="px-4 py-3 text-left font-medium text-white">Total Score</th>
                   {results.map(r => (
                     <td key={`${r.providerId}-${r.model}-score`} className="px-4 py-3">
                       {r.error ? (
@@ -598,15 +599,15 @@ export default function TestTab({ onRefresh }) {
                 return (
                   <div className="space-y-4">
                     <div>
-                      <h4 className="text-sm font-medium text-gray-400 mb-1">Prompt</h4>
+                      <h3 className="text-sm font-medium text-gray-400 mb-1">Prompt</h3>
                       <p className="text-white bg-port-card p-3 rounded">{test.prompt}</p>
                     </div>
                     <div>
-                      <h4 className="text-sm font-medium text-gray-400 mb-1">Expected Behavior</h4>
+                      <h3 className="text-sm font-medium text-gray-400 mb-1">Expected Behavior</h3>
                       <p className="text-port-success bg-port-card p-3 rounded whitespace-pre-wrap">{test.expectedBehavior}</p>
                     </div>
                     <div>
-                      <h4 className="text-sm font-medium text-gray-400 mb-1">Failure Signals</h4>
+                      <h3 className="text-sm font-medium text-gray-400 mb-1">Failure Signals</h3>
                       <p className="text-port-error bg-port-card p-3 rounded whitespace-pre-wrap">{test.failureSignals}</p>
                     </div>
 
@@ -620,9 +621,9 @@ export default function TestTab({ onRefresh }) {
 
                       return (
                         <div key={`${r.providerId}-${r.model}-response`}>
-                          <h4 className="text-sm font-medium text-gray-400 mb-1">
+                          <h3 className="text-sm font-medium text-gray-400 mb-1">
                             {r.model} Response {getResultIcon(testResult.result)}
-                          </h4>
+                          </h3>
                           <div className="bg-port-card p-3 rounded">
                             <p className="text-white whitespace-pre-wrap">{testResult.response}</p>
                             {testResult.reasoning && (
@@ -691,10 +692,10 @@ export default function TestTab({ onRefresh }) {
       )}
       {history.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+          <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
             <History size={18} />
             Recent Test Runs
-          </h3>
+          </h2>
           <div className="space-y-3">
             {history.map(run => (
               <div
@@ -727,10 +728,10 @@ export default function TestTab({ onRefresh }) {
       {/* Behavioral Feedback Stats */}
       {feedbackStats && feedbackStats.totalFeedback > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+          <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
             <TrendingUp size={18} className="text-port-accent-2" />
             Identity Validation
-          </h3>
+          </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             <div className="p-3 bg-port-bg rounded-lg text-center">
               <div className="text-2xl font-bold text-white">{feedbackStats.totalFeedback}</div>

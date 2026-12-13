@@ -61,8 +61,8 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           <option value="30">30d</option><option value="90">90d</option><option value="365">1y</option>
         </select>
         <InfoTooltip label="About quality history" placement="below" align="end" width={288}>
-          Daily snapshots (UTC), higher is healthier. Each category uses the newest qualifying run available that day. Runs carry forward for up to 30 days, and gaps mean no fresh evidence. The target is {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}. Coverage changes can move the overall mean. Category views include provisional assessments.
-          {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available full-sync peers; peer availability can change historical coverage.`}
+          Daily snapshots (UTC), higher is healthier. Each category value is its newest qualifying run as of that day. Runs carry forward for up to 30 days, and gaps mean no fresh evidence. The target is {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}. Coverage changes can move the overall mean. Category views include provisional assessments.
+          {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available sync peers; peer availability can change historical coverage.`}
         </InfoTooltip>
         <button type="button" aria-label="Show chart values" title="Chart values and coverage" aria-pressed={showValues} onClick={() => setShowValues(value => !value)}
           className={`shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center hover:text-port-accent ${showValues ? 'text-port-accent' : 'text-gray-400'}`}>

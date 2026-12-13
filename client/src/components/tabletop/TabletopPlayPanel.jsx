@@ -79,8 +79,14 @@ export default function TabletopPlayPanel({ game }) {
 
   const start = () => {
     setMoveError(null);
-    setHistory([engine.newMatch({ players: playerCount, seed })]);
     setPaused(false);
+    try {
+      setHistory([engine.newMatch({ players: playerCount, seed })]);
+    } catch (err) {
+      setHistory(null);
+      setMoveError(err.message);
+      setPaused(true);
+    }
   };
 
   const apply = (move) => {
@@ -98,9 +104,9 @@ export default function TabletopPlayPanel({ game }) {
   useEffect(() => {
     if (!botTurn || paused || !engine) return undefined;
     const timer = setTimeout(() => {
-      const move = chooseTabletopMove(engine, state, seatKind, tabletopDecisionRandom(state.seed, state.moves));
-      if (!move) return;
       try {
+        const move = chooseTabletopMove(engine, state, seatKind, tabletopDecisionRandom(state.seed, state.moves));
+        if (!move) return;
         const next = engine.applyMove(state, move);
         setHistory((h) => [...h, next]);
       } catch (err) {
@@ -177,6 +183,7 @@ export default function TabletopPlayPanel({ game }) {
         <p className="text-xs text-gray-500">The same seed replays the same shuffles and dice, so a match from Simulate can be replayed here.</p>
       </section>
 
+      {!state && moveError ? <p role="alert" className="text-sm text-port-error">{moveError}</p> : null}
       {state ? <MatchView engine={engine} state={state} seats={seats} onMove={apply} moveError={moveError} /> : null}
     </div>
   );

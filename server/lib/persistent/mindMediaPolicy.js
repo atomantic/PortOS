@@ -1,12 +1,12 @@
 /** Operator choices for text-only research drafts. A new provider is never
  * eligible merely because it appears in Media Gen's catalog. */
 import { z } from '../schema/index.js';
-import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES, GENERATION_MODE_LABELS, MEDIA_BACKEND_BILLING } from '../generationModes.js';
+import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES, mediaBackendDefinition } from '../generationModes.js';
 
 export const MIND_MEDIA_KINDS = ['image', 'video'];
 export const MIND_MEDIA_BACKENDS = [...new Set([...QUEUEABLE_IMAGE_MODES, ...VIDEO_GEN_MODES])];
 const modesByKind = { image: QUEUEABLE_IMAGE_MODES, video: VIDEO_GEN_MODES };
-const rule = z.enum(['off', 'allow', 'quota']);
+const rule = z.enum(['off', 'suggest', 'review', 'allow', 'quota']);
 const rules = z.object(Object.fromEntries(MIND_MEDIA_BACKENDS.map(id => [id, rule.optional()]))).strict();
 export const mindMediaPolicySchema = z.object({
   standalone: z.boolean().optional(),
@@ -14,31 +14,40 @@ export const mindMediaPolicySchema = z.object({
   video: rules.optional(),
 }).strict();
 
-// Only direct/qualified routes are enabled. In particular, Grok's ordinary
-// Media Gen availability is not evidence that unattended execution is safe.
-export const mindMediaAdapter = (kind, backend) => {
-  if (!modesByKind[kind]?.includes(backend)) return null;
-  if (backend === 'local' || backend === 'fal') return { quota: false };
-  return null;
-};
+export function mindMediaBackend(kind, backend) {
+  return Object.hasOwn(modesByKind, kind) && modesByKind[kind].includes(backend) ? mediaBackendDefinition(backend) : null;
+}
+
+export const canDispatchMindMedia = (kind, definition) => definition?.mindDirectDraftKinds?.includes(kind) === true;
+
+export function mindMediaRule(policy, kind, backend) {
+  return policy[kind]?.[backend] ?? mindMediaBackend(kind, backend)?.mindDefaultRule ?? 'suggest';
+}
 
 export function describeMindMediaBackends() {
-  return MIND_MEDIA_KINDS.flatMap(kind => modesByKind[kind].map(backend => ({
-    kind, backend, label: GENERATION_MODE_LABELS[backend],
-    available: Boolean(mindMediaAdapter(kind, backend)),
-    quota: mindMediaAdapter(kind, backend)?.quota === true,
-    metered: MEDIA_BACKEND_BILLING.find(entry => entry.id === backend)?.metered === true,
-  })));
+  return MIND_MEDIA_KINDS.flatMap(kind => modesByKind[kind].map(backend => {
+    const def = mindMediaBackend(kind, backend);
+    return {
+      kind, backend, label: def.label,
+      available: canDispatchMindMedia(kind, def),
+      defaultRule: def.mindDefaultRule ?? 'suggest',
+      metered: def.metered === true,
+    };
+  }));
 }
 
 export function normalizeMindMediaPolicy(raw) {
   const parsed = mindMediaPolicySchema.safeParse(raw ?? {});
-  const value = parsed.success ? parsed.data : null;
-  // Missing preserves the old per-account local-only path. Malformed stored
-  // policy fails closed, including Local.
-  return { standalone: value?.standalone === true,
-    image: { local: value ? 'allow' : 'off', ...value?.image },
-    video: { local: value ? 'allow' : 'off', ...value?.video } };
+  // Missing preserves the old per-account local-only dispatch path. Malformed
+  // stored policy fails closed for every route, including review proposals.
+  if (!parsed.success) {
+    const off = kind => Object.fromEntries(modesByKind[kind].map(id => [id, 'off']));
+    return { standalone: false, image: off('image'), video: off('video') };
+  }
+  const value = parsed.data;
+  return { standalone: value.standalone === true,
+    image: { local: 'allow', ...value.image },
+    video: { local: 'allow', ...value.video } };
 }
 
 export function mergeMindMediaPolicy(prior, patch) {

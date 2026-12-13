@@ -1853,8 +1853,9 @@ const guardedSettingsApp = (authority) => {
   app.use((req, _res, next) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: authority === 'local' ? '127.0.0.1' : '192.0.2.10', configurable: true });
     // authGate supplies this verified context for both human and agent sessions.
-    req.portosAuthContext = authority === 'session'
-      ? { enabled: true, authenticated: true, method: 'session' }
+    const session = authority === 'session' || authority === 'agent';
+    req.portosAuthContext = session
+      ? { enabled: true, authenticated: true, method: 'session', ...(authority === 'agent' && { sessionLabel: 'agent' }) }
       : { enabled: false, authenticated: false, method: null };
     next();
   });
@@ -1890,8 +1891,37 @@ describe('backup settings operator authority', () => {
 // A generic settings PUT replaces the whole voice root. Even an empty or null
 // value can reset protected instructions; it is not the dedicated deep-merge API.
 describe('generic voice settings operator authority', () => {
-  const original = { stt: { endpoint: 'https://example.com/trusted-stt' }, llm: { systemPrompt: 'Synthetic trusted instructions', tools: { enabled: false } }, tts: { rate: 1 } };
+  const original = {
+    enabled: true,
+    stt: { engine: 'whisper', endpoint: 'https://example.com/trusted-stt', modelPath: '/example/model.bin' },
+    llm: { systemPrompt: 'Synthetic trusted instructions', tools: { enabled: false } },
+    tts: { engine: 'piper', rate: 1, piper: { voice: 'example-voice', voicePath: '/example/voice.onnx' } },
+    facetime: { targetHandle: 'contact@example.com', targetName: 'Example Contact' },
+    realtime: { home: '/example/voice-runtime' },
+  };
   beforeEach(() => { store = { voice: structuredClone(original) }; vi.clearAllMocks(); });
+
+  it('projects the saved voice slice for a password-free remote caller', async () => {
+    store.theme = 'dark';
+    const response = await request(guardedSettingsApp('remote')).get('/api/settings');
+    expect(response.status).toBe(200);
+    expect(response.body.theme).toBe('dark');
+    expect(response.body.voice).toEqual({
+      enabled: true,
+      stt: { engine: 'whisper' },
+      vad: {},
+      llm: { fastPath: null, personality: null },
+      tts: { engine: 'piper', voice: 'example-voice', rate: 1 },
+    });
+    expect(store.voice).toEqual(original);
+  });
+
+  it.each(['local', 'session', 'agent'])('returns the full saved voice slice to a %s operator', async (authority) => {
+    const response = await request(guardedSettingsApp(authority)).get('/api/settings');
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.body.voice).toEqual(original);
+  });
 
   it.each([
     { stt: { endpoint: 'https://example.com/other-stt' } },

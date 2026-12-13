@@ -56,3 +56,10 @@ it('offers preserved historical categories without treating them as active check
   expect(await screen.findByText('42/100')).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Other / previous: old-audit' })).toBeInTheDocument();
 });
+
+it('describes history as newest-run values from available sync peers', async () => {
+  getAppQualityHistory.mockResolvedValueOnce({ totalCategories: 1, points: [], federation: { available: 2 } });
+  render(<MemoryRouter><AppQualityHistory appId="portos-default" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'About quality history' }));
+  expect(await screen.findByText(/newest qualifying run as of that day/)).toHaveTextContent('Includes 2 available sync peers');
+});

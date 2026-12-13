@@ -66,6 +66,28 @@ vi.mock('../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
+const failures = vi.hoisted(() => ({ newMatch: null, bot: null }));
+vi.mock('../lib/tabletop.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    createTabletopEngine: (...args) => {
+      const engine = actual.createTabletopEngine(...args);
+      return {
+        ...engine,
+        newMatch: (options) => {
+          if (failures.newMatch) throw new Error(failures.newMatch);
+          return engine.newMatch(options);
+        },
+      };
+    },
+    chooseTabletopMove: (...args) => {
+      if (failures.bot) throw new Error(failures.bot);
+      return actual.chooseTabletopMove(...args);
+    },
+  };
+});
+
 import * as api from '../services/apiTabletop.js';
 import { listDecks } from '../services/apiDecks.js';
 import { downloadBlob } from '../lib/downloadBlob';
@@ -84,7 +106,10 @@ const renderAt = (path) => render(
 );
 
 describe('Tabletop page', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(failures, { newMatch: null, bot: null });
+  });
 
   it('lists games and creates a new one', async () => {
     renderAt('/tabletop');
@@ -197,6 +222,24 @@ describe('Tabletop page', () => {
     fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
     fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
     expect(await screen.findByText('P1 plays Storm Surge')).toBeInTheDocument();
+  });
+
+  it('shows why a match could not start', async () => {
+    failures.newMatch = 'setup exploded';
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('setup exploded');
+  });
+
+  it('pauses the bots and shows why when the bot lookahead fails', async () => {
+    failures.bot = 'lookahead exploded';
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.change(await screen.findByLabelText('Player 1'), { target: { value: 'greedy' } });
+    fireEvent.click(screen.getByRole('button', { name: /start match/i }));
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('lookahead exploded');
+    expect(screen.getByRole('button', { name: /resume bots/i })).toBeInTheDocument();
   });
 
   it('points to the rules spec when there is none to play', async () => {

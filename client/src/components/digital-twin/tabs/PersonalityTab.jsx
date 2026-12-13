@@ -172,7 +172,7 @@ function RunDetail({ run }) {
       )}
       <AlignmentSection run={run} />
       <div>
-        <h4 className="text-sm font-medium text-gray-400 mb-2">Per-trait self-observations</h4>
+        <h3 className="text-sm font-medium text-gray-400 mb-2">Per-trait self-observations</h3>
         <ul className="space-y-2">
           {Object.entries(run.traits || {}).map(([key, t]) => (
             <li key={key} className="text-sm">
@@ -390,7 +390,7 @@ export default function PersonalityTab() {
 
       {/* Provider selection */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
-        <h3 className="font-semibold text-white mb-4">Select Providers & Models</h3>
+        <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
         <div className="space-y-3 max-h-64 overflow-y-auto">
           {providersResource.state === 'error' && (
             <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
@@ -477,7 +477,7 @@ export default function PersonalityTab() {
       {/* Options */}
       {showOptions && (
         <div className="bg-port-card rounded-lg border border-port-border p-4 space-y-4">
-          <h3 className="font-semibold text-white">Options</h3>
+          <h2 className="font-semibold text-white">Options</h2>
           {settingsError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={loadData} />}
           {providersResource.state === 'error' && (
             <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
@@ -552,7 +552,7 @@ export default function PersonalityTab() {
       {results.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
           <div className="p-4 border-b border-port-border">
-            <h3 className="font-semibold text-white">Results</h3>
+            <h2 className="font-semibold text-white">Results</h2>
           </div>
           <div className="p-4 space-y-6">
             {results.map((run) => (
@@ -570,17 +570,18 @@ export default function PersonalityTab() {
         <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
           <div className="p-4 border-b border-port-border flex items-center gap-2">
             <GitCompareArrows size={18} className="text-port-accent" />
-            <h3 className="font-semibold text-white">Compare ({compareRuns.length} runs)</h3>
+            <h2 className="font-semibold text-white">Compare ({compareRuns.length} runs)</h2>
           </div>
           <div className="p-4 space-y-4">
             <TraitRadar runs={compareRuns} height={360} />
             <div className="overflow-x-auto -mx-4 sm:mx-0">
               <table className="w-full min-w-[480px]">
+                <caption className="sr-only">Trait scores and twin alignment by run</caption>
                 <thead>
                   <tr className="border-b border-port-border">
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-400">Trait</th>
+                    <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-400">Trait</th>
                     {compareRuns.map((r) => (
-                      <th key={r.runId} className="px-4 py-2 text-left text-sm font-medium text-gray-400">
+                      <th key={r.runId} scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-400">
                         {seriesLabel(r)}
                       </th>
                     ))}
@@ -589,7 +590,7 @@ export default function PersonalityTab() {
                 <tbody>
                   {compareTraitKeys.map((key) => (
                     <tr key={key} className="border-b border-port-border last:border-b-0">
-                      <td className="px-4 py-2 text-sm text-white">{humanizeTrait(key)}</td>
+                      <th scope="row" className="px-4 py-2 text-left text-sm font-normal text-white">{humanizeTrait(key)}</th>
                       {compareRuns.map((r) => {
                         const score = r.traits?.[key]?.score;
                         return (
@@ -601,7 +602,7 @@ export default function PersonalityTab() {
                     </tr>
                   ))}
                   <tr className="bg-port-border/30">
-                    <td className="px-4 py-2 text-sm font-medium text-white">Twin alignment</td>
+                    <th scope="row" className="px-4 py-2 text-left text-sm font-medium text-white">Twin alignment</th>
                     {compareRuns.map((r) => (
                       <td key={r.runId} className="px-4 py-2 text-sm">
                         {r.alignment ? (
@@ -626,10 +627,10 @@ export default function PersonalityTab() {
       {history.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-1">
-            <h3 className="font-semibold text-white flex items-center gap-2">
+            <h2 className="font-semibold text-white flex items-center gap-2">
               <History size={18} />
               Past Runs
-            </h3>
+            </h2>
             <span className="text-xs text-gray-500">Select 2+ to compare</span>
           </div>
           <div className="space-y-2 mt-3">

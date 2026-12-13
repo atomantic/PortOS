@@ -28,7 +28,7 @@ function ProfileCard({ title, profile, accent }) {
   if (!profile) return null;
   return (
     <div className="bg-port-bg rounded-lg border border-port-border p-4">
-      <h4 className={`text-sm font-semibold mb-3 ${accent}`}>{title}</h4>
+      <h3 className={`text-sm font-semibold mb-3 ${accent}`}>{title}</h3>
       <div className="grid grid-cols-2 gap-2 mb-3">
         {SCALE_FIELDS.map(({ key, label, suffix }) => (
           profile[key] != null && (
@@ -237,7 +237,7 @@ export default function VoiceStyleTab({ onRefresh }) {
 
           {Array.isArray(result.differences) && result.differences.length > 0 && (
             <div>
-              <h4 className="text-sm font-semibold text-white mb-2">Key differences</h4>
+              <h3 className="text-sm font-semibold text-white mb-2">Key differences</h3>
               <div className="space-y-2">
                 {result.differences.map((d, i) => (
                   <div key={i} className="bg-port-bg rounded-lg border border-port-border p-3">
@@ -259,7 +259,7 @@ export default function VoiceStyleTab({ onRefresh }) {
 
           {result.suggestedCommunicationProfile && (
             <div className="bg-port-bg rounded-lg border border-port-accent/30 p-4">
-              <h4 className="text-sm font-semibold text-white mb-2">Suggested voice profile</h4>
+              <h3 className="text-sm font-semibold text-white mb-2">Suggested voice profile</h3>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-300 mb-3">
                 {result.suggestedCommunicationProfile.formality != null && (
                   <span><span className="text-gray-500">Formality:</span> {result.suggestedCommunicationProfile.formality}/10</span>

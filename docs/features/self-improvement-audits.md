@@ -11,7 +11,7 @@ default, so a fresh install spends nothing until you press Run or pick a cadence
 
 Filed forge issues use short, human-readable titles; the issue number or key is
 the ID. Category labels (`code-quality`, `bug`, `tests`, …) and distinct metric
-labels (`cognitive-load`, `structural-drift`, `runtime-safety`, …) make the
+labels (`code-simplification`, `reliability-error-handling`, `api-contract`, …) make the
 backlog filterable without encoding metadata in titles. PLAN.md keeps its
 existing slugged checklist IDs.
 

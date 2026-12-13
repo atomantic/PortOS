@@ -38,9 +38,9 @@ export function SuiteModelResponses({ item, results, resultIcon, label, renderBo
     if (!tr) return null;
     return (
       <div key={`${r.providerId}-${r.model}-resp`}>
-        <h4 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
+        <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
           {r.model} {label} {resultIcon(tr.result)}
-        </h4>
+        </h3>
         {body(tr)}
       </div>
     );
@@ -132,10 +132,10 @@ export default function TwinEvaluationSuitePanel({
     <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
       <div className="p-4 border-b border-port-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h3 className="font-semibold text-white flex items-center gap-2">
+          <h2 className="font-semibold text-white flex items-center gap-2">
             <HeaderIcon className="w-5 h-5 text-port-accent" />
             {title}
-          </h3>
+          </h2>
           <p className="text-xs text-gray-500 mt-1">{description}</p>
         </div>
         <button
@@ -177,11 +177,12 @@ export default function TwinEvaluationSuitePanel({
           {results.length > 0 && (
             <div className="overflow-x-auto -mx-4 sm:mx-0">
               <table className="w-full min-w-[500px]">
+                <caption className="sr-only">{title} results by model</caption>
                 <thead>
                   <tr className="border-b border-port-border">
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-400">{itemLabel}</th>
+                    <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">{itemLabel}</th>
                     {results.map(r => (
-                      <th key={`${r.providerId}-${r.model}`} className="px-4 py-3 text-left text-sm font-medium text-gray-400">
+                      <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
                         {r.model}
                       </th>
                     ))}
@@ -193,7 +194,7 @@ export default function TwinEvaluationSuitePanel({
                       key={item.testId}
                       className="border-b border-port-border last:border-b-0 hover:bg-port-border/30"
                     >
-                      <td className="px-4 py-3">
+                      <th scope="row" className="px-4 py-3 text-left font-normal">
                         <button
                           onClick={() => setExpanded(expanded === item.testId ? null : item.testId)}
                           className="flex items-center gap-2 text-sm text-white text-left"
@@ -201,7 +202,7 @@ export default function TwinEvaluationSuitePanel({
                           {expanded === item.testId ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           {item.testId}. {item.testName}
                         </button>
-                      </td>
+                      </th>
                       {results.map(r => {
                         const tr = r.results?.find(x => x.testId === item.testId);
                         return (
@@ -224,7 +225,7 @@ export default function TwinEvaluationSuitePanel({
 
                   {/* Summary row */}
                   <tr className="bg-port-border/30">
-                    <td className="px-4 py-3 font-medium text-white">{scoreLabel}</td>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-white">{scoreLabel}</th>
                     {results.map(r => (
                       <td key={`${r.providerId}-${r.model}-score`} className="px-4 py-3">
                         {r.error ? (
@@ -261,10 +262,10 @@ export default function TwinEvaluationSuitePanel({
           {/* History */}
           {history.length > 0 && (
             <div className="p-4 border-t border-port-border">
-              <h4 className="font-semibold text-white mb-3 flex items-center gap-2 text-sm">
+              <h3 className="font-semibold text-white mb-3 flex items-center gap-2 text-sm">
                 <History size={16} />
                 {historyTitle}
-              </h4>
+              </h3>
               <div className="space-y-2">
                 {history.map(entry => (
                   <div key={entry.runId} className="flex items-center justify-between p-3 rounded bg-port-bg">

@@ -45,9 +45,25 @@ function HealthTile({ icon: Icon, iconColor, label, metrics, onClick }) {
   );
 }
 
+function BirthDatePrompt({ tone = 'text-gray-500', ...props }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-wrap items-center gap-3" {...props}>
+      <p className={`text-sm ${tone}`}>Death clock unavailable — birth date not set.</p>
+      <button
+        type="button"
+        onClick={() => navigate('/meatspace/age')}
+        className="border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11"
+      >
+        Set birth date
+      </button>
+    </div>
+  );
+}
+
 function CompactCountdown({ deathDate, lifeExpectancy, percentComplete, lev }) {
   if (!deathDate) {
-    return <p className="text-gray-500 text-sm">Death clock unavailable. Set birth date in Digital Twin &gt; Goals.</p>;
+    return <BirthDatePrompt />;
   }
 
   return (
@@ -98,7 +114,6 @@ function CompactCountdown({ deathDate, lifeExpectancy, percentComplete, lev }) {
 }
 
 function CompactLEV({ lev }) {
-  if (!lev) return null;
   const { ageAtLEV, yearsToLEV, onTrack, adjustedLifeExpectancy } = lev;
   const margin = Math.round((adjustedLifeExpectancy - ageAtLEV) * 10) / 10;
 
@@ -207,9 +222,9 @@ export default function OverviewTab() {
     <div className="space-y-4">
       {/* Row 1 — Hero: Death Clock + LEV */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-port-card border border-port-border rounded-xl p-4">
+        <div className={`${lev ? 'lg:col-span-2' : 'lg:col-span-3'} bg-port-card border border-port-border rounded-xl p-4`}>
           {deathClock?.error ? (
-            <p role="alert" className="text-port-warning">{deathClock.error}</p>
+            <BirthDatePrompt role="alert" tone="text-port-warning" />
           ) : (
             <CompactCountdown
               deathDate={deathClock?.deathDate}
@@ -219,9 +234,11 @@ export default function OverviewTab() {
             />
           )}
         </div>
-        <div className="bg-port-card border border-port-border rounded-xl p-4">
-          <CompactLEV lev={lev} />
-        </div>
+        {lev && (
+          <div className="bg-port-card border border-port-border rounded-xl p-4">
+            <CompactLEV lev={lev} />
+          </div>
+        )}
       </div>
 
       {/* Row 2 — Vitals */}
@@ -319,7 +336,7 @@ export default function OverviewTab() {
             icon={Calendar}
             iconColor="text-port-accent"
             label="Life Calendar"
-            onClick={() => navigate('/meatspace/calendar')}
+            onClick={() => navigate('/calendar/lifetime')}
             metrics={[
               { label: 'Saturdays left', value: formatCount(calendar.stats.remaining.saturdays) },
               { label: 'Weeks left', value: formatCount(calendar.stats.remaining.weeks) },

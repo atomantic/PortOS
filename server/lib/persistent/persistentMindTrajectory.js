@@ -382,17 +382,24 @@ function resolveRollupSummaryState({ rollups, mindId, promptVersion, older, orde
     summaryState = 'gap';
   } else if (hasOmittedHistory) {
     const stale = selectedRollups.some((rollup) => rollup.provenance.promptVersion !== promptVersion);
-    const failed = selectedRollups.some((rollup) => rollup.status === 'failed');
+    // A failed attempt that a later ready rollup already covers is history, not
+    // the current state: incremental summaries are cumulative, so the retry
+    // sealed that range. Only an uncovered failure means context is missing.
+    const coveredByReady = (selected) => effectiveReadyRollups.some((rollup) => (
+      selected.source.fromSequence >= rollup.source.fromSequence
+        && selected.source.toSequence <= rollup.source.toSequence
+    ));
+    const failed = selectedRollups.some((rollup) => rollup.status === 'failed' && !coveredByReady(rollup));
     const everyOlderEventCovered = older.every((event) => effectiveReadyRollups.some((rollup) => (
       event.sequence >= rollup.source.fromSequence && event.sequence <= rollup.source.toSequence
     )));
-    const everySelectedRangeCovered = selectedRollups.every((selected) => effectiveReadyRollups.some((rollup) => (
-      selected.source.fromSequence >= rollup.source.fromSequence
-        && selected.source.toSequence <= rollup.source.toSequence
-    )));
+    const everySelectedRangeCovered = selectedRollups.every(coveredByReady);
     if (effectiveReadyRollups.length > 0 && everyOlderEventCovered && everySelectedRangeCovered) summaryState = 'ready';
     else if (failed) summaryState = 'failed';
     else if (stale) summaryState = 'stale';
+    // Events that left the recent window since the last seal are summarized on
+    // the next wake. Between wakes that tail is expected, not a fault.
+    else if (effectiveReadyRollups.length > 0 && everySelectedRangeCovered) summaryState = 'pending';
   }
 
   const summaryLines = effectiveReadyRollups

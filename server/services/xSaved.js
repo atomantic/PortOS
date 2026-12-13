@@ -927,9 +927,6 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
     if (watch.triage !== 'mind' || !watch.allowMindRenders) {
       throw new ServerError('Mind draft renders are off for this X account. Record a note instead.', { status: 403, code: 'X_SAVED_RENDER_DISABLED' });
     }
-    if (!review && backend && !['local', 'grok'].includes(backend) && !watch.allowMindHostedRenders) {
-      throw new ServerError('Hosted Mind drafts are off for this X account.', { status: 403, code: 'X_SAVED_HOSTED_RENDER_DISABLED' });
-    }
     const row = await requirePostRow(accountId, remoteId);
     const existing = (row.actions || []).find(entry => entry.ref?.mediaJobId || entry.ref?.proposalId);
     if (existing) return { status: existing.ref.proposalId ? 'already-proposed' : 'already-queued', ...existing.ref, link: existing.ref.proposalId ? '/review' : '/media/history' };
@@ -937,7 +934,7 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
       throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
     }
     const { queueMindMediaDraft } = await import('./persistent/mindMediaDrafts.js');
-    const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review });
+    const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review, allowHosted: watch.allowMindHostedRenders });
     const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind, backend: receipt.backend };
     const entry = { action: `${receipt.proposalId ? 'propose' : 'render'}-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
     await query(

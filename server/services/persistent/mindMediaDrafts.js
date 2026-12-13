@@ -1,28 +1,37 @@
 /** Shared Mind draft entry point and dispatch policy. No provider or billing
  * fallback. Only trusted service calls stamp the existing Research marker. */
 import { ServerError } from '../../lib/errorHandler.js';
-import { mindMediaAdapter, normalizeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
+import { canDispatchMindMedia, mindMediaBackend, mindMediaRule, normalizeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
 import { FAL_DEFAULT_TEXT_VIDEO_MODEL } from '../../lib/falVideoModels.js';
 import { FAL_IMAGE_DEFAULT_MODEL } from '../../lib/falImageModels.js';
 
+// Providers with non-default model, duration, or accelerator parameters
+// declare them here. All requests still use the regular Media Gen validation.
+const requestDefaults = {
+  local: { video: { fps: 24, numFrames: 97 } },
+  fal: { image: { cloudModel: FAL_IMAGE_DEFAULT_MODEL }, video: { falModelId: FAL_DEFAULT_TEXT_VIDEO_MODEL, falDuration: 6 } },
+};
+
 const deny = (message) => new ServerError(message, { status: 403, code: 'MIND_MEDIA_HELD' });
 
-export function evaluateMindMediaDraft(rawPolicy, { kind, backend, standalone = false }, quotaDecision) {
+export function evaluateMindMediaDraft(rawPolicy, { kind, backend, standalone = false }) {
   const policy = normalizeMindMediaPolicy(rawPolicy);
   if (standalone && !policy.standalone) return 'Standalone Mind drafts are off.';
-  const adapter = mindMediaAdapter(kind, backend);
-  if (!adapter) return 'This provider is not qualified for unattended Mind drafts.';
-  const rule = policy[kind]?.[backend];
+  const adapter = mindMediaBackend(kind, backend);
+  if (!canDispatchMindMedia(kind, adapter)) return 'This provider is not qualified for unattended Mind drafts.';
+  const rule = mindMediaRule(policy, kind, backend);
   if (rule === 'allow') return null;
-  if (rule === 'quota' && adapter.quota && quotaDecision?.decision === 'matches') return null;
   if (rule === 'quota') return 'This provider has no verified allowance that matches the rule.';
   return 'This provider is off for Mind drafts.';
 }
 
-async function assertAllowed(input) {
+async function readMediaPolicy() {
   const { getConfig } = await import('../cos/cosState.js');
-  const config = await getConfig();
-  const reason = evaluateMindMediaDraft(config?.persistentMindWakeSignals?.mediaPolicy, input);
+  return (await getConfig())?.persistentMindWakeSignals?.mediaPolicy;
+}
+
+function assertAllowed(policy, input) {
+  const reason = evaluateMindMediaDraft(policy, input);
   if (reason) throw deny(reason);
 }
 
@@ -40,21 +49,28 @@ export async function assertMindMediaDispatch(job, params) {
   } else if (backend !== 'local' && !mindMediaOrigin?.standalone) {
     throw deny('The approved hosted draft source is missing.');
   }
-  await assertAllowed({ kind: job.kind, backend, standalone: mindMediaOrigin?.standalone === true });
+  assertAllowed(await readMediaPolicy(), { kind: job.kind, backend, standalone: mindMediaOrigin?.standalone === true });
 }
 
-export async function queueMindMediaDraft({ kind, backend = 'local', prompt, accountId, remoteId, standalone = false, review = false }) {
-  if (backend === 'grok' || review === true) {
+export async function queueMindMediaDraft({ kind, backend = 'local', prompt, accountId, remoteId, standalone = false, review = false, allowHosted = false }) {
+  const def = mindMediaBackend(kind, backend);
+  if (!def) throw deny('This provider does not support this media type.');
+  const rawPolicy = await readMediaPolicy();
+  const policy = normalizeMindMediaPolicy(rawPolicy);
+  if (standalone && !policy.standalone) throw deny('Standalone Mind drafts are off.');
+  const rule = mindMediaRule(policy, kind, backend);
+  if (rule === 'off') throw deny('This provider is off for Mind drafts.');
+  // Review-only defaults (Grok) also protect legacy stored values such as
+  // "allow". A proposal only opens editable text, never a renderer.
+  if (review || rule === 'review' || (rule === 'allow' && def.mindDefaultRule === 'review')) {
     if (!standalone && (!accountId || !remoteId)) throw deny('The proposal has no approved source.');
-    if (standalone) {
-      const { getConfig } = await import('../cos/cosState.js');
-      const policy = normalizeMindMediaPolicy((await getConfig())?.persistentMindWakeSignals?.mediaPolicy);
-      if (!policy.standalone) throw deny('Standalone Mind drafts are off.');
-    }
     const { proposeMindRender } = await import('./mindRenderProposals.js');
     return proposeMindRender({ kind, backend, prompt, accountId, remoteId });
   }
-  await assertAllowed({ kind, backend, standalone });
+  if (accountId && backend !== 'local' && !allowHosted) {
+    throw new ServerError('Hosted Mind drafts are off for this X account.', { status: 403, code: 'X_SAVED_HOSTED_RENDER_DISABLED' });
+  }
+  assertAllowed(rawPolicy, { kind, backend, standalone });
   const options = { mindResearch: true, ...(standalone || accountId ? { mindMediaOrigin: standalone ? { standalone: true } : { accountId } } : {}) };
   let queued;
   if (kind === 'image') {
@@ -62,14 +78,14 @@ export async function queueMindMediaDraft({ kind, backend = 'local', prompt, acc
       import('../imageGen/submitJob.js'), import('../../lib/imageGenValidation.js'),
     ]);
     const data = generateSchema.parse({ mode: backend, prompt, width: 768, height: 768,
-      ...(backend === 'fal' ? { cloudModel: FAL_IMAGE_DEFAULT_MODEL } : {}) });
+      ...requestDefaults[backend]?.image });
     queued = (await executeImageGenerate(data, {}, options)).body;
   } else {
     const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
       import('../videoGen/submitJob.js'), import('../../lib/videoGenValidation.js'),
     ]);
     const data = generateBodySchema.parse({ backend, mode: 'text', prompt, width: 768, height: 512,
-      ...(backend === 'fal' ? { falModelId: FAL_DEFAULT_TEXT_VIDEO_MODEL, falDuration: 6 } : { fps: 24, numFrames: 97 }) });
+      ...requestDefaults[backend]?.video });
     queued = await submitVideoGenJob(data, {}, options);
   }
   if (!queued?.jobId) throw new ServerError('Media Gen did not return a queue receipt', { status: 502, code: 'MIND_MEDIA_NOT_QUEUED' });

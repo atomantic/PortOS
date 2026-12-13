@@ -144,7 +144,7 @@ export default function PersistentMindVisibilityPanel({ visibility, error, loadi
                         <strong>{item.id}</strong>
                         <span className="text-port-text-muted"> · Dependencies: {item.dependencies?.status || 'unknown'}</span>
                         {[['Node.js', item.engines?.node], [item.engines?.packageManager?.name, item.engines?.packageManager]].filter(([, engine]) => engine?.required).map(([name, engine]) => (
-                          <p key={name}>{name}: requires <code>{engine.required}</code> · detected <code>{engine.actual || 'not verified'}</code> ({engine.status})</p>
+                          <p key={name}>{name}: requires <code>{engine.required}</code> · detected <code>{engine.actual || 'not verified'}</code> ({engine.drift === 'newer-patch' ? 'compatible, newer patch than pinned' : engine.status})</p>
                         ))}
                       </div>
                     ))}

@@ -77,3 +77,22 @@ describe('TwinEvaluationSuitePanel load states', () => {
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
 });
+
+describe('TwinEvaluationSuitePanel results table', () => {
+  it('exposes a named table with column and row headers', async () => {
+    const suite = makeSuite({
+      getTests: vi.fn().mockResolvedValue([{ testId: 1, testName: 'Trolley' }]),
+      runTests: vi.fn().mockResolvedValue({
+        results: [{ providerId: 'p1', model: 'm1', score: 1, aligned: 1, total: 1, results: [] }],
+      }),
+    });
+    renderPanel(suite);
+
+    await userEvent.click(await screen.findByRole('button', { name: /run dilemmas/i }));
+
+    expect(await screen.findByRole('table', { name: 'Values-Alignment Tests results by model' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'm1' })).toHaveAttribute('scope', 'col');
+    expect(screen.getByRole('rowheader', { name: /trolley/i })).toHaveAttribute('scope', 'row');
+    expect(screen.getByRole('rowheader', { name: 'Alignment Score' })).toHaveAttribute('scope', 'row');
+  });
+});

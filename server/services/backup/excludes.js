@@ -17,8 +17,8 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'settings/suno-mcp.oauth.enc', suffixGlob: true, archiveCategory: 'settings', reason: 'Machine-local Suno OAuth credentials — reauthorized per host', atomicTemp: true },
   { path: 'spotify/tokens.json', reason: 'Machine-local Spotify OAuth tokens — reauthorized per host', atomicTemp: true, tempReason: 'Unpublished Spotify OAuth token writes' },
   { path: 'spotify/cache', kind: 'directory', reason: 'Machine-local Spotify raw response cache' },
-  // Sessions are excluded from exports. Historically the restore filter omits this path.
-  { path: 'messages/sessions', kind: 'directory', restore: false, archiveCategory: 'messages', reason: 'Machine-local chat bridge logins — a restored copy would be a live login, so restores re-pair' },
+  // Sessions are excluded from exports and local sessions must survive restoring another machine's snapshot.
+  { path: 'messages/sessions', kind: 'directory', archiveCategory: 'messages', reason: 'Machine-local chat bridge logins — excluded from exports and preserved during restore' },
   { path: 'jira.json', reason: 'Machine-local Jira API token — never export credentials', atomicTemp: true, tempReason: 'Unpublished Jira API token writes' },
   { path: 'datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', atomicTemp: true, tempReason: 'Unpublished DataDog credential writes' },
   { path: 'auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', atomicTemp: true, tempReason: 'Unpublished authentication session writes' },

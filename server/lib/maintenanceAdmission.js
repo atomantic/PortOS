@@ -134,7 +134,10 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       }
     }
   };
-  const assertOpen = () => { if (held()) throw error(status().state === 'unavailable' ? 'MAINTENANCE_UNAVAILABLE' : 'MAINTENANCE_HELD'); };
+  const assertOpen = () => {
+    const { state } = status();
+    if (state !== 'normal') throw error(state === 'unavailable' ? 'MAINTENANCE_UNAVAILABLE' : 'MAINTENANCE_HELD');
+  };
   const currentId = () => context.getStore()?.id ?? null;
   const admit = (kind, resource = '', { continuation = false, parentId = null, parentKinds = null, reconnect = false, reconnectFinished = false, refuseIf } = {}) => {
     if (kind === 'agent' || kind === 'runner') {
@@ -311,10 +314,6 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   // operation whose async context it inherited. Once that reservation is gone the
   // work is detached, exactly like work with no ambient operation: running it
   // through a dead parent would only throw "parent already settled".
-  const ambientOperationLive = () => {
-    const { id, owner } = context.getStore() ?? {};
-    return Boolean(id) && read().operations.some(op => op.id === id && sameOwner(op, owner));
-  };
   // `lazyWhenOwnedBy` lists long-lived ambient kinds (agent, runner) whose own live row
   // already fences maintenance for everything they run. High-frequency publications under
   // them would otherwise pay two fsynced journal transactions each (#17649), so no row is
@@ -325,7 +324,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   const lazyKey = (id, owner) => `${id}:${owner?.pid}:${owner?.startedAt}`;
   const ambientOperationKind = () => {
     const { id, owner } = context.getStore() ?? {};
-    return read().operations.find(op => op.id === id && sameOwner(op, owner))?.kind;
+    return id ? read().operations.find(op => op.id === id && sameOwner(op, owner))?.kind : undefined;
   };
   const materializeInflight = (id, owner) => {
     const entry = inflightLazy.get(lazyKey(id, owner));
@@ -359,9 +358,12 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       }
     }
   };
-  const continueSettlement = (fn, { hasStarted, lazyWhenOwnedBy } = {}) => !ambientOperationLive() ? fn()
-    : lazyWhenOwnedBy?.includes(ambientOperationKind()) ? runLazy(fn, hasStarted)
+  const continueSettlement = (fn, { hasStarted, lazyWhenOwnedBy } = {}) => {
+    const kind = ambientOperationKind();
+    if (!kind) return fn();
+    return lazyWhenOwnedBy?.includes(kind) ? runLazy(fn, hasStarted)
       : run('settlement', 'Output publication', fn, { continuation: true, hasStarted });
+  };
   const run = async (kind, resource, fn, options) => {
     const permit = admit(kind, resource, options);
     try { return await permit.run(fn); }

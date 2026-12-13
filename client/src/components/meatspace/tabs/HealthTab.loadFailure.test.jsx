@@ -44,7 +44,7 @@ describe('HealthTab metric catalog load', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the health metric list');
     expect(screen.queryByText('Core Vitals')).toBeNull();
-    expect(screen.getByText('Workouts')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^Workouts/ })).toBeTruthy();
 
     getAvailableHealthMetrics.mockResolvedValueOnce([{ name: 'heart_rate' }]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -69,7 +69,7 @@ describe('HealthTab metric catalog load', () => {
     renderTab();
 
     await waitFor(() => expect(getAvailableHealthMetrics).toHaveBeenCalled());
-    expect(await screen.findByText('Workouts')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /^Workouts/ })).toBeTruthy();
     expect(screen.queryByText('Core Vitals')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -81,5 +81,21 @@ describe('HealthTab metric catalog load', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load workouts. Retry.');
     expect(await screen.findByText('Core Vitals')).toBeTruthy();
+  });
+});
+
+describe('HealthTab workout list', () => {
+  it('shows the total and reveals older workouts on demand', async () => {
+    getAvailableHealthMetrics.mockResolvedValue([]);
+    getWorkouts.mockResolvedValue({
+      workouts: Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, date: '2026-01-01', type: `Workout ${i}` })),
+    });
+    renderTab();
+
+    expect(await screen.findByRole('heading', { name: 'Workouts (10)' })).toBeTruthy();
+    expect(screen.queryByText('Workout 9')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(screen.getByText('Workout 9')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 });
