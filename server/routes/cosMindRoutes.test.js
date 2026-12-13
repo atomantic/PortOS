@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { sealMindBundle } from '../lib/mindBundleCrypto.js';
 
 const mocks = vi.hoisted(() => ({
   readPersistentMindEvents: vi.fn(),
   readPersistentMindHistory: vi.fn(),
+  appendMindEvent: vi.fn(async () => ({ appended: true })),
   loadState: vi.fn(),
   readResponsibilities: vi.fn(),
   getPersistentMindState: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
   const { EventEmitter } = await import('node:events');
   mocks.runEventLogEvents = new EventEmitter();
   return {
+    appendMindEvent: mocks.appendMindEvent,
     readPersistentMindEvents: mocks.readPersistentMindEvents,
     readPersistentMindHistory: mocks.readPersistentMindHistory,
     runEventLogEvents: mocks.runEventLogEvents,
@@ -787,6 +790,39 @@ describe('persistent mind routes', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('MIND_BUNDLE_SCOPE_UNREADABLE');
     expect(res.body.error).toContain('memories');
+  });
+
+  it('reports committed memories when a memory-only apply stops mid-import', async () => {
+    const passphrase = 'an example bundle passphrase';
+    const memories = ['Already here', 'Saved before failure', 'Failed to save'].map(content => ({
+      type: 'fact',
+      content,
+      protection: 'important',
+    }));
+    const bundle = await sealMindBundle({
+      passphrase,
+      scopes: ['memories'],
+      entries: [{ name: 'memories.json', data: JSON.stringify({ memories }) }],
+    });
+    mocks.readAllProtectedPersistentMindMemories.mockResolvedValueOnce([memories[0]]);
+    mocks.createPersistentMindMemory.mockResolvedValueOnce(memories[1]).mockRejectedValueOnce(new Error('write failed'));
+    mocks.appendMindEvent.mockRejectedValueOnce(new Error('event publication failed'));
+
+    const res = await post('/mind/bundle/apply', { bundle, passphrase, choices: { memories: 'use-imported' } });
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({
+      code: 'MIND_BUNDLE_PARTIAL_APPLY',
+      context: {
+        applied: [],
+        kept: ['memories'],
+        memories: { imported: 1, skipped: 1 },
+        failedGroup: 'memories',
+      },
+    });
+    expect(mocks.appendMindEvent).toHaveBeenCalledExactlyOnceWith({
+      kind: 'mind.bundle.applied',
+      data: { appliedGroups: [], importedMemoryCount: 1, partial: true },
+    });
   });
 
   it('serves the journal filtered by kind and status, and never exposes the stored envelope', async () => {
