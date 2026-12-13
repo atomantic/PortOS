@@ -20,6 +20,8 @@ const UPDATE_PS1 = join(PATHS.root, 'update.ps1');
 // passthrough is allowlisted to these so nothing arbitrary reaches the scripts.
 const CLEANABLE_WORKSPACES = new Set(['.', 'client', 'server']);
 const supersededUpdates = new Set();
+// A manual takeover owns the outcome; the replaced launch records and reports nothing.
+const SUPERSEDED_RESULT = Object.freeze({ success: false, superseded: true, interrupted: true });
 
 function verifyPeerUpdateCapability(peerExecution, digest) {
   return assertPeerExecutionCapability(peerExecution.capability, { action: 'portos.update' }, digest);
@@ -110,23 +112,16 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   let ticket = null;
   const emit = (...args) => { if (!ticket || !supersededUpdates.has(ticket)) report(...args); };
   const targetVersion = tag.replace(/^v/, '');
-  const isWindows = process.platform === 'win32';
   const pinnedNode = resolvePinnedNodeInterpreter();
-  const cmd = peerExecution ? (isWindows ? 'powershell' : 'bash') : (pinnedNode || process.execPath);
-  const args = peerExecution
-    ? (isWindows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', UPDATE_PS1] : [UPDATE_SH])
-    : [join(PATHS.root, 'scripts', 'deferred-update.mjs'), ...(automatic ? ['--automatic'] : acknowledgeInterruption ? ['--interrupt'] : [])];
+  const { cmd, args, scriptCommand } = resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption });
 
   emit('starting', 'running', `Starting update (target: ${tag})...`);
 
   // The receiver supplies frozen evidence. The environment takes its verified
   // revisions now, while capability ownership must still be current after the process check.
-  const peerDigest = peerExecution && createHash('sha256').update(canonicalStringify(peerExecution.evidence)).digest('hex');
-  const peerOperation = peerExecution && verifyPeerUpdateCapability(peerExecution, peerDigest);
-  const peerTarget = peerExecution?.evidence.target;
-  if (peerOperation && (!/^[a-f0-9]{40}$/.test(peerTarget.targetSha) || !/^[a-f0-9]{40}$/.test(peerTarget.headSha)))
-    throw new Error('Invalid peer update revision.');
-  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead });
+  const peer = resolvePeerUpdate(peerExecution);
+  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy,
+    peerOperation: peer?.operation, peerTarget: peer?.target, localHead });
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own
@@ -135,52 +130,125 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   // tailing the control dir's log files — so the STEP: progress parsing below
   // works unchanged. The control dir is reused across updates (spawnDetached
   // keeps the files as the post-mortem record of the launch).
-  const legacyControlDir = peerOperation
-    ? join(PATHS.data, 'peer-execution', peerOperation.operationId)
+  const legacyControlDir = peer
+    ? join(PATHS.data, 'peer-execution', peer.operation.operationId)
     : join(PATHS.data, 'update-detached');
 
+  const slot = await reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, cmd, args, scriptCommand,
+    automatic, expectedRefusalId, supervisorSnapshot });
+  if (slot.refusal) {
+    if (slot.record) await recordFailedUpdate({ version: targetVersion, log: slot.refusal });
+    return refuseStart(emit, slot.refusal);
+  }
+  ticket = slot.ticket;
+  if (ticket) childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID = ticket;
+  const cancelLaunch = () => admission.deferredUpdate.cancelLaunch(ticket);
+  const controlDir = ticket ? join(legacyControlDir, ticket) : legacyControlDir;
+  const { child, untrackControl } = await spawnUpdate({ cmd, args, env: childEnv, controlDir, ticket, cancelLaunch });
+  const observedAt = Date.now();
+  if (ticket && hasSupervisorPid(child)) {
+    const childPid = child.pid;
+    const bindLaunch = () => admission.deferredUpdate.bindLaunch(ticket, childPid);
+    try { bindLaunch(); }
+    catch { scheduleJournalRetry(bindLaunch); }
+  }
+
+  const monitor = { admission, ticket, child, emit, targetVersion, observedAt, expectedExecutable: cmd,
+    absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs, untrackControl };
+  const release = observed => observed.finally(() => supersededUpdates.delete(ticket));
+  let launchCanceled = false;
+  if (ticket && !hasSupervisorPid(child)) {
+    const outcome = settleUnstartedLaunch(child, cancelLaunch);
+    launchCanceled = outcome.state === 'canceled';
+    if (outcome.state === 'unknown') return { started: false, result: { success: false, uncertain: true,
+      failedStep: 'starting', errorMessage: 'Update outcome is unavailable' } };
+    // The supervisor won the claim before the launcher timed out. The
+    // launcher's error is not a completed-update result; observe the claimed
+    // journal operation until its own supervisor settles it.
+    if (outcome.state === 'finished') {
+      const result = await waitForClaimedUpdate(admission, ticket, outcome.result, targetVersion, emit);
+      if (!result.success) return { started: false, result };
+      return { started: true, completion: Promise.resolve(result), supervisorPid: null, completed: true };
+    }
+    if (outcome.state === 'claimed') {
+      child.pid = outcome.ownerPid;
+      const completion = watchSupervisor({ ...monitor, completion: new Promise(() => {}), beginFinalization: () => true });
+      return { started: true, completion: release(completion), supervisorPid: outcome.ownerPid };
+    }
+  }
+
+  const finalization = createFinalizationGate();
+  const completion = createCompletionPromise({ admission, ticket, child, emit, targetVersion, cancelLaunch, launchCanceled, finalization });
+  // spawnDetached may return a handle without a PID and report the failed
+  // launch on the next tick. Do not hand a nonexistent supervisor to callers.
+  if (ticket && !hasSupervisorPid(child)) return { started: false, result: await completion };
+  const observed = ticket ? watchSupervisor({ ...monitor, completion, beginFinalization: finalization.claim }) : completion;
+  return { started: true, completion: release(observed), supervisorPid: child.pid };
+}
+
+async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, cmd, args, scriptCommand,
+  automatic, expectedRefusalId, supervisorSnapshot }) {
+  let ticket;
   // Refuse to reuse the control dir while a prior update script is still
   // running (survival path: the old script outlives the server restart it
   // triggers, and its supervisor's late `exit` write into a truncated control
   // dir would prematurely close the new handle with the OLD script's status).
   // A still-running script also means a second update is wrong regardless.
-  const legacyArgs = isWindows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', UPDATE_PS1] : [UPDATE_SH];
   const previousRunning = await isDetachedRunning(legacyControlDir, { executable: cmd, args })
-    || (!peerExecution && await isDetachedRunning(legacyControlDir, { executable: isWindows ? 'powershell' : 'bash', args: legacyArgs }));
+    || (!peerExecution && await isDetachedRunning(legacyControlDir, scriptCommand));
   const previous = admission.deferredUpdate.operation();
   const waiting = previous?.phase === 'waiting' && !previous.childPid && !previous.holdId;
   const alreadyObserved = previous && isUpdateControlTracked(join(legacyControlDir, previous.id));
   if ((previousRunning && !waiting) || (alreadyObserved && (!waiting || automatic))) {
     const errorMessage = 'A previous update script is still running — wait for it to finish before starting another update';
-    await recordUpdateResult({
-      version: targetVersion,
-      success: false,
-      completedAt: new Date().toISOString(),
-      log: errorMessage
-    }).catch(e => console.error(`❌ Failed to record update result: ${e.message}`));
-    emit('starting', 'error', errorMessage);
-    return { started: false, result: { success: false, failedStep: 'starting', errorMessage } };
+    return { refusal: errorMessage, record: true };
   }
 
-  if (peerExecution) verifyPeerUpdateCapability(peerExecution, peerDigest);
+  if (peerExecution) verifyPeerUpdateCapability(peerExecution, peer.digest);
   if (!peerExecution && expectedRefusalId === undefined) await reconcileReusedLaunch(admission, supervisorSnapshot);
   try { ticket = peerExecution ? null : admission.deferredUpdate.reserveLaunch({ recoverWaiting: true,
     ...(expectedRefusalId !== undefined ? { expectedRefusalId } : {}) }); }
   catch (error) {
     if (error.code !== 'MAINTENANCE_STALE') throw error;
-    const errorMessage = 'A previous update is still running — wait for it to finish before starting another update';
-    emit('starting', 'error', errorMessage);
-    return { started: false, result: { success: false, failedStep: 'starting', errorMessage } };
+    return { refusal: 'A previous update is still running — wait for it to finish before starting another update' };
   }
   if (previous && waiting && alreadyObserved && !automatic) supersededUpdates.add(previous.id);
-  if (ticket) childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID = ticket;
-  const cancelLaunch = () => admission.deferredUpdate.cancelLaunch(ticket);
-  const controlDir = ticket ? join(legacyControlDir, ticket) : legacyControlDir;
+  return { ticket };
+}
+
+function resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption }) {
+  const isWindows = process.platform === 'win32';
+  const scriptCommand = isWindows
+    ? { executable: 'powershell', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', UPDATE_PS1] }
+    : { executable: 'bash', args: [UPDATE_SH] };
+  if (peerExecution) return { cmd: scriptCommand.executable, args: scriptCommand.args, scriptCommand };
+  let flags = [];
+  if (automatic) flags = ['--automatic'];
+  else if (acknowledgeInterruption) flags = ['--interrupt'];
+  return { cmd: pinnedNode || process.execPath, args: [join(PATHS.root, 'scripts', 'deferred-update.mjs'), ...flags], scriptCommand };
+}
+
+function resolvePeerUpdate(peerExecution) {
+  if (!peerExecution) return null;
+  const digest = createHash('sha256').update(canonicalStringify(peerExecution.evidence)).digest('hex');
+  const operation = verifyPeerUpdateCapability(peerExecution, digest);
+  const target = peerExecution.evidence.target;
+  if (!/^[a-f0-9]{40}$/.test(target.targetSha) || !/^[a-f0-9]{40}$/.test(target.headSha))
+    throw new Error('Invalid peer update revision.');
+  return { digest, operation, target };
+}
+
+function refuseStart(emit, errorMessage) {
+  emit('starting', 'error', errorMessage);
+  return { started: false, result: { success: false, failedStep: 'starting', errorMessage } };
+}
+
+async function spawnUpdate({ cmd, args, env, controlDir, ticket, cancelLaunch }) {
   const untrackControl = trackUpdateControl(controlDir);
   let child;
   try { child = await spawnDetached(cmd, args, {
     cwd: PATHS.root,
-    env: childEnv,
+    env,
     controlDir,
     ...(ticket ? { onLaunchTimeout: cancelLaunch } : {}),
     // The default 250ms cadence is calibrated for trainer/render output; this
@@ -196,49 +264,43 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     throw error;
   }
   // spawnDetached can report a deferred error on the next tick even when a
-  // journal lookup below fails. Always install a listener before that lookup.
+  // later journal lookup fails. Always install a listener before that lookup.
   child.on('error', () => {});
   child.once('error', untrackControl);
   child.once('close', untrackControl);
-  const observedAt = Date.now();
-  const childPid = child.pid;
-  if (ticket && Number.isSafeInteger(childPid) && childPid > 0) {
-    const bindLaunch = () => admission.deferredUpdate.bindLaunch(ticket, childPid);
-    try { bindLaunch(); }
-    catch { scheduleJournalRetry(bindLaunch); }
-  }
+  return { child, untrackControl };
+}
 
-  if (ticket && (!Number.isSafeInteger(child.pid) || child.pid <= 0)) {
-    let outcome;
-    try {
-      if (child.launchTimeoutError) throw child.launchTimeoutError;
-      outcome = child.launchTimeoutResult ?? cancelLaunch();
-    }
-    catch (error) {
-      scheduleJournalRetry(cancelLaunch);
-      throw Object.assign(new Error(`Update launch status is uncertain: ${error.message}`), { code: 'UPDATE_LAUNCH_UNCERTAIN' });
-    }
-    if (outcome.state === 'unknown') return { started: false, result: { success: false, uncertain: true,
-      failedStep: 'starting', errorMessage: 'Update outcome is unavailable' } };
-    if (outcome.state === 'claimed' || outcome.state === 'finished') {
-      // The supervisor won the claim before the launcher timed out. The
-      // launcher's error is not a completed-update result; observe the claimed
-      // journal operation until its own supervisor settles it.
-      if (outcome.state === 'finished') {
-        const result = await waitForClaimedUpdate(admission, ticket, outcome.result, targetVersion, emit);
-        if (!result.success) return { started: false, result };
-        return { started: true, completion: Promise.resolve(result), supervisorPid: null, completed: true };
-      }
-      child.pid = outcome.ownerPid;
-      const completion = watchSupervisor({ admission, ticket, child, completion: new Promise(() => {}), emit, targetVersion, observedAt, expectedExecutable: cmd,
-        absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs,
-        beginFinalization: () => true, untrackControl });
-      return { started: true, completion: completion.finally(() => supersededUpdates.delete(ticket)), supervisorPid: outcome.ownerPid };
-    }
-  }
+function hasSupervisorPid(child) {
+  return Number.isSafeInteger(child.pid) && child.pid > 0;
+}
 
-  let finalizing = false;
-  const completion = new Promise((resolve) => {
+function settleUnstartedLaunch(child, cancelLaunch) {
+  try {
+    if (child.launchTimeoutError) throw child.launchTimeoutError;
+    return child.launchTimeoutResult ?? cancelLaunch();
+  }
+  catch (error) {
+    scheduleJournalRetry(cancelLaunch);
+    throw Object.assign(new Error(`Update launch status is uncertain: ${error.message}`), { code: 'UPDATE_LAUNCH_UNCERTAIN' });
+  }
+}
+
+// One-shot ownership of the completion result, shared by the child events and the supervisor watch.
+function createFinalizationGate() {
+  let claimed = false;
+  return {
+    isClaimed: () => claimed,
+    claim: () => {
+      if (claimed) return false;
+      claimed = true;
+      return true;
+    }
+  };
+}
+
+function createCompletionPromise({ admission, ticket, child, emit, targetVersion, cancelLaunch, launchCanceled, finalization }) {
+  return new Promise((resolve) => {
     let lastStep = 'starting';
     // Whether the script ever reported a step. A run that exits 0 without one
     // never executed the script — the scripts emit `git-pull:running` before
@@ -248,10 +310,12 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     const settleClaimedTicket = async () => {
       if (!ticket) return false;
       if (supersededUpdates.has(ticket)) {
-        finalizing = true;
-        resolve({ success: false, superseded: true, interrupted: true });
+        finalization.claim();
+        resolve(SUPERSEDED_RESULT);
         return true;
       }
+      // A canceled ticket can never be claimed, so there is nothing to look up.
+      if (launchCanceled) return false;
       let outcome;
       try { outcome = cancelLaunch(); }
       catch (error) {
@@ -260,11 +324,23 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
         return true;
       }
       if (outcome.state !== 'claimed' && outcome.state !== 'finished') return false;
-      if (finalizing) return true;
-      finalizing = true;
+      if (!finalization.claim()) return true;
       try { resolve(await waitForClaimedUpdate(admission, ticket, outcome.state === 'finished' ? outcome.result : null, targetVersion, emit)); }
       catch (error) { resolve({ success: false, uncertain: true, failedStep: 'starting', errorMessage: `Update status is uncertain: ${error.message}` }); }
       return true;
+    };
+
+    // True only for the first event that must record the outcome itself.
+    const ownsOutcome = async () => {
+      if (finalization.isClaimed()) return false;
+      if (await settleClaimedTicket()) return false;
+      return finalization.claim();
+    };
+
+    const fail = async (failedStep, log, errorMessage) => {
+      await recordFailedUpdate({ version: targetVersion, log });
+      reportUpdateOutcome(emit, failedStep, 'error', errorMessage);
+      resolve({ success: false, failedStep, errorMessage });
     };
 
     attachUpdateLineStreams(child, (name, status, message) => {
@@ -278,10 +354,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     });
 
     child.on('close', async (code, signal) => {
-      if (finalizing) return;
-      if (await settleClaimedTicket()) return;
-      if (finalizing) return;
-      finalizing = true;
+      if (!await ownsOutcome()) return;
       // Exit 0 alone is not proof the update ran. A launch that never executed
       // the script exits 0 with no output at all, and stamping the triggering
       // tag onto that is how a Windows install reported "v2.57.0 — Success"
@@ -289,53 +362,24 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
       // `git-pull:running` before they touch anything, so no step at all means
       // no update — the same absent-vs-empty distinction the LLM-merge rule in
       // AGENTS.md draws, applied to progress output.
-      const success = code === 0 && sawStep;
-      const errorMessage = code === 0
-        ? 'Update script exited 0 without reporting any progress — it never ran'
-        : `Update failed at step "${lastStep}" (${signal ? `killed by ${signal}` : `exit code ${code}`})`;
-      if (success) {
+      if (code === 0 && sawStep) {
         resolve(await recordCompletedUpdate({ targetVersion, emit }));
         return;
       }
-      await recordUpdateResult({
-        version: targetVersion,
-        success: false,
-        completedAt: new Date().toISOString(),
-        log: errorMessage
-      }).catch(e => console.error(`❌ Failed to record update result: ${e.message}`));
-      reportUpdateOutcome(emit, lastStep, 'error', errorMessage);
-      resolve({ success: false, failedStep: lastStep, errorMessage });
+      const errorMessage = code === 0
+        ? 'Update script exited 0 without reporting any progress — it never ran'
+        : `Update failed at step "${lastStep}" (${signal ? `killed by ${signal}` : `exit code ${code}`})`;
+      await fail(lastStep, errorMessage, errorMessage);
     });
 
     child.on('error', async (err) => {
-      if (finalizing) return;
-      if (await settleClaimedTicket()) return;
-      if (finalizing) return;
-      finalizing = true;
-      await recordUpdateResult({
-        version: targetVersion,
-        success: false,
-        completedAt: new Date().toISOString(),
-        log: err.message
-      }).catch(e => console.error(`❌ Failed to record update result: ${e.message}`));
-      const errorMessage = `Failed to start update: ${err.message}`;
-      reportUpdateOutcome(emit, 'starting', 'error', errorMessage);
-      resolve({ success: false, failedStep: 'starting', errorMessage });
+      if (!await ownsOutcome()) return;
+      await fail('starting', err.message, `Failed to start update: ${err.message}`);
     });
 
     // Nothing to unref: spawnDetached's handle is a plain EventEmitter tailing
     // the control dir, and its launcher already unref'd the process it spawned.
   });
-  // spawnDetached may return a handle without a PID and report the failed
-  // launch on the next tick. Do not hand a nonexistent supervisor to callers.
-  if (ticket && (!Number.isSafeInteger(child.pid) || child.pid <= 0)) return { started: false, result: await completion };
-  const observed = ticket ? watchSupervisor({ admission, ticket, child, completion, emit, targetVersion, observedAt, expectedExecutable: cmd,
-    absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs, beginFinalization: () => {
-      if (finalizing) return false;
-      finalizing = true;
-      return true;
-    }, untrackControl }) : completion;
-  return { started: true, completion: observed.finally(() => supersededUpdates.delete(ticket)), supervisorPid: child.pid };
 }
 
 function attachUpdateLineStreams(child, onStep) {
@@ -361,7 +405,13 @@ function attachUpdateLineStreams(child, onStep) {
 }
 
 function isSupervisorProcessGone(observed, observedAt, expectedExecutable) {
-  const raw = String(observed?.command ?? '').trim();
+  if (!Number.isFinite(observed?.startedAt)) return false;
+  if (observed.startedAt > observedAt || isSettledProcessState(String(observed.state ?? ''))) return true;
+  return namesOtherProgram(observed.command, expectedExecutable);
+}
+
+function namesOtherProgram(rawCommand, expectedExecutable) {
+  const raw = String(rawCommand ?? '').trim();
   // ps prints only `(node)` (BSD) or `[node]` (procps) while a process's arguments are
   // unreadable, as during a slow exec. That names no other program.
   const command = /^(?:\([^()]*\)|\[[^[\]]*\])$/.test(raw) ? '' : raw;
@@ -375,10 +425,8 @@ function isSupervisorProcessGone(observed, observedAt, expectedExecutable) {
   const expectedName = basename(expectedExecutable.replaceAll('\\', '/')).toLowerCase();
   const bothNode = /^node(?:js|\.exe)?$/.test(executable) && /^node(?:js|\.exe)?$/.test(expectedName);
   const differentExecutable = executable && expectedName && executable !== expectedName && !bothNode;
-  const explicitOther = command && !exact && (differentExecutable || (/\s/.test(command)
-    && (!node || /(?:^|\s)(?:-e|--eval|\S+\.(?:m?js|cjs))(?=$|\s)/i.test(command))));
-  return Number.isFinite(observed?.startedAt) && (observed.startedAt > observedAt || explicitOther
-    || isSettledProcessState(String(observed.state ?? '')));
+  return Boolean(command && !exact && (differentExecutable || (/\s/.test(command)
+    && (!node || /(?:^|\s)(?:-e|--eval|\S+\.(?:m?js|cjs))(?=$|\s)/i.test(command)))));
 }
 
 function watchSupervisor({ admission, ticket, child, completion, emit, targetVersion, observedAt, expectedExecutable, absent, snapshot, intervalMs, beginFinalization, untrackControl }) {
@@ -390,7 +438,7 @@ function watchSupervisor({ admission, ticket, child, completion, emit, targetVer
       try { await child.stopTailing?.(); }
       catch (error) { console.warn(`⚠️ Could not stop superseded update log tailing: ${error.message}`); }
       untrackControl();
-      finish({ success: false, superseded: true, interrupted: true });
+      finish(SUPERSEDED_RESULT);
     };
     completion.then(finish, error => { if (!done) { done = true; clearTimeout(timer); reject(error); } });
     const poll = async () => {
@@ -422,8 +470,7 @@ function watchSupervisor({ admission, ticket, child, completion, emit, targetVer
             } else {
               const knownUnclaimed = pending?.id === ticket;
               const errorMessage = knownUnclaimed ? 'Update supervisor exited before starting the update' : 'Update outcome is unavailable';
-              if (knownUnclaimed) await recordUpdateResult({ version: targetVersion, success: false, completedAt: new Date().toISOString(),
-                log: errorMessage }).catch(() => {});
+              if (knownUnclaimed) await recordFailedUpdate({ version: targetVersion, log: errorMessage });
               reportUpdateOutcome(emit, 'starting', 'error', errorMessage);
               finish({ success: false, ...(knownUnclaimed ? {} : { uncertain: true }), failedStep: 'starting', errorMessage });
             }
@@ -446,6 +493,11 @@ function scheduleJournalRetry(action) {
   timer.unref?.();
 }
 
+async function recordFailedUpdate({ version, log, completedAt = new Date().toISOString() }) {
+  await recordUpdateResult({ version, success: false, completedAt, log })
+    .catch(e => console.error(`❌ Failed to record update result: ${e.message}`));
+}
+
 async function recordCompletedUpdate({ targetVersion, fallbackCompletedAt, emit, isSuperseded }) {
   const markerPath = join(PATHS.data, 'update-complete.json');
   let marker;
@@ -461,7 +513,7 @@ async function recordCompletedUpdate({ targetVersion, fallbackCompletedAt, emit,
       return false;
     }
   );
-  if (isSuperseded?.()) return { success: false, superseded: true, interrupted: true };
+  if (isSuperseded?.()) return SUPERSEDED_RESULT;
   // Keep the marker for boot-time recovery until the result has been persisted.
   if (recorded) await unlink(markerPath).catch(() => {});
   reportUpdateOutcome(emit, 'complete', 'done', 'Update complete — restarting');
@@ -474,11 +526,11 @@ function reportUpdateOutcome(emit, step, status, message) {
 }
 
 async function waitForClaimedUpdate(admission, id, existingResult, targetVersion, emit) {
-  if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
+  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
   let result = existingResult;
   while (!result) {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
+    if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
     let state;
     try { state = admission.deferredUpdate.reconcile(); }
     catch (error) {
@@ -490,9 +542,9 @@ async function waitForClaimedUpdate(admission, id, existingResult, targetVersion
     else return { success: false, uncertain: true, failedStep: 'starting', errorMessage: 'Update outcome is unavailable' };
   }
   if (result.success) {
-    const isSuperseded = () => supersededUpdates.has(id);
-    if (isSuperseded()) return { success: false, superseded: true, interrupted: true };
-    return recordCompletedUpdate({ targetVersion, fallbackCompletedAt: result.completedAt, emit, isSuperseded });
+    if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+    return recordCompletedUpdate({ targetVersion, fallbackCompletedAt: result.completedAt, emit,
+      isSuperseded: () => supersededUpdates.has(id) });
   }
 
   let errorCode;
@@ -509,21 +561,9 @@ async function waitForClaimedUpdate(admission, id, existingResult, targetVersion
     }
   } catch { /* Older scripts have no typed refusal metadata. */ }
   const errorMessage = refusalMessage ?? 'The update did not finish successfully';
-  if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
-  await recordUpdateResult({ version: targetVersion, success: false, completedAt: result.completedAt, log: errorMessage }).catch(() => {});
-  if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
+  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+  await recordFailedUpdate({ version: targetVersion, completedAt: result.completedAt, log: errorMessage });
+  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
   reportUpdateOutcome(emit, 'starting', 'error', errorMessage);
   return { success: false, failedStep: 'starting', errorMessage, ...(errorCode ? { errorCode } : {}) };
-}
-
-/**
- * Compatibility adapter for callers awaiting the complete update result.
- * onLaunched fires once after a successful spawn, before awaiting completion;
- * it never fires for a refusal or a rejected spawn.
- */
-export async function executeUpdate(tag, emit, { onLaunched, ...options } = {}) {
-  const launch = await launchUpdate(tag, emit, options);
-  if (!launch.started) return launch.result;
-  onLaunched?.();
-  return launch.completion;
 }
