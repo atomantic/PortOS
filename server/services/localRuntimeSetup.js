@@ -274,6 +274,29 @@ const SETUP_ROWS = Object.freeze({
     },
   }),
 
+  // No bundled checkpoint (no `installDownload`): the user adds a model after the server is up.
+  omlx: Object.freeze({
+    async hostBlock() {
+      const { supportsOmlx, OMLX_UNSUPPORTED_REASON } = await import('./omlxManagedRuntime.js');
+      return await supportsOmlx() ? null : OMLX_UNSUPPORTED_REASON;
+    },
+    // The manager resolves with data rather than a `{ success }` verdict, and throws on failure.
+    async install(ctx) {
+      const { installOmlxRuntime } = await import('./omlxServerManager.js');
+      return runManagedStep(async (options) => {
+        await installOmlxRuntime(options);
+        return { success: true };
+      }, ctx);
+    },
+    async start(ctx) {
+      const { startOmlxServer } = await import('./omlxServerManager.js');
+      return runManagedStep(async () => {
+        await startOmlxServer();
+        return { success: true };
+      }, ctx);
+    },
+  }),
+
   vllm: Object.freeze({
     // CUDA + Marlin + FlashInfer in a Linux container; macOS has no card and DFlash 2 on Apple Silicon is unproven here.
     platforms: ['linux', 'win32'],
@@ -383,7 +406,7 @@ function platformSupported(row) {
   return !row.platforms || row.platforms.includes(process.platform);
 }
 
-/** Managed Splash and mkserve always bind the shipped loopback endpoint. */
+/** Managed Splash, mkserve and oMLX always bind the shipped loopback endpoint. */
 export async function runtimeSetupBlockedReason(runtime) {
   const row = SETUP_ROWS[runtime.kind];
   if (!row?.hostBlock) return null;

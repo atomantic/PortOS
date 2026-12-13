@@ -9,7 +9,9 @@ import { isPortInUse } from '../lib/platform.js';
 import { usesInstallSidecars, ISOLATED_SIDECARS_REASON } from '../lib/runtimeEnv.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
-import { installPinnedOmlx, omlxData, omlxExecutable, omlxRelease, readInstalledOmlxVersion, OMLX_VERSION } from './omlxManagedRuntime.js';
+import {
+  installPinnedOmlx, omlxData, omlxExecutable, omlxRelease, readInstalledOmlxVersion, OMLX_UNSUPPORTED_REASON, OMLX_VERSION,
+} from './omlxManagedRuntime.js';
 
 const HOST = '127.0.0.1';
 const PORT = PORTS.OMLX;
@@ -45,10 +47,9 @@ export async function probeOmlxEndpoint(pid, request = fetch) {
   }).then((response) => response.ok ? response.json() : null).catch(() => null);
   return health?.status === 'healthy' && health.pid === pid;
 }
-const unsupported = 'Managed oMLX requires Apple Silicon and macOS 15, 26, or 27.';
 export async function getOmlxRuntimeStatus() {
   if (!usesInstallSidecars()) return { supported: false, state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
-  if (!await omlxRelease()) return { supported: false, state: 'unsupported', reason: unsupported };
+  if (!await omlxRelease()) return { supported: false, state: 'unsupported', reason: OMLX_UNSUPPORTED_REASON };
   const version = await readInstalledOmlxVersion();
   const status = await daemon.read(version);
   const managed = status.owned && status.active;
@@ -69,7 +70,7 @@ function perform(operation, run) {
   if (!usesInstallSidecars()) throw fail(ISOLATED_SIDECARS_REASON, 503);
   return daemon.withOperation(operation, async () => {
     const release = await omlxRelease();
-    if (!release) throw fail(unsupported, 400);
+    if (!release) throw fail(OMLX_UNSUPPORTED_REASON, 400);
     return run(release);
   });
 }
