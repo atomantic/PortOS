@@ -88,7 +88,10 @@ export function buildTaskBlock(task, { screenshotsAsList = false } = {}) {
     + (Object.values(task.metadata.githubCiWait.missingRunRetriggers || {}).some(row => row?.step === 'update-branch')
       ? '\nPortOS updated a PR branch from its base to retrigger a CI run GitHub never started, so a recorded head can be behind its PR. Fetch and fast-forward the local claim branch to the PR head before acting on it.'
       : '') : '';
-  const recovery = (release || ciWait || Number(task.metadata?.failureCount) > 0) && ['blocked', 'incomplete'].includes(previous?.status)
+  // An orphan requeue records a dead run that held claims without charging a
+  // failure (see agentOrphanPolicy.js), so it qualifies only while it is the latest death.
+  const orphanedSource = Boolean(source) && [task.metadata?.lastOrphanedAgentId, task.metadata?.lastInterruptedAgentId].includes(sourceAgent);
+  const recovery = (release || ciWait || Number(task.metadata?.failureCount) > 0 || orphanedSource) && ['blocked', 'incomplete'].includes(previous?.status)
     && typeof previous.reason === 'string'
     ? `\n\n## Previous delivery attempt\n${priorEvidence}\n${previous.reason}${ciResume}${release && source ? `\nRead the deciding agent record at \`GET /api/cos/agents/${sourceAgent}\` for retained work and the prior evidence. Preserve the existing retry/spawn budgets.` : source}` : '';
   const description = task.description + recovery;
