@@ -10,6 +10,7 @@ import { cp } from 'fs/promises';
 import { delimiter, dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../server/lib/gitTestRepo.js';
+import { pinPlatform } from '../server/lib/testHelper.js';
 import { staticImportClosure, toModuleKey } from '../server/lib/staticImportGraph.js';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
@@ -179,15 +180,14 @@ describe('resolvePlanStages', () => {
     const REPO_GUARD = 'server/test/guards/repo.guard.test.js';
     const RUNTIME_GUARD = 'server/test/guards/runtime.guard.test.js';
     const ORDINARY = 'server/lib/a.test.js';
-    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
     const ci = process.env.CI;
     const planLocal = (platformName, files) => {
-      Object.defineProperty(process, 'platform', { ...platform, value: platformName });
+      const restorePlatform = pinPlatform(platformName);
       delete process.env.CI;
       try {
         return planPregateStages(planWith({ server: { mode: 'files', files, sources: [] } }), { options: DEFAULT_OPTIONS, downgraded: true }).stages;
       } finally {
-        Object.defineProperty(process, 'platform', platform);
+        restorePlatform();
         if (ci === undefined) delete process.env.CI;
         else process.env.CI = ci;
       }
