@@ -341,12 +341,12 @@ export const applyCosTaskTemplate = (id, options = {}) => request(`/cos/template
 export const deleteCosTaskTemplate = (id, options = {}) => request(`/cos/templates/${id}`, { method: 'DELETE', ...options });
 
 // Weekly Digest
-export const getCosWeeklyDigest = (weekId = null) => {
-  if (weekId) return request(`/cos/digest/${weekId}`);
-  return request('/cos/digest');
+export const getCosWeeklyDigest = (weekId = null, options = {}) => {
+  if (weekId) return request(`/cos/digest/${weekId}`, options);
+  return request('/cos/digest', options);
 };
-export const listCosWeeklyDigests = () => request('/cos/digest/list');
-export const getCosWeekProgress = () => request('/cos/digest/progress');
+export const listCosWeeklyDigests = (options = {}) => request('/cos/digest/list', options);
+export const getCosWeekProgress = (options = {}) => request('/cos/digest/progress', options);
 export const generateCosDigest = (weekId = null) => request('/cos/digest/generate', {
   method: 'POST',
   body: JSON.stringify(weekId ? { weekId } : {})

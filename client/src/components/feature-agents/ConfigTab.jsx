@@ -110,6 +110,11 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     setForm(prev => ({ ...prev, review }));
   }, []);
 
+  const announceCreated = (created) => {
+    if (created.startError) toast.error(`Saved as a draft. ${created.startError}`);
+    else toast.success(created.status === 'active' ? 'Feature agent started' : 'Feature agent created');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (scheduleError) return;
@@ -135,8 +140,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
       const created = await createFeatureAgent({ ...payload, startOnCreate: willStart }).catch(() => null);
       setSaving(false);
       if (created) {
-        if (created.startError) toast.error(`Saved as a draft. ${created.startError}`);
-        else toast.success(created.status === 'active' ? 'Feature agent started' : 'Feature agent created');
+        announceCreated(created);
         onSave?.(created);
       }
     } else {

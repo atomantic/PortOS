@@ -81,8 +81,8 @@ export default function Storyboards() {
 
   const handleDelete = async (id) => {
     setConfirmingId(null);
-    const ok = await deleteStoryboard(id, { silent: true }).then(() => true).catch(() => false);
-    if (!ok) { toast.error('Failed to delete storyboard'); return; }
+    const ok = await deleteStoryboard(id).then(() => true).catch(() => false);
+    if (!ok) return;
     setRemovingIds((prev) => new Set(prev).add(id));
   };
 

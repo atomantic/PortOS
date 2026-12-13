@@ -59,8 +59,8 @@ export default function Decks() {
 
   const handleDelete = async (id) => {
     setConfirmingId(null);
-    const ok = await deleteDeck(id, { silent: true }).then(() => true).catch(() => false);
-    if (!ok) { toast.error('Failed to delete deck'); return; }
+    const ok = await deleteDeck(id).then(() => true).catch(() => false);
+    if (!ok) return;
     setDecks((prev) => prev.filter((d) => d.id !== id));
     toast.success('Deck deleted');
   };

@@ -103,7 +103,7 @@ export default function LearningTab() {
   const handleDismissRec = useCallback(async (rec) => {
     const result = await dismissCosRecommendation(rec.id, rec.snapshot ?? null).catch(() => null);
     if (!result?.dismissed) {
-      toast.error('Failed to dismiss recommendation');
+      // request() already toasted the server's reason.
       await loadData();
       return;
     }
@@ -123,9 +123,7 @@ export default function LearningTab() {
 
   const handleRestoreRec = useCallback(async (id) => {
     const result = await restoreCosRecommendation(id).catch(() => null);
-    if (!result?.restored) {
-      toast.error('Failed to restore recommendation');
-    } else {
+    if (result?.restored) {
       setDashboard(prev => prev && ({ ...prev, dismissed: prev.dismissed.filter(item => item.id !== id) }));
     }
     await loadData();
@@ -133,11 +131,7 @@ export default function LearningTab() {
 
   const handleClearDismissed = useCallback(async () => {
     const result = await clearDismissedCosRecommendations().catch(() => null);
-    if (!result?.cleared) {
-      toast.error('Failed to clear dismissed list');
-    } else {
-      setDashboard(prev => prev && ({ ...prev, dismissed: [] }));
-    }
+    if (result?.cleared) setDashboard(prev => prev && ({ ...prev, dismissed: [] }));
     await loadData();
   }, [loadData]);
 
@@ -164,8 +158,6 @@ export default function LearningTab() {
     if (result?.reset) {
       toast.success(`Reset learning data for ${taskType}${approvalSuffix}`);
       await loadData();
-    } else {
-      toast.error(`Failed to reset learning data for ${taskType}`);
     }
     setResettingType(null);
   }, [loadData, approvalSuffix]);
@@ -182,8 +174,6 @@ export default function LearningTab() {
     if (successCount > 0) {
       toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}`);
       await loadData();
-    } else {
-      toast.error('Failed to reset task types');
     }
     setResettingAll(false);
   }, [confidence, loadData, approvalSuffix]);

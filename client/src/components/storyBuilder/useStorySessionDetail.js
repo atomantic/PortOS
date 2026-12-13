@@ -302,8 +302,8 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     // accepts the pointer move — otherwise a rejected re-gate (deleted session,
     // invalid step) strands the URL on a step the persisted currentStep never
     // advanced to. On rejection, resync so the rail reflects the real pointer.
-    const ok = await setStoryCurrentStep(storyId, id, { silent: true }).then(() => true).catch(() => false);
-    if (!ok) { toast.error('Could not switch step'); reload(); return; }
+    const ok = await setStoryCurrentStep(storyId, id).then(() => true).catch(() => false);
+    if (!ok) { reload(); return; }
     navigate(`/story-builder/${storyId}/${id}`);
   };
 

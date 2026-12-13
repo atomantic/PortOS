@@ -54,7 +54,7 @@ export default function ContactsTab() {
 
   const handleCheck = async () => {
     setChecking(true);
-    const report = await checkContactsSetup({ silent: true }).catch(() => ({ ok: false, error: 'Setup check failed' }));
+    const report = await checkContactsSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
     setChecking(false);
     setSetup(report);
     if (report?.ok) toast.success(`Apple Contacts OK — ${pluralize(report.sourceCount ?? 0, 'source')}, ${pluralize(report.rawContactRows ?? 0, 'contact record')}`);
@@ -63,7 +63,7 @@ export default function ContactsTab() {
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncContacts({ silent: true }).catch(() => ({ ok: false, error: 'Sync failed' }));
+    const result = await syncContacts({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(`Synced ${pluralize(result.contactCount, 'contact')} from ${pluralize(result.sourceCount, 'source')}`);

@@ -330,8 +330,8 @@ function DeckEditor({ id }) {
 
   const handleDelete = async () => {
     setConfirmingDelete(false);
-    const ok = await deleteDeck(id, { silent: true }).then(() => true).catch(() => false);
-    if (!ok) { toast.error('Failed to delete deck'); return; }
+    const ok = await deleteDeck(id).then(() => true).catch(() => false);
+    if (!ok) return;
     toast.success('Deck deleted');
     navigate('/decks');
   };

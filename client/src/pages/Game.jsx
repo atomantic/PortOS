@@ -172,9 +172,10 @@ export default function Game() {
     event.preventDefault();
     if (!name.trim() || !appId) return;
     setBusy('create');
-    const created = await createGame({ appId, name: name.trim() }, silent).catch(() => null);
+    // request() toasts the server's reason for a failed write.
+    const created = await createGame({ appId, name: name.trim() }).catch(() => null);
     setBusy('');
-    if (!created) { toast.error('Failed to create Game'); return; }
+    if (!created) return;
     replaceGame(created);
     navigate(`/game/${created.id}`);
   };
@@ -183,7 +184,7 @@ export default function Game() {
     setBusy(key);
     const updated = await action().catch(() => null);
     setBusy('');
-    if (!updated) { toast.error('Game update failed'); return false; }
+    if (!updated) return false;
     replaceGame(updated);
     setCompileError('');
     await refreshIntegrity();
@@ -223,21 +224,18 @@ export default function Game() {
     if (!app || !integrity?.canLaunch) return;
     setBusy('launch');
     const result = await (app.nativeLaunch
-      ? launchNativeApp(app.id, silent)
-      : startApp(app.id, silent)).catch(() => null);
+      ? launchNativeApp(app.id)
+      : startApp(app.id)).catch(() => null);
     setBusy('');
-    if (!result?.success) {
-      toast.error('Game launch failed');
-      return;
-    }
+    if (!result?.success) return;
     toast.success(app.nativeLaunch?.label || 'Game started');
   };
 
   const feedback = async (payload) => {
     setBusy('feedback');
-    const result = await requestGameFeedback(game.id, payload, silent).catch(() => null);
+    const result = await requestGameFeedback(game.id, payload).catch(() => null);
     setBusy('');
-    if (!result?.game) { toast.error('AI feedback request failed'); return false; }
+    if (!result?.game) return false;
     replaceGame(result.game);
     toast.success('Feedback added');
     return true;
@@ -245,12 +243,9 @@ export default function Game() {
 
   const publishArtwork = async (bindingId) => {
     setBusy(`artwork-publish-${bindingId}`);
-    const result = await publishGameArtwork(game.id, bindingId, {}, silent).catch(() => null);
+    const result = await publishGameArtwork(game.id, bindingId, {}).catch(() => null);
     setBusy('');
-    if (!result?.game) {
-      toast.error('Artwork publish was refused; the destination may contain unmanaged changes');
-      return false;
-    }
+    if (!result?.game) return false;
     replaceGame(result.game);
     setCompileError('');
     await refreshIntegrity();
@@ -268,6 +263,8 @@ export default function Game() {
       silent,
     ).catch((error) => {
       occupied = error?.code === 'PUBLISH_DEST_OCCUPIED';
+      // The occupied-destination conflict has its own confirmation below; anything else says why.
+      if (!occupied) toast.error(`Music publish failed: ${error?.message || 'unknown error'}`);
       return null;
     });
     setBusy('');
@@ -283,7 +280,6 @@ export default function Game() {
         setMusicOverwrite({ bindingId, destinationPath: target?.destinationPath || '' });
         return false;
       }
-      toast.error('Music publish failed');
       return false;
     }
     setMusicOverwrite(null);
@@ -505,32 +501,32 @@ export default function Game() {
                 onRetryGallery={retryGallery}
                 integrity={integrity}
                 busy={bindingBusy}
-                onBindSprite={(spriteId) => mutate('bind-sprite', () => bindGameSprite(game.id, spriteId, silent), 'Sprite bound')}
-                onUnbindSprite={(spriteId) => mutate('unbind-sprite', () => unbindGameSprite(game.id, spriteId, silent), 'Sprite unbound')}
-                onBindMusic={(trackId) => mutate('bind-music', () => bindGameMusic(game.id, trackId, silent), 'Music bound')}
+                onBindSprite={(spriteId) => mutate('bind-sprite', () => bindGameSprite(game.id, spriteId), 'Sprite bound')}
+                onUnbindSprite={(spriteId) => mutate('unbind-sprite', () => unbindGameSprite(game.id, spriteId), 'Sprite unbound')}
+                onBindMusic={(trackId) => mutate('bind-music', () => bindGameMusic(game.id, trackId), 'Music bound')}
                 onUpdateMusic={(bindingId, patch) => mutate(
                   `music-update-${bindingId}`,
-                  () => updateGameMusic(game.id, bindingId, patch, silent),
+                  () => updateGameMusic(game.id, bindingId, patch),
                   'Music destination saved',
                 )}
                 onPublishMusic={publishMusic}
                 musicOverwriteFor={musicOverwrite}
                 onDismissMusicOverwrite={() => setMusicOverwrite(null)}
-                onUnbindMusic={(bindingId) => mutate('unbind-music', () => unbindGameMusic(game.id, bindingId, silent), 'Music unbound')}
+                onUnbindMusic={(bindingId) => mutate('unbind-music', () => unbindGameMusic(game.id, bindingId), 'Music unbound')}
                 onBindArtwork={(binding) => mutate(
                   'bind-artwork',
-                  () => bindGameArtwork(game.id, binding, silent),
+                  () => bindGameArtwork(game.id, binding),
                   'Artwork bound',
                 )}
                 onUpdateArtwork={(bindingId, patch) => mutate(
                   `artwork-update-${bindingId}`,
-                  () => updateGameArtwork(game.id, bindingId, patch, silent),
+                  () => updateGameArtwork(game.id, bindingId, patch),
                   'Artwork details saved',
                 )}
                 onPublishArtwork={publishArtwork}
                 onUnbindArtwork={(bindingId) => mutate(
                   'unbind-artwork',
-                  () => unbindGameArtwork(game.id, bindingId, silent),
+                  () => unbindGameArtwork(game.id, bindingId),
                   'Artwork unbound',
                 )}
               />
