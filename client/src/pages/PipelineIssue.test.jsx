@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 const progress = vi.hoisted(() => ({ latest: null, latestUrl: '/sse', closed: false, frames: [] }));
 vi.mock('../hooks/usePipelineProgress', () => ({ usePipelineProgress: () => progress }));
 vi.mock('../services/apiPipeline.js', async (importOriginal) => ({
@@ -39,6 +43,7 @@ import {
   cancelPipelineAutoRunText,
 } from '../services/apiPipeline.js';
 import PipelineIssue from './PipelineIssue';
+import socket from '../services/socket';
 
 const issueWith = (stages) => ({
   id: 'issue-example', seriesId: 'series-example', number: 3, title: 'Example issue',
@@ -112,5 +117,26 @@ describe('PipelineIssue status line', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('?settings=1');
     expect(screen.getByText('Visual settings form')).toBeInTheDocument();
     expect(screen.getByText('Storyboards — Generation settings')).toBeInTheDocument();
+  });
+});
+
+describe('PipelineIssue live refresh', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    progress.latest = null;
+    progress.frames = [];
+  });
+
+  it('re-reads the issue when its series changes elsewhere, and only then', async () => {
+    await renderIssue(issueWith({ idea: 'ready', prose: 'empty' }));
+    getPipelineIssue.mockClear();
+
+    await act(async () => { socket.emit('pipeline-series:changed', { id: 'series-other' }); });
+    expect(getPipelineIssue).not.toHaveBeenCalled();
+
+    getPipelineIssue.mockResolvedValue(issueWith({ idea: 'ready', prose: 'ready' }));
+    await act(async () => { socket.emit('pipeline-series:changed', { id: 'series-example' }); });
+    expect(getPipelineIssue).toHaveBeenCalledWith('issue-example', { silent: true });
+    await waitFor(() => expect(statusLine()).not.toHaveTextContent('Next up: Prose'));
   });
 });

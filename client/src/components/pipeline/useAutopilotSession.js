@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePipelineProgress } from '../../hooks/usePipelineProgress';
 import {
-  cancelPipelineAutopilot, getPipelineAutopilotStatus, getPipelineSeries, listPipelineIssues,
+  cancelPipelineAutopilot, getPipelineAutopilotStatus,
   pausePipelineAutopilot, pipelineAutopilotSseUrl, startPipelineAutopilot,
 } from '../../services/apiPipeline.js';
 import toast from '../ui/Toast';
@@ -9,7 +9,7 @@ import { craftGapCaution, editorialCheckCaution, observerLine, selfImproveLine }
 
 const RUN_ENDED = new Set(['complete', 'canceled', 'error', 'paused']);
 
-export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssuesUpdate }) {
+export default function useAutopilotSession({ seriesId }) {
   const [active, setActive] = useState(false);
   const [attachVersion, setAttachVersion] = useState(0);
   const [pausePending, setPausePending] = useState(false);
@@ -30,10 +30,6 @@ export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssues
 
   const { latest, frames, closed } = usePipelineProgress(pipelineAutopilotSseUrl, [seriesId], { enabled: active });
 
-  const onSeriesUpdateRef = useRef(onSeriesUpdate);
-  const onIssuesUpdateRef = useRef(onIssuesUpdate);
-  onSeriesUpdateRef.current = onSeriesUpdate;
-  onIssuesUpdateRef.current = onIssuesUpdate;
   // The runId of the run THIS panel is currently tracking. After a run ends,
   // useSseProgress leaves the terminal frame in `latest`; without this guard a
   // fresh Run/Resume would see that stale terminal frame and immediately tear
@@ -128,18 +124,7 @@ export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssues
     }
   }, [latest, applyStartFrame]);
 
-  // A completed refresh must still belong to the displayed series when it
-  // lands. The issue callback replaces the visible issue list.
-  const refreshSeries = useCallback(() => {
-    getPipelineSeries(seriesId, { silent: true }).then((series) => {
-      if (series && seriesIdRef.current === seriesId) onSeriesUpdateRef.current?.(series);
-    }).catch(() => null);
-    listPipelineIssues(seriesId, { silent: true }).then((issues) => {
-      if (seriesIdRef.current === seriesId) onIssuesUpdateRef.current?.(Array.isArray(issues) ? issues : []);
-    }).catch(() => null);
-  }, [seriesId]);
-
-  // Run-ended handling: refresh series (for the marker) + issues, toast outcome.
+  // Run-ended handling: toast the outcome (the series marker and issues re-read via pipeline-series:changed).
   useEffect(() => {
     if (!active || !latest || !RUN_ENDED.has(latest.type) || activeRunSeriesIdRef.current !== seriesId) return;
     // Ignore a terminal frame left over from a previous run (stale `latest`).
@@ -152,7 +137,7 @@ export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssues
     // milestones on screen with the step it stopped on flagged, rather than the
     // list vanishing the moment the stream closes.
     setTerminal(latest.type);
-    refreshSeries();
+    // The run's series and issue writes arrive through pipeline-series:changed.
     if (latest.type === 'complete') {
       if (latest.dryRun) toast.success('Autopilot plan ready');
       else if (latest.craftGapIssues > 0) toast.warning(`Autopilot complete with ${craftGapCaution(latest.craftGapIssues)}`);
@@ -169,7 +154,7 @@ export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssues
     // Same for the observing orchestrator's run summary.
     const obLine = observerLine(latest.observer);
     if (obLine) toast(obLine);
-  }, [active, latest, seriesId, refreshSeries]);
+  }, [active, latest, seriesId]);
 
   // A stream that closes WITHOUT a terminal frame (404 on an evicted run, server
   // restart, dropped replay window) would otherwise leave `active` true forever:
@@ -183,11 +168,10 @@ export default function useAutopilotSession({ seriesId, onSeriesUpdate, onIssues
         if (canceled || seriesIdRef.current !== seriesId || s?.active) return;
         setActive(false);
         setPausePending(false);
-        refreshSeries();
       })
       .catch(() => null);
     return () => { canceled = true; };
-  }, [active, closed, latest, seriesId, refreshSeries]);
+  }, [active, closed, latest, seriesId]);
 
   const start = useCallback(async (prepareRun, onStarted) => {
     const forSeriesId = seriesId;

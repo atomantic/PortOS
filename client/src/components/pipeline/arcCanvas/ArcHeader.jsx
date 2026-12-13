@@ -9,7 +9,6 @@ import {
   derivePipelineArcFromManuscript,
   commitPipelineArcFromManuscript,
   analyzePipelineManuscriptCompleteness,
-  listPipelineIssues,
   updatePipelineSeries,
 } from '../../../services/apiPipeline.js';
 import SeriesLlmPicker from '../SeriesLlmPicker';
@@ -37,7 +36,7 @@ const VERIFY_ARC_SCOPE = {
 
 // ---- Arc header (logline, themes, action buttons) ----
 
-export default function ArcHeader({ series, onSeriesUpdate, onIssuesUpdate, onFlushPending, onRegisterDraftFlush }) {
+export default function ArcHeader({ series, onSeriesUpdate, onFlushPending, onRegisterDraftFlush }) {
   const arc = series.arc;
   const arcLocked = !!series.locked?.arc;
   const [running, setRunning] = useState(null); // 'generate' | 'verify' | 'resolve' | 'derive' | 'derive-commit' | 'completeness' | null
@@ -141,12 +140,8 @@ export default function ArcHeader({ series, onSeriesUpdate, onIssuesUpdate, onFl
     setRunning(null);
     if (!result) return null;
     if (result.series) onSeriesUpdate(result.series);
-    if (onIssuesUpdate) {
-      // Server may reassign child issues' seasonId when resolve replaces
-      // season records — refresh so the tree reflects the moves.
-      const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-      if (refreshed) onIssuesUpdate(refreshed);
-    }
+    // The server may reassign child issues' seasonId when resolve replaces
+    // season records; its pipeline-series:changed event re-reads the issue tree.
     if (result.applied) {
       toast.success('Arc updated to resolve findings — re-verify when ready');
     } else {
@@ -201,10 +196,6 @@ export default function ArcHeader({ series, onSeriesUpdate, onIssuesUpdate, onFl
     setRunning(null);
     if (!result) return;
     if (result.series) onSeriesUpdate(result.series);
-    if (onIssuesUpdate) {
-      const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-      if (refreshed) onIssuesUpdate(refreshed);
-    }
     setDerivePreview(null);
     toast.success(`Arc, bible, and a single volume of ${result.issueCount} issue${result.issueCount === 1 ? '' : 's'} derived from the manuscript`);
   };

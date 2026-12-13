@@ -43,7 +43,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('SeasonRow beat-sheet runs', () => {
   it('tracks a second run on the same URL without replaying the previous terminal frame', async () => {
-    const { props } = renderSeason();
+    renderSeason();
     const first = await startRun('run-1');
     await act(async () => first.emit({ type: 'complete', runId: 'run-1', generated: 1 }));
     expect(generateButton()).not.toBeDisabled();
@@ -57,11 +57,9 @@ describe('SeasonRow beat-sheet runs', () => {
     act(() => second.emit({ type: 'issue:start', ordinal: 1, total: 2, issueNumber: 1 }));
     expect(screen.getByText('Generating 1/2 — #1')).toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledTimes(1);
-    expect(listPipelineIssues).toHaveBeenCalledTimes(1);
 
     await act(async () => second.emit({ type: 'complete', runId: 'run-2', generated: 2 }));
     expect(toast.success).toHaveBeenLastCalledWith('Volume 1 beat sheets — 2 generated');
-    expect(props.onIssuesUpdate).toHaveBeenCalledTimes(2);
     expect(generateButton()).not.toBeDisabled();
   });
 
@@ -81,25 +79,10 @@ describe('SeasonRow beat-sheet runs', () => {
       }
     });
     expect(generateButton()).not.toBeDisabled();
-    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id, { silent: true });
-    expect(props.onIssuesUpdate).toHaveBeenCalledExactlyOnceWith(issues);
+    // Beat sheets written by the run reach the page through pipeline-series:changed.
+    expect(listPipelineIssues).not.toHaveBeenCalled();
+    expect(props.onIssuesUpdate).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it.each(['unmount', 'series switch'])('drops a pending refresh after %s', async (change) => {
-    const { props, rerender, unmount } = renderSeason();
-    const pending = Promise.withResolvers();
-    listPipelineIssues.mockReturnValueOnce(pending.promise);
-    const stream = await startRun('run-1');
-    act(() => stream.fail());
-    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id, { silent: true });
-
-    const nextCallback = vi.fn();
-    if (change === 'unmount') unmount();
-    else rerender(<SeasonRow {...props} series={{ id: 'series-b' }} onIssuesUpdate={nextCallback} />);
-    await act(async () => pending.resolve(issues));
-    expect(props.onIssuesUpdate).not.toHaveBeenCalled();
-    expect(nextCallback).not.toHaveBeenCalled();
   });
 });

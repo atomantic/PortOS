@@ -19,8 +19,6 @@ import {
   startPipelineSeriesFix,
   getPipelineSeriesFixStatus,
   pipelineSeriesFixSseUrl,
-  getPipelineSeries,
-  listPipelineIssues,
 } from '../../services/apiPipeline.js';
 import { severityColor } from './constants.js';
 
@@ -77,7 +75,7 @@ function groupFindings(findings) {
  * be patched, and — via an inline confirm — drives the existing autopilot
  * revision cycle (or per-finding fixes) to patch them. No `window.confirm`.
  */
-export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpdate }) {
+export default function SeriesReviewPanel({ series }) {
   const seriesId = series?.id;
   const [feedback, setFeedback] = useState('');
   const [reviewing, setReviewing] = useState(false);
@@ -90,16 +88,10 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
 
   const reviewRunIdRef = useRef(null);
   const fixRunIdRef = useRef(null);
-  // Supersession token for the post-fix series/issues re-read below.
-  const fixResultRequestRef = useRef(0);
   // The series this panel currently represents — used to drop a late-resolving
   // verdict response from a series the user has already switched away from.
   const activeSeriesRef = useRef(seriesId);
   activeSeriesRef.current = seriesId;
-  const onSeriesUpdateRef = useRef(onSeriesUpdate);
-  const onIssuesUpdateRef = useRef(onIssuesUpdate);
-  onSeriesUpdateRef.current = onSeriesUpdate;
-  onIssuesUpdateRef.current = onIssuesUpdate;
 
   const { latest: reviewLatest, frames: reviewFrames, closed: reviewClosed } = usePipelineProgress(
     pipelineSeriesReviewSseUrl, [seriesId], { enabled: reviewing },
@@ -159,33 +151,20 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
     }
   }, [reviewing, reviewLatest, loadVerdict]);
 
-  // Fix run ended — refresh series + issues. The applied fixes changed the
+  // Fix run ended. The applied fixes (re-read through pipeline-series:changed) changed the
   // manuscript + accepted the findings, so the stored verdict is now stale;
   // clear it so the panel returns to the review action and the user re-reviews
   // to confirm (a fresh review is an explicit LLM action, never auto-fired).
   useEffect(() => {
     if (!fixing || !fixLatest || !FIX_RUN_ENDED.has(fixLatest.type)) return;
     if (fixRunIdRef.current && fixLatest.runId && fixLatest.runId !== fixRunIdRef.current) return;
-    // A request-generation ref, not a `let active` flag: `fixing` is in this
-    // effect's own dependency array, so the write below re-runs the effect
-    // immediately and a lifetime-scoped flag would be flipped by its own
-    // cleanup before the response landed. The re-run early-returns without
-    // bumping, so the in-flight request stays current and only a genuinely
-    // newer one supersedes it.
-    const req = ++fixResultRequestRef.current;
-    const forSeries = seriesId;
-    // The counter alone advances only when another fix run ends, so it cannot
-    // invalidate a read whose series the user has since switched away from —
-    // `activeSeriesRef` (already kept for the verdict read) covers that axis.
-    const current = () => req === fixResultRequestRef.current && activeSeriesRef.current === forSeries;
     setFixing(false);
     if (fixLatest.type === 'complete') {
       const fixed = fixLatest.fixed ?? 0;
       if (fixed > 0) {
         // Fixes landed — the manuscript + findings changed, so the verdict is
         // stale; clear it and prompt a re-review to confirm.
-        getPipelineSeries(seriesId, { silent: true }).then((s) => { if (s && current()) onSeriesUpdateRef.current?.(s); }).catch(() => null);
-        listPipelineIssues(seriesId, { silent: true }).then((is) => { if (current()) onIssuesUpdateRef.current?.(Array.isArray(is) ? is : []); }).catch(() => null);
+        // The manuscript patches arrive through pipeline-series:changed.
         setReview(null);
         setConfirmDismissed(false);
         toast.success(`Fixed ${fixed} of ${fixLatest.total ?? 0} — re-review to confirm${fixLatest.budgetStopped ? ' (stopped: daily budget reached)' : ''}`);
@@ -203,7 +182,7 @@ export default function SeriesReviewPanel({ series, onSeriesUpdate, onIssuesUpda
     } else {
       toast.error(fixLatest.error || 'Fixing failed');
     }
-  }, [fixing, fixLatest, seriesId]);
+  }, [fixing, fixLatest]);
 
   // Recover when an SSE stream closes WITHOUT a terminal frame (the runner was
   // pruned / the endpoint 404'd before we attached) — otherwise reviewing/fixing

@@ -20,8 +20,6 @@ vi.mock('../../services/apiPipeline.js', () => ({
   startPipelineSeriesFix: vi.fn(),
   getPipelineSeriesFixStatus: vi.fn(),
   pipelineSeriesFixSseUrl: (id) => `/api/pipeline/series/${id}/review/fix/progress`,
-  getPipelineSeries: vi.fn(),
-  listPipelineIssues: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 // No EventSource in jsdom — and this suite never needs a live stream.
@@ -48,7 +46,7 @@ const ISSUES_VERDICT = {
 const renderPanel = async () => {
   const result = render(
     <MemoryRouter>
-      <SeriesReviewPanel series={{ id: 'ser-1' }} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} />
+      <SeriesReviewPanel series={{ id: 'ser-1' }} />
     </MemoryRouter>,
   );
   await act(async () => {});
