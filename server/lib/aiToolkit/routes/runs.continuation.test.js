@@ -11,7 +11,7 @@ import { createRunsRoutes } from './runs.js';
 
 const STORED = {
   'run-failed': {
-    meta: { id: 'run-failed', success: false, error: 'Tool exited 1', suggestedFix: 'Install the tool' },
+    meta: { id: 'run-failed', success: false, error: 'Tool exited 1', errorAnalysis: { suggestedFix: 'Install the tool' } },
     prompt: 'Build the widget',
     output: 'partial output\nline two',
   },
