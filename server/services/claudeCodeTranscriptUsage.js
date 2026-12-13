@@ -4,7 +4,7 @@ import { lstat, open, opendir, stat } from 'fs/promises';
 import { homedir } from 'os';
 import { join } from 'path';
 import { createInterface } from 'readline';
-import { createRevisionCache, fileRevision } from '../lib/fileRevisionCache.js';
+import { createRevisionCache, revisionFromStat } from '../lib/fileRevisionCache.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { POLLUTING_KEYS, bucketFor } from '../lib/objects.js';
@@ -54,10 +54,12 @@ async function listTranscripts(root, fromMs) {
   const paths = entries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name));
-  if (fromMs == null) return paths;
+  // One stat per transcript serves both the age filter and the cache revision.
+  const files = await mapWithConcurrency(paths, STAT_CONCURRENCY,
+    async (path) => ({ path, info: await stat(path).catch(() => null) }));
+  if (fromMs == null) return files;
   // A file last written before `from` cannot hold a line in range.
-  const infos = await mapWithConcurrency(paths, STAT_CONCURRENCY, (path) => stat(path).catch(() => null));
-  return paths.filter((_, i) => infos[i] && infos[i].mtimeMs >= fromMs);
+  return files.filter(({ info }) => info && info.mtimeMs >= fromMs);
 }
 
 // Per-file candidates (before cross-file de-duplication), valid while the file revision and `from` are unchanged.
@@ -113,10 +115,10 @@ async function collectFile(path, from, { input = createReadStream(path, { encodi
 async function scanTranscriptDays({ from = null, root = claudeProjectsRoot() } = {}) {
   const files = await listTranscripts(root, from ? Date.parse(`${from}T00:00:00Z`) : null);
   const seen = new Map();
-  for (const file of files) {
+  for (const { path: file, info } of files) {
     // Non-strict: a transcript deleted or truncated mid-scan drops out of the
     // report rather than failing the whole read.
-    const revision = `${from ?? ''}|${await fileRevision(file)}`;
+    const revision = `${from ?? ''}|${revisionFromStat(info)}`;
     let candidates = fileCache.get(file, revision);
     if (!candidates) {
       candidates = await collectFile(file, from).catch((err) => {

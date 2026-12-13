@@ -70,6 +70,8 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/scaffold/directories')).toBe(true);
     expect(isHostControlRoute('HEAD', '/API/Scaffold/Directories//')).toBe(true);
     expect(hostControlGetRouteFor('GET', '/api/browser/downloads/example.zip')).toBe('GET /api/browser/downloads/:name');
+    expect(hostControlGetRouteFor('GET', '/api/messages/accounts/example-account/bridge/slack/channels'))
+      .toBe('GET /api/messages/accounts/:id/bridge/slack/channels');
     expect(hostControlGetRouteFor('GET', '/api/browser/downloads/example.zip/extra')).toBeNull();
     expect(hostControlGetRouteFor('POST', '/api/scaffold/directories')).toBeNull();
     expect(hostControlGetRouteFor('GET', '/api/logs/portos-server')).toBe('GET /api/logs/:processName');

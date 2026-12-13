@@ -76,7 +76,7 @@ export function literalExports(src, fileRel) {
     const open = at + 3;
     if (!(isWord(tokens[at], 'Object') && isPunct(tokens[at + 1], '.') && isWord(tokens[at + 2], 'freeze') && isPunct(tokens[open], '(') && isPunct(tokens[open + 1], '['))) continue;
     if (match[open] === undefined || match[open + 1] === undefined || match[open] !== match[open + 1] + 1 || !endsStatement(tokens[match[open] + 1])) continue;
-    scopes ??= createScopes({ fileRel, src, tokens, match, bindings: collectBindings(tokens, match), replaced: {} });
+    scopes ??= createScopes({ fileRel, src, tokens, match, bindings: collectBindings(tokens, match), replaced: {} }, scopeOps);
     if (scopes.shadowed('Object') || scopes.writtenIn('Object', () => true) || scopes.hiddenWrite('Object')) continue;
     // A hole (`[a, , b]`) is an empty range: no literal, so the array is not read.
     const values = listRanges(tokens, match, open + 1).map(([from, to]) => (to === from + 1 ? literal(tokens[from]) : null));
@@ -100,6 +100,8 @@ export function importedConstant(name, ctx, shadowed) {
   if (value !== null) ctx.shared.trustLog.push(imported.spec);
   return value;
 }
+
+const scopeOps = { evaluate, importedConstant };
 
 /** A string's text, or a template's without its holes: what a mock specifier can be, also inside `import('…')`. */
 const texts = (token) => (token.t === 's' ? [token.v] : token.t === 'tpl' ? [token.quasis.join('')] : []);
@@ -311,7 +313,7 @@ function importMetaValue(tokens, start, ctx) {
 
 /** `PATHS.slashdo` imported from the repository's paths module, unshadowed and unmocked; else null. */
 function slashdoPathsValue(start, ctx) {
-  const scopes = scopesOf(ctx);
+  const scopes = scopesOf(ctx, scopeOps);
   const imported = ctx.imports.get('PATHS');
   if (imported === undefined || imported.name !== 'PATHS' || !/(?:^|\/)(?:fileUtils|paths)\.js$/.test(imported.spec)
     || scopes.shadowed('PATHS') || ctx.mocksSpecifier?.(imported.spec)) return null;
@@ -348,7 +350,7 @@ function callPrimary(tokens, match, start, ctx, depth) {
 
 function trustedCallValue(name, args, ctx) {
   // Shadowed or mocked, the guard guards nothing: its directory is only where the path starts.
-  if (scopesOf(ctx).shadowed(name) || (name === 'pathWithin' && ctx.replaced.guard)) {
+  if (scopesOf(ctx, scopeOps).shadowed(name) || (name === 'pathWithin' && ctx.replaced.guard)) {
     return name === 'pathWithin' && args[0]?.k === 'path' ? partialPath(args[0], args[0].v, UNBOUNDED) : UNKNOWN;
   }
   // A guard call is a path this file has the guard's word for, literal segments included: a
@@ -368,7 +370,7 @@ function trustedCallValue(name, args, ctx) {
  */
 export function identifierValue(token, ctx, depth) {
   if (ctx.unscoped) return bindingValue(token.v, ctx, depth);
-  const scopes = scopesOf(ctx);
+  const scopes = scopesOf(ctx, scopeOps);
   const binder = scopes.binderAt(token.v, token.i);
   if (binder === null && token.v === 'delimiter' && ctx.delimiter && !scopes.shadowed('delimiter')) return DELIMITER;
   if (binder === null) return bindingValue(token.v, ctx, depth);
@@ -395,7 +397,7 @@ export function identifierValue(token, ctx, depth) {
 export function bindingValue(name, ctx, depth = 0) {
   const bound = ctx.bindings.get(name);
   if (bound === undefined) {
-    const imported = importedConstant(name, ctx, scopesOf(ctx).shadowed);
+    const imported = importedConstant(name, ctx, scopesOf(ctx, scopeOps).shadowed);
     return imported?.k === 'str' ? str(imported.v) : imported?.k === 'path' ? imported : UNKNOWN;
   }
   if (ctx.resolving.has(name)) return UNKNOWN;
@@ -410,7 +412,7 @@ export function bindingValue(name, ctx, depth = 0) {
   ctx.resolving.delete(name);
   // `let name = 'a.json'` that is assigned again is not the literal it started as. (A path keeps the
   // older reading: its first value is an input either way.)
-  const scopes = scopesOf(ctx);
+  const scopes = scopesOf(ctx, scopeOps);
   // Nor is it when another scope declares the name again (`const { name } = row`, an import) or binds it
   // as a parameter or loop variable: which one a use means is scoping this pass models only roughly.
   const declarator = ctx.tokens[bound - 2];

@@ -95,6 +95,36 @@ describe('TwinEvaluationSuitePanel results table', () => {
   });
 });
 
+describe('TwinEvaluationSuitePanel row disclosure (#22889)', () => {
+  it('renders the expanded detail as the row right after the clicked row', async () => {
+    const suite = makeSuite({
+      getTests: vi.fn().mockResolvedValue([{ testId: 1, testName: 'Trolley' }, { testId: 2, testName: 'Lifeboat' }]),
+      runTests: vi.fn().mockResolvedValue({
+        results: [{ providerId: 'p1', model: 'm1', score: 1, aligned: 2, total: 2, results: [] }],
+      }),
+    });
+    render(
+      <TwinEvaluationSuitePanel
+        suite={suite}
+        renderDetail={(item) => <p>detail for {item.testName}</p>}
+        selectedProviders={[{ providerId: 'p1', model: 'm1' }]}
+      />
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /run dilemmas/i }));
+
+    const toggle = await screen.findByRole('button', { name: /trolley/i });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const detail = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(detail).toHaveTextContent('detail for Trolley');
+    expect(toggle.closest('tr').nextElementSibling).toBe(detail);
+    expect(detail.nextElementSibling).toBe(screen.getByRole('button', { name: /lifeboat/i }).closest('tr'));
+  });
+});
+
 describe('SuiteModelResponses status text (#22890)', () => {
   it('renders the visible result label beside a decorative icon in the expanded heading', async () => {
     const statusMap = { misaligned: { label: 'Misaligned', color: 'bg-x text-red-400' } };

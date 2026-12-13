@@ -449,10 +449,12 @@ async function readClaudeSessions({ home, workspacePath, from, to, fold, claim, 
   // those sidechains carry most of a delegating run's output tokens.
   // Keep transcript discovery inside the project tree.
   const entries = await walkTree(projectDir).catch(() => []);
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
-    const path = join(entry.parentPath ?? entry.path, entry.name);
-    const { stale, empty } = await transcriptStat(path, from);
+  const paths = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
+    .map((entry) => join(entry.parentPath ?? entry.path, entry.name));
+  const stats = await transcriptStats(paths, from);
+  for (const [index, path] of paths.entries()) {
+    const { stale, empty } = stats[index];
     if (stale || empty) continue;
     // Streamed: the session's prompt and tool text is never held in the heap.
     // Each key is claimed the moment it is counted, because the stream awaits
@@ -484,12 +486,14 @@ async function readGrokSessions({ home, workspacePath, from, to, fold, reserveFr
   for (const dirName of await listDir(sessionsRoot)) {
     if (!cwdMatches(decodeGrokSessionDir(dirName), workspacePath)) continue;
     const cwdDir = join(sessionsRoot, dirName);
-    for (const sessionId of await listSubdirs(cwdDir)) {
-      const sessionDir = join(cwdDir, sessionId);
-      const updatesPath = join(sessionDir, 'updates.jsonl');
+    const sessionDirs = (await listSubdirs(cwdDir)).map((sessionId) => join(cwdDir, sessionId));
+    const updatesPaths = sessionDirs.map((dir) => join(dir, 'updates.jsonl'));
+    const stats = await transcriptStats(updatesPaths, from);
+    for (const [index, sessionDir] of sessionDirs.entries()) {
+      const updatesPath = updatesPaths[index];
       // A session whose log was last written before the window cannot have
       // billed anything inside it; summary.json/chat_history.jsonl are the same session.
-      if ((await transcriptStat(updatesPath, from)).stale) continue;
+      if (stats[index].stale) continue;
       const read = await readGrokTurnsFromFile(updatesPath);
       // Sentinel, not truthiness: `turns > 0` means the session DID record
       // billed turns, so it is measured even when this run's window share is
@@ -574,8 +578,9 @@ async function transcriptStats(paths, from) {
 
 // Streams a JSONL file into parsed objects (the parser accepts pre-parsed
 // arrays) so the raw transcript text is never held whole. `needle`, when given,
-// reports whether any raw line contained it. Returns null when unreadable.
-async function streamJsonLines(path, needle = null) {
+// reports whether any raw line contained it; `only` skips parsing lines without
+// it. Returns null when unreadable.
+async function streamJsonLines(path, { needle = null, only = null } = {}) {
   const entries = [];
   let hasNeedle = false;
   const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
@@ -584,6 +589,7 @@ async function streamJsonLines(path, needle = null) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       if (needle && !hasNeedle && trimmed.includes(needle)) hasNeedle = true;
+      if (only && !trimmed.includes(only)) continue;
       // A truncated mid-write line is expected; skip it.
       try {
         const parsed = JSON.parse(trimmed);
@@ -629,7 +635,7 @@ async function readAgySessions({ home, workspacePath, from, to, fold, reserveFro
     // match (worktree paths are unique per run).
     const transcriptPath = transcriptPaths[index];
     if (stale) continue;
-    const streamed = await streamJsonLines(transcriptPath, conversation.workspace ? null : workspacePath);
+    const streamed = await streamJsonLines(transcriptPath, { needle: conversation.workspace ? null : workspacePath });
     if (!streamed?.entries.length) continue;
     if (!conversation.workspace && !streamed.hasNeedle) continue;
     const parsed = parseAgyTranscript(streamed.entries, { from, to, exclude: excludeFor(transcriptPath) });
@@ -653,12 +659,13 @@ async function readKimiSessions({ home, workspacePath, from, to, fold, reserveFr
     // in its own `agents/<subAgentId>/wire.jsonl`, never the parent's (see the
     // Kimi section of `providerTranscriptUsage.js`) — sum every agent dir.
     const agentsRoot = join(session.sessionDir, 'agents');
-    for (const agentId of await listSubdirs(agentsRoot)) {
-      const wirePath = join(agentsRoot, agentId, 'wire.jsonl');
-      if ((await transcriptStat(wirePath, from)).stale) continue;
-      const text = await tryReadFile(wirePath);
-      if (!text) continue;
-      const parsed = parseKimiWireLog(text, { from, to, exclude: excludeFor(wirePath) });
+    const wirePaths = (await listSubdirs(agentsRoot)).map((agentId) => join(agentsRoot, agentId, 'wire.jsonl'));
+    const stats = await transcriptStats(wirePaths, from);
+    for (const [index, wirePath] of wirePaths.entries()) {
+      if (stats[index].stale || stats[index].empty) continue;
+      const streamed = await streamJsonLines(wirePath, { only: '"usage.record"' });
+      if (!streamed) continue;
+      const parsed = parseKimiWireLog(streamed.entries, { from, to, exclude: excludeFor(wirePath) });
       reserveFrom(wirePath, parsed);
       fold(parsed);
     }

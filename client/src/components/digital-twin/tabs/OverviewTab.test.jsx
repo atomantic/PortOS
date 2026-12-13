@@ -194,3 +194,26 @@ describe('OverviewTab CoS integration', () => {
     expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
   });
 });
+
+describe('OverviewTab document category tiles', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [] });
+  });
+
+  it('renders each tile as a native link to the documents page', async () => {
+    render(
+      <MemoryRouter>
+        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+      </MemoryRouter>
+    );
+    const core = await screen.findByRole('link', { name: 'Core Identity: 1 document' });
+    expect(core.tagName).toBe('A');
+    expect(core.getAttribute('href')).toBe('/digital-twin/documents');
+    expect(screen.getByRole('link', { name: /: 3 documents$/ }).getAttribute('href')).toBe('/digital-twin/documents');
+  });
+});

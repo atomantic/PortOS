@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { atomicWrite, PATHS, rmGuarded } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 /**
  * Verified Codex rollout projections, one gzip file per source: counters, hashed
@@ -20,6 +21,7 @@ const FORMAT_VERSION = 4;
 // Counts small files at their on-disk block size, so the cap also bounds file count.
 const MIN_ENTRY_BYTES = 4096;
 const SWEEP_FRACTION = 16;
+const STAT_CONCURRENCY = 32;
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -75,11 +77,10 @@ export async function trimInventoryCache(maxBytes) {
   unsweptBytes = 0;
   const dir = storeDir();
   const names = await readdir(dir).catch(() => []);
-  const entries = [];
-  for (const name of names) {
+  const entries = (await mapWithConcurrency(names, STAT_CONCURRENCY, async (name) => {
     const info = await stat(join(dir, name)).catch(() => null);
-    if (info) entries.push({ name, bytes: Math.max(info.size, MIN_ENTRY_BYTES), mtimeMs: info.mtimeMs });
-  }
+    return info && { name, bytes: Math.max(info.size, MIN_ENTRY_BYTES), mtimeMs: info.mtimeMs };
+  })).filter(Boolean);
   entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
   let kept = 0;
   for (const { name, bytes } of entries) {

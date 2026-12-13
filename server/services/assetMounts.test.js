@@ -15,12 +15,13 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
+import { remoteRequestHandler } from '../lib/requestOrigin.js';
 
 // Re-roots every `PATHS` member under a temp tree, so the mounts resolve there
 // instead of at the running install's `data/` — including `wrWorksDir()`, which
@@ -57,9 +58,6 @@ beforeAll(async () => {
   writeFileSync(join(tempRoot, 'images', 'tile.png'), await sharp({
     create: { width: 1024, height: 1024, channels: 3, background: '#123456' },
   }).png().toBuffer());
-  const voiceProfiles = join(tempRoot, 'voice-profiles', 'voice-profile-1', 'benchmarks', 'v1');
-  mkdirSync(voiceProfiles, { recursive: true });
-  writeFileSync(join(voiceProfiles, '01-identity.wav'), 'WAVBYTES');
   const drafts = join(tempRoot, 'writers-room', 'works', 'wr-work-1');
   mkdirSync(join(drafts, 'drafts'), { recursive: true });
   writeFileSync(join(drafts, 'drafts', 'd1.md'), '# body');
@@ -242,11 +240,77 @@ describe('the server-owned namespace terminators', () => {
       expect(res.headers['content-security-policy'], dir).toContain("default-src 'none'");
     }
   });
+});
 
-  it('serves a local voice-profile benchmark from its dedicated mount', async () => {
-    const res = await request(app).get('/data/voice-profiles/voice-profile-1/benchmarks/v1/01-identity.wav');
-    expect(res.status).toBe(200);
-    expect(res.text).toBe('WAVBYTES');
+describe('the voice-profile asset gate', () => {
+  const base = '/data/voice-profiles/voice-profile-1';
+  const job = 'fine-tune/00000000-0000-4000-8000-000000000001';
+  const benchmark = 'benchmarks/v1/01-identity.wav';
+  const audition = job + '/checkpoint-step-20/audition.wav';
+  const source = 'source/reference.wav';
+  const privateFiles = [
+    job + '/dataset.json',
+    job + '/job.json',
+    job + '/checkpoint-step-20/model.safetensors',
+    job + '/checkpoint-step-20/config.json',
+    'source/nested/reference.wav',
+    'fine-tune/invalid-id/checkpoint-step-20/audition.wav',
+  ];
+  let local;
+  let remote;
+  let delegated;
+
+  beforeAll(() => {
+    for (const file of [benchmark, audition, source, ...privateFiles]) {
+      const path = join(tempRoot, 'voice-profiles', 'voice-profile-1', file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'FIXTURE');
+    }
+
+    // Stand in for the auth context set by the global authGate. Mark remote
+    // connections through the same listener wrapper production uses.
+    const serve = (context) => (req, res) => {
+      req.portosAuthContext = context;
+      app(req, res);
+    };
+    const passwordFree = serve({ enabled: false, authenticated: false, method: null });
+    local = request(passwordFree);
+    remote = request(remoteRequestHandler(passwordFree));
+    delegated = request(remoteRequestHandler(serve({
+      enabled: true, authenticated: true, method: 'session', sessionLabel: 'agent',
+    })));
+  });
+
+  it('keeps benchmark and checkpoint audition WAVs playable', async () => {
+    for (const file of [benchmark, audition]) {
+      const res = await remote.get(base + '/' + file);
+      expect(res.status, file).toBe(200);
+      expect(res.text, file).toBe('FIXTURE');
+    }
+  });
+
+  it('requires host authority to preview source audio', async () => {
+    const path = base + '/' + source;
+    const denied = await remote.get(path);
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+
+    for (const operator of [local, delegated]) {
+      const res = await operator.get(path);
+      expect(res.status).toBe(200);
+      expect(res.text).toBe('FIXTURE');
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    }
+  });
+
+  it('refuses training artifacts, other file shapes, and ambiguous paths for every caller', async () => {
+    const deniedPaths = [...privateFiles, '/' + benchmark, 'benchmarks%2fv1/01-identity.wav'];
+    for (const caller of [remote, local, delegated]) {
+      for (const file of deniedPaths) {
+        const res = await caller.get(base + '/' + file);
+        expect(res.status, file).toBe(404);
+      }
+    }
   });
 });
 

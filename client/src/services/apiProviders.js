@@ -80,17 +80,17 @@ export const createProvider = (data, options = {}) => request('/providers', {
   body: JSON.stringify(data),
   ...options,
 }).then(invalidateAfter);
-export const updateProvider = (id, data, options = {}) => request(`/providers/${id}`, {
+export const updateProvider = (id, data, options = {}) => request(`/providers/${encodeURIComponent(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options,
 }).then(invalidateAfter);
-export const deleteProvider = (id) => request(`/providers/${id}`, { method: 'DELETE' }).then(invalidateAfter);
+export const deleteProvider = (id) => request(`/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(invalidateAfter);
 // Mint the TUI half of an existing CLI provider's harness. No body: the sibling
 // is built from the stored record plus the harness recipe's interactive argv,
 // so the connection details never get retyped (and never get retyped WRONG,
 // which would leave two unrelated routes instead of one CLI / TUI card).
-export const addProviderTuiMode = (id, options = {}) => request(`/providers/${id}/modes/tui`, {
+export const addProviderTuiMode = (id, options = {}) => request(`/providers/${encodeURIComponent(id)}/modes/tui`, {
   method: 'POST',
   ...options,
 }).then(invalidateAfter);
@@ -118,7 +118,7 @@ export const createProviderPreset = (body, options) => request('/providers/prese
   body: JSON.stringify(body),
   ...options,
 }).then(invalidateAfter);
-export const testProvider = (id) => request(`/providers/${id}/test`, { method: 'POST' });
+export const testProvider = (id) => request(`/providers/${encodeURIComponent(id)}/test`, { method: 'POST' });
 
 // Vision diagnostics run only after an explicit user action.
 export const getProviderVisionHealth = (id, options) => request(`/providers/${encodeURIComponent(id)}/vision-health`, options);
@@ -204,7 +204,7 @@ export const removeServiceCredentialPoolKey = (slug, credentialId, options) => r
 export const resetServiceCredentialPoolCooldowns = (slug, body = {}, options) => request(poolPath(slug, '/reset'), {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
-export const refreshProviderModels = (id, options) => request(`/providers/${id}/refresh-models`, { method: 'POST', ...options }).then(invalidateAfter);
+export const refreshProviderModels = (id, options) => request(`/providers/${encodeURIComponent(id)}/refresh-models`, { method: 'POST', ...options }).then(invalidateAfter);
 // Stored model pins naming a model their provider no longer lists (#7315).
 // Derived on read, so it reflects a pin cleared a moment ago without a refresh.
 export const getModelPinWarnings = (options) => request('/providers/model-pins', options);
@@ -238,7 +238,7 @@ export const serveProviderModel = (id, options) => request(
 
 // Provider status (usage limits, availability)
 export const getProviderStatuses = (options) => request('/providers/status', options);
-export const recoverProvider = (id, options) => request(`/providers/${id}/status/recover`, { method: 'POST', ...options });
+export const recoverProvider = (id, options) => request(`/providers/${encodeURIComponent(id)}/status/recover`, { method: 'POST', ...options });
 
 // Codex / ChatGPT subscription account (#5589). The Codex app-server owns the
 // credentials: these calls report and change SIGN-IN STATE only, and no

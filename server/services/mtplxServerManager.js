@@ -44,6 +44,7 @@ import { createMtplxCheckpointRunner } from './mtplxCheckpoints.js';
 
 import { isAppleSilicon, isPortInUse } from '../lib/platform.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { execPm2, getAppStatusStrict, clearJlistCache, getSavedProcessNames } from './pm2.js';
 
@@ -215,7 +216,7 @@ const onDemand = createOnDemandDaemon({
   getRelaunchReadyTimeoutMs: () => relaunchReadyTimeoutMs,
   getRelaunchPollMs: () => relaunchPollMs,
 });
-onDemand.registerIdle();
+if (usesInstallSidecars()) onDemand.registerIdle();
 
 /**
  * Reconstructs the launch config from PM2 process args when PortOS restarted
@@ -290,6 +291,7 @@ const waitForPortRelease = daemon.waitForPortRelease;
 
 /** Just the base URL MTPLX is serving on — no endpoint probe, no PM2 log fetch. */
 export async function getMtplxServerEndpoint() {
+  if (!usesInstallSidecars()) return null;
   if (!currentConfig) {
     await daemon.readLaunch();
   }
@@ -302,6 +304,7 @@ export async function getMtplxServerEndpoint() {
  * PortOS cannot see) — no endpoint probe, no PM2 log fetch.
  */
 export async function getMtplxContextWindow() {
+  if (!usesInstallSidecars()) return null;
   if (!currentConfig) {
     await daemon.readLaunch();
   }
@@ -325,6 +328,10 @@ export async function getMtplxContextWindow() {
  * "not read", never "read and empty".
  */
 export async function getMtplxServerStatus({ includeLogs } = {}) {
+  if (!usesInstallSidecars()) return {
+    state: 'unavailable', reason: ISOLATED_SIDECARS_REASON, supported: false, unsupportedReason: ISOLATED_SIDECARS_REASON,
+    installed: false, running: false, online: false, managed: false, endpoint: null, config: null, recentLogs: [],
+  };
   const binaryPath = resolveMtplxBinary();
   const installed = Boolean(binaryPath);
   // The platform gate is about what PortOS may INSTALL, never about what is
@@ -411,6 +418,9 @@ let mtplxInstallation = null;
 let mtplxUninstalling = false;
 const mtplxProgressListeners = new Set();
 export function installMtplx({ onProgress = () => {} } = {}) {
+  if (!usesInstallSidecars()) {
+    return Promise.reject(new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' }));
+  }
   if (mtplxUninstalling) {
     return Promise.reject(new ServerError('MTPLX is being uninstalled.', { status: 409 }));
   }
@@ -432,6 +442,7 @@ export function installMtplx({ onProgress = () => {} } = {}) {
 }
 
 export async function uninstallMtplx() {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   if (mtplxInstallation || mtplxUninstalling) {
     throw new ServerError('MTPLX already has an installation change in progress.', { status: 409 });
   }
@@ -552,6 +563,7 @@ export const startMtplxServer = (options = {}) => onDemand.runStart(() => launch
  * @param {{port?: number, model?: string, tuning?: object, temporary?: boolean, waitMs?: number, onProgress?: (line: string) => void}} options
  */
 async function launchMtplxServer(options = {}) {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const { port = DEFAULT_PORT, model: requestedModel = null, tuning = null, temporary = false, waitMs, onProgress = () => {} } = options;
   const normalizedTuning = normalizeTuning('mtplx', tuning);
   const emit = (line) => { appendLog(line); onProgress(line); };
@@ -619,6 +631,7 @@ async function launchMtplxServer(options = {}) {
 
 /** Stop the managed MTPLX process. */
 export async function stopMtplxServer() {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   return daemon.stop({ label: 'MTPLX' });
 }
 
@@ -667,6 +680,7 @@ export async function stopMtplxServer() {
  * @returns {Promise<{applied: boolean, reason: string|null, config: object|null}>}
  */
 export async function relaunchMtplxServerWithTuning(tuning = {}) {
+  if (!usesInstallSidecars()) return { applied: false, reason: ISOLATED_SIDECARS_REASON, config: null };
   const normalized = normalizeTuning('mtplx', tuning);
   const knobs = Object.entries(normalized);
   if (knobs.length === 0) {
@@ -858,7 +872,9 @@ export function _resetMtplxServerStateForTests({
  */
 
 /** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
-export const waitForMtplxReady = (endpoint) => onDemand.waitForReady(endpoint);
+export const waitForMtplxReady = (endpoint) => usesInstallSidecars()
+  ? onDemand.waitForReady(endpoint)
+  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
 
 /**
  * Bring MTPLX up if the idle reaper (or the user) stopped it, and mark it used
@@ -868,7 +884,9 @@ export const waitForMtplxReady = (endpoint) => onDemand.waitForReady(endpoint);
  *
  * @returns {Promise<{ready: boolean, reason: string|null}>}
  */
-export const ensureMtplxRunning = () => onDemand.ensureRunning();
+export const ensureMtplxRunning = () => usesInstallSidecars()
+  ? onDemand.ensureRunning()
+  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
 
 /**
  * The launch line a saved MTPLX card has persisted ({ model, port, raw }), or

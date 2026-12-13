@@ -44,6 +44,8 @@ describe('Machine-local OAuth and OpenClaw backup exclusions (#19173)', () => {
 
   it.each([
     ['calendar/google-auth', 'Calendar/Google-Auth/credentials.json'],
+    ['messages/sessions', 'messages/sessions/signal/data'],
+    ['messages/sessions', 'Messages/Sessions/account.enc'],
     ['spotify/credentials.json', 'Spotify/Credentials.JSON'],
     ['spotify/credentials.json.1234.tmp', 'Spotify/Credentials.JSON.1234.TMP'],
     ['spotify/tokens.json', 'SPOTIFY/TOKENS.JSON'],
@@ -63,6 +65,12 @@ describe('Machine-local OAuth and OpenClaw backup exclusions (#19173)', () => {
   ])('preserves %s and nested paths case-insensitively', (root, nested) => {
     expect(isRestorePreservedPath(root)).toBe(true);
     expect(isRestorePreservedPath(nested)).toBe(true);
+  });
+
+  it('preserves machine-local chat sessions during restore', () => {
+    expect(restoreScopeIsPreservedFile('messages/sessions')).toBe(true);
+    const joined = RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n');
+    expect(joined).toContain('--exclude=/[mM][eE][sS][sS][aA][gG][eE][sS]/[sS][eE][sS][sS][iI][oO][nN][sS]');
   });
 
   it('includes case-insensitive rsync excludes for Runway Creative and Suno MCP OAuth credentials and .tmp staging files', () => {
