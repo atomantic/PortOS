@@ -120,13 +120,17 @@ describe('PublishPostingPanel (#9282)', () => {
     render(<PublishPostingPanel project={project()} publishing={publishing} />);
     expandAll();
     const card = row(label);
+    const format = within(card).getByLabelText('Post format');
+    expect(format).toHaveValue('youtube');
+    expect(within(card).queryByRole('checkbox', { name: /first comment/ })).toBeNull();
+    fireEvent.change(format, { target: { value: 'native' } });
     const links = within(card).getByLabelText('Put the links (full video, song, other posts) in a first comment');
     expect(links).toBeChecked();
     fireEvent.click(within(card).getByRole('button', { name: 'Fill draft' }));
-    expect(publishing.prepare).toHaveBeenCalledWith(target, {});
+    expect(publishing.prepare).toHaveBeenCalledWith(target, { socialFormat: 'native' });
     fireEvent.click(links);
     fireEvent.click(within(card).getByRole('button', { name: 'Fill draft' }));
-    expect(publishing.prepare).toHaveBeenLastCalledWith(target, { linksComment: false });
+    expect(publishing.prepare).toHaveBeenLastCalledWith(target, { socialFormat: 'native', linksComment: false });
   });
 
   it('offers generated YouTube chapters as an opt-in for this release', () => {
@@ -146,11 +150,12 @@ describe('PublishPostingPanel (#9282)', () => {
     render(<PublishPostingPanel project={project()} publishing={publishing} />);
     expandAll();
     const card = row('Facebook');
+    fireEvent.change(within(card).getByLabelText('Post format'), { target: { value: 'native' } });
     const label = within(card).getByLabelText("Add Facebook's AI label");
     expect(label).toBeChecked();
     fireEvent.click(label);
     fireEvent.click(within(card).getByRole('button', { name: 'Fill draft' }));
-    expect(publishing.prepare).toHaveBeenLastCalledWith('facebook', { aiLabel: false });
+    expect(publishing.prepare).toHaveBeenLastCalledWith('facebook', { socialFormat: 'native', aiLabel: false });
   });
 
   it('picks the X story image from thumbnails, with No image as the default', () => {

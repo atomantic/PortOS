@@ -96,6 +96,10 @@ describe.skipIf(!canRun)('LinkedIn synthetic draft UI in Chrome', () => {
     });
     const payload = { video: { path: video }, text, firstComment: comment };
     try {
+      const note = 'Watch this.\n\nhttps://youtu.be/abc';
+      await linkedinAdapter.prepare(page, { text: note });
+      expect(await page.locator('#post p').allTextContents()).toEqual(note.split('\n'));
+      expect(await page.locator('input[type=file]').evaluate(input => input.files.length)).toBe(0);
       const summary = await linkedinAdapter.prepare(page, payload);
       const editor = page.locator('#post');
       expect(await editor.locator('p').allTextContents()).toEqual(text.split('\n'));

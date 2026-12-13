@@ -21,11 +21,11 @@ export const PUBLISH_TARGETS = [
   { target: 'x', label: 'X thread', note: 'Hook with the social video (up to 1080p), then the story, prompt and links' },
   {
     target: 'linkedin', label: 'LinkedIn', accountPlaceholder: 'Your name',
-    note: 'Your short post with the social video (up to 1080p) uploaded, and the links in a first comment. You press Post, then View post: PortOS records the link and types the comment for you to send',
+    note: 'Share your note with the YouTube link or upload the video. Click View post after publishing to record its link.',
   },
   {
     target: 'facebook', label: 'Facebook', accountPlaceholder: 'Your name or Page',
-    note: 'Your short post with the social video (up to 1080p) uploaded (Facebook shares it as a reel) and its AI label on, and the links in a first comment. Posts as the profile or Page active in the PortOS Browser. You press Post, then open the post: PortOS records the link and types the comment for you to send',
+    note: 'Share your note with the YouTube link or upload the video. Open the post to record its link. Check the active profile or Page before posting.',
   },
   { target: 'shorts', label: 'YouTube Shorts', note: 'A 9:16 cut (the newest by default)' },
   { target: 'tiktok', label: 'TikTok', note: 'A 9:16 cut (the newest by default), labelled AI-generated' },
@@ -252,9 +252,18 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </label>
     );
     return (
-      <div className="flex flex-wrap gap-x-4">
-        {check('linksComment', 'Put the links (full video, song, other posts) in a first comment')}
-        {target === 'facebook' && check('aiLabel', "Add Facebook's AI label")}
+      <div className="space-y-2">
+        {field('socialFormat', 'Post format', (
+          <select id={idFor('socialFormat')} aria-label="Post format" value={options.socialFormat || 'youtube'} className={inputCls}
+            onChange={(e) => setOption('socialFormat', e.target.value)}>
+            <option value="youtube">Note with YouTube link (default)</option>
+            <option value="native">Upload video directly</option>
+          </select>
+        ))}
+        {options.socialFormat === 'native' && <div className="flex flex-wrap gap-x-4">
+          {check('linksComment', 'Put the links (full video, song, other posts) in a first comment')}
+          {target === 'facebook' && check('aiLabel', "Add Facebook's AI label")}
+        </div>}
       </div>
     );
   }

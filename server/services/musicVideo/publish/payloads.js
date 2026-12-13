@@ -160,6 +160,28 @@ const youtubeThumbnailFile = (kit) => {
   return kit.thumbnail ? { dir: 'videoThumbnails', name: kit.thumbnail } : null;
 };
 
+function socialPost(target, label, limit) {
+  return (project, kit, options = {}) => {
+    const note = text(kit.copy?.[target]?.post);
+    if (!note) throw missing(`Write the ${label} post in the release copy first`);
+    const native = options.socialFormat === 'native';
+    const url = fullVideoUrl(kit);
+    if (!native && !url) throw missing('Post the full video to YouTube, add its link to the kit, or choose a native upload');
+    const post = native || note.includes(url) ? note : withLines(note, [url]);
+    if (post.length > limit) throw missing(`The ${label} post is ${post.length} characters; the limit is ${limit}`);
+    if (!native) return { text: post, crossLinks: ['youtube'] };
+
+    const duration = Number(project?.audioAnalysis?.durationSec);
+    if (target === 'linkedin' && duration > LINKEDIN_VIDEO_MAX_SEC) {
+      throw missing(`LinkedIn takes videos up to 15 minutes; this one is ${Math.ceil(duration / 60)}`);
+    }
+    return {
+      video: nativeVideo(project, kit, label), text: post, ...linksComment(kit, options, target),
+      ...(target === 'facebook' ? { aiLabel: options.aiLabel !== false } : {}),
+    };
+  };
+}
+
 /** The up-to-1080p social encode a native video post (LinkedIn, Facebook) uploads. */
 function nativeVideo(project, kit, platform) {
   const clip = (kit.exports || []).find((e) => e.kind === 'x-1080p')?.filename;
@@ -233,25 +255,8 @@ const BUILDERS = {
     ].filter(Boolean);
     return { posts, crossLinks };
   },
-  // A native upload (LinkedIn shows those to more people than outside links);
-  // the links go in the first comment, never in the post.
-  linkedin: (project, kit, options = {}) => {
-    const post = text(kit.copy?.linkedin?.post);
-    if (!post) throw missing('Write the LinkedIn post in the release copy first');
-    if (post.length > LINKEDIN_POST_MAX) throw missing(`The LinkedIn post is ${post.length} characters; the limit is ${LINKEDIN_POST_MAX}`);
-    const video = nativeVideo(project, kit, 'LinkedIn');
-    const duration = Number(project?.audioAnalysis?.durationSec);
-    if (duration > LINKEDIN_VIDEO_MAX_SEC) throw missing(`LinkedIn takes videos up to 15 minutes; this one is ${Math.ceil(duration / 60)}`);
-    return { video, text: post, ...linksComment(kit, options, 'linkedin') };
-  },
-  // The same shape as LinkedIn: Facebook favors uploaded video over outside links.
-  facebook: (project, kit, options = {}) => {
-    const post = text(kit.copy?.facebook?.post);
-    if (!post) throw missing('Write the Facebook post in the release copy first');
-    if (post.length > FACEBOOK_POST_MAX) throw missing(`The Facebook post is ${post.length} characters; the limit is ${FACEBOOK_POST_MAX}`);
-    // Facebook's own "AI label" on the post: on unless the director turns it off (like TikTok's and Instagram's).
-    return { video: nativeVideo(project, kit, 'Facebook'), text: post, aiLabel: options.aiLabel !== false, ...linksComment(kit, options, 'facebook') };
-  },
+  linkedin: socialPost('linkedin', 'LinkedIn', LINKEDIN_POST_MAX),
+  facebook: socialPost('facebook', 'Facebook', FACEBOOK_POST_MAX),
   reddit: (project, kit, options = {}) => {
     // r/aivideo is the default (#9307): a native video post, title + flair, no
     // body. Showcase posts to tool-support subs (r/ClaudeAI, r/SunoAI) landed poorly.
@@ -438,9 +443,9 @@ export function publishPreviewParts(platform, project, payload) {
       break;
     case 'linkedin':
     case 'facebook':
-      add('Video', publishExportLabel((project.publishKit?.exports || []).find((e) => e.filename === p.video?.name)));
+      if (p.video) add('Video', publishExportLabel((project.publishKit?.exports || []).find((e) => e.filename === p.video?.name)));
       add('Post', p.text);
-      if (platform === 'facebook') add('AI label', yesNo(p.aiLabel));
+      if (platform === 'facebook' && p.video) add('AI label', yesNo(p.aiLabel));
       add(platform === 'facebook' ? 'First comment (you press Enter)' : 'First comment (you press Comment)', p.firstComment);
       break;
     case 'reddit':

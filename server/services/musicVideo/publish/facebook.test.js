@@ -72,6 +72,15 @@ function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = f
 const payload = { video: { path: '/videos/x.mp4' }, text: 'I made a music video.\n\nMore.', firstComment: 'Full video: https://youtu.be/abc' };
 
 describe('Facebook adapter', () => {
+  it('pastes the note and URL without touching the video controls', async () => {
+    const page = fakePage();
+    const text = 'Watch this.\n\nhttps://youtu.be/abc';
+    const summary = await facebookAdapter.prepare(page, { text });
+    expect(page.log.find(([kind]) => kind === 'paste')[2]).toBe(text);
+    expect(page.log.some(([kind]) => kind === 'setFiles')).toBe(false);
+    expect(summary).not.toHaveProperty('aiLabel');
+  });
+
   it('attaches the video before writing the full post and turns on the AI label, never pressing Next or Post', async () => {
     const page = fakePage({ nextButton: true });
     const summary = await facebookAdapter.prepare(page, { ...payload, aiLabel: true });

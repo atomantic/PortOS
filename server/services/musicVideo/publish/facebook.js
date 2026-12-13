@@ -1,16 +1,5 @@
 /**
- * Facebook adapter: a native video post (Facebook shows uploaded video to far
- * more people than a post with an outside link, and since 2025 every uploaded
- * video is shared as a reel), with short text and the links, when the
- * director wants them, saved for the first comment instead.
- *
- * prepare() opens the feed's "What's on your mind" composer, hands the 1080p
- * encode to the file input and waits for the upload to finish. It then writes
- * the caption into the reel composer, verifies the text and turns on
- * Facebook's AI label unless the director said not to. PortOS never presses
- * Next or Post, and leaves the audience as Facebook has it. The composer posts
- * as whichever profile is active in the PortOS Browser, so a Page posts the
- * same way once the director switches to it.
+ * Share a note with the YouTube link, or upload the social video on request.
  *
  * Facebook stays on the feed after Post. Once the director opens the new post
  * (its timestamp), findPost records the post's link and, when there is a
@@ -105,8 +94,8 @@ export const facebookAdapter = {
   label,
   async prepare(page, payload) {
     await openComposer(page);
-    await attachVideo(page, payload.video);
-    await step(label, 'wait for the upload', async () => {
+    if (payload.video) await attachVideo(page, payload.video);
+    if (payload.video) await step(label, 'wait for the upload', async () => {
       const deadline = Date.now() + UPLOAD_WAIT_MS;
       while (!(await uploadSettled(page))) {
         if (Date.now() > deadline) throw new Error('the upload did not finish');
@@ -116,24 +105,25 @@ export const facebookAdapter = {
     const composer = page.locator(COMPOSER).last();
     const caption = composer.locator(`${TEXTBOX}:visible`).first();
     // Facebook replaces the post editor during upload and can drop later paragraphs.
-    await step(label, 'write the reel caption', () => pasteInto(page, caption, payload.text));
-    const aiLabel = payload.aiLabel === false ? 'Off (you chose)'
+    await step(label, 'write the post', () => pasteInto(page, caption, payload.text));
+    const aiLabel = !payload.video ? null : payload.aiLabel === false ? 'Off (you chose)'
       // A miss never fails the draft: the summary asks the director to turn it on.
       : (await labelAsAi(composer).catch(() => null)) || 'Not turned on: switch on Add AI label yourself';
     const normalize = (text) => text.replace(/\r\n?/g, '\n').trim();
     const expected = normalize(payload.text);
     const actual = await caption.innerText({ timeout: 5000 }).then(normalize, () => null);
+    const field = payload.video ? 'reel caption' : 'post';
     let warning;
     if (actual === null) {
-      warning = 'PortOS could not verify the Facebook reel caption. Check the caption before posting.';
+      warning = `PortOS could not verify the Facebook ${field}. Check the caption before posting.`;
     } else if (actual !== expected) {
-      warning = `The Facebook reel caption differs from the release copy (${actual.length} characters in Facebook, ${expected.length} expected). Check the caption before posting.`;
+      warning = `The Facebook ${field} differs from the release copy (${actual.length} characters in Facebook, ${expected.length} expected). Check the caption before posting.`;
     }
     const next = await button(composer, 'Next').count().catch(() => 0);
     return {
       characters: actual?.length ?? null,
       ...(warning ? { warning } : {}),
-      aiLabel,
+      ...(aiLabel ? { aiLabel } : {}),
       audience: 'As Facebook has it (check Post audience)',
       // A video post may ask for Next (post settings) before Post; neither is pressed here.
       youPress: next ? 'Next, then Post' : 'Post',

@@ -206,6 +206,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   flairText: z.string().max(64),
   firstComment: kitText(10000),
   // LinkedIn, Facebook: put the full video and song links in a first comment (default on).
+  socialFormat: z.enum(['youtube', 'native']),
   linksComment: z.boolean(),
   includeChapters: z.boolean(),
   // Facebook: turn on the post's AI label (default on).
