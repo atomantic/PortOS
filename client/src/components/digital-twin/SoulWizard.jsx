@@ -104,10 +104,9 @@ export default function SoulWizard({ onComplete, onCancel }) {
     });
   };
 
-  const canProceed = () => {
-    const stepData = formData[step.id] || {};
-    return step.fields.some(f => stepData[f.id]?.trim());
-  };
+  // A step counts as filled in (and may be left via Next) once any of its fields has text.
+  const isStepFilled = (s) => s.fields.some(f => formData[s.id]?.[f.id]?.trim());
+  const canProceed = () => isStepFilled(step);
 
   const generateSoulDocument = () => {
     const { identity = {}, values = {}, communication = {}, decisions = {}, boundaries = {} } = formData;
@@ -276,29 +275,32 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
 
       {/* Step Indicators */}
       <div className="flex flex-wrap items-center justify-center gap-1 mt-6">
-        {WIZARD_STEPS.map((s, index) => (
-          <button
-            key={s.id}
-            onClick={() => setCurrentStep(index)}
-            aria-label={`Go to step ${index + 1}: ${s.title}${index < currentStep ? ' (completed)' : ''}`}
-            aria-current={index === currentStep ? 'step' : undefined}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center"
-          >
-            {/* Completed dots carry a check so their state isn't conveyed by color alone. */}
-            <span
-              aria-hidden="true"
-              className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${
-                index === currentStep
-                  ? 'bg-port-accent'
-                  : index < currentStep
-                  ? 'bg-port-success'
-                  : 'bg-port-border'
-              }`}
+        {WIZARD_STEPS.map((s, index) => {
+          const isCompleted = index !== currentStep && isStepFilled(s);
+          return (
+            <button
+              key={s.id}
+              onClick={() => setCurrentStep(index)}
+              aria-label={`Go to step ${index + 1}: ${s.title}${isCompleted ? ' (completed)' : ''}`}
+              aria-current={index === currentStep ? 'step' : undefined}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
-              {index < currentStep && <Check className="w-3 h-3 text-white" />}
-            </span>
-          </button>
-        ))}
+              {/* Completed dots carry a check so their state isn't conveyed by color alone. */}
+              <span
+                aria-hidden="true"
+                className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${
+                  index === currentStep
+                    ? 'bg-port-accent'
+                    : isCompleted
+                    ? 'bg-port-success'
+                    : 'bg-port-border'
+                }`}
+              >
+                {isCompleted && <Check className="w-3 h-3 text-white" />}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

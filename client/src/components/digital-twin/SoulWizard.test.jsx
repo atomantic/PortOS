@@ -43,13 +43,19 @@ describe('SoulWizard step focus', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Identity Basics' }));
   });
 
-  it('announces completed steps in their indicator labels', () => {
+  it('announces only steps with entered answers as completed, regardless of position', () => {
     render(<SoulWizard onComplete={vi.fn()} onCancel={vi.fn()} />);
+    const labels = () => stepDots().map((d) => d.getAttribute('aria-label'));
+
+    // Skipping ahead without answering marks nothing completed.
     fireEvent.click(stepDots()[2]);
-    const labels = stepDots().map((d) => d.getAttribute('aria-label'));
-    expect(labels[0]).toMatch(/\(completed\)$/);
-    expect(labels[1]).toMatch(/\(completed\)$/);
-    expect(labels[2]).not.toMatch(/completed/);
-    expect(labels[3]).not.toMatch(/completed/);
+    expect(labels().filter((l) => l.endsWith('(completed)'))).toEqual([]);
+
+    // Answer step 3, then go back: step 3 stays completed, the skipped steps do not.
+    fillFirstField();
+    fireEvent.click(stepDots()[0]);
+    expect(labels()[2]).toMatch(/\(completed\)$/);
+    expect(labels()[1]).not.toMatch(/completed/);
+    expect(labels()[0]).not.toMatch(/completed/);
   });
 });
