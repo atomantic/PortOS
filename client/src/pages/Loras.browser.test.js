@@ -44,6 +44,7 @@ describe.skipIf(!chrome)('LoRA touch targets (#10692)', () => {
               export const previewLoraInstall = async () => ({ verdict: 'ok' });
               export const installLoraFromHuggingfaceStream = async () => {};
               export const deleteLoraFull = async () => {};
+              export const updateLora = async () => ({});
               export const getCivitaiAuth = async () => ({ hasKey: false, source: 'none' });
               export const setCivitaiAuth = async () => {};
               export const clearCivitaiAuth = async () => {};
