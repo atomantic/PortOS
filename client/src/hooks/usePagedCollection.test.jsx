@@ -216,3 +216,40 @@ describe('usePagedCollection mergeFirst', () => {
     expect(result.current.hasMore).toBe(false);
   });
 });
+
+describe('usePagedCollection syncFirst', () => {
+  // Display order is descending by id, like a newest-first list.
+  const compare = (a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  const loadTwoPages = async (fresh) => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ items: [row('e'), row('d')], nextCursor: 'd' })
+      .mockResolvedValueOnce({ items: [row('c'), row('b')], nextCursor: null })
+      .mockResolvedValueOnce(fresh);
+    const hook = renderHook(() => usePagedCollection(fetchPage, { compare }));
+    await waitFor(() => expect(hook.result.current.loaded).toBe(true));
+    await act(async () => hook.result.current.loadMore());
+    await act(async () => hook.result.current.syncFirst());
+    return hook.result;
+  };
+
+  it('drops a first-page row that left, keeps rows on later loaded pages and the cursor', async () => {
+    const result = await loadTwoPages({ items: [row('f'), row('d')], nextCursor: 'd' });
+    expect(result.current.items.map(item => item.id)).toEqual(['f', 'd', 'c', 'b']);
+  });
+
+  it('drops every missing loaded row when the fresh page is the whole collection', async () => {
+    const result = await loadTwoPages({ items: [row('d')], nextCursor: null });
+    expect(result.current.items.map(item => item.id)).toEqual(['d']);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('mergeFirst still keeps a row the fresh page no longer lists', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ items: [row('b'), row('a')], nextCursor: null })
+      .mockResolvedValueOnce({ items: [row('b')], nextCursor: null });
+    const { result } = renderHook(() => usePagedCollection(fetchPage, { compare }));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => result.current.mergeFirst());
+    expect(result.current.items.map(item => item.id)).toEqual(['b', 'a']);
+  });
+});

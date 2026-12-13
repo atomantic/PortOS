@@ -15,6 +15,7 @@ import { formatCount, timeAgo } from '../../lib/formatters';
 import {
   clearFinishedGitHubNotifications,
   getGitHubAccounts,
+  getGitHubNotification,
   getGitHubNotifications,
   syncGitHubNotifications,
 } from '../../services/apiGithub.js';
@@ -96,6 +97,13 @@ function RepoFilter({ repos, repo, onSelect, total }) {
 }
 
 const rowKey = (row) => `${row.accountId}/${row.threadId}`;
+// Server list order: updated time, account id, thread id, all descending. Negative when `a` is listed before `b`.
+const byListOrder = (a, b) => {
+  for (const field of ['updatedAt', 'accountId', 'threadId']) {
+    if (a[field] !== b[field]) return a[field] > b[field] ? -1 : 1;
+  }
+  return 0;
+};
 
 export default function GitHubInboxTab() {
   const { accountId: routeAccountId, threadId } = useParams();
@@ -121,12 +129,20 @@ export default function GitHubInboxTab() {
       meta: cursor ? undefined : result,
     };
   }, [accountId, view, repo]);
-  const { items: pagedRows, meta: data, loading: pageLoading, error: loadError, hasMore, loadMore, reload, replaceFirst, mergeFirst, setItems } = usePagedCollection(fetchPage);
+  const { items: pagedRows, meta: data, loading: pageLoading, error: loadError, hasMore, loadMore, reload, replaceFirst, syncFirst, setItems } = usePagedCollection(fetchPage, { compare: byListOrder });
   // Stored rows show at once; each finished sync and every server-side change
-  // (a scheduled check, an action from another tab) merges a fresh first page
-  // into the loaded ones, keeping later pages.
-  useSocketEvent('github:notifications:changed', mergeFirst);
-  useEffect(() => { setRemoving(new Set()); }, [data]);
+  // (a scheduled check, an action from another tab) syncs a fresh first page
+  // into the loaded ones: new rows appear and rows that left the view go, while
+  // rows on later loaded pages stay until that page is read again.
+  useSocketEvent('github:notifications:changed', syncFirst);
+  // Rows still collapsing keep collapsing across a refresh; only rows that are gone are forgotten.
+  useEffect(() => {
+    setRemoving((prev) => {
+      const present = new Set(pagedRows.map((row) => row.id));
+      const next = new Set([...prev].filter((key) => present.has(key)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [pagedRows]);
   // A restart (repository, view or account change) empties `data` while it loads; keep
   // the last shell on screen so the page does not collapse to a skeleton on every filter.
   const shellRef = useRef(null);
@@ -146,8 +162,8 @@ export default function GitHubInboxTab() {
     // A newer sync (account switched mid-check) owns the spinner and the reload.
     if (request !== syncRequestRef.current) return;
     setSyncing(false);
-    mergeFirst();
-  }, [accountId, mergeFirst]);
+    syncFirst();
+  }, [accountId, syncFirst]);
 
   useEffect(() => {
     // Accounts only label rows and add a filter; without them the inbox still works.
@@ -164,6 +180,13 @@ export default function GitHubInboxTab() {
     } else {
       setRemoving((prev) => new Set(prev).add(key));
     }
+  };
+
+  // A failed action on a row (possibly one on a loaded later page that left the view on the
+  // server) re-reads that one row, so it is corrected or removed instead of left stuck.
+  const reconcileRow = async (row) => {
+    const fresh = await getGitHubNotification(row.accountId, row.threadId, { silent: true }).catch(() => null);
+    if (fresh) applyUpdate(row, fresh);
   };
 
   // The server's changed event re-reads the list once the batch is done.
@@ -302,6 +325,7 @@ export default function GitHubInboxTab() {
                       accountLabel={labelFor(notification.accountId)}
                       busy={removing.has(key)}
                       onUpdated={applyUpdate}
+                      onActionFailed={reconcileRow}
                     />
                   </CollapsibleListItem>
                 );
