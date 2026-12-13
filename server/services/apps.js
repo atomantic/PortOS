@@ -12,6 +12,7 @@ import { auditDomainFor } from '../lib/auditDomains.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { canUseAppLifecycle, NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
+import { cosEvents } from './cos/cosEvents.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
@@ -583,6 +584,8 @@ async function commitTaskTypeOverrides(data, id, apply) {
 async function saveAndAnnounceTaskTypes(data) {
   await saveApps(data);
   appsEvents.emit('changed', { action: 'update-task-types', timestamp: Date.now() });
+  // Overrides can move the next due slot ahead of the currently armed timer.
+  cosEvents.emit('schedule:changed', { source: 'app-task-types' });
 }
 
 /**
