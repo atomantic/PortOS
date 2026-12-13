@@ -53,7 +53,7 @@ describe.skipIf(!chrome && !auditCdp)('run actions without hover', () => {
                 providerName: 'Example provider', model: 'sample-model', prompt: 'Example running task',
                 startTime: '2026-01-01T12:00:00Z' };
               const failed = { ...running, id: 'failed-example', success: false,
-                prompt: 'Example failed task', error: new URLSearchParams(location.search).has('failure') ? ${JSON.stringify(failureReason)} : 'Example failure', suggestedFix: ${JSON.stringify(suggestedFix)}, exitCode: 1 };
+                prompt: 'Example failed task', error: new URLSearchParams(location.search).has('failure') ? ${JSON.stringify(failureReason)} : 'Example failure', errorAnalysis: { suggestedFix: ${JSON.stringify(suggestedFix)} }, exitCode: 1 };
               let stopped = false;
               window.runsFixture = { loads: 0, stops: [] };
               export async function getRun() { return null; }

@@ -301,7 +301,7 @@ describe('RunsTab ?run= deep link', () => {
     const error = 'The provider could not start after checking the configured connection and model.\nChoose an available model for this service.';
     const suggestedFix = 'Open AI Services and reconnect the provider before resuming.';
     api.getRuns.mockResolvedValue({ runs: [
-      { ...RUNS[0], id: 'failed', success: false, error, suggestedFix, exitCode: 1 },
+      { ...RUNS[0], id: 'failed', success: false, error, errorAnalysis: { category: 'provider-error', suggestedFix }, exitCode: 1 },
       { ...RUNS[0], id: 'running', success: null },
       RUNS[1],
     ] });

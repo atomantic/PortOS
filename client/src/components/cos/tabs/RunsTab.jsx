@@ -391,9 +391,9 @@ export default function RunsTab() {
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {run.error || (hasExitCode ? exitInfo.description : 'This run did not complete successfully.')}
               </p>
-              {run.suggestedFix && (
+              {run.errorAnalysis?.suggestedFix && (
                 <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  <span className="font-medium">Suggested fix: </span>{run.suggestedFix}
+                  <span className="font-medium">Suggested fix: </span>{run.errorAnalysis.suggestedFix}
                 </p>
               )}
             </Banner>
