@@ -209,7 +209,7 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
           <h3
             ref={stepHeadingRef}
             tabIndex={-1}
-            className="text-base sm:text-lg font-semibold text-white focus:outline-hidden"
+            className="rounded-sm text-base sm:text-lg font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-port-accent"
           >
             {step.title}
           </h3>
