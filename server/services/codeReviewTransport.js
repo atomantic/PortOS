@@ -138,7 +138,7 @@ export async function getProviderReviewCapability() {
   }
 }
 
-export const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
+const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
 
 /**
  * Whether each named local-LLM reviewer's backend answers right now, asked of
@@ -152,7 +152,7 @@ export const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
  * @param {string[]} reviewers - reviewer tokens; non-local ones are ignored
  * @returns {Promise<Record<string, boolean|null>>}
  */
-export async function getLocalReviewerReachability(reviewers = LOCAL_LLM_REVIEWERS, { timeoutMs = LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS } = {}) {
+export async function getLocalReviewerReachability(reviewers, { timeoutMs = LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS } = {}) {
   const backends = [...new Set(Array.isArray(reviewers) ? reviewers : [])].filter(isLocalLlmReviewer)
   const entries = await Promise.all(backends.map(async (backend) => {
     const baseUrl = normalizeOpenAiBaseUrl(String(await BACKEND_BASE_URLS[backend]().catch(() => '') || ''))

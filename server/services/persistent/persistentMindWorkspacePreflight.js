@@ -547,7 +547,7 @@ const reviewerProbeFor = (dependencies) => {
         // without one never touches a local daemon.
         defaultsPromise.then((defaults) => {
           const local = Array.isArray(defaults?.reviewers)
-            ? [...new Set(defaults.reviewers.filter((reviewer) => LOCAL_LLM_REVIEWERS.includes(reviewer)))]
+            ? defaults.reviewers.filter((reviewer) => LOCAL_LLM_REVIEWERS.includes(reviewer))
             : [];
           return local.length ? dependencies.getLocalReviewerReachability?.(local) ?? null : null;
         }).catch(() => null),
