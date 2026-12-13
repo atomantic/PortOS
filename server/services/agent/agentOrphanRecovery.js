@@ -618,7 +618,10 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
   // release that ran in the shared checkout. Preserve its same-task recovery.
   const releaseTask = agentMetadata?.taskAnalysisType === 'do-release'
     || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType) === 'do-release';
-  if (!releaseTask && !providerStopped && await completeIfCommitted(ctx)) return;
+  // The same holds for every pull-request delivery: a claim or worktree-branch
+  // run's local commit may never have been pushed, so retry on its resume pointer.
+  const pullRequestDelivery = Boolean(agentMetadata?.worktreeBranch);
+  if (!releaseTask && !pullRequestDelivery && !providerStopped && await completeIfCommitted(ctx)) return;
 
   const decision = decideOrphanRetry({ task, wasInterrupted, now: Date.now() });
   await applyOrphanDecision(ctx, decision);
