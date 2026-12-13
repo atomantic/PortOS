@@ -49,6 +49,7 @@ afterAll(cleanupTempDataRoots);
 
 import exportRouter from './export.js';
 import { buildLegacyZip, previewLegacyExport } from '../../services/legacyExport.js';
+import { createDocument } from '../../services/digitalTwin/digital-twin-documents.js';
 
 function unzip(zipBuf) {
   return new Promise((resolve, reject) => {
@@ -100,10 +101,14 @@ describe('POST /api/digital-twin/export', () => {
   });
 
   it('individual returns files that each carry their content', async () => {
+    // Written through the real document writer into the re-rooted temp data dir.
+    await createDocument({ filename: 'EXAMPLE-VALUES.md', title: 'Example values', category: 'core', content: '# Example\n\nMade-up body text.\n', enabled: true, priority: 5 });
     const res = await request(makeApp()).post('/api/digital-twin/export').send({ format: 'individual' });
     expect(res.status).toBe(200);
     expect(res.body.format).toBe('individual');
-    expect(Array.isArray(res.body.files)).toBe(true);
+    expect(res.body.files).toEqual([
+      expect.objectContaining({ filename: 'EXAMPLE-VALUES.md', title: 'Example values', content: '# Example\n\nMade-up body text.\n' }),
+    ]);
     expect(res.body).not.toHaveProperty('content');
   });
 });
