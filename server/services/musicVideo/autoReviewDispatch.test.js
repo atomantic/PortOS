@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchRevisedSections } from './autoReviewDispatch.js';
 import { loadSceneCastMedia } from './cast/castGuideMedia.js';
 import { dispatchProductionStep } from './production/productionDispatch.js';
-import { loadPoolEnv, routeUnavailableReason, sceneRequirement } from './production/productionPool.js';
+import { loadPoolEnv, routeUnavailableReason } from './production/productionPool.js';
 import { getProject } from './projects.js';
 import { releaseRevisionSection } from './revisionService.js';
 
@@ -24,7 +24,6 @@ beforeEach(() => {
   getProject.mockResolvedValue(project);
   loadPoolEnv.mockResolvedValue({ settings });
   routeUnavailableReason.mockResolvedValue(null);
-  sceneRequirement.mockImplementation((_project, _scene, stepKind) => (stepKind === 'frame' ? { kind: 'image', conditioning: 0 } : { kind: 'video' }));
   releaseRevisionSection.mockResolvedValue(undefined);
   dispatchProductionStep.mockImplementation(async ({ scene }) => ({ jobId: `job-${scene.sceneId}` }));
 });
@@ -44,14 +43,12 @@ describe('dispatchRevisedSections', () => {
   });
 
   // #23018: with no saved mode, an SD URL and Codex, the install default is External, which takes
-  // no input images; a frame conditioned on cast media must keep rendering on Codex.
-  it('routes a frame with cast references past an install default that takes no input images', async () => {
-    const requirement = { kind: 'image', conditioning: 2 };
+  // no input images. A frame always may carry them (scene conditioning, panel cast references,
+  // the project's style references), so even an unconditioned frame keeps rendering on Codex.
+  it('routes every frame past an install default that takes no input images', async () => {
     loadPoolEnv.mockResolvedValue({ settings: { imageGen: { external: { sdapiUrl: 'http://192.0.2.10:7860' }, codex: { enabled: true } } } });
-    sceneRequirement.mockImplementation((_project, _scene, stepKind) => (stepKind === 'frame' ? requirement : { kind: 'video' }));
     await dispatch();
     expect(dispatchProductionStep.mock.calls[0][0].route).toEqual({ kind: 'image', mode: 'codex', model: null });
-    expect(routeUnavailableReason.mock.calls[0][1]).toBe(requirement);
   });
 
   it('leaves an already in-flight section claimed and continues', async () => {

@@ -366,6 +366,53 @@ describe('release cover art', () => {
     await expect(cover.generateCoverArtSource(id)).rejects.toMatchObject({ status: 409, code: 'COVER_ART_ROUTE_UNAVAILABLE' });
     expect(enqueue).not.toHaveBeenCalled();
   });
+
+  // #23018: the project's style references ride the cover request, so they choose the route.
+  it('routes a style-referenced cover for input images', async () => {
+    const { id } = await projectWithThumbnail();
+    cover.__setCoverArtDepsForTests({ ...depsFor(), styleReferencePaths: async () => ['/example/style.png'] });
+    await cover.generateCoverArtSource(id);
+    expect(defaultRoute).toHaveBeenCalledExactlyOnceWith(expect.anything(), { needsInputImages: true });
+  });
+
+  describe('a cover that gains input images after its route is chosen', () => {
+    const textRoute = { mode: 'external', model: null };
+    const imageRoute = { mode: 'codex', model: null };
+    const gainsImages = () => cover.__setCoverArtDepsForTests({
+      ...depsFor(),
+      defaultRoute: vi.fn(async (_settings, { needsInputImages }) => (needsInputImages ? imageRoute : textRoute)),
+      styleReferencePaths: async () => [],
+      withStyle: async (_project, params) => ({ ...params, referenceImagePaths: ['/example/style.png'] }),
+    });
+
+    it('fails loudly under a test runner', async () => {
+      const { id } = await projectWithThumbnail();
+      gainsImages();
+      await expect(cover.generateCoverArtSource(id)).rejects.toThrow(/music-video cover art: the image backend was resolved for a text-only request/);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('is re-resolved once onto a backend that takes input images, and logs both modes', async () => {
+      const { id } = await projectWithThumbnail();
+      gainsImages();
+      const env = { NODE_ENV: process.env.NODE_ENV, VITEST: process.env.VITEST };
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      process.env.NODE_ENV = 'production';
+      delete process.env.VITEST;
+      try {
+        const { project } = await cover.generateCoverArtSource(id);
+        expect(enqueue.mock.calls[0][0].params.provider).toBe('codex');
+        expect(project.publishKit.coverArt.pending.mode).toBe('codex');
+        expect(log.mock.calls.flat().filter((line) => String(line).includes('gained input images'))).toEqual([
+          '🖼️ music-video cover art: the request gained input images after routing; external → codex',
+        ]);
+      } finally {
+        process.env.NODE_ENV = env.NODE_ENV;
+        process.env.VITEST = env.VITEST;
+        log.mockRestore();
+      }
+    });
+  });
 });
 
 describe('cover lettering', () => {
