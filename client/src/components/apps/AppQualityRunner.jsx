@@ -125,10 +125,10 @@ export default function AppQualityRunner({ app, children }) {
     <label htmlFor="quality-depth" className="block text-sm">Audit depth
       <select id="quality-depth" className="block w-full bg-port-bg border border-port-border rounded p-2" value={auditDepth} disabled={busy} onChange={event => setAuditDepth(event.target.value)}>
         <option value="quick">Quick — broad scan, focused review</option>
-        <option value="deep">Deep — extended investigation and multiple fixes</option>
+        <option value="deep">{mode === 'fix' ? 'Deep — extended investigation and multiple fixes' : 'Deep — extended investigation and thorough issue filing'}</option>
       </select>
     </label>
-    {auditDepth === 'deep' && <p className="text-xs text-gray-400">Spend more time investigating high-risk paths and fixing multiple worthwhile issues in one run. The summary reports coverage and remaining limits; Deep does not certify every file.</p>}
+    {auditDepth === 'deep' && <p className="text-xs text-gray-400">Spend more time investigating high-risk paths and {mode === 'fix' ? 'fixing multiple worthwhile issues' : 'thoroughly filing worthwhile findings as issues'} in one run. The summary reports coverage and remaining limits; Deep does not certify every file.</p>}
     {mode === 'fix' && <div><label htmlFor="quality-publication" className="block text-sm">Pull requests
       <select id="quality-publication" className="block w-full bg-port-bg border border-port-border rounded p-2" value={prCompletion} disabled={busy} onChange={event => setPrCompletion(event.target.value)}>
         <option value="draft">Drafts for review — never merge</option>
@@ -140,7 +140,7 @@ export default function AppQualityRunner({ app, children }) {
     <ProviderModelSelector providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
       onModelChange={picker.setSelectedModel} effort={effort} onEffortChange={setEffort} loading={picker.loading} disabled={busy}
-      emptyProviderOption="Select a subscription provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
+      emptyProviderOption="Select a CLI/TUI provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
     <div className="flex flex-wrap items-center gap-3">

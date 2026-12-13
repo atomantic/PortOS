@@ -17,11 +17,9 @@ export async function checkManualUpdateActivity({ automatic = false, acknowledge
   { status: 409, code: 'UPDATE_INTERRUPTION_REQUIRED' });
 }
 
-// Shared refusal logic for the PortOS self-update path, called from both
-// POST /api/update/execute (server/routes/update.js) and the app:update
-// socket handler for the PortOS app record (server/sockets/apps.js) — the
-// route previously ran these checks alone, leaving App Management's socket
-// path free to restart PortOS out from under a live CoS agent (#5984).
+// Shared refusal logic for the PortOS self-update path, reached through
+// `portosSelfUpdate` by both POST /api/update/execute and App Management, so
+// neither entry point can restart PortOS under a live CoS agent (#5984).
 
 // Count CoS agents a PortOS restart (update.sh → pm2 restart) would disrupt:
 // live processes (direct + runner spawns) PLUS any task mid-spawn. During a
@@ -37,8 +35,7 @@ export async function checkManualUpdateActivity({ automatic = false, acknowledge
 // the spawning tasks entirely.
 //
 // This still can't close the window where a NEW spawn begins AFTER a caller
-// reads this but before update.sh's pm2 restart. The route's post-lock re-check
-// narrows it further; fully closing it needs every CoS spawn engine to consult
+// reads this but before update.sh's pm2 restart; fully closing it needs every CoS spawn engine to consult
 // updateInProgress (tracked in #4124) — the orphan reaper bounds the residual.
 //
 // The map ids are filtered through PortOS's own durable records first
@@ -52,9 +49,8 @@ export async function countActiveCosAgents() {
   return live.length + spawningTasks.size;
 }
 
-// The 409 the update flow raises when a restart would sever a live/spawning
-// agent — shared by the fast-fail pre-check and the post-lock re-check.
-export function agentsActiveError(n) {
+// The 409 the update flow raises when a restart would sever a live/spawning agent.
+function agentsActiveError(n) {
   return new ServerError(
     `${n} CoS agent${n === 1 ? ' is' : 's are'} running — updating would restart PortOS and ` +
     `sever ${n === 1 ? 'it' : 'them'}. Pause or wait for the agent${n === 1 ? '' : 's'} to finish, then update.`,
@@ -62,7 +58,7 @@ export function agentsActiveError(n) {
   );
 }
 
-export function persistentMindImageWorkError(guard) {
+function persistentMindImageWorkError(guard) {
   const work = [
     guard.queuedImageMessages > 0
       ? `${guard.queuedImageMessages} queued image message${guard.queuedImageMessages === 1 ? '' : 's'}`
@@ -89,7 +85,7 @@ export async function getPersistentMindImageWorkGuard() {
  * media queue. `renders` is a `listActiveRenders()` list; the line names each
  * kind the way Live activity and the idle verdict do.
  */
-export const rendersActiveError = (renders) => {
+const rendersActiveError = (renders) => {
   const running = summarizeSystemActivity({ renders }).blockers.map((blocker) => blocker.label).join(', ');
   return new ServerError(
     `${running}. Let ${renders.length === 1 ? 'it' : 'them'} finish, or stop ${renders.length === 1 ? 'it' : 'them'}, before updating: the update restarts PortOS and that work would be lost.`,
@@ -97,12 +93,12 @@ export const rendersActiveError = (renders) => {
   );
 };
 
-export const persistentMindStateUntrustedError = () => new ServerError(
+const persistentMindStateUntrustedError = () => new ServerError(
   'Persistent Mind state could not be validated. Restore data/cos/state.json from backup before updating.',
   { status: 409, code: 'PERSISTENT_MIND_STATE_UNTRUSTED' },
 );
 
-export function forkSyncRequiredError(remote, status) {
+function forkSyncRequiredError(remote, status) {
   return new ServerError(
     `Running from a fork (${remote.fullName}). Sync your fork from ${status.upstream.fullName} ` +
     `first, or re-submit with acknowledgeFork: true to update from your fork's origin as-is.`,
@@ -117,11 +113,6 @@ export function forkSyncRequiredError(remote, status) {
  * Throws a ServerError (409/412) to refuse; otherwise resolves with the
  * getUpdateStatus() snapshot so a caller that also needs it (the route's tag
  * resolution) isn't forced to fetch it twice.
- *
- * This covers exactly the PRE-lock checks `POST /api/update/execute` ran
- * before #5984 — the route still runs its own post-lock re-check (agents +
- * image guard, under `withStateLock`) separately, since that recheck's timing
- * is specific to the atomic `setUpdateInProgress` window around update.sh.
  */
 export async function checkPortosUpdatePreflight({
   acknowledgeFork = false,
