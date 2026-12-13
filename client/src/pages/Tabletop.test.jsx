@@ -5,7 +5,7 @@
  * proposals reach the create route.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +67,7 @@ vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }))
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
 const failures = vi.hoisted(() => ({ newMatch: null, bot: null }));
+const simulationStarted = vi.hoisted(() => vi.fn());
 vi.mock('../lib/tabletop.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -80,6 +81,10 @@ vi.mock('../lib/tabletop.js', async (importOriginal) => {
           return engine.newMatch(options);
         },
       };
+    },
+    createTabletopSimulation: (...args) => {
+      simulationStarted();
+      return actual.createTabletopSimulation(...args);
     },
     chooseTabletopMove: (...args) => {
       if (failures.bot) throw new Error(failures.bot);
@@ -255,5 +260,25 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
     expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Win rate' })).toBeInTheDocument();
+  });
+
+  it('starts one simulation for a double click and keeps the previous run comparison', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/simulate');
+    fireEvent.change(await screen.findByLabelText('Matches'), { target: { value: '20' } });
+    const runButton = () => screen.getByRole('button', { name: /run simulation/i });
+    fireEvent.click(runButton());
+    expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
+    simulationStarted.mockClear();
+
+    // One act() so React cannot swap in the Stop button between the two clicks.
+    const button = runButton();
+    act(() => {
+      button.click();
+      button.click();
+    });
+
+    expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
+    expect(simulationStarted).toHaveBeenCalledTimes(1);
   });
 });
