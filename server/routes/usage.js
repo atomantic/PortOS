@@ -237,10 +237,4 @@ router.post('/backfill', asyncHandler(async (req, res) => {
   res.status(202).json(await startHistoricalUsageBackfill());
 }));
 
-// DELETE /api/usage - Reset usage data
-router.delete('/', asyncHandler(async (req, res) => {
-  await usage.resetUsage();
-  res.json({ success: true });
-}));
-
 export default router;

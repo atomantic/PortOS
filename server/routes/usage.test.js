@@ -7,7 +7,6 @@ vi.mock('../services/usage/usage.js', () => ({
   getUsageSummary: vi.fn(),
   getUsage: vi.fn(),
   getFirstActivityDay: vi.fn(() => '2026-01-01'),
-  resetUsage: vi.fn()
 }));
 
 vi.mock('../services/usage/usageRetentionTips.js', () => ({
@@ -514,12 +513,9 @@ describe('usage routes', () => {
     expect(startHistoricalUsageBackfill).toHaveBeenCalledTimes(1);
   });
 
-  it('DELETE /api/usage resets usage data', async () => {
-    usage.resetUsage.mockResolvedValue();
+  it('serves no erase-all DELETE /api/usage (#23089)', async () => {
     const res = await request(buildApp()).delete('/api/usage');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true });
-    expect(usage.resetUsage).toHaveBeenCalled();
+    expect(res.status).toBe(404);
   });
 });
 

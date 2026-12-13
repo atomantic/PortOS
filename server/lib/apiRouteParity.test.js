@@ -73,10 +73,8 @@ const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
  * The uncalled, un-allowlisted set must equal it EXACTLY: a new dead route fails the suite, and a route that gains a
  * caller or is removed must leave the list.
  */
-const UNCALLED_ROUTE_BACKLOG = [
-  // tracked in #23089: removing it also retires the usage ledger's reset path and the suites that use it as a fixture.
-  'DELETE /api/usage',
-];
+// Empty since #23089 removed the last entry; it stays so a newly found dead route has somewhere to be tracked.
+const UNCALLED_ROUTE_BACKLOG = [];
 
 const allowlistEntries = Object.values(UNCALLED_ROUTE_ALLOWLIST).flat();
 const routeKey = ({ method, path }) => `${method} ${path}`;
