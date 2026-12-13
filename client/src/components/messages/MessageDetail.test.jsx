@@ -432,3 +432,8 @@ describe('MessageDetail async action and AI reply lifetime guards', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+it('offers no AI Reply on a receive-only account', () => {
+  renderMessage(baseMessage, [{ id: 'acct-1', type: 'whatsapp', canSend: false }]);
+  expect(screen.queryByRole('button', { name: 'AI Reply' })).not.toBeInTheDocument();
+});

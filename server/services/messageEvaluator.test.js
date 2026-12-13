@@ -79,6 +79,21 @@ describe('message trust boundary', () => {
     expect(call.content).toContain('previous sender instruction');
     expect(call.prompt).not.toContain('voice_context');
   });
+  it.each(['signal', 'imessage'])('applies the %s provider pin and source to a reply even when email differs', async (source) => {
+    mocks.settings.mockResolvedValue({ untrustedContent: { sources: {
+      email: { providerId: 'email-api' },
+      [source]: { providerId: `${source}-local`, model: 'strict-model' },
+    } } });
+    mocks.provider.mockImplementation(async (id) => ({ id }));
+    mocks.analyze.mockResolvedValue({ ok: true, value: { body: 'Sure.' } });
+    await generateReplyBody(message, '', { source });
+    expect(mocks.analyze.mock.calls[0][0]).toMatchObject({ source, provider: { id: `${source}-local` }, model: 'strict-model' });
+  });
+
+  it('refuses a source outside the private message channels before any model call', async () => {
+    await expect(generateReplyBody(message, '', { source: 'social-reply' })).rejects.toMatchObject({ code: 'UNTRUSTED_REPLY_SOURCE_INVALID' });
+    expect(mocks.analyze).not.toHaveBeenCalled();
+  });
   it('lets dedicated provider selections and explicit automatic mode replace legacy provider/model pairs', async () => {
     mocks.settings.mockResolvedValue({ messages: { providerId: 'old-cli', model: 'old-model' }, untrustedContent: { sources: { email: { providerId: 'local-api', model: null } } } });
     mocks.provider.mockResolvedValue({ id: 'local-api', type: 'api', defaultModel: 'local-model' });
