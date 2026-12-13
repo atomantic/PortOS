@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -75,5 +75,39 @@ describe('AutobiographyTab failed loads', () => {
     getAutobiographySuggestions.mockRejectedValueOnce(new Error('boom'));
     renderTab();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load story ideas');
+  });
+});
+
+describe('AutobiographyTab theme filter state (#22888)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 1, totalWords: 4, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue(null);
+    getAutobiographyStories.mockResolvedValue([STORY]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+  });
+
+  it('exposes the active theme filter through aria-pressed in a labelled group', async () => {
+    const user = userEvent.setup();
+    renderTab();
+
+    const group = await screen.findByRole('group', { name: 'Filter stories by theme' });
+    const all = within(group).getByRole('button', { name: 'All' });
+    const childhood = await within(group).findByRole('button', { name: 'Childhood' });
+    expect(all).toHaveAttribute('type', 'button');
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(childhood).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(childhood);
+    expect(childhood).toHaveAttribute('aria-pressed', 'true');
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    expect(getAutobiographyStories).toHaveBeenLastCalledWith('childhood', { silent: true });
+
+    // Clicking the active theme again clears the filter, via keyboard too.
+    childhood.focus();
+    await user.keyboard(' ');
+    expect(childhood).toHaveAttribute('aria-pressed', 'false');
+    expect(all).toHaveAttribute('aria-pressed', 'true');
   });
 });
