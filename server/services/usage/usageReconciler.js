@@ -193,8 +193,8 @@ export function mergeUsageClaims({ claimedMessages: claimed = [], codexHighWater
   for (const [path, value] of highWater) {
     const existing = codexHighWater.get(path);
     codexHighWater.set(path, existing ? mergeCodexBoundary(existing, value) : value);
+    indexLegacyCodexKeys([[path]], codexLegacyIndex);
   }
-  indexLegacyCodexKeys(highWater, codexLegacyIndex);
 }
 
 /**
