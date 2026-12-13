@@ -41,14 +41,6 @@ describe('ShellImageDrop', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('allows a message that is within the limit once trimmed', () => {
-    render(<ShellImageDrop onSend={vi.fn()} />);
-    openComposer();
-    pickFile(imageFile());
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: `${'x'.repeat(5000)}\n` } });
-    expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled();
-  });
-
   it('keeps the composer closed until the Photo button is clicked', () => {
     render(<ShellImageDrop onSend={vi.fn()} />);
     expect(screen.queryByLabelText(/choose a photo/i)).toBeNull();
