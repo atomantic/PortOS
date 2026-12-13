@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { evaluateMindMediaDraft, assertMindMediaDispatch, queueMindMediaDraft } from './mindMediaDrafts.js';
-import { mergeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
+import { describeMindMediaBackends, mergeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
 
 const deps = vi.hoisted(() => ({ config: vi.fn(), image: vi.fn(), video: vi.fn(), propose: vi.fn() }));
 vi.mock('./mindRenderProposals.js', () => ({ proposeMindRender: deps.propose }));
@@ -41,6 +41,39 @@ describe('Mind media draft admission', () => {
     expect(deps.image).not.toHaveBeenCalled();
     await expect(assertMindMediaDispatch({ kind: 'video' }, { mode: 'grok', mindResearch: true, mindMediaOrigin: { standalone: true } }))
       .rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+  });
+
+  it('offers the shared catalog by kind and lets any compatible provider propose without dispatch', async () => {
+    const rows = describeMindMediaBackends();
+    const { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } = await import('../../lib/generationModes.js');
+    expect(rows.filter(row => row.kind === 'image').map(row => row.backend)).toEqual(QUEUEABLE_IMAGE_MODES);
+    expect(rows.filter(row => row.kind === 'video').map(row => row.backend)).toEqual(VIDEO_GEN_MODES);
+    for (const { kind, backend, available } of rows) {
+      if (available) continue;
+      configure({ [kind]: { [backend]: 'review' } });
+      deps.propose.mockResolvedValue({ status: 'proposed', kind, backend });
+      await expect(queueMindMediaDraft({ kind, backend, accountId: 'x', remoteId: 'post', prompt: 'An original sketch' }))
+        .resolves.toMatchObject({ status: 'proposed', kind, backend });
+      await expect(assertMindMediaDispatch({ kind }, { mode: backend, mindResearch: true, mindMediaOrigin: { standalone: true } }))
+        .rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    }
+    expect(deps.image).not.toHaveBeenCalled();
+    expect(deps.video).not.toHaveBeenCalled();
+  });
+
+  it('does not propose a disabled provider, mismatched media kind, or malformed rule', async () => {
+    const input = { kind: 'video', backend: 'grok', prompt: 'An original sketch', accountId: 'x', remoteId: 'post', allowHosted: true };
+    for (const [policy, params] of [
+      [{ video: { grok: 'off' } }, { ...input, review: true }],
+      [{ video: { grok: 'suggest' } }, input],
+      [{ video: { grok: 'invalid' } }, input],
+      [undefined, { ...input, backend: 'codex', review: true }],
+      [undefined, { ...input, backend: 'runway' }],
+    ]) {
+      configure(policy);
+      await expect(queueMindMediaDraft(params)).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
+    }
+    expect(deps.propose).not.toHaveBeenCalled();
   });
 
   it('pins one hosted provider without falling back and rechecks permission at dispatch', async () => {

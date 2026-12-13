@@ -892,6 +892,18 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(render.submitVideoGenJob).not.toHaveBeenCalled();
   });
 
+  it('offers a configured hosted review proposal without granting unattended jobs', async () => {
+    cosState.getConfig.mockResolvedValueOnce({ persistentMindWakeSignals: { mediaPolicy: { video: { runway: 'review' } } } });
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind', allowMindRenders: true, allowMindHostedRenders: false });
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/954');
+    render.proposeMindRender.mockResolvedValue({ status: 'proposed', proposalId: 'proposal-runway', backend: 'runway' });
+    const input = { kind: 'video', backend: 'runway', prompt: 'One original abstract shadow play' };
+    await expect(xSaved.queueSavedPostRender(accountId, '954', input)).resolves.toMatchObject({
+      status: 'proposed', kind: 'video', backend: 'runway',
+    });
+    expect(render.submitVideoGenJob).not.toHaveBeenCalled();
+  });
+
   it('skips like-only replies to the watched account, and lets bookmarks and manual saves override', async () => {
     const other = randomUUID();
     const owner = 'example_owner';
