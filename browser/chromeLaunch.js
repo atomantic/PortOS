@@ -290,14 +290,24 @@ export function createChromeLauncher(deps, {
     if (!wsUrl) return;
     await new Promise((resolveClose) => {
       const ws = new WebSocketImpl(wsUrl);
-      const done = () => { try { ws.close(); } catch { /* already closed */ } resolveClose(); };
+      let settled = false;
+      let teardown;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safety);
+        clearTimeout(teardown);
+        try { ws.close(); } catch { /* already closed */ }
+        resolveClose();
+      };
       const safety = setTimeout(done, 2000);
       ws.addEventListener('open', () => {
+        if (settled) return;
         try { ws.send(JSON.stringify({ id: 999, method: 'Browser.close' })); } catch { /* socket already gone */ }
         // Give Chrome a moment to tear down before we exit the supervisor
-        setTimeout(() => { clearTimeout(safety); done(); }, 500);
+        teardown = setTimeout(done, 500);
       });
-      ws.addEventListener('error', () => { clearTimeout(safety); done(); });
+      ws.addEventListener('error', done);
     });
   }
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir as makeDir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { applyDownloadDirPreference } from './chromeLaunch.js';
+import { applyDownloadDirPreference, createChromeLauncher } from './chromeLaunch.js';
 import { createBrowserSupervisor, ensureDirectory, shouldStartSupervisor } from './server.js';
 
 const SERVER_MODULE_URL = new URL('./server.js', import.meta.url).href;
@@ -20,12 +20,41 @@ const CONFIGURED_LOCATIONS = {
   chromePath: '/Users/example-user/bin/chrome',
 };
 const CDP_UP = { webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/browser/fixture' };
+const BROWSER_CLOSE_FRAME = JSON.stringify({ id: 999, method: 'Browser.close' });
 
 function fakeChild() {
   const child = new EventEmitter();
   child.killed = false;
   child.kill = () => { child.killed = true; };
   return child;
+}
+
+// Opens only when a test (or `autoOpen`) says so, and records what it is sent.
+function createFakeWebSocket({ autoOpen = false } = {}) {
+  const sockets = [];
+  class FakeWebSocket extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url;
+      this.send = vi.fn();
+      this.close = vi.fn(() => { this.dispatchEvent(new Event('close')); });
+      sockets.push(this);
+      if (autoOpen) queueMicrotask(() => this.dispatchEvent(new Event('open')));
+    }
+  }
+  return { FakeWebSocket, sockets };
+}
+
+/** Shut down on a fake clock, so CDP close timers cost no wall-clock time. */
+async function shutdownOnFakeClock(supervisor) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const closing = supervisor.shutdown();
+    await vi.advanceTimersByTimeAsync(2000);
+    await closing;
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 function createSleeper() {
@@ -130,7 +159,7 @@ describe('browser Chrome supervise loop', () => {
 
   afterEach(async () => {
     if (current) {
-      await current.supervisor.shutdown();
+      await shutdownOnFakeClock(current.supervisor);
       await current.done;
     }
     logSpy.mockRestore();
@@ -146,15 +175,7 @@ describe('browser Chrome supervise loop', () => {
   }) {
     const sleeper = createSleeper();
     const spawn = vi.fn(() => fakeChild());
-    const sockets = [];
-    class FakeWebSocket extends EventTarget {
-      constructor(url) {
-        super();
-        this.url = url;
-        sockets.push(this);
-      }
-      close() { this.dispatchEvent(new Event('close')); }
-    }
+    const { FakeWebSocket, sockets } = createFakeWebSocket({ autoOpen: true });
     let loopError = null;
     const supervisor = createBrowserSupervisor({
       checkCdp,
@@ -251,8 +272,12 @@ describe('browser Chrome supervise loop', () => {
       expect(session.spawn).not.toHaveBeenCalled();
     }
     await waitForSleep(session.sleeper);
-    // Avoid waiting on the fake CDP socket in teardown.
-    cdpUp = false;
+    const socketsBeforeShutdown = session.sockets.length;
+    await shutdownOnFakeClock(session.supervisor);
+    expect(session.sockets).toHaveLength(socketsBeforeShutdown + 1);
+    const closer = session.sockets.at(-1);
+    expect(closer.send).toHaveBeenCalledExactlyOnceWith(BROWSER_CLOSE_FRAME);
+    expect(closer.close).toHaveBeenCalledOnce();
   });
 
   it('does not open Chrome if shutdown arrives during the macOS pre-launch CDP probe', async () => {
@@ -482,6 +507,118 @@ describe('browser Chrome supervise loop', () => {
     expect(session.spawn).not.toHaveBeenCalled();
     expect(session.loopError).toBeNull();
     await expect(readHealth(port)).rejects.toThrow();
+  });
+});
+
+describe('macOS headed Chrome close over CDP', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function createLauncher(overrides = {}) {
+    const { FakeWebSocket, sockets } = createFakeWebSocket();
+    const deps = {
+      platform: 'darwin',
+      WebSocket: FakeWebSocket,
+      checkCdp: vi.fn(async () => CDP_UP),
+      ...overrides,
+    };
+    const launcher = createChromeLauncher(deps, {
+      cdpHost: '127.0.0.1',
+      cdpPort: 5556,
+      defaultProfileDir: '/opt/example/profile',
+      defaultDownloadDir: '/opt/example/downloads',
+      isShuttingDown: () => false,
+      ensureKeepAlive: async () => {},
+      detachKeepAlive: () => {},
+    });
+    return { launcher, sockets };
+  }
+
+  /** Start a shutdown close and wait for its socket, without advancing timers. */
+  async function startClose() {
+    const { launcher, sockets } = createLauncher();
+    const settled = vi.fn();
+    const closing = launcher.stop().then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+    return { ws: sockets[0], settled, closing };
+  }
+
+  const emit = (ws, type) => ws.dispatchEvent(new Event(type));
+
+  function expectFinished({ ws, settled }) {
+    expect(settled).toHaveBeenCalledOnce();
+    expect(ws.close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  }
+
+  it('sends Browser.close on open and closes the socket 500ms later', async () => {
+    const session = await startClose();
+    expect(session.ws.url).toBe(CDP_UP.webSocketDebuggerUrl);
+    expect(session.ws.send).not.toHaveBeenCalled();
+    emit(session.ws, 'open');
+    expect(session.ws.send).toHaveBeenCalledExactlyOnceWith(BROWSER_CLOSE_FRAME);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(session.settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expectFinished(session);
+  });
+
+  it.each([
+    ['before open', ['error']],
+    ['after open', ['open', 'error']],
+  ])('settles once with no timer left when the socket errors %s', async (_label, events) => {
+    const session = await startClose();
+    for (const type of events) emit(session.ws, type);
+    await session.closing;
+    expectFinished(session);
+  });
+
+  it('gives up on a stalled socket after 2000ms', async () => {
+    const session = await startClose();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(session.settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.ws.send).not.toHaveBeenCalled();
+    expectFinished(session);
+  });
+
+  it.each([
+    ['WebSocket is unavailable', { WebSocket: undefined }],
+    ['CDP is unreachable', { checkCdp: async () => null }],
+  ])('returns without opening a socket when %s', async (_label, overrides) => {
+    const { launcher, sockets } = createLauncher(overrides);
+    await launcher.stop();
+    expect(sockets).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('closes a reachable Chrome before opening the next one', async () => {
+    const spawn = vi.fn(() => fakeChild());
+    const { launcher, sockets } = createLauncher({
+      // Miss the reuse probe so launch proceeds to the pre-launch cleanup.
+      checkCdp: vi.fn(async () => CDP_UP).mockResolvedValueOnce(null),
+      spawn,
+      loadConfig: async () => ({ headless: false }),
+      ensureDirectory: async () => {},
+      applyDownloadDirPreference: async () => false,
+      sleep: async () => {},
+    });
+    const launching = launcher.launch();
+    await vi.advanceTimersByTimeAsync(0);
+    emit(sockets[0], 'open');
+    expect(sockets[0].send).toHaveBeenCalledExactlyOnceWith(BROWSER_CLOSE_FRAME);
+    expect(spawn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    await launching;
+    expect(sockets[0].close).toHaveBeenCalledOnce();
+    expect(spawn).toHaveBeenCalledExactlyOnceWith('/usr/bin/open', expect.any(Array), expect.any(Object));
   });
 });
 
