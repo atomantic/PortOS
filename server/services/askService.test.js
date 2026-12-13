@@ -507,7 +507,22 @@ describe('runAsk', () => {
       expect(calls).toBe(0);
       const err = events.find((e) => e.type === 'error');
       expect(err.error).toMatch(/Ask prompt is \d+ characters, over the \d+-character budget/);
+      expect(err.error).toMatch(/Start a new conversation or shorten the question/);
       expect(events.some((e) => e.type === 'context' || e.type === 'delta')).toBe(false);
+      expect(conversations.appendTurn).not.toHaveBeenCalled();
+    });
+
+    it('does not refuse a prompt above 128k tokens when the provider declares no window (the real window logic runs)', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['ok']));
+      const events = [];
+      // 600k chars is ~150k tokens by the chars/4 estimate, above the 128k planning default.
+      for await (const evt of askService.runAsk({ question: 'hi', history: turns(2, () => 'x'.repeat(300_000)) })) events.push(evt);
+      const calls = fetchSpy.mock.calls.length;
+      fetchSpy.mockRestore();
+
+      expect(events.find((e) => e.type === 'error')).toBeUndefined();
+      expect(calls).toBe(1);
     });
 
     it('accepts a whole prompt just under the window without reserving instruction overhead twice', async () => {
