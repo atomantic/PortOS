@@ -35,13 +35,6 @@ router.post('/accounts', asyncHandler(async (req, res) => {
   res.status(201).json(account);
 }));
 
-router.get('/accounts/:id', asyncHandler(async (req, res) => {
-  requireId(req.params.id, 'account ID');
-  const account = await stackerNews.getAccount(req.params.id);
-  if (!account) throw new ServerError('Stacker News account not found', { status: 404 });
-  res.json(account);
-}));
-
 router.patch('/accounts/:id', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
   const data = validateRequest(accountUpdateSchema, req.body);

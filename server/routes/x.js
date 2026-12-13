@@ -30,13 +30,6 @@ router.post('/accounts', asyncHandler(async (req, res) => {
   res.status(201).json(account);
 }));
 
-router.get('/accounts/:id', asyncHandler(async (req, res) => {
-  requireId(req.params.id, 'account ID');
-  const account = await x.getAccount(req.params.id);
-  if (!account) throw new ServerError('X account not found', { status: 404 });
-  res.json(account);
-}));
-
 router.patch('/accounts/:id', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
   const account = await x.updateAccount(req.params.id, validateRequest(xAccountUpdateSchema, req.body));

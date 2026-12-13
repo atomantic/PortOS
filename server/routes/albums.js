@@ -4,7 +4,6 @@
  *   GET    /api/albums        → Album[]   (live, sorted by title; `?limit`/`?offset`
  *                                          switches to the bounded envelope)
  *   POST   /api/albums        → Album
- *   GET    /api/albums/:id     → Album
  *   PATCH  /api/albums/:id     → Album
  *   DELETE /api/albums/:id     → { id }     (soft delete)
  *
@@ -13,7 +12,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import * as albums from '../services/albums/index.js';
@@ -36,12 +35,6 @@ router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createSchema, req.body ?? {});
   const album = await createAlbumWithTracks(body);
   res.status(201).json(album);
-}));
-
-router.get('/:id', asyncHandler(async (req, res) => {
-  const album = await albums.getAlbum(req.params.id);
-  if (!album) throw new ServerError('Album not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(album);
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {

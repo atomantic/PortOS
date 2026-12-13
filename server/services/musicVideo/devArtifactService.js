@@ -29,7 +29,6 @@ import {
   devArtifactTypeFor,
   devArtifactVersion,
   findDevArtifact,
-  liveDevArtifacts,
   newDevArtifactId,
   nextDevArtifactVersion,
   resolveDevArtifactNote,
@@ -49,11 +48,6 @@ export const DEV_ARTIFACT_EVIDENCE_KINDS = new Set(['storyboard', 'animatic']);
 
 function publish(projectId, project, artifact) {
   musicVideoEvents.emit('dev-artifact', { projectId, artifactId: artifact?.id || null, project });
-}
-
-/** Live artifacts, newest activity first. */
-export async function listDevArtifacts(projectId) {
-  return liveDevArtifacts(await requireProject(projectId));
 }
 
 /** One live artifact. */

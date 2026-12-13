@@ -198,15 +198,8 @@ describe('Brain Routes', () => {
       expect(rejected.status).toBe(400);
     });
 
-    it('reads, updates and deletes a list by id', async () => {
+    it('updates and deletes a list by id', async () => {
       const stored = { id: LIST_ID, ...listInput, status: 'draft' };
-
-      ideaLoomLists.getList.mockResolvedValue(stored);
-      const read = await request(app).get(`/api/brain/ideas/idealoom/lists/${LIST_ID}`);
-      expect(read.status).toBe(200);
-      expect(read.body).toEqual(stored);
-      expect(ideaLoomLists.getList).toHaveBeenCalledWith(LIST_ID);
-      expect(brainStorage.getIdeaById).not.toHaveBeenCalled();
 
       ideaLoomLists.updateList.mockResolvedValue({ ...stored, title: 'Renamed' });
       const updated = await request(app)
@@ -236,7 +229,6 @@ describe('Brain Routes', () => {
       // returns falsy for a bad id is covered against the live store in
       // services/idealoomLists.test.js.
       for (const id of [LIST_ID, 'not-a-uuid']) {
-        expect((await request(app).get(`/api/brain/ideas/idealoom/lists/${id}`)).status).toBe(404);
         expect((await request(app).put(`/api/brain/ideas/idealoom/lists/${id}`).send({ title: 'x' })).status).toBe(404);
         expect((await request(app).delete(`/api/brain/ideas/idealoom/lists/${id}`)).status).toBe(404);
       }

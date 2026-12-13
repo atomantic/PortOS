@@ -552,17 +552,6 @@ describe('FableLoom routes', () => {
       });
     });
 
-    it('GET sessions/:sessionId retrieves session or 404s', async () => {
-      fableLoom.getHostedSession.mockReturnValueOnce({ id: 'sess-1', status: 'active' });
-      const res = await request(makeApp()).get('/api/fableloom/sessions/sess-1');
-      expect(res.status).toBe(200);
-      expect(res.body.id).toBe('sess-1');
-
-      fableLoom.getHostedSession.mockReturnValueOnce(null);
-      const notFound = await request(makeApp()).get('/api/fableloom/sessions/sess-2');
-      expect(notFound.status).toBe(404);
-    });
-
     it('PATCH sessions/:sessionId updates session', async () => {
       const app = makeApp();
       const io = { of: vi.fn() };

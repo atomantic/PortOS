@@ -709,8 +709,8 @@ describe.skipIf(!runDb)('ingredient content and history commit together', () => 
       .send({ type: 'character', name: `Mother ${NONCE}`, relations: [{ toId: nora.body.id, kind: 'mother-of' }] });
     expect(mother.status).toBe(201);
     createdIngredientIds.add(mother.body.id);
-    const relations = await request(makeApp()).get(`/api/catalog/ingredients/${nora.body.id}/relations`);
-    expect(relations.body.inbound).toEqual([expect.objectContaining({ fromId: mother.body.id, kind: 'mother-of' })]);
+    const relations = await catalogDB.listRelationsForIngredient(nora.body.id);
+    expect(relations.inbound).toEqual([expect.objectContaining({ fromId: mother.body.id, kind: 'mother-of' })]);
 
     const name = `Orphan ${NONCE}`;
     const refused = await request(makeApp()).post('/api/catalog/ingredients')

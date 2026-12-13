@@ -132,15 +132,6 @@ router.get('/events', asyncHandler(async (req, res) => {
 }));
 
 // === Subcalendar Routes ===
-router.get('/accounts/:id/subcalendars', asyncHandler(async (req, res) => {
-  if (!UUID_RE.test(req.params.id)) {
-    throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  const account = await calendarAccounts.getAccount(req.params.id);
-  if (!account) throw new ServerError('Account not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(account.subcalendars || []);
-}));
-
 router.put('/accounts/:id/subcalendars', asyncHandler(async (req, res) => {
   if (!UUID_RE.test(req.params.id)) {
     throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });

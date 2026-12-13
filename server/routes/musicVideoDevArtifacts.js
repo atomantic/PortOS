@@ -17,7 +17,7 @@ import {
   musicVideoDevArtifactReviewSchema,
 } from '../lib/musicVideo/routeValidation/devArtifacts.js';
 import { uploadSingle } from '../lib/multipart.js';
-import { listDevArtifacts, getDevArtifact, importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
+import { importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
 import { devArtifactTypeFor } from '../services/musicVideo/devArtifacts.js';
 import { devArtifactPdfAvailability, renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
 import { sendExportDownload } from '../lib/pdfDownload.js';
@@ -47,10 +47,6 @@ const DEV_ARTIFACT_HTML_CSP = "sandbox allow-scripts; default-src 'none'; script
 
 const DEV_ARTIFACT_MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'";
 
-router.get('/:id/dev-artifacts', asyncHandler(async (req, res) => {
-  res.json(await listDevArtifacts(req.params.id));
-}));
-
 router.post('/:id/dev-artifacts', devArtifactUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('No file uploaded (multipart field "file")', { status: 400, code: 'VALIDATION_ERROR' });
   const input = (() => {
@@ -63,10 +59,6 @@ router.post('/:id/dev-artifacts', devArtifactUpload, asyncHandler(async (req, re
   })();
   const out = await importDevArtifact(req.params.id, { ...input, tempPath: req.file.path, originalName: req.file.originalname });
   res.status(201).json(out);
-}));
-
-router.get('/:id/dev-artifacts/:artifactId', asyncHandler(async (req, res) => {
-  res.json(await getDevArtifact(req.params.id, req.params.artifactId));
 }));
 
 router.get('/:id/dev-artifacts/:artifactId/file', asyncHandler(async (req, res) => {

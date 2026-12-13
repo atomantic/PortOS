@@ -325,37 +325,3 @@ export async function killProcess(pid) {
   console.log(`🔪 Killed process ${safePid}`);
   return true;
 }
-
-/**
- * Get detailed info for a specific process
- */
-export async function getProcessInfo(pid) {
-  // Security: Ensure PID is a valid integer to prevent command injection
-  const safePid = parseInt(pid, 10);
-  if (isNaN(safePid) || safePid <= 0) {
-    return null;
-  }
-
-  const platform = process.platform;
-
-  if (platform === 'darwin' || platform === 'linux') {
-    const cmd = `ps -ww -p ${safePid} -o pid,ppid,%cpu,%mem,etime,command`;
-    const result = await execAsync(cmd).catch(() => null);
-    if (!result) return null;
-
-    const lines = result.stdout.trim().split('\n');
-    if (lines.length < 2) return null;
-
-    const parts = lines[1].trim().split(/\s+/);
-    return {
-      pid: parseInt(parts[0], 10),
-      ppid: parseInt(parts[1], 10),
-      cpu: parseFloat(parts[2]),
-      memory: parseFloat(parts[3]),
-      runtime: parseElapsedTime(parts[4]),
-      command: parts.slice(5).join(' ')
-    };
-  }
-
-  return null;
-}

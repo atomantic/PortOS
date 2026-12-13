@@ -383,12 +383,6 @@ router.get('/ingredients/:id/family-context', asyncHandler(async (req, res) => {
   res.json({ additions, images, imagesAddition: familyImagesAddition(ing.name, images.map((image) => image.relative)) });
 }));
 
-router.get('/ingredients/:id/relations', asyncHandler(async (req, res) => {
-  const ing = await catalogDB.getIngredient(req.params.id);
-  if (!ing) throw new ServerError('Ingredient not found', { status: 404 });
-  res.json(await catalogDB.listRelationsForIngredient(req.params.id));
-}));
-
 router.post('/ingredients/:id/relations', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogRelationLinkSchema, req.body);
   if (req.params.id === body.toId) {

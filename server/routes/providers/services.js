@@ -2,7 +2,6 @@ import { Router } from '../../lib/http/index.js';
 import { removeConnection } from '../../services/provider/providerGraph.js';
 import {
   createService,
-  getService,
   listServices,
   refreshServiceCatalog,
   updateService,
@@ -50,10 +49,6 @@ export function createProviderServiceRoutes() {
   router.post('/services', asyncHandler(async (req, res) => {
     const input = validateRequest(providerServiceCreateSchema, req.body ?? {});
     res.status(201).json(await createService(input));
-  }));
-
-  router.get('/services/:slug', asyncHandler(async (req, res) => {
-    res.set('Cache-Control', 'no-store').json(await getService(req.params.slug));
   }));
 
   // The shared-backend edit plus plan / enabled / credential mode. Same

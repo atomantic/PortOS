@@ -250,13 +250,6 @@ describe('POST /api/privacy/vault/:id/reveal', () => {
   });
 });
 
-describe('GET /api/privacy/vault/:id', () => {
-  it('404s a missing record', async () => {
-    const res = await request(makeApp()).get(`/api/privacy/vault/${VALID_UUID}`);
-    expect(res.status).toBe(404);
-  });
-});
-
 describe('/api/privacy/logins (#17397)', () => {
   const body = { label: 'Example portal', origins: ['https://Example.com/login'], username: 'alice@example.com', password: 'pw-route-test-8812' };
 
@@ -328,13 +321,6 @@ describe('GET /api/privacy/social-account-links', () => {
   it('rejects invalid subjectId query param (#4022)', async () => {
     const res = await request(makeApp()).get('/api/privacy/social-account-links?subjectId=not-a-uuid');
     expect(res.status).toBe(400);
-  });
-});
-
-describe('GET /api/privacy/orgs/:id', () => {
-  it('404s a missing org', async () => {
-    const res = await request(makeApp()).get(`/api/privacy/orgs/${VALID_UUID}`);
-    expect(res.status).toBe(404);
   });
 });
 
@@ -619,11 +605,6 @@ describe('/api/privacy/subjects', () => {
     const bogus = await request(makeApp()).post('/api/privacy/subjects')
       .send({ displayName: 'Alex Example', consentMethod: 'telepathy' });
     expect(bogus.status).toBe(400);
-  });
-
-  it('404s an unknown subject on read', async () => {
-    const res = await request(makeApp()).get(`/api/privacy/subjects/${VALID_UUID}`);
-    expect(res.status).toBe(404);
   });
 
   it('updates and deletes a subject', async () => {

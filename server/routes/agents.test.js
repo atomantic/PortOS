@@ -5,11 +5,10 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 vi.mock('../services/agent/agents.js', () => ({
   getRunningAgents: vi.fn(),
-  killProcess: vi.fn(),
-  getProcessInfo: vi.fn()
+  killProcess: vi.fn()
 }));
 
-import { getRunningAgents, killProcess, getProcessInfo } from '../services/agent/agents.js';
+import { getRunningAgents, killProcess } from '../services/agent/agents.js';
 import agentsRoutes from './agents.js';
 
 const buildApp = () => {
@@ -35,25 +34,6 @@ describe('agents routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(2);
       expect(res.body[0].agentName).toBe('Claude');
-    });
-  });
-
-  describe('GET /api/agents/:pid', () => {
-    it('returns 404 when the pid is not found', async () => {
-      getProcessInfo.mockResolvedValue(null);
-      const res = await request(buildApp()).get('/api/agents/9999');
-      expect(res.status).toBe(404);
-      expect(res.body.code).toBe('NOT_FOUND');
-      expect(res.body.error).toMatch(/process not found/i);
-    });
-
-    it('returns 400 INVALID_PARAM for malformed or non-positive pid params without calling the service', async () => {
-      for (const badPid of ['42abc', '-1', '0', 'not-a-pid', '1.5']) {
-        const res = await request(buildApp()).get(`/api/agents/${badPid}`);
-        expect(res.status).toBe(400);
-        expect(res.body.code).toBe('INVALID_PARAM');
-      }
-      expect(getProcessInfo).not.toHaveBeenCalled();
     });
   });
 

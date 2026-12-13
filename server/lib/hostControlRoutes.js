@@ -197,10 +197,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/update/software/auto',
   // Enumerates host processes and exposes full command lines and agent prompts (#19170).
   'GET /api/agents',
-  'GET /api/agents/:pid',
   // Host runtime probes and repository inspection (#19025).
   'GET /api/git/submodules/status',
-  'GET /api/git/:appId',
   'GET /api/rigging/readiness',
   'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',

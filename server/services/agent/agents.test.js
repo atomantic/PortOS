@@ -38,7 +38,6 @@ import { registerSpawnedAgent, unregisterSpawnedAgent } from './agentState.js';
 import {
   getRunningAgents,
   killProcess,
-  getProcessInfo,
   isAgentProcessCommand
 } from './agents.js';
 
@@ -361,48 +360,6 @@ describe('agents.js', () => {
       const calledWith = exec.mock.calls.find(([cmd]) => cmd.includes('kill'));
       expect(calledWith).toBeDefined();
       expect(calledWith[0]).toContain('12345');
-    });
-  });
-
-  // ===========================================================================
-  // getProcessInfo
-  // ===========================================================================
-  describe('getProcessInfo', () => {
-    it('returns null for invalid PID', async () => {
-      const result = await getProcessInfo('notanumber');
-      expect(result).toBeNull();
-    });
-
-    it('returns null for zero PID', async () => {
-      const result = await getProcessInfo(0);
-      expect(result).toBeNull();
-    });
-
-    it('parses process info from ps -p output', async () => {
-      exec.mockImplementation((_cmd, _opts, cb) => {
-        const callback = typeof _opts === 'function' ? _opts : cb;
-        callback(null, {
-          stdout: 'PID  PPID %CPU %MEM ELAPSED COMMAND\n 9999  1001  3.2  0.5  10:30  /usr/bin/claude --print\n'
-        });
-      });
-
-      const info = await getProcessInfo(9999);
-      expect(info).not.toBeNull();
-      expect(info.pid).toBe(9999);
-      expect(info.ppid).toBe(1001);
-      expect(info.cpu).toBe(3.2);
-      expect(info.memory).toBe(0.5);
-      expect(info.command).toBe('/usr/bin/claude --print');
-    });
-
-    it('returns null when ps output has less than 2 lines', async () => {
-      exec.mockImplementation((_cmd, _opts, cb) => {
-        const callback = typeof _opts === 'function' ? _opts : cb;
-        callback(null, { stdout: 'PID PPID CPU MEM ELAPSED COMMAND\n' });
-      });
-
-      const result = await getProcessInfo(9999);
-      expect(result).toBeNull();
     });
   });
 

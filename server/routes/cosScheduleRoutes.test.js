@@ -288,19 +288,6 @@ describe('CoS Schedule Routes', () => {
     });
   });
 
-  describe('GET /api/cos/schedule/task/:taskType', () => {
-    it('should return interval and shouldRun for task type', async () => {
-      taskSchedule.getTaskInterval.mockResolvedValue({ type: 'cron', cronExpression: '0 7 * * *' });
-      taskSchedule.shouldRunTask.mockResolvedValue(true);
-
-      const response = await request(app).get('/api/cos/schedule/task/review');
-
-      expect(response.status).toBe(200);
-      expect(response.body.taskType).toBe('review');
-      expect(response.body.shouldRun).toBe(true);
-    });
-  });
-
   describe('PUT /api/cos/schedule/task/:taskType', () => {
     it('rejects unknown task types before writing schedule state', async () => {
       const actual = await vi.importActual('../services/taskSchedule.js');

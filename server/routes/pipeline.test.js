@@ -2064,20 +2064,6 @@ describe('pipeline routes', () => {
   // Season routes (Phase 2 of Story Arc Planning)
   // -----------------------
 
-  it('GET /series/:id/seasons returns [] for a fresh series', async () => {
-    const app = makeApp();
-    const ser = await request(app).post('/api/pipeline/series').send({ name: 'S', universeId: 'u-test' });
-    const r = await request(app).get(`/api/pipeline/series/${ser.body.id}/seasons`);
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual([]);
-  });
-
-  it('GET /series/:id/seasons 404s for unknown series', async () => {
-    const app = makeApp();
-    const r = await request(app).get('/api/pipeline/series/ser-nope/seasons');
-    expect(r.status).toBe(404);
-  });
-
   it('POST /series/:id/seasons creates a season and auto-numbers it', async () => {
     const app = makeApp();
     const ser = await request(app).post('/api/pipeline/series').send({ name: 'S', universeId: 'u-test' });

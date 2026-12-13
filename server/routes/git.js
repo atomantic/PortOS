@@ -3,10 +3,9 @@ import * as gitStatus from '../services/git/status.js';
 import * as gitSync from '../services/git/sync.js';
 import * as gitCleanup from '../services/git/cleanup.js';
 import * as gitSubmodules from '../services/gitSubmodules.js';
-import * as appsService from '../services/apps.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { protectedAgentIds } from '../services/agent/agentState.js';
-import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { asyncHandler } from '../lib/errorHandler.js';
 import { assertAllowedWorkspaceDir } from '../lib/workspaceRoots.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
@@ -57,20 +56,6 @@ router.post('/submodules/update', asyncHandler(async (req, res) => {
   // throws a 400 ServerError — re-listing them here would just spawn git twice.
   const result = await gitSubmodules.updateSubmodule(path, { repoPath, commit });
   res.json({ success: true, ...result });
-}));
-
-// GET /api/git/:appId - Get git info for an app
-router.get('/:appId', asyncHandler(async (req, res) => {
-  const { appId } = req.params;
-
-  const app = await appsService.getAppById(appId);
-
-  if (!app) {
-    throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
-  }
-
-  const info = await gitStatus.getGitInfo(app.repoPath);
-  res.json(info);
 }));
 
 // POST /api/git/status - Get status for a path

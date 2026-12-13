@@ -53,12 +53,6 @@ router.post('/ideas/idealoom/lists', asyncHandler(async (req, res) => {
   res.status(201).json(list);
 }));
 
-router.get('/ideas/idealoom/lists/:id', asyncHandler(async (req, res) => {
-  const list = await ideaLoomLists.getList(req.params.id);
-  if (!list) throw new ServerError('IdeaLoom list not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(list);
-}));
-
 router.put('/ideas/idealoom/lists/:id', asyncHandler(async (req, res) => {
   const updates = validateRequest(partialWithoutDefaults(ideaLoomListInputSchema), req.body);
   const list = await ideaLoomLists.updateList(req.params.id, updates);

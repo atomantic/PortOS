@@ -88,9 +88,8 @@ describe('music-video development artifacts', () => {
     expect(artifact.notes.map((n) => [n.text, n.target])).toEqual([['Shorter braid', null], ['Wider framing on the quay', 'test:1']]);
     expect(artifact.file).toBe(`music-video/${project.id}/dev/${artifact.id}/v1.html`);
 
-    // Listed, and persisted on the record (not just echoed).
-    const listed = await request(app).get(`/api/music-video/${project.id}/dev-artifacts`);
-    expect(listed.body.map((a) => a.id)).toEqual([artifact.id]);
+    // Persisted on the record (not just echoed).
+    expect((await projects.getProject(project.id)).devArtifacts.map((a) => a.id)).toEqual([artifact.id]);
 
     // A new version of the same artifact resets the review to pending.
     const v2 = await upload(project.id, { body: SHEET_V2, fields: { artifactId: artifact.id } });
@@ -131,8 +130,8 @@ describe('music-video development artifacts', () => {
 
     const removed = await request(app).delete(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}`);
     expect(removed.status).toBe(200);
-    expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts`)).body).toEqual([]);
-    expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}`)).status).toBe(404);
+    expect((await projects.getProject(project.id)).devArtifacts.find((a) => a.id === artifact.id)).toMatchObject({ deleted: true });
+    expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/file`)).status).toBe(404);
     // Soft delete: the bytes stay (a clone may still point at them).
     expect(existsSync(join(devDir(project.id), artifact.id, 'v1.html'))).toBe(true);
   });

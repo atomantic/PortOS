@@ -61,13 +61,6 @@ router.get('/ingests', asyncHandler(async (req, res) => {
   res.json({ ingests: items, ...(nextCursor ? { nextCursor } : {}) });
 }));
 
-/** GET /api/brain/youtube/ingests/:videoId */
-router.get('/ingests/:videoId', asyncHandler(async (req, res) => {
-  const record = await ingest.getIngest(req.params.videoId);
-  if (!record) throw new ServerError('Ingest not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(record);
-}));
-
 /** DELETE /api/brain/youtube/ingests/:videoId — drops local files + the note. */
 router.delete('/ingests/:videoId', asyncHandler(async (req, res) => {
   const removed = await ingest.deleteIngest(req.params.videoId);
