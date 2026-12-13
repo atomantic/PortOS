@@ -20,7 +20,7 @@ import { resolveAppForgeTarget } from '../../lib/workTracker.js';
 import {
   PERSISTENT_MIND_VALIDATION_CHECKS,
 } from '../../lib/persistent/persistentMindCapabilities.js';
-import { isCliReviewer, isReviewer } from '../../lib/reviewerConfig.js';
+import { isCliReviewer, isProviderReviewer, isReviewer } from '../../lib/reviewerConfig.js';
 import { satisfiesVersionRequirement } from '../../../scripts/checkNodeVersion.js';
 import * as codeReview from '../codeReview.js';
 
@@ -75,6 +75,9 @@ const defaultDependencies = {
     : Promise.resolve(null),
   getReviewerCliInstalled: (...args) => typeof codeReview.getReviewerCliInstalled === 'function'
     ? codeReview.getReviewerCliInstalled(...args)
+    : Promise.resolve(null),
+  getProviderReviewCapability: (...args) => typeof codeReview.getProviderReviewCapability === 'function'
+    ? codeReview.getProviderReviewCapability(...args)
     : Promise.resolve(null),
 };
 
@@ -282,10 +285,22 @@ const actualVersion = (output) => {
   return normalizeVersion(match?.[0]);
 };
 
+// An exact `X.Y.Z` pin usually records the version CI and the lockfile were
+// made with, and package managers treat engines as advisory. A newer patch of
+// the same minor line is drift worth showing, not a broken workspace.
+const isNewerPatchOfExactPin = (actual, required) => {
+  const pin = String(required).trim().match(/^=?\s*v?(\d+)\.(\d+)\.(\d+)$/);
+  const found = String(actual || '').match(/^(\d+)\.(\d+)\.(\d+)$/);
+  return Boolean(pin && found && pin[1] === found[1] && pin[2] === found[2] && Number(found[3]) > Number(pin[3]));
+};
+
 const compatibility = (actual, required) => {
   const normalizedActual = normalizeVersion(actual);
   if (!required) return { required: null, actual: normalizedActual, status: 'not-declared' };
   const result = satisfiesVersionRequirement(normalizedActual, required);
+  if (result === false && isNewerPatchOfExactPin(normalizedActual, required)) {
+    return { required, actual: normalizedActual, status: 'compatible', drift: 'newer-patch' };
+  }
   return {
     required,
     actual: normalizedActual,
@@ -472,8 +487,16 @@ const inspectForge = async (app, repository, dependencies, forgeProbe = forgePro
   };
 };
 
-const reviewerAvailability = (reviewer, forge, installed) => {
+const reviewerAvailability = (reviewer, forge, installed, providerCapability) => {
   if (isCliReviewer(reviewer)) return installed && Object.hasOwn(installed, reviewer) ? installed[reviewer] : null;
+  // A provider-backed reviewer is available when its provider resolves a review
+  // transport, the same answer the Code Reviewers picker warns from. A
+  // disabled or deleted provider stays unknown rather than guessed.
+  if (isProviderReviewer(reviewer)) {
+    if (providerCapability?.capable instanceof Set && providerCapability.capable.has(reviewer)) return true;
+    if (providerCapability?.unsupported && Object.hasOwn(providerCapability.unsupported, reviewer)) return false;
+    return null;
+  }
   if (reviewer === 'copilot') {
     if (forge?.provider !== 'github') return false;
     return forge.authenticated === true ? true : forge.authenticated === false ? false : null;
@@ -509,6 +532,7 @@ const reviewerProbeFor = (dependencies) => {
       promise = Promise.all([
         dependencies.getCodeReviewDefaults().catch(() => null),
         dependencies.getReviewerCliInstalled().catch(() => null),
+        (dependencies.getProviderReviewCapability?.() ?? Promise.resolve(null)).catch(() => null),
       ]);
     }
     return promise;
@@ -516,7 +540,7 @@ const reviewerProbeFor = (dependencies) => {
 };
 
 const inspectReviewers = async (forge, dependencies, reviewerProbe = reviewerProbeFor(dependencies)) => {
-  const [defaults, installed] = await reviewerProbe();
+  const [defaults, installed, providerCapability] = await reviewerProbe();
   if (!defaults) {
     return {
       configured: null,
@@ -530,10 +554,10 @@ const inspectReviewers = async (forge, dependencies, reviewerProbe = reviewerPro
   const optional = new Set(Array.isArray(defaults.optionalReviewers) ? defaults.optionalReviewers : []);
   const requiredEntries = fixedReviewers
     .filter((reviewer) => !optional.has(reviewer))
-    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed) }));
+    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability) }));
   const optionalEntries = fixedReviewers
     .filter((reviewer) => optional.has(reviewer))
-    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed) }));
+    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability) }));
   const usernameAvailability = forge?.authenticated === true ? true : forge?.authenticated === false ? false : null;
   usernames.forEach((username) => {
     const identity = `@${username.replace(/^@/, '')}`;
