@@ -30,12 +30,15 @@ const updateFeatureAreasSchema = z.array(z.string().min(1)).max(64);
 
 const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+// An absent field keeps the saved time; `null` clears it.
+const behavioralTimeSchema = z.string().regex(hhmmRegex, 'Must be HH:MM format').nullable().optional();
+
 export const chronotypeBehavioralInputSchema = z.object({
-  preferredWakeTime: z.string().regex(hhmmRegex, 'Must be HH:MM format').optional(),
-  preferredSleepTime: z.string().regex(hhmmRegex, 'Must be HH:MM format').optional(),
-  peakFocusStart: z.string().regex(hhmmRegex, 'Must be HH:MM format').optional(),
-  peakFocusEnd: z.string().regex(hhmmRegex, 'Must be HH:MM format').optional(),
-  caffeineLastIntake: z.string().regex(hhmmRegex, 'Must be HH:MM format').optional()
+  preferredWakeTime: behavioralTimeSchema,
+  preferredSleepTime: behavioralTimeSchema,
+  peakFocusStart: behavioralTimeSchema,
+  peakFocusEnd: behavioralTimeSchema,
+  caffeineLastIntake: behavioralTimeSchema
 });
 
 // --- Longevity Schemas ---

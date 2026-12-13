@@ -159,6 +159,16 @@ export function deriveChronotype({ withoutGenetics = false } = {}) {
   return writeChronotype({ withoutGenetics });
 }
 
+// An absent override keeps the saved value; a `null` override clears it.
+function mergeBehavioralOverrides(saved, overrides) {
+  const merged = { ...saved };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) delete merged[key];
+    else if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
 function writeChronotype({ withoutGenetics, initialize, overrides }) {
   return queueDerivedIdentityWrite(CHRONOTYPE_FILE, async () => {
     const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, { strict: true });
@@ -167,7 +177,7 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
     const genomeSummary = withoutGenetics ? null : await getGenomeSummary();
     const savedMarkers = genomeSummary?.savedMarkers || {};
     const behavioralData = overrides
-      ? { ...existing.behavioralData, ...overrides }
+      ? mergeBehavioralOverrides(existing.behavioralData, overrides)
       : existing.behavioralData;
 
     // Behavioral edits on a peer without a local genome still use its synced markers.
