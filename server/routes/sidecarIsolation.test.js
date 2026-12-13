@@ -6,6 +6,11 @@ import { ISOLATED_SIDECARS_REASON, RUNNER_ISOLATED_REASON, usesInstallSidecars }
 import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { initCosRunnerConnection, getRunnerHealth, isRunnerAvailable, spawnAgentViaRunner } from '../services/cos/cosRunnerClient.js';
 import { getProviderReadiness } from '../services/provider/providerReadiness.js';
+import { listRuntimeModels } from '../services/localRuntimeEndpoints.js';
+import {
+  ensureMtplxProviderReady, getMtplxContextWindow, getMtplxServerEndpoint, relaunchMtplxServerWithTuning,
+  runOnMtplxCheckpoint, waitForMtplxReady,
+} from '../services/mtplxServerManager.js';
 import { spawnAgentForTask } from '../services/agent/agentLifecycle.js';
 import { checkPortosBrowserReady } from '../services/imageGen/geminiWebDriver.js';
 import browserRoutes from './browser.js';
@@ -17,6 +22,8 @@ const fake = vi.hoisted(() => ({
   fetch: vi.fn(),
   connect: vi.fn(),
   pm2: vi.fn(),
+  portCheck: vi.fn(),
+  runCommand: vi.fn(),
   spawn: vi.fn(),
   updateTask: vi.fn(async () => null),
 }));
@@ -28,10 +35,13 @@ vi.mock('../lib/paths.js', async (importOriginal) => {
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: fake.fetch }));
 vi.mock('../lib/realtime/nodeClient.js', () => ({ io: fake.connect }));
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: fake.spawn }));
+vi.mock('../lib/platform.js', async (importOriginal) => ({ ...await importOriginal(), isPortInUse: fake.portCheck }));
+vi.mock('../lib/streamingSpawn.js', async (importOriginal) => ({ ...await importOriginal(), runStreamingCommand: fake.runCommand }));
 vi.mock('../services/pm2.js', async (importOriginal) => ({
   ...await importOriginal(),
   listProcessesStrict: fake.pm2,
   getAppStatusStrict: fake.pm2,
+  getSavedProcessNames: fake.pm2,
   execPm2: fake.pm2,
 }));
 vi.mock('../services/cos/cosTaskStore.js', async (importOriginal) => ({ ...await importOriginal(), updateTask: fake.updateTask }));
@@ -53,9 +63,13 @@ const routeApp = () => {
 const realFetch = globalThis.fetch;
 let server;
 let origin;
-const get = async (path) => {
-  const response = await fetch(origin + path, { headers: { Connection: 'close' }, signal: AbortSignal.timeout(3000) })
-    .catch((cause) => { throw new Error(`Could not read ${path}`, { cause }); });
+const request = async (path, method = 'GET') => {
+  const response = await fetch(origin + path, {
+    method,
+    headers: { Connection: 'close', 'Content-Type': 'application/json' },
+    body: method === 'POST' ? '{}' : undefined,
+    signal: AbortSignal.timeout(3000),
+  }).catch((cause) => { throw new Error(`Could not ${method} ${path}`, { cause }); });
   return { status: response.status, body: await response.json() };
 };
 
@@ -84,20 +98,23 @@ afterAll(cleanupTempDataRoots);
 
 describe('install sidecar isolation', () => {
   it.each([undefined, '1'])('keeps boot runner and every status endpoint off shared sidecars (smoke=%s)', async (smoke) => {
+    vi.stubEnv('PORT', smoke ? '5555' : '55559');
     vi.stubEnv('PORTOS_SMOKE_BOOT', smoke);
     initCosRunnerConnection();
     expect(await isRunnerAvailable()).toBe(false);
     expect(await getRunnerHealth()).toMatchObject({ available: false, error: RUNNER_ISOLATED_REASON });
 
     const statuses = await Promise.all([
-      get('/api/browser/health'),
-      get('/api/local-llm/jev/status'),
-      get('/api/local-llm/llama-server/status'),
-      get('/api/local-llm/slotstream/status'),
-      get('/api/local-llm/splash/status'),
-      get('/api/local-llm/mkserve/status'),
-      get('/api/voice/realtime/status'),
-      get('/api/voice/status'),
+      request('/api/browser/health'),
+      request('/api/local-llm/jev/status'),
+      request('/api/local-llm/llama-server/status'),
+      request('/api/local-llm/mtplx/status'),
+      request('/api/local-llm/slotstream/status'),
+      request('/api/local-llm/omlx/status'),
+      request('/api/local-llm/splash/status'),
+      request('/api/local-llm/mkserve/status'),
+      request('/api/voice/realtime/status'),
+      request('/api/voice/status'),
     ]);
     for (const status of statuses) {
       expect(status.status).toBe(200);
@@ -109,6 +126,40 @@ describe('install sidecar isolation', () => {
     expect(fake.connect).not.toHaveBeenCalled();
     expect(fake.fetch).not.toHaveBeenCalled();
     expect(fake.pm2).not.toHaveBeenCalled();
+    expect(fake.spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses MTPLX lifecycle actions and provider access before touching the install', async () => {
+    const provider = { id: 'mtplx', type: 'api', endpoint: 'http://127.0.0.1:8000/v1' };
+    const blocked = { ready: false, reason: ISOLATED_SIDECARS_REASON };
+
+    for (const action of ['start', 'stop', 'install', 'uninstall']) {
+      expect(await request(`/api/local-llm/mtplx/${action}`, 'POST')).toMatchObject({
+        status: 503, body: { code: 'SIDECAR_UNAVAILABLE', error: ISOLATED_SIDECARS_REASON },
+      });
+    }
+    await expect(getProviderReadiness(provider, { probe: fake.fetch })).resolves.toMatchObject({
+      kind: 'mtplx', ready: false, setup: { blockedReason: ISOLATED_SIDECARS_REASON },
+    });
+    await expect(listRuntimeModels('mtplx')).resolves.toEqual({
+      models: null, error: ISOLATED_SIDECARS_REASON, offline: true, inactive: true,
+    });
+    await expect(getMtplxServerEndpoint()).resolves.toBeNull();
+    await expect(getMtplxContextWindow()).resolves.toBeNull();
+    await expect(waitForMtplxReady(provider.endpoint)).resolves.toEqual(blocked);
+    await expect(ensureMtplxProviderReady(provider)).resolves.toEqual({ success: false, error: ISOLATED_SIDECARS_REASON });
+    await expect(relaunchMtplxServerWithTuning({ depth: 2 })).resolves.toMatchObject({
+      applied: false, reason: ISOLATED_SIDECARS_REASON,
+    });
+    const useCheckpoint = vi.fn();
+    await expect(runOnMtplxCheckpoint('test/checkpoint', useCheckpoint, { requireCached: true })).rejects.toMatchObject({
+      status: 503, code: 'SIDECAR_UNAVAILABLE',
+    });
+    expect(useCheckpoint).not.toHaveBeenCalled();
+    expect(fake.fetch).not.toHaveBeenCalled();
+    expect(fake.pm2).not.toHaveBeenCalled();
+    expect(fake.portCheck).not.toHaveBeenCalled();
+    expect(fake.runCommand).not.toHaveBeenCalled();
     expect(fake.spawn).not.toHaveBeenCalled();
   });
 
@@ -131,7 +182,7 @@ describe('install sidecar isolation', () => {
     initCosRunnerConnection();
     expect(await isRunnerAvailable()).toBe(true);
     expect(fake.connect).toHaveBeenCalledWith('http://127.0.0.1:15558', expect.anything());
-    const browser = await get('/api/browser/health');
+    const browser = await request('/api/browser/health');
     expect(browser.body).toMatchObject({ connected: true, cdpPort: 15556 });
     expect(await checkPortosBrowserReady()).toEqual({ ok: true });
     expect(fake.fetch.mock.calls.map(([url]) => url)).toEqual([
@@ -149,7 +200,7 @@ describe('install sidecar isolation', () => {
     fake.fetch.mockImplementation(async () => new Response(JSON.stringify({ status: 'healthy' })));
 
     expect(await isRunnerAvailable()).toBe(true);
-    expect((await get('/api/browser/health')).body).toMatchObject({ connected: true });
+    expect((await request('/api/browser/health')).body).toMatchObject({ connected: true });
     expect(fake.fetch.mock.calls.map(([url]) => url)).toEqual([
       'http://localhost:5558/health', 'http://127.0.0.1:5557/health',
     ]);

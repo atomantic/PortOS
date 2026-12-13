@@ -31,6 +31,7 @@ import { staticExportNames } from '../../../lib/staticExportSurface.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVICES_DIR = join(REPO_ROOT, 'server/services');
+const REPOSITORY_LIBRARY_DIRS = ['scripts/lib', 'client/src/lib'].map((dir) => ({ dir, root: join(REPO_ROOT, dir) }));
 
 /** A memoized source reader rooted at `root`; the walks below revisit the same modules. */
 function sourceReader(root) {
@@ -173,6 +174,14 @@ describe('server/services — static import graph (#5693)', () => {
       ...NO_FORWARDING_BARREL, FACADE, 'cos/cos.js',
     ];
     expect([...new Set(named)].filter(file => !graph.has(file)), 'a rule names a module that no longer exists').toEqual([]);
+  });
+
+  it('keeps scripts/lib and client/src/lib free of static import cycles (#22841)', () => {
+    for (const { dir, root } of REPOSITORY_LIBRARY_DIRS) {
+      const graph = buildStaticImportGraph(root);
+      const report = cycleReport(graph);
+      expect(report, [`static import cycle in ${dir}:`, ...report].join('\n')).toEqual([]);
+    }
   });
 
   it('closes no static import cycle anywhere', () => {

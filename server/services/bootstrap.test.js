@@ -65,6 +65,8 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       stopGuardCandidateWorker: vi.fn(),
       drainGuardCandidateWorkerStops: vi.fn(asyncNoop),
       stopAvatarForShutdown: vi.fn(),
+      stopAuk: vi.fn(),
+      stopFineTuning: vi.fn(),
       drainJevSidecarStops: vi.fn(asyncNoop),
       stopMediaCapture: vi.fn(),
       drainMediaCaptureStops: vi.fn(asyncNoop),
@@ -531,6 +533,8 @@ const registerAllTestShutdownHooks = () => {
   registerShutdownHook('guardCandidateWorker:drain', steps.drainGuardCandidateWorkerStops);
   registerShutdownHook('avatarRuntime:stop', steps.stopAvatarForShutdown);
   registerShutdownHook('realtimeSidecar:stop', asyncNoop);
+  registerShutdownHook('aukRuntime:stop', steps.stopAuk);
+  registerShutdownHook('voiceFineTuning:stop', steps.stopFineTuning);
   registerShutdownHook('runtimeInstall:cancel', asyncNoop);
   registerShutdownHook('mediaCapture:stop', steps.stopMediaCapture);
   registerShutdownHook('mediaCapture:drain', steps.drainMediaCaptureStops);
@@ -711,6 +715,8 @@ describe('signal-driven shutdown', () => {
     expect(steps.stopLayaWorker).toHaveBeenCalledBefore(io.close);
     expect(steps.stopGuardCandidateWorker).toHaveBeenCalledBefore(io.close);
     expect(steps.stopAvatarForShutdown).toHaveBeenCalledBefore(io.close);
+    expect(steps.stopAuk).toHaveBeenCalledBefore(io.close);
+    expect(steps.stopFineTuning).toHaveBeenCalledBefore(io.close);
     expect(steps.stopMediaCapture).toHaveBeenCalledBefore(httpServer.closeAllConnections);
     expect(steps.closeDb).toHaveBeenCalledOnce();
     expect(exit).not.toHaveBeenCalled();

@@ -199,6 +199,59 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
   });
 });
 
+describe('TestTab result-row disclosure (#22889)', () => {
+  it('renders a test\'s details directly beneath its own row and wires aria-expanded/aria-controls', async () => {
+    const user = userEvent.setup();
+    getDigitalTwinTests.mockResolvedValue([
+      { testId: 1, testName: 'Honesty', prompt: 'first prompt', expectedBehavior: 'e', failureSignals: 'f' },
+      { testId: 2, testName: 'Humor', prompt: 'second prompt', expectedBehavior: 'e', failureSignals: 'f' },
+    ]);
+    runSoulTests.mockResolvedValue({
+      score: 1, passed: 2, total: 2, model: 'alpha', providerId: 'p1',
+      results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
+    });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+
+    const toggle = await screen.findByRole('button', { name: /1\. Honesty/ });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const detail = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(detail).not.toBeNull();
+    expect(within(detail).getByText('first prompt')).toBeInTheDocument();
+    // The panel is the row immediately after the clicked row, ahead of test #2.
+    expect(toggle.closest('tr').nextElementSibling).toBe(detail);
+    expect(detail.nextElementSibling).toBe(screen.getByRole('button', { name: /2\. Humor/ }).closest('tr'));
+    expect(detail.querySelector('td')).toHaveAttribute('colspan', '2');
+    // The spanning cell is tied back to its test's row header for table navigation.
+    expect(document.getElementById(detail.querySelector('td').getAttribute('headers'))).toBe(toggle.closest('th'));
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('first prompt')).not.toBeInTheDocument();
+  });
+});
+
+describe('TestTab expanded model response status (#22890)', () => {
+  it('labels the expanded response heading with visible status text and hides the decorative icon', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
+
+    const heading = await screen.findByRole('heading', { name: /alpha Response/ });
+    expect(heading).toHaveTextContent('alpha Response Failed');
+    expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+});
+
 describe('TestTab selection state is exposed to assistive tech (#22888)', () => {
   it('reports model chip selection through aria-pressed inside a provider-labelled group', async () => {
     const user = userEvent.setup();
@@ -230,10 +283,7 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
-    const expand = await screen.findByRole('button', { name: /1\. Honesty/ });
-    expect(expand).toHaveAttribute('aria-expanded', 'false');
-    await user.click(expand);
-    expect(expand).toHaveAttribute('aria-expanded', 'true');
+    await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
 
     const ratings = screen.getByRole('group', { name: 'Does this response sound like you?' });
     const yes = within(ratings).getByRole('button', { name: /Sounds like me/ });

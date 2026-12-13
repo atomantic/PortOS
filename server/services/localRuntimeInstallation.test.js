@@ -13,7 +13,27 @@ vi.mock('./lmStudioManager.js', async (importOriginal) => ({
   isAppInstalled: lmStudio.isAppInstalled,
 }));
 
+const llama = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock('./llamaServerInstall.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  resolveLlamaServerBinary: llama.resolve,
+}));
+
 describe('detectRuntimeInstallation', () => {
+  it('resolves llama-server through the installer resolver so WinGet portable installs count', async () => {
+    llama.resolve.mockReturnValue('C:/example/llama-server.exe');
+    const findCommand = vi.fn((command, resolve) => {
+      expect(command).toBe('llama-server');
+      return resolve();
+    });
+
+    await expect(detectRuntimeInstallation('llama', { findCommand })).resolves.toBe('path');
+    expect(llama.resolve).toHaveBeenCalledOnce();
+    llama.resolve.mockReturnValue(null);
+    await expect(detectRuntimeInstallation('llama', { findCommand })).resolves.toBeNull();
+    llama.resolve.mockReset();
+  });
+
   it('routes Slotstream resolution through the caller command cache', async () => {
     slotstream.resolve.mockReturnValue('/example/.slotstream/bin/slotstream');
     const findCommand = vi.fn((command, resolve) => {

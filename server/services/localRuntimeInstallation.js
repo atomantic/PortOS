@@ -28,6 +28,11 @@ export async function detectRuntimeInstallation(kind, {
     if (findCommand(command, resolveLmsBinary)) return 'path';
     return isAppInstalled() ? 'app' : null;
   }
+  if (kind === 'llama') {
+    // Also checks WinGet's portable locations, matching llamaServerLifecycle.js.
+    const { resolveLlamaServerBinary } = await import('./llamaServerInstall.js');
+    return findCommand(command, resolveLlamaServerBinary) ? 'path' : null;
+  }
   if (command && findCommand(command)) return 'path';
   return null;
 }

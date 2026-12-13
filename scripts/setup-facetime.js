@@ -70,8 +70,9 @@ async function main() {
   const nativeDir = join(import.meta.dirname, '..', 'server', 'native', 'facetime-ax');
   const sources = ['identityMatcher.swift', 'main.swift'].map((name) => join(nativeDir, name));
   if (!sources.every((path) => existsSync(path))) throw new Error('FaceTime helper source is missing');
-  compileHelper(sources, join(homedir(), '.portos', 'voice', 'facetime-ax'));
-  console.log('✅ FaceTime Audio helper installed. Grant it Accessibility access before use.');
+  const helperName = 'facetime-ax-v2';
+  compileHelper(sources, join(homedir(), '.portos', 'voice', helperName));
+  console.log(`✅ FaceTime Audio helper installed. Grant ${helperName} Accessibility access before use.`);
   await offerBlackHole();
 }
 

@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { scrubHomePath } from '../../lib/homePath.js';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { PATHS } from '../../lib/paths.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv, whichFirst } from '../../lib/processEnv.js';
@@ -151,31 +152,98 @@ export async function getQwen3RuntimeStatus(pythonPath, { signal } = {}) {
       models: {},
       supportedModels: SUPPORTED_QWEN3_MODELS,
       trainingAdapter: null,
-      error: scrubHomePath(err.message),
+      error: scrubHomePath(err?.message || 'Qwen3 runtime did not complete'),
     };
   }
 }
 
-function runRuntime(pythonPath, args, timeout, signal) {
+async function runRuntime(pythonPath, args, timeoutMs, signal) {
+  const { code, stdout, stderr, timedOut } = await runQwen3Child(pythonPath, args, { timeoutMs, signal });
+  if (timedOut) throw new Error('Qwen3 runtime timed out');
+  if (code === 0) return { stdout, stderr };
+  // Hub progress may precede the runner's final structured error line.
+  let failure = null;
+  try { failure = JSON.parse(stderr.trim().split(/\r?\n/).at(-1)); } catch { /* Non-JSON process failure. */ }
+  if (['QWEN3_DOWNLOAD_UNAVAILABLE', 'QWEN3_DOWNLOAD_FAILED'].includes(failure?.code)) {
+    throw new ServerError(failure.error || 'Qwen3 model download failed', {
+      status: failure.code === 'QWEN3_DOWNLOAD_UNAVAILABLE' ? 503 : 502,
+      code: failure.code,
+    });
+  }
+  throw new Error(`Qwen3 runtime failed (code ${code}): ${failure?.error || stderr || stdout}`);
+}
+
+const CHILD_STOP_GRACE_MS = 1000;
+
+/** Run Python and keep its caller waiting through close or bounded signal escalation. */
+export async function runQwen3Child(pythonPath, args, { timeoutMs, signal, input, stdoutLimit = 65536 }) {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = spawn(pythonPath, args, safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), timeout, signal }));
+    const child = spawn(pythonPath, args, safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env) }));
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (d) => { stdout = (stdout + d.toString()).slice(-65536); });
-    child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-8192); });
-    child.on('close', (code) => {
-      if (code === 0) return resolve({ stdout, stderr });
-      // Hub progress may precede the runner's final structured error line.
-      let failure = null;
-      try { failure = JSON.parse(stderr.trim().split(/\r?\n/).at(-1)); } catch { /* Non-JSON process failure. */ }
-      if (['QWEN3_DOWNLOAD_UNAVAILABLE', 'QWEN3_DOWNLOAD_FAILED'].includes(failure?.code)) {
-        return reject(new ServerError(failure.error || 'Qwen3 model download failed', {
-          status: failure.code === 'QWEN3_DOWNLOAD_UNAVAILABLE' ? 503 : 502,
-          code: failure.code,
-        }));
+    let inputFailed = false;
+    let childError;
+    let stoppedBy;
+    let settled = false;
+    let escalationTimer;
+    let closeDeadline;
+
+    const collectStdout = (chunk) => { stdout = (stdout + chunk.toString()).slice(-stdoutLimit); };
+    const collectStderr = (chunk) => { stderr = (stderr + chunk.toString()).slice(-8192); };
+    const onInputError = () => { inputFailed = true; };
+    const onError = (error) => { childError ??= error; };
+    const onAbort = () => stop('abort');
+
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      clearTimeout(escalationTimer);
+      clearTimeout(closeDeadline);
+      signal?.removeEventListener('abort', onAbort);
+      child.stdout?.off('data', collectStdout);
+      child.stderr?.off('data', collectStderr);
+
+      if (stoppedBy === 'abort') reject(signal.reason);
+      else if (childError && !stoppedBy) reject(childError);
+      else resolve({ code, stdout, stderr, inputFailed, timedOut: stoppedBy === 'timeout' });
+    };
+
+    const stop = (reason) => {
+      if (stoppedBy) return;
+      stoppedBy = reason;
+      clearTimeout(timeoutTimer);
+      try {
+        escalationTimer = killWithEscalation(child, {
+          label: 'Qwen3-TTS',
+          stillRunning: () => !settled,
+          delayMs: CHILD_STOP_GRACE_MS,
+        });
+      } catch (error) {
+        console.error(`❌ Qwen3-TTS child termination failed: ${error.code || error.name}`);
       }
-      reject(new Error(`Qwen3 runtime failed (code ${code}): ${failure?.error || stderr || stdout}`));
+      // Give SIGKILL time to produce close, but don't hang on inherited pipes.
+      closeDeadline = setTimeout(() => finish(null), CHILD_STOP_GRACE_MS * 2);
+    };
+
+    const timeoutTimer = setTimeout(() => stop('timeout'), timeoutMs);
+    child.stdout?.on('data', collectStdout);
+    child.stderr?.on('data', collectStderr);
+    child.on('error', onError);
+    child.once('close', (code) => {
+      // Keep error guards until close, even if the bounded stop has already settled.
+      child.off('error', onError);
+      child.stdin?.off('error', onInputError);
+      finish(code);
     });
-    child.on('error', reject);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+
+    if (input !== undefined && !stoppedBy && child.stdin) {
+      // An early exit can break the pipe before delivery. Close still collects structured stderr.
+      child.stdin.on('error', onInputError);
+      child.stdin.end(input);
+    }
   });
 }

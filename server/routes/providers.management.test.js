@@ -227,3 +227,22 @@ describe('provider configuration invalidation', () => {
     updates.mockRestore();
   });
 });
+
+describe('provider body validation errors', () => {
+  it('reports the bounded validation context on PUT /active, PUT /:id and POST /', async () => {
+    const app = appWith({ getProviderById: vi.fn().mockResolvedValue(CLAUDE_OLLAMA) });
+    const responses = [
+      await request(app).put('/api/providers/active').send({}),
+      await request(app).put('/api/providers/claude-ollama').send({ timeout: 'abc' }),
+      await request(app).post('/api/providers').send({ timeout: 'abc' }),
+    ];
+    for (const res of responses) {
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+      expect(res.body.context.details.length).toBeGreaterThan(0);
+    }
+    const many = await request(app).post('/api/providers')
+      .send({ name: 1, type: 1, timeout: 'abc', enabled: 'abc', command: 1 });
+    expect(many.body.context).toMatchObject({ issueCount: 5, truncated: false });
+  });
+});

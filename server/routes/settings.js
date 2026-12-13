@@ -33,6 +33,8 @@ import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
 import { isPlainObject } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
+import { projectVoiceClientConfig } from '../lib/voiceClientConfig.js';
 import { storableAutoUpdateConfig, storableSoftwareAutoMaintenanceConfig } from '../lib/sharedSchemas.js';
 import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -205,8 +207,11 @@ const sanitizeSettingsForResponse = (settings) => {
 
 // GET /api/settings
 router.get('/', asyncHandler(async (req, res) => {
-  const settings = await getSettings();
-  res.json(sanitizeSettingsForResponse(settings));
+  const safe = sanitizeSettingsForResponse(await getSettings());
+  if (safe.voice != null && !requestHasHostControl(req)) {
+    safe.voice = projectVoiceClientConfig(safe.voice);
+  }
+  res.set('Cache-Control', 'private, no-store').json(safe);
 }));
 
 // GET /api/settings/media-share-candidates

@@ -92,7 +92,9 @@ async function provision({ signal, report }) {
     }
     if (replace) await rm(previous, { recursive: true });
   } finally {
-    await rm(stage, { recursive: true, force: true });
+    await rm(stage, { recursive: true, force: true }).catch((error) => {
+      console.warn(`⚠️ Qwen3-TTS staging cleanup failed: ${error.code || error.name}`);
+    });
   }
 }
 

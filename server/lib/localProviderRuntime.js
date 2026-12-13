@@ -13,6 +13,7 @@ import { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 import { localRuntimeKind, LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from './modelPinMembership.js';
 import { PORTS } from './ports.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
+import { MANAGED_RUNTIME_APPS } from './managedRuntimeApps.js';
 
 export { isLocalInstanceHost, isLocalInstanceEndpoint, localEndpointPort } from './localEndpoint.js';
 // Classification and the model-pin membership rule live in the browser-safe leaf `modelPinMembership.js` (a picker must not pull this module's graph); re-exported for existing importers.
@@ -166,9 +167,9 @@ export const ASSESSABLE_RUNTIMES = Object.freeze(['ollama', 'lmstudio', 'llama',
 /** Assessable runtimes PortOS holds a provider record and model catalog for. */
 export const MANAGED_ASSESSMENT_BACKENDS = Object.freeze(['ollama', 'lmstudio']);
 
-/** True for an assessable runtime reached as a bare OpenAI-compatible endpoint. */
-export const isInstallSidecarRuntime = (id) => ['llama', 'slotstream', 'splash', 'mkserve', 'omlx'].includes(id);
+export const isInstallSidecarRuntime = (id) => Object.hasOwn(MANAGED_RUNTIME_APPS, id);
 
+/** True for an assessable runtime reached as a bare OpenAI-compatible endpoint. */
 export const isEndpointRuntime = (id) =>
   ASSESSABLE_RUNTIMES.includes(id) && !MANAGED_ASSESSMENT_BACKENDS.includes(id);
 

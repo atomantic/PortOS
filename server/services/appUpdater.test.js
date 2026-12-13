@@ -563,7 +563,7 @@ describe('managed app updates', () => {
   });
 
   it('does not delegate when the PortOS record points outside this checkout', async () => {
-    // executeUpdate resolves update.sh from PATHS.root, not from the record —
+    // launchUpdate resolves update.sh from PATHS.root, not from the record —
     // delegating a record aimed elsewhere would run a different script than the
     // one the update was configured to run.
     await writeFile(join(repo, 'update.sh'), '#!/bin/sh\nexit 0\n');
