@@ -267,7 +267,7 @@ async function retireTerminalReviewFollowUps(app, row) {
   }
 }
 
-async function dispatch(app, decision) {
+async function dispatch(app) {
   // Refresh grant, pause and ownership through the durable queue immediately
   // before a write. The queue's shared work-key admission is authoritative.
   const current = await loadState();
@@ -418,7 +418,7 @@ async function decideDispatch(app, item, capacity, dryRun) {
     outcome: capacity <= 0 ? 'capacity-full' : dryRun ? 'would-queue' : 'pending' };
   if (capacity <= 0 || dryRun) return decision;
   let outcome;
-  try { outcome = await dispatch(app, item); } catch (err) { console.error(`❌ Development watchdog dispatch failed: ${err.message}`); outcome = { reason: 'dispatch-source-unavailable' }; }
+  try { outcome = await dispatch(app); } catch (err) { console.error(`❌ Development watchdog dispatch failed: ${err.message}`); outcome = { reason: 'dispatch-source-unavailable' }; }
   return Object.assign(decision, outcome, { outcome: dispatchOutcome(outcome) });
 }
 
