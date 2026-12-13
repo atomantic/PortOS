@@ -22,6 +22,8 @@ import { getTasteProfile } from './taste-questionnaire.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { getCorrelationData, hasAppleHealthData } from './appleHealthQuery.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
+import { userLocalToday } from './userTimezone.js';
+import { ymdShift } from '../lib/postStreak.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { stripCodeFences, parseLLMJSON, callProviderAISimple } from './aiProvider.js';
 
@@ -245,7 +247,11 @@ export async function getGenomeHealthCorrelations() {
     const mappedAnalytes = CATEGORY_BLOOD_MAP[catKey] ?? [];
 
     const enrichedMarkers = catData.markers.map(marker => {
-      const polarity = inferMarkerPolarity(MARKER_BY_RSID.get(marker.rsid)?.rules);
+      // The synthetic APOE haplotype has no curated rules; it is a risk marker.
+      const polarity = inferMarkerPolarity(
+        MARKER_BY_RSID.get(marker.rsid)?.rules
+          ?? (marker.rsid === 'apoe_haplotype' ? [{ status: 'major_concern' }] : undefined)
+      );
       const confidence = confidenceForStatus(marker.status, polarity);
 
       const matchedBloodValues = mappedAnalytes
@@ -285,10 +291,8 @@ export async function getGenomeHealthCorrelations() {
   if (hasBloodData) sources.push('Blood Tests');
 
   // Check for Apple Health data availability
-  const appleHealthData = await getCorrelationData(
-    new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    new Date().toISOString().slice(0, 10)
-  ).catch(() => null);
+  const today = await userLocalToday();
+  const appleHealthData = await getCorrelationData(ymdShift(today, -30), today).catch(() => null);
   if (hasAppleHealthData(appleHealthData?.dailyData)) sources.push('Apple Health');
 
   const totalMarkers = Object.values(savedMarkers).length;
@@ -507,13 +511,11 @@ export async function refreshCrossDomainNarrative(providerId, model) {
   const selectedModel = model ?? provider.defaultModel;
 
   // Gather context from all domains
+  const today = await userLocalToday();
   const [genomeCorrResult, themeResult, appleHealthData] = await Promise.all([
     getGenomeHealthCorrelations().catch(() => null),
     getThemeAnalysis().catch(() => null),
-    getCorrelationData(
-      new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-      new Date().toISOString().slice(0, 10)
-    ).catch(() => null)
+    getCorrelationData(ymdShift(today, -90), today).catch(() => null)
   ]);
 
   // Build context sections

@@ -107,6 +107,7 @@ describe('refreshCrossDomainNarrative context', () => {
     categories.forEach((category, i) => {
       savedMarkers[`rs${i}`] = { rsid: `rs${i}`, gene: `GENE${i}`, name: `Marker ${i}`, category, genotype: 'AG', status: 'concern' };
     });
+    savedMarkers.apoe = { rsid: 'apoe_haplotype', gene: 'APOE', name: 'APOE', category: 'longevity', genotype: 'e3/e4', status: 'concern' };
     savedMarkers.rsHfe = { rsid: 'rs1799945', gene: 'HFE', name: 'HFE H63D', category: 'iron', genotype: 'C/G', status: 'concern' };
     getGenomeSummary.mockResolvedValue({ uploaded: true, savedMarkers });
 
@@ -115,6 +116,7 @@ describe('refreshCrossDomainNarrative context', () => {
     const prompt = callProviderAISimple.mock.calls[0][2];
     categories.forEach((_, i) => expect(prompt).toContain(`Marker ${i} (AG, No Benefit Variant)`));
     expect(prompt).toContain('HFE H63D (C/G, Carrier)');
+    expect(prompt).toContain('APOE (e3/e4, Carrier)');
   });
 
   it('refuses an over-window prompt with the count and never calls the provider', async () => {
