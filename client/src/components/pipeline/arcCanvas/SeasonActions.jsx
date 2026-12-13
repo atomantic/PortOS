@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Loader2, Wand2, ListChecks, X, ShieldCheck } from '../../icons';
 import toast from '../../ui/Toast';
-import { createPipelineIssue, listPipelineIssues } from '../../../services/apiPipeline.js';
+import { createPipelineIssue } from '../../../services/apiPipeline.js';
 import VerifyScopeHint from './VerifyScopeHint.jsx';
 import { pluralize } from '../../../lib/textUtils';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
@@ -57,9 +57,8 @@ export default function SeasonActions({
       return null;
     });
     if (!created) return;
-    // Re-fetch so the issue lands in the right group.
-    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-    if (refreshed) onIssuesUpdate(refreshed);
+    // Add it locally; pipeline-series:changed re-reads the authoritative list.
+    onIssuesUpdate((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, created]));
     setNewTitle('');
     setAdding(false);
     toast.success(`Issue / Episode "${created.title}" added`);

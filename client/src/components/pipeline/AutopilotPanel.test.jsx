@@ -52,15 +52,15 @@ import toast from '../ui/Toast';
 import AutopilotPanelView from './AutopilotPanel';
 import useAutopilotSession from './useAutopilotSession';
 
-function AutopilotPanel({ series, onSeriesUpdate, onIssuesUpdate }) {
-  const session = useAutopilotSession({ seriesId: series?.id, onSeriesUpdate, onIssuesUpdate });
+function AutopilotPanel({ series }) {
+  const session = useAutopilotSession({ seriesId: series?.id });
   return <AutopilotPanelView series={series} session={session} />;
 }
 
 const renderPanel = (series, props = {}) =>
   render(
     <MemoryRouter>
-      <AutopilotPanel series={series} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} {...props} />
+      <AutopilotPanel series={series} {...props} />
     </MemoryRouter>,
   );
 
@@ -88,7 +88,7 @@ beforeEach(() => {
 describe('AutopilotPanel', () => {
   const rerenderSeries = (view, id) => view.rerender(
     <MemoryRouter>
-      <AutopilotPanel series={{ id, targetFormat: 'comic' }} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} />
+      <AutopilotPanel series={{ id, targetFormat: 'comic' }} />
     </MemoryRouter>,
   );
 
@@ -137,47 +137,16 @@ describe('AutopilotPanel', () => {
 
   it('recovers from a stream that closes without a terminal frame', async () => {
     getPipelineAutopilotStatus.mockResolvedValueOnce({ active: true, start: { runId: 'rA', mode: 'execute' } });
-    const onSeriesUpdate = vi.fn();
     const series = { id: 'sA', targetFormat: 'comic' };
-    getPipelineSeries.mockResolvedValue({ id: 'sA', fresh: true });
-    const view = renderPanel(series, { onSeriesUpdate });
+    const view = renderPanel(series);
     await screen.findByRole('button', { name: /pause safely/i });
     getPipelineAutopilotStatus.mockResolvedValue({ active: false });
     sseClosed = true;
-    view.rerender(<MemoryRouter><AutopilotPanel series={series} onSeriesUpdate={onSeriesUpdate} onIssuesUpdate={vi.fn()} /></MemoryRouter>);
+    view.rerender(<MemoryRouter><AutopilotPanel series={series} /></MemoryRouter>);
     await waitFor(() => expect(screen.getByRole('button', { name: /run autopilot/i })).toBeInTheDocument());
-    await waitFor(() => expect(onSeriesUpdate).toHaveBeenCalledWith({ id: 'sA', fresh: true }));
-    expect(listPipelineIssues).toHaveBeenCalledWith('sA', { silent: true });
-  });
-
-  it('discards a finished run’s refresh when the user switches series before it resolves', async () => {
-    getPipelineAutopilotStatus.mockResolvedValueOnce({ active: true, start: { runId: 'rA', mode: 'execute' } });
-    let resolveSeries;
-    let resolveIssues;
-    getPipelineSeries.mockImplementationOnce(() => new Promise((resolve) => { resolveSeries = resolve; }));
-    listPipelineIssues.mockImplementationOnce(() => new Promise((resolve) => { resolveIssues = resolve; }));
-    const view = renderPanel({ id: 'sA', targetFormat: 'comic' });
-    await screen.findByRole('button', { name: /pause safely/i });
-
-    sseLatest = { type: 'complete', runId: 'rA' };
-    rerenderSeries(view, 'sA');
-    await waitFor(() => expect(listPipelineIssues).toHaveBeenCalledWith('sA', { silent: true }));
-
-    sseLatest = null;
-    const onSeriesUpdate = vi.fn();
-    const onIssuesUpdate = vi.fn();
-    view.rerender(
-      <MemoryRouter>
-        <AutopilotPanel series={{ id: 'sB', targetFormat: 'comic' }} onSeriesUpdate={onSeriesUpdate} onIssuesUpdate={onIssuesUpdate} />
-      </MemoryRouter>,
-    );
-    await act(async () => {
-      resolveSeries({ id: 'sA' });
-      resolveIssues([{ id: 'issue-a' }]);
-    });
-
-    expect(onSeriesUpdate).not.toHaveBeenCalled();
-    expect(onIssuesUpdate).not.toHaveBeenCalled();
+    // The run's writes reach the page through pipeline-series:changed, not a hand-copied re-read.
+    expect(getPipelineSeries).not.toHaveBeenCalled();
+    expect(listPipelineIssues).not.toHaveBeenCalled();
   });
 
   it('does not activate series B when a start for series A resolves after the switch', async () => {
@@ -409,7 +378,7 @@ describe('AutopilotPanel', () => {
     sseLatest = { type: 'complete', runId: 'r1' };
     rerender(
       <MemoryRouter>
-        <AutopilotPanel series={{ id: 's1', targetFormat: 'comic' }} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} />
+        <AutopilotPanel series={{ id: 's1', targetFormat: 'comic' }} />
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByRole('button', { name: /run autopilot/i })).toBeInTheDocument());
@@ -431,7 +400,7 @@ describe('AutopilotPanel', () => {
     expect(screen.getByRole('checkbox', { name: /unlock everything this series owns/i })).toBeChecked();
     rerender(
       <MemoryRouter>
-        <AutopilotPanel series={{ id: 's2', targetFormat: 'comic' }} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} />
+        <AutopilotPanel series={{ id: 's2', targetFormat: 'comic' }} />
       </MemoryRouter>,
     );
     await waitFor(() => expect(
@@ -1007,7 +976,7 @@ describe('AutopilotPanel', () => {
       sseFrames = [sseLatest];
       view.rerender(
         <MemoryRouter>
-          <AutopilotPanel series={{ id: 's1', targetFormat: 'comic' }} onSeriesUpdate={vi.fn()} onIssuesUpdate={vi.fn()} />
+          <AutopilotPanel series={{ id: 's1', targetFormat: 'comic' }} />
         </MemoryRouter>,
       );
       await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/paused/i)));

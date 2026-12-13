@@ -4,6 +4,7 @@ import toast from '../ui/Toast';
 import useListResource from '../../hooks/useListResource';
 import { useLockToggle } from '../../hooks/useLockToggle';
 import { useArcCanvasSync } from '../../hooks/useArcCanvasSync';
+import { usePipelineSeriesLiveRead } from '../../hooks/usePipelineSeriesLiveRead';
 import { capImageRefs } from '../../lib/bibleLimits';
 import {
   getStoryBuilderSteps,
@@ -205,6 +206,12 @@ export default function useStorySessionDetail({ storyId, stepParam }) {
     setIssues,
     flushFields: ARC_FLUSH_FIELDS,
     silent: true,
+  });
+  usePipelineSeriesLiveRead({
+    seriesId: session?.seriesId,
+    enabled: !!series,
+    onSeries: updateSeriesFromServer,
+    onIssues: handleIssuesUpdate,
   });
 
   // A manifest failure is distinct from an empty rail. Retry bootstrap without

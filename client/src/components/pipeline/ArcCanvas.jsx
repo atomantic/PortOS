@@ -80,7 +80,6 @@ export default function ArcCanvas({ series, issues, onSeriesUpdate, onIssuesUpda
         <ArcHeader
           series={series}
           onSeriesUpdate={onSeriesUpdate}
-          onIssuesUpdate={onIssuesUpdate}
           onFlushPending={onFlushPending}
           onRegisterDraftFlush={onRegisterDraftFlush}
         />

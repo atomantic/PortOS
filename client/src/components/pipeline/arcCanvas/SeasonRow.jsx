@@ -7,7 +7,6 @@ import {
   deletePipelineSeason,
   generatePipelineSeasonEpisodes,
   verifyPipelineVolume,
-  listPipelineIssues,
   startPipelineVolumeBeats,
   cancelPipelineVolumeBeats,
   pipelineVolumeBeatsSseUrl,
@@ -54,22 +53,12 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
     return () => { mountedRef.current = false; };
   }, []);
 
-  // Stable ref over the parent's setter — `handleIssuesUpdate` in
-  // PipelineSeries is re-allocated every render, so depending on it would
-  // re-run this effect on every parent update.
-  const onIssuesUpdateRef = useRef(onIssuesUpdate);
-  onIssuesUpdateRef.current = onIssuesUpdate;
-
   // The hook retains the previous frame across disables, but resets closed.
-  // Refresh once on closure, even if the stream never delivers a terminal frame.
+  // Settle once on closure, even if the stream never delivers a terminal frame;
+  // the beat sheets it wrote arrive through pipeline-series:changed.
   useEffect(() => {
     if (!beatsActive || !beatsClosed) return;
     setBeatsActive(false);
-    listPipelineIssues(series.id, { silent: true })
-      .then((refreshed) => {
-        if (mountedRef.current) onIssuesUpdateRef.current(refreshed);
-      })
-      .catch(() => null);
     if (beatsLatest?.runId && beatsRunIdRef.current && beatsLatest.runId !== beatsRunIdRef.current) return;
     const type = beatsLatest?.type;
     if (type === 'complete') {
@@ -132,11 +121,6 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
     }
   };
 
-  const refreshIssues = async () => {
-    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
-    if (refreshed) onIssuesUpdate(refreshed);
-  };
-
   const runGenerateEpisodes = async () => {
     if (issues.length > 0) {
       toast.error('Volume already has issues / episodes — clear them first or use the per-issue regenerate flow');
@@ -154,7 +138,11 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       });
     setGeneratingEpisodes(false);
     if (!result) return;
-    await refreshIssues();
+    // Show the new episodes now; pipeline-series:changed re-reads the authoritative list.
+    const created = Array.isArray(result.createdIssues) ? result.createdIssues : [];
+    if (created.length) {
+      onIssuesUpdate((prev) => [...prev, ...created.filter((c) => !prev.some((i) => i.id === c.id))]);
+    }
     if (result.bibleExtracted?.series) onSeriesUpdate(result.bibleExtracted.series);
     const n = result.createdIssues?.length || 0;
     const extracted = result.bibleExtracted;
@@ -179,7 +167,8 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       return;
     }
     onSeriesUpdate({ ...series, seasons: seasons.filter((s) => s.id !== season.id) });
-    await refreshIssues();
+    // The server un-groups the deleted volume's issues; mirror that locally.
+    onIssuesUpdate((prev) => prev.map((i) => (i.seasonId === season.id ? { ...i, seasonId: null } : i)));
     if (result.reassignedIssueCount > 0) {
       const n = result.reassignedIssueCount;
       toast.success(`Volume deleted; ${n} issue${n === 1 ? '' : 's'} / episode${n === 1 ? '' : 's'} un-grouped`);

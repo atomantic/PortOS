@@ -36,6 +36,7 @@ import { getPipelineSeries, listPipelineIssues } from '../services/apiPipeline.j
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { buildImporterLink } from '../lib/importerDeepLink';
 import useDrawerTab from '../hooks/useDrawerTab';
+import { usePipelineSeriesLiveRead } from '../hooks/usePipelineSeriesLiveRead';
 import useAutopilotSession from '../components/pipeline/useAutopilotSession';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useArcCanvasSync } from '../hooks/useArcCanvasSync';
@@ -167,12 +168,16 @@ export default function PipelineSeries() {
     silent: true,
     onFlushError: (err) => toast.error(`Pre-flush save failed: ${err.message}`),
   });
-  // Track already-running autopilot work even before its tab is opened.
-  const autopilotSession = useAutopilotSession({
-    seriesId: series?.id,
-    onSeriesUpdate: updateSeriesFromServer,
-    onIssuesUpdate: handleIssuesUpdate,
+  // Live re-read when another writer (autopilot, peer sync, Story Builder, a
+  // review fix) changes this series; the series merge keeps pending bible edits.
+  usePipelineSeriesLiveRead({
+    seriesId,
+    enabled: !!series,
+    onSeries: updateSeriesFromServer,
+    onIssues: handleIssuesUpdate,
   });
+  // Track already-running autopilot work even before its tab is opened.
+  const autopilotSession = useAutopilotSession({ seriesId: series?.id });
   // Unsaved bible edits park every exit — another series in the sidebar, ⌘K,
   // Back, tab close (#8423). Discarding just lets the navigation run; the next
   // series' load replaces the local state and recaptures the baseline.
@@ -341,7 +346,7 @@ export default function PipelineSeries() {
           <div role="tabpanel" id="series-editor-editorial" aria-labelledby="tab-editorial" hidden={editorTab !== 'editorial'}>
             {(editorTab === 'editorial' || visitedEditorTabs.has('editorial')) && (
               <Suspense fallback={<PageLoader />}>
-                <SeriesReviewPanel series={series} onSeriesUpdate={updateSeriesFromServer} onIssuesUpdate={handleIssuesUpdate} />
+                <SeriesReviewPanel series={series} />
               </Suspense>
             )}
           </div>

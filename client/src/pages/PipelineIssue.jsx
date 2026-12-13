@@ -33,6 +33,7 @@ import {
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import { isTerminalSseFrame } from '../hooks/useSseProgress';
 import { useLockToggle } from '../hooks/useLockToggle';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import IssueJudgePanel from '../components/pipeline/IssueJudgePanel';
 import SeriesLlmPicker from '../components/pipeline/SeriesLlmPicker';
@@ -139,7 +140,11 @@ export default function PipelineIssue() {
   // The page stays mounted across an issue switch, so a PATCH answered after
   // the route moved on must not paint the previous issue under the new URL.
   const applyIssueUpdate = useCallback((updated) => {
-    if (updated && updated.id === issueIdRef.current) setIssue(updated);
+    if (updated && updated.id === issueIdRef.current) {
+      // A PATCH response is newer than any read still in flight.
+      issueRequestRef.current += 1;
+      setIssue(updated);
+    }
   }, []);
 
   useEffect(() => {
@@ -194,6 +199,14 @@ export default function PipelineIssue() {
       .then((i) => { if (req === issueRequestRef.current && issueIdRef.current === forIssue) setIssue(i); })
       .catch(() => null);
   }, []);
+
+  // Another writer (autopilot, peer sync, a review fix) changed this issue's
+  // series. Shares refreshIssue's request generation with the auto-run stream
+  // reads, so whichever read started last wins and an older response is dropped.
+  const issueSeriesId = issue?.seriesId;
+  useSocketEvent('pipeline-series:changed', (payload) => {
+    if (issueSeriesId && payload?.id === issueSeriesId) refreshIssue();
+  }, { enabled: !!issueSeriesId, reconcile: refreshIssue });
 
   // A retained `latest` from the previous issue's stream must not drive this
   // issue, so frames only count when they came from this issue's stream URL.
