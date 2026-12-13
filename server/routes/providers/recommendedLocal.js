@@ -5,8 +5,10 @@ import { createInstallLogger } from '../../lib/installLogger.js';
 import { recommendedLocalApplySchema } from '../../lib/providerValidation.js';
 import { recommendedLocalSetupQuerySchema } from '../../lib/queryValidation.js';
 import { onClientDisconnect, openSseStream } from '../../lib/sseDownload.js';
+import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { resetProviderReadinessCache } from '../../services/provider/providerReadiness.js';
+import { presentProvider } from './presenter.js';
 
 export function createRecommendedLocalRoutes(runtimeSetup) {
   const router = Router();
@@ -132,7 +134,9 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
     const body = validateRequest(recommendedLocalApplySchema, req.body || {});
     const { applyRecommendedLocalProvider } = await import('../../services/recommendedLocalSetup.js');
     const result = await applyRecommendedLocalProvider(body);
-    res.set('Cache-Control', 'no-store').json(result);
+    // The service returns the persisted record, secrets included.
+    const provider = result?.provider && presentProvider(result.provider, await detectSystemCapabilities());
+    res.set('Cache-Control', 'no-store').json(provider ? { ...result, provider } : result);
   }));
 
   return router;
