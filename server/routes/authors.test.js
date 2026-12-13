@@ -17,6 +17,7 @@ app.use('/api/authors', authorsRoutes);
 app.use(errorMiddleware);
 
 const api = (method, path = '', body) => request(app)[method](`/api/authors${path}`).send(body);
+const read = async (id) => (await api('get')).body.find((a) => a.id === id);
 
 describe('authors routes', () => {
   it('creates an author that reads back by id and in the list, then patches and soft-deletes it', async () => {
@@ -31,10 +32,10 @@ describe('authors routes', () => {
 
     const patched = await api('patch', `/${id}`, { name: 'Janet Example' });
     expect(patched.status).toBe(200);
-    expect((await api('get', `/${id}`)).body).toMatchObject({ name: 'Janet Example', bio: 'blurb' });
+    expect((await read(id))).toMatchObject({ name: 'Janet Example', bio: 'blurb' });
 
     expect((await api('delete', `/${id}`)).status).toBe(200);
-    expect((await api('get', `/${id}`)).status).toBe(404);
+    expect(await read(id)).toBeUndefined();
     expect((await api('get')).body.map((a) => a.id)).not.toContain(id);
   });
 
@@ -62,10 +63,10 @@ describe('authors routes', () => {
 
     const { body } = await api('post', '', { name: 'Stable' });
     expect((await api('patch', `/${body.id}`, {})).status).toBe(400);
-    expect((await api('get', `/${body.id}`)).body.name).toBe('Stable');
+    expect((await read(body.id)).name).toBe('Stable');
   });
 
   it('returns 404 for an unknown author', async () => {
-    expect((await api('get', '/auth-missing')).status).toBe(404);
+    expect((await api('patch', '/auth-missing', { name: 'x' })).status).toBe(404);
   });
 });

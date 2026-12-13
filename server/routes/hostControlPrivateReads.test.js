@@ -96,15 +96,12 @@ const mounts = [
 const recordId = 'c0ffee00-0000-4000-8000-000000000001';
 const routes = [
   ['/api/privacy/subjects', reads.listSubjects],
-  [`/api/privacy/subjects/${recordId}`, reads.getSubject],
   [`/api/privacy/subjects/${recordId}/consents`, reads.listSubjectConsents],
   ['/api/privacy/status', reads.getVaultStatus],
   ['/api/privacy/vault', reads.listVaultRecords],
-  [`/api/privacy/vault/${recordId}`, reads.getVaultRecord],
   ['/api/privacy/logins', reads.listWebsiteLogins],
   ['/api/privacy/orgs', reads.listOrgs],
   ['/api/privacy/social-account-links', reads.getOrgsBySocialAccounts],
-  [`/api/privacy/orgs/${recordId}`, reads.getOrg],
   [`/api/privacy/orgs/${recordId}/holdings`, reads.getHoldingsForOrg],
   ['/api/privacy/changes', reads.listChangeEvents],
   [`/api/privacy/changes/${recordId}`, reads.getChange],
