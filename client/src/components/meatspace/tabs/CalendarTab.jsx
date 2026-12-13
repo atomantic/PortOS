@@ -2,12 +2,13 @@ import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Calendar, Trash2 } from '../../icons';
+import { Calendar, Pencil, Trash2 } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import {
   getLifeCalendar,
   addActivity,
+  updateActivity,
   removeActivity,
   addLifeEvent,
   updateLifeEvent,
@@ -60,6 +61,8 @@ export default function CalendarTab() {
   // the synchronous guard a second click reads before React has re-rendered.
   const [removingKeys, setRemovingKeys] = useState([]);
   const removingRef = useRef(new Set());
+  // Identity key (see activityKey) of the activity whose edit form is open.
+  const [editingKey, setEditingKey] = useState(null);
 
   const fetchData = useCallback(async () => {
     const generation = ++generationRef.current;
@@ -128,6 +131,27 @@ export default function CalendarTab() {
         if (readPending) fetchData();
       }
     }
+  };
+
+  // Resolves false on a refused save so the edit form keeps the typed values.
+  const handleEditActivity = async (index, fields) => {
+    const row = data?.budgets?.[index];
+    const label = row?.name || 'Activity';
+    const result = await updateActivity(index, activityTarget(row), fields, { silent: true }).catch(err => {
+      if (err?.code === 'ACTIVITY_MOVED') {
+        toast.error(`${label} moved; the list was refreshed`);
+        setEditingKey(null);
+        fetchData();
+      } else {
+        toast.error(err?.message || `Failed to save ${label}`);
+      }
+      return null;
+    });
+    if (!result) return false;
+    toast.success(`Saved ${fields.name}`);
+    setEditingKey(null);
+    fetchData();
+    return true;
   };
 
   const handleAddEvent = useSingleFlight(async (event) => {
@@ -270,6 +294,19 @@ export default function CalendarTab() {
           {budgets.map((b, i) => {
             // Legacy rows only retain confirmation while the same row object is present.
             const confirmationTarget = isKey(b.id) ? b.id : b;
+            const key = activityKey(b, i);
+            if (editingKey === key) {
+              return (
+                <div key={isKey(b.id) ? `id:${b.id}` : i} className="col-span-full">
+                  <AddActivityForm
+                    initial={b}
+                    submitLabel="Save"
+                    onAdd={(fields) => handleEditActivity(i, fields)}
+                    onCancel={() => setEditingKey(null)}
+                  />
+                </div>
+              );
+            }
             return (
               <div key={isKey(b.id) ? `id:${b.id}` : i} className="bg-port-bg border border-port-border rounded-lg p-2.5 flex flex-wrap items-center gap-2.5 group">
                 <IconForName name={b.icon} size={16} className="text-port-accent shrink-0" />
@@ -290,6 +327,16 @@ export default function CalendarTab() {
                     className="basis-full flex-wrap"
                   />
                 ) : (
+                  <>
+                  <button
+                    type="button"
+                    onClick={() => { cancelDelete(); setEditingKey(key); }}
+                    disabled={removingKeys.includes(key)}
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-gray-600 hover:text-white p-0.5 disabled:opacity-30 disabled:cursor-progress"
+                    title={`Edit ${b.name}`} aria-label={`Edit ${b.name}`}
+                  >
+                    <Pencil size={12} />
+                  </button>
                   <button
                     onClick={() => requestDelete(confirmationTarget)}
                     disabled={removingKeys.includes(activityKey(b, i))}
@@ -298,6 +345,7 @@ export default function CalendarTab() {
                   >
                     <Trash2 size={12} />
                   </button>
+                  </>
                 )}
               </div>
             );

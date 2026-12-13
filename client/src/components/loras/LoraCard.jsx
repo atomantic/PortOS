@@ -124,7 +124,7 @@ function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
           type="number"
           min="0"
           max="2"
-          step="0.05"
+          step="any"
           value={scale}
           onChange={(e) => setScale(e.target.value)}
           className="w-28 px-2 py-1.5 bg-port-bg border border-port-border rounded text-sm text-white font-mono focus:border-port-accent focus:outline-hidden"

@@ -307,9 +307,16 @@ export const addActivity = (data) => request('/meatspace/activities', {
 });
 // `target` is `{ id }` (preferred) or `{ name }` for a row stored before ids;
 // the server refuses a stale one with 409 ACTIVITY_MOVED. `{}` is index-only.
+const activityTargetQuery = (target) => new URLSearchParams(Object.entries(target).filter(([, v]) => v)).toString();
 export const removeActivity = (index, target = {}, options = {}) => {
-  const query = new URLSearchParams(Object.entries(target).filter(([, v]) => v)).toString();
+  const query = activityTargetQuery(target);
   return request(`/meatspace/activities/${index}${query ? `?${query}` : ''}`, { method: 'DELETE', ...options });
+};
+export const updateActivity = (index, target = {}, data, options = {}) => {
+  const query = activityTargetQuery(target);
+  return request(`/meatspace/activities/${index}${query ? `?${query}` : ''}`, {
+    method: 'PUT', body: JSON.stringify(data), ...options,
+  });
 };
 export const addLifeEvent = (data) => request('/meatspace/life-events', {
   method: 'POST', body: JSON.stringify(data)
