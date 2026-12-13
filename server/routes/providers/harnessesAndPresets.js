@@ -62,7 +62,9 @@ export function createHarnessAndPresetRoutes(providerService, readProviders) {
     const { model, executionOptions } = validateRequest(executionOptionSelectionSchema, req.body ?? {});
     const { createExecutionOptionSelection } = await import('../../services/provider/providerExecutionOptions.js');
     const selection = await createExecutionOptionSelection(req.params.id, model, executionOptions);
-    res.json(presentProvider(await providerService.getProviderById(selection.id), await detectSystemCapabilities()));
+    const provider = await providerService.getProviderById(selection.id);
+    if (!provider) throw new ServerError('Provider not found', { status: 404 });
+    res.json(presentProvider(provider, await detectSystemCapabilities()));
   }));
 
   router.get('/:id/execution-options', asyncHandler(async (req, res) => {

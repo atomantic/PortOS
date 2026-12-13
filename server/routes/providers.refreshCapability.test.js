@@ -4,6 +4,11 @@ import { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createPortOSProviderRoutes } from './providers.js';
+import { presentProvider } from './providers/presenter.js';
+
+vi.mock('../services/provider/providerExecutionOptions.js', () => ({
+  createExecutionOptionSelection: vi.fn().mockResolvedValue({ id: 'kimi-cli' }),
+}));
 
 // #3620 — these PortOS routes SHADOW the toolkit's own GET handlers (they strip
 // secrets first), so the toolkit's decoration alone never reaches the client.
@@ -85,5 +90,31 @@ describe('#3620: sanitized PortOS provider routes carry canRefreshModels', () =>
     // `providerSchema.partial()` strips the unknown key before it reaches the
     // service, so it can never be written to providers.json.
     expect(updateProvider.mock.calls[0][1]).not.toHaveProperty('canRefreshModels');
+  });
+});
+
+// #22868 — no active provider is a valid state: the absent record must present
+// as the absent value, not throw inside the decoration chain (HTTP 500).
+describe('#22868: absent provider records present as absent', () => {
+  it('presentProvider passes null and undefined straight through', () => {
+    expect(presentProvider(null)).toBeNull();
+    expect(presentProvider(undefined)).toBeUndefined();
+  });
+
+  it('GET /active returns 200 null when no provider is configured', async () => {
+    const app = appWith({ getActiveProvider: vi.fn().mockResolvedValue(null) });
+
+    const res = await request(app).get('/api/providers/active');
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
+  });
+
+  it('POST /:id/execution-options/selection returns 404 when the re-read provider is gone', async () => {
+    const app = appWith({ getProviderById: vi.fn().mockResolvedValue(null) });
+
+    const res = await request(app)
+      .post('/api/providers/kimi-cli/execution-options/selection')
+      .send({ model: 'example-model', executionOptions: {} });
+    expect(res.status).toBe(404);
   });
 });
