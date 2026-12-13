@@ -70,10 +70,13 @@ const applySvgLook = (target, { filter, css }) => target.evaluate(({ filter, css
 // primitives cost about 3,550 evaluations (~6 CPU-seconds in Chrome's GPU
 // process at 640x360) and the extreme look's 75 cost over 80,000. A capture
 // forces a redraw of its own, so a screenshot taken while the frame that first
-// shows the filter is still drawing paid for two inside one deadline. Viz
-// acknowledges a frame only after drawing it, so the second animation frame
-// waits for that draw. Capture the reference before the WebGL page renders:
-// its SwiftShader work runs in the same process after evaluate returns.
+// shows the filter is still drawing paid for two inside one deadline. A
+// renderer gets its next frame only once Viz acknowledges the last, which the
+// software display does after drawing it: the second animation frame runs after
+// the frame showing the filter is drawn (measured: the wait absorbs that ~6
+// CPU-second draw and the capture then pays for one). Capture the reference
+// before the WebGL page renders: its SwiftShader work runs in the same process
+// after evaluate returns.
 const svgReference = async (target) => {
   await _withTestPreviewLoadDiagnostics(target, () => target.waitForFunction(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))), { phase: 'film-look-reference-presentation' });
@@ -231,8 +234,10 @@ describe.skipIf(!canRun).each([
     const look = filmLookPreset(preset);
     const origin = 'http://film-look.test';
     const body = (extra) => `<video id="v" src="${origin}/clip.webm" muted style="display:block;width:${width}px;height:${height}px;object-fit:fill"></video>${extra}`;
+    const pages = [];
     const open = async (extra) => {
       const p = await blackBase(await fixture.browser.newPage({ viewport: { width, height } }));
+      pages.push(p);
       await p.route(`${origin}/**`, (route) => route.fulfill(route.request().url().endsWith('.webm')
         ? { body: clip, contentType: 'video/webm' } : { body: page(body(extra)), contentType: 'text/html' }));
       await p.goto(`${origin}/`);
@@ -243,15 +248,17 @@ describe.skipIf(!canRun).each([
       }));
       return p;
     };
-    const svg = await open('<svg id="fx" width="0" height="0" style="position:absolute"></svg>');
-    const gpu = await open(`<canvas id="out" width="${width}" height="${height}"></canvas><script>${filmLookGpuRuntimeSource()}</script>`);
-    await applySvgLook(svg, filmLookFilterMarkup(look, { frame, width, height }));
-    const a = await svgReference(svg);
-    await gpu.evaluate(({ look, frame, width, height }) => {
-      globalThis.__portosFilmLookGpu.create(document.getElementById('out')).render(document.getElementById('v'), look, { frame, width, height });
-    }, { look, frame, width, height });
-    const b = await pixels(gpu);
-    await Promise.all([svg.close(), gpu.close()]);
-    expect(psnr(a, b)).toBeGreaterThanOrEqual(40);
+    try {
+      const svg = await open('<svg id="fx" width="0" height="0" style="position:absolute"></svg>');
+      const gpu = await open(`<canvas id="out" width="${width}" height="${height}"></canvas><script>${filmLookGpuRuntimeSource()}</script>`);
+      await applySvgLook(svg, filmLookFilterMarkup(look, { frame, width, height }));
+      const a = await svgReference(svg);
+      await gpu.evaluate(({ look, frame, width, height }) => {
+        globalThis.__portosFilmLookGpu.create(document.getElementById('out')).render(document.getElementById('v'), look, { frame, width, height });
+      }, { look, frame, width, height });
+      expect(psnr(a, await pixels(gpu))).toBeGreaterThanOrEqual(40);
+    } finally {
+      await Promise.all(pages.map(p => p.close()));
+    }
   }, 60000);
 });
