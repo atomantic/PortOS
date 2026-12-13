@@ -52,6 +52,11 @@ export const RUNTIME_BADGE_META = {
     badgeClass: 'bg-sky-500/20 text-sky-300 border border-sky-500/30',
     description: 'mkserve runtime for Inkling 2 Mini.',
   },
+  omlx: {
+    label: 'OMLX',
+    badgeClass: 'bg-teal-500/20 text-teal-300 border border-teal-500/30',
+    description: 'oMLX runtime for MLX models on Apple Silicon.',
+  },
 };
 
 export const runtimeBadgeMeta = (provider) => RUNTIME_BADGE_META[localRuntimeKind(provider)];
