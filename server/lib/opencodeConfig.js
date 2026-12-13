@@ -97,8 +97,8 @@ const THINKING_STYLE = {
   // Inkling chooses its own reasoning; do not translate the toggle into an Ollama field.
   splash: null,
   mkserve: null,
-  // Slotstream streams whatever checkpoint the operator added; no model-independent reasoning switch exists.
-  slotstream: null,
+  // Same signal the direct API path sends Slotstream (`apiGenerationOptions`).
+  slotstream: 'chatTemplate',
   omlx: 'chatTemplate',
   mtplx: 'chatTemplate',
   llama: 'chatTemplate',

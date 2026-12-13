@@ -1457,6 +1457,7 @@
       "type": "api",
       "endpoint": "http://127.0.0.1:5564/v1",
       "apiKey": "",
+      "slotstreamBacked": true,
       "models": [
         "qwen3-235b-a22b-4bit",
         "gpt-oss-120b-mxfp4",
