@@ -9,6 +9,7 @@ import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { maintenanceRefusalMessage, processAbsent, reconcileReusedLaunch } from '../lib/maintenanceDeferredUpdate.js';
 import { isSettledProcessState } from '../lib/processSettledState.js';
+import { isProbeablePid } from '../lib/processLiveness.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { getCurrentVersion, recordUpdateResult } from './updateChecker.js';
 import { isUpdateControlTracked, trackUpdateControl, withUpdateControlLock } from './updateControlActivity.js';
@@ -113,7 +114,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   const emit = (...args) => { if (!ticket || !supersededUpdates.has(ticket)) report(...args); };
   const targetVersion = tag.replace(/^v/, '');
   const pinnedNode = resolvePinnedNodeInterpreter();
-  const { cmd, args, scriptCommand } = resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption });
+  const command = resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption });
 
   emit('starting', 'running', `Starting update (target: ${tag})...`);
 
@@ -134,19 +135,17 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     ? join(PATHS.data, 'peer-execution', peer.operation.operationId)
     : join(PATHS.data, 'update-detached');
 
-  const slot = await reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, cmd, args, scriptCommand,
+  const { cmd, args } = command;
+  const slot = await reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, command, targetVersion,
     automatic, expectedRefusalId, supervisorSnapshot });
-  if (slot.refusal) {
-    if (slot.record) await recordFailedUpdate({ version: targetVersion, log: slot.refusal });
-    return refuseStart(emit, slot.refusal);
-  }
+  if (slot.refusal) return refuseStart(emit, slot.refusal);
   ticket = slot.ticket;
   if (ticket) childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID = ticket;
   const cancelLaunch = () => admission.deferredUpdate.cancelLaunch(ticket);
   const controlDir = ticket ? join(legacyControlDir, ticket) : legacyControlDir;
   const { child, untrackControl } = await spawnUpdate({ cmd, args, env: childEnv, controlDir, ticket, cancelLaunch });
   const observedAt = Date.now();
-  if (ticket && hasSupervisorPid(child)) {
+  if (ticket && isProbeablePid(child.pid)) {
     const childPid = child.pid;
     const bindLaunch = () => admission.deferredUpdate.bindLaunch(ticket, childPid);
     try { bindLaunch(); }
@@ -157,7 +156,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs, untrackControl };
   const release = observed => observed.finally(() => supersededUpdates.delete(ticket));
   let launchCanceled = false;
-  if (ticket && !hasSupervisorPid(child)) {
+  if (ticket && !isProbeablePid(child.pid)) {
     const outcome = settleUnstartedLaunch(child, cancelLaunch);
     launchCanceled = outcome.state === 'canceled';
     if (outcome.state === 'unknown') return { started: false, result: { success: false, uncertain: true,
@@ -181,12 +180,12 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   const completion = createCompletionPromise({ admission, ticket, child, emit, targetVersion, cancelLaunch, launchCanceled, finalization });
   // spawnDetached may return a handle without a PID and report the failed
   // launch on the next tick. Do not hand a nonexistent supervisor to callers.
-  if (ticket && !hasSupervisorPid(child)) return { started: false, result: await completion };
+  if (ticket && !isProbeablePid(child.pid)) return { started: false, result: await completion };
   const observed = ticket ? watchSupervisor({ ...monitor, completion, beginFinalization: finalization.claim }) : completion;
   return { started: true, completion: release(observed), supervisorPid: child.pid };
 }
 
-async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, cmd, args, scriptCommand,
+async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, command: { cmd, args, scriptCommand }, targetVersion,
   automatic, expectedRefusalId, supervisorSnapshot }) {
   let ticket;
   // Refuse to reuse the control dir while a prior update script is still
@@ -201,7 +200,8 @@ async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControl
   const alreadyObserved = previous && isUpdateControlTracked(join(legacyControlDir, previous.id));
   if ((previousRunning && !waiting) || (alreadyObserved && (!waiting || automatic))) {
     const errorMessage = 'A previous update script is still running — wait for it to finish before starting another update';
-    return { refusal: errorMessage, record: true };
+    await recordFailedUpdate({ version: targetVersion, log: errorMessage });
+    return { refusal: errorMessage };
   }
 
   if (peerExecution) verifyPeerUpdateCapability(peerExecution, peer.digest);
@@ -269,10 +269,6 @@ async function spawnUpdate({ cmd, args, env, controlDir, ticket, cancelLaunch })
   child.once('error', untrackControl);
   child.once('close', untrackControl);
   return { child, untrackControl };
-}
-
-function hasSupervisorPid(child) {
-  return Number.isSafeInteger(child.pid) && child.pid > 0;
 }
 
 function settleUnstartedLaunch(child, cancelLaunch) {
