@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import { getProviderById } from './provider/providers.js';
 import { getTriageRules } from './messageTriageRules.js';
 import { runUntrustedContentAnalysis, jevBatchGate } from './untrustedContent.js';
+import { DEFAULT_REPLY_TEMPLATE, templateEmbedsInstructions } from '../lib/messages/messageReplyDefaults.js';
 import { PRIVATE_UNTRUSTED_CONTENT_SOURCES, resolveUntrustedContentPolicy } from '../lib/untrustedContent.js';
 
 const EVAL_PROMPT = `Recommend ONE action for each message: reply (a response is warranted), archive (informational), delete (junk), or review (the user should read it). Return ONLY a JSON array, one object per input message: {"id":"MSG_ID","action":"reply|archive|delete|review","reason":"brief reason","priority":"high|medium|low"}. These are recommendations only; do not execute them.`;
@@ -134,7 +135,9 @@ export async function generateReplyBody(message, instructions = '', options = {}
   }
   const { provider, model, msgConfig } = await resolveProviderConfig('reply', source);
   const shouldUseVoice = useVoice ?? msgConfig.voiceMode ?? false;
-  let template = templateOverride || msgConfig.replyTemplate || 'Write a professional reply to the supplied message.';
+  let template = templateOverride || msgConfig.replyTemplate || DEFAULT_REPLY_TEMPLATE;
+  // Instructions reach the model once: through the template when it places them, otherwise appended below.
+  const appendInstructions = instructions && !templateEmbedsInstructions(template);
   const refs = { from: 'message.from', subject: 'message.subject', body: 'message.bodyText', instructions: null };
   // Keep external substitutions inside the data envelope. Templates remain
   // operator instructions, with references to evidence rather than raw text.
@@ -143,7 +146,7 @@ export async function generateReplyBody(message, instructions = '', options = {}
   const result = await runUntrustedContentAnalysis({
     provider, model, source,
     content: JSON.stringify({ message: messageEvidence(message), thread: (threadMessages || []).map(messageEvidence) }),
-    prompt: `${template}\n\nAdditional operator instructions:\n${instructions}\n${shouldUseVoice ? 'Use a natural, clear conversational tone. Do not infer or disclose personal identity details.' : ''}\nReturn ONLY a JSON object with one field, body, containing the proposed reply. Do not send it.`,
+    prompt: `${template}${appendInstructions ? `\n\nAdditional operator instructions:\n${instructions}` : ''}\n${shouldUseVoice ? 'Use a natural, clear conversational tone. Do not infer or disclose personal identity details.' : ''}\nReturn ONLY a JSON object with one field, body, containing the proposed reply. Do not send it.`,
     responseSchema: replySchema,
   });
   if (!result.ok) throw new ServerError(result.message, { status: 422, code: result.code });

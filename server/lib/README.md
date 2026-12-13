@@ -55,6 +55,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `db/` | Boot DDL for the PostgreSQL schema, split per domain (#2832). `db/schema/index.js` re-exports each module's statement array and composes the two ordered lists `ensureSchemaImpl()` runs on every boot (`buildUpgradeDdl()` then `buildCatalogDdl()`). **Statement order is load-bearing** — append inside the domain module and leave the composer order alone. See `db/schema/README.md` for the module catalog. |
 | `backup/` | Backup state, snapshot identity, and interrupted-run settlement. |
 | `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
+| `messages/` | Shared Messages defaults imported by both the server and the Config tab. |
 | `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
 | `http/` | HTTP application, router, body parsers, and static-file handling. |
 | `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |
