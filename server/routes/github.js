@@ -147,8 +147,8 @@ router.get('/accounts/:id/status', asyncHandler(async (req, res) => {
  * GET /api/github/notifications — stored inbox rows for one or every account
  */
 router.get('/notifications', asyncHandler(async (req, res) => {
-  const { accountId, view } = validateRequest(githubNotificationsQuerySchema, req.query);
-  res.json(await githubNotifications.listNotifications({ accountId, view }));
+  const { accountId, view, cursor, repo, limit } = validateRequest(githubNotificationsQuerySchema, req.query);
+  res.json(await githubNotifications.listNotifications({ accountId, view, cursor, repo, limit }));
 }));
 
 // Local per-account repository/reason preferences. This never talks to GitHub.

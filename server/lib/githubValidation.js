@@ -127,6 +127,10 @@ export const githubAccountUpdateSchema = githubAccountCreateSchema.partial().str
 export const githubNotificationsQuerySchema = z.object({
   accountId: z.string().trim().min(1).max(100).optional(),
   view: z.enum(['needs-you', 'suspect', 'handled', 'all']).optional(),
+  cursor: z.string().max(500).optional(),
+  // Exact repository name; empty selects security advisories, which have no repository.
+  repo: z.string().max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 }).strict();
 
 export const githubNotificationMuteSchema = z.object({

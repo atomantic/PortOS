@@ -34,10 +34,13 @@ export const getGitHubAccountStatus = (id, options = {}) =>
   request(`/github/accounts/${encodeURIComponent(id)}/status`, options);
 
 // Notifications inbox: rows are stored server-side; sync fetches fresh ones.
-export const getGitHubNotifications = ({ accountId, view } = {}, options = {}) => {
+export const getGitHubNotifications = ({ accountId, view, cursor, repo } = {}, options = {}) => {
   const params = new URLSearchParams();
   if (accountId) params.set('accountId', accountId);
   if (view) params.set('view', view);
+  if (cursor) params.set('cursor', cursor);
+  // null is "all repositories"; '' is the repository-less security advisories.
+  if (repo !== null && repo !== undefined) params.set('repo', repo);
   const qs = params.toString();
   return request(`/github/notifications${qs ? `?${qs}` : ''}`, options);
 };
