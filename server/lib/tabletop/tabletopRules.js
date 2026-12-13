@@ -251,6 +251,7 @@ export function starterTabletopRules(game) {
  * engine so a grammar change and an engine change land together.
  */
 export const TABLETOP_RULES_GRAMMAR = `RULES SPEC GRAMMAR (JSON). Ids are lowercase slugs (a-z, 0-9, "-", "_"), starting with a letter.
+HARD LIMITS (a spec over any of them is rejected): at most ${TABLETOP_RULES_LIMITS.RESOURCES_MAX} resources, ${TABLETOP_RULES_LIMITS.ZONES_MAX} zones, ${TABLETOP_RULES_LIMITS.PHASES_MAX} phases, ${TABLETOP_RULES_LIMITS.ACTIONS_MAX} actions, ${TABLETOP_RULES_LIMITS.EFFECTS_MAX} effects in any one list, ${TABLETOP_RULES_LIMITS.CONDITIONS_MAX} conditions in an "all"/"any" and ${TABLETOP_RULES_LIMITS.CONDITIONS_MAX} end triggers. Model the core loop, not every token: merge minor counters into one resource rather than exceed a limit.
 {
   "version": 1,
   "resources": [{"id","name","initial":number,"min":number|null,"max":number|null}],  // per-player counters: points, coins, health

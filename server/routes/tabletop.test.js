@@ -274,6 +274,8 @@ describe('tabletop AI writer', () => {
     const preview = await request(app()).post(`/api/tabletop/${game.id}/write/preview`).send({ target: 'rules', request: 'Make it playable' });
     expect(preview.body.sentPrompt).toContain('## Turn\nDraw a card, then play one.');
     expect(preview.body.sentPrompt).toContain('RULES SPEC GRAMMAR');
+    // The writer is told the schema's size caps, so it doesn't propose a spec the route will refuse.
+    expect(preview.body.sentPrompt).toContain('at most 20 resources');
 
     const proposed = starterTabletopRules({ components: [] });
     proposed.turn.phases[1].actions.push('steal');
