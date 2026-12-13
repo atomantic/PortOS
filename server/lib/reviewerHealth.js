@@ -29,6 +29,8 @@ export const isReviewerConfigFault = code => REVIEWER_CONFIG_FAULT_CODES.include
  * batcher splits the input and the pipeline falls through or reports it.
  */
 export const REVIEW_INPUT_OVER_LIMIT = 'REVIEW_INPUT_OVER_LIMIT';
+/** The reviewer's reply was cut at the output-token cap (`done_reason: "length"`): a handled outcome, not a transport failure. */
+export const REVIEW_OUTPUT_LIMIT = 'REVIEW_OUTPUT_LIMIT';
 export const isReviewInputRefusalCode = code => code === 'REVIEW_CONTEXT_CAPACITY' || code === REVIEW_INPUT_OVER_LIMIT;
 
 /**

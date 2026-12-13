@@ -148,6 +148,7 @@ function InvestigateFindingsButton({ agent }) {
 const GOAL_FIDELITY_NO_VERDICT_LABEL = {
   'reviewer-timeout': 'reviewer timed out',
   'reviewer-error': 'reviewer failed',
+  'reviewer-output-limit': "the reviewer's reply was cut at the output limit",
   'input-too-large': 'input was too large',
 };
 

@@ -1138,6 +1138,13 @@ describe('AgentCard goal fidelity', () => {
     expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
   });
 
+  it('names a reply cut at the output limit apart from a generic reviewer failure', () => {
+    render(<MemoryRouter><AgentCard agent={withReview({
+      notJudged: true, reason: 'reviewer-output-limit', checkedAt: '2026-01-01T00:00:00Z',
+    })} completed /></MemoryRouter>);
+    expect(screen.getByText("Goal fidelity: not judged (the reviewer's reply was cut at the output limit)")).toBeInTheDocument();
+  });
+
   // A merge-shaped objective is settled by forge state, not by a model reading a
   // diff — so the card must not leave a reader assuming a local model said so.
   it('names the forge as the source of a verdict no model produced', () => {
