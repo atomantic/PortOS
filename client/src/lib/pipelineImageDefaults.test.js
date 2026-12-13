@@ -116,6 +116,16 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
     expect(answers(LADDERS, { imageGen: {} }, null)).toEqual(every(LADDERS, IMAGE_GEN_MODE.LOCAL));
   });
 
+  // Kept on purpose: comic pages (the pipeline-visual target) prefer a hosted backend when no
+  // install mode is SAVED, because cloud models render multi-panel pages far better.
+  it('pipeline visuals with no saved mode prefer a hosted backend over the derived default', () => {
+    const [, settings] = ROWS[0];
+    expect(resolveDefaultImageMode(settings)).toBe(IMAGE_GEN_MODE.LOCAL);
+    expect(pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL))).toBe(IMAGE_GEN_MODE.CODEX);
+    const saved = { imageGen: { ...settings.imageGen, mode: IMAGE_GEN_MODE.LOCAL } };
+    expect(pickUsableMode(saved, imageModeCandidates(saved, RENDER_TARGET.PIPELINE_VISUAL))).toBe(IMAGE_GEN_MODE.LOCAL);
+  });
+
   it.each(ROWS)('an explicit record pin wins over the install default: %s', (_label, settings) => {
     const pinned = { ...settings, imageGen: { ...settings.imageGen, grok: { enabled: true } } };
     expect(answers(LADDERS, pinned, { imageMode: IMAGE_GEN_MODE.GROK })).toEqual(every(LADDERS, IMAGE_GEN_MODE.GROK));
