@@ -21,10 +21,10 @@ async function observedWindow(provider, model) {
   return effectiveContextWindow(observed, model);
 }
 
-function fitToWindow(provider, model, text, label, contextWindow) {
+function fitToWindow(provider, model, text, label, contextWindow, overheadTokens) {
   const contentMax = manuscriptContentBudgetChars({
     contextWindow,
-    overheadTokens: PROMPT_OVERHEAD_TOKENS,
+    overheadTokens,
     outputReserveTokens: localOutputReserveTokens(DEFAULT_OUTPUT_RESERVE_TOKENS, contextWindow),
   });
   return assertContentFitsWindow(text, { contentMax, model: `${provider.id}/${model}`, label });
@@ -32,14 +32,15 @@ function fitToWindow(provider, model, text, label, contextWindow) {
 
 /** Returns `text` when it fits `model`'s window on `provider`; throws a coded 422 naming the count otherwise. */
 export async function assertChainFitsWindow(provider, model, text, label) {
-  return fitToWindow(provider, model, text, label, (await observedWindow(provider, model)) ?? FALLBACK_CONTEXT_WINDOW);
+  return fitToWindow(provider, model, text, label, (await observedWindow(provider, model)) ?? FALLBACK_CONTEXT_WINDOW, PROMPT_OVERHEAD_TOKENS);
 }
 
 /**
  * Like {@link assertChainFitsWindow}, but a model whose window is not declared or observed is
  * not refused against the 8K fallback: its limit is unknown, so the text is sent as written.
+ * `text` is the whole prompt, so no instruction overhead is reserved on top of it.
  */
 export async function assertTextFitsKnownWindow(provider, model, text, label) {
   const contextWindow = await observedWindow(provider, model);
-  return contextWindow > 0 ? fitToWindow(provider, model, text, label, contextWindow) : text;
+  return contextWindow > 0 ? fitToWindow(provider, model, text, label, contextWindow, 0) : text;
 }

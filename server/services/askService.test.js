@@ -509,6 +509,19 @@ describe('runAsk', () => {
       expect(err.error).toMatch(/Ask prompt is \d+ characters, over the \d+-character budget/);
       expect(events.some((e) => e.type === 'context' || e.type === 'delta')).toBe(false);
     });
+
+    it('accepts a whole prompt just under the window without reserving instruction overhead twice', async () => {
+      // 8192 tokens: usable input 8192*0.9 - 2048 reserve = 5324 tokens, ~21.3K chars.
+      providers.getActiveProvider.mockResolvedValue({ ...fakeStreamProvider(), contextWindow: 8192 });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['ok']));
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi', history: turns(2, () => 'x'.repeat(8_000)) })) events.push(evt);
+      const calls = fetchSpy.mock.calls.length;
+      fetchSpy.mockRestore();
+
+      expect(events.find((e) => e.type === 'error')).toBeUndefined();
+      expect(calls).toBe(1);
+    });
   });
 
   describe('usage accounting (#21510)', () => {
