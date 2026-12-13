@@ -56,6 +56,7 @@ vi.mock('./agentRunTracking.js', () => ({ completeAgentRun: vi.fn().mockResolved
 // pulling in the real worktreeManager → instances module graph. Default: no
 // owner-matched account → empty overlay (ambient gh auth untouched).
 vi.mock('../forgeAuth.js', () => ({ resolveForgeTokenEnv: vi.fn().mockResolvedValue({}) }));
+vi.mock('./agentRunIdentity.js', () => ({ recordRunCommitterEmail: vi.fn(async () => {}) }));
 // The loopback PortOS API token the agent's own `curl`s spend — mocked for the
 // same reason: the real one reads settings.json to learn whether this install
 // has an instance password.
@@ -1274,10 +1275,14 @@ describe('stream error containment', () => {
 
   it('injects the repo-owner-pinned GH_TOKEN into the spawn env so the agent\'s own `gh` uses the right account', async () => {
     const { resolveForgeTokenEnv } = await import('../forgeAuth.js');
-    vi.mocked(resolveForgeTokenEnv).mockResolvedValueOnce({ GH_TOKEN: 'ghp_pinned_owner_token' });
+    vi.mocked(resolveForgeTokenEnv).mockResolvedValueOnce({ GH_TOKEN: 'ghp_pinned_owner_token', GIT_COMMITTER_EMAIL: 'pinned@example.com' });
 
     const spawnPromise = spawnDirectly(minimalArgs);
     await new Promise((r) => setTimeout(r, 10)); // let the resolveForgeTokenEnv await settle
+
+    // The identity the child is spawned with is recorded for completion-time commit probes.
+    const { recordRunCommitterEmail } = await import('./agentRunIdentity.js');
+    expect(recordRunCommitterEmail).toHaveBeenCalledWith(minimalArgs.agentId, expect.objectContaining({ GIT_COMMITTER_EMAIL: 'pinned@example.com' }));
 
     // Resolved against the workspace dir (the worktree the agent will PR from).
     expect(resolveForgeTokenEnv).toHaveBeenCalledWith('/tmp');

@@ -775,7 +775,7 @@ for (const { reason } of ORPHAN_GUARDS) {
 async function completeIfCommitted({ taskId, agentId, task, agentMetadata, agentStartedAt }) {
   const runStartedAt = toEpochMs(agentStartedAt);
   const commitFound = Number.isFinite(runStartedAt)
-    && await committedDuringRunAsRun(agentMetadata?.workspacePath || ROOT_DIR, runStartedAt);
+    && await committedDuringRunAsRun(agentMetadata?.workspacePath || ROOT_DIR, runStartedAt, { agentId, taskMetadata: task?.metadata });
   if (!commitFound) return false;
   emitLog('info', `✅ Orphaned agent ${agentId} actually completed work - commit found for task ${taskId}`, { taskId, agentId });
   const taskUpdate = await stampOrphanVerdict({ status: 'completed' }, task, { success: true });

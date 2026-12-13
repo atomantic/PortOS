@@ -162,7 +162,7 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   // No usable run window means no way to attribute a commit to THIS run — the
   // sentinel, not a false verdict (#3637).
   if (!Number.isFinite(startedAt)) return null;
-  const committed = await committedDuringRunAsRun(workspacePath, startedAt);
+  const committed = await committedDuringRunAsRun(workspacePath, startedAt, { agentId, taskMetadata: task?.metadata });
   if (committed === true) return true;
   return committed === false ? NO_COMMIT_IN_RUN : COMMIT_PROBE_UNAVAILABLE;
 }

@@ -121,6 +121,7 @@ vi.mock('../git/status.js', () => ({
   getBranch: vi.fn().mockResolvedValue('claim/issue-5876'),
 }));
 
+vi.mock('./agentRunIdentity.js', () => ({ recordRunCommitterEmail: vi.fn(async () => {}) }));
 vi.mock('../forgeAuth.js', () => ({
   // No owner-matched gh account by default → empty overlay (ambient auth kept).
   resolveForgeTokenEnv: vi.fn().mockResolvedValue({}),

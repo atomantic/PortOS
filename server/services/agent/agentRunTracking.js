@@ -178,7 +178,7 @@ export async function completeAgentRun(runId, output, exitCode, duration, errorA
   let success = exitCode === 0;
   const runStartedAt = Date.parse(metadata.startTime);
   if (!success && successOverride !== false && !refused && metadata.taskId && metadata.workspacePath) {
-    if (await committedDuringRunAsRun(metadata.workspacePath, runStartedAt)) {
+    if (await committedDuringRunAsRun(metadata.workspacePath, runStartedAt, { agentId: metadata.agentId })) {
       console.log(`⚠️ Agent ${metadata.agentId} reported failure (exit ${exitCode}) but work completed - commit found for task ${metadata.taskId}`);
       success = true;
     }

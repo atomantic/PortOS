@@ -65,6 +65,7 @@ vi.mock('../cos/cosTaskStore.js', () => ({
 }));
 
 vi.mock('../forgeAuth.js', () => ({ resolveForgeTokenEnv: vi.fn().mockResolvedValue({}) }));
+vi.mock('./agentRunIdentity.js', () => ({ recordRunCommitterEmail: vi.fn(async () => {}) }));
 // The runner rebuilds its child env from ITS own process.env, so a credential
 // only reaches the agent through the explicit delta this spawn POSTs.
 vi.mock('./agentApiAuth.js', () => ({ resolveAgentApiEnv: vi.fn().mockResolvedValue({}) }));
@@ -120,6 +121,7 @@ vi.mock('../../lib/gitCommitProbe.js', async importOriginal => ({
 import { handleAgentCompletion, spawnViaRunner } from './agentLifecycle.js';
 import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { resolveForgeTokenEnv } from '../forgeAuth.js';
+import { recordRunCommitterEmail } from './agentRunIdentity.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { spawnAgentViaRunner, RUNNER_SPAWN_REFUSED, RUNNER_SPAWN_AMBIGUOUS } from '../cos/cosRunnerClient.js';
 import { completeAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
@@ -493,6 +495,16 @@ describe('spawnViaRunner — credentials in the env delta', () => {
     expect(spawnAgentViaRunner).toHaveBeenCalledWith(expect.objectContaining({
       envVars: expect.objectContaining({ GH_TOKEN: 'workspace-owner-token' }),
     }));
+  });
+
+  it('records the committer email the runner child is spawned with, not a re-derived one', async () => {
+    const opts = runnerOpts();
+    opts.provider.envVars.GIT_COMMITTER_EMAIL = 'inbox@example.com';
+    vi.mocked(spawnAgentViaRunner).mockResolvedValueOnce({ pid: 4242 });
+
+    await spawnViaRunner('agent-1', { id: 'task-1' }, opts);
+
+    expect(recordRunCommitterEmail).toHaveBeenCalledWith('agent-1', expect.objectContaining({ GIT_COMMITTER_EMAIL: 'inbox@example.com' }));
   });
 
   it('sends the OpenCode model declaration over the provider env and preserves forge credentials', async () => {

@@ -33,6 +33,7 @@ import { prepareCliPrompt } from '../../lib/cliProviderArgs.js';
 import { buildVendorSpawnConfig } from '../../lib/provider/providerVendors.js';
 import { resolveCliModel, providerSuppliesGithubToken, isOllamaClaudeProvider } from '../../lib/provider/providerModels.js';
 import { resolveForgeTokenEnv } from '../forgeAuth.js';
+import { recordRunCommitterEmail } from './agentRunIdentity.js';
 import { resolveAgentCliCwd } from '../../lib/spawnCwd.js';
 import { prepareCliSpawn, killProcessTree, guardChildStdin, deliverChildStdin, pendingWindowsProcessTreeExit } from '../../lib/bufferedSpawn.js';
 import { buildCliChildEnv } from '../../lib/cliChildEnv.js';
@@ -181,6 +182,7 @@ async function prepareDirectCliLaunch({ agentId, task, prompt, workspacePath, mo
     guard: true,
     safetyProfile,
   });
+  await recordRunCommitterEmail(agentId, childEnv);
 
   // Resolve a bare npm-installed CLI (a .cmd/.bat shim on Windows) to its real
   // path and wrap a shim as `cmd.exe /c <path>` so a shell:false launch
