@@ -241,9 +241,9 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
   );
 }
 
-function ComponentEditor({ game, component, mutate, onClose, onRender, rendering }) {
+function draftFromComponent(component) {
   const size = tabletopComponentSizeMm(component);
-  const [draft, setDraft] = useState(() => ({
+  return {
     kind: component.kind,
     name: component.name,
     group: component.group,
@@ -254,7 +254,14 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
     prompt: component.prompt,
     notes: component.notes,
     cardBack: component.cardBack,
-  }));
+  };
+}
+
+function ComponentEditor({ game, component, mutate, onClose, onRender, rendering }) {
+  const baseline = draftFromComponent(component);
+  const [draft, setDraft] = useState(baseline);
+  // Renders read the saved record, so unsaved edits gate Save and Render.
+  const dirty = Object.keys(baseline).some((key) => String(draft[key]) !== String(baseline[key]));
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
@@ -267,9 +274,10 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
     || isTextOverLimit(draft.notes, TABLETOP_LIMITS.COMPONENT_NOTES_MAX);
   const save = async (event) => {
     event.preventDefault();
-    if (!draft.name.trim() || !sizeOk || !quantityOk || overLimit) return;
+    if (!dirty || !draft.name.trim() || !sizeOk || !quantityOk || overLimit) return;
     setSaving(true);
-    await mutate(() => updateTabletopComponent(game.id, component.id, {
+    const submitted = draft;
+    const next = await mutate(() => updateTabletopComponent(game.id, component.id, {
       kind: draft.kind,
       name: draft.name.trim(),
       group: draft.group,
@@ -281,6 +289,9 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
       cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
     }, silent), 'Component saved');
     setSaving(false);
+    const saved = next?.components.find((c) => c.id === component.id);
+    // Adopt the server's normalized values, unless the user kept typing mid-save.
+    if (saved) setDraft((d) => (d === submitted ? draftFromComponent(saved) : d));
   };
 
   const approved = component.status === TABLETOP_ITEM_STATUS.APPROVED;
@@ -361,7 +372,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={saving || !draft.name.trim() || !sizeOk || !quantityOk || overLimit}
+          disabled={saving || !dirty || !draft.name.trim() || !sizeOk || !quantityOk || overLimit}
           className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
         >
           {saving ? 'Saving…' : 'Save'}
@@ -369,8 +380,8 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
         <button
           type="button"
           onClick={onRender}
-          disabled={rendering || !component.prompt || Boolean(tabletopComponentInFlightJobId(component))}
-          title={component.prompt ? undefined : 'Save an art prompt first'}
+          disabled={dirty || saving || rendering || !component.prompt || Boolean(tabletopComponentInFlightJobId(component))}
+          title={dirty || saving ? 'Save your changes first' : component.prompt ? undefined : 'Save an art prompt first'}
           className="inline-flex min-h-[44px] items-center rounded-lg border border-port-border px-3 text-sm text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50"
         >
           {component.imageRefs.length ? 'Re-render art' : 'Render art'}
