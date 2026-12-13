@@ -576,11 +576,12 @@ export default function PersonalityTab() {
             <TraitRadar runs={compareRuns} height={360} />
             <div className="overflow-x-auto -mx-4 sm:mx-0">
               <table className="w-full min-w-[480px]">
+                <caption className="sr-only">Trait scores and twin alignment by run</caption>
                 <thead>
                   <tr className="border-b border-port-border">
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-400">Trait</th>
+                    <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-400">Trait</th>
                     {compareRuns.map((r) => (
-                      <th key={r.runId} className="px-4 py-2 text-left text-sm font-medium text-gray-400">
+                      <th key={r.runId} scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-400">
                         {seriesLabel(r)}
                       </th>
                     ))}
@@ -589,7 +590,7 @@ export default function PersonalityTab() {
                 <tbody>
                   {compareTraitKeys.map((key) => (
                     <tr key={key} className="border-b border-port-border last:border-b-0">
-                      <td className="px-4 py-2 text-sm text-white">{humanizeTrait(key)}</td>
+                      <th scope="row" className="px-4 py-2 text-left text-sm font-normal text-white">{humanizeTrait(key)}</th>
                       {compareRuns.map((r) => {
                         const score = r.traits?.[key]?.score;
                         return (
@@ -601,7 +602,7 @@ export default function PersonalityTab() {
                     </tr>
                   ))}
                   <tr className="bg-port-border/30">
-                    <td className="px-4 py-2 text-sm font-medium text-white">Twin alignment</td>
+                    <th scope="row" className="px-4 py-2 text-left text-sm font-medium text-white">Twin alignment</th>
                     {compareRuns.map((r) => (
                       <td key={r.runId} className="px-4 py-2 text-sm">
                         {r.alignment ? (
