@@ -86,3 +86,39 @@ describe('GitHubInboxTab mark done', () => {
     expect(toasts.warning).not.toHaveBeenCalled();
   });
 });
+
+describe('GitHubInboxTab paging and repository filter', () => {
+  const row = (threadId, repoFullName, title) => ({
+    accountId: 'acct-a', threadId, repoFullName, title, state: 'open', unread: true, readOnGithub: false, suspect: false,
+    reason: 'comment', subjectType: 'Issue', signals: [], updatedAt: '2026-10-01T10:00:00Z',
+  });
+  const facets = [{ repoFullName: 'example/repo', count: 3 }, { repoFullName: 'example/other', count: 2 }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubAccounts.mockResolvedValue(accounts);
+    api.syncGitHubNotifications.mockResolvedValue([]);
+  });
+
+  it('loads the next page by cursor, lists repositories outside the first page, and re-queries the server on selection', async () => {
+    api.getGitHubNotifications.mockImplementation(async ({ cursor, repo }) => {
+      if (repo === 'example/other') return { ...list, notifications: [row('5', 'example/other', 'Other five')], nextCursor: null, facets };
+      if (cursor === 'page-2') return { notifications: [row('3', 'example/repo', 'Repo three')], nextCursor: null };
+      return { ...list, notifications: [row('1', 'example/repo', 'Repo one'), row('2', 'example/repo', 'Repo two')], nextCursor: 'page-2', facets };
+    });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('Repo one');
+    // example/other has no row on the first page but is still a filter choice with its count.
+    expect(screen.getAllByRole('option', { name: 'example/other (2)' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /Load more \(3 not shown\)/ }));
+    await screen.findByText('Repo three');
+    expect(screen.getByText('Repo one')).toBeTruthy();
+    expect(api.getGitHubNotifications).toHaveBeenCalledWith(expect.objectContaining({ cursor: 'page-2', repo: null }), expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: /example\/other/ }));
+    await screen.findByText('Other five');
+    expect(screen.queryByText('Repo one')).toBeNull();
+    expect(api.getGitHubNotifications).toHaveBeenCalledWith(expect.objectContaining({ repo: 'example/other', cursor: null }), expect.anything());
+  });
+});

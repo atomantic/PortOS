@@ -111,6 +111,10 @@ describe('GitHub routes', () => {
       service: notifications.listNotifications, args: [{ accountId, view: 'needs-you' }], result: [thread],
     },
     {
+      method: 'get', path: '/notifications?view=all&cursor=abc_-&repo=&limit=25',
+      service: notifications.listNotifications, args: [{ view: 'all', cursor: 'abc_-', repo: '', limit: 25 }], result: [thread],
+    },
+    {
       method: 'put', path: '/notifications/mutes', service: notifications.setNotificationMute,
       input: { ...mute, repoFullName: ` ${fullName} ` }, args: [mute], result: mute,
     },

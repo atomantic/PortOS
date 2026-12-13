@@ -201,6 +201,52 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect(actions).toEqual([]);
   });
 
+  it('pages a view by keyset in stable order with no duplicates, and lists every repository as a facet', async () => {
+    // 9801/9802 share a timestamp, so the tie-break (thread id) decides their order.
+    const threads = [
+      thread('9801', { updatedAt: '2026-10-05T10:00:00Z', repo: 'hello' }),
+      thread('9802', { updatedAt: '2026-10-05T10:00:00Z', repo: 'hello' }),
+      thread('9803', { updatedAt: '2026-10-04T10:00:00Z', repo: 'hello' }),
+      thread('9804', { updatedAt: '2026-10-03T10:00:00Z', repo: 'older' }),
+      thread('9805', { updatedAt: '2026-10-02T10:00:00Z', repo: 'older' }),
+      thread('9806', { updatedAt: '2026-10-01T10:00:00Z', repo: 'oldest' }),
+    ];
+    mockGh(args => githubListing(args, threads));
+    await syncAccountNotifications(account.id, { automate: false });
+
+    const seen = [];
+    let cursor = null;
+    let pages = 0;
+    do {
+      const page = await listNotifications({ accountId: account.id, view: 'all', cursor, limit: 2 });
+      expect(page.notifications.length).toBeLessThanOrEqual(2);
+      // Facets cover the whole view once, from the first page only.
+      expect(Array.isArray(page.facets)).toBe(cursor === null);
+      seen.push(...page.notifications.map(row => row.threadId));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor);
+    expect(pages).toBe(3);
+    expect(seen).toEqual(['9802', '9801', '9803', '9804', '9805', '9806']);
+
+    const first = await listNotifications({ accountId: account.id, view: 'all', limit: 2 });
+    expect(first.facets).toEqual([
+      { repoFullName: 'octocat/hello', count: 3 },
+      { repoFullName: 'octocat/older', count: 2 },
+      { repoFullName: 'octocat/oldest', count: 1 },
+    ]);
+
+    // A repo filter pages within that repo; facets stay the whole view's.
+    const filtered = await listNotifications({ accountId: account.id, view: 'all', repo: 'octocat/older', limit: 1 });
+    expect(filtered.notifications.map(row => row.threadId)).toEqual(['9804']);
+    expect(filtered.facets).toHaveLength(3);
+    const rest = await listNotifications({ accountId: account.id, view: 'all', repo: 'octocat/older', limit: 1, cursor: filtered.nextCursor });
+    expect(rest.notifications.map(row => row.threadId)).toEqual(['9805']);
+    expect(rest.nextCursor).toBeNull();
+
+    await expect(listNotifications({ accountId: account.id, cursor: 'not-a-cursor' })).rejects.toMatchObject({ status: 400 });
+  });
+
   it('identifies current review recipients for the reading login only and never guesses from unrelated teams', async () => {
     const other = await createAccount({ host: 'github.com', login: 'somebody-else', label: 'Another login', enabled: false });
     accountIds.push(other.id);

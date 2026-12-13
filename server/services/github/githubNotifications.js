@@ -44,7 +44,8 @@ const PER_PAGE = 50;
 // GitHub lists at most 50 threads a page; past 1,000 inbox threads the
 // listing is truncated and threads it did not return are not reconciled.
 const MAX_PAGES = 20;
-const LIST_LIMIT = 200;
+// One inbox page. A caller may ask for fewer (never more); the rest follow by cursor.
+const LIST_LIMIT = 100;
 
 export const NOTIFICATION_VIEWS = Object.freeze(['needs-you', 'suspect', 'handled', 'all']);
 // GitHub's floor between notification polls when it sends no X-Poll-Interval.
@@ -464,15 +465,49 @@ export async function listActionableNotifications({ limit = 100 } = {}) {
   return rows.map((row) => ({ ...toApi(row, accountsById), accountLabel: accountsById.get(row.account_id).label }));
 }
 
-export async function listNotifications({ accountId = null, view = 'needs-you' } = {}) {
+// Keyset cursor over the list order (gh_updated_at, account_id, thread_id, all
+// descending). The timestamp travels as Postgres text so microseconds survive.
+const encodeCursor = (row) => Buffer.from(JSON.stringify([row.cursor_ts, row.account_id, row.thread_id])).toString('base64url');
+const decodeCursor = (cursor) => {
+  const parts = (() => {
+    try {
+      return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    } catch {
+      return null;
+    }
+  })();
+  if (!Array.isArray(parts) || parts.length !== 3 || !parts.every((part) => typeof part === 'string') || Number.isNaN(Date.parse(parts[0]))) {
+    throw new ServerError('Invalid notifications cursor', { status: 400, code: 'GITHUB_NOTIFICATIONS_BAD_CURSOR' });
+  }
+  return parts;
+};
+
+export async function listNotifications({ accountId = null, view = 'needs-you', cursor = null, repo = null, limit = LIST_LIMIT } = {}) {
   const accounts = (await listAccounts()).filter(isActive);
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const ids = accounts.filter((account) => !accountId || account.id === accountId).map((account) => account.id);
-  const [rows, syncRows, countRows, muteRows] = await Promise.all([
+  const pageSize = Math.min(Math.max(Math.trunc(limit) || LIST_LIMIT, 1), LIST_LIMIT);
+  const params = [ids];
+  const where = [`account_id = ANY($1::text[])`, VIEW_FILTERS[view]];
+  if (repo !== null) where.push(`repo_full_name = $${params.push(repo)}`);
+  if (cursor) {
+    const [updatedAt, cursorAccount, cursorThread] = decodeCursor(cursor);
+    where.push(`(gh_updated_at, account_id, thread_id) < ($${params.push(updatedAt)}::timestamptz, $${params.push(cursorAccount)}, $${params.push(cursorThread)})`);
+  }
+  // Repository counts for the whole view (not the repo filter or the page), so the
+  // filter lists every repository with rows, once, from the first page.
+  const facetsQuery = cursor ? Promise.resolve(null) : query(
+    `SELECT repo_full_name, COUNT(*)::int AS count FROM github_notifications
+     WHERE account_id = ANY($1::text[]) AND ${VIEW_FILTERS[view]}
+     GROUP BY repo_full_name ORDER BY count DESC, repo_full_name`,
+    [ids],
+  );
+  const [rows, syncRows, countRows, muteRows, facetRows] = await Promise.all([
     query(
-      `SELECT *, (${HAS_MUTE_SQL}) AS muted_in_portos FROM github_notifications WHERE account_id = ANY($1::text[]) AND ${VIEW_FILTERS[view]}
-       ORDER BY gh_updated_at DESC LIMIT ${LIST_LIMIT}`,
-      [ids],
+      `SELECT *, (${HAS_MUTE_SQL}) AS muted_in_portos, gh_updated_at::text AS cursor_ts FROM github_notifications
+       WHERE ${where.join(' AND ')}
+       ORDER BY gh_updated_at DESC, account_id DESC, thread_id DESC LIMIT ${pageSize + 1}`,
+      params,
     ),
     query('SELECT account_id, last_sync_at, last_error, poll_interval_seconds FROM github_notification_sync WHERE account_id = ANY($1::text[])', [ids]),
     // Every view's size for the inbox's summary, plus the open threads an agent has.
@@ -492,12 +527,17 @@ export async function listNotifications({ accountId = null, view = 'needs-you' }
     ),
     query(`SELECT account_id, repo_full_name, reason FROM github_notification_mutes
       WHERE account_id = ANY($1::text[]) ORDER BY repo_full_name, reason, account_id`, [ids]),
+    facetsQuery,
   ]);
+  const page = rows.rows.slice(0, pageSize);
   return {
+    // null when this is the last page; else pass back as `cursor` for the next.
+    nextCursor: rows.rows.length > pageSize ? encodeCursor(page.at(-1)) : null,
+    facets: facetRows?.rows.map(({ repo_full_name, count }) => ({ repoFullName: repo_full_name, count })) ?? null,
     mutes: muteRows.rows.map(({ account_id, repo_full_name, reason }) => ({
       accountId: account_id, accountLabel: accountsById.get(account_id).label, repoFullName: repo_full_name, reason,
     })),
-    notifications: rows.rows.map((row) => toApi(row, accountsById)),
+    notifications: page.map((row) => toApi(row, accountsById)),
     counts: countRows.rows[0],
     sync: Object.fromEntries(syncRows.rows.map((row) => [row.account_id, {
       lastSyncAt: toIso(row.last_sync_at),

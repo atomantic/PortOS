@@ -4,7 +4,9 @@ import { Bot, CheckCheck, CheckCircle2, Inbox, Layers, RefreshCw, ShieldAlert } 
 import GitHubThreadDrawer from './GitHubThreadDrawer';
 import GitHubNotificationCard from './GitHubNotificationCard';
 import GitHubNotificationMutes from './GitHubNotificationMutes';
-import { useSocketResource } from '../../hooks/useSocketResource';
+import { usePagedCollection } from '../../hooks/usePagedCollection';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
+import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import toast from '../ui/Toast';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -93,7 +95,7 @@ function RepoFilter({ repos, repo, onSelect, total }) {
   );
 }
 
-const INBOX_EVENTS = ['github:notifications:changed'];
+const rowKey = (row) => `${row.accountId}/${row.threadId}`;
 
 export default function GitHubInboxTab() {
   const { accountId: routeAccountId, threadId } = useParams();
@@ -101,27 +103,39 @@ export default function GitHubInboxTab() {
   const [accountId, setAccountId] = useState(null);
   const [view, setView] = useState('needs-you');
   const [repo, setRepo] = useState(null);
-  const [data, setData] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [removing, setRemoving] = useState(() => new Set());
   const syncRequestRef = useRef(0);
 
-  const keyOf = (row) => `${row.accountId}/${row.threadId}`;
+  const keyOf = rowKey;
 
-  // Stored rows show at once; each finished sync, and every server-side change
-  // (a scheduled check, an action from another tab), re-reads them. A failed
-  // read keeps the last good rows beside the retry row.
-  const { data: loaded, error: loadError, refetch: loadList } = useSocketResource(
-    () => getGitHubNotifications({ accountId, view }, { silent: true }),
-    { events: INBOX_EVENTS, resourceKey: `${accountId}|${view}` },
-  );
-  const loadFailed = Boolean(loadError);
+  // Bounded keyset pages. The first page also carries the view's counts, sync
+  // state, mutes and per-repository facets (`meta`); later pages add rows only.
+  // Changing the account, view or repository restarts from the first page.
+  const fetchPage = useCallback(async ({ cursor, signal }) => {
+    const result = await getGitHubNotifications({ accountId, view, repo, cursor }, { silent: true, signal });
+    return {
+      items: result.notifications.map((row) => ({ ...row, id: rowKey(row) })),
+      nextCursor: result.nextCursor ?? null,
+      meta: cursor ? undefined : result,
+    };
+  }, [accountId, view, repo]);
+  const { items: pagedRows, meta: data, loaded, loading: pageLoading, error: loadError, hasMore, loadMore, reload, replaceFirst, mergeFirst, setItems } = usePagedCollection(fetchPage);
+  // Stored rows show at once; each finished sync and every server-side change
+  // (a scheduled check, an action from another tab) merges a fresh first page
+  // into the loaded ones, keeping later pages.
+  useSocketEvent('github:notifications:changed', mergeFirst);
+  useEffect(() => { setRemoving(new Set()); }, [data]);
+  // A restart (repository, view or account change) empties `data` while it loads; keep
+  // the last shell on screen so the page does not collapse to a skeleton on every filter.
+  const shellRef = useRef(null);
+  if (data) shellRef.current = data;
+  const shell = data ?? shellRef.current;
+  // A repository whose last row left the view (handled, muted) is no longer a choice.
   useEffect(() => {
-    if (!loaded) return;
-    setRemoving(new Set());
-    setData(loaded);
-  }, [loaded]);
+    if (repo !== null && data?.facets && !data.facets.some((facet) => facet.repoFullName === repo)) setRepo(null);
+  }, [data, repo]);
 
   const refresh = useCallback(async (silent = false) => {
     const request = ++syncRequestRef.current;
@@ -132,8 +146,8 @@ export default function GitHubInboxTab() {
     // A newer sync (account switched mid-check) owns the spinner and the reload.
     if (request !== syncRequestRef.current) return;
     setSyncing(false);
-    loadList();
-  }, [accountId, loadList]);
+    mergeFirst();
+  }, [accountId, mergeFirst]);
 
   useEffect(() => {
     // Accounts only label rows and add a filter; without them the inbox still works.
@@ -143,10 +157,10 @@ export default function GitHubInboxTab() {
   useEffect(() => { refresh(true); }, [refresh]);
 
   const applyUpdate = (row, updated) => {
-    if (Boolean(row.mutedInPortOS) !== Boolean(updated.mutedInPortOS)) loadList();
+    if (Boolean(row.mutedInPortOS) !== Boolean(updated.mutedInPortOS)) replaceFirst();
     const key = keyOf(row);
     if (belongsInView(updated, view)) {
-      setData((prev) => ({ ...prev, notifications: prev.notifications.map((entry) => (keyOf(entry) === key ? updated : entry)) }));
+      setItems((prev) => prev.map((entry) => (entry.id === key ? { ...updated, id: key } : entry)));
     } else {
       setRemoving((prev) => new Set(prev).add(key));
     }
@@ -164,7 +178,7 @@ export default function GitHubInboxTab() {
   };
 
   const dropRow = (key) => {
-    setData((prev) => ({ ...prev, notifications: prev.notifications.filter((entry) => keyOf(entry) !== key) }));
+    setItems((prev) => prev.filter((entry) => entry.id !== key));
     setRemoving((prev) => {
       const next = new Set(prev);
       next.delete(key);
@@ -174,18 +188,20 @@ export default function GitHubInboxTab() {
 
   const enabledAccounts = (accounts || []).filter((account) => account.enabled && account.mode !== 'disabled');
   const labelFor = (id) => (enabledAccounts.length > 1 ? accounts.find((account) => account.id === id)?.label : null);
-  const syncErrors = Object.entries(data?.sync || {}).filter(([id, state]) => state.lastError && (!accountId || id === accountId));
-  const lastSyncAt = Object.values(data?.sync || {}).map((state) => state.lastSyncAt).filter(Boolean).sort().at(-1);
+  const syncErrors = Object.entries(shell?.sync || {}).filter(([id, state]) => state.lastError && (!accountId || id === accountId));
+  const lastSyncAt = Object.values(shell?.sync || {}).map((state) => state.lastSyncAt).filter(Boolean).sort().at(-1);
 
-  if (loadFailed && !data) return <LoadFailedState title="Could not load GitHub notifications." hint="Retry the local inbox read." onRetry={loadList} />;
-  if (!data) return <PageSkeleton label="Loading GitHub notifications" titleWidthClass="w-40" showAction={false} cards={3} />;
+  if (loadError && !shell) return <LoadFailedState title="Could not load GitHub notifications." hint="Retry the local inbox read." onRetry={reload} />;
+  if (!shell) return <PageSkeleton label="Loading GitHub notifications" titleWidthClass="w-40" showAction={false} cards={3} />;
 
-  const rows = data.notifications;
-  // The repo list is built from the loaded view, so it always matches the rows.
-  const repoCounts = [...rows.reduce((map, row) => map.set(row.repoFullName, (map.get(row.repoFullName) || 0) + 1), new Map())]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const activeRepo = repo !== null && repoCounts.some(([name]) => name === repo) ? repo : null;
-  const shown = activeRepo === null ? rows : rows.filter((row) => row.repoFullName === activeRepo);
+  const rows = pagedRows;
+  // Repository facets come from one server GROUP BY over the whole view, so a repository
+  // whose rows are all beyond the loaded pages is still selectable. The selected one
+  // stays in the list while its facets reload.
+  const repoCounts = (shell.facets || []).map(({ repoFullName, count }) => [repoFullName, count]);
+  const totalInView = repoCounts.reduce((sum, [, count]) => sum + count, 0);
+  const activeRepo = repo;
+  const inScope = activeRepo === null ? totalInView : repoCounts.find(([name]) => name === activeRepo)?.[1] ?? rows.length;
   const repoSelectId = 'github-inbox-repo';
 
   return (
@@ -217,17 +233,17 @@ export default function GitHubInboxTab() {
         </button>
       </div>
 
-      <SummaryTiles view={view} counts={data.counts} onSelect={setView} />
-      {data.mutes?.length > 0 && <GitHubNotificationMutes mutes={data.mutes} onChanged={loadList} />}
-      {(data.counts?.['with-agents'] > 0 || (view === 'needs-you' && data.counts?.clearable > 0)) && (
+      <SummaryTiles view={view} counts={shell.counts} onSelect={setView} />
+      {shell.mutes?.length > 0 && <GitHubNotificationMutes mutes={shell.mutes} onChanged={replaceFirst} />}
+      {(shell.counts?.['with-agents'] > 0 || (view === 'needs-you' && shell.counts?.clearable > 0)) && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {data.counts['with-agents'] > 0 && (
+          {shell.counts['with-agents'] > 0 && (
             <p className="flex items-center gap-1.5 text-xs text-gray-400">
               <Bot size={13} className="text-port-accent" aria-hidden="true" />
-              {formatCount(data.counts['with-agents'])} with an agent now
+              {formatCount(shell.counts['with-agents'])} with an agent now
             </p>
           )}
-          {view === 'needs-you' && data.counts.clearable > 0 && (
+          {view === 'needs-you' && shell.counts.clearable > 0 && (
             <button
               type="button"
               onClick={clearFinished}
@@ -235,7 +251,7 @@ export default function GitHubInboxTab() {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-border bg-port-card px-3 py-1.5 text-xs text-gray-200 hover:border-gray-500 disabled:opacity-60"
             >
               <CheckCheck size={13} aria-hidden="true" />
-              {clearing ? 'Marking done…' : `Mark ${formatCount(data.counts.clearable)} finished or read done`}
+              {clearing ? 'Marking done…' : `Mark ${formatCount(shell.counts.clearable)} finished or read done`}
             </button>
           )}
         </div>
@@ -248,10 +264,10 @@ export default function GitHubInboxTab() {
       ))}
 
       <div className="grid min-w-0 grid-cols-1 gap-4 @5xl/page:grid-cols-[15rem_minmax(0,1fr)]">
-        {repoCounts.length > 1 && (
+        {(repoCounts.length > 1 || activeRepo !== null) && (
           <>
             <div className="hidden @5xl/page:block">
-              <RepoFilter repos={repoCounts} repo={activeRepo} onSelect={setRepo} total={rows.length} />
+              <RepoFilter repos={repoCounts} repo={activeRepo} onSelect={setRepo} total={totalInView} />
             </div>
             <div className="@5xl/page:hidden">
               <label htmlFor={repoSelectId} className="sr-only">Repository</label>
@@ -261,7 +277,7 @@ export default function GitHubInboxTab() {
                 onChange={(event) => setRepo(event.target.value === '*' ? null : event.target.value)}
                 className="w-full rounded-lg border border-port-border bg-port-card px-2.5 py-2 text-sm text-white"
               >
-                <option value="*">All repositories ({formatCount(rows.length)})</option>
+                <option value="*">All repositories ({formatCount(totalInView)})</option>
                 {repoCounts.map(([name, count]) => <option key={name} value={name}>{name || 'Advisories'} ({formatCount(count)})</option>)}
               </select>
             </div>
@@ -269,15 +285,15 @@ export default function GitHubInboxTab() {
         )}
         <section
           aria-label="Notifications"
-          className={`min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card ${repoCounts.length > 1 ? '' : '@5xl/page:col-span-2'}`}
+          className={`min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card ${repoCounts.length > 1 || activeRepo !== null ? '' : '@5xl/page:col-span-2'}`}
         >
-          {shown.length === 0 ? (
+          {rows.length === 0 && !hasMore ? (
             <p className="p-6 text-center text-sm text-gray-400">
               {{ 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'}
             </p>
           ) : (
             <div className="min-w-0 divide-y divide-port-border">
-              {shown.map((notification) => {
+              {rows.map((notification) => {
                 const key = keyOf(notification);
                 return (
                   <CollapsibleListItem key={key} removing={removing.has(key)} onExited={() => dropRow(key)}>
@@ -291,6 +307,16 @@ export default function GitHubInboxTab() {
                 );
               })}
             </div>
+          )}
+          {(hasMore || loadError || rows.length > 0) && (
+            <InfiniteScrollFooter
+              hasMore={hasMore}
+              loading={pageLoading}
+              error={loadError}
+              onLoadMore={loadMore}
+              label={`Load more (${formatCount(Math.max(inScope - rows.length, 0))} not shown)`}
+              endLabel={`All ${formatCount(rows.length)} loaded`}
+            />
           )}
         </section>
       </div>
