@@ -493,6 +493,97 @@ function cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repai
 }
 
 /**
+ * Gate preamble: category support, interval/cooldown and host-idle checks. Resolves
+ * `{ exit }` (the tick result to return) when any gate stands down, else the due flags.
+ */
+async function evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown }) {
+  const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
+  const repairEnabled = config.autoRepairHomebrewFallout && homebrewSupported;
+  const regularEnabled = anyRegularCategoryEnabled(config, homebrewSupported);
+
+  if (!repairEnabled && !regularEnabled) {
+    const detail = (config.autoRepairHomebrewFallout || config.upgradeSafeHomebrewFormulae) && !homebrewSupported
+      ? 'Homebrew maintenance runs on macOS with Homebrew installed'
+      : 'enable at least one maintenance category';
+    return { exit: await standDown('no-categories-enabled', detail) };
+  }
+
+  const runtime = normalizeRuntime(await readRuntime());
+  const now = nowFn();
+  if (!runtime.armedAt) {
+    const armedAt = new Date(now).toISOString();
+    const armed = await writeRuntime({ armedAt }, 'arm', saveRuntime);
+    if (!armed) {
+      return { exit: await standDown('runtime-persistence-unavailable', 'could not persist the arming timestamp') };
+    }
+    runtime.armedAt = armedAt;
+  }
+
+  const repairDue = repairEnabled && repairCooldownDue(runtime, now);
+  const elapsedMs = now - maintenanceBaselineAt(runtime, now);
+  const regularDue = regularEnabled && elapsedMs >= config.minIntervalMs;
+
+  if (!repairDue && !regularDue) {
+    return { exit: await standDown('cooldown', cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repairEnabled })) };
+  }
+
+  const getActivity = deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity;
+  const processing = await getActivity().catch(() => null);
+  if (!processing?.activity) {
+    return { exit: await standDown('activity-unknown', 'could not read the activity snapshot') };
+  }
+  if (!processing.activity.idle) {
+    return { exit: await standDown('busy', describeActivityBlockers(processing.activity.blockers)) };
+  }
+  return { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs };
+}
+
+/** Repair-only tick (regular updates not due): launch the Homebrew repair job and record it. */
+async function runRepairOnly({ io, deps, jobLock, releaseLock, nowFn, saveRuntime, standDown }) {
+  const failure = await launchHomebrewJob({ deps, jobLock, releaseLock, startOptions: { kind: 'repair', io } });
+  if (failure?.busy) return await standDown('busy', failure.message);
+  if (failure) {
+    console.error(`❌ Software auto-maintenance Homebrew repair failed to start: ${failure.message}`);
+    await writeRuntime({ lastOutcome: `failed: ${failure.message}` }, 'outcome', saveRuntime);
+    return { ran: false, reason: 'launch-failed', detail: failure.message };
+  }
+  lastLoggedSkip = null;
+  const repairIso = new Date(nowFn()).toISOString();
+  console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
+  await writeRuntime({
+    lastRepairRunAt: repairIso,
+    lastAttemptAt: repairIso,
+    lastSkip: null,
+    lastOutcome: 'started (homebrew-repair)',
+  }, 'repair-record', saveRuntime);
+  return { ran: true, actions: ['homebrew-repair'] };
+}
+
+/** Turn the category results of a regular tick into the persisted record and the tick result. */
+async function finishRegularTick({ result, nowFn, saveRuntime, standDown }) {
+  const { actions, errors, skippedHarnesses } = result;
+  const doneIso = new Date(nowFn()).toISOString();
+  if (actions.length > 0) {
+    await recordRunOutcome({ result, doneIso, saveRuntime });
+    return { ran: true, actions, skippedHarnesses, errors };
+  }
+
+  if (errors.length > 0) {
+    const detail = errors.join('; ');
+    console.error(`❌ Software auto-maintenance failed: ${detail}`);
+    await writeRuntime({ lastAttemptAt: doneIso, lastOutcome: `failed: ${detail}` }, 'outcome', saveRuntime);
+    return { ran: false, reason: 'launch-failed', detail, skippedHarnesses };
+  }
+
+  if (skippedHarnesses.length > 0) {
+    return await standDown('harness-busy', `active CoS agent using ${skippedHarnesses.join(', ')}`);
+  }
+
+  await writeRuntime({ lastCheckedAt: doneIso }, 'checked', saveRuntime);
+  return await standDown('up-to-date', 'all enabled software categories are current');
+}
+
+/**
  * One scheduler tick. Enforces every gate on the same tick and never throws.
  *
  * @param {object} [options]
@@ -527,45 +618,9 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
 
   let lock = null;
   try {
-    const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
-    const repairEnabled = config.autoRepairHomebrewFallout && homebrewSupported;
-    const regularEnabled = anyRegularCategoryEnabled(config, homebrewSupported);
-
-    if (!repairEnabled && !regularEnabled) {
-      const detail = (config.autoRepairHomebrewFallout || config.upgradeSafeHomebrewFormulae) && !homebrewSupported
-        ? 'Homebrew maintenance runs on macOS with Homebrew installed'
-        : 'enable at least one maintenance category';
-      return await standDown('no-categories-enabled', detail);
-    }
-
-    const runtime = normalizeRuntime(await readRuntime());
-    const now = nowFn();
-    if (!runtime.armedAt) {
-      const armedAt = new Date(now).toISOString();
-      const armed = await writeRuntime({ armedAt }, 'arm', saveRuntime);
-      if (!armed) {
-        return await standDown('runtime-persistence-unavailable', 'could not persist the arming timestamp');
-      }
-      runtime.armedAt = armedAt;
-    }
-
-    const repairDue = repairEnabled && repairCooldownDue(runtime, now);
-    const baselineAt = maintenanceBaselineAt(runtime, now);
-    const elapsedMs = now - baselineAt;
-    const regularDue = regularEnabled && elapsedMs >= config.minIntervalMs;
-
-    if (!repairDue && !regularDue) {
-      return await standDown('cooldown', cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repairEnabled }));
-    }
-
-    const getActivity = deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity;
-    const processing = await getActivity().catch(() => null);
-    if (!processing?.activity) {
-      return await standDown('activity-unknown', 'could not read the activity snapshot');
-    }
-    if (!processing.activity.idle) {
-      return await standDown('busy', describeActivityBlockers(processing.activity.blockers));
-    }
+    const gates = await evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown });
+    if (gates.exit) return gates.exit;
+    const { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs } = gates;
 
     const jobLock = deps.softwareJobLock || await import('../softwareJobLock.js');
     try {
@@ -595,23 +650,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
 
     if (!regularDue) {
       if (needsRepair) {
-        const failure = await launchHomebrewJob({ deps, jobLock, releaseLock, startOptions: { kind: 'repair', io } });
-        if (failure?.busy) return await standDown('busy', failure.message);
-        if (failure) {
-          console.error(`❌ Software auto-maintenance Homebrew repair failed to start: ${failure.message}`);
-          await writeRuntime({ lastOutcome: `failed: ${failure.message}` }, 'outcome', saveRuntime);
-          return { ran: false, reason: 'launch-failed', detail: failure.message };
-        }
-        lastLoggedSkip = null;
-        const repairIso = new Date(nowFn()).toISOString();
-        console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
-        await writeRuntime({
-          lastRepairRunAt: repairIso,
-          lastAttemptAt: repairIso,
-          lastSkip: null,
-          lastOutcome: 'started (homebrew-repair)',
-        }, 'repair-record', saveRuntime);
-        return { ran: true, actions: ['homebrew-repair'] };
+        return await runRepairOnly({ io, deps, jobLock, releaseLock, nowFn, saveRuntime, standDown });
       }
       if (regularEnabled) return await standDown('cooldown', intervalRemainingDetail(config, elapsedMs));
       return await standDown('up-to-date', 'no Homebrew fallout detected');
@@ -623,26 +662,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     const busy = await runHomebrewCategory({ config, homebrewSupported, needsRepair, io, deps, jobLock, releaseLock, result });
     if (busy) return await standDown('busy', busy.message);
 
-    const { actions, errors, skippedHarnesses } = result;
-    const doneIso = new Date(nowFn()).toISOString();
-    if (actions.length > 0) {
-      await recordRunOutcome({ result, doneIso, saveRuntime });
-      return { ran: true, actions, skippedHarnesses, errors };
-    }
-
-    if (errors.length > 0) {
-      const detail = errors.join('; ');
-      console.error(`❌ Software auto-maintenance failed: ${detail}`);
-      await writeRuntime({ lastAttemptAt: doneIso, lastOutcome: `failed: ${detail}` }, 'outcome', saveRuntime);
-      return { ran: false, reason: 'launch-failed', detail, skippedHarnesses };
-    }
-
-    if (skippedHarnesses.length > 0) {
-      return await standDown('harness-busy', `active CoS agent using ${skippedHarnesses.join(', ')}`);
-    }
-
-    await writeRuntime({ lastCheckedAt: doneIso }, 'checked', saveRuntime);
-    return await standDown('up-to-date', 'all enabled software categories are current');
+    return await finishRegularTick({ result, nowFn, saveRuntime, standDown });
   } finally {
     if (lock) lock.release();
     tickInFlight = false;
