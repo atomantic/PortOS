@@ -282,6 +282,7 @@ export async function generateAllReports() {
   );
   const reports = [];
   const skipped = [];
+  const skipCodes = [];
   results.forEach((result, index) => {
     const app = jiraApps[index];
     if (result.status === 'fulfilled') {
@@ -291,9 +292,13 @@ export async function generateAllReports() {
     const reason = result.reason?.message || String(result.reason);
     if (result.reason?.code !== 'JIRA_INSTANCE_NOT_FOUND') console.error(`❌ JIRA status report failed for ${app.name}: ${reason}`);
     skipped.push({ appId: app.id, appName: app.name, reason });
+    skipCodes.push(result.reason?.code);
   });
   if (reports.length === 0 && skipped.length > 0) {
-    throw new ServerError(`No JIRA report could be generated: ${skipped.map(s => `${s.appName}: ${s.reason}`).join('; ')}`, { status: 502, code: 'JIRA_REPORTS_FAILED' });
+    const message = `No JIRA report could be generated: ${skipped.map(s => `${s.appName}: ${s.reason}`).join('; ')}`;
+    // Only deleted instances is a handled configuration state, not an upstream fault.
+    if (skipCodes.every(code => code === 'JIRA_INSTANCE_NOT_FOUND')) throw new ServerError(message, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
+    throw new ServerError(message, { status: 502, code: 'JIRA_REPORTS_FAILED' });
   }
 
   console.log(`📊 Generated ${reports.length} JIRA status reports`);
