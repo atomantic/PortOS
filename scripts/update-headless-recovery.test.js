@@ -7,10 +7,19 @@ import * as gitProcess from '../server/lib/execGit.js';
 import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
   WINDOWS, abortError, makeSandbox, pm2Calls, productionApps, resolveFixtureConcurrency,
-  runFixtureSetup, runUpdate, registerUpdateFixtures, waitForFile,
+  runFixtureSetup, runUpdate, registerUpdateFixtures, updateOutcome, waitForFile,
 } from './lib/updateHeadlessFixtures.js';
 
 describe('updater fixture setup concurrency and diagnostics', () => {
+  it('leads a failed run message with its exit status and keeps only the output tail', () => {
+    const stdout = ['STEP:waiting:running:Waiting', ...Array.from({ length: 40 }, (_, i) => `line ${i}`)].join('\n');
+    const message = updateOutcome({ status: 1, signal: null, stdout });
+    expect(message).toMatch(/^updater exited with status 1; last output:/);
+    expect(message).toContain('line 39');
+    expect(message).not.toContain('STEP:waiting');
+    expect(updateOutcome({ status: null, signal: 'SIGKILL', stdout: '' })).toContain('(signal SIGKILL)');
+  });
+
   it('bounds macOS fixture fan-out to the active test worker budget and retains the Windows cap', () => {
     expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: '1' }, configuredMaxWorkers: 4 })).toBe(2);
     expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: '2' }, configuredMaxWorkers: 2 })).toBe(2);
@@ -144,7 +153,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   });
 
   it('starts the apps exactly once on an update that succeeds', () => {
-    expect(results.clean.status, results.clean.stdout).toBe(0);
+    expect(results.clean.status, updateOutcome(results.clean)).toBe(0);
     expect(pm2Calls(sandboxes.clean).filter(c => c.startsWith('start ecosystem.config.cjs'))).toHaveLength(1);
     expect(results.clean.stdout).toContain('STEP:restart:done:');
     expect(results.clean.stdout).toMatch(/Post-health setup hook [a-f0-9]{40}/);
@@ -161,7 +170,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   });
 
   it('restarts the daemon for an explicit repair and verifies both settings including the existing override', () => {
-    expect(results.privacyRepair.status, results.privacyRepair.stdout).toBe(0);
+    expect(results.privacyRepair.status, updateOutcome(results.privacyRepair)).toBe(0);
     expect(pm2Calls(sandboxes.privacyRepair).filter(call => call === 'update')).toHaveLength(1);
     expect(results.privacyRepair.stdout).toContain('STEP:pm2-privacy:done:');
     expect(JSON.parse(readFileSync(sandboxes.privacyRepair.daemonEnv, 'utf8'))).toEqual({
@@ -344,7 +353,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
       const box = await makeSandbox({ failAfterDelete: false, verified: true, browserStatus });
       try {
         const result = await runUpdate(box, { automatic: true });
-        expect(result.status, result.stdout).toBe(0);
+        expect(result.status, updateOutcome(result)).toBe(0);
         expect(pm2Calls(box).includes('start ecosystem.config.cjs --only portos-browser')).toBe(browserStatus === 'missing');
         expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
       } finally {

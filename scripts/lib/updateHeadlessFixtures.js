@@ -477,6 +477,16 @@ function terminatePosixTree(rootPid, killSignal) {
   try { process.kill(rootPid, killSignal); } catch { /* already exited */ }
 }
 
+/**
+ * Assertion message for an updater run. The raw stdout opens with the first `STEP:waiting` line, so a bare
+ * stdout message reads as a step assertion even when the real failure is the exit status; lead with the
+ * status and signal and keep only the last lines, where the stop shows.
+ */
+export function updateOutcome({ status, signal, stdout }) {
+  const tail = String(stdout).split(/\r?\n/).slice(-25).join('\n');
+  return `updater exited with status ${status}${signal ? ` (signal ${signal})` : ''}; last output:\n${tail}`;
+}
+
 export function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead } = {}) {
   if (signal?.aborted) return Promise.reject(abortError('Updater run aborted before start'));
   return new Promise((resolve, reject) => {
