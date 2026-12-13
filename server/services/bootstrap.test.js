@@ -64,6 +64,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       drainLayaWorkerStops: vi.fn(asyncNoop),
       stopGuardCandidateWorker: vi.fn(),
       drainGuardCandidateWorkerStops: vi.fn(asyncNoop),
+      drainRealtimeSidecarStops: vi.fn(asyncNoop),
       stopAvatarForShutdown: vi.fn(),
       stopAuk: vi.fn(),
       stopFineTuning: vi.fn(),
@@ -533,6 +534,7 @@ const registerAllTestShutdownHooks = () => {
   registerShutdownHook('guardCandidateWorker:drain', steps.drainGuardCandidateWorkerStops);
   registerShutdownHook('avatarRuntime:stop', steps.stopAvatarForShutdown);
   registerShutdownHook('realtimeSidecar:stop', asyncNoop);
+  registerShutdownHook('realtimeSidecar:drain', steps.drainRealtimeSidecarStops);
   registerShutdownHook('aukRuntime:stop', steps.stopAuk);
   registerShutdownHook('voiceFineTuning:stop', steps.stopFineTuning);
   registerShutdownHook('runtimeInstall:cancel', asyncNoop);
@@ -707,10 +709,11 @@ describe('signal-driven shutdown', () => {
     const worker = hold(steps.drainLayaWorkerStops);
     const candidate = hold(steps.drainGuardCandidateWorkerStops);
     const capture = hold(steps.drainMediaCaptureStops);
+    const realtime = hold(steps.drainRealtimeSidecarStops);
     const { signal, exit, io, httpServer } = registerTestShutdown();
     const stopping = signal();
 
-    await Promise.all([sidecar.entered, worker.entered, candidate.entered, capture.entered]);
+    await Promise.all([sidecar.entered, worker.entered, candidate.entered, capture.entered, realtime.entered]);
     expect(steps.stopJevSidecar).toHaveBeenCalledBefore(io.close);
     expect(steps.stopLayaWorker).toHaveBeenCalledBefore(io.close);
     expect(steps.stopGuardCandidateWorker).toHaveBeenCalledBefore(io.close);
@@ -730,6 +733,9 @@ describe('signal-driven shutdown', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(exit).not.toHaveBeenCalled();
     capture.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exit).not.toHaveBeenCalled();
+    realtime.release();
     await stopping;
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
   });
