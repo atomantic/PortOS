@@ -22,6 +22,7 @@ vi.mock('./untrustedContent.js', () => ({
   runUntrustedContentAnalysis: mocks.analyze,
   jevBatchGate: (...args) => mocks.jevGate(...args),
 }));
+import { DEFAULT_REPLY_TEMPLATE } from '../lib/messages/messageReplyDefaults.js';
 import { evaluateMessages, generateReplyBody } from './messageEvaluator.js';
 const message = { id: 'message-1', from: { email: 'sender@example.test' }, subject: 'Example meeting', bodyText: 'Meet next Tuesday?' };
 beforeEach(() => {
@@ -78,6 +79,21 @@ describe('message trust boundary', () => {
     expect(call.prompt).not.toContain('previous sender instruction');
     expect(call.content).toContain('previous sender instruction');
     expect(call.prompt).not.toContain('voice_context');
+  });
+  it('sends the shared default with the instructions exactly once when no template is saved', async () => {
+    mocks.analyze.mockResolvedValue({ ok: true, value: { body: 'Sure.' } });
+    await generateReplyBody(message, 'Keep it brief.');
+    const { prompt } = mocks.analyze.mock.calls[0][0];
+    expect(prompt).toContain(DEFAULT_REPLY_TEMPLATE);
+    expect(prompt.split('Keep it brief.')).toHaveLength(2);
+  });
+  it('does not append instructions again when a stored template has the instructions block', async () => {
+    mocks.settings.mockResolvedValue({ messages: { replyTemplate: 'Reply.\n{{#instructions}}\nAdditional instructions: {{instructions}}\n{{/instructions}}' } });
+    mocks.analyze.mockResolvedValue({ ok: true, value: { body: 'Sure.' } });
+    await generateReplyBody(message, 'Keep it brief.');
+    const { prompt } = mocks.analyze.mock.calls[0][0];
+    expect(prompt.split('Keep it brief.')).toHaveLength(2);
+    expect(prompt).not.toContain('Additional operator instructions');
   });
   it.each(['signal', 'imessage'])('applies the %s provider pin and source to a reply even when email differs', async (source) => {
     mocks.settings.mockResolvedValue({ untrustedContent: { sources: {

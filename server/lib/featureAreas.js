@@ -454,6 +454,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{messages,message,contacts,telegram}*',
       'server/lib/{message,telegram}*',
+      'server/lib/messages/**',
       'server/services/{message,contacts,telegram,gmail,discord,whatsapp}*',
       'server/services/messageBridges/**',
       'client/src/pages/Messages*',

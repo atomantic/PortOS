@@ -24,24 +24,12 @@ import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAu
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSlackOAuthReturn } from './slackOAuth.js';
 import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
+import { DEFAULT_REPLY_TEMPLATE } from '../../../../server/lib/messages/messageReplyDefaults.js';
 import BridgePairingPanel from './BridgePairingPanel';
 
 const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare, whatsapp: MessageSquare, imessage: MessageSquare };
 const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal', whatsapp: 'WhatsApp', imessage: 'iMessage' };
 const BRIDGE_TYPES = new Set(BRIDGE_ACCOUNT_TYPES);
-
-const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
-
-From: {{from}}
-Subject: {{subject}}
-Body:
-{{body}}
-
-{{#instructions}}
-Additional instructions: {{instructions}}
-{{/instructions}}
-
-Write a professional, concise reply. Match the tone of the original message.`;
 
 export default function ConfigTab({ accounts, setAccounts, accountsUnavailable = false }) {
   const [showForm, setShowForm] = useState(false);
