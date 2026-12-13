@@ -320,6 +320,44 @@ describe('persistent mind workspace preflight', () => {
     expect(preflight.reviewers.required).toMatchObject({ configured: 1, available: 0, unavailable: 1, status: 'unavailable' });
   });
 
+  it('reports a provider-backed reviewer from its review transport instead of leaving it unknown', async () => {
+    await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
+    const dependencies = createDependencies();
+    dependencies.getCodeReviewDefaults.mockResolvedValue({
+      reviewers: ['provider:capable-cli', 'provider:no-transport', 'provider:not-listed'],
+      usernames: [],
+      optionalReviewers: ['provider:no-transport', 'provider:not-listed'],
+    });
+    dependencies.getProviderReviewCapability = vi.fn(async () => ({
+      capable: new Set(['provider:capable-cli']),
+      unsupported: { 'provider:no-transport': 'REVIEWER_UNSUPPORTED' },
+    }));
+    const preflight = await readPersistentMindWorkspacePreflight(appFor(repoPath), { now: 2_700, dependencies });
+
+    expect(preflight.reviewers.required).toMatchObject({ configured: 1, available: 1, status: 'ready' });
+    expect(preflight.reviewers.optional).toMatchObject({ configured: 2, unavailable: 1, unknown: 1 });
+    expect(assessPersistentMindWorkspaceReadiness(preflight, ['reviewers']).blockers).toEqual([]);
+  });
+
+  it('treats a newer patch of an exact engine pin as compatible drift, not a broken workspace', async () => {
+    await writeManifest(repoPath, 'package.json', { engines: { bun: '1.4.4' } });
+    const dependencies = createDependencies();
+    for (const [actual, status, drift] of [
+      ['1.4.4', 'compatible', undefined],
+      ['1.4.5', 'compatible', 'newer-patch'],
+      ['1.4.3', 'incompatible', undefined],
+      ['1.5.0', 'incompatible', undefined],
+    ]) {
+      const snapshot = await readPersistentMindWorkspacePreflight(appFor(repoPath), {
+        force: true,
+        dependencies,
+        runtime: { packageManagerVersions: { bun: actual } },
+      });
+      expect(snapshot.workspaces[0].engines.packageManager, `bun ${actual}`).toMatchObject({ name: 'bun', required: '1.4.4', actual, status });
+      expect(snapshot.workspaces[0].engines.packageManager.drift).toBe(drift);
+    }
+  });
+
   it('shares the reviewer defaults and CLI probe across a bounded app batch', async () => {
     await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
     const dependencies = createDependencies();

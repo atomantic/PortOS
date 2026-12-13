@@ -253,6 +253,28 @@ describe('assemblePersistentMindContext', () => {
     expect(assemblePersistentMindContext({ events: history, rollups: [readyRollup], recentEventLimit: 2, promptVersion: PERSISTENT_MIND_ROLLUP_PROMPT_VERSION + 1 }).summaryState)
       .toBe('stale');
   });
+
+  it('reports a failure a later ready rollup covers as ready, and an unsealed tail as pending', () => {
+    const superseded = buildPersistentMindRollup({
+      id: 'failed-early',
+      status: 'failed',
+      error: 'provider returned no text',
+      source: source(history.slice(0, 2)),
+    });
+    expect(assemblePersistentMindContext({ events: history, rollups: [superseded, readyRollup], recentEventLimit: 2 }).summaryState)
+      .toBe('ready');
+    // The ready rollup covers 1-3; a one-event window leaves event 4 unsealed.
+    expect(assemblePersistentMindContext({ events: history, rollups: [superseded, readyRollup], recentEventLimit: 1 }).summaryState)
+      .toBe('pending');
+    const uncovered = buildPersistentMindRollup({
+      id: 'failed-late',
+      status: 'failed',
+      error: 'provider returned no text',
+      source: source(history.slice(0, 4)),
+    });
+    expect(assemblePersistentMindContext({ events: history, rollups: [uncovered, readyRollup], recentEventLimit: 1 }).summaryState)
+      .toBe('failed');
+  });
 });
 
 describe('per-call execution receipts in the replay projection', () => {
