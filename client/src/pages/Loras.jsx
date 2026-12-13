@@ -137,13 +137,13 @@ export default function Loras() {
     refreshSuggestions();
   }, [view, refreshSuggestions]);
 
-  // The measurement lives in the LIST, not in the card. The Installed section
-  // swaps between LoraGrid and InstalledGroups when the media filter changes,
-  // which unmounts every card — a badge held only in card state would vanish
-  // right after the user ran the check. The server has cached the same report in
-  // the sidecar, so this just keeps the page consistent without a refetch.
-  const handleMeasured = useCallback((filename, effectReport) => {
-    setLoras((prev) => prev.map((l) => (l.filename === filename ? { ...l, effectReport } : l)));
+  // Effect measurements and name/scale edits live in the LIST, not in the card.
+  // The Installed section swaps between LoraGrid and InstalledGroups when the
+  // media filter changes, which unmounts every card — a value held only in card
+  // state would vanish right after the user changed it. The server has saved the
+  // same fields in the sidecar, so this keeps the page consistent without a refetch.
+  const handleUpdated = useCallback((filename, fields) => {
+    setLoras((prev) => prev.map((l) => (l.filename === filename ? { ...l, ...fields } : l)));
   }, []);
 
   const handleDelete = async (filename) => {
@@ -288,8 +288,8 @@ export default function Loras() {
               render it flat. */}
           {visibleLoras.length > 0 && (
             mediaFilter === 'all'
-              ? <InstalledGroups loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onMeasured={handleMeasured} deleteConfirm={deleteConfirm} />
-              : <LoraGrid loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onMeasured={handleMeasured} deleteConfirm={deleteConfirm} />
+              ? <InstalledGroups loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onUpdated={handleUpdated} deleteConfirm={deleteConfirm} />
+              : <LoraGrid loras={visibleLoras} deleting={deleting} onDelete={handleDelete} onUpdated={handleUpdated} deleteConfirm={deleteConfirm} />
           )}
         </div>
       )}

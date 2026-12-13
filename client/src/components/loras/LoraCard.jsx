@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Trash2, ExternalLink, Sparkles, Activity } from '../icons';
+import { Trash2, ExternalLink, Sparkles, Activity, Pencil, Check } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { formatBytes } from '../../lib/formatters';
 import { isVideoLoraFamily } from '../../lib/runnerFamilies';
 import { LORA_EFFECT_STATUSES, loraEffectDetail, loraEffectBadge } from '../../lib/loraEffect';
-import { probeLoraEffect } from '../../services/apiImageVideo.js';
+import { probeLoraEffect, updateLora } from '../../services/apiImageVideo.js';
 import { RUNNER_BADGE_CLASS, RUNNER_LABEL } from './loraDisplay';
 
 // Responsive grid of installed LoRA cards. Extracted so the Installed section
 // can render either one flat grid (filtered view) or several grouped grids
 // (the "All" view) without duplicating the grid markup.
-export function LoraGrid({ loras, deleting, onDelete, onMeasured, deleteConfirm }) {
+export function LoraGrid({ loras, deleting, onDelete, onUpdated, deleteConfirm }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
       {loras.map((lora) => (
@@ -21,7 +21,7 @@ export function LoraGrid({ loras, deleting, onDelete, onMeasured, deleteConfirm 
           key={lora.filename}
           lora={lora}
           onDelete={() => onDelete(lora.filename)}
-          onMeasured={onMeasured}
+          onUpdated={onUpdated}
           deleting={deleting === lora.filename}
           deleteConfirm={deleteConfirm}
         />
@@ -34,7 +34,7 @@ export function LoraGrid({ loras, deleting, onDelete, onMeasured, deleteConfirm 
 // with a labeled header mirroring the suggestion panel's grouping. Empty groups
 // are omitted. Video is listed first (fewer, and the source of the layout
 // confusion this grouping resolves).
-export function InstalledGroups({ loras, deleting, onDelete, onMeasured, deleteConfirm }) {
+export function InstalledGroups({ loras, deleting, onDelete, onUpdated, deleteConfirm }) {
   const video = loras.filter((l) => isVideoLoraFamily(l.runnerFamily));
   const image = loras.filter((l) => !isVideoLoraFamily(l.runnerFamily));
   const groups = [
@@ -49,7 +49,7 @@ export function InstalledGroups({ loras, deleting, onDelete, onMeasured, deleteC
             <h3 className="text-sm font-medium text-gray-300">{g.label}</h3>
             <span className="text-xs text-gray-600">{g.items.length}</span>
           </div>
-          <LoraGrid loras={g.items} deleting={deleting} onDelete={onDelete} onMeasured={onMeasured} deleteConfirm={deleteConfirm} />
+          <LoraGrid loras={g.items} deleting={deleting} onDelete={onDelete} onUpdated={onUpdated} deleteConfirm={deleteConfirm} />
         </div>
       ))}
     </div>
@@ -78,7 +78,81 @@ function LoraPreview({ url, trained }) {
   );
 }
 
-function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
+// Inline edit of the sidecar fields the card shows. A failed save keeps the
+// typed values and names the server's reason.
+function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
+  const [name, setName] = useState(displayName);
+  const [scale, setScale] = useState(String(lora.recommendedScale ?? 1));
+  const [saving, setSaving] = useState(false);
+  const idBase = `lora-edit-${lora.filename}`;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    const recommendedScale = Number(scale);
+    if (!trimmed) { toast.error('Name is required'); return; }
+    if (scale.trim() === '' || !Number.isFinite(recommendedScale) || recommendedScale < 0 || recommendedScale > 2) {
+      toast.error('Recommended scale must be between 0 and 2');
+      return;
+    }
+    setSaving(true);
+    const saved = await updateLora(lora.filename, { name: trimmed, recommendedScale }, { silent: true })
+      .catch((err) => { toast.error(err?.message || `Could not save ${displayName}`); return null; });
+    setSaving(false);
+    if (!saved) return;
+    toast.success(`Saved ${saved.name ?? trimmed}`);
+    onSaved({ name: saved.name ?? trimmed, recommendedScale: saved.recommendedScale ?? recommendedScale });
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-auto space-y-2">
+      <div>
+        <label htmlFor={`${idBase}-name`} className="block text-[11px] text-gray-400 mb-1">Name</label>
+        <input
+          id={`${idBase}-name`}
+          type="text"
+          value={name}
+          maxLength={200}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
+        />
+      </div>
+      <div>
+        <label htmlFor={`${idBase}-scale`} className="block text-[11px] text-gray-400 mb-1">Recommended scale</label>
+        <input
+          id={`${idBase}-scale`}
+          type="number"
+          min="0"
+          max="2"
+          step="0.05"
+          value={scale}
+          onChange={(e) => setScale(e.target.value)}
+          className="w-28 px-2 py-1.5 bg-port-bg border border-port-border rounded text-sm text-white font-mono focus:border-port-accent focus:outline-hidden"
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-[44px] pointer-fine:sm:min-h-9 inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-50"
+        >
+          {saving ? <BrailleSpinner /> : <Check size={12} />} Save
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="min-h-[44px] pointer-fine:sm:min-h-9 px-3 py-1.5 rounded border border-port-border text-xs text-gray-300 hover:text-white disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function LoraCard({ lora, onDelete, onUpdated, deleting, deleteConfirm }) {
+  const [editing, setEditing] = useState(false);
   const family = lora.runnerFamily;
   const familyLabel = family ? (RUNNER_LABEL[family] || family) : 'Unsupported base';
   const badgeClass = family ? (RUNNER_BADGE_CLASS[family] || 'bg-gray-600/20 text-gray-300 border-gray-500/30') : 'bg-port-warning/20 text-port-warning border-port-warning/30';
@@ -100,7 +174,7 @@ function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
   const displayName = lora.name || lora.filename;
 
   // Read straight off the server's CACHED report (listLorasFull never probes) — an
-  // explicit re-check hands the new one to `onMeasured`, which updates the list
+  // explicit re-check hands the new one to `onUpdated`, which updates the list
   // entry, so the badge survives this card being unmounted by a filter change.
   const effect = lora.effectReport || null;
   const [checkingEffect, setCheckingEffect] = useState(false);
@@ -109,7 +183,7 @@ function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
     setCheckingEffect(true);
     await probeLoraEffect(lora.filename, { force: true, silent: true })
       .then((report) => {
-        onMeasured?.(lora.filename, report);
+        onUpdated?.(lora.filename, { effectReport: report });
         const summary = loraEffectDetail(report);
         if (report?.status === LORA_EFFECT_STATUSES.ZERO) {
           toast.error(`${displayName} has no measurable effect — a render would look as if it were off`);
@@ -179,7 +253,17 @@ function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
         {/* Armed state replaces the whole action row instead of squeezing the
             confirm pair in beside Test/Civitai — a narrow card (or a phone at
             one column) has no room for both, and the row would wrap. */}
-        {confirming ? (
+        {editing ? (
+          <LoraEditForm
+            lora={lora}
+            displayName={displayName}
+            onCancel={() => setEditing(false)}
+            onSaved={(fields) => {
+              onUpdated?.(lora.filename, fields);
+              setEditing(false);
+            }}
+          />
+        ) : confirming ? (
           <div className="mt-auto">
             <ConfirmButtonPair
               prompt="Delete file?"
@@ -232,6 +316,14 @@ function LoraCard({ lora, onDelete, onMeasured, deleting, deleteConfirm }) {
               aria-label={`Check effect of ${displayName}`}
             >
               {checkingEffect ? <BrailleSpinner /> : <Activity size={14} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-400 hover:text-gray-200 p-1.5 rounded hover:bg-port-bg"
+              title={`Edit ${displayName}`} aria-label={`Edit ${displayName}`}
+            >
+              <Pencil size={14} />
             </button>
             <button
               onClick={() => deleteConfirm.requestDelete(lora.filename)}

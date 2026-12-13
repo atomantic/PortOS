@@ -16,6 +16,7 @@ import Loras from './Loras';
 import {
   listLorasFull,
   deleteLoraFull,
+  updateLora,
   installLoraFromHuggingfaceStream,
   probeLoraEffect,
   previewLoraInstall,
@@ -35,6 +36,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
   })),
   installLoraFromHuggingfaceStream: vi.fn(),
   deleteLoraFull: vi.fn(),
+  updateLora: vi.fn(),
   getCivitaiAuth: vi.fn(async () => ({ hasKey: false, source: 'none' })),
   setCivitaiAuth: vi.fn(),
   clearCivitaiAuth: vi.fn(),
@@ -422,6 +424,55 @@ describe('Loras installed-card delete confirmation', () => {
     await waitFor(() => expect(deleteLoraFull).toHaveBeenCalled());
     expect(await screen.findByLabelText('Delete Example LoRA')).toBeInTheDocument();
     expect(screen.getByText('Example LoRA')).toBeInTheDocument();
+  });
+});
+
+describe('Loras installed-card edit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listLorasFull.mockResolvedValue([LORA]);
+  });
+
+  const editTo = async (name, scale) => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Example LoRA' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText('Recommended scale'), { target: { value: scale } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+
+  it('saves the name and recommended scale and shows them on the card', async () => {
+    updateLora.mockResolvedValue({ filename: LORA.filename, name: 'Renamed LoRA', recommendedScale: 0.6 });
+    await editTo('Renamed LoRA', '0.6');
+
+    await waitFor(() => expect(updateLora).toHaveBeenCalledWith(
+      'example-lora.safetensors', { name: 'Renamed LoRA', recommendedScale: 0.6 }, { silent: true },
+    ));
+    expect(await screen.findByText('Renamed LoRA')).toBeInTheDocument();
+    expect(screen.getByText('0.60')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(listLorasFull).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the typed values and shows the server message when the save is refused', async () => {
+    const toast = (await import('../components/ui/Toast')).default;
+    updateLora.mockRejectedValue(new Error('LoRA not found: example-lora.safetensors'));
+    await editTo('Renamed LoRA', '0.6');
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('LoRA not found: example-lora.safetensors'));
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed LoRA');
+    expect(screen.getByLabelText('Recommended scale')).toHaveValue(0.6);
+  });
+
+  it('cancels without saving', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Example LoRA' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Unsaved' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(updateLora).not.toHaveBeenCalled();
+    expect(screen.getByText('Example LoRA')).toBeInTheDocument();
+    expect(screen.queryByText('Unsaved')).not.toBeInTheDocument();
   });
 });
 
