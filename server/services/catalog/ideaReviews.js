@@ -129,10 +129,11 @@ export async function checkQueuedIdeaReviews() {
       WHERE r.status = 'queued' AND i.type = 'idea' AND NOT i.deleted
       ORDER BY r.requested_at, r.ingredient_id LIMIT 1`);
     if (!job) return;
-    const { maintenance } = await import('../../lib/maintenanceAdmission.js');
+    const { maintenance, isMaintenanceHold } = await import('../../lib/maintenanceAdmission.js');
     if (maintenance.held()) return;
     const provider = await inklingProvider();
     if (!provider) return;
+    // A hold that lands after the check refuses admission; the job stays queued for the next tick.
     await maintenance.run('provider', 'Catalog idea assessment', async () => {
       const input = buildIdeaReviewInput(job);
       let status = 'stale';
@@ -154,6 +155,9 @@ export async function checkQueuedIdeaReviews() {
         WHERE ingredient_id = $1 AND digest = $2 AND status = 'queued'`,
       [job.id, job.digest, status, result ? toPgJson(result) : null]);
       if (rowCount) emitToOperators('catalog:idea-review-changed', { id: job.id });
+    }).catch(err => {
+      if (!isMaintenanceHold(err)) throw err;
+      console.log(`⏸️ Catalog idea assessment deferred: ${err.code}`);
     });
   } finally {
     running = false;

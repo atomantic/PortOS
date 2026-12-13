@@ -87,6 +87,9 @@ vi.mock('../services/apiCatalog', () => ({
   removeCatalogPointerSheet: vi.fn(),
   refineCatalogMedia: vi.fn(async () => ({ sentPrompt: 'Example reference refinement' })),
   updateCatalogIngredientMediaLibrary: vi.fn(async () => ({})),
+  getCatalogIdeaReview: vi.fn(async () => ({ rating: null, ready: false, assessment: null, status: null })),
+  saveCatalogIdeaRating: vi.fn(),
+  queueCatalogIdeaReview: vi.fn(),
 }));
 
 // Universe-delegated sheet renders announce completion on this broadcast.

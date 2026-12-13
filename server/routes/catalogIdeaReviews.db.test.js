@@ -13,7 +13,11 @@ import ingredients from './catalogIngredients.js';
 
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
-vi.mock('../lib/maintenanceAdmission.js', () => ({ maintenance: { held: () => false, run: (_kind, _label, run) => run() } }));
+const runAdmitted = vi.hoisted(() => vi.fn((_kind, _label, run) => run()));
+vi.mock('../lib/maintenanceAdmission.js', () => ({
+  maintenance: { held: () => false, run: runAdmitted },
+  isMaintenanceHold: err => err?.code === 'MAINTENANCE_HELD',
+}));
 
 const id = `idea-test-${randomUUID()}`;
 const route = `/api/catalog/ingredients/${id}/idea-review`;
@@ -71,5 +75,13 @@ describe('Catalog idea assessment', () => {
     runPromptThroughProvider.mockResolvedValue({ text: '{"score":9}' });
     await checkQueuedIdeaReviews();
     expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ rating: 3, ready: true, status: 'failed', assessment: null });
+
+    // A maintenance hold that lands after the pre-check defers the job instead of failing it.
+    await expectStatus(request(app).post(`${route}/queue`).send({}), 202);
+    runPromptThroughProvider.mockClear();
+    runAdmitted.mockRejectedValueOnce(Object.assign(new Error('held'), { code: 'MAINTENANCE_HELD' }));
+    await checkQueuedIdeaReviews();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ status: 'queued' });
   });
 });
