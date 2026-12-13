@@ -197,7 +197,7 @@ it('retires a blocked review follow-up when the forge confirms its PR is already
 it.each([
   ['existingBranch', { existingBranch: 'claim/issue-9' }],
   ['resumeWorktreePath', { resumeWorktreePath: '/tmp/example-worktree' }],
-  ['operator hold', { prStaysOpen: true }],
+  ['operator hold', { reviewLoopLeaveOpen: true }],
   ['read-only', { readOnly: true }],
 ])('keeps a merged-PR follow-up that carries %s', async (_label, extra) => {
   const task = {
