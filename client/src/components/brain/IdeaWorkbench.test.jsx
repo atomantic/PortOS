@@ -46,6 +46,13 @@ describe('Idea Workbench', () => {
     }, { silent: true });
   });
 
+  it('shows why a failed draft did not finish', async () => {
+    api.getIdeaWorkbenchDraft.mockResolvedValue({ ...draft, status: 'failed', output: null,
+      failure_reason: 'Draft input is about 20000 tokens (80000 characters), over the 16000-token Workbench limit.' });
+    render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('about 20000 tokens (80000 characters), over the 16000-token Workbench limit');
+  });
+
   it('opens the exact result from the Review Hub link and queues a separate revision', async () => {
     render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
     expect(await screen.findByText('Take a seat.')).toBeInTheDocument();

@@ -98,8 +98,14 @@ async function inklingProvider() {
   return provider?.enabled && isSplashApiPreset(provider) && splashPresetOffersInkling(provider) ? provider : null;
 }
 
-function canAssess(input) {
-  return input.hasText && estimateTokens(input.prompt) <= 16_000;
+const REVIEW_TOKEN_LIMIT = 16_000;
+
+/** Why an idea cannot be assessed, with the measured size and the limit; null when it can. */
+function assessRefusal(input) {
+  if (!input.hasText) return { reason: 'no-text' };
+  const tokens = estimateTokens(input.prompt);
+  return tokens > REVIEW_TOKEN_LIMIT
+    ? { reason: 'over-limit', tokens, characters: input.prompt.length, limit: REVIEW_TOKEN_LIMIT } : null;
 }
 
 async function requireInklingProvider() {
@@ -125,8 +131,13 @@ async function enqueueReviews(inputs) {
 export async function queueIdeaReview(id) {
   const input = buildIdeaReviewInput(await idea(id));
   await assertCatalogIdentityWritable(id);
-  if (!canAssess(input)) {
-    throw new ServerError('Add idea text, or shorten it before requesting an assessment.', { status: 400 });
+  const refusal = assessRefusal(input);
+  if (refusal?.reason === 'no-text') {
+    throw new ServerError('Add idea text before requesting an assessment.', { status: 400, code: 'IDEA_REVIEW_NO_TEXT' });
+  }
+  if (refusal) {
+    throw new ServerError(`This idea is about ${refusal.tokens} tokens (${refusal.characters} characters) as sent to the reviewer, over the ${refusal.limit}-token limit; shorten it before requesting an assessment.`,
+      { status: 400, code: 'IDEA_REVIEW_OVER_LIMIT' });
   }
   await requireInklingProvider();
   await enqueueReviews([{ id, digest: input.digest }]);
@@ -140,10 +151,18 @@ export async function queueSelectedIdeaReviews(ids) {
     "SELECT id, name, payload FROM catalog_ingredients WHERE id = ANY($1::text[]) AND type = 'idea' AND NOT deleted", [uniqueIds],
   );
   const access = await getCatalogIdentityAccessForIds(rows.map(row => row.id));
-  const inputs = rows.filter(row => access.get(row.id)?.writable !== false)
-    .map(row => ({ id: row.id, ...buildIdeaReviewInput(row) })).filter(canAssess);
+  const found = new Set(rows.map(row => row.id));
+  const skippedIdeas = uniqueIds.filter(id => !found.has(id)).map(id => ({ id, title: null, reason: 'not-found' }));
+  const inputs = [];
+  for (const row of rows) {
+    if (access.get(row.id)?.writable === false) { skippedIdeas.push({ id: row.id, title: row.name, reason: 'not-editable' }); continue; }
+    const input = { id: row.id, ...buildIdeaReviewInput(row) };
+    const refusal = assessRefusal(input);
+    if (refusal) skippedIdeas.push({ id: row.id, title: row.name, ...refusal });
+    else inputs.push(input);
+  }
   const queued = await enqueueReviews(inputs);
-  return { queued, alreadyCurrent: inputs.length - queued, skipped: uniqueIds.length - inputs.length };
+  return { queued, alreadyCurrent: inputs.length - queued, skipped: skippedIdeas.length, skippedIdeas };
 }
 
 let running = false;

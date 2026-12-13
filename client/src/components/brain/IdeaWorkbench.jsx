@@ -111,7 +111,7 @@ function DraftDetail({ id, linkTo, refreshList }) {
       <h3 className="break-words font-semibold">{draft.title} · v{draft.version}</h3>
       <p className="text-sm text-port-text-muted">{STATUSES[draft.status]} · {draft.request.model}</p>
     </header>
-    {draft.status === 'failed' && <p>A response wasn’t saved. Check that the selected provider and model are available, then request a new version or park it.</p>}
+    {draft.status === 'failed' && <p role="alert">{draft.failure_reason ?? 'A response wasn’t saved.'} Check the idea and the selected provider and model, then request a new version or park it.</p>}
     {draft.output && <div className="whitespace-pre-wrap break-words">{draft.output}</div>}
     {draft.parent_id && <Link className="text-port-accent" to={draftUrl(draft.parent_id)}>Previous version</Link>}
     <details>

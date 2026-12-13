@@ -429,6 +429,33 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
     expect(sentToModel).toContain(`AT MOST ${REACTOR_MAX_PROMPT_LENGTH} characters`);
   });
 
+  it('names every field it shortened when the model overshoots the ceilings', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'openai', type: 'api', enabled: true, defaultModel: 'gpt-test' });
+    mockRunnerSuccess(runner.executeApiRun, JSON.stringify({
+      prompt: 'A fog bank over a still harbor. '.repeat(300),
+      negativePrompt: 'No people on the dock. '.repeat(400),
+      rationale: 'More atmosphere and calmer light. '.repeat(60),
+      changes: ['Added fog', 'x'.repeat(500), 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'],
+    }));
+
+    const result = await refineMediaPrompt({ kind: 'image', prompt: 'a harbor', providerId: 'openai' });
+
+    expect(result.truncatedFields).toEqual(['prompt', 'negativePrompt', 'rationale', 'changes']);
+    expect(result.truncated).toBe(true);
+    expect(result.promptLimit).toBe(8000);
+    expect(result.prompt.length).toBeLessThanOrEqual(8000);
+    expect(result.negativePrompt.length).toBeLessThanOrEqual(8000);
+    expect(result.rationale.length).toBeLessThanOrEqual(1200);
+    expect(result.changes).toHaveLength(8);
+  });
+
+  it('reports no shortened fields for an answer inside every ceiling', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'openai', type: 'api', enabled: true, defaultModel: 'gpt-test' });
+    mockRunnerSuccess(runner.executeApiRun, JSON.stringify({ prompt: 'a calm harbor', negativePrompt: 'crowds', rationale: 'Calmer.', changes: ['Calmer'] }));
+    const result = await refineMediaPrompt({ kind: 'image', prompt: 'a harbor', providerId: 'openai' });
+    expect(result.truncatedFields).toEqual([]);
+  });
+
   it('leaves a within-limit prompt untouched and reports no truncation', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'openai', type: 'api', enabled: true, defaultModel: 'gpt-test',

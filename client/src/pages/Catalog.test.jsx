@@ -20,6 +20,7 @@ vi.mock('../services/apiCatalog', () => ({
   getCatalogStats: vi.fn(),
   getCatalogFacets: vi.fn(),
   rerunCatalogMigration: vi.fn(),
+  queueSelectedCatalogIdeaReviews: vi.fn(),
   getCatalogExportUrl: ({ refKind, refId, format }) => `/api/catalog/export?refKind=${refKind}&refId=${refId}&format=${format}`,
 }));
 
@@ -61,6 +62,7 @@ import {
   getCatalogStats,
   getCatalogFacets,
   rerunCatalogMigration,
+  queueSelectedCatalogIdeaReviews,
 } from '../services/apiCatalog';
 import { listCatalogTypes } from '../services/apiCatalogTypes';
 import { __resetCatalogTypes } from '../hooks/useCatalogTypes.jsx';
@@ -110,6 +112,26 @@ beforeEach(() => {
 });
 
 describe('Catalog page', () => {
+  it('names each idea the batch assessment skipped and why', async () => {
+    listCatalogIngredients.mockResolvedValue({ items: [
+      { id: 'idea-1', name: 'Tide Clock', type: 'idea', payload: {}, tags: [] },
+      { id: 'idea-2', name: 'Paper Moon', type: 'idea', payload: {}, tags: [] },
+    ], nextOffset: 2 });
+    queueSelectedCatalogIdeaReviews.mockResolvedValue({ queued: 0, alreadyCurrent: 0, skipped: 2, skippedIdeas: [
+      { id: 'idea-1', title: 'Tide Clock', reason: 'over-limit', tokens: 20000, characters: 80000, limit: 16000 },
+      { id: 'idea-2', title: 'Paper Moon', reason: 'no-text' },
+    ] });
+    renderCatalog();
+    await screen.findByText('Tide Clock');
+    fireEvent.click(screen.getByLabelText('Select Tide Clock'));
+    fireEvent.click(screen.getByLabelText('Select Paper Moon'));
+    fireEvent.click(screen.getByRole('button', { name: 'Assess 2 with Inkling' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith(
+      'Queued 0 for local Inkling · 1 too long to review (limit 16000 tokens): Tide Clock · 1 with no text: Paper Moon',
+    );
+  });
+
   it('offers slice exports only when scoped to a universe or series', async () => {
     renderCatalog();
     await waitFor(() => expect(screen.getByText('Echo Saint')).toBeTruthy());

@@ -58,6 +58,16 @@ describe('PromptRefineModal video queue payload', () => {
     expect(generateVideo.mock.calls[0][0]).not.toHaveProperty('tiling');
   });
 
+  it('says which parts of the answer the server shortened', async () => {
+    vi.mocked(refineMediaPrompt).mockResolvedValue({
+      prompt: 'a paper boat', negativePrompt: 'crowds', rationale: 'Calmer.', truncatedFields: ['negativePrompt', 'rationale'],
+    });
+    render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('shortened: negativePrompt, rationale');
+  });
+
   it('retains a recognized tiling mode in the queue payload', async () => {
     await refineAndQueue(videoRecord('spatial'));
 

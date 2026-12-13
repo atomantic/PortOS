@@ -87,6 +87,38 @@ describe('nightly idea draft execution', () => {
     f.provider.models = ['new-default'];
     await checkIdeaWorkbench(inWindow);
     expect(f.run).not.toHaveBeenCalled();
-    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed');
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'Draft provider or model is no longer available.');
+  });
+
+  it('fails an over-limit draft with its size and the limit as the stored reason', async () => {
+    f.claim.mockResolvedValue({ ...draft, request: { ...draft.request, direction: 'Quiet and slow. '.repeat(5000) } });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await checkIdeaWorkbench(inWindow);
+    expect(f.run).not.toHaveBeenCalled();
+    const [, status, output, reason] = f.settle.mock.calls[0];
+    expect([status, output]).toEqual(['failed', null]);
+    expect(reason).toMatch(/about \d+ tokens \(\d+ characters\), over the 16000-token Workbench limit/);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('IDEA_DRAFT_OVER_LIMIT: Draft input is about'));
+    expect(error).not.toHaveBeenCalled();
+    log.mockRestore();
+    error.mockRestore();
+  });
+
+  it('stores a generic reason, never the provider error text, for an unrecognized failure', async () => {
+    f.run.mockRejectedValue(new Error('upstream said: request body {"secret":"sk-live"} rejected'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await checkIdeaWorkbench(inWindow);
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'The draft failed; see the server log.');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Idea Workbench draft failed: Error: upstream said'));
+    error.mockRestore();
+  });
+
+  it('stores the no-text reason when the provider returns nothing', async () => {
+    f.run.mockResolvedValue({ text: '  ' });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await checkIdeaWorkbench(inWindow);
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'The draft provider returned no text.');
+    error.mockRestore();
   });
 });

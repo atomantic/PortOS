@@ -1,7 +1,7 @@
 /** Explicitly queued, text-only Idea Workbench jobs. Execution never exposes host tools. */
 import { ServerError } from '../../lib/errorHandler.js';
 import { isCreativeRunSource, withCreativeLatitude } from '../../lib/creativeLatitude.js';
-import { estimateTokens } from '../../lib/contextBudget.js';
+import { estimateTokens, CONTENT_OVER_WINDOW_CODE } from '../../lib/contextBudget.js';
 import { applyModelAccess } from '../../lib/aiToolkit/internal/modelAccess.js';
 import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
 
@@ -12,6 +12,14 @@ const RECIPE = {
   research: 'Write a research brief. Separate known facts from unverified leads and list what to check next. Do not claim to have searched.',
   plan: 'Write a practical build plan with the smallest useful first delivery, dependencies, and verification.',
 };
+
+const INPUT_TOKEN_LIMIT = 16_000;
+const GENERIC_FAILURE = 'The draft failed; see the server log.';
+// Only these coded failures carry a message safe to show; anything else (a raw provider error can echo request details) gets the generic line.
+const HANDLED_CODES = new Set(['IDEA_DRAFT_PROVIDER', 'IDEA_DRAFT_OVER_LIMIT', CONTENT_OVER_WINDOW_CODE]);
+const SHOWN_CODES = new Set([...HANDLED_CODES, 'IDEA_DRAFT_NO_TEXT']);
+
+export const failureReasonFor = err => SHOWN_CODES.has(err?.code) ? err.message : GENERIC_FAILURE;
 
 const draftRunSource = kind => ['story', 'visual'].includes(kind) ? 'idea-workbench-creative' : 'idea-workbench-planning';
 
@@ -84,19 +92,23 @@ export async function checkIdeaWorkbench(now = new Date()) {
         }
         const prior = draft.parent_id ? await store.readDraft(draft.parent_id) : null;
         const prompt = buildIdeaDraftPrompt(draft, prior?.output);
-        if (estimateTokens(prompt) > 16_000) throw new Error('Draft input exceeds the Workbench input limit.');
+        const tokens = estimateTokens(prompt);
+        if (tokens > INPUT_TOKEN_LIMIT) {
+          throw new ServerError(`Draft input is about ${tokens} tokens (${prompt.length} characters), over the ${INPUT_TOKEN_LIMIT}-token Workbench limit; shorten the idea notes, direction or feedback.`, { code: 'IDEA_DRAFT_OVER_LIMIT' });
+        }
         if (!await store.updateRunningPrompt(draft.id, prompt)) return;
         const { runPromptThroughProvider } = await import('../promptRunner.js');
         startedAt = Date.now();
         const { text } = await runPromptThroughProvider({ provider, model, prompt,
           source: draftRunSource(draft.request.kind), toolFree: true, allowFallback: false, reportFailure: false });
-        if (typeof text !== 'string' || !text.trim()) throw new Error('Draft provider returned no text.');
+        if (typeof text !== 'string' || !text.trim()) throw new ServerError('The draft provider returned no text.', { code: 'IDEA_DRAFT_NO_TEXT' });
         await store.settleDraft(draft.id, 'ready', text);
       } catch (err) {
-        await store.settleDraft(draft.id, 'failed');
+        await store.settleDraft(draft.id, 'failed', null, failureReasonFor(err));
         const code = err.code ?? err.name;
-        if (code === 'IDEA_DRAFT_PROVIDER') console.log(`🧠 Idea Workbench draft held: ${code}`);
-        else console.error(`❌ Idea Workbench draft failed: ${code}`);
+        const detail = `${code}: ${String(err.message).replace(/\s+/g, ' ').slice(0, 300)}`;
+        if (HANDLED_CODES.has(err.code)) console.log(`🧠 Idea Workbench draft held: ${detail}`);
+        else console.error(`❌ Idea Workbench draft failed: ${detail}`);
       } finally {
         if (startedAt) await recordDomainUsage('brain', { actions: 1, ms: Date.now() - startedAt })
           .catch(err => console.error(`❌ Idea Workbench usage record failed: ${err.code ?? err.name}`));

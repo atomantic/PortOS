@@ -169,6 +169,8 @@ export const coreDdl = [
       UNIQUE (instance_id, idea_id, version),
       UNIQUE (instance_id, attempted_day)
     )`,
+    // Short coded reason a draft failed; never a raw provider error body.
+    `ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id)
       WHERE status IN ('queued', 'running', 'ready', 'failed')`,
     `CREATE INDEX IF NOT EXISTS idx_brain_idea_drafts_queue ON brain_idea_drafts (instance_id, status, created_at, id)`,

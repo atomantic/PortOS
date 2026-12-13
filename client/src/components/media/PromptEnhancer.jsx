@@ -57,10 +57,12 @@ export default function PromptEnhancer({
         if (setNegativePrompt && result.negativePrompt != null) {
           setNegativePrompt(result.negativePrompt);
         }
-        // Say so when the model overshot the backend's cap and the server had
-        // to cut the tail — otherwise the trim reads as the AI losing detail.
-        if (result.truncated) {
-          toast.warning(`Prompt enhanced, then trimmed to fit the ${maxPromptLength} character render limit`);
+        // Say so when the model overshot a cap and the server had to cut the
+        // tail — otherwise the trim reads as the AI losing detail.
+        const shortened = result.truncatedFields ?? (result.truncated ? ['prompt'] : []);
+        if (shortened.length) {
+          const limit = result.promptLimit ?? maxPromptLength;
+          toast.warning(`Prompt enhanced, then shortened: ${shortened.join(', ')}${shortened.includes('prompt') ? ` (prompt limit ${limit} characters)` : ''}`);
         } else {
           toast.success('Prompt enhanced!');
         }
