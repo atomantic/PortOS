@@ -389,6 +389,44 @@ describe('TextStagePanel', () => {
       expect(output).toHaveValue('My unsaved edits.');
     });
 
+    it('keeps unsaved text when a live re-read flips the stage to generating and then lands the result', async () => {
+      let resolveGenerate;
+      generatePipelineStage.mockReturnValue(new Promise((r) => { resolveGenerate = r; }));
+      const saved = makeIssue({ status: 'ready', output: 'Saved idea text.' });
+      const withStage = (overrides) => makeIssue({ output: 'Saved idea text.', ...overrides });
+      const { rerender } = renderPanel(saved);
+      const output = screen.getByPlaceholderText('output…');
+      await userEvent.clear(output);
+      await userEvent.type(output, 'My unsaved edits.');
+      await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+      await userEvent.click(screen.getByRole('button', { name: /Generate & compare/i }));
+
+      // pipeline-series:changed re-read: the server marked the stage generating.
+      const panel = (issue) => (
+        <TextStagePanel issue={issue} stageId="idea" seedPlaceholder="seed…" outputPlaceholder="output…" onStageUpdate={() => {}} />
+      );
+      rerender(panel(withStage({ status: 'generating' })));
+      expect(output).toHaveValue('My unsaved edits.');
+
+      // The re-read after the run finished lands before the POST resolves.
+      rerender(panel(withStage({ status: 'ready', output: 'Freshly generated text.' })));
+      expect(output).toHaveValue('My unsaved edits.');
+
+      await act(async () => resolveGenerate({
+        stage: { status: 'ready', input: '', output: 'Freshly generated text.', runHistory: [] },
+      }));
+      expect(await screen.findByRole('button', { name: /Keep my edits/i })).toBeInTheDocument();
+      expect(output).toHaveValue('My unsaved edits.');
+    });
+
+    it('still adopts a server-pushed output while the editor is clean', () => {
+      const { rerender } = renderPanel(makeIssue({ status: 'ready', output: 'Old text.' }));
+      rerender(
+        <TextStagePanel issue={makeIssue({ status: 'ready', output: 'Auto-run text.' })} stageId="idea" seedPlaceholder="seed…" outputPlaceholder="output…" onStageUpdate={() => {}} />,
+      );
+      expect(screen.getByPlaceholderText('output…')).toHaveValue('Auto-run text.');
+    });
+
     it('reviews edits typed while the generation was in flight', async () => {
       let resolveGenerate;
       generatePipelineStage.mockReturnValue(new Promise((r) => { resolveGenerate = r; }));
