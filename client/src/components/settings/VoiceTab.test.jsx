@@ -696,6 +696,24 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(localStorage.getItem('portos.voice.sfx')).toBe('1');
   });
 
+  it('edits and saves the Whisper vocabulary prompt and hands-free thresholds', async () => {
+    voiceApi.getVoiceConfig.mockResolvedValue({
+      ...structuredClone(config),
+      stt: { ...config.stt, engine: 'whisper', vocabularyPrompt: '' },
+      vad: { endOfSpeechMs: 700, minUtteranceMs: 250 },
+    });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Vocabulary prompt'), { target: { value: 'PortOS, Tailscale' } });
+    fireEvent.change(screen.getByLabelText('End-of-speech pause (ms)'), { target: { value: '1500' } });
+    fireEvent.change(screen.getByLabelText('Minimum speech (ms)'), { target: { value: '400' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalled());
+    const [sent] = voiceApi.updateVoiceConfig.mock.calls[0];
+    expect(sent.stt.vocabularyPrompt).toBe('PortOS, Tailscale');
+    expect(sent.vad).toEqual({ endOfSpeechMs: 1500, minUtteranceMs: 400 });
+    await act(async () => {});
+  });
+
   it('keeps the form dirty and reports the error when a save fails', async () => {
     voiceApi.updateVoiceConfig.mockRejectedValueOnce(new Error('disk full'));
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);

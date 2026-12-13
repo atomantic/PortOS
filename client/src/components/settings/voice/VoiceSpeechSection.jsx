@@ -267,6 +267,16 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
             />
           </FormField>
 
+          <FormField label="Vocabulary prompt" hint="Names and terms Whisper should favor. Leave blank to use the PortOS defaults.">
+            <input
+              type="text"
+              maxLength={4000}
+              value={cfg.stt.vocabularyPrompt || ''}
+              onChange={(e) => patch('stt.vocabularyPrompt', e.target.value)}
+              className={inputCls}
+            />
+          </FormField>
+
           <label className="flex items-start gap-3 cursor-pointer md:col-span-2">
             <input
               type="checkbox"
@@ -281,6 +291,22 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           </label>
         </>
       )}
+
+      {!guided && <DraftNumber min={100} max={5000} integer value={cfg.vad?.endOfSpeechMs ?? 700} onCommit={(ms) => patch('vad.endOfSpeechMs', ms)}>
+        {(field) => (
+          <FormField label="End-of-speech pause (ms)" hint="Silence that ends a hands-free or Voice Call turn. Raise it if you get cut off mid-sentence.">
+            <input type="number" step="50" className={inputCls} {...field} />
+          </FormField>
+        )}
+      </DraftNumber>}
+
+      {!guided && <DraftNumber min={50} max={5000} integer value={cfg.vad?.minUtteranceMs ?? 250} onCommit={(ms) => patch('vad.minUtteranceMs', ms)}>
+        {(field) => (
+          <FormField label="Minimum speech (ms)" hint="Shorter sounds are ignored in hands-free and Voice Call listening.">
+            <input type="number" step="50" className={inputCls} {...field} />
+          </FormField>
+        )}
+      </DraftNumber>}
     </>
   );
 }
