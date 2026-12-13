@@ -15,6 +15,7 @@ import { extname, join } from 'path';
 import { z } from '../lib/schema/index.js';
 import { readFile } from 'fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
+import { UUID_RE } from '../lib/fileCore.js';
 import { isTopLevelEntryName } from '../lib/pathSafety.js';
 import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
 import { stripImageSidecarLocalBytes } from '../lib/assetHash.js';
@@ -24,6 +25,7 @@ import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { ensureImageThumbnail } from '../lib/imageThumbnail.js';
 import { hostedAssetFallback } from './peer/peerHostedMedia.js';
+import { requireHostControl } from './authGate.js';
 
 // `acceptRanges` is set explicitly: the peer-sync receiver (services/sharing/peerSync.js)
 // relies on HTTP Range to resume partial asset downloads.
@@ -73,6 +75,25 @@ const writersRoomAssetsOnly = (req, res, next) => {
   next();
 };
 
+// Only player assets belong on this mount. A training run's metadata and
+// weights stay off the static surface, and source recordings require an operator.
+const voiceProfilesGate = (req, res, next) => {
+  if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
+  if (/^\/[^/]+\/benchmarks\/v\d+\/[^/]+\.wav$/.test(req.path)) return next();
+
+  const audition = /^\/[^/]+\/fine-tune\/([^/]+)\/[^/]+\/audition\.wav$/.exec(req.path);
+  if (audition && UUID_RE.test(audition[1])) return next();
+
+  const source = /^\/[^/]+\/source\/([^/]+)$/.exec(req.path);
+  if (source && /\.(wav|mp3|flac|m4a)$/i.test(source[1])) {
+    return requireHostControl(req, res, () => {
+      res.setHeader('Cache-Control', 'private, no-store');
+      next();
+    });
+  }
+  return res.status(404).end();
+};
+
 // Keyed by route so the mount ORDER stays owned by `ASSET_ROUTE_PREFIXES`. A key
 // missing there would never be mounted, so `assetMounts.test.js` pins the two together.
 const ASSET_DIRS = {
@@ -86,8 +107,6 @@ const ASSET_DIRS = {
   '/data/image-to-3d': () => PATHS.imageTo3d,
   '/data/audio': () => PATHS.audio,
   '/data/models': () => PATHS.models,
-  // Character editor exposes benchmark WAVs only; profile metadata stays behind
-  // its authenticated API.
   '/data/voice-profiles': () => PATHS.voiceProfiles,
   '/data/music': () => PATHS.music,
   '/data/brain-imports': () => PATHS.brainImportAssets,
@@ -140,6 +159,7 @@ const HOSTED_FALLBACK_ROUTES = new Set(['/data/images', '/data/videos', '/data/v
 const ASSET_GATES = {
   '/data/images': imageSidecarGate,
   '/data/image-thumbnails': imageThumbnailGate,
+  '/data/voice-profiles': voiceProfilesGate,
   '/data/writers-room/works': writersRoomAssetsOnly,
 };
 
