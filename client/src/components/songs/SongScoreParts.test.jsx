@@ -63,4 +63,18 @@ describe('SongScoreParts', () => {
       { silent: true },
     ));
   });
+
+  it('shows the sent prompt and its additions after deriving', async () => {
+    deriveRoundParts.mockResolvedValue({
+      scoreParts: [{ role: 'bass', label: 'Bass', score: 'C3:h G2:h' }],
+      sentPrompt: 'Arrange the stack.\n\n# Base melody\n| C4q |',
+      promptAdditions: [{ id: 'arranger-instructions', label: 'Arranger instructions', text: 'Arrange the stack.' }],
+    });
+    render(<SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={vi.fn()} />);
+    expect(screen.queryByText('Added to the prompt')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Derive with AI/i }));
+    expect(await screen.findByRole('button', { name: '+ Arranger instructions' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText(/# Base melody/)).toBeInTheDocument();
+  });
 });
