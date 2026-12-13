@@ -113,7 +113,11 @@ export async function evaluatePersistentMindCallAdmission({
     ? await resolvePersistentMindThinkingSession({ presetId: thinkingPresetId, selection: thinkingSelection, config: root?.config })
     : await resolvePersistentMindProfile(root?.config?.persistentMindProfile);
   if (!resolved.ok) {
-    return denial(resolved.error, DENIAL_STATUS.authorization, { requiresResubmission: resolved.requiresResubmission === true });
+    return denial(resolved.error, DENIAL_STATUS.authorization, {
+      requiresResubmission: resolved.requiresResubmission === true,
+      unavailableReason: resolved.unavailableReason || null,
+      retryAt: resolved.retryAt || null,
+    });
   }
   if ((resolved.provider?.id || null) !== (route?.providerId || null)
       || (resolved.model || null) !== (route?.model || null)

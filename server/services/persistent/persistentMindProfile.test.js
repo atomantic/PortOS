@@ -48,7 +48,14 @@ describe('resolvePersistentMindProfile', () => {
 
     mocks.provider = { id: 'local', models: ['reasoner'] };
     mocks.available = false;
-    await expect(resolvePersistentMindProfile(profile)).resolves.toEqual({ ok: false, error: 'offline' });
+    await expect(resolvePersistentMindProfile(profile)).resolves
+      .toEqual({ ok: false, error: 'offline', unavailableReason: null, retryAt: null });
+
+    mocks.status = { message: 'Usage limit exceeded', reason: 'usage-limit', estimatedRecovery: '2030-01-01T00:00:00.000Z' };
+    await expect(resolvePersistentMindProfile(profile)).resolves.toEqual({
+      ok: false, error: 'Usage limit exceeded', unavailableReason: 'usage-limit', retryAt: '2030-01-01T00:00:00.000Z',
+    });
+    mocks.status = { message: 'offline' };
 
     mocks.available = true;
     await expect(resolvePersistentMindProfile({ ...profile, model: 'removed-model' })).resolves
@@ -135,7 +142,7 @@ describe('resolvePersistentMindThinkingSession', () => {
 
     mocks.available = false;
     await expect(resolvePersistentMindThinkingSession({ presetId: 'deep', selection: config.persistentMindThinkingPresets.presets[0], config })).resolves
-      .toEqual({ ok: false, error: 'offline' });
+      .toMatchObject({ ok: false, error: 'offline' });
   });
 
   it('borrows a model, never authority: a disabled profile admits no temporary session', async () => {

@@ -125,6 +125,22 @@ function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profil
     logLevel: denied ? 'info' : 'warn',
     logMessage: `Persistent mind turn ${denied ? 'refused a further provider call' : 'interrupted'}: ${detail}`,
   };
+  // The pinned provider was sidelined mid-turn (shared quota or cooldown):
+  // recover like a hard usage limit instead of stranding an unprobed pause.
+  const sidelined = denied && error.requiresResubmission !== true && !profile?.temporary && profile?.ok
+    && isUsageLimitUnavailable(error.unavailableReason, detail);
+  if (sidelined) {
+    return {
+      ...base,
+      message: PROVIDER_USAGE_LIMIT_PAUSE_REASON,
+      status: 'paused',
+      armUsageLimitProbe: true,
+      logMessage: `Persistent mind autopaused on provider usage limit: ${detail}`,
+    };
+  }
+  if (denied && error.unavailableReason === 'rate-limit' && error.requiresResubmission !== true) {
+    return { ...base, status: 'waiting', retryAt: error.retryAt || null };
+  }
   if (usageLimit && profile?.ok && !profile.temporary) {
     return {
       ...base,
@@ -150,7 +166,24 @@ function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profil
 // state is left alone.
 const parkTurn = (reason, status, opts) => ({ ok: false, park: { reason, status, opts } });
 const TURN_ABORTED = Object.freeze({ ok: false, aborted: true });
-const parkRefusedProfile = (profile) => parkTurn(profile.error, 'degraded', { retireWake: profile.requiresResubmission === true });
+const isUsageLimitUnavailable = (unavailableReason, message) => unavailableReason === 'usage-limit'
+  || (!unavailableReason && isHardProviderUsageLimitError(message));
+
+// A sidelined pinned provider is a quota/cooldown window, not a fault: the home
+// profile autopauses on a usage limit (a probe resumes it), and a temporary
+// cooldown waits until the provider's estimated recovery. Both skip the
+// `degraded` warning. Temporary presets keep the ordinary refusal.
+const parkRefusedProfile = (profile, { home = false } = {}) => {
+  if (home && profile.requiresResubmission !== true) {
+    if (isUsageLimitUnavailable(profile.unavailableReason, profile.error)) {
+      return { ...parkTurn(PROVIDER_USAGE_LIMIT_PAUSE_REASON, 'paused'), armUsageLimitProbe: true };
+    }
+    if (profile.unavailableReason === 'rate-limit') {
+      return parkTurn(profile.error, 'waiting', { retryAt: profile.retryAt || null });
+    }
+  }
+  return parkTurn(profile.error, 'degraded', { retireWake: profile.requiresResubmission === true });
+};
 
 // A message the user explicitly sent with another model resolves its saved
 // preset instead of the home profile. Only that one message carries it: the
@@ -554,7 +587,9 @@ export function createPersistentMindTurnRunner({
   }
 
   async function settleStoppedTurn(turnId, outcome) {
-    if (outcome.park) await parkActiveTurn(turnId, outcome.park.reason, outcome.park.status, outcome.park.opts);
+    if (!outcome.park) return;
+    await parkActiveTurn(turnId, outcome.park.reason, outcome.park.status, outcome.park.opts);
+    if (outcome.armUsageLimitProbe) scheduleUsageLimitProbe(0);
   }
 
   // The route is resolved before an adapter can run. This is a read-only
@@ -563,7 +598,7 @@ export function createPersistentMindTurnRunner({
   // since been removed, retired, or narrowed is a refusal — never a silent
   // return to the default route.
   async function resolveTurnRoute({ turn, thinking, profile, signal, alive }) {
-    if (!profile.ok) return parkRefusedProfile(profile);
+    if (!profile.ok) return parkRefusedProfile(profile, { home: !thinking.thinkingPresetId });
     // Adapters receive the exact profile. They may prepare their text
     // transport, but cannot substitute a fallback provider/model/effort.
     const adapterPrepared = await runtime.adapter.prepare({ wake: turn.wake, signal, profile });
@@ -796,6 +831,8 @@ export function createPersistentMindTurnRunner({
             });
           }
           if (failure.status === 'paused') scheduleUsageLimitProbe(0);
+        } else if (failure.armUsageLimitProbe) {
+          scheduleUsageLimitProbe(0);
         }
         emitLog(failure.logLevel, failure.logMessage, { turnId: turn.id });
       }
