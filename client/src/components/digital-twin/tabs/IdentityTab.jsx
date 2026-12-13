@@ -8,6 +8,7 @@ import {Fingerprint, Dna, Clock, Activity, Palette, Target,
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import { urgencyColor } from './urgencyColor';
+import ChronotypeScheduleEditor from './ChronotypeScheduleEditor';
 import {
   getIdentityStatus,
   getChronotype,
@@ -330,6 +331,14 @@ export default function IdentityTab({ onRefresh }) {
               >
                 {derivingChronotype ? 'Deriving...' : 'Derive Chronotype'}
               </button>
+            </div>
+          )}
+          {!readFailed('chronotype') && (
+            <div className="mt-3">
+              <ChronotypeScheduleEditor
+                chronotype={chronotype}
+                onSaved={(next) => { setChronotype(next); onRefresh?.(); }}
+              />
             </div>
           )}
         </div>
