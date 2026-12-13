@@ -41,6 +41,8 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
   // Export result
   const [exportResult, setExportResult] = useState(null);
   const [copied, setCopied] = useState(false);
+  // 'individual' returns { files } with no single `content`.
+  const isIndividual = exportResult?.format === 'individual';
 
   // Default: select all enabled documents once the library has loaded. An empty
   // selection exports EVERYTHING (see handleExport), so it must never be seeded
@@ -54,6 +56,17 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
     setSelectedDocs(prev =>
       prev.includes(docId) ? prev.filter(id => id !== docId) : [...prev, docId]
     );
+  };
+
+  // The server drops disabled documents unless this is ticked, so unticking
+  // also deselects them to keep the header count equal to what is exported.
+  const handleIncludeDisabled = (e) => {
+    const { checked } = e.target;
+    setIncludeDisabled(checked);
+    if (!checked) {
+      const enabledIds = new Set(documents.filter(d => d.enabled).map(d => d.id));
+      setSelectedDocs(prev => prev.filter(id => enabledIds.has(id)));
+    }
   };
 
   const handleExport = async () => {
@@ -189,7 +202,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
             <h2 className="font-semibold text-white">Documents ({selectedDocs.length})</h2>
             <div className="flex gap-3">
               <button
-                onClick={() => setSelectedDocs(documents.map(d => d.id))}
+                onClick={() => { setSelectedDocs(documents.map(d => d.id)); setIncludeDisabled(true); }}
                 className="text-xs py-1 px-2 min-h-[32px] text-port-accent hover:text-white"
               >
                 All
@@ -218,8 +231,9 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
                 <input
                   type="checkbox"
                   checked={selectedDocs.includes(doc.id)}
+                  disabled={!doc.enabled && !includeDisabled}
                   onChange={() => toggleDocument(doc.id)}
-                  className="w-5 h-5 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
+                  className="w-5 h-5 rounded disabled:opacity-40 border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
                 />
                 <div className="flex-1 min-w-0">
                   <div className={`text-sm truncate ${doc.enabled ? 'text-white' : 'text-gray-500'}`}>
@@ -238,7 +252,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
             <input
               type="checkbox"
               checked={includeDisabled}
-              onChange={(e) => setIncludeDisabled(e.target.checked)}
+              onChange={handleIncludeDisabled}
               className="w-5 h-5 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
             />
             <span className="text-sm text-gray-400">Include disabled documents</span>
@@ -278,6 +292,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
               <span className="text-sm text-gray-500 hidden sm:inline">
                 ~{formatCount(exportResult.tokenEstimate)} tokens
               </span>
+              {!isIndividual && (<>
               <button
                 onClick={handleCopyExport}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
@@ -292,12 +307,40 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
               >
                 <Download size={18} />
               </button>
+              </>)}
             </div>
           )}
         </div>
 
         <div className="flex-1 overflow-auto p-4">
-          {exportResult ? (
+          {exportResult && isIndividual ? (
+            <div className="space-y-4">
+              {(exportResult.files || []).map(file => (
+                <section key={file.filename} aria-label={file.filename} className="border border-port-border rounded-lg overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-port-border bg-port-bg">
+                    <h3 className="text-sm font-medium text-white truncate">{file.filename}</h3>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => copyToClipboard(file.content, `Copied ${file.filename}`)}
+                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
+                        title={`Copy ${file.filename}`} aria-label={`Copy ${file.filename}`}
+                      >
+                        <Copy size={16} />
+                      </button>
+                      <button
+                        onClick={() => { downloadBlob(file.content, file.filename, 'text/plain'); toast.success(`Downloaded ${file.filename}`); }}
+                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
+                        title={`Download ${file.filename}`} aria-label={`Download ${file.filename}`}
+                      >
+                        <Download size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="p-3 text-sm text-gray-300 whitespace-pre-wrap break-all font-mono">{file.content}</pre>
+                </section>
+              ))}
+            </div>
+          ) : exportResult ? (
             <pre className="text-sm text-gray-300 whitespace-pre-wrap break-all font-mono">
               {typeof exportResult.content === 'string'
                 ? exportResult.content

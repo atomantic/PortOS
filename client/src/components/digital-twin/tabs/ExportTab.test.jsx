@@ -8,6 +8,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   exportSoul: vi.fn(),
 }));
 
+import * as downloadBlobModule from '../../../lib/downloadBlob';
 import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportSoul } from '../../../services/apiDigitalTwin.js';
 import ExportTab from './ExportTab.jsx';
 
@@ -93,5 +94,61 @@ describe('ExportTab', () => {
     fireEvent.keyDown(json, { key: ' ' });
     expect(json).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+  });
+
+  it('previews each Individual Files entry with its own content, Copy and Download (no combined content)', async () => {
+    const user = userEvent.setup();
+    const downloadSpy = vi.spyOn(downloadBlobModule, 'downloadBlob').mockImplementation(() => {});
+    getDigitalTwinExportFormats.mockResolvedValue([{ id: 'individual', label: 'Individual Files', description: 'Separate' }]);
+    exportSoul.mockResolvedValue({
+      format: 'individual',
+      files: [
+        { filename: 'VALUES.md', title: 'Values', category: 'core', content: 'Be kind.' },
+        { filename: 'STYLE.md', title: 'Style', category: 'core', content: 'Be brief.' },
+      ],
+      documentCount: 2,
+      tokenEstimate: 10,
+    });
+    render(<ExportTab />);
+    await user.click(await screen.findByRole('radio', { name: /Individual Files/ }));
+    await user.click(screen.getByRole('button', { name: 'Generate Export' }));
+
+    expect(await screen.findByText('Be kind.')).toBeInTheDocument();
+    expect(screen.getByText('Be brief.')).toBeInTheDocument();
+    expect(screen.queryByText('undefined')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy to clipboard' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Download STYLE.md' }));
+    expect(downloadSpy).toHaveBeenCalledWith('Be brief.', 'STYLE.md', 'text/plain');
+    downloadSpy.mockRestore();
+  });
+
+  it('All also includes disabled documents, and disabled checkboxes stay locked while that is off', async () => {
+    const user = userEvent.setup();
+    getDigitalTwinDocuments.mockResolvedValue([
+      { id: 'doc-1', enabled: true, title: 'On' },
+      { id: 'doc-2', enabled: false, title: 'Off' },
+    ]);
+    getDigitalTwinExportFormats.mockResolvedValue([{ id: 'json', label: 'JSON', description: 'Structured' }]);
+    exportSoul.mockResolvedValue({ content: 'x' });
+    render(<ExportTab />);
+
+    const off = await screen.findByRole('checkbox', { name: /Off/ });
+    const includeDisabled = screen.getByRole('checkbox', { name: /Include disabled/ });
+    expect(off).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(includeDisabled).toBeChecked();
+    expect(off).toBeEnabled();
+    expect(off).toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Documents (2)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Generate Export' }));
+    await waitFor(() => expect(exportSoul).toHaveBeenCalledWith('system_prompt', ['doc-1', 'doc-2'], true));
+
+    await user.click(includeDisabled);
+    expect(off).toBeDisabled();
+    expect(off).not.toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Documents (1)' })).toBeInTheDocument();
   });
 });

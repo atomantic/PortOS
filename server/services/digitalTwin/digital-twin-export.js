@@ -12,6 +12,7 @@ import { getTraits } from './digital-twin-analysis.js';
 import { readTwinDoc } from './digital-twin-context.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
 import { getUserTimezone } from '../userTimezone.js';
+import { autobiographyMd, longevityMd, tasteMd, traitsMd } from '../../lib/digitalTwin/identityPortraitMarkdown.js';
 
 export function getExportFormats() {
   return [
@@ -175,18 +176,9 @@ async function exportAsLegacyPortrait(docs) {
   }
 
   // --- Personality Traits ---
-  if (traits?.dimensions) {
-    sections.push('---\n\n## Personality Traits\n');
-    const dims = traits.dimensions;
-    const traitLines = Object.entries(dims)
-      .filter(([, v]) => v?.score != null)
-      .map(([key, v]) => `- **${formatTraitName(key)}**: ${v.score}/100${v.label ? ` (${v.label})` : ''}`);
-    if (traitLines.length > 0) {
-      sections.push(traitLines.join('\n'));
-    }
-    if (traits.summary) {
-      sections.push(`\n${traits.summary}`);
-    }
+  const traitBlocks = traitsMd(traits);
+  if (traitBlocks.length > 0) {
+    sections.push('---\n\n## Personality Traits\n', ...traitBlocks);
   }
 
   // --- Chronotype ---
@@ -203,15 +195,9 @@ async function exportAsLegacyPortrait(docs) {
   }
 
   // --- Taste Profile ---
-  const completedSections = (tasteProfile.sections || tasteProfile)?.filter?.(s => s.status === 'complete') || [];
-  if (completedSections.length > 0) {
-    sections.push('---\n\n## Taste Profile\n');
-    for (const section of completedSections) {
-      sections.push(`### ${section.label}\n`);
-      if (section.summary) {
-        sections.push(section.summary);
-      }
-    }
+  const tasteBlocks = tasteMd(tasteProfile);
+  if (tasteBlocks.length > 0) {
+    sections.push('---\n\n## Taste Profile\n', ...tasteBlocks);
   }
 
   // --- Genome ---
@@ -227,12 +213,9 @@ async function exportAsLegacyPortrait(docs) {
   }
 
   // --- Longevity ---
-  if (longevity?.estimatedLifeExpectancy) {
-    sections.push('---\n\n## Longevity\n');
-    sections.push(`- **Estimated life expectancy**: ${longevity.estimatedLifeExpectancy} years`);
-    if (longevity.baselineLifeExpectancy) {
-      sections.push(`- **Baseline**: ${longevity.baselineLifeExpectancy} years`);
-    }
+  const longevityBlocks = longevityMd(longevity);
+  if (longevityBlocks.length > 0) {
+    sections.push('---\n\n## Longevity\n', ...longevityBlocks);
   }
 
   // --- Goals ---
@@ -249,18 +232,7 @@ async function exportAsLegacyPortrait(docs) {
   // --- Autobiography ---
   if (stories.length > 0) {
     sections.push('---\n\n## Life Stories\n');
-    // Sort by theme, then chronologically
-    const sortedStories = [...stories].sort((a, b) => (a.themeId || '').localeCompare(b.themeId || '') || new Date(a.createdAt) - new Date(b.createdAt));
-    let currentTheme = null;
-    for (const story of sortedStories) {
-      if (story.themeId !== currentTheme) {
-        currentTheme = story.themeId;
-        const themeLabel = currentTheme ? currentTheme.charAt(0).toUpperCase() + currentTheme.slice(1).replace(/_/g, ' ') : 'Miscellaneous';
-        sections.push(`\n### ${themeLabel}\n`);
-      }
-      if (story.prompt) sections.push(`> *${story.prompt}*\n`);
-      sections.push(story.content);
-    }
+    sections.push(...autobiographyMd(stories, { level: 3 }));
   }
 
   // --- Social Presence ---
@@ -284,10 +256,6 @@ async function exportAsLegacyPortrait(docs) {
     goalCount: goals.length,
     tokenEstimate: estimateTokens(content)
   };
-}
-
-function formatTraitName(key) {
-  return key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).trim();
 }
 
 export const exportSoul = exportDigitalTwin; // Alias for backwards compatibility

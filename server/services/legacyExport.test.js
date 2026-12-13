@@ -51,12 +51,12 @@ function sampleData() {
   return {
     twinPrompt: '# Twin\nYou are helping someone.',
     claudeMd: '# Soul\n',
-    stories: [{ id: 's1', themeId: 'childhood', prompt: 'Earliest memory?', content: 'A summer.', createdAt: '2020-01-01' }],
+    stories: [{ id: 's1', themeId: 'childhood', themeLabel: 'Childhood', promptText: 'Earliest memory?', content: 'A summer.', createdAt: '2020-01-01' }],
     genome: { uploaded: true, snpCount: 600000, markerCount: 42 },
-    taste: { sections: [{ label: 'Music', status: 'complete', summary: 'Loves jazz.' }] },
+    taste: { sections: [{ id: 'music', label: 'Music', status: 'completed', summary: 'Loves jazz.' }, { id: 'film', label: 'Film', status: 'in_progress', summary: null }] },
     chronotype: { type: 'Lion', confidence: 0.8 },
-    longevity: { estimatedLifeExpectancy: 90 },
-    traits: { dimensions: { openness: { score: 80, label: 'High' } }, summary: 'Curious.' },
+    longevity: { lifeExpectancy: { baseline: 78, adjusted: 90 } },
+    traits: { bigFive: { O: 0.8, C: 0.6 }, valuesHierarchy: [{ value: 'Curiosity', priority: 1 }], communicationProfile: { formality: 4, verbosity: 6, emojiUsage: 'rare' } },
     brain: {
       people: [{ id: 'p1', name: 'Ada', content: 'A friend.' }],
       projects: [{ id: 'pr1', title: 'PortOS', content: 'Personal OS.', tags: ['code'] }],
@@ -267,12 +267,12 @@ describe('identity.json genome minimization', () => {
     data.genome = { uploaded: true, uploadedAt: 'x', filename: 'Jane-Doe-23andme.txt', snpCount: 5, build: '37', markerCount: 1,
       statusCounts: { concern: 1 }, lastScanAt: 'y', savedMarkers: { rs123: { genotype: 'AG', notes: 'SECRETNOTE' } } };
     data.chronotype = { type: 'Lion', geneticMarkers: { rs1: 'AA' }, caffeineMarkers: { rs2: 'CC' } };
-    data.longevity = { estimatedLifeExpectancy: 90, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
+    data.longevity = { lifeExpectancy: { baseline: 78, adjusted: 90 }, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
     const { files } = buildBundleFiles(data);
     const json = files.find((f) => f.name === 'data/identity.json').data.toString();
     for (const leak of ['Jane-Doe', 'rs123', 'SECRETNOTE', 'rs1', 'rs2', 'rs3', 'rs4', 'savedMarkers']) expect(json).not.toContain(leak);
     expect(JSON.parse(json).genome).toMatchObject({ uploaded: true, snpCount: 5, markerCount: 1 });
-    expect(JSON.parse(json).longevity.estimatedLifeExpectancy).toBe(90);
+    expect(JSON.parse(json).longevity.lifeExpectancy.adjusted).toBe(90);
   });
 });
 
