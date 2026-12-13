@@ -1071,6 +1071,23 @@ describe('read-only browser observation', () => {
     }
   });
 
+  it('reports why logs are unavailable instead of returning an empty log', async () => {
+    const previous = process.env.PORTOS_SHARED_SIDECARS;
+    try {
+      const service = await import('./browserService.js');
+      process.env.PORTOS_SHARED_SIDECARS = '1';
+      pm2.execPm2.mockRejectedValueOnce(new Error('pm2 not responding'));
+      expect(await service.getRecentLogs(10)).toMatchObject({ stdout: '', stderr: '', reason: expect.stringContaining('pm2 not responding') });
+      pm2.execPm2.mockResolvedValueOnce({ stdout: 'line', stderr: '' });
+      expect(await service.getRecentLogs(10)).toEqual({ stdout: 'line', stderr: '' });
+      process.env.PORTOS_SHARED_SIDECARS = '0';
+      expect((await service.getRecentLogs(10)).reason).toBeTruthy();
+    } finally {
+      if (previous === undefined) delete process.env.PORTOS_SHARED_SIDECARS;
+      else process.env.PORTOS_SHARED_SIDECARS = previous;
+    }
+  });
+
   it('still loads a stored config that carries the retired autoConnect key', async () => {
     await writeFile(join(tempRoot, 'browser-config.json'), JSON.stringify({ autoConnect: false, headless: true }));
     const service = await import('./browserService.js');
