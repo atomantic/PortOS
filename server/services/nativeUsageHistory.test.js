@@ -362,3 +362,22 @@ describe('native usage per-file revision cache', () => {
     expect((await agy.refresh({ home, force: true, now: NOW })).filesScanned).toBe(0);
   });
 });
+
+describe('Antigravity transcript cache', () => {
+  it('reuses an unchanged transcript and re-reads it once its stat revision moves', async () => {
+    const path = join(home, '.gemini', 'antigravity-cli', 'brain', 'conversation-t', '.system_generated', 'logs', 'transcript.jsonl');
+    const step = (output) => JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 1, created_at: '2026-07-19T09:00:00Z', input_tokens: 5, output_tokens: output });
+    await write(path, step(2));
+    await utimes(path, NOW / 1000, NOW / 1000);
+    const agy = history.NATIVE_USAGE_STORES.agy;
+    const output = async () => (await agy.refresh({ home, force: true, now: NOW })).days['2026-07-19']['(unknown model)'].output;
+    expect(await output()).toBe(2);
+    // Same size and mtime: the cached steps answer without opening the file.
+    await writeFile(path, 'x'.repeat((await stat(path)).size));
+    await utimes(path, NOW / 1000, NOW / 1000);
+    expect((await agy.refresh({ home, force: true, now: NOW })).filesScanned).toBe(1);
+    await writeFile(path, step(70));
+    await utimes(path, (NOW + 5000) / 1000, (NOW + 5000) / 1000);
+    expect(await output()).toBe(70);
+  });
+});

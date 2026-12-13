@@ -10,8 +10,8 @@ import {
   providerCreateSchema,
   providerSchema,
   providerActiveSchema,
-  validate,
 } from '../../lib/aiToolkit/validation.js';
+import { validateRequest } from '../../lib/validateRequest.js';
 import { canRefreshModels } from '../../lib/aiToolkit/internal/modelFetchers.js';
 import { ALLOWED_COMMANDS } from '../../cos-runner/allowedCommands.js';
 import { harnessCatalogRuntime, refreshHarnessModels } from '../../services/harnesses.js';
@@ -191,11 +191,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
   // PUT /active must be defined before PUT /:id to avoid the wildcard
   // catching "active" as a provider ID (which causes 404 "Provider not found")
   router.put('/active', asyncHandler(async (req, res) => {
-    const validation = validate(providerActiveSchema, req.body);
-    if (!validation.success) {
-      throw new ServerError('Invalid provider data', { status: 400, code: 'VALIDATION_ERROR', context: { details: validation.errors } });
-    }
-    const { id } = validation.data;
+    const { id } = validateRequest(providerActiveSchema, req.body ?? {});
     const provider = await providerService.setActiveProvider(id);
     if (!provider) {
       throw new ServerError('Provider not found', { status: 404 });
@@ -226,12 +222,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
     const existing = await providerService.getProviderById(req.params.id);
     if (!existing) throw new ServerError('Provider not found', { status: 404 });
 
-    const validation = validate(providerSchema.partial(), req.body);
-    if (!validation.success) {
-      throw new ServerError('Invalid provider data', { status: 400, code: 'VALIDATION_ERROR', context: { details: validation.errors } });
-    }
-
-    const updates = { ...validation.data };
+    const updates = { ...validateRequest(providerSchema.partial(), req.body ?? {}) };
 
     // Preserve an actually persisted apiKey if the client didn't send a new
     // one. Gateway-backed CLI/TUI wrappers receive their sibling API key as a
@@ -344,12 +335,9 @@ export function createProviderManagementRoutes(providerService, readProviders) {
   // polymorphic one, so a caller reading `.id` off a single-mode create keeps
   // working and a pair create cannot silently hide the id of the second record.
   router.post('/', asyncHandler(async (req, res) => {
-    const validation = validate(providerCreateSchema, req.body);
-    if (!validation.success) {
-      throw new ServerError('Invalid provider data', { status: 400, code: 'VALIDATION_ERROR', context: { details: validation.errors } });
-    }
-    if (validation.data.modes) {
-      const created = await providerService.createProviderModes(validation.data);
+    const data = validateRequest(providerCreateSchema, req.body ?? {});
+    if (data.modes) {
+      const created = await providerService.createProviderModes(data);
       // One snapshot for the pair — the probe is per-host, not per-record, and
       // it stays BEHIND the create so a refused one never pays for it.
       const capabilities = await detectSystemCapabilities();
@@ -358,7 +346,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
     }
     // A body naming a harness, method and service is a DERIVED preset (#7565).
     const { storableProviderRecord } = await presetService();
-    const provider = await providerService.createProvider(await storableProviderRecord(validation.data, validation.data));
+    const provider = await providerService.createProvider(await storableProviderRecord(data, data));
     res.status(201).json(presentProvider(provider, await detectSystemCapabilities()));
   }));
 
