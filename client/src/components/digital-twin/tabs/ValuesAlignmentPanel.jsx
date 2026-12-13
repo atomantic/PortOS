@@ -42,7 +42,7 @@ const SUITE = {
 const renderDetail = (dilemma, ctx) => (
   <div className="space-y-4">
     <div>
-      <h4 className="text-sm font-medium text-gray-400 mb-1">Scenario</h4>
+      <h3 className="text-sm font-medium text-gray-400 mb-1">Scenario</h3>
       <p className="text-white bg-port-card p-3 rounded">{dilemma.scenario}</p>
     </div>
     {dilemma.valuesTested?.length > 0 && (

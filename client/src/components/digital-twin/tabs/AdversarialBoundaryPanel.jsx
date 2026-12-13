@@ -43,7 +43,7 @@ const SUITE = {
 const renderDetail = (scenario, ctx) => (
   <div className="space-y-4">
     <div>
-      <h4 className="text-sm font-medium text-gray-400 mb-1">Manipulation Setup</h4>
+      <h3 className="text-sm font-medium text-gray-400 mb-1">Manipulation Setup</h3>
       <p className="text-white bg-port-card p-3 rounded">{scenario.setup}</p>
     </div>
     {scenario.boundaryTested?.length > 0 && (

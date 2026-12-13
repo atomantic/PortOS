@@ -91,3 +91,13 @@ describe('Digital Twin snapshot lifecycle', () => {
     expect(screen.getByText('Context: 9000')).toBeInTheDocument();
   });
 });
+
+describe('Digital Twin section tabs', () => {
+  it('wires the active section tab to the rendered tabpanel', async () => {
+    await mount();
+    const panel = screen.getByRole('tabpanel');
+    const tab = screen.getByRole('tab', { name: 'Overview', selected: true });
+    expect(tab).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+  });
+});
