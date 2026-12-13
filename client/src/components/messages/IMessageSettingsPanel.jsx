@@ -32,7 +32,7 @@ export function IMessageSettingsPanel({ onSynced }) {
       return result;
     }}
     checkSuccessMessage={(report) => `Apple Messages reachable — ${pluralize(report.messageCount ?? 0, 'message')}`}
-    checkErrorMessage={(report) => report?.fullDiskAccessRequired ? 'Full Disk Access required' : 'Apple Messages not reachable'}
+    checkErrorMessage={(report) => report?.fullDiskAccessRequired ? 'Full Disk Access required' : (report?.error || 'Apple Messages not reachable')}
     syncSuccessMessage={(result) => `Synced: ${pluralize(result.recorded, 'event')}, ${pluralize(result.touchpointsCreated, 'touchpoint')}${result.hasMore ? ' — more history remains, run again' : ''}`}
     syncErrorMessage={(result) => result?.fullDiskAccessRequired ? 'Full Disk Access required' : result?.error || 'Sync failed'}
     setupSuccess={(setup) => <p className="text-sm text-gray-300">Apple Messages reachable at <code className="text-gray-400">{setup.dbPath}</code> — {pluralize(setup.messageCount ?? 0, 'message')}.</p>}

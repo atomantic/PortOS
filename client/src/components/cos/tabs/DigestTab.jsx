@@ -107,6 +107,7 @@ export default function DigestTab() {
       if (loadVersion.current !== version) return false;
       setCurrentDigest(digest);
       setLoadFailed(false);
+      setDetailFailed(false);
       return true;
     } catch {
       if (loadVersion.current !== version) return false;

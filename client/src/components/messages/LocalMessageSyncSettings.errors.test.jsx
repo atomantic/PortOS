@@ -28,7 +28,7 @@ describe('LocalMessageSyncSettings failed setup check', () => {
       checkSetup={checkImessageSetup}
       syncNow={async () => ({ ok: true })}
       checkSuccessMessage={() => 'ok'}
-      checkErrorMessage={(report) => report?.error || 'not reachable'}
+      checkErrorMessage={() => 'Apple Messages not reachable'}
       syncSuccessMessage={() => 'synced'}
       syncErrorMessage={(result) => result?.error || 'Sync failed'}
       setupSuccess={() => null}
@@ -39,6 +39,8 @@ describe('LocalMessageSyncSettings failed setup check', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Check setup/ }));
 
     expect(await screen.findByText(REFUSAL)).toBeInTheDocument();
+    // request() already toasted the refusal; the component must not add a second, fixed toast.
+    expect(errorToast).toHaveBeenCalledTimes(1);
     expect(errorToast).toHaveBeenCalledWith(REFUSAL);
     expect(screen.queryByText('Setup check failed')).not.toBeInTheDocument();
     expect(errorToast).not.toHaveBeenCalledWith('Setup check failed');

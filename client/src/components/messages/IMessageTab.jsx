@@ -589,7 +589,7 @@ export default function IMessageTab() {
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncImessage({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
+    const result = await syncImessage({ silent: true }).catch((err) => ({ ok: false, error: err.message, toasted: Boolean(err.toasted) }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(
@@ -599,7 +599,7 @@ export default function IMessageTab() {
       );
       await loadList();
     } else {
-      toast.error(result?.fullDiskAccessRequired ? 'Full Disk Access required' : (result?.error || 'Sync failed'));
+      if (!result?.toasted) toast.error(result?.fullDiskAccessRequired ? 'Full Disk Access required' : (result?.error || 'Sync failed'));
     }
   };
 
