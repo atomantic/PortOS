@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useId, useMemo, useRef } from 'react';
 import {Play,
   CheckCircle,
   XCircle,
@@ -47,8 +47,10 @@ const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
 const FEEDBACK_EVENTS = ['digital-twin:changed'];
+const FEEDBACK_LABELS = { sounds_like_me: 'Sounds like me', not_quite: 'Not quite', doesnt_sound_like_me: 'Not me' };
 
 export default function TestTab({ onRefresh }) {
+  const providerGroupIdPrefix = useId();
   // Tests and providers gate the whole tab (nothing can run without them), so
   // a failed read of either is a tab-level error; history and personas are
   // optional sections with their own inline error row.
@@ -307,17 +309,19 @@ export default function TestTab({ onRefresh }) {
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
           <div className="space-y-3 max-h-64 overflow-y-auto">
-            {providers.map(provider => (
+            {providers.map((provider, providerIndex) => (
               <div key={provider.id} className="space-y-2">
-                <div className="text-sm font-medium text-gray-400">{provider.name}</div>
-                <div className="flex flex-wrap gap-2">
+                <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
+                <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
                   {(provider.models || [provider.defaultModel]).filter(Boolean).map(model => {
                     const isSelected = selectedProviders.some(
                       p => p.providerId === provider.id && p.model === model
                     );
                     return (
                       <button
+                        type="button"
                         key={model}
+                        aria-pressed={isSelected}
                         onClick={() => toggleProvider(provider.id, model)}
                         className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors ${
                           isSelected
@@ -607,9 +611,10 @@ export default function TestTab({ onRefresh }) {
                                   {/* Behavioral Feedback */}
                                   <div className="mt-3 pt-3 border-t border-port-border">
                                     <p className="text-xs text-gray-500 mb-2">Does this response sound like you?</p>
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    <div role="group" aria-label="Does this response sound like you?" className="flex flex-wrap items-center gap-2">
                                       <button
                                         type="button"
+                                        aria-pressed={currentFeedback === 'sounds_like_me'}
                                         onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'sounds_like_me', r.documentsUsed)}
                                         disabled={!!currentFeedback}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
@@ -623,6 +628,7 @@ export default function TestTab({ onRefresh }) {
                                       </button>
                                       <button
                                         type="button"
+                                        aria-pressed={currentFeedback === 'not_quite'}
                                         onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'not_quite', r.documentsUsed)}
                                         disabled={!!currentFeedback}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
@@ -636,6 +642,7 @@ export default function TestTab({ onRefresh }) {
                                       </button>
                                       <button
                                         type="button"
+                                        aria-pressed={currentFeedback === 'doesnt_sound_like_me'}
                                         onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'doesnt_sound_like_me', r.documentsUsed)}
                                         disabled={!!currentFeedback}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
@@ -648,6 +655,9 @@ export default function TestTab({ onRefresh }) {
                                         Not me
                                       </button>
                                     </div>
+                                    <p role="status" className="sr-only">
+                                      {currentFeedback ? `Feedback saved: ${FEEDBACK_LABELS[currentFeedback]}` : ''}
+                                    </p>
                                   </div>
                                 </div>
                               </div>

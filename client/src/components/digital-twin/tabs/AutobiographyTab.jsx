@@ -628,8 +628,10 @@ export default function AutobiographyTab({ onRefresh }) {
         <ListLoadError what="story themes" error={themesError} onRetry={retryThemes} />
       )}
       {(stories.length > 0 || filterTheme) && (
-        <div className="flex flex-wrap gap-2">
+        <div role="group" aria-label="Filter stories by theme" className="flex flex-wrap gap-2">
           <button
+            type="button"
+            aria-pressed={!filterTheme}
             onClick={() => setFilterTheme(null)}
             className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
               !filterTheme
@@ -641,7 +643,9 @@ export default function AutobiographyTab({ onRefresh }) {
           </button>
           {themes.map((theme) => (
             <button
+              type="button"
               key={theme.id}
+              aria-pressed={filterTheme === theme.id}
               onClick={() => setFilterTheme(filterTheme === theme.id ? null : theme.id)}
               className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                 filterTheme === theme.id
