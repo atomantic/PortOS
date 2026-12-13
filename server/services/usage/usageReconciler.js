@@ -444,7 +444,9 @@ async function transcriptStat(path, from) {
 // never held in the heap. Each key is claimed the moment it is counted, because
 // the stream awaits between lines and a claim deferred to the end would let a
 // concurrent run read the same message unclaimed (the race `reserveFrom` closes
-// for the whole-file readers). `parsed` is null when unreadable mid-stream;
+// for the whole-file readers). Overlapping readers of one file may therefore
+// split its keys between them, but each key is still billed exactly once.
+// `parsed` is null when unreadable mid-stream;
 // `release` hands the claims back when nothing is billed.
 async function parseClaimed(path, parseLines, { from, to, claim, releaseClaim, excludeFor }) {
   const counted = [];
@@ -594,7 +596,8 @@ async function* readLines(path) {
 }
 
 // Whether any raw line contains `needle`, parsing nothing and stopping at the
-// first hit. False when unreadable.
+// first hit. False when unreadable. Transcripts are append-only, so a match
+// still holds when the file is reopened for the parse.
 async function fileMentions(path, needle) {
   try {
     for await (const line of readLines(path)) {
