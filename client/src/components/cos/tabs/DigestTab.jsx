@@ -36,6 +36,8 @@ export default function DigestTab() {
   const [digestList, setDigestList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The week list or live progress failed while the digest itself loaded: keep the digest, offer Retry.
+  const [detailFailed, setDetailFailed] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const urlWeek = searchParams.get('week') || null;
@@ -84,7 +86,9 @@ export default function DigestTab() {
       getCosWeeklyDigest(weekId, SILENT), getCosWeekProgress(SILENT), listCosWeeklyDigests(SILENT)
     ]);
     if (loadVersion.current !== version) return false;
-    setLoadFailed([digestResult, progressResult, listResult].some((result) => result.status === 'rejected'));
+    const digestFailed = digestResult.status === 'rejected';
+    setLoadFailed(digestFailed);
+    setDetailFailed(!digestFailed && [progressResult, listResult].some((result) => result.status === 'rejected'));
     if (digestResult.status === 'fulfilled') setCurrentDigest(digestResult.value);
     if (progressResult.status === 'fulfilled') setWeekProgress(progressResult.value);
     if (listResult.status === 'fulfilled') setDigestList(listResult.value?.digests || []);
@@ -114,8 +118,8 @@ export default function DigestTab() {
   };
 
   const retryLoad = () => {
-    if (selectedWeek) loadWeek(selectedWeek);
-    else loadData();
+    if (selectedWeek && !detailFailed) loadWeek(selectedWeek);
+    else loadData(selectedWeek);
   };
 
   const handleGenerate = async () => {
@@ -188,7 +192,7 @@ export default function DigestTab() {
 
   return (
     <div className="space-y-6">
-      {loadFailed && <LoadFailedState title="Could not load weekly digest data." hint="Retry the weekly digest load." onRetry={retryLoad} />}
+      {(loadFailed || detailFailed) && <LoadFailedState title="Could not load weekly digest data." hint="Retry the weekly digest load." onRetry={retryLoad} />}
       {loading && currentDigest && <div className="flex justify-center py-6"><BrailleSpinner text="Loading digest" /></div>}
       {/* Header with Week Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

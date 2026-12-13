@@ -46,6 +46,21 @@ describe('CoS DigestTab loading', () => {
     expect(await screen.findByText('No digest data available yet.')).toBeInTheDocument();
   });
 
+  it('keeps a loaded digest and retries the week list when only a secondary read fails', async () => {
+    api.getCosWeeklyDigest.mockResolvedValue({ weekId: '2026-W40', summary: { totalTasks: 41 }, weekOverWeek: {} });
+    api.listCosWeeklyDigests.mockRejectedValueOnce(new Error('offline'));
+    renderTab();
+
+    expect(await screen.findByText('Could not load weekly digest data.')).toBeInTheDocument();
+    expect(screen.getByText('41')).toBeInTheDocument();
+    expect(api.listCosWeeklyDigests).toHaveBeenCalledWith({ silent: true });
+
+    api.listCosWeeklyDigests.mockResolvedValue({ digests: [{ weekId: '2026-W40', totalTasks: 41 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('combobox', { name: 'Week' })).toBeInTheDocument();
+    expect(screen.queryByText('Could not load weekly digest data.')).not.toBeInTheDocument();
+  });
+
   it('keeps the chosen week selected and offers retry when that week fails to load', async () => {
     api.getCosWeeklyDigest.mockResolvedValueOnce({
       weekId: '2026-W40', summary: { totalTasks: 41 }, weekOverWeek: {},
