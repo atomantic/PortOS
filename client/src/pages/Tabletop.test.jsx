@@ -202,6 +202,28 @@ describe('Tabletop page', () => {
     expect(await screen.findByDisplayValue('Turn order')).toBeInTheDocument();
   });
 
+  it('gates art rendering on unsaved component edits and adopts the saved values', async () => {
+    api.updateTabletopComponent.mockImplementationOnce(async (_game, _id, patch) => ({
+      ...baseGame,
+      components: [{ ...baseGame.components[0], ...patch, group: patch.group.trim() }],
+    }));
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    const save = await screen.findByRole('button', { name: /^save$/i });
+    const renderArt = screen.getByRole('button', { name: 'Render art' });
+    expect(save).toBeDisabled();
+    expect(renderArt).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText('Deck or set'), { target: { value: 'Storm deck  ' } });
+    expect(save).toBeEnabled();
+    expect(renderArt).toBeDisabled();
+    expect(renderArt).toHaveAttribute('title', 'Save your changes first');
+
+    fireEvent.click(save);
+    await waitFor(() => expect(renderArt).toBeEnabled());
+    expect(screen.getByLabelText('Deck or set')).toHaveValue('Storm deck');
+    expect(save).toBeDisabled();
+  });
+
   it('saves the starter rules spec from the Rules tab', async () => {
     renderAt('/tabletop/tabletop-1/rules');
     fireEvent.click(await screen.findByRole('button', { name: /start from template/i }));
