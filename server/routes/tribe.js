@@ -15,6 +15,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as tribe from '../services/tribe.js';
 import * as tribeOutreach from '../services/tribeOutreach.js';
+import { invalidateUnansweredThreadsCache } from '../services/tribeOutreachCache.js';
 
 const router = Router();
 
@@ -76,7 +77,7 @@ router.post('/outreach/draft', asyncHandler(async (req, res) => {
 
 // Detection is cached; drop it with every change so OutreachQueue's re-read is fresh.
 function notifyTribeChanged(req, payload) {
-  tribeOutreach.invalidateUnansweredThreadsCache();
+  invalidateUnansweredThreadsCache();
   emitToOperatorsOn(req.app.get('io'), 'tribe:changed', payload);
 }
 

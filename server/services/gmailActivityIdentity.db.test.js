@@ -23,7 +23,8 @@ import { deleteEvents, listEvents, recordEvents, retireLegacyGmailDuplicates } f
 import { buildPersonMatchIndex } from '../lib/tribeMatch.js';
 import { gmailConversationThreadKey } from '../lib/gmailThreadKey.js';
 
-import { findUnansweredTribeThreads, invalidateUnansweredThreadsCache } from './tribeOutreach.js';
+import { findUnansweredTribeThreads } from './tribeOutreach.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreachCache.js';
 import { listAccounts } from './messageAccounts.js';
 
 vi.mock('./messageAccounts.js', () => ({ listAccounts: vi.fn() }));

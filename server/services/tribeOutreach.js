@@ -26,6 +26,7 @@ import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js
  */
 
 import { ServerError } from '../lib/errorHandler.js';
+import { cachedDetection, dropCachedDetection } from './tribeOutreachCache.js';
 
 const DAY_MS = 86400000;
 const HOUR_MS = 3600000;
@@ -262,21 +263,6 @@ export function groupUnansweredThreads(events, { now = Date.now(), staleAfterMs 
   return out;
 }
 
-// Detection-pass cache (#6025). The scan reads up to MAX_EVENT_PAGES pages of EVENT_PAGE_SIZE rows per scope and direction
-// across the timeline's largest table, and its verdict changes only when new
-// messages land — but the dashboard alert widget polls every 120s and the Tribe
-// page hits the same detection on mount, so back-to-back callers used to each pay
-// for a full re-scan. One entry (keyed by detection window, holding the UNSLICED
-// thread list so any `limit` is served from it) is enough: the callers differ only
-// in `limit`. Caching the promise also collapses concurrent callers onto one pass.
-export const DETECTION_CACHE_TTL_MS = 120000;
-let detectionCache = null; // { key, expiresAt, promise }
-
-/** Drop the cached detection pass (tests, and any caller that must see fresh state). */
-export function invalidateUnansweredThreadsCache() {
-  detectionCache = null;
-}
-
 /**
  * Detect unanswered inbound threads from Tribe people via the activity timeline.
  * No LLM — pure timeline + Tribe reads. A failed Tribe-context read rejects; a failed
@@ -303,20 +289,9 @@ export async function findUnansweredTribeOutreach({
   staleAfterHours = DEFAULT_STALE_HOURS,
   limit = DEFAULT_LIMIT,
 } = {}) {
-  const key = `${withinDays}:${staleAfterHours}`;
-  const now = Date.now();
-  if (!detectionCache || detectionCache.key !== key || detectionCache.expiresAt <= now) {
-    const entry = { key, expiresAt: now + DETECTION_CACHE_TTL_MS, promise: null };
-    entry.promise = detectUnansweredTribeThreads({ withinDays, staleAfterHours })
-      .catch((err) => {
-        if (detectionCache === entry) detectionCache = null;
-        throw err;
-      });
-    detectionCache = entry;
-  }
-  const entry = detectionCache;
+  const entry = cachedDetection(`${withinDays}:${staleAfterHours}`, () => detectUnansweredTribeThreads({ withinDays, staleAfterHours }));
   const { threads, skippedScopes, hadReadFailure } = await entry.promise;
-  if (hadReadFailure && detectionCache === entry) detectionCache = null;
+  if (hadReadFailure) dropCachedDetection(entry);
   return { threads: threads.slice(0, Math.max(0, limit)), skippedScopes };
 }
 
