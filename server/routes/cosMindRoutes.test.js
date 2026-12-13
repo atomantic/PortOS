@@ -181,6 +181,30 @@ describe('persistent mind routes', () => {
     expect(mocks.peekMemory).not.toHaveBeenCalled();
   });
 
+  it('serves an unauthenticated loopback monitor on a password-protected install the status summary without the conversation (#23091)', async () => {
+    mocks.readPersistentMindEvents.mockResolvedValue({
+      events: [{ eventId: 'evt-1', type: 'message', content: 'private words' }], cursor: null, gap: false, hasMore: false, snapshot: {},
+    });
+    const withContext = (portosAuthContext) => {
+      const instance = express();
+      instance.use((req, _res, next) => { req.portosAuthContext = portosAuthContext; next(); });
+      instance.use('/api/cos', cosMindRoutes);
+      instance.use(errorMiddleware);
+      return request(instance).get('/api/cos/mind');
+    };
+    const monitor = await withContext({ enabled: true, authenticated: false, method: null });
+    expect(monitor.status).toBe(200);
+    expect(monitor.body.events).toBeUndefined();
+    expect(monitor.body.turnExecutions).toBeUndefined();
+    expect(JSON.stringify(monitor.body)).not.toContain('private words');
+    expect(monitor.body).toMatchObject({ identity: { mindId: 'cos-persistent-mind' }, state: expect.any(Object) });
+    for (const ctx of [{ enabled: true, authenticated: true, method: 'session' }, { enabled: false, authenticated: false, method: null }, undefined]) {
+      const full = await withContext(ctx);
+      expect(full.body.events, JSON.stringify(ctx)).toHaveLength(1);
+      expect(full.body.turnExecutions, JSON.stringify(ctx)).toBeDefined();
+    }
+  });
+
   it('projects the current protected name without changing trajectory identity or exposing memory records', async () => {
     mocks.readPersistentMindName.mockResolvedValue('Example Star');
     const res = await get('/mind');

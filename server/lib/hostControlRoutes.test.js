@@ -80,6 +80,12 @@ describe('isHostControlRoute (#16018)', () => {
     expect(hostControlGetRouteFor('GET', '/api/update/software/homebrew')).toBe('GET /api/update/software/homebrew');
     expect(hostControlGetRouteFor('GET', '/api/agents')).toBe('GET /api/agents');
     for (const path of [
+      '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
+      '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
+      '/api/cos/mind/maintainer', '/api/cos/mind/maintainer/watchdog', '/api/cos/mind/reflection',
+      '/api/cos/agents/agent-001', '/api/cos/agents/agent-001/prompt',
+    ]) expect(isHostControlRoute('GET', path), path).toBe(true);
+    for (const path of [
       '/api/logs/portos-server',
       '/api/browser/logs',
       '/api/apps/app-001/logs',

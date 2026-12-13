@@ -211,7 +211,6 @@ export const authGate = async (req, res, next) => {
   // request URL: downstream record IDs and asset filenames may be case-sensitive.
   const path = req.path.toLowerCase();
   if (isPublicPath(path)) return next();
-  if (isLoopbackStatusRequest(req, path)) return next();
   // Per-API public exemptions. When the user has marked an API exposed +
   // passwordless in Settings (`apiAccess.<id>`), re-open ONLY its declared
   // public prefix (e.g. /api/voice/public/). `isRegistryPublic`
@@ -235,6 +234,9 @@ export const authGate = async (req, res, next) => {
     };
     return next();
   }
+  // After the session check, so an operator on a status path keeps its identity
+  // (a handler can serve the full record to a session and a summary to a bare monitor).
+  if (isLoopbackStatusRequest(req, path)) return next();
   const settings = await getSettings();
   if (isRegistryPublic(settings, path)) return next();
   // A paired peer's scoped credential. Checked before Basic so a sender that
