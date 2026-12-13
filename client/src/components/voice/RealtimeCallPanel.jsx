@@ -7,7 +7,7 @@ import useRealtimeCallSession from './useRealtimeCallSession';
 import VoiceSourceCards from './VoiceSourceCards';
 
 const button = 'satphone-key inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-xs font-mono font-semibold uppercase tracking-wide disabled:opacity-50';
-const SETUP_EVENTS = ['voice:realtime:install-changed'];
+const SETUP_EVENTS = ['voice:realtime:install-changed', 'voice:config:changed'];
 const fetchStatus = ({ signal }) => getVoiceRealtimeStatus({ signal, silent: true, hostControlOptional: true });
 
 /**
