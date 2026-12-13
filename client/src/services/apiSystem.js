@@ -573,7 +573,7 @@ export const saveGoalScorecardRules = (overrides) => request('/insights/goal-sco
   method: 'PUT',
   body: JSON.stringify(overrides ?? {})
 });
-export const getGoalScorecardSettings = () => request('/insights/goal-scorecard/settings');
+export const getGoalScorecardSettings = (options) => request('/insights/goal-scorecard/settings', options);
 export const updateGoalScorecardSettings = (partial) => request('/insights/goal-scorecard/settings', {
   method: 'PUT',
   body: JSON.stringify(partial ?? {})
