@@ -70,24 +70,11 @@ const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
  * (#23002) and that nothing calls: no client wrapper, script, agent prompt, documented external API or peer. Each
  * sat unseen beside a live wrapper on the same path. They are handlers to remove, not callers to justify, and
  * removing one is a breaking change under docs/FEATURE_REMOVAL.md, so this list is a backlog and not an allowlist.
- * The removal step is handed to #23076, which deletes the block below.
  * The uncalled, un-allowlisted set must equal it EXACTLY: a new dead route fails the suite, and a route that gains a
  * caller or is removed must leave the list.
  */
 const UNCALLED_ROUTE_BACKLOG = [
-  // Mutating entries: tracked in #23076 (wire the missing controls, remove the redundant handlers).
-  'PUT /api/cos/templates/:id',
-  'PUT /api/digital-twin/identity/chronotype',
-  'PUT /api/imessage/blocklist',
-  'PATCH /api/loras/:filename',
-  'PUT /api/meatspace/activities/:index',
-  'POST /api/meatspace/blood',
-  'POST /api/meatspace/body',
-  'POST /api/meatspace/epigenetic',
-  'POST /api/meatspace/workouts',
-  'DELETE /api/review/items/:id',
-  'DELETE /api/story-builder/:id',
-  'DELETE /api/tools/:id',
+  // tracked in #23076: removing it also retires the usage ledger's reset path and the suites that use it as a fixture.
   'DELETE /api/usage',
 ];
 
