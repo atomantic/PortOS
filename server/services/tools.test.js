@@ -12,7 +12,6 @@ const mockToolFiles = new Map();
 
 vi.mock('fs/promises', () => ({
   readdir: vi.fn(async () => [...mockToolFiles.keys()]),
-  unlink: vi.fn(async (path) => { mockToolFiles.delete(basename(path)); }),
 }));
 
 vi.mock('../lib/fileUtils.js', () => ({
@@ -24,13 +23,12 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 import { readdir } from 'fs/promises';
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import { getTool, getTools, getEnabledTools, registerTool, updateTool, deleteTool } from './tools.js';
+import { getTool, getTools, getEnabledTools, registerTool, updateTool, invalidateCache } from './tools.js';
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.clearAllMocks();
   mockToolFiles.clear();
-  // Reset the module-level cache by triggering invalidation via deleteTool.
-  await deleteTool('__reset__');
+  invalidateCache();
 });
 
 describe('tools.js — getTools', () => {
@@ -129,14 +127,5 @@ describe('tools.js — overlapping mutations', () => {
       updateTool('concurrent', { enabled: false }),
     ]);
     expect(await getTool('concurrent')).toMatchObject({ name: 'Tool', description: 'Updated', enabled: false });
-  });
-
-  it('does not recreate a tool after an overlapping deletion', async () => {
-    await registerTool({ id: 'deleted', name: 'Tool', category: 'test' });
-    await Promise.all([
-      updateTool('deleted', { description: 'Updated' }),
-      deleteTool('deleted'),
-    ]);
-    expect(await getTool('deleted')).toBeNull();
   });
 });

@@ -53,7 +53,6 @@ const tools = vi.hoisted(() => ({
   getTool: vi.fn(),
   registerTool: vi.fn(async () => ({ id: 'example-tool' })),
   updateTool: vi.fn(async () => ({ id: 'example-tool' })),
-  deleteTool: vi.fn(),
 }));
 vi.mock('../services/tools.js', () => tools);
 
@@ -111,8 +110,8 @@ describe('agent, loop, provider, GitHub and tool-registry writes behind the defa
     await expectRemoteRefusal(mounts, ['patch', '/api/loops/loop-1', { cwd: '/example' }, loops.updateLoop]);
   });
 
-  it('refuses a remote caller on the secret and tool deletes that host control keeps', async () => {
+  it('refuses a remote caller on the secret and tool writes that host control keeps', async () => {
     await expectRemoteRefusal(mounts, ['put', '/api/github/secrets/EXAMPLE_SECRET', { value: 'secret-value' }, github.setSecret]);
-    await expectRemoteRefusal(mounts, ['delete', '/api/tools/example-tool', undefined, tools.deleteTool]);
+    await expectRemoteRefusal(mounts, ['put', '/api/tools/example-tool', { description: 'Updated example tool' }, tools.updateTool]);
   });
 });

@@ -17,7 +17,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
-const { createItem, getItems, dismissItem, reopenItem, bulkUpdateStatus, updateItem, deleteItem, reviewEvents } =
+const { createItem, getItems, dismissItem, reopenItem, bulkUpdateStatus, updateItem, reviewEvents } =
   await import('./review.js');
 
 const reviewDir = join(tempRoot, 'review');
@@ -99,19 +99,20 @@ describe('review service write serialization', () => {
     expect(stored.filter((i) => i.id === archivedTodo.id)).toHaveLength(1);
   });
 
-  it('serializes edits and deletes against creates on the same file', async () => {
+  it('serializes edits and dismissals against creates on the same file', async () => {
     const keep = await createItem(todo('Keep'));
     const drop = await createItem(todo('Drop'));
 
     const [fresh] = await Promise.all([
       createItem(todo('Fresh')),
       updateItem(keep.id, { title: 'Renamed' }),
-      deleteItem(drop.id),
+      dismissItem(drop.id),
     ]);
 
     const stored = await getItems();
-    expect(stored.map((i) => i.id).sort()).toEqual([keep.id, fresh.id].sort());
+    expect(stored.map((i) => i.id).sort()).toEqual([keep.id, drop.id, fresh.id].sort());
     expect(stored.find((i) => i.id === keep.id)?.title).toBe('Renamed');
+    expect(stored.find((i) => i.id === drop.id)?.status).toBe('dismissed');
   });
 
   it('does not deadlock when an event listener calls a mutator synchronously', async () => {

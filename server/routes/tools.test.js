@@ -20,7 +20,7 @@ const api = (method, path = '', body) => request(app)[method](`/api/tools${path}
 const read = async (id) => (await api('get')).body.find((t) => t.id === id);
 
 describe('tools routes', () => {
-  it('registers a tool that reads back in the list, then updates, disables and deletes it', async () => {
+  it('registers a tool that reads back in the list, then updates and disables it', async () => {
     const created = await api('post', '', { id: 'sd-api', name: 'Stable Diffusion', category: 'image-generation', description: 'SD API tool', promptHints: 'use for pictures' });
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ id: 'sd-api', enabled: true });
@@ -31,10 +31,6 @@ describe('tools routes', () => {
     const updated = await api('put', '/sd-api', { name: 'Updated SD', enabled: false });
     expect(updated.status).toBe(200);
     expect(await read('sd-api')).toMatchObject({ id: 'sd-api', name: 'Updated SD', category: 'image-generation', enabled: false });
-
-    expect((await api('delete', '/sd-api')).status).toBe(204);
-    expect(await read('sd-api')).toBeUndefined();
-    expect((await api('get')).body.map((t) => t.id)).not.toContain('sd-api');
   });
 
   it('auto-generates an id when none is supplied and the tool is retrievable under it', async () => {
@@ -54,7 +50,6 @@ describe('tools routes', () => {
     expect((await api('post', '', { category: 'test' })).status).toBe(400);
     expect((await api('post', '', { id: '../etc/passwd', name: 'Bad', category: 'test' })).status).toBe(400);
     expect((await api('put', '/..%2Fhack', { name: 'Test' })).status).toBe(400);
-    expect((await api('delete', '/..%2Fhack')).status).toBe(400);
     expect((await api('get')).body).toHaveLength(before);
   });
 });

@@ -488,33 +488,6 @@ export async function updateItem(id, { title, description }) {
   });
 }
 
-/**
- * Delete a review item
- */
-export async function deleteItem(id) {
-  return runMutation(async () => {
-    const { items, save } = await loadItemCollection(id);
-    const index = items.findIndex(i => i.id === id);
-    if (index === -1) {
-      const err = new Error(`Review item not found: ${id}`);
-      err.status = 404;
-      throw err;
-    }
-
-    if (isSourceOwnedReviewItem(items[index])) {
-      const err = new Error('Source-owned review obligations require triage or their owning action');
-      err.status = 409;
-      err.code = 'SOURCE_ACTION_REQUIRED';
-      throw err;
-    }
-
-    const [removed] = items.splice(index, 1);
-    await save(items);
-    console.log(`📋 Review item deleted: ${removed.type} (${removed.id})`);
-    return { result: removed, events: [['item:deleted', removed]] };
-  });
-}
-
 export function createMemoryApprovalItem(mem, agentId, taskId) {
   return createItem({
     type: 'alert',

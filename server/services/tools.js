@@ -6,7 +6,7 @@
  * In-memory cache avoids disk I/O on hot paths (agent spawning).
  */
 
-import { readdir, unlink } from 'fs/promises';
+import { readdir } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
@@ -119,15 +119,6 @@ export async function updateTool(id, updates) {
     invalidateCache();
     console.log(`🔧 Tool updated: ${merged.name} (${id})`);
     return merged;
-  });
-}
-
-export async function deleteTool(id) {
-  const path = toolPath(id);
-  return queueToolWrite(async () => {
-    await unlink(path).catch(() => null);
-    invalidateCache();
-    console.log(`🗑️ Tool deleted: ${id}`);
   });
 }
 

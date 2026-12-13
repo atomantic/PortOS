@@ -34,11 +34,4 @@ router.put('/:id', asyncHandler(async (req, res) => {
   res.json(tool);
 }));
 
-// DELETE /api/tools/:id - Delete a tool
-router.delete('/:id', asyncHandler(async (req, res) => {
-  const id = validateRequest(toolIdSchema, req.params.id);
-  await toolsService.deleteTool(id);
-  res.status(204).end();
-}));
-
 export default router;

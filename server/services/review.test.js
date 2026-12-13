@@ -44,7 +44,6 @@ const {
   dismissByReferenceId,
   removeMemoryApprovalItems,
   updateItem,
-  deleteItem,
   bulkUpdateStatus,
   reviewEvents
 } = await import('./review.js');
@@ -228,37 +227,7 @@ describe('review service', () => {
     ]);
   });
 
-  describe('deleteItem', () => {
-    it('removes an item', async () => {
-      readFile.mockResolvedValue(JSON.stringify([{ id: '1', type: 'todo', title: 'Delete me' }]));
-      await deleteItem('1');
-      const written = atomicWrite.mock.calls[0][1];
-      expect(written).toHaveLength(0);
-    });
-
-    it('throws on non-existent item', async () => {
-      readFile.mockResolvedValue('[]');
-      await expect(deleteItem('missing')).rejects.toThrow('Review item not found: missing');
-    });
-
-    it('rejects deleting source-owned obligations', async () => {
-      readFile.mockResolvedValue(JSON.stringify([{
-        id: 'legacy-alert',
-        type: 'alert',
-        title: 'Needs triage',
-        status: 'pending',
-        metadata: {},
-      }]));
-
-      await expect(deleteItem('legacy-alert')).rejects.toMatchObject({
-        status: 409,
-        code: 'SOURCE_ACTION_REQUIRED',
-      });
-      expect(atomicWrite).not.toHaveBeenCalled();
-    });
-  });
-
-  it('keeps archived items editable, dismissible, and deletable through the public service', async () => {
+  it('keeps archived items editable and dismissible through the public service', async () => {
     const files = {
       'items.json': [{ id: 'live', type: 'todo', status: 'pending' }],
       'archive.json': [{ id: 'old', type: 'todo', title: 'Old', status: 'completed' }]
@@ -273,9 +242,6 @@ describe('review service', () => {
       expect(await getItems({ status: 'completed' })).toMatchObject([{ id: 'old', title: 'Edited' }]);
       await dismissItem('old');
       expect(await getItems({ status: 'dismissed' })).toMatchObject([{ id: 'old', title: 'Edited' }]);
-      await deleteItem('old');
-      expect(await getItems()).toMatchObject([{ id: 'live', status: 'pending' }]);
-      expect(files['archive.json']).toEqual([]);
     } finally {
       atomicWrite.mockResolvedValue(undefined);
     }
