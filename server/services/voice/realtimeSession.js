@@ -16,10 +16,13 @@ const FORWARDED_EVENTS = new Set(['first_audio', 'barge_in', 'reply_start', 'mer
 const REPLY_ID_RE = /^[0-9a-f]{1,32}$/;
 const replyIdOf = (value) => (typeof value === 'string' && REPLY_ID_RE.test(value) ? value : null);
 
-// Calls currently live on the shared sidecar. It accepts one conversation, so another caller's failed or abandoned
-// handshake must not arm the idle stop under the call that holds it.
-const liveCalls = new Set();
-const releaseSidecar = () => { if (!liveCalls.size) scheduleRealtimeIdleStop(); };
+// Sockets connecting to or live on the shared sidecar. One caller's failed or abandoned handshake must not arm the
+// idle stop under another that holds it, or that is still on its way to holding it.
+const sidecarUsers = new Set();
+const releaseSidecar = (ws) => {
+  sidecarUsers.delete(ws);
+  if (!sidecarUsers.size) scheduleRealtimeIdleStop();
+};
 
 /** The persona line the voice gets, from the same personality settings the text Voice uses. */
 export const realtimePersona = (cfg) => {
@@ -61,6 +64,7 @@ export const openRealtimeCall = async ({
   }
   const ws = connect(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
   ws.binaryType = 'nodebuffer';
+  sidecarUsers.add(ws);
   let closed = false;
   let started = false;
 
@@ -79,7 +83,7 @@ export const openRealtimeCall = async ({
       closed = true;
       cleanup();
       try { ws.close(); } catch { /* socket may already be closed */ }
-      releaseSidecar();
+      releaseSidecar(ws);
       resolve(false);
     };
     const fail = (err) => {
@@ -88,7 +92,7 @@ export const openRealtimeCall = async ({
       closed = true;
       cleanup();
       try { ws.close(); } catch { /* socket may already be closed */ }
-      releaseSidecar();
+      releaseSidecar(ws);
       reject(err);
     };
     const onError = (err) => fail(err instanceof Error ? err : new Error('Realtime voice connection error'));
@@ -105,7 +109,6 @@ export const openRealtimeCall = async ({
           if (settled) return;
           settled = true;
           started = true;
-          liveCalls.add(ws);
           cleanup();
           resolve(true);
         }
@@ -151,16 +154,15 @@ export const openRealtimeCall = async ({
     }
     else if (msg.type === 'delegate') {
       handleDelegate(String(msg.call_id || ''), msg.task)
-        .catch((err) => console.error(`❌ voice.realtime.delegate ${err.message}`));
+        .catch((err) => console.error(`❌ voice.realtime.delegate ${err?.message ?? err}`));
     } else if (msg.type === 'event' && FORWARDED_EVENTS.has(msg.ev)) {
       emit('voice:realtime:event', { ev: msg.ev, afterSilenceS: msg.after_silence_s ?? null, followup: Boolean(msg.followup) });
     }
   });
   ws.on('close', () => {
-    liveCalls.delete(ws);
     if (!started || closed) return;
     closed = true;
-    releaseSidecar();
+    releaseSidecar(ws);
     onClose?.('sidecar-closed');
     emit('voice:realtime:state', { active: false, reason: 'sidecar-closed' });
   });
@@ -170,9 +172,8 @@ export const openRealtimeCall = async ({
   if (!isReady || closed || signal?.aborted) {
     if (!closed) {
       closed = true;
-      liveCalls.delete(ws);
       ws.close();
-      releaseSidecar();
+      releaseSidecar(ws);
     }
     return null;
   }
@@ -207,9 +208,8 @@ export const openRealtimeCall = async ({
     close() {
       if (closed) return;
       closed = true;
-      liveCalls.delete(ws);
       ws.close();
-      releaseSidecar();
+      releaseSidecar(ws);
       onClose?.('hangup');
       emit('voice:realtime:state', { active: false, reason: 'hangup' });
     },

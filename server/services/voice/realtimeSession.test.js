@@ -173,6 +173,21 @@ describe('openRealtimeCall', () => {
     expect(scheduleRealtimeIdleStop).toHaveBeenCalledTimes(1);
   });
 
+  it('does not arm the idle stop when one of two overlapping handshakes fails', async () => {
+    const second = new FakeSocket();
+    const attempt = (ws, readyTimeoutMs) => openRealtimeCall({
+      cfg: {}, emit: vi.fn(), runDelegate: vi.fn(), connect: () => ws,
+      ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }), readyTimeoutMs,
+    });
+    vi.mocked(scheduleRealtimeIdleStop).mockClear();
+    const slow = attempt(second, 5_000);
+    await vi.waitFor(() => expect(second.listenerCount('message')).toBeGreaterThan(0));
+    await expect(attempt(new FakeSocket(), 15)).rejects.toThrow('timed out');
+    second.text({ type: 'ready' });
+    await slow;
+    expect(scheduleRealtimeIdleStop).not.toHaveBeenCalled();
+  });
+
   it('logs a delegate whose emit or send throws instead of rejecting unhandled', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { ws, emit } = await open();
