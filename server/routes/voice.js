@@ -243,6 +243,15 @@ router.get('/voices', asyncHandler(async (req, res) => {
   res.json(await listVoices(validEngine(validateRequest(voiceEngineQuerySchema, req.query).engine)));
 }));
 
+// The fine-tuned checkpoint's absolute host path stays server-side for synthesis
+// (services/voice/tts.js); responses never carry it because it discloses the
+// host username and install path (#22848).
+const publicProfile = (profile) => {
+  if (!profile?.inference) return profile;
+  const { checkpointPath: _checkpointPath, ...inference } = profile.inference;
+  return { ...profile, inference };
+};
+
 const notifyStudio = req => emitToOperatorsOn(req.app.get('io'), 'voice-studio:changed', {});
 // Include legacy character-editor mutations so an open library stays current.
 router.use('/profiles', (req, res, next) => {
@@ -258,7 +267,7 @@ router.get('/studio/profiles', asyncHandler(async (req, res) => {
 }));
 router.get('/profiles/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(profileIdParamsSchema, req.params);
-  res.json({ profile: await getVoiceProfileRequired(id) });
+  res.json({ profile: publicProfile(await getVoiceProfileRequired(id)) });
 }));
 router.get('/studio/status', asyncHandler(async (_req, res) => {
   const { getAukStatus } = await import('../services/voice/aukRuntime.js');
@@ -286,14 +295,14 @@ router.post('/studio/design', asyncHandler(async (req, res) => {
   const { createStudioVoice } = await import('../services/voice/studio.js');
   const profile = await createStudioVoice(body);
   notifyStudio(req);
-  res.status(201).json({ profile });
+  res.status(201).json({ profile: publicProfile(profile) });
 }));
 router.post('/profiles/:id/assign', asyncHandler(async (req, res) => {
   const { id } = validateRequest(profileIdParamsSchema, req.params);
   const body = validateRequest(studioAssignmentSchema, req.body || {});
   const { assignStudioVoice } = await import('../services/voice/studio.js');
   const profile = await assignStudioVoice(id, body);
-  res.json({ profile });
+  res.json({ profile: publicProfile(profile) });
 }));
 
 // GET /api/voice/engines
@@ -304,7 +313,7 @@ router.get('/engines', asyncHandler(async (_req, res) => {
 // GET /api/voice/profiles
 router.get('/profiles', asyncHandler(async (req, res) => {
   const filters = validateRequest(voiceProfileListSchema, req.query || {});
-  res.json({ profiles: await listVoiceProfiles(filters) });
+  res.json({ profiles: (await listVoiceProfiles(filters)).map(publicProfile) });
 }));
 
 // POST /api/voice/profiles/preset
@@ -323,14 +332,14 @@ router.post('/profiles/preset', asyncHandler(async (req, res) => {
     modelRevision,
     delivery: { rate: cfg.tts?.rate },
   });
-  res.status(201).json({ profile });
+  res.status(201).json({ profile: publicProfile(profile) });
 }));
 
 // POST /api/voice/profiles/design — create voice design candidate profile
 router.post('/profiles/design', asyncHandler(async (req, res) => {
   const body = validateRequest(voiceDesignCandidateSchema, req.body || {});
   const profile = await createVoiceDesignCandidate(body);
-  res.status(201).json({ profile });
+  res.status(201).json({ profile: publicProfile(profile) });
 }));
 
 // POST /api/voice/profiles/clone — create consented clone candidate profile
@@ -344,7 +353,7 @@ router.post('/profiles/clone', asyncHandler(async (req, res) => {
     ...body,
     audioBuffer,
   });
-  res.status(201).json({ profile });
+  res.status(201).json({ profile: publicProfile(profile) });
 }));
 
 // DELETE /api/voice/profiles/:id — withdraw consent: remove row, transcript and source recording
@@ -359,14 +368,14 @@ router.post('/profiles/:id/promote', asyncHandler(async (req, res) => {
   const { id: profileId } = validateRequest(profileIdParamsSchema, req.params);
   const body = validateRequest(promoteProfileSchema, req.body || {});
   const profile = await promoteVoiceProfile(profileId, body);
-  res.json({ profile });
+  res.json({ profile: publicProfile(profile) });
 }));
 
 // POST /api/voice/profiles/:id/benchmark
 router.post('/profiles/:id/benchmark', asyncHandler(async (req, res) => {
   const { id: profileId } = validateRequest(profileIdParamsSchema, req.params);
   const profile = await renderProfileBenchmark(profileId);
-  res.json({ profile });
+  res.json({ profile: publicProfile(profile) });
 }));
 
 // POST /api/voice/profiles/:id/benchmark-interactive — qualify interactive route
@@ -381,7 +390,7 @@ router.post('/profiles/:id/benchmark-interactive/complete', asyncHandler(async (
   const { id: profileId } = validateRequest(profileIdParamsSchema, req.params);
   const body = validateRequest(interactivePlaybackReceiptSchema, req.body || {});
   const profile = await completeProfileInteractiveBenchmark(profileId, body);
-  res.json({ profile });
+  res.json({ profile: publicProfile(profile) });
 }));
 
 // Fine-tuning endpoints
@@ -420,7 +429,7 @@ router.post('/profiles/:id/fine-tune/:jobId/promote', asyncHandler(async (req, r
     jobId,
     checkpointId: body.checkpointId,
   });
-  res.json({ profile });
+  res.json({ profile: publicProfile(profile) });
 }));
 
 // POST /api/voice/piper/fetch

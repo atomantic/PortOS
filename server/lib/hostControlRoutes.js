@@ -101,6 +101,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/catalog/voice-designs/:id',
   'GET /api/catalog/ingredients/:id/idea-review',
   'GET /api/voice/status',
+  // Consented performer transcripts, source filenames, consent records and fine-tune runs (#22848).
+  'GET /api/voice/profiles',
+  'GET /api/voice/profiles/:id',
+  'GET /api/voice/studio/profiles',
+  'GET /api/voice/profiles/:id/fine-tune',
+  'GET /api/voice/profiles/:id/fine-tune/:jobId',
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
   'GET /api/workspace-contexts',
   'GET /api/workspace-contexts/:appId',

@@ -138,17 +138,21 @@ const auditionUrl = (sampleWav) => {
  * `processActive` is true while the trainer process has not exited yet — a
  * cancelled run reads `cancelled` at once but may still hold the GPU until
  * then. Records read from disk never have a live process.
+ *
+ * Absolute host paths (`outputDir`, `checkpointPath`, `sampleWav`) stay in
+ * job.json for `promoteCheckpoint`; HTTP and socket payloads never carry them
+ * because they disclose the host username and install path (#22848).
  */
 const publicJob = (job) => {
-  const record = serializableJob(job);
+  const { outputDir: _outputDir, ...record } = serializableJob(job);
   return {
     ...record,
     processActive: job.finalized === false,
-    checkpoints: record.checkpoints.map((checkpoint) => {
+    checkpoints: record.checkpoints.map(({ checkpointPath: _checkpointPath, sampleWav, ...checkpoint }) => {
       const blockedReason = promotionBlockedReason(record, checkpoint);
       return {
         ...checkpoint,
-        auditionUrl: auditionUrl(checkpoint.sampleWav),
+        auditionUrl: auditionUrl(sampleWav),
         promotable: !blockedReason,
         promotionBlockedReason: blockedReason,
       };

@@ -256,9 +256,17 @@ describe('fineTuning', () => {
     expect(status.checkpoints[0]).toMatchObject({
       id: 'checkpoint-step-20',
       step: 20,
+      auditionUrl: `/data/voice-profiles/${PROFILE.id}/fine-tune/${startRes.jobId}/checkpoint-step-20/audition.wav`,
+      modelRevision: revisionFor(20),
+    });
+    // Host paths stay in job.json for promotion and never leave the server (#22848).
+    expect(status).not.toHaveProperty('outputDir');
+    expect(status.checkpoints[0]).not.toHaveProperty('checkpointPath');
+    expect(status.checkpoints[0]).not.toHaveProperty('sampleWav');
+    expect(record.outputDir).toBe(jobDir(startRes.jobId));
+    expect(record.checkpoints[0]).toMatchObject({
       checkpointPath: join(jobDir(startRes.jobId), 'checkpoint-step-20'),
       sampleWav: join(jobDir(startRes.jobId), 'checkpoint-step-20', 'audition.wav'),
-      modelRevision: revisionFor(20),
     });
 
     queryMock.mockResolvedValueOnce({ rows: [{ data: { ...PROFILE, id: 'another-profile' } }] });
@@ -556,6 +564,10 @@ describe('fineTuning', () => {
         promotable: true,
         promotionBlockedReason: null,
       })]);
+      // Socket frames carry the same path-free projection as HTTP (#22848).
+      expect(frames.at(-1).job).not.toHaveProperty('outputDir');
+      expect(frames.at(-1).job.checkpoints[0]).not.toHaveProperty('checkpointPath');
+      expect(frames.at(-1).job.checkpoints[0]).not.toHaveProperty('sampleWav');
 
       // Cancel is scoped to the profile that owns the run.
       expect(() => cancelFineTuningJob(jobId, 'other-profile')).toThrow(/not found/i);
