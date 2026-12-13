@@ -20,7 +20,7 @@ import { resolveAppForgeTarget } from '../../lib/workTracker.js';
 import {
   PERSISTENT_MIND_VALIDATION_CHECKS,
 } from '../../lib/persistent/persistentMindCapabilities.js';
-import { isCliReviewer, isProviderReviewer, isReviewer } from '../../lib/reviewerConfig.js';
+import { LOCAL_LLM_REVIEWERS, isCliReviewer, isProviderReviewer, isReviewer } from '../../lib/reviewerConfig.js';
 import { satisfiesVersionRequirement } from '../../../scripts/checkNodeVersion.js';
 import * as codeReview from '../codeReview.js';
 
@@ -78,6 +78,9 @@ const defaultDependencies = {
     : Promise.resolve(null),
   getProviderReviewCapability: (...args) => typeof codeReview.getProviderReviewCapability === 'function'
     ? codeReview.getProviderReviewCapability(...args)
+    : Promise.resolve(null),
+  getLocalReviewerReachability: (...args) => typeof codeReview.getLocalReviewerReachability === 'function'
+    ? codeReview.getLocalReviewerReachability(...args)
     : Promise.resolve(null),
 };
 
@@ -487,8 +490,14 @@ const inspectForge = async (app, repository, dependencies, forgeProbe = forgePro
   };
 };
 
-const reviewerAvailability = (reviewer, forge, installed, providerCapability) => {
+const reviewerAvailability = (reviewer, forge, installed, providerCapability, localReachability) => {
   if (isCliReviewer(reviewer)) return installed && Object.hasOwn(installed, reviewer) ? installed[reviewer] : null;
+  // A local-LLM reviewer is available when its backend answers at the endpoint
+  // the local review route sends to; a probe that could not decide stays unknown.
+  if (LOCAL_LLM_REVIEWERS.includes(reviewer)) {
+    const reachable = localReachability && Object.hasOwn(localReachability, reviewer) ? localReachability[reviewer] : null;
+    return typeof reachable === 'boolean' ? reachable : null;
+  }
   // A provider-backed reviewer is available when its provider resolves a review
   // transport, the same answer the Code Reviewers picker warns from. A
   // disabled or deleted provider stays unknown rather than guessed.
@@ -529,10 +538,19 @@ const reviewerProbeFor = (dependencies) => {
   let promise;
   return () => {
     if (!promise) {
+      const defaultsPromise = dependencies.getCodeReviewDefaults().catch(() => null);
       promise = Promise.all([
-        dependencies.getCodeReviewDefaults().catch(() => null),
+        defaultsPromise,
         dependencies.getReviewerCliInstalled().catch(() => null),
         (dependencies.getProviderReviewCapability?.() ?? Promise.resolve(null)).catch(() => null),
+        // Probe only the local backends a reviewer list names, so an install
+        // without one never touches a local daemon.
+        defaultsPromise.then((defaults) => {
+          const local = Array.isArray(defaults?.reviewers)
+            ? defaults.reviewers.filter((reviewer) => LOCAL_LLM_REVIEWERS.includes(reviewer))
+            : [];
+          return local.length ? dependencies.getLocalReviewerReachability?.(local) ?? null : null;
+        }).catch(() => null),
       ]);
     }
     return promise;
@@ -540,7 +558,7 @@ const reviewerProbeFor = (dependencies) => {
 };
 
 const inspectReviewers = async (forge, dependencies, reviewerProbe = reviewerProbeFor(dependencies)) => {
-  const [defaults, installed, providerCapability] = await reviewerProbe();
+  const [defaults, installed, providerCapability, localReachability] = await reviewerProbe();
   if (!defaults) {
     return {
       configured: null,
@@ -554,10 +572,10 @@ const inspectReviewers = async (forge, dependencies, reviewerProbe = reviewerPro
   const optional = new Set(Array.isArray(defaults.optionalReviewers) ? defaults.optionalReviewers : []);
   const requiredEntries = fixedReviewers
     .filter((reviewer) => !optional.has(reviewer))
-    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability) }));
+    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability, localReachability) }));
   const optionalEntries = fixedReviewers
     .filter((reviewer) => optional.has(reviewer))
-    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability) }));
+    .map((reviewer) => ({ available: reviewerAvailability(reviewer, forge, installed, providerCapability, localReachability) }));
   const usernameAvailability = forge?.authenticated === true ? true : forge?.authenticated === false ? false : null;
   usernames.forEach((username) => {
     const identity = `@${username.replace(/^@/, '')}`;
