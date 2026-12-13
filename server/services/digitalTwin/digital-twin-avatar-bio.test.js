@@ -273,6 +273,32 @@ describe('polishAvatarBio', () => {
     expect(prompt).not.toContain('### COGNITIVE.md');
   });
 
+  it('reports context.truncated with counts when sources exceed the budget', async () => {
+    DOCS['TECHNICAL.md'] = `# Working Notes\n${'x'.repeat(11963)}`;
+    DOCS['CREATIVE.md'] = '# Creative Notes\nMakes interactive worlds.';
+    DOCS['COGNITIVE.md'] = '# Thinking Notes\nReasons from evidence.';
+    getProviderById.mockResolvedValue({ id: 'x', enabled: true });
+    callProviderAI.mockResolvedValue({ text: '## Who I Am\nI am Ada.' });
+
+    const res = await polishAvatarBio({ providerId: 'x', model: 'm' });
+
+    expect(res.context).toEqual({ truncated: true, chars: expect.any(Number), limit: 12000 });
+    expect(res.context.chars).toBeGreaterThan(12000);
+  });
+
+  it('reports context.truncated false when sources fit the budget', async () => {
+    DOCS['TECHNICAL.md'] = '# Working Notes\nBuilds durable distributed systems.';
+    DOCS['CREATIVE.md'] = '# Creative Notes\nMakes interactive worlds.';
+    DOCS['COGNITIVE.md'] = '# Thinking Notes\nReasons from evidence.';
+    getProviderById.mockResolvedValue({ id: 'x', enabled: true });
+    callProviderAI.mockResolvedValue({ text: '## Who I Am\nI am Ada.' });
+
+    const res = await polishAvatarBio({ providerId: 'x', model: 'm' });
+
+    expect(res.context.truncated).toBe(false);
+    expect(res.context.limit).toBe(12000);
+  });
+
   it('never sends a disabled document through the raw Markdown fallback', async () => {
     DOCS['TECHNICAL.md'] = '# Private Notes\nDo not share this technical detail.';
     DOCS['CREATIVE.md'] = '# Creative Notes\nMakes interactive worlds.';

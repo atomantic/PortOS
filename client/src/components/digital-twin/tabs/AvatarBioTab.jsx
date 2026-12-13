@@ -11,6 +11,7 @@ import {
   RefreshCw,
   AlertCircle
 } from '../../icons';
+import TwinContextChip from '../TwinContextChip';
 import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { formatCount } from '../../../lib/formatters';
@@ -258,6 +259,7 @@ export default function AvatarBioTab() {
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-port-success">Refined bio</h4>
               <div className="flex items-center gap-3">
+                <TwinContextChip context={polished.context} />
                 <span className="text-xs text-gray-500">~{formatCount(polished.tokenEstimate)} tokens</span>
                 <CopyButton getText={() => polished.content} />
               </div>

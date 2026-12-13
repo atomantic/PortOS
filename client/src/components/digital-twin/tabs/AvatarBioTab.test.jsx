@@ -71,4 +71,27 @@ describe('AvatarBioTab draft load failure', () => {
     await screen.findByText('Refined bio');
     expect(polishAvatarBio).toHaveBeenCalledWith(undefined, undefined, 'persona', { silent: true });
   });
+
+  it('shows the context chip only when the polish response reports truncation', async () => {
+    polishAvatarBio.mockResolvedValueOnce({
+      content: '## Who I Am\nMe',
+      tokenEstimate: 10,
+      context: { truncated: true, chars: 15000, limit: 12000 },
+    });
+    const { unmount } = renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /Refine with AI/i }));
+    await screen.findByText('Refined bio');
+    expect(screen.getByTestId('twin-context-chip')).toHaveTextContent('15,000 of the 12,000-character limit');
+    unmount();
+
+    polishAvatarBio.mockResolvedValueOnce({
+      content: '## Who I Am\nMe',
+      tokenEstimate: 10,
+      context: { truncated: false, chars: 100, limit: 12000 },
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /Refine with AI/i }));
+    await screen.findByText('Refined bio');
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+  });
 });
