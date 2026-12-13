@@ -155,6 +155,17 @@ export default function MemoryTab({ apps = [] }) {
     backend.refetch();
   }, [list.refetch, queue.refetch, counts.refetch, modelStatus.refetch, backend.refetch]);
 
+  // Counts local removals so an in-flight Load more can tell its page total is stale.
+  const pendingRemovals = useRef(0);
+  // Decrement only when the row is still present: the socket refetch can land
+  // before the HTTP response and already carry the reduced total.
+  const removePending = (id) => {
+    pendingRemovals.current += 1;
+    queue.updateData(prev => prev && (prev.memories.some(m => m.id === id)
+      ? { memories: prev.memories.filter(m => m.id !== id), total: Math.max(0, prev.total - 1) }
+      : prev));
+  };
+
   const [actionInFlight, setActionInFlight] = useState(null);
   const actionRef = useRef(false);
 
@@ -170,7 +181,7 @@ export default function MemoryTab({ apps = [] }) {
     setActionInFlight(null);
     if (!result) return;
     toast.success(`Memory ${label}`);
-    queue.updateData(prev => prev && { memories: prev.memories.filter(m => m.id !== id), total: Math.max(0, prev.total - 1) });
+    removePending(id);
   };
 
   const handleApprove = (id) => handleMemoryAction(id, approveMemory, 'approved');
@@ -202,6 +213,7 @@ export default function MemoryTab({ apps = [] }) {
   const handleLoadMorePending = async () => {
     if (pendingLoadingMore) return;
     setPendingLoadingMore(true);
+    const removalsAtStart = pendingRemovals.current;
     const page = await getMemories({ status: 'pending_approval', limit: MEMORY_PAGE_SIZE, offset: pendingMemories.length, appId }, { silent: true })
       .catch(err => {
         toast.error(err?.message || 'Failed to load more pending memories');
@@ -209,6 +221,11 @@ export default function MemoryTab({ apps = [] }) {
       });
     setPendingLoadingMore(false);
     if (!Array.isArray(page?.memories)) return;
+    // A removal during the load makes the page offsets and total stale: reread.
+    if (pendingRemovals.current !== removalsAtStart) {
+      queue.refetch();
+      return;
+    }
     queue.updateData(prev => {
       if (!prev) return prev;
       const seen = new Set(prev.memories.map(m => m.id));
@@ -662,7 +679,7 @@ export default function MemoryTab({ apps = [] }) {
           onArchive={async id => {
             const archived = await handleDelete(id);
             if (archived) {
-              queue.updateData(prev => prev && { memories: prev.memories.filter(memory => memory.id !== id), total: Math.max(0, prev.total - 1) });
+              removePending(id);
               closeMemory();
             }
             return archived;

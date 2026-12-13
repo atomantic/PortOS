@@ -467,7 +467,7 @@ export default function FleetProviderSetup({
             </div>
           )}
 
-          {selfHostReadFailed && (
+          {selfHostReadFailed && !endpointInput && (
             <Banner tone="error" actions={(
               <button type="button" onClick={() => setSelfHostAttempt((n) => n + 1)} className="min-h-[44px] px-2 underline">Retry</button>
             )}>

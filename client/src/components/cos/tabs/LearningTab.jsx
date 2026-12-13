@@ -176,7 +176,7 @@ export default function LearningTab() {
     }
     const failCount = lowItems.length - successCount;
     if (successCount > 0) {
-      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}${failCount > 0 ? ` (${failCount} failed)` : ''}`);
+      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}${failCount > 0 ? ` (${failCount} failed${lastError ? `: ${lastError}` : ''})` : ''}`);
       await loadData();
     } else {
       toast.error(lastError || `Could not reset ${failCount} task type${failCount > 1 ? 's' : ''}`);
