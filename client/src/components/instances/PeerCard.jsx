@@ -207,10 +207,7 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
     const result = await probePeer(peer.id).catch(() => null);
     onRefresh();
     setProbing(false);
-    if (!result) {
-      toast.error(`Health check failed for ${peer.name}`);
-      return;
-    }
+    if (!result) return;
     if (result.status === 'online') {
       const ms = result.lastProbe?.latencyMs;
       toast.success(`Health check ok${ms != null ? ` (${ms}ms)` : ''}`);

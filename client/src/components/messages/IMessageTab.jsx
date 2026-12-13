@@ -589,7 +589,7 @@ export default function IMessageTab() {
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncImessage({ silent: true }).catch(() => ({ ok: false, error: 'Sync failed' }));
+    const result = await syncImessage({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(

@@ -65,7 +65,7 @@ describe('CoS DigestTab loading', () => {
     api.getCosWeeklyDigest.mockResolvedValueOnce(null);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('No digest data available yet.')).toBeInTheDocument();
-    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39');
+    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39', { silent: true });
   });
 
   it('keeps the latest selected week when earlier requests resolve out of order', async () => {
@@ -118,7 +118,7 @@ describe('CoS DigestTab loading', () => {
 
     expect(await screen.findByText('41')).toBeInTheDocument();
     expect(week).toHaveValue('2026-W41');
-    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith();
+    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith(null, { silent: true });
   });
 
   it('keeps a week selected by the user while generation is in flight', async () => {
@@ -136,14 +136,14 @@ describe('CoS DigestTab loading', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Digest' }));
     fireEvent.change(week, { target: { value: '2026-W39' } });
     await waitFor(() => expect(week).toHaveValue('2026-W39'));
-    await waitFor(() => expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39'));
+    await waitFor(() => expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39', { silent: true }));
     expect(screen.getByText('39')).toBeInTheDocument();
 
     await act(async () => {
       finishGeneration({ weekId: '2026-W41', summary: { totalTasks: 41 }, weekOverWeek: {} });
     });
 
-    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39');
+    expect(api.getCosWeeklyDigest).toHaveBeenLastCalledWith('2026-W39', { silent: true });
     expect(week).toHaveValue('2026-W39');
     expect(screen.getByText('390')).toBeInTheDocument();
   });
@@ -164,7 +164,7 @@ describe('CoS DigestTab ?week= deep link', () => {
     renderTab('/cos/digest?week=2026-W39');
     expect(await screen.findByText('39')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Week' })).toHaveValue('2026-W39');
-    expect(api.getCosWeeklyDigest).toHaveBeenCalledWith('2026-W39');
+    expect(api.getCosWeeklyDigest).toHaveBeenCalledWith('2026-W39', { silent: true });
   });
 
   it('pushes the selected week to the URL and Back returns to the latest week', async () => {

@@ -28,6 +28,8 @@ import { formatDateNumeric } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 import LoadFailedState from '../../ui/LoadFailedState';
 
+const SILENT = { silent: true };
+
 export default function DigestTab() {
   const [currentDigest, setCurrentDigest] = useState(null);
   const [weekProgress, setWeekProgress] = useState(null);
@@ -77,11 +79,12 @@ export default function DigestTab() {
   const loadData = async (weekId = null) => {
     const version = ++loadVersion.current;
     setLoading(true);
+    // The Retry banner owns these failures, so the reads stay silent instead of toasting each one.
     const [digestResult, progressResult, listResult] = await Promise.allSettled([
-      weekId ? getCosWeeklyDigest(weekId) : getCosWeeklyDigest(), getCosWeekProgress(), listCosWeeklyDigests()
+      getCosWeeklyDigest(weekId, SILENT), getCosWeekProgress(SILENT), listCosWeeklyDigests(SILENT)
     ]);
     if (loadVersion.current !== version) return false;
-    setLoadFailed(digestResult.status === 'rejected');
+    setLoadFailed([digestResult, progressResult, listResult].some((result) => result.status === 'rejected'));
     if (digestResult.status === 'fulfilled') setCurrentDigest(digestResult.value);
     if (progressResult.status === 'fulfilled') setWeekProgress(progressResult.value);
     if (listResult.status === 'fulfilled') setDigestList(listResult.value?.digests || []);
@@ -96,7 +99,7 @@ export default function DigestTab() {
     setSelectedWeek(weekId);
     setLoadFailed(false);
     try {
-      const digest = await getCosWeeklyDigest(weekId);
+      const digest = await getCosWeeklyDigest(weekId, SILENT);
       if (loadVersion.current !== version) return false;
       setCurrentDigest(digest);
       setLoadFailed(false);

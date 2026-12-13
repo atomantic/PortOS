@@ -38,6 +38,18 @@ export default function useMoodBoardData(id) {
   const loadInFlightRef = useRef(false);
   const loadPromiseRef = useRef(null);
 
+  // Best-effort background re-host: a failure leaves the remote pins as they were, so it stays quiet.
+  const localizeExternalPins = useCallback((seq) => {
+    localizeMoodBoardMedia(id, { silent: true }).then((res) => {
+      if (!mountedRef.current || seq !== loadSeqRef.current || !res?.board) return;
+      if (res.localized > 0) {
+        setBoard(res.board);
+        toast.success(`Imported ${res.localized} external image${res.localized === 1 ? '' : 's'} into the gallery`);
+      }
+      if (res.failed > 0) toast.error(`${res.failed} external image${res.failed === 1 ? '' : 's'} could not be downloaded`);
+    }).catch(() => {});
+  }, [id]);
+
   const readBoard = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     loadInFlightRef.current = true;
@@ -56,14 +68,7 @@ export default function useMoodBoardData(id) {
       // Boards never serve remote URLs: re-host any external pins in the
       // background, then swap the localized board in.
       if ((data.items || []).some((it) => /^https?:\/\//i.test(it?.imageUrl || ''))) {
-        localizeMoodBoardMedia(id, { silent: true }).then((res) => {
-          if (!mountedRef.current || seq !== loadSeqRef.current || !res?.board) return;
-          if (res.localized > 0) {
-            setBoard(res.board);
-            toast.success(`Imported ${res.localized} external image${res.localized === 1 ? '' : 's'} into the gallery`);
-          }
-          if (res.failed > 0) toast.error(`${res.failed} external image${res.failed === 1 ? '' : 's'} could not be downloaded`);
-        }).catch(() => {});
+        localizeExternalPins(seq);
       }
     } else {
       setBoard(null);
@@ -71,7 +76,7 @@ export default function useMoodBoardData(id) {
     }
     loadInFlightRef.current = false;
     setLoading(false);
-  }, [id]);
+  }, [id, localizeExternalPins]);
   const load = useCallback(() => {
     loadPromiseRef.current = readBoard();
     return loadPromiseRef.current;

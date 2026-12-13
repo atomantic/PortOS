@@ -27,7 +27,7 @@ export default function LocalMessageSyncSettings({
 
   const handleCheck = async () => {
     setChecking(true);
-    const report = await checkSetup({ silent: true }).catch(() => ({ ok: false, error: 'Setup check failed' }));
+    const report = await checkSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
     setChecking(false);
     setSetup(report);
     if (report?.ok) toast.success(checkSuccessMessage(report));
@@ -36,7 +36,7 @@ export default function LocalMessageSyncSettings({
 
   const handleSyncNow = async () => {
     setSyncing(true);
-    const result = await syncNow({ silent: true }).catch(() => ({ ok: false, error: 'Sync failed' }));
+    const result = await syncNow({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(syncSuccessMessage(result));

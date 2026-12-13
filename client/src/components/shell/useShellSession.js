@@ -200,11 +200,11 @@ export function useShellSession({ isFullscreen } = {}) {
     // the send belongs to the session the user was looking at when they hit Send —
     // not to whichever one happens to be active by the time the bytes are ready.
     const sessionId = sessionIdRef.current;
-    const data = await readFileAsBase64(file).catch(() => null);
-    if (!data) {
-      toast.error(`Failed to read ${file.name}`);
-      return false;
-    }
+    const data = await readFileAsBase64(file).catch((err) => {
+      toast.error(`Failed to read ${file.name}: ${err.message}`);
+      return null;
+    });
+    if (!data) return false;
     const sent = await sendShellImage(sessionId, { data, filename: file.name, message }, { silent: true })
       .catch((err) => {
         toast.error(`Failed to send image: ${err.message}`);

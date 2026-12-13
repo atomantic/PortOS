@@ -42,10 +42,14 @@ export default function FeedbackWeightsPanel() {
   const apply = async (filename, delta) => {
     setApplying(filename);
     const docs = await getDigitalTwinDocuments().catch(() => null);
-    const doc = Array.isArray(docs) ? docs.find(d => d.filename === filename) : null;
+    if (!Array.isArray(docs)) {
+      setApplying(null);
+      return;
+    }
+    const doc = docs.find(d => d.filename === filename);
     if (!doc) {
       setApplying(null);
-      if (docs) toast.error(`Document ${filename} not found`);
+      toast.error(`Document ${filename} not found`);
       return;
     }
     const weight = clampWeight((doc.weight || 5) + delta);
