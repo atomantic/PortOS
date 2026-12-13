@@ -34,19 +34,56 @@ function StatChip({ icon: Icon, singular, value }) {
   );
 }
 
+const BRANCH_LABELS = {
+  true: 'Branch matches the saved one',
+  false: 'Branch differs from the saved one',
+};
+
+function ComparisonResult({ comparison, navigate }) {
+  const live = comparison.shellSessions || [];
+  const gone = comparison.missingShellSessionIds || [];
+  return (
+    <div className="border-t border-port-border pt-2 space-y-1.5" data-testid="comparison-result">
+      <div className="text-xs uppercase tracking-wide text-gray-500">Compared with now</div>
+      <div className="text-sm text-gray-300">{BRANCH_LABELS[comparison.branchMatches] ?? 'Branch unknown (none saved)'}</div>
+      <ul className="space-y-1">
+        {live.map(s => (
+          <li key={s.sessionId} className="flex items-center justify-between text-sm bg-port-bg rounded px-2 py-1">
+            <span className="text-gray-300 truncate"><span className="text-port-success mr-2">live</span>{s.label || s.kind || 'shell'}</span>
+            <button
+              onClick={() => navigate(`/shell/${s.sessionId}`)}
+              className="text-port-accent hover:underline flex items-center gap-1 shrink-0"
+            >
+              Open <ArrowRight size={12} />
+            </button>
+          </li>
+        ))}
+        {gone.map(id => (
+          <li key={id} className="text-sm bg-port-bg rounded px-2 py-1 text-gray-500">
+            <span className="text-port-warning mr-2">gone</span>{id}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ContextDetail({ appId }) {
   const navigate = useNavigate();
   const [ctx, setCtx] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  // Result of the last "Compare with now" — read-only; nothing is re-attached.
+  const [comparison, setComparison] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await getWorkspaceContext(appId).catch(() => null);
-    if (!data) {
-      setLoading(false);
-      return;
+    try {
+      setCtx(await getWorkspaceContext(appId, { silent: true }));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err);
     }
-    setCtx(data);
     setLoading(false);
   }, [appId]);
 
@@ -55,29 +92,42 @@ function ContextDetail({ appId }) {
   const [save, saving] = useAsyncAction(async () => {
     const saved = await saveWorkspaceContext(appId, { silent: true });
     toast.success('Workspace context saved');
+    setComparison(null);
     await load();
     return saved;
   }, { errorMessage: 'Failed to save context' });
 
   const [restore, restoring] = useAsyncAction(async () => {
     const result = await restoreWorkspaceContext(appId, { silent: true });
-    const reattach = result?.restorable?.shellSessions?.length || 0;
-    const missing = result?.restorable?.missingShellSessionIds?.length || 0;
-    toast.success(`Restored: ${reattach} shell session(s) live${missing ? `, ${missing} gone` : ''}`);
+    setComparison(result?.restorable ?? null);
+    toast.success('Compared with saved context');
     await load();
     return result;
-  }, { errorMessage: 'Failed to restore context' });
+  }, { errorMessage: 'Failed to compare context' });
 
   const [removeSaved, removing] = useAsyncAction(async () => {
     await deleteWorkspaceContext(appId, { silent: true });
     toast.success('Saved context cleared');
+    setComparison(null);
     await load();
   }, { errorMessage: 'Failed to clear context' });
 
   if (loading) {
     return <PageSkeleton header="none" label="Loading workspace context" cards={2} sidebar={false} />;
   }
-  if (!ctx) return null;
+  if (loadError || !ctx) {
+    const notFound = loadError?.status === 404;
+    return (
+      <div className="space-y-3">
+        <button onClick={() => navigate('/workspace-contexts')} className="text-gray-400 hover:text-white text-sm">
+          ← All projects
+        </button>
+        {notFound
+          ? <div className="text-gray-500 text-sm">No project with this id</div>
+          : <ListLoadError what="workspace context" error={loadError} onRetry={load} />}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -107,7 +157,7 @@ function ContextDetail({ appId }) {
             title={ctx.saved ? 'Reconcile the saved context against what is live now' : 'Nothing saved yet'}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-card border border-port-border text-gray-200 hover:bg-port-border text-sm disabled:opacity-40"
           >
-            <RotateCcw size={14} /> Restore
+            <RotateCcw size={14} /> Compare with now
           </button>
           {ctx.saved && (
             <button
@@ -190,6 +240,7 @@ function ContextDetail({ appId }) {
             <span>{pluralize(ctx.saved.shellSessionIds?.length || 0, 'shell')}</span>
             <span>{pluralize(ctx.saved.taskIds?.length || 0, 'task')}</span>
           </div>
+          {comparison && <ComparisonResult comparison={comparison} navigate={navigate} />}
         </div>
       )}
     </div>

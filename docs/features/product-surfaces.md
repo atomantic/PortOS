@@ -53,7 +53,7 @@ Manage local applications, terminal environments, system resources, and develope
 | **Image Cleaner** | `/devtools/image-clean` | Strips metadata, C2PA, and Content Credentials from images; Sharp-based image optimization and denoising. | — |
 | **Video Downloader** | `/devtools/video-download` | Video and audio capture from YouTube, X.com, and web links via `yt-dlp`. | — |
 | **Quota Burn Automation** | `/devtools/quota-burn` | Autonomous batch worker designed to consume subscription-backed AI CLI quotas (Claude Code, Codex, Grok, Antigravity) before reset windows expire. | [QUOTA-BURN.md](../QUOTA-BURN.md) |
-| **Workspace Contexts** | `/workspace-contexts` | Save the current Git branch, live shell sessions, and scoped tasks for a managed app. Restore shows the saved branch and tasks, along with shell sessions you can reattach. | — |
+| **Workspace Contexts** | `/workspace-contexts` | Save the current Git branch, live shell sessions, and scoped tasks for a managed app. Compare with now shows whether the saved branch is still checked out and which saved shell sessions are live (with an Open link) or gone; it changes nothing. | — |
 | **API Explorer** | `/api-reference/catalog` | Native HTTP catalog, OpenAPI Internal/Exposed inventory, Socket.IO event catalog, and Agent Tools MCP semantic tool catalog. | [API.md](../API.md), [API Tool Contract](../API_TOOL_CONTRACT.md) |
 | **Autofixer & Self-Healing** | `/settings/autofixer` | Background watchdog detecting PM2 process crash loops and executing self-healing diagnostic repair loops. | [Autofixer](./autofixer.md) |
 
