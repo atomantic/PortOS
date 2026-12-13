@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // live Postgres — the route test mocks the whole service away, so this is the
 // only coverage for the contract-dense SQL↔JS mapping code.
 vi.mock('../lib/db.js', () => ({
+  afterTransactionCommit: vi.fn(),
   ensureSchema: vi.fn().mockResolvedValue(undefined),
   query: vi.fn(),
   withTransaction: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('./userTimezone.js', () => ({
 
 vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
 
-import { query, withTransaction } from '../lib/db.js';
+import { afterTransactionCommit, query, withTransaction } from '../lib/db.js';
 import { emitToOperators } from './socketIo.js';
 import { getUserTimezone } from './userTimezone.js';
 import {
@@ -656,5 +657,21 @@ describe('tribe service — importPersonByIdentifiers change event', () => {
     withTransaction.mockResolvedValueOnce({ person: { id: 'old' }, created: false, reason: 'phone-match' });
     await importPersonByIdentifiers({ name: 'Example', phones: [], emails: [] });
     expect(emitToOperators).not.toHaveBeenCalled();
+  });
+});
+
+describe('tribe service — deleteAutoTouchpoints inside a caller transaction', () => {
+  it('emits tribe:changed only after the caller commits', async () => {
+    emitToOperators.mockClear();
+    const client = { query: vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'example-touchpoint' }] })
+      .mockResolvedValueOnce({ rowCount: 1 }) };
+    expect(await deleteAutoTouchpoints({ signalConversationId: 'example', client })).toEqual({ touchpoints: 1, auditRows: 1 });
+    expect(emitToOperators).not.toHaveBeenCalled();
+    expect(afterTransactionCommit).toHaveBeenCalledTimes(1);
+    expect(afterTransactionCommit.mock.calls[0][0]).toBe(client);
+    afterTransactionCommit.mock.calls[0][1]();
+    expect(emitToOperators).toHaveBeenCalledTimes(1);
+    expect(emitToOperators).toHaveBeenCalledWith('tribe:changed', {});
   });
 });

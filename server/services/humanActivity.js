@@ -23,12 +23,13 @@ import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
  * email/handle index. No AI-provider calls happen here.
  */
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { ensureSchema, query, withTransaction } from '../lib/db.js';
+import { afterTransactionCommit, ensureSchema, query, withTransaction } from '../lib/db.js';
 import { buildCalendarSubcalendarClause, normalizeFilterIds, normalizeIdentifier } from '../lib/tribeMatch.js';
 import { getLocalParts, localDayRangeUtc, todayInTimezone, resolveEventInstant, resolveCalendarInstant } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { emitToOperators } from './socketIo.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreach.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid } from '../lib/gmailThreadKey.js';
 
@@ -315,6 +316,18 @@ function rowToEvent(row) {
 //
 // A candidate may carry `supersedesDedupeKey`: the key an earlier version of the
 // same ingester wrote for this event (#15308). See `recordRekeyedChunk`.
+// The unanswered-thread detection is cached, so drop it with every timeline
+// change or the Care Queue's re-read would be served the pre-change verdict.
+// Inside a caller's transaction, wait for COMMIT so a re-read sees the change.
+function notifyTimelineChanged(client) {
+  const notify = () => {
+    invalidateUnansweredThreadsCache();
+    emitToOperators('timeline:changed', {});
+  };
+  if (client) afterTransactionCommit(client, notify);
+  else notify();
+}
+
 export async function recordEvents(candidates = [], { refineYoutubeWatches = false } = {}) {
   const entries = [];
   // Takeout can contain multiple watches of one video on the same day. Keep
@@ -363,7 +376,7 @@ export async function recordEvents(candidates = [], { refineYoutubeWatches = fal
   if (recorded > 0) {
     console.log(`🗓️  Recorded ${recorded} activity event(s) (${skipped} skipped as duplicate/invalid)`);
     // One emit per batch (all chunks committed), not per row.
-    emitToOperators('timeline:changed', {});
+    notifyTimelineChanged();
   }
   return { recorded, skipped };
 }
@@ -574,7 +587,10 @@ export async function retireLegacyGmailDuplicates(matches = []) {
     ],
   );
   const retired = rowCount || 0;
-  if (retired > 0) console.log(`🗓️  Retired ${retired} pre-#15308 live Gmail activity event(s) a Takeout import now records`);
+  if (retired > 0) {
+    console.log(`🗓️  Retired ${retired} pre-#15308 live Gmail activity event(s) a Takeout import now records`);
+    notifyTimelineChanged();
+  }
   return { retired };
 }
 
@@ -897,7 +913,7 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   const deleted = result.rowCount || 0;
   if (deleted > 0) {
     console.log(`🗓️  Deleted ${deleted} activity event(s)${source ? ` (source=${source})` : ''}`);
-    emitToOperators('timeline:changed', {});
+    notifyTimelineChanged(client);
   }
   return { deleted };
 }
@@ -922,7 +938,7 @@ export async function eraseEvents({ source, kind, from, to } = {}) {
   );
   const deleted = result.rowCount || 0;
   console.log(`🗓️  Erased ${deleted} activity event(s) (source=${source})`);
-  if (deleted > 0) emitToOperators('timeline:changed', {});
+  if (deleted > 0) notifyTimelineChanged();
   return { deleted };
 }
 

@@ -30,6 +30,8 @@ export default function OutreachQueue() {
   const { items: threads, state: threadsState, error: threadsError, retry: retryThreads, setItems: setThreads } = useListResource(fetchOutreachThreads, { retainOnRetry: true });
   // Syncs and replies change which threads are unanswered; keep the list while re-reading.
   useSocketEvent('tribe:changed', retryThreads, { reconcile: retryThreads });
+  // A same-day reply is a new activity row without a new touchpoint, yet it answers the thread.
+  useSocketEvent('timeline:changed', retryThreads);
   // A SET of in-flight conversation keys, not a single key — with one key, starting
   // a second generation re-enables the first thread's button and a re-click fires a
   // duplicate provider call + duplicate draft.
