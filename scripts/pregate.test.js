@@ -10,6 +10,7 @@ import { cp } from 'fs/promises';
 import { delimiter, dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../server/lib/gitTestRepo.js';
+import { pinPlatform } from '../server/lib/testHelper.js';
 import { staticImportClosure, toModuleKey } from '../server/lib/staticImportGraph.js';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
@@ -17,6 +18,7 @@ import { getAlwaysRunTests, WINDOWS_CONTRACT_TESTS } from './lib/ciPlanRules.js'
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import { collectPregateInputs } from './lib/pregateGitState.js';
 import {
+  planPregateStages,
   resolvePlanStages,
   describeBrowserSelection,
   describeStageCommand,
@@ -174,6 +176,52 @@ describe('resolvePlanStages', () => {
     expect(plan.server.files).toEqual(['server/guard.test.js', 'server/service.test.js']);
   });
 
+  describe('shared local guard slot', () => {
+    const REPO_GUARD = 'server/test/guards/repo.guard.test.js';
+    const RUNTIME_GUARD = 'server/test/guards/runtime.guard.test.js';
+    const ORDINARY = 'server/lib/a.test.js';
+    const ci = process.env.CI;
+    const planLocal = (platformName, files) => {
+      const restorePlatform = pinPlatform(platformName);
+      delete process.env.CI;
+      try {
+        return planPregateStages(planWith({ server: { mode: 'files', files, sources: [] } }), { options: DEFAULT_OPTIONS, downgraded: true }).stages;
+      } finally {
+        restorePlatform();
+        if (ci === undefined) delete process.env.CI;
+        else process.env.CI = ci;
+      }
+    };
+    const selections = stages => stages.filter(stage => stage.suite === 'server')
+      .map(({ name, sharedTestSlot, env }) => ({ name, sharedTestSlot, files: JSON.parse(env.CI_TEST_FILES) }));
+
+    it('queues both selected aggregate guards in one slot stage and drops them from the later stage on macOS', () => {
+      expect(selections(planLocal('darwin', [ORDINARY, RUNTIME_GUARD, REPO_GUARD]))).toEqual([
+        { name: 'server structural guards', sharedTestSlot: true, files: [REPO_GUARD, RUNTIME_GUARD] },
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('queues only the aggregate guard a macOS plan selected', () => {
+      expect(selections(planLocal('darwin', [ORDINARY, RUNTIME_GUARD]))).toEqual([
+        { name: 'server structural guards', sharedTestSlot: true, files: [RUNTIME_GUARD] },
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('adds no guard stage when a macOS plan selects neither aggregate guard', () => {
+      expect(selections(planLocal('darwin', [ORDINARY]))).toEqual([
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('keeps the aggregate guards in the ordinary stage off macOS', () => {
+      expect(selections(planLocal('linux', [ORDINARY, RUNTIME_GUARD, REPO_GUARD]))).toEqual([
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY, RUNTIME_GUARD, REPO_GUARD] },
+      ]);
+    });
+  });
+
   it.each(['related', 'full'])('runs shared guards before every costly %s stage without changing the broad selection', (mode) => {
     const tracked = ['server/lib/moduleSummaries.test.js', getAlwaysRunTests()[0], 'client/src/fooConventions.guard.test.js'];
     const plan = planWith({
@@ -324,6 +372,7 @@ describe('pregate hidden-content invocation', () => {
       import { pathToFileURL } from 'url';
       const files = JSON.parse(process.env.CI_TEST_FILES);
       appendFileSync('.cache/test-selections', JSON.stringify(files) + '\\n');
+      if (process.env.PORTOS_PREGATE_REPO_GUARD_SLOT === '1') appendFileSync('.cache/slot-selections', JSON.stringify(files) + '\\n');
       const broad = process.env.CI_TEST_MODE !== 'files' || files.includes('server/lib/expensive.test.js');
       appendFileSync('.cache/events', JSON.stringify({ broad }) + '\\n');
       if (files.includes('server/lib/moduleSummaries.test.js')) {
@@ -587,20 +636,19 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
-    const repoGuard = 'server/test/guards/repo.guard.test.js';
+    const slotGuards = ['server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'];
     const serverFiles = [
       'scripts/ensure-deps.test.js',
       'scripts/generate-prompt-stage-call-sites.test.js',
       'server/lib/expensive.test.js',
       'server/lib/moduleSummaries.test.js',
       'server/test/guards/modules.guard.test.js',
-      'server/test/guards/runtime.guard.test.js',
     ];
     const clientFiles = [clientTest, clientGuard];
     const sharedSlot = process.platform === 'darwin' && !process.env.CI;
     const expectedSelections = sharedSlot
-      ? [[repoGuard], serverFiles, clientFiles]
-      : [[...serverFiles, repoGuard], clientFiles];
+      ? [slotGuards, serverFiles, clientFiles]
+      : [[...serverFiles, ...slotGuards], clientFiles];
     const expectedStages = ['hidden-content scan', 'repository hygiene'];
     if (sharedSlot) expectedStages.push('server structural guards');
     expectedStages.push('client/server lint', 'server tests', 'client tests');
@@ -615,6 +663,10 @@ describe('pregate hidden-content invocation', () => {
       expect(selections.slice(-expectedSelections.length).map(files => files.sort())).toEqual(
         expectedSelections.map(files => files.toSorted()),
       );
+      const slotSelections = sharedSlot
+        ? readFileSync(join(root, '.cache/slot-selections'), 'utf8').trim().split('\n').map(JSON.parse)
+        : [];
+      expect(slotSelections).toEqual(sharedSlot ? Array.from({ length: runNumber }, () => slotGuards) : []);
       const events = readFileSync(join(root, '.cache/events'), 'utf8').trim().split('\n');
       expect(events.filter(event => event === 'catalog')).toHaveLength(runNumber);
       expect(events.filter(event => event === 'lint')).toHaveLength(runNumber);
@@ -966,11 +1018,12 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
 
   it.skipIf(process.platform !== 'darwin')('queues test stages across worktrees and cancels an individual waiter', async () => {
     const testPath = 'server/test/guards/repo.guard.test.js';
+    const runtimeGuard = 'server/test/guards/runtime.guard.test.js';
     const otherTest = 'server/lib/apiRouteParity.test.js';
     write('scripts/scan-diff-hidden-content.js', 'export {};\n');
     write('scripts/run-ci-tests.js', `
       const files = JSON.parse(process.env.CI_TEST_FILES);
-      const repoGuardSelected = files.includes(${JSON.stringify(testPath)});
+      const repoGuardSelected = files.includes(${JSON.stringify(testPath)}) || files.includes(${JSON.stringify(runtimeGuard)});
       if (repoGuardSelected !== (process.env.PORTOS_PREGATE_REPO_GUARD_SLOT === '1')) {
         throw new Error('Shared guard slot marker did not match the selection');
       }
@@ -979,6 +1032,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     `);
     mkdirSync(dirname(join(root, testPath)), { recursive: true });
     write(testPath, '// Shared test selection fixture\n');
+    write(runtimeGuard, '// Shared runtime guard selection fixture\n');
     write(otherTest, '// Always-run test selection fixture\n');
     git('add', '--all');
     git('commit', '-qm', 'shared test slot fixture');
@@ -1026,7 +1080,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       expect(await next.closed).toEqual({ status: 0, signal: null });
       expect(next.output()).toContain(entered);
       const selections = next.output().split('\n').filter(line => line.startsWith(entered));
-      expect(selections).toEqual([`${entered} ${testPath}`, `${entered} ${otherTest}`]);
+      expect(selections).toEqual([`${entered} ${testPath},${runtimeGuard}`, `${entered} ${otherTest}`]);
       expect(next.output()).toContain('Pregate passed');
     } finally {
       for (const { child } of runs) {

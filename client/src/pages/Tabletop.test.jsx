@@ -5,7 +5,7 @@
  * proposals reach the create route.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -59,6 +59,10 @@ vi.mock('../services/apiTabletop.js', () => ({
   })),
 }));
 
+vi.mock('../services/apiMediaJobs.js', () => ({
+  getMediaJob: vi.fn(async () => ({ status: 'running' })),
+}));
+
 vi.mock('../services/apiDecks.js', () => ({
   listDecks: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
 }));
@@ -67,6 +71,7 @@ vi.mock('../components/decks/DeckLlmPinPicker', () => ({ default: () => null }))
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: { mode: 'local' }, backends: [] }) }));
 
 const failures = vi.hoisted(() => ({ newMatch: null, bot: null }));
+const simulationStarted = vi.hoisted(() => vi.fn());
 vi.mock('../lib/tabletop.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -80,6 +85,10 @@ vi.mock('../lib/tabletop.js', async (importOriginal) => {
           return engine.newMatch(options);
         },
       };
+    },
+    createTabletopSimulation: (...args) => {
+      simulationStarted();
+      return actual.createTabletopSimulation(...args);
     },
     chooseTabletopMove: (...args) => {
       if (failures.bot) throw new Error(failures.bot);
@@ -171,6 +180,23 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
   });
 
+  it('renders only the missing-art components that are not already rendering', async () => {
+    const twoComponents = {
+      ...baseGame,
+      components: [
+        baseGame.components[0],
+        { ...baseGame.components[0], id: 'cmp-2', name: 'Tide Turn', imageRefs: [], render: { jobId: 'job-9', status: 'running' } },
+        { ...baseGame.components[0], id: 'cmp-3', name: 'Calm Sea', imageRefs: [], render: null },
+      ],
+    };
+    api.getTabletopGame.mockResolvedValueOnce(twoComponents);
+    api.renderTabletopComponents.mockResolvedValueOnce({ mode: 'local', jobs: [{ componentId: 'cmp-1', jobId: 'job-a' }, { componentId: 'cmp-3', jobId: 'job-b' }], skipped: 1 });
+    renderAt('/tabletop/tabletop-1/components');
+    const button = await screen.findByRole('button', { name: 'Render missing art (2)' });
+    fireEvent.click(button);
+    await waitFor(() => expect(api.renderTabletopComponents).toHaveBeenCalledWith('tabletop-1', expect.objectContaining({ onlyMissing: true, componentIds: ['cmp-1', 'cmp-3'] }), expect.anything()));
+  });
+
   it('preserves a long rulebook request and blocks the writer and prompt preview', async () => {
     renderAt('/tabletop/tabletop-1/rulebook');
     const request = await screen.findByLabelText(/draft with ai/i);
@@ -202,12 +228,45 @@ describe('Tabletop page', () => {
     expect(await screen.findByDisplayValue('Turn order')).toBeInTheDocument();
   });
 
+  it('gates art rendering on unsaved component edits and adopts the saved values', async () => {
+    api.updateTabletopComponent.mockImplementationOnce(async (_game, _id, patch) => ({
+      ...baseGame,
+      components: [{ ...baseGame.components[0], ...patch, group: patch.group.trim() }],
+    }));
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    const save = await screen.findByRole('button', { name: /^save$/i });
+    const renderArt = screen.getByRole('button', { name: 'Render art' });
+    expect(save).toBeDisabled();
+    expect(renderArt).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText('Deck or set'), { target: { value: 'Storm deck  ' } });
+    expect(save).toBeEnabled();
+    expect(renderArt).toBeDisabled();
+    expect(renderArt).toHaveAttribute('title', 'Save your changes first');
+
+    fireEvent.click(save);
+    await waitFor(() => expect(renderArt).toBeEnabled());
+    expect(screen.getByLabelText('Deck or set')).toHaveValue('Storm deck');
+    expect(save).toBeDisabled();
+  });
+
   it('saves the starter rules spec from the Rules tab', async () => {
     renderAt('/tabletop/tabletop-1/rules');
     fireEvent.click(await screen.findByRole('button', { name: /start from template/i }));
     expect(await screen.findByText(/no issues — ready to play/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(api.setTabletopRules).toHaveBeenCalledWith('tabletop-1', starterTabletopRules(baseGame), { silent: true }));
+  });
+
+  it('reports a partial rules spec as errors instead of crashing the Rules tab', async () => {
+    renderAt('/tabletop/tabletop-1/rules');
+    const editor = await screen.findByLabelText('Rules spec JSON');
+    const partial = '{"turn":{"phases":[{"id":"main","name":"Main"}]}}';
+    fireEvent.change(editor, { target: { value: partial } });
+    expect(await screen.findByText(/errors? \(the game can't start until fixed\)/)).toBeInTheDocument();
+    expect(screen.getByText('resources')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /rules summary/i })).not.toBeInTheDocument();
+    expect(editor).toHaveValue(partial);
   });
 
   it('keeps a declared player count inside the playable range', () => {
@@ -255,5 +314,25 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
     expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Win rate' })).toBeInTheDocument();
+  });
+
+  it('starts one simulation for a double click and keeps the previous run comparison', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/simulate');
+    fireEvent.change(await screen.findByLabelText('Matches'), { target: { value: '20' } });
+    const runButton = () => screen.getByRole('button', { name: /run simulation/i });
+    fireEvent.click(runButton());
+    expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
+    simulationStarted.mockClear();
+
+    // One act() so React cannot swap in the Stop button between the two clicks.
+    const button = runButton();
+    act(() => {
+      button.click();
+      button.click();
+    });
+
+    expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
+    expect(simulationStarted).toHaveBeenCalledTimes(1);
   });
 });

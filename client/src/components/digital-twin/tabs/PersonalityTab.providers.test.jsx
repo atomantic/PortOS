@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -46,5 +46,25 @@ describe('PersonalityTab provider list (#12783)', () => {
 
     expect(await screen.findByText(/No enabled AI providers/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reports model chip selection through aria-pressed inside a provider-labelled group (#22888)', async () => {
+    const user = userEvent.setup();
+    api.getProviders.mockResolvedValue({ providers: [{ id: 'p1', name: 'Example Provider', enabled: true, models: ['alpha', 'beta'], defaultModel: 'alpha' }] });
+    render(<MemoryRouter><PersonalityTab /></MemoryRouter>);
+
+    const group = await screen.findByRole('group', { name: 'Example Provider' });
+    const alpha = within(group).getByRole('button', { name: 'alpha' });
+    const beta = within(group).getByRole('button', { name: 'beta' });
+    expect(alpha).toHaveAttribute('type', 'button');
+    const before = alpha.getAttribute('aria-pressed');
+    expect(['true', 'false']).toContain(before);
+
+    await user.click(beta);
+    expect(beta).toHaveAttribute('aria-pressed', 'true');
+    beta.focus();
+    await user.keyboard('{Enter}');
+    expect(beta).toHaveAttribute('aria-pressed', 'false');
+    expect(alpha).toHaveAttribute('aria-pressed', before);
   });
 });

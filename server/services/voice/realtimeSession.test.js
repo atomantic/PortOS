@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./realtimeRuntime.js', () => ({ ensureRealtimeSidecar: vi.fn(), scheduleRealtimeIdleStop: vi.fn() }));
 
@@ -8,8 +8,12 @@ import { openRealtimeCall, realtimePersona } from './realtimeSession.js';
 
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
 
+const sockets = [];
+// A call left open by one test would still hold the shared sidecar in the next.
+afterEach(() => { for (const socket of sockets.splice(0)) socket.close(); });
+
 class FakeSocket extends EventEmitter {
-  constructor() { super(); this.readyState = 1; this.sent = []; }
+  constructor() { super(); this.readyState = 1; this.sent = []; sockets.push(this); }
   send(data) { this.sent.push(data); }
   close() { this.readyState = 3; this.emit('close'); }
   text(obj) { this.emit('message', Buffer.from(JSON.stringify(obj)), false); }
@@ -150,6 +154,51 @@ describe('openRealtimeCall', () => {
     ws.emit('close', 1013, Buffer.from('one conversation at a time'));
     await expect(pending).rejects.toThrow('closed before it was ready (one conversation at a time)');
     expect(emit).not.toHaveBeenCalledWith('voice:realtime:state', expect.objectContaining({ reason: 'sidecar-closed' }));
+  });
+
+  it('re-arms the idle stop after a failed handshake, but not while another call holds the sidecar', async () => {
+    const attempt = () => openRealtimeCall({
+      cfg: {}, emit: vi.fn(), runDelegate: vi.fn(), connect: () => new FakeSocket(),
+      ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }), readyTimeoutMs: 15,
+    });
+    vi.mocked(scheduleRealtimeIdleStop).mockClear();
+    await expect(attempt()).rejects.toThrow('timed out');
+    expect(scheduleRealtimeIdleStop).toHaveBeenCalledTimes(1);
+
+    const { call } = await open();
+    vi.mocked(scheduleRealtimeIdleStop).mockClear();
+    await expect(attempt()).rejects.toThrow('timed out');
+    expect(scheduleRealtimeIdleStop).not.toHaveBeenCalled();
+    call.close();
+    expect(scheduleRealtimeIdleStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not arm the idle stop when one of two overlapping handshakes fails', async () => {
+    const second = new FakeSocket();
+    const attempt = (ws, readyTimeoutMs) => openRealtimeCall({
+      cfg: {}, emit: vi.fn(), runDelegate: vi.fn(), connect: () => ws,
+      ensureSidecar: vi.fn().mockResolvedValue({ url: 'ws://x' }), readyTimeoutMs,
+    });
+    vi.mocked(scheduleRealtimeIdleStop).mockClear();
+    const slow = attempt(second, 5_000);
+    await vi.waitFor(() => expect(second.listenerCount('message')).toBeGreaterThan(0));
+    await expect(attempt(new FakeSocket(), 15)).rejects.toThrow('timed out');
+    second.text({ type: 'ready' });
+    await slow;
+    expect(scheduleRealtimeIdleStop).not.toHaveBeenCalled();
+  });
+
+  it('logs a delegate whose emit or send throws instead of rejecting unhandled', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { ws, emit } = await open();
+    emit.mockImplementation((event) => { if (event === 'voice:realtime:delegate') throw new Error('emit failed'); });
+    ws.text({ type: 'delegate', call_id: 'c1', task: 'x' });
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('emit failed')));
+    emit.mockReset();
+    ws.send = () => { throw new Error('send failed'); };
+    ws.text({ type: 'delegate', call_id: 'c2', task: 'x' });
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('send failed')));
+    log.mockRestore();
   });
 
   it('times out and closes the socket if the sidecar never sends ready', async () => {

@@ -1,6 +1,6 @@
 /** Owned charts expose their title and description directly on the interactive SVG. */
 import { describe, it, expect } from 'vitest';
-import { trackedJsxFiles, maskedSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
+import { trackedJsxFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue } from '../../a11yScanNames.js';
 
 const CHART_NAMES = ['LineChart', 'BarChart', 'ComposedChart', 'ScatterChart', 'RadarChart'];
@@ -51,6 +51,10 @@ describe('a11y conventions: owned charts', () => {
   it('names every chart and never wraps one in role="img"', () => {
     const offenders = [];
     for (const file of trackedJsxFiles()) {
+      // Comment masking is the expensive step; the import check needs the
+      // literal `ui/charts` in code, which masking never creates, so a file
+      // without it in raw source cannot produce an offender.
+      if (!rawSourceOf(file).includes('ui/charts')) continue;
       for (const o of chartOffenders(maskedSourceOf(file))) offenders.push(`${file}:${o}`);
     }
     expect(offenders, 'Pass title=/desc= to each chart and drop the role="img" wrapper (#17322)').toEqual([]);

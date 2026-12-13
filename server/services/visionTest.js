@@ -50,7 +50,7 @@ async function loadImageAsBase64(imagePath) {
   // forwarded to the external vision provider (issue #1820).
   const fullPath = resolveScreenshot(imagePath);
   if (!fullPath) {
-    throw new Error(`Image not found under screenshots dir: ${imagePath}`);
+    throw new ServerError(`Image not found under screenshots dir: ${imagePath}`, { status: 404, code: 'SCREENSHOT_NOT_FOUND' });
   }
 
   const buffer = await readFile(fullPath);
@@ -60,7 +60,7 @@ async function loadImageAsBase64(imagePath) {
   // as before, because "couldn't measure" is not "has no content".
   const stats = await describeFrameStats(buffer);
   if (isDegenerateFrame(stats)) {
-    throw new Error(`image has no content (${stats.reason}) — not sending it to the vision provider`);
+    throw new ServerError(`image has no content (${stats.reason}) — not sending it to the vision provider`, { status: 400, code: 'DEGENERATE_IMAGE' });
   }
   const mimeType = getMimeType(fullPath);
   return `data:${mimeType};base64,${buffer.toString('base64')}`;
@@ -193,8 +193,13 @@ export async function testVision({ imagePath, prompt, expectedContent, providerI
   }
 
   // Load image
+  // Keep the caller-facing status/code of a typed image refusal (404/400) instead
+  // of flattening it to a 500 Error.
   const imageDataUrl = await loadImageAsBase64(imagePath).catch(err => {
-    throw new Error(`Failed to load image: ${err.message}`);
+    const message = `Failed to load image: ${err.message}`;
+    throw err instanceof ServerError
+      ? new ServerError(message, { status: err.status, code: err.code, context: err.context })
+      : new Error(message);
   });
 
   console.log(`🔍 Testing vision with model: ${testModel} | image: ${imagePath}`);

@@ -496,6 +496,34 @@ describe('Messages Routes', () => {
       expect(messageDrafts.createDraft).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['signal', 'signal'],
+      ['imessage', 'imessage'],
+      ['telegram', 'messages'],
+      ['slack', 'messages'],
+      ['outlook', 'email'],
+      ['teams', 'email'],
+    ])('screens a %s reply under the %s Abuse Guard source', async (type, source) => {
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type, canSend: true });
+      messageSync.getMessage.mockResolvedValue({ id: 'message-example', from: { email: 'alice@example.com' }, bodyText: 'Example.' });
+      generateReplyBody.mockResolvedValue({ body: 'Synthetic generated reply' });
+      messageDrafts.createDraft.mockImplementation(async (d) => ({ id: DRAFT_UUID, ...d }));
+      const response = await request(app).post('/api/messages/drafts/generate').send({ accountId: VALID_UUID, replyToMessageId: 'message-example' });
+      expect(response.status).toBe(201);
+      expect(generateReplyBody.mock.calls[0][2]).toMatchObject({ source });
+    });
+
+    it('refuses a receive-only account before reading messages, calling a model or writing a draft', async () => {
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'whatsapp', canSend: false });
+      const response = await request(app).post('/api/messages/drafts/generate').send({ accountId: VALID_UUID, replyToMessageId: 'message-example', threadId: 'thread-example' });
+      expect(response.status).toBe(501);
+      expect(response.body.code).toBe('SEND_NOT_SUPPORTED');
+      expect(messageSync.getMessage).not.toHaveBeenCalled();
+      expect(messageSync.getThread).not.toHaveBeenCalled();
+      expect(generateReplyBody).not.toHaveBeenCalled();
+      expect(messageDrafts.createDraft).not.toHaveBeenCalled();
+    });
+
     it('leaves standalone manual draft creation available', async () => {
       messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'gmail', provider: 'api' });
       messageDrafts.createDraft.mockImplementation(async (draft) => ({ id: DRAFT_UUID, ...draft }));

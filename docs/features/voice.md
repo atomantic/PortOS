@@ -32,6 +32,8 @@ On Apple Silicon, the matching CoreML encoder can speed up local Whisper when th
 
 On the Mac running PortOS, run `npm run setup:facetime` and grant the installed helper Accessibility permission. Enable **FaceTime Audio** under **Settings → Features**. In **Settings → Voice**, add the target name and phone number in E.164 format or email, then use **Probe** or **Test call**.
 
+If you previously installed `facetime-ax`, rerun `npm run setup:facetime` and grant `facetime-ax-v2` Accessibility permission. The updated helper receives contact details over standard input.
+
 To carry the conversation, install BlackHole through the setup prompt or your package manager. Set FaceTime output to **BlackHole 16ch** and its microphone to **BlackHole 2ch**, both at 48 kHz. Use **Check setup** in Voice settings. Open `/voice/call-host` in a browser on this Mac, press **Attach call host**, then verify both directions with the meter and test tone. Keep that tab open during calls. Call transcripts go into the daily journal. Call audio stays unrecorded.
 
 **Automatically answer incoming calls** is off by default and answers only the configured identity with an attached call host. The separate Persistent Mind call grant and critical-notification escalation are also off by default. They share quiet hours and a maximum of three calls in 24 hours, at least 30 minutes apart. See [Persistent Mind phone calls](./persistent-mind-continuous-play.md#persistent-mind-phone-calls).

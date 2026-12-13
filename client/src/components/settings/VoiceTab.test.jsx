@@ -187,6 +187,28 @@ describe('VoiceTab TTS engine registry', () => {
     expect(await screen.findByLabelText('Hotkey')).toHaveValue('KeyM');
   });
 
+  it('reports the Qwen3-TTS voice as runtime-managed, not missing', async () => {
+    voiceApi.getVoiceStatus.mockResolvedValue({ services: {}, models: { ttsVoice: null } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    expect(await screen.findByText('managed by the Qwen3-TTS runtime')).toBeTruthy();
+    expect(screen.queryByText('missing')).toBeNull();
+  });
+
+  it('toggles and saves realtime calls and avatar auto-start from Advanced settings', async () => {
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const realtime = await screen.findByRole('checkbox', { name: /Enable realtime speech-to-speech calls/ });
+    const avatar = screen.getByRole('checkbox', { name: /Start an installed avatar automatically/ });
+    expect(realtime).not.toBeChecked();
+    expect(avatar).toBeChecked();
+    fireEvent.click(realtime);
+    fireEvent.click(avatar);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' })));
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ realtime: { enabled: true }, avatar: { autoStart: false } }),
+      { silent: true, setup: true },
+    );
+  });
+
   it('explains the Kokoro upgrade and keeps Piper setup user-triggered', async () => {
     voiceApi.getVoiceConfig.mockResolvedValue({
       ...structuredClone(config), tts: { ...config.tts, engine: 'piper', retiredEngine: 'kokoro' },
@@ -696,6 +718,24 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(localStorage.getItem('portos.voice.sfx')).toBe('1');
   });
 
+  it('edits and saves the Whisper vocabulary prompt and hands-free thresholds', async () => {
+    voiceApi.getVoiceConfig.mockResolvedValue({
+      ...structuredClone(config),
+      stt: { ...config.stt, engine: 'whisper', vocabularyPrompt: '' },
+      vad: { endOfSpeechMs: 700, minUtteranceMs: 250 },
+    });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Vocabulary prompt'), { target: { value: 'PortOS, Tailscale' } });
+    fireEvent.change(screen.getByLabelText('End-of-speech pause (ms)'), { target: { value: '1500' } });
+    fireEvent.change(screen.getByLabelText('Minimum speech (ms)'), { target: { value: '400' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalled());
+    const [sent] = voiceApi.updateVoiceConfig.mock.calls[0];
+    expect(sent.stt.vocabularyPrompt).toBe('PortOS, Tailscale');
+    expect(sent.vad).toEqual({ endOfSpeechMs: 1500, minUtteranceMs: 400 });
+    await act(async () => {});
+  });
+
   it('keeps the form dirty and reports the error when a save fails', async () => {
     voiceApi.updateVoiceConfig.mockRejectedValueOnce(new Error('disk full'));
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
@@ -705,6 +745,37 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save voice settings: disk full Check the connection and try again.'));
     expect(screen.getByLabelText(/Hotkey/i)).toHaveValue('F9');
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('shows and saves quiet hours while proactive speech is disabled', async () => {
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const quietHours = await screen.findByLabelText('Quiet hours');
+    expect(voiceApi.getVoiceConfig).toHaveBeenCalled();
+    expect(screen.getByLabelText(/Allow proactive speech/)).not.toBeChecked();
+    fireEvent.click(quietHours);
+    fireEvent.change(screen.getByLabelText(/Start \(HH:MM\)/), { target: { value: '23:15' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ llm: expect.objectContaining({ proactive: { enabled: false, quietHours: expect.objectContaining({ enabled: true, start: '23:15' }) } }) }),
+      expect.anything(),
+    ));
+  });
+
+  it.each([
+    ['whisper', 'auto', 'auto'],
+    ['web-speech', 'es', 'es'],
+    ['whisper', 'custom', 'sv'],
+  ])('saves the STT language for %s (%s)', async (engine, choice, expected) => {
+    voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), stt: { ...config.stt, engine } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+
+    fireEvent.change(await screen.findByLabelText('STT language'), { target: { value: choice } });
+    if (choice === 'custom') {
+      fireEvent.change(screen.getByLabelText('Custom language code'), { target: { value: expected } });
+    }
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' })));
+
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].stt.language).toBe(expected);
   });
 
   it('asks before navigating away with an unsaved edit and discards on confirm', async () => {

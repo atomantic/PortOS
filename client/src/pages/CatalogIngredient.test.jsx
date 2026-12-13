@@ -1135,3 +1135,26 @@ it('returns to the music video that opened a cast member to revise its look', as
   await renderPage(`/casting/cat-chr-1?${new URLSearchParams({ returnTo: back })}`);
   expect(screen.getByRole('link', { name: 'Back to music video' })).toHaveAttribute('href', back);
 });
+
+describe('Catalog writing workspace', () => {
+  it.each(['idea', 'scene', 'concept'])('reads and previews the %s draft without leaking images or changing saved text', async type => {
+    const text = 'First **light**\n\n' + 'The sky darkens. '.repeat(300) + '\n\n![remote](https://example.invalid/image)';
+    const record = { id: 'writing-test', name: 'Observatory', type, tags: ['sky'], payload: { summary: text, notes: 'At dusk' }, refs: [], sources: [] };
+    getCatalogIngredientDetails.mockResolvedValue(detailsOf(record));
+    await renderPage('/catalog/' + type + '/writing-test');
+    const prose = await screen.findByRole('article');
+    expect(within(prose).getByText('light').tagName).toBe('STRONG');
+    expect(within(prose).getByText('At dusk')).toBeVisible();
+    expect(prose.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit text & tags' }));
+    expect(screen.getByLabelText('Summary')).toHaveValue(text);
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Second light' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(within(screen.getByRole('article')).getByText('Second light')).toBeVisible();
+    expect(updateCatalogIngredient).not.toHaveBeenCalled();
+    updateCatalogIngredient.mockResolvedValue({ ...record, payload: { ...record.payload, summary: 'Second light' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+    await waitFor(() => expect(updateCatalogIngredient).toHaveBeenCalledTimes(1));
+    expect(updateCatalogIngredient.mock.calls[0][1].payload).toMatchObject({ summary: 'Second light', notes: 'At dusk' });
+  });
+});

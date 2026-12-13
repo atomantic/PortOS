@@ -27,16 +27,16 @@ const WEB_SPEECH_MAX_RESTART_FAILURES = 5;
 
 export const webSpeechSupported = !!SpeechRecognition;
 
-// BCP-47 tag that SpeechRecognition expects. Short codes like 'en' → 'en-US',
-// 'es' → 'es-ES', 'fr' → 'fr-FR'. Anything already region-tagged or unknown
-// passes through; finally fall back to navigator.language then en-US.
+// BCP-47 tag that SpeechRecognition expects. Common short codes are region-tagged
+// ('en' → 'en-US'); other codes pass through. 'auto' or blank follows the
+// browser locale, falling back to en-US.
 const SHORT_LANG_TO_BCP47 = { en: 'en-US', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', it: 'it-IT', pt: 'pt-BR', ja: 'ja-JP', ko: 'ko-KR', zh: 'zh-CN' };
 const resolveRecognitionLang = (configured) => {
   const raw = (configured || '').trim();
-  if (raw.includes('-')) return raw;
-  if (raw && SHORT_LANG_TO_BCP47[raw.toLowerCase()]) return SHORT_LANG_TO_BCP47[raw.toLowerCase()];
-  if (typeof navigator !== 'undefined' && navigator.language) return navigator.language;
-  return 'en-US';
+  if (!raw || raw.toLowerCase() === 'auto') {
+    return (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+  }
+  return SHORT_LANG_TO_BCP47[raw.toLowerCase()] || raw;
 };
 
 export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptureOwnerGuard, sendText) => {

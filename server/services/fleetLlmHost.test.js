@@ -218,9 +218,17 @@ describe('fleet peer host discovery', () => {
       json: async () => ({ apiKey: 'secret-token-from-peer-1234567890' }),
     }));
 
-    await expect(revealFleetPeerHostKey('unknown-peer')).rejects.toThrow('Peer not found');
+    await expect(revealFleetPeerHostKey('unknown-peer')).rejects.toMatchObject({ status: 404, code: 'PEER_NOT_FOUND' });
     const keyRes = await revealFleetPeerHostKey('peer-1');
     expect(keyRes).toEqual({ apiKey: 'secret-token-from-peer-1234567890' });
+  });
+
+  it('maps a refusing or unreachable peer host to 502 PEER_HOST_KEY_UNAVAILABLE', async () => {
+    state.peers = [
+      { id: 'peer-1', name: 'Workstation GPU', host: 'gpu.ts.net', status: 'online', enabled: true },
+    ];
+    state.peerResponses.set('https://gpu.ts.net:5555/api/providers/fleet-host/key', async () => ({ ok: false, status: 403 }));
+    await expect(revealFleetPeerHostKey('peer-1')).rejects.toMatchObject({ status: 502, code: 'PEER_HOST_KEY_UNAVAILABLE' });
   });
 });
 

@@ -76,7 +76,7 @@ export function createVisionAndPinRoutes(providerService, providerStatusService)
   }));
 
   router.post('/:id/test-vision', asyncHandler(async (req, res) => {
-    const { imagePath, prompt, expectedContent, model } = validateRequest(providerVisionTestSchema, req.body);
+    const { imagePath, prompt, expectedContent, model } = validateRequest(providerVisionTestSchema, req.body ?? {});
 
     const { testVision } = await import('../../services/visionTest.js');
     const result = await testVision({
@@ -91,7 +91,7 @@ export function createVisionAndPinRoutes(providerService, providerStatusService)
   }));
 
   router.post('/:id/vision-suite', asyncHandler(async (req, res) => {
-    const { model } = validateRequest(providerVisionSuiteSchema, req.body);
+    const { model } = validateRequest(providerVisionSuiteSchema, req.body ?? {});
     const { runVisionTestSuite } = await import('../../services/visionTest.js');
     const result = await runVisionTestSuite(req.params.id, model);
     res.json(result);

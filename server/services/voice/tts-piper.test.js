@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,7 @@ describe('synthesizePiper', () => {
 
   afterEach(async () => {
     spawnOverride = null;
+    vi.useRealTimers();
     await rm(voiceDir, { recursive: true, force: true });
   });
 
@@ -84,6 +85,34 @@ describe('synthesizePiper', () => {
     const spoken = synthesizePiper('hello', { piper: { voicePath } });
     child.emit('close', null, 'SIGABRT');
     await expect(spoken).rejects.toThrow('piper killed by SIGABRT');
+  });
+
+  it('removes the shared abort listener each time a Piper child closes', async () => {
+    const controller = new AbortController();
+    for (let i = 0; i < 3; i++) {
+      const child = makeFakeChild();
+      spawnOverride = vi.fn(() => child);
+      const promise = synthesizePiper('hello', { piper: { voicePath } }, controller.signal);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+      child.emit('close', 1);
+      await expect(promise).rejects.toThrow('piper exited 1');
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    }
+  });
+
+  it('escalates an aborting child that has not exited after rejecting synthesis', async () => {
+    vi.useFakeTimers();
+    const child = Object.assign(makeFakeChild(), { exitCode: null, signalCode: null });
+    spawnOverride = vi.fn(() => child);
+    const controller = new AbortController();
+    const promise = synthesizePiper('hello', { piper: { voicePath } }, controller.signal);
+
+    controller.abort();
+    await expect(promise).rejects.toThrow('piper synthesis aborted');
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    child.emit('close', null, 'SIGKILL');
   });
 
   it('marks an incompatible model as not downloaded in the curated picker', async () => {
@@ -124,10 +153,6 @@ describe('synthesizePiper', () => {
 
     const promise = synthesizePiper('hello world', { piper: { voice: 'test-voice', voicePath } });
 
-    // The stdin guard attaches via a lazily-imported module (see tts-piper.js),
-    // so wait for the listener to land before probing it.
-    await vi.waitFor(() => { if (child.stdin.listenerCount('error') === 0) throw new Error('stdin guard not attached yet'); });
-
     // Emitting 'error' on stdin must not throw synchronously — that would mean
     // no listener was attached and Node would treat it as an uncaught error.
     expect(() => child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
@@ -137,6 +162,8 @@ describe('synthesizePiper', () => {
     child.emit('close', 1);
 
     await expect(promise).rejects.toThrow(/piper exited 1/);
+    await vi.dynamicImportSettled();
+    expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
   it('rejects cleanly when the piper binary fails to spawn at all (ENOENT)', async () => {

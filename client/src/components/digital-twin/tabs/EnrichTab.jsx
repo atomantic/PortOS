@@ -594,22 +594,29 @@ export default function EnrichTab({ onRefresh }) {
 
       {/* Writing Sample Analysis */}
       <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-        <button
-          onClick={() => setShowWritingAnalysis(!showWritingAnalysis)}
-          className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <PenTool className="w-6 h-6 text-port-accent" />
-            <div className="text-left">
-              <h3 className="font-medium text-white">Analyze Your Writing</h3>
-              <p className="text-sm text-gray-400">Extract communication patterns from your actual writing</p>
-            </div>
-          </div>
-          <ChevronRight className={`w-5 h-5 text-gray-400 transition-transform ${showWritingAnalysis ? 'rotate-90' : ''}`} />
-        </button>
+        {/* The heading wraps the toggle (not the reverse): a heading nested in a
+            <button> is invalid content and drops out of heading navigation. */}
+        <h3 className="font-normal">
+          <button
+            type="button"
+            onClick={() => setShowWritingAnalysis(!showWritingAnalysis)}
+            aria-expanded={showWritingAnalysis}
+            aria-controls={showWritingAnalysis ? 'writing-analysis-panel' : undefined}
+            className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+          >
+            <span className="flex items-center gap-3">
+              <PenTool className="w-6 h-6 text-port-accent" />
+              <span className="text-left">
+                <span className="block font-medium text-white">Analyze Your Writing</span>
+                <span className="block text-sm text-gray-400">Extract communication patterns from your actual writing</span>
+              </span>
+            </span>
+            <ChevronRight className={`w-5 h-5 text-gray-400 transition-transform ${showWritingAnalysis ? 'rotate-90' : ''}`} />
+          </button>
+        </h3>
 
         {showWritingAnalysis && (
-          <div className="p-4 pt-0 space-y-4">
+          <div id="writing-analysis-panel" className="p-4 pt-0 space-y-4">
             <p className="text-sm text-gray-400">
               Paste samples of your writing (emails, messages, documents) to extract your authentic voice patterns.
               The AI will analyze sentence structure, vocabulary, tone, and distinctive markers.

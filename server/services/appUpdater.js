@@ -281,137 +281,117 @@ async function restartAndCheckProcess(app, name) {
   return `${name}: ${failure}${lastError ? `. Last PM2 error: ${lastError}` : ''}`;
 }
 
-async function _doUpdate(app, emit, {
-  syncFork = false,
-  acknowledgeFork = false,
-  acknowledgePersistentMindImageBackup = false,
-  automatic = false,
-  acknowledgeInterruption = false,
-  eidoverseSession,
-}) {
-  const dir = app.repoPath;
-  const steps = [];
-  const packageManager = app.type === 'bun' ? 'bun' : 'npm';
-  const configuredRuntime = parseCommandArgs(app.startCommands?.[0] || '')[0];
-  let packageManagerCommand = packageManager === 'bun' && configuredRuntime
-    ? configuredRuntime
-    : packageManager;
+function standardUpdateScriptPath(dir) {
+  return join(dir, process.platform === 'win32' ? 'update.ps1' : 'update.sh');
+}
 
+/** The checkout's declared `portos:update` package script, or undefined (never for command-managed apps). */
+async function readPackageUpdate(dir, commandManaged) {
   const pkgPath = join(dir, 'package.json');
-  const commandManaged = usesAppLifecycle(app);
-  let pkg = !commandManaged && existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
-  const configuredUpdate = typeof app.updateCommand === 'string' ? app.updateCommand.trim() : '';
-  if (commandManaged && configuredUpdate) {
-    const command = validateAppLifecycleCommand(configuredUpdate);
-    if (!command.valid) {
-      const message = `Invalid update command: ${command.error}. No files were updated.`;
-      emit('app-update', 'error', message);
-      return { success: false, steps: [{ step: 'app-update', success: false, message }] };
-    }
-  }
-  const standardScript = process.platform === 'win32' ? 'update.ps1' : 'update.sh';
-  const standardScriptPath = join(dir, standardScript);
-  let usesStandardScript = !commandManaged && !configuredUpdate && !pkg?.scripts?.['portos:update'] && existsSync(standardScriptPath);
-  // PortOS running THIS checkout's own standard update script is the one case
-  // whose update routine deletes the process awaiting it — and the only shape
-  // updateExecutor knows how to launch, since it resolves update.sh from
-  // `PATHS.root` rather than from the app record. Both narrowings matter: a
-  // PortOS record carrying a custom `updateCommand`, or pointing somewhere
-  // other than this checkout, keeps the ordinary attached path rather than
-  // silently running a different script than the one configured.
-  const detachSelfUpdate = app.id === PORTOS_APP_ID && usesStandardScript && isSamePath(dir, PATHS.root);
-  // Snapshot what is running BEFORE any step: `pm2 restart` on a stopped
-  // process would START it, and an update routine that stops its own
-  // processes must not read as "the app was not running". The detached
-  // The detached self-updater brings the ecosystem back up and does the
-  // dashboard handoff. Do not ask the outer app updater to restart it too.
-  const declaredNames = detachSelfUpdate || commandManaged ? [] : (app.pm2ProcessNames || []);
-  let processNames = commandManaged ? [] : await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
-  const previousLifecycleStatus = commandManaged ? await readAppLifecycleStatus(app) : null;
-  if (previousLifecycleStatus === 'unknown') {
-    const message = 'Could not read the app’s local status. No files were updated.';
-    emit('restart', 'error', message);
-    return { success: false, steps: [{ step: 'restart', success: false, message }] };
-  }
-  const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
-  let managedRecovery;
-  if (isEidoverse) {
-    emit('eidoverse-world-check', 'running', 'Checking Eidoverse save formats...');
-    const saveCheck = await assertEidoverseWorldUpdateReady(app, {
-      prepareRehearsal: async (selection, inspect) => {
-        emit('eidoverse-world-check', 'running', 'Preparing an isolated rehearsal of the selected legacy save...');
-        const { prepareEidoverseUpdateRehearsal } = await import('./eidoverse/eidoverseUpdateRehearsal.js');
-        return prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork, { recover: !automatic, session: eidoverseSession });
-      },
-    }).catch(error => {
-      emit('eidoverse-world-check', 'failed', error.message);
-      throw error;
-    });
-    const { inactiveWarning } = saveCheck;
-    managedRecovery = saveCheck.managedRecovery;
-    if (managedRecovery) {
-      const status = await pm2Service.getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
-      if (!status || !['online', 'launching', 'waiting restart', 'stopped', 'errored', 'not_found'].includes(status.status)) {
-        const message = 'Could not confirm whether Eidoverse should restart after recovery. No save was converted.';
-        emit('eidoverse-world-check', 'failed', message);
-        throw eidoverseRecoveryHeld(message);
-      }
-      processNames = processNames.filter(name => name !== EIDOVERSE_PROCESS_NAME);
-      if (['online', 'launching', 'waiting restart'].includes(status.status)) processNames.push(EIDOVERSE_PROCESS_NAME);
-    }
-    if (inactiveWarning) {
-      emit('eidoverse-world-check', 'warning', inactiveWarning);
-      steps.push({ step: 'eidoverse-world-check', success: true, warning: inactiveWarning });
-    } else {
-      emit('eidoverse-world-check', 'done', managedRecovery ? 'Legacy save and existing owner verified for this update'
-        : 'No incompatible save markers found (world join and CoS not checked)');
-    }
-  }
-  let runtimeMerge;
-  if (syncFork) {
-    emit('git-sync-fork', 'running', 'Syncing the origin fork from canonical upstream...');
-    const sync = await syncManagedAppFork(app, { includeRuntimeBranch: app.id !== PORTOS_APP_ID });
-    const syncMessage = sync.alreadyUpToDate
-      ? `${sync.fullName} is already current`
-      : `Synced ${sync.fullName} from ${sync.source}`;
-    runtimeMerge = sync.runtimeMerge;
-    const message = runtimeMerge
-      ? `${syncMessage}. ${runtimeMerge.alreadyUpToDate
-        ? `${runtimeMerge.target} already contains ${runtimeMerge.source}`
-        : `Merged ${runtimeMerge.source} into ${runtimeMerge.target}`}`
-      : syncMessage;
-    emit('git-sync-fork', 'done', message);
-    steps.push({ step: 'git-sync-fork', success: true, message });
-  }
+  if (commandManaged || !existsSync(pkgPath)) return undefined;
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf-8'));
+  return pkg?.scripts?.['portos:update'];
+}
 
-    if (detachSelfUpdate) {
-      // PortOS is itself a managed app, so an App Management update reaches
-      // update.sh through THIS path. `portosSelfUpdate` owns everything about
-      // launching that script — including why nothing may await it — and this
-      // returns the moment it is running. Read that module before changing this.
-      //
-      // `refresh` runs the standard lifecycle without a newer release. The
-      // supervisor owns the checkout before its script pulls any source.
-      //
-      // No `io`: App Management renders the run from its own `app:update:step`
-      // frames (`onStep`), so mirroring the whole stream onto
-      // `portos:update:*` as well would double the fan-out for no new reader.
-      const launch = await startPortosSelfUpdate({
-        ...(automatic ? { automatic } : {}),
-        ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
-        acknowledgeFork,
-        acknowledgePersistentMindImageBackup,
-        preflightAlreadyRun: true,
-        mode: 'refresh',
-        onStep: emit,
-      });
-      const launched = 'PortOS update running — this process restarts as part of it';
-      emit('app-update', 'running', launched);
-      steps.push({ step: 'app-update', success: true, message: launched });
-      return { success: true, steps, selfUpdateStarted: true, supervisorPid: launch.supervisorPid,
-        completed: launch.completed, completion: launch.completion };
-    }
+/** True when the app's update routine is the checkout's standard update script (no custom command or package script). */
+async function usesStandardUpdateScript(dir, commandManaged, configuredUpdate) {
+  if (commandManaged || configuredUpdate) return false;
+  if (await readPackageUpdate(dir, commandManaged)) return false;
+  return existsSync(standardUpdateScriptPath(dir));
+}
 
+/**
+ * Phase 1 (Eidoverse only): verify save formats, prepare a rehearsal/recovery,
+ * and settle which processes restart afterwards.
+ * @returns {Promise<{managedRecovery: object|undefined, processNames: string[]}>}
+ */
+async function preflightEidoverseUpdate(app, emit, steps, processNames, { syncFork, automatic, eidoverseSession }) {
+  emit('eidoverse-world-check', 'running', 'Checking Eidoverse save formats...');
+  const saveCheck = await assertEidoverseWorldUpdateReady(app, {
+    prepareRehearsal: async (selection, inspect) => {
+      emit('eidoverse-world-check', 'running', 'Preparing an isolated rehearsal of the selected legacy save...');
+      const { prepareEidoverseUpdateRehearsal } = await import('./eidoverse/eidoverseUpdateRehearsal.js');
+      return prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork, { recover: !automatic, session: eidoverseSession });
+    },
+  }).catch(error => {
+    emit('eidoverse-world-check', 'failed', error.message);
+    throw error;
+  });
+  const { inactiveWarning, managedRecovery } = saveCheck;
+  if (managedRecovery) {
+    const status = await pm2Service.getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
+    if (!status || !['online', 'launching', 'waiting restart', 'stopped', 'errored', 'not_found'].includes(status.status)) {
+      const message = 'Could not confirm whether Eidoverse should restart after recovery. No save was converted.';
+      emit('eidoverse-world-check', 'failed', message);
+      throw eidoverseRecoveryHeld(message);
+    }
+    processNames = processNames.filter(name => name !== EIDOVERSE_PROCESS_NAME);
+    if (['online', 'launching', 'waiting restart'].includes(status.status)) processNames.push(EIDOVERSE_PROCESS_NAME);
+  }
+  if (inactiveWarning) {
+    emit('eidoverse-world-check', 'warning', inactiveWarning);
+    steps.push({ step: 'eidoverse-world-check', success: true, warning: inactiveWarning });
+  } else {
+    emit('eidoverse-world-check', 'done', managedRecovery ? 'Legacy save and existing owner verified for this update'
+      : 'No incompatible save markers found (world join and CoS not checked)');
+  }
+  return { managedRecovery, processNames };
+}
+
+/** Sync the origin fork from canonical upstream; returns the runtime merge outcome, if any. */
+async function syncAppFork(app, emit, steps) {
+  emit('git-sync-fork', 'running', 'Syncing the origin fork from canonical upstream...');
+  const sync = await syncManagedAppFork(app, { includeRuntimeBranch: app.id !== PORTOS_APP_ID });
+  const syncMessage = sync.alreadyUpToDate
+    ? `${sync.fullName} is already current`
+    : `Synced ${sync.fullName} from ${sync.source}`;
+  const { runtimeMerge } = sync;
+  const message = runtimeMerge
+    ? `${syncMessage}. ${runtimeMerge.alreadyUpToDate
+      ? `${runtimeMerge.target} already contains ${runtimeMerge.source}`
+      : `Merged ${runtimeMerge.source} into ${runtimeMerge.target}`}`
+    : syncMessage;
+  emit('git-sync-fork', 'done', message);
+  steps.push({ step: 'git-sync-fork', success: true, message });
+  return runtimeMerge;
+}
+
+/** Hand PortOS's own update to the detached self-updater and return the final result. */
+async function delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup }) {
+  // PortOS is itself a managed app, so an App Management update reaches
+  // update.sh through THIS path. `portosSelfUpdate` owns everything about
+  // launching that script — including why nothing may await it — and this
+  // returns the moment it is running. Read that module before changing this.
+  //
+  // `refresh` runs the standard lifecycle without a newer release. The
+  // supervisor owns the checkout before its script pulls any source.
+  //
+  // No `io`: App Management renders the run from its own `app:update:step`
+  // frames (`onStep`), so mirroring the whole stream onto
+  // `portos:update:*` as well would double the fan-out for no new reader.
+  const launch = await startPortosSelfUpdate({
+    ...(automatic ? { automatic } : {}),
+    ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
+    acknowledgeFork,
+    acknowledgePersistentMindImageBackup,
+    preflightAlreadyRun: true,
+    mode: 'refresh',
+    onStep: emit,
+  });
+  const launched = 'PortOS update running — this process restarts as part of it';
+  emit('app-update', 'running', launched);
+  steps.push({ step: 'app-update', success: true, message: launched });
+  return { success: true, steps, selfUpdateStarted: true, supervisorPid: launch.supervisorPid,
+    completed: launch.completed, completion: launch.completion };
+}
+
+/**
+ * Phase 2: pull the app checkout (or the pinned Eidoverse commit) and its
+ * companion repositories.
+ * @returns {Promise<object|null>} a failure result on an unresolved git conflict, else null
+ */
+async function pullAppRepositories(app, emit, steps, { managedRecovery, runtimeMerge }) {
+  const dir = app.repoPath;
   emit('git-pull', 'running', runtimeMerge ? `Updating from origin/${runtimeMerge.target}...` : 'Updating from origin default branch...');
   const pullResult = managedRecovery
     ? await import('./eidoverse/eidoversePinnedCheckout.js')
@@ -446,6 +426,18 @@ async function _doUpdate(app, emit, {
     emit(stepId, 'done', companionMessage);
     steps.push({ step: stepId, success: true, message: companionMessage });
   }
+  return null;
+}
+
+/**
+ * Phase 3: install Eidoverse dependencies, run the declared update routine
+ * from the freshly pulled checkout, then apply any managed save recovery.
+ * @returns {Promise<{app: object}|{failure: object}>} the (possibly re-synced) app, or a failure result
+ */
+async function runDeclaredUpdateRoutine(app, emit, steps, ctx) {
+  const { commandManaged, configuredUpdate, isEidoverse, detachSelfUpdate, managedRecovery } = ctx;
+  const dir = app.repoPath;
+  let packageManagerCommand = ctx.packageManagerCommand;
 
   if (isEidoverse) {
     emit('app-update', 'running', 'Installing Eidoverse Worlds dependencies...');
@@ -459,14 +451,14 @@ async function _doUpdate(app, emit, {
       const message = error.message;
       emit('app-update', 'error', message);
       steps.push({ step: 'app-update', success: false, message });
-      return { success: false, steps };
+      return { failure: { success: false, steps } };
     }
   }
 
   // Read declared update routines from the newly pulled checkout.
-  pkg = !commandManaged && existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
-  const packageUpdate = commandManaged ? null : pkg?.scripts?.['portos:update'];
-  usesStandardScript = !commandManaged && !configuredUpdate && !packageUpdate && existsSync(standardScriptPath);
+  const packageUpdate = await readPackageUpdate(dir, commandManaged);
+  const standardScriptPath = standardUpdateScriptPath(dir);
+  const usesStandardScript = !commandManaged && !configuredUpdate && !packageUpdate && existsSync(standardScriptPath);
   const hasUpdateRoutine = configuredUpdate || packageUpdate || usesStandardScript;
   if (commandManaged && configuredUpdate) {
     emit('app-update', 'running', 'Running the configured app update command...');
@@ -522,7 +514,14 @@ async function _doUpdate(app, emit, {
     emit('eidoverse-world-check', 'done', message);
     steps.push({ step: 'eidoverse-world-check', success: true, message });
   }
+  return { app };
+}
 
+/**
+ * Phase 4: restart the app through its lifecycle commands or PM2.
+ * @returns {Promise<object|null>} a failure result, else null
+ */
+async function restartAppAfterUpdate(app, emit, steps, { commandManaged, previousLifecycleStatus, configuredUpdate, declaredNames, processNames }) {
   if (commandManaged) {
     if (previousLifecycleStatus === 'online') {
       emit('restart', 'running', 'Restarting with the app’s configured lifecycle...');
@@ -576,6 +575,80 @@ async function _doUpdate(app, emit, {
     emit('restart', 'done', `Restarted ${processNames.length} process(es)`);
     steps.push({ step: 'restart', success: true });
   }
+  return null;
+}
 
-  return { success: true, steps };
+async function _doUpdate(app, emit, {
+  syncFork = false,
+  acknowledgeFork = false,
+  acknowledgePersistentMindImageBackup = false,
+  automatic = false,
+  acknowledgeInterruption = false,
+  eidoverseSession,
+}) {
+  const dir = app.repoPath;
+  const steps = [];
+  const packageManager = app.type === 'bun' ? 'bun' : 'npm';
+  const configuredRuntime = parseCommandArgs(app.startCommands?.[0] || '')[0];
+  const packageManagerCommand = packageManager === 'bun' && configuredRuntime
+    ? configuredRuntime
+    : packageManager;
+
+  const commandManaged = usesAppLifecycle(app);
+  const configuredUpdate = typeof app.updateCommand === 'string' ? app.updateCommand.trim() : '';
+  if (commandManaged && configuredUpdate) {
+    const command = validateAppLifecycleCommand(configuredUpdate);
+    if (!command.valid) {
+      const message = `Invalid update command: ${command.error}. No files were updated.`;
+      emit('app-update', 'error', message);
+      return { success: false, steps: [{ step: 'app-update', success: false, message }] };
+    }
+  }
+  // PortOS running THIS checkout's own standard update script is the one case
+  // whose update routine deletes the process awaiting it — and the only shape
+  // updateExecutor knows how to launch, since it resolves update.sh from
+  // `PATHS.root` rather than from the app record. Both narrowings matter: a
+  // PortOS record carrying a custom `updateCommand`, or pointing somewhere
+  // other than this checkout, keeps the ordinary attached path rather than
+  // silently running a different script than the one configured. Only that
+  // checkout can qualify, so no other app reads its package.json before the pull.
+  const detachSelfUpdate = app.id === PORTOS_APP_ID && isSamePath(dir, PATHS.root)
+    && await usesStandardUpdateScript(dir, commandManaged, configuredUpdate);
+  // Snapshot what is running BEFORE any step: `pm2 restart` on a stopped
+  // process would START it, and an update routine that stops its own
+  // processes must not read as "the app was not running". The detached
+  // self-updater brings the ecosystem back up and does the dashboard
+  // handoff. Do not ask the outer app updater to restart it too.
+  const declaredNames = detachSelfUpdate || commandManaged ? [] : (app.pm2ProcessNames || []);
+  let processNames = commandManaged ? [] : await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  const previousLifecycleStatus = commandManaged ? await readAppLifecycleStatus(app) : null;
+  if (previousLifecycleStatus === 'unknown') {
+    const message = 'Could not read the app’s local status. No files were updated.';
+    emit('restart', 'error', message);
+    return { success: false, steps: [{ step: 'restart', success: false, message }] };
+  }
+
+  const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
+  let managedRecovery;
+  if (isEidoverse) {
+    ({ managedRecovery, processNames } = await preflightEidoverseUpdate(app, emit, steps, processNames, { syncFork, automatic, eidoverseSession }));
+  }
+  const runtimeMerge = syncFork ? await syncAppFork(app, emit, steps) : undefined;
+
+  if (detachSelfUpdate) {
+    return delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup });
+  }
+
+  const pullFailure = await pullAppRepositories(app, emit, steps, { managedRecovery, runtimeMerge });
+  if (pullFailure) return pullFailure;
+
+  const routine = await runDeclaredUpdateRoutine(app, emit, steps, {
+    commandManaged, configuredUpdate, isEidoverse, detachSelfUpdate, managedRecovery, packageManagerCommand,
+  });
+  if (routine.failure) return routine.failure;
+
+  const restartFailure = await restartAppAfterUpdate(routine.app, emit, steps, {
+    commandManaged, previousLifecycleStatus, configuredUpdate, declaredNames, processNames,
+  });
+  return restartFailure ?? { success: true, steps };
 }

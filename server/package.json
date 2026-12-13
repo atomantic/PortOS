@@ -20,7 +20,7 @@
     "test:db:ci": "vitest run --config vitest.config.db.js --silent=passed-only --reporter=default --reporter=github-actions --configLoader native"
   },
   "dependencies": {
-    "@babel/parser": "8.1.5",
+    "@babel/parser": "8.1.6",
     "@fuman/node": "0.0.24",
     "@mtcute/core": "0.32.9",
     "@novnc/novnc": "1.7.0",

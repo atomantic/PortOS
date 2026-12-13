@@ -28,6 +28,13 @@ describe('scheduled audit measurement workflow', () => {
     expect(auditQualityInstructions('react-lifecycle')).toContain('"category":"ui-lifecycle"');
   });
 
+  it('defines coverage against the audit domain inventory and Step 1 signal scan', () => {
+    const instructions = auditQualityInstructions('api-contract');
+    expect(instructions).toContain("totalFiles is this audit domain's eligible first-party inventory after exclusions");
+    expect(instructions).toContain('API files for api-contract');
+    expect(instructions).toContain('scannedFiles counts distinct eligible files actually covered by the Step 1 signal scan, never the Step 3 deep-read file count');
+  });
+
   // Unique regression: the owner's stated deployment model reaches every audit,
   // and an app without one falls back to the repository's docs, never to a
   // hardcoded single-user assumption.
@@ -252,7 +259,7 @@ describe('scheduled audit measurement workflow', () => {
   it('preserves same-day qualifying broad runs when followed by a partial or low-confidence run', async () => {
     const now = Date.parse('2026-09-10T16:00:00Z');
     const secBroad = { app_id: 'portos-default', category: 'security', agent_id: 'sec-broad', assessed_at: '2026-09-10T09:00:00Z',
-      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 90, worstSeverity: 1 }) };
+      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 90, worstSeverity: 1, confidence: 'medium' }) };
     const secPartial = { app_id: 'portos-default', category: 'security', agent_id: 'sec-partial', assessed_at: '2026-09-10T15:00:00Z',
       slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 40, worstSeverity: 7, coverage: 'partial', scannedFiles: 10, totalFiles: 100 }) };
     const privBroad = { app_id: 'portos-default', category: 'privacy', agent_id: 'priv-broad', assessed_at: '2026-09-10T09:00:00Z',
@@ -271,19 +278,19 @@ describe('scheduled audit measurement workflow', () => {
     expect(enriched.quality).toMatchObject({ score: 90, ratedCategories: 2 });
     expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({
       score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, slice: 'server/lib', agentId: 'sec-partial',
-      window: { runs: 1, worstSeverity: 1 },
+      window: { runs: 1, worstSeverity: 1, coverage: 'broad', confidence: 'medium' },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
       score: 90, runScore: 30, coverage: 'broad', confidence: 'low', worstSeverity: 6, agentId: 'priv-low',
-      window: { runs: 1, worstSeverity: 1 },
+      window: { runs: 1, worstSeverity: 1, coverage: 'broad', confidence: 'high' },
     });
 
     const history = await getAppQualityHistory({ id: 'portos-default', repoPath: '/repo' }, 30, deps);
     expect(history.points.at(-1)).toMatchObject({
       score: 90, ratedCategories: 2,
       categories: {
-        security: { score: 90, coverage: 'partial', confidence: 'high' },
-        privacy: { score: 90, coverage: 'broad', confidence: 'low' },
+        security: { score: 90, coverage: 'broad', confidence: 'medium' },
+        privacy: { score: 90, coverage: 'broad', confidence: 'high' },
       },
     });
   });
@@ -308,7 +315,7 @@ describe('scheduled audit measurement workflow', () => {
       { category: 'security', assessedAt: daysAgo(7), report: report({ category: 'security', score: 84, worstSeverity: 2 }) },
     ];
     const row = summarizeAppQuality(records, now).categories.find(c => c.id === 'security');
-    expect(row.window).toEqual({ runs: 1, worstSeverity: 2 });
+    expect(row.window).toEqual({ runs: 1, worstSeverity: 2, coverage: 'broad', confidence: 'high' });
     expect(row.score).toBe(90);
   });
 
@@ -369,7 +376,7 @@ describe('scheduled audit measurement workflow', () => {
       mk('ui-lifecycle', 10, 50, 'client/src/hooks', { worstSeverity: 7 }),
     ];
     const mixedRow = summarizeAppQuality(mixed, now).categories.find(c => c.id === 'ui-runtime-bugs');
-    expect(mixedRow.window).toEqual({ runs: 1, worstSeverity: 2 });
+    expect(mixedRow.window).toEqual({ runs: 1, worstSeverity: 2, coverage: 'broad', confidence: 'high' });
     expect(mixedRow.score).toBe(86);
     // UI member history still surfaces the retired legacy member runs.
     expect(mixedRow.members.find(m => m.id === 'ui-lifecycle')).toMatchObject({ score: 50, stale: false });

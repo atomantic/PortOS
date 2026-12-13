@@ -206,7 +206,7 @@ export default function AlcoholTab() {
         {drinkButtons && managingButtons && (
           <div className="mb-4 space-y-2">
             {drinkButtons.map((drink, idx) => (
-              <div key={`manage-${idx}`} className="flex items-center gap-2">
+              <div key={`manage-${idx}`} className="flex flex-wrap items-center gap-2 min-w-0">
                 {editingButtonIdx === idx ? (
                   <>
                     <input
@@ -280,7 +280,7 @@ export default function AlcoholTab() {
               </div>
             ))}
             {editingButtonIdx === null && (
-              <form onSubmit={handleAddButton} className="flex items-center gap-2 pt-2 border-t border-port-border/50">
+              <form onSubmit={handleAddButton} className="flex flex-wrap items-center gap-2 min-w-0 pt-2 border-t border-port-border/50">
                 <input
                   type="text"
                   value={buttonForm.name}
@@ -332,8 +332,8 @@ export default function AlcoholTab() {
         )}
 
         {/* Custom entry form */}
-        <form onSubmit={e => handleCustomAdd(e, date, { volumeUnit })} className="grid grid-cols-2 sm:grid-cols-[1fr_5rem_5rem_4rem_9rem_auto] items-end gap-3">
-          <FormField className="col-span-2 sm:col-span-1" label="Name (optional)" labelClassName="text-xs text-gray-500 block mb-1">
+        <form onSubmit={e => handleCustomAdd(e, date, { volumeUnit })} className="grid grid-cols-2 md:grid-cols-[minmax(8rem,1fr)_5rem_5rem_4rem_9rem_auto] items-end gap-3">
+          <FormField className="col-span-2 md:col-span-1" label="Name (optional)" labelClassName="text-xs text-gray-500 block mb-1">
             <input
               type="text"
               value={name}
@@ -385,7 +385,7 @@ export default function AlcoholTab() {
               </FormField>
             )}
           </DraftNumber>
-          <FormField label="Date" labelClassName="text-xs text-gray-500 block mb-1">
+          <FormField className="col-span-2 md:col-span-1" label="Date" labelClassName="text-xs text-gray-500 block mb-1">
             <input
               type="date"
               value={date}
@@ -396,7 +396,7 @@ export default function AlcoholTab() {
           <button
             type="submit"
             disabled={logging || !oz || !abv}
-            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="col-span-2 md:col-span-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
           >
             {logging ? <BrailleSpinner /> : <Plus size={16} />}
             Log

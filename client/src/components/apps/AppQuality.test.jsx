@@ -30,6 +30,7 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   await screen.findByText(/No scored assessments/);
   expect(screen.getByRole('heading', { name: 'Quality: 0/100' })).toBeInTheDocument();
   expect(screen.getByTitle('1 of 18 applicable categories contribute')).toHaveTextContent('1/18 rated');
+  expect(screen.getByText('Target: 85–95')).toBeVisible();
   fireEvent.click(tile('UX'));
   expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Stale · partial');
   expect(screen.queryByText(/Equal-weight mean of the category scores/)).not.toBeInTheDocument();
@@ -113,7 +114,7 @@ it('shows the newest qualifying score behind a partial run', async () => {
   const app = { id: 'example', quality: { score: 88, ratedCategories: 2, categories: [
     { id: 'security', label: 'Security', score: 88, runScore: 60, slice: 'server/services/auth', coverage: 'partial', confidence: 'high',
       summary: 'Partial follow-up scan.', scannedFiles: 12, totalFiles: 20, worstSeverity: 4, window: { runs: 1, worstSeverity: 1 } },
-    { id: 'ux', label: 'UX', score: 80, coverage: 'broad', confidence: 'high', window: { runs: 1, worstSeverity: 2 } },
+    { id: 'ux', label: 'UX', score: 80, runScore: 80, coverage: 'broad', confidence: 'high', window: { runs: 1, worstSeverity: 2 } },
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
@@ -131,6 +132,22 @@ it('shows the newest qualifying score behind a partial run', async () => {
   fireEvent.click(tile('UX'));
   expect(screen.queryByRole('region', { name: 'UX details' })).not.toBeInTheDocument();
   expect(screen.getByLabelText('Category')).toHaveValue('overall');
+});
+
+it.each([
+  { coverage: 'partial', confidence: 'high', runScore: null },
+  { coverage: 'partial', confidence: 'high', runScore: 80 },
+  { coverage: 'broad', confidence: 'low', runScore: 80 },
+  { coverage: 'broad', confidence: 'high', runScore: null },
+  { coverage: 'broad', confidence: 'high', runScore: 70 },
+])('explains score provenance with $coverage coverage, $confidence confidence, and latest score $runScore', async latest => {
+  const app = { id: 'example', quality: { score: 80, ratedCategories: 1, categories: [
+    { id: 'security', label: 'Security', score: 80, window: { runs: 1, worstSeverity: 2 }, ...latest },
+  ] } };
+  render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
+  fireEvent.click(await findTile('Security'));
+  fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 80/100 from newest qualifying run · worst severity: 2/10');
 });
 
 it('lists the measured legacy series inside a consolidated domain row', async () => {

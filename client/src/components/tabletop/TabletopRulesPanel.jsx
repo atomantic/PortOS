@@ -32,10 +32,44 @@ function parse(text) {
   }
 }
 
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+// RulesSummary reads these fields directly. The reference checker treats a
+// missing list as empty, so it cannot report them; they are errors here, and
+// the summary only renders once they are all present.
+const LIST_KEYS = ['resources', 'zones', 'actions', 'cards'];
+function structuralIssues(rules) {
+  const issues = [];
+  const fail = (path, message) => issues.push({ path, message, severity: 'error' });
+  const checkEntries = (path, entries) => entries.forEach((entry, i) => {
+    if (!isObject(entry)) fail(`${path}[${i}]`, 'Must be an object');
+  });
+  LIST_KEYS.forEach((key) => {
+    if (!Array.isArray(rules[key])) fail(key, 'Must be a list');
+    else checkEntries(key, rules[key]);
+  });
+  if (!isObject(rules.turn) || !Array.isArray(rules.turn.phases)) fail('turn.phases', 'Must be a list');
+  else {
+    rules.turn.phases.forEach((phase, i) => {
+      if (!isObject(phase)) return fail(`turn.phases[${i}]`, 'Must be an object');
+      if (!Array.isArray(phase.start)) fail(`turn.phases[${i}].start`, 'Must be a list');
+      if (!Array.isArray(phase.actions)) fail(`turn.phases[${i}].actions`, 'Must be a list');
+    });
+  }
+  if (!isObject(rules.end)) fail('end', 'Must be an object');
+  else {
+    if (typeof rules.end.maxRounds !== 'number') fail('end.maxRounds', 'Must be a number');
+    if (!Array.isArray(rules.end.triggers)) fail('end.triggers', 'Must be a list');
+  }
+  return issues;
+}
+
 // The checker expects the spec's shape; a mis-shaped draft reports that
 // instead of crashing the panel (the server names the exact field on Save).
 function issuesFor(rules, game) {
   if (!rules) return [];
+  const structural = structuralIssues(rules);
+  if (structural.length) return structural;
   try {
     return checkTabletopRules(rules, game);
   } catch {
@@ -155,29 +189,44 @@ function IssueList({ parsed, issues, errors }) {
   );
 }
 
+// Normalizes every access the summary makes, so a spec that slips past the
+// structural check still cannot throw during render.
+const asList = (v) => (Array.isArray(v) ? v : []);
+
 function RulesSummary({ rules }) {
-  const actionName = (id) => (id === TABLETOP_PASS_ACTION ? 'pass' : rules.actions.find((a) => a.id === id)?.name || id);
+  const resources = asList(rules.resources);
+  const zones = asList(rules.zones);
+  const actions = asList(rules.actions);
+  const cards = asList(rules.cards);
+  const phases = asList(rules.turn?.phases);
+  const end = rules.end && typeof rules.end === 'object' ? rules.end : {};
+  const triggers = asList(end.triggers);
+  const actionName = (id) => (id === TABLETOP_PASS_ACTION ? 'pass' : actions.find((a) => a?.id === id)?.name || id);
   return (
     <section className="grid gap-4 rounded-xl border border-port-border bg-port-card p-4 text-sm md:grid-cols-2" aria-label="Rules summary">
       <div className="min-w-0">
         <h3 className="mb-1 font-semibold text-white">Turn</h3>
         <ol className="list-decimal space-y-1 pl-5 text-gray-300">
-          {rules.turn.phases.map((p) => (
-            <li key={p.id}>
-              {p.name}{p.start.length ? ` (${p.start.length} automatic effect${p.start.length === 1 ? '' : 's'})` : ''}
-              {p.actions.length ? ` — ${p.actions.map(actionName).join(', ')}${p.limit ? `, up to ${p.limit}` : ''}` : ''}
-            </li>
-          ))}
+          {phases.map((p, i) => {
+            const start = asList(p?.start);
+            const phaseActions = asList(p?.actions);
+            return (
+              <li key={p?.id ?? i}>
+                {p?.name}{start.length ? ` (${start.length} automatic effect${start.length === 1 ? '' : 's'})` : ''}
+                {phaseActions.length ? ` — ${phaseActions.map(actionName).join(', ')}${p.limit ? `, up to ${p.limit}` : ''}` : ''}
+              </li>
+            );
+          })}
         </ol>
       </div>
       <div className="min-w-0 space-y-2 text-gray-300">
-        <div><span className="text-white">Resources:</span> {rules.resources.map((r) => r.name).join(', ') || 'none'}</div>
-        <div><span className="text-white">Zones:</span> {rules.zones.map((z) => `${z.name} (${z.owner === 'player' ? 'each player' : 'shared'}, ${z.visibility})`).join(', ') || 'none'}</div>
-        <div><span className="text-white">Card rules:</span> {rules.cards.length}</div>
+        <div><span className="text-white">Resources:</span> {resources.map((r) => r?.name).join(', ') || 'none'}</div>
+        <div><span className="text-white">Zones:</span> {zones.map((z) => `${z?.name} (${z?.owner === 'player' ? 'each player' : 'shared'}, ${z?.visibility})`).join(', ') || 'none'}</div>
+        <div><span className="text-white">Card rules:</span> {cards.length}</div>
         <div>
-          <span className="text-white">End:</span> after {rules.end.maxRounds} rounds
-          {rules.end.triggers.length ? ` or when ${rules.end.triggers.length} condition${rules.end.triggers.length === 1 ? '' : 's'} trigger` : ''}
-          {rules.end.scoreResource ? `; ${rules.end.lowestWins ? 'lowest' : 'highest'} ${rules.resources.find((r) => r.id === rules.end.scoreResource)?.name || rules.end.scoreResource} wins` : ''}
+          <span className="text-white">End:</span> after {end.maxRounds} rounds
+          {triggers.length ? ` or when ${triggers.length} condition${triggers.length === 1 ? '' : 's'} trigger` : ''}
+          {end.scoreResource ? `; ${end.lowestWins ? 'lowest' : 'highest'} ${resources.find((r) => r?.id === end.scoreResource)?.name || end.scoreResource} wins` : ''}
         </div>
       </div>
     </section>

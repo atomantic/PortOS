@@ -5,6 +5,18 @@ const mocks = vi.hoisted(() => ({ getVoiceRealtimeStatus: vi.fn(), installVoiceR
 vi.mock('../../services/apiVoice', () => ({ getVoiceRealtimeStatus: mocks.getVoiceRealtimeStatus, installVoiceRealtime: mocks.installVoiceRealtime, cancelVoiceRealtimeInstall: mocks.cancelVoiceRealtimeInstall, updateVoiceConfig: mocks.updateVoiceConfig }));
 vi.mock('../../services/voiceRealtime', () => ({ startRealtimeCall: mocks.startRealtimeCall }));
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    on: (event, handler) => { if (!socketHandlers.has(event)) socketHandlers.set(event, new Set()); socketHandlers.get(event).add(handler); },
+    off: (event, handler) => socketHandlers.get(event)?.delete(handler),
+    emit: () => {},
+  },
+}));
+const emitSocket = (event, payload) => {
+  for (const handler of [...(socketHandlers.get(event) || [])]) handler(payload);
+};
+
 import RealtimeCallPanel from './RealtimeCallPanel';
 
 const installed = { enabled: true, installed: true, size: '32B', home: '/models/sophon', parts: { python: true, engine: true, weights: true } };
@@ -60,6 +72,20 @@ describe('RealtimeCallPanel', () => {
     fireEvent.change(input, { target: { value: '/unsaved/custom/path' } });
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: '4B' } });
     await waitFor(() => expect(mocks.updateVoiceConfig).toHaveBeenCalledWith({ realtime: { size: '4B' } }, { silent: true }));
+    expect(screen.getByLabelText('Install path')).toHaveValue('/unsaved/custom/path');
+  });
+
+  it('refetches status on voice:config:changed and keeps an unsaved install-path draft', async () => {
+    mocks.getVoiceRealtimeStatus
+      .mockResolvedValueOnce({ ...installed, enabled: false, size: '32B', home: '/models/sophon' })
+      .mockResolvedValueOnce({ ...installed, enabled: true, size: '4B', home: '/models/sophon' });
+    render(<RealtimeCallPanel />);
+    const checkbox = await screen.findByRole('checkbox', { name: 'Enable realtime calls' });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Install path'), { target: { value: '/unsaved/custom/path' } });
+    act(() => emitSocket('voice:config:changed', { enabled: true, llm: {}, tts: {}, stt: {} }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Enable realtime calls' })).toBeChecked());
+    expect(mocks.getVoiceRealtimeStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText('Install path')).toHaveValue('/unsaved/custom/path');
   });
 

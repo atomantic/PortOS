@@ -214,6 +214,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'voice:avatar:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Voice Call avatar runtime status; no payload.' },
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },
+  'voice:config:changed': { direction: 'server-to-client', summary: 'Full Voice config projection after a settings change (Voice mode, realtime model size and install path); the panel refetches realtime status.' },
   'voice:conversationalGemma:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Conversational Gemma 4 31B llama.cpp setup status; no payload.' },
   'voice:theme': {
     direction: 'server-to-client',

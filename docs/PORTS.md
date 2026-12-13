@@ -30,8 +30,9 @@ commands target the PM2 listener.
 
 The canonical API port uses the install's helpers. A spare `PORT` or
 `PORTOS_SMOKE_BOOT=1` disables shared access to the CoS runner, PortOS Browser,
-Whisper, JEV, llama-server, Splash, mkserve, realtime voice, and Slotstream by
-default. `PORTOS_SHARED_SIDECARS=1` opts into sharing those helpers and
+Whisper, JEV, realtime voice, and all PM2-managed local model runtimes
+(llama-server, MTPLX, Slotstream, Splash, mkserve, and oMLX) by default.
+`PORTOS_SHARED_SIDECARS=1` opts into sharing those helpers and
 `PORTOS_SHARED_SIDECARS=0` disables sharing on any API port. Keep the API
 and all helpers private.
 

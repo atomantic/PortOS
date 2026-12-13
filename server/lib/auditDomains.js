@@ -32,7 +32,7 @@ export function maxScoreForWorstSeverity(worstSeverity) {
   return 45;
 }
 
-/** A run's weight halves every this many days, so remediated pre-fix runs stop pinning the score. Feature-area usage decays on the same clock. */
+/** Legacy export retained for compatibility. Quality scores use the newest qualifying run directly. */
 export const QUALITY_RECENCY_HALF_LIFE_DAYS = 7;
 
 // Fold scheduled work into domains. Historical measurements retain their original series IDs.

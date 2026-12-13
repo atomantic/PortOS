@@ -81,10 +81,17 @@ describe('LegacyExportTab', () => {
     await waitFor(() => expect(downloadLegacyExport).toHaveBeenCalledWith(
       { sections: null, includePdf: true }, { silent: true },
     ));
+    // The button text changes while disabled, so a polite live region must
+    // announce each phase to screen readers (#22890).
+    // (the button's spinner is its own status element, so pick the polite region)
+    const live = screen.getAllByRole('status').find(el => el.getAttribute('aria-live') === 'polite');
+    expect(live).toBeDefined();
+    expect(live.closest('button')).toBeNull();
     await act(async () => onProgress({ phase: 'gathered' }));
-    expect(screen.getByText('Gathering sections…')).toBeInTheDocument();
+    expect(live).toHaveTextContent('Gathering sections…');
+    expect(screen.getByRole('button', { name: /Gathering sections…/ })).toBeDisabled();
     await act(async () => onProgress({ phase: 'pdf', pageCount: 4 }));
-    expect(screen.getByText('Rendering PDF portrait… (4 pages)')).toBeInTheDocument();
+    expect(live).toHaveTextContent('Rendering PDF portrait… (4 pages)');
   });
 
   it('sends the explicit subset when only some sections are selected', async () => {

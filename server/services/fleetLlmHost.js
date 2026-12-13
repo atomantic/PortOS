@@ -24,6 +24,7 @@ import { getNavPageForPath } from '../lib/navManifest.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { createSingleFlight } from '../lib/singleFlight.js';
 import { parseOpencodeConfigContent } from '../lib/provider/providerModels.js';
+import { ServerError } from '../lib/errorHandler.js';
 
 const ENABLED_KEY = 'PORTOS_FLEET_LLM_ENABLED';
 // The id the validated RTX 3090 compose recipe serves. Only a FALLBACK: status
@@ -289,17 +290,19 @@ export async function revealFleetPeerHostKey(peerId, { timeoutMs = 4000 } = {}) 
   const { getPeers } = await import('./instances.js').catch(() => ({ getPeers: async () => [] }));
   const peers = await getPeers().catch(() => []);
   const peer = peers.find((p) => p.id === peerId);
-  if (!peer) throw new Error('Peer not found');
+  if (!peer) throw new ServerError('Peer not found', { status: 404, code: 'PEER_NOT_FOUND' });
 
   const baseUrl = peerBaseUrl(peer);
+  const unavailable = (message) => new ServerError(message, { status: 502, code: 'PEER_HOST_KEY_UNAVAILABLE' });
   return withAbortTimeout(timeoutMs, async (signal) => {
-    const res = await peerFetch(`${baseUrl}/api/providers/fleet-host/key`, { method: 'POST', signal }, peer);
+    const res = await peerFetch(`${baseUrl}/api/providers/fleet-host/key`, { method: 'POST', signal }, peer)
+      .catch((err) => { throw unavailable(`Peer host unreachable (${describeFleetHostError(err)})`); });
     if (!res.ok) {
-      throw new Error(`Host returned HTTP ${res.status}`);
+      throw unavailable(`Host returned HTTP ${res.status}`);
     }
     const data = await res.json().catch(() => null);
     if (!data?.apiKey) {
-      throw new Error('Host did not return an API key');
+      throw unavailable('Host did not return an API key');
     }
     return { apiKey: data.apiKey };
   });

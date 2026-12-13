@@ -805,7 +805,7 @@ async function applyOrphanDecision({ taskId, agentId, task, agentMetadata, agent
       return {};
     })
     : {};
-  const outcome = buildOrphanOutcome({ decision, task, agentId, now: Date.now(), resumePatch });
+  const outcome = buildOrphanOutcome({ decision, task, agentId, now: Date.now(), resumePatch, agentMetadata });
   logOrphanDecision(taskId, decision);
   const taskUpdate = requeue ? outcome : await stampOrphanVerdict(outcome, task, { success: false });
   const saved = await updateTask(taskId, taskUpdate, task.taskType || 'user', {

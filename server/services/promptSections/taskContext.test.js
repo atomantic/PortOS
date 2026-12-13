@@ -26,3 +26,22 @@ describe('buildTaskBlock GitHub CI resume', () => {
     expect(buildTaskBlock(ciTask(retriggers)).description.includes('fast-forward the local claim branch')).toBe(expected);
   });
 });
+
+describe('buildTaskBlock orphaned claim relaunch', () => {
+  const orphanTask = (metadata) => ({
+    description: 'Claim issues',
+    metadata: { deliveryDecisionAgentId: 'agent-dead', lastOrphanedAgentId: 'agent-dead',
+      taskOutcome: { status: 'incomplete', reason: 'Run agent-dead stopped unexpectedly while it held claim/issue-11.' }, ...metadata },
+  });
+
+  it('sends the relaunch to the dead run record without a charged failure', () => {
+    const { description } = buildTaskBlock(orphanTask());
+    expect(description).toContain('## Previous delivery attempt');
+    expect(description).toContain('GET /api/cos/agents/agent-dead');
+    expect(description).toContain('held claim/issue-11');
+  });
+
+  it('ignores a stale orphan reference once another run died', () => {
+    expect(buildTaskBlock(orphanTask({ lastOrphanedAgentId: 'agent-later' })).description).toBe('Claim issues');
+  });
+});

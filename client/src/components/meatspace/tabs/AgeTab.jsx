@@ -201,7 +201,7 @@ export default function AgeTab() {
           {latestEpigenetic.organScores && (
             <div className="mt-4 pt-4 border-t border-port-border">
               <p className="text-xs text-gray-500 uppercase mb-2">Organ Scores (biological age)</p>
-              <div className="grid grid-cols-3 md:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-5 gap-2">
                 {Object.entries(latestEpigenetic.organScores).map(([organ, age]) => (
                   <div key={organ} className="flex items-baseline justify-between gap-2 px-2 py-1 rounded bg-port-bg/50">
                     <span className="text-xs text-gray-400 capitalize">{organ}</span>
@@ -233,7 +233,7 @@ export default function AgeTab() {
                       setRemovingId(null);
                     }}
                   >
-                    <div className="flex items-center gap-4 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                       <span className="text-gray-500 font-mono w-24">{test.date}</span>
                       <span className="text-gray-400">Bio: {test.biologicalAge}</span>
                       <span className="text-gray-400">Pace: {test.paceOfAging}</span>

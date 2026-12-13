@@ -13,7 +13,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await im
   extraOverrides: () => ({ root: repair.repoPath }),
 }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: vi.fn(async () => repair.task) }));
-vi.mock('./instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance' }));
+vi.mock('./instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance', UNKNOWN_INSTANCE_ID: 'unknown' }));
 
 const owned = ownTestBodies(vitestIt);
 const it = owned.it;

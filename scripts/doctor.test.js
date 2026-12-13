@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { createServer } from 'net';
@@ -407,5 +407,56 @@ describe('tls-cert probe', () => {
     const result = await probeWith({});
     expect(result.available).toBe(false);
     expect(result.detail).toContain('no cert');
+  });
+});
+
+describe('submodule:slashdo probe stale-lock detection', () => {
+  // Backdate past STALE_GIT_LOCK_MIN_AGE_MS so the lock reads as left behind by a dead process.
+  const backdate = (path) => {
+    const old = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(path, old, old);
+  };
+
+  const runSubmodule = (root) => defaultProbes({ root }).find((p) => p.name === 'submodule:slashdo').run();
+
+  it('names a stale lock in a primary checkout .git directory', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-sub-primary-'));
+    try {
+      mkdirSync(join(root, '.git', 'modules', 'lib', 'slashdo'), { recursive: true });
+      mkdirSync(join(root, 'lib', 'slashdo'), { recursive: true });
+      const lock = join(root, '.git', 'modules', 'lib', 'slashdo', 'index.lock');
+      writeFileSync(lock, '');
+      backdate(lock);
+      const result = await runSubmodule(root);
+      expect(result.available).toBe(false);
+      expect(result.detail).toContain('stale git lock');
+      expect(result.detail).toContain(lock);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('names a stale lock in the shared common dir when run from a linked worktree', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'doctor-sub-worktree-'));
+    try {
+      const primary = join(base, 'primary');
+      const common = join(primary, '.git');
+      const worktreeGitDir = join(common, 'worktrees', 'wt');
+      const worktree = join(base, 'wt');
+      mkdirSync(join(common, 'modules', 'lib', 'slashdo'), { recursive: true });
+      mkdirSync(worktreeGitDir, { recursive: true });
+      mkdirSync(join(worktree, 'lib', 'slashdo'), { recursive: true });
+      writeFileSync(join(worktreeGitDir, 'commondir'), '../..\n');
+      writeFileSync(join(worktree, '.git'), `gitdir: ${worktreeGitDir}\n`);
+      const lock = join(common, 'modules', 'lib', 'slashdo', 'index.lock');
+      writeFileSync(lock, '');
+      backdate(lock);
+      const result = await runSubmodule(worktree);
+      expect(result.available).toBe(false);
+      expect(result.detail).toContain('stale git lock');
+      expect(result.detail).toContain(lock);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

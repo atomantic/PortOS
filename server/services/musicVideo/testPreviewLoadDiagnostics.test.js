@@ -123,7 +123,7 @@ describe('preview load failure evidence', () => {
     expect(page.eventNames()).toEqual([]);
   });
 
-  it.each(['film-look-reference-screenshot', '/private/phase-sentinel'])('retains only an allowlisted screenshot phase (%s) before cleanup', async phase => {
+  it.each(['film-look-reference-presentation', 'film-look-reference-screenshot', '/private/phase-sentinel'])('retains only an allowlisted film-look phase (%s) before cleanup', async phase => {
     vi.useFakeTimers();
     const { browser } = browserSession(() => new Promise(() => {}));
     const page = fixture(vi.fn(() => new Promise(() => {})), browser);
