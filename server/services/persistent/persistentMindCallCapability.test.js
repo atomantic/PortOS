@@ -152,6 +152,27 @@ describe('persistent mind call capability', () => {
     await expect(request()).resolves.toMatchObject({ placed: false, reason: 'too-soon' });
   });
 
+  it('serializes overlapping callers so only one of them can spend the gap', async () => {
+    const outcomes = await Promise.all([
+      request(),
+      request({ requireMindGrant: false, source: 'critical-notification' }),
+    ]);
+    expect(outcomes).toEqual([
+      { placed: true, reason: null },
+      expect.objectContaining({ placed: false, reason: 'too-soon' }),
+    ]);
+    expect(startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('still records a placed call when the budget cannot be saved', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    saveState.mockRejectedValueOnce(new Error('disk full'));
+    await expect(request()).resolves.toEqual({ placed: true, reason: null });
+    expect(eventKinds()).toEqual(['mind.call.requested', 'mind.call.placed']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('disk full'));
+    error.mockRestore();
+  });
+
   it('does not spend the budget when the dial itself fails', async () => {
     // Without this, a Mac with no call-host tab open would silently burn the
     // day's three calls on dials nobody could hear.

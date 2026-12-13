@@ -33,6 +33,7 @@ import {
 } from '../../lib/persistent/persistentMind.js';
 import { PERSISTENT_MIND_ID } from '../../lib/persistent/persistentMindTrajectory.js';
 import { sha256Text } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { loadState, saveState, withStateLock } from '../cos/cosState.js';
 import { appendMindEvent } from '../agent/agentRunEventLog.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -69,6 +70,10 @@ export const PERSISTENT_MIND_CALL_SUPPRESSION_REASONS = Object.freeze([
 const CALL_CONTEXT_MAX_CHARS = 2_500;
 
 const suppressed = (reason, extra = {}) => ({ placed: false, reason, ...extra });
+
+// A mind turn and a notification escalation can ask at once. Gate through ledger
+// write runs one caller at a time, so the next one reads the debited budget.
+const queueCallGate = createFileWriteQueue();
 
 const trimmedIdentity = (config) => ({
   handle: String(config?.facetime?.targetHandle ?? '').trim(),
@@ -202,70 +207,79 @@ export async function requestUserCall({
     data: { displayText: `Requested a call: ${request.reason}`, source },
   });
 
-  const finish = async (outcome) => {
-    await recordCallEvent({
-      kind: outcome.placed ? 'mind.call.placed' : 'mind.call.suppressed',
-      turnId,
-      eventId: `${eventId}:${outcome.placed ? 'placed' : 'suppressed'}`,
-      data: {
-        displayText: outcome.placed
-          ? `Called the user: ${request.reason}`
-          : `No call placed (${outcome.reason}): ${request.reason}`,
-        status: outcome.reason || 'placed',
-        source,
-      },
+  // False once a call has gone out that the durable budget never recorded.
+  let budgetRecorded = true;
+
+  const gateAndDial = async () => {
+    if (signal?.aborted) return suppressed('interrupted');
+
+    const root = await loadState();
+    const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
+    if (requireMindGrant && !capabilities.callUser) return suppressed('not-granted');
+
+    if (!await isInstanceFeatureEnabled('facetime')) return suppressed('feature-disabled');
+
+    const config = await getVoiceConfig();
+    if (!config?.enabled) return suppressed('voice-disabled');
+    const identity = trimmedIdentity(config);
+    if (!identity.handle || !identity.name) return suppressed('identity-unconfigured');
+
+    // Checked before quiet hours on purpose: if a tab can speak, the message is
+    // already deliverable and no phone needs to ring at any hour.
+    if (getVoiceOutputSocket()) return suppressed('tab-available');
+
+    const quietHours = config?.llm?.proactive?.quietHours;
+    if (quietHours?.enabled) {
+      const nowMinutes = await getLocalMinutes();
+      if (isWithinQuietHours({ start: quietHours.start, end: quietHours.end, nowMinutes })) {
+        return suppressed('quiet-hours');
+      }
+    }
+
+    if (isCallActive()) return suppressed('call-in-progress');
+
+    const verdict = persistentMindCallRateVerdict(root.persistentMind, now, PERSISTENT_MIND_CALL_LIMITS);
+    if (!verdict.ok) return suppressed(verdict.reason, { retryAt: verdict.retryAt });
+
+    const context = await buildCallContext(
+      `You are speaking on a phone call that you placed to the user. Keep it short, say why you called, and let them talk.\n\n# Why you called\n${request.reason}`,
+    ).catch((error) => {
+      // A briefing that could not be assembled is not a reason to leave the user
+      // uncalled; the opening line alone still carries the message.
+      console.error(`❌ mind call: context assembly failed: ${error.message}`);
+      return null;
     });
-    if (!outcome.placed) console.log(`📞 mind call suppressed (${outcome.reason}) source=${source}`);
-    return outcome;
+
+    const result = await startCall({ openingLine: request.openingLine, context, origin: 'mind' });
+    if (!result?.ok) return suppressed(result?.reason || 'dial-failed');
+
+    // Recorded only on a call that actually went out, so a refused dial does not
+    // spend the day's budget. The phone has already rung, so a failed write must
+    // not lose the trajectory record or look like an unplaced call to retry.
+    await persistPlacedCall({ at, reason: request.reason, source }).catch((error) => {
+      budgetRecorded = false;
+      console.error(`❌ mind call placed but its budget was not saved: ${error.message}`);
+    });
+    console.log(`📞 mind call placed (${source}): reasonLength=${request.reason.length}`);
+    return { placed: true, reason: null };
   };
 
-  if (signal?.aborted) return finish(suppressed('interrupted'));
-
-  const root = await loadState();
-  const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
-  if (requireMindGrant && !capabilities.callUser) return finish(suppressed('not-granted'));
-
-  if (!await isInstanceFeatureEnabled('facetime')) return finish(suppressed('feature-disabled'));
-
-  const config = await getVoiceConfig();
-  if (!config?.enabled) return finish(suppressed('voice-disabled'));
-  const identity = trimmedIdentity(config);
-  if (!identity.handle || !identity.name) return finish(suppressed('identity-unconfigured'));
-
-  // Checked before quiet hours on purpose: if a tab can speak, the message is
-  // already deliverable and no phone needs to ring at any hour.
-  if (getVoiceOutputSocket()) return finish(suppressed('tab-available'));
-
-  const quietHours = config?.llm?.proactive?.quietHours;
-  if (quietHours?.enabled) {
-    const nowMinutes = await getLocalMinutes();
-    if (isWithinQuietHours({ start: quietHours.start, end: quietHours.end, nowMinutes })) {
-      return finish(suppressed('quiet-hours'));
-    }
-  }
-
-  if (isCallActive()) return finish(suppressed('call-in-progress'));
-
-  const verdict = persistentMindCallRateVerdict(root.persistentMind, now, PERSISTENT_MIND_CALL_LIMITS);
-  if (!verdict.ok) return finish(suppressed(verdict.reason, { retryAt: verdict.retryAt }));
-
-  const context = await buildCallContext(
-    `You are speaking on a phone call that you placed to the user. Keep it short, say why you called, and let them talk.\n\n# Why you called\n${request.reason}`,
-  ).catch((error) => {
-    // A briefing that could not be assembled is not a reason to leave the user
-    // uncalled; the opening line alone still carries the message.
-    console.error(`❌ mind call: context assembly failed: ${error.message}`);
-    return null;
+  const outcome = await queueCallGate(gateAndDial);
+  const placedText = budgetRecorded
+    ? `Called the user: ${request.reason}`
+    : `Called the user (the call budget could not be saved): ${request.reason}`;
+  await recordCallEvent({
+    kind: outcome.placed ? 'mind.call.placed' : 'mind.call.suppressed',
+    turnId,
+    eventId: `${eventId}:${outcome.placed ? 'placed' : 'suppressed'}`,
+    data: {
+      displayText: outcome.placed ? placedText : `No call placed (${outcome.reason}): ${request.reason}`,
+      status: outcome.reason || 'placed',
+      source,
+    },
   });
-
-  const result = await startCall({ openingLine: request.openingLine, context, origin: 'mind' });
-  if (!result?.ok) return finish(suppressed(result?.reason || 'dial-failed'));
-
-  // Recorded only on a call that actually went out, so a refused dial does not
-  // spend the day's budget.
-  await persistPlacedCall({ at, reason: request.reason, source });
-  console.log(`📞 mind call placed (${source}): reasonLength=${request.reason.length}`);
-  return finish({ placed: true, reason: null });
+  if (!outcome.placed) console.log(`📞 mind call suppressed (${outcome.reason}) source=${source}`);
+  return outcome;
 }
 
 /** Adapter entry point — run one model-returned `callRequest`. */
