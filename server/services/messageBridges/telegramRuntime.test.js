@@ -21,12 +21,22 @@ describe('telegramRuntime', () => {
     expect(() => aesIge(key256, iv256, new Uint8Array(15), true)).toThrow(/multiple of 16/);
   });
 
+  it('uses gzip framing and round-trips within the output limit', () => {
+    const provider = createNodeCryptoProvider();
+    const payload = new TextEncoder().encode('Telegram payload '.repeat(64));
+    const compressed = provider.gzip(payload, 2048);
+
+    expect(compressed).not.toBeNull();
+    expect(Array.from(compressed.slice(0, 2))).toEqual([0x1f, 0x8b]);
+    expect(Buffer.from(provider.gunzip(compressed)).equals(Buffer.from(payload))).toBe(true);
+    expect(provider.gzip(payload, 10)).toBeNull();
+  });
+
   it('factorizes the MTProto pq challenge with the plain-object provider', async () => {
     const provider = createNodeCryptoProvider();
     // 1724114033281923457 = 1229739323 × 1402015859 (MTProto documentation example).
     const pq = hex('17ed48941a08f981');
     const [p, q] = await provider.factorizePQ(pq);
     expect([Buffer.from(p).toString('hex'), Buffer.from(q).toString('hex')]).toEqual(['494c553b', '53911073']);
-    expect(provider.gzip(new Uint8Array(1000), 10)).toBeNull();
   });
 });
