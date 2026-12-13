@@ -5,15 +5,24 @@
  */
 import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
 import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
 
-export function setup({ vitest }) {
+export async function setup({ vitest }) {
+  // Queue behind other worktrees' full runs before any worker starts. Explicit file filters stay immediate.
+  const filtered = Array.isArray(vitest.config?._cliFilters) && vitest.config._cliFilters.length > 0;
+  const admission = await acquireLocalTestSlot({ name: 'test run', filtered, watch: Boolean(vitest.config?.watch) });
+  if (admission) process.env[HELD_ENV] = '1';
   const root = process.env.PORTOS_TEST_TEMP_ROOT;
   // Vitest runs global teardown before closing its worker pool. Its close hook
   // runs after pool.close(), so live runner workers are not mistaken for leaks.
   vitest.onClose(async () => {
     const records = root && process.platform !== 'win32' ? await waitForVitestWatchdog(root) : undefined;
-    cleanupRunTempRoot(root, { reportPath: process.env.PORTOS_TEST_PROCESS_DIAGNOSTICS_PATH, records });
+    try {
+      cleanupRunTempRoot(root, { reportPath: process.env.PORTOS_TEST_PROCESS_DIAGNOSTICS_PATH, records });
+    } finally {
+      admission?.release();
+    }
   });
 }
 

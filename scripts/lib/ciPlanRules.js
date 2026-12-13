@@ -610,7 +610,7 @@ const WORKSPACE_CACHE_COMMON_INPUTS = new Set([
   'scripts/lib/vitestTempRootFixture.js', 'scripts/lib/vitestTempRoot.js',
   'scripts/lib/vitestWatch.js', 'scripts/lib/testOwnedProcesses.js', 'scripts/lib/darwinTestProcesses.py',
   'scripts/lib/vitestStaleRunRoots.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/workspaceTests.js',
-  'scripts/vitestCiPool.js', 'scripts/vitestTempRootSetup.js', 'server/lib/killWithEscalation.js',
+  'scripts/vitestCiPool.js', 'scripts/vitestTempRootSetup.js', 'scripts/lib/localTestAdmission.js', 'server/lib/killWithEscalation.js',
   'server/lib/mockPathsDataRoot.js',
 ]);
 const WORKSPACE_CACHE_SERVER_INPUTS = new Set([
