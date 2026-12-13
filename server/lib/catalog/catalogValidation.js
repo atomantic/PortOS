@@ -854,9 +854,12 @@ export const catalogDesignRenderSchema = z.discriminatedUnion('mode', [
 ]);
 
 // A personal idea rating and readiness decision, saved independently of any assessment.
+// Each field is optional so an editor saves only what it changed; `rating: null` clears.
 export const catalogIdeaRatingSchema = z.object({
-  rating: z.number().int().min(1).max(5).nullable(),
-  ready: z.boolean(),
-}).strict();
+  rating: z.number().int().min(1).max(5).nullable().optional(),
+  ready: z.boolean().optional(),
+}).strict().refine(value => 'rating' in value || 'ready' in value, 'Send a rating or a readiness decision');
+
+export const catalogIdeaReviewQueueSchema = z.object({}).strict();
 
 export const catalogIdeaReviewBatchSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200) }).strict();

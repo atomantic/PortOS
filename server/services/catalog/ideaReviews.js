@@ -6,7 +6,7 @@ import { probeSplashEndpoint } from '../../lib/splashProbe.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
-import { SPLASH_MODEL } from '../../lib/splashRuntime.js';
+import { SPLASH_MODEL, SPLASH_ORIGIN } from '../../lib/splashRuntime.js';
 import { isSplashApiPreset, splashPresetOffersInkling, SPLASH_API_PRESET_ID } from '../splashApiPreset.js';
 import { emitToOperators } from '../socketIo.js';
 import { getProviderById } from '../provider/providers.js';
@@ -63,9 +63,15 @@ export async function getIdeaReview(id) {
     rating: saved?.rating ?? null, ready: saved?.ready ?? false,
     assessment: saved?.result ?? null,
     status,
-    // Only a queued job waits on the runtime, so only then is it worth probing.
-    waitingForInkling: status === 'queued' ? !await inklingServed() : false,
+    // Only a queued job waits on its prerequisites, so only then is it worth probing them.
+    waitingFor: status === 'queued' ? await missingPrerequisite() : null,
   };
+}
+
+/** The first prerequisite a queued assessment still waits for: the provider preset, then the runtime. */
+async function missingPrerequisite() {
+  if (!await inklingProvider()) return 'provider';
+  return await inklingServed() ? null : 'runtime';
 }
 
 async function writableIdea(id) {
@@ -73,10 +79,17 @@ async function writableIdea(id) {
   await assertCatalogIdentityWritable(id);
 }
 
-export async function saveIdeaRating(id, { rating, ready }) {
+// Only the fields sent are written, so an editor holding a stale value cannot overwrite the other one.
+export async function saveIdeaRating(id, fields) {
   await writableIdea(id);
-  await query(`INSERT INTO catalog_idea_reviews (ingredient_id, rating, ready) VALUES ($1, $2, $3)
-    ON CONFLICT (ingredient_id) DO UPDATE SET rating = EXCLUDED.rating, ready = EXCLUDED.ready`, [id, rating, ready]);
+  const setsRating = 'rating' in fields;
+  const setsReady = 'ready' in fields;
+  await query(`INSERT INTO catalog_idea_reviews (ingredient_id, rating, ready) VALUES ($1, $2, COALESCE($3, false))
+    ON CONFLICT (ingredient_id) DO UPDATE SET
+      rating = CASE WHEN $4 THEN EXCLUDED.rating ELSE catalog_idea_reviews.rating END,
+      ready = CASE WHEN $5 THEN EXCLUDED.ready ELSE catalog_idea_reviews.ready END`,
+  [id, setsRating ? fields.rating : null, setsReady ? fields.ready : null, setsRating, setsReady]);
+  emitToOperators('catalog:idea-review-changed', { id });
   return getIdeaReview(id);
 }
 
@@ -91,7 +104,7 @@ function canAssess(input) {
 
 async function requireInklingProvider() {
   if (!await inklingProvider()) {
-    throw new ServerError('Enable the local Splash / Inkling 2 Mini API preset first.', { status: 409 });
+    throw new ServerError('Enable the local Splash / Inkling 2 Mini API preset first.', { status: 409, code: 'INKLING_PROVIDER_UNAVAILABLE' });
   }
 }
 
@@ -138,15 +151,25 @@ export async function checkQueuedIdeaReviews() {
   if (running) return;
   running = true;
   try {
-    const { rows: [job] } = await query(`SELECT r.digest, i.id, i.name, i.payload
+    const { rows: queued } = await query(`SELECT r.ingredient_id AS id
       FROM catalog_idea_reviews r JOIN catalog_ingredients i ON i.id = r.ingredient_id
       WHERE r.status = 'queued' AND i.type = 'idea' AND NOT i.deleted
-      ORDER BY r.requested_at, r.ingredient_id LIMIT 1`);
-    if (!job) return;
+      ORDER BY r.requested_at, r.ingredient_id`);
+    if (!queued.length) return;
     const { maintenance, isMaintenanceHold } = await import('../../lib/maintenanceAdmission.js');
     if (maintenance.held()) return;
-    const provider = await inklingProvider();
-    if (!provider || !await inklingServed()) return;
+    const configured = await inklingProvider();
+    if (!configured || !await inklingServed()) return;
+    // An identity operation may have fenced an idea after it was queued: it waits, and the rest go ahead.
+    const access = await getCatalogIdentityAccessForIds(queued.map(row => row.id));
+    const next = queued.find(row => access.get(row.id)?.writable !== false);
+    if (!next) return;
+    const { rows: [job] } = await query(`SELECT r.digest, i.id, i.name, i.payload
+      FROM catalog_idea_reviews r JOIN catalog_ingredients i ON i.id = r.ingredient_id
+      WHERE r.ingredient_id = $1 AND r.status = 'queued'`, [next.id]);
+    if (!job) return;
+    // Send to the origin the readiness probe just verified, not whichever loopback spelling the preset holds.
+    const provider = { ...configured, endpoint: `${SPLASH_ORIGIN}/v1` };
     // A hold that lands after the check refuses admission; the job stays queued for the next tick.
     await maintenance.run('provider', 'Catalog idea assessment', async () => {
       const input = buildIdeaReviewInput(job);

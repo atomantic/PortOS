@@ -4,20 +4,48 @@ import { getNavPageForPath } from '../../../../../server/lib/navManifest.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getCatalogIdeaReview, queueCatalogIdeaReview, saveCatalogIdeaRating } from '../../../services/apiCatalog';
 
-const REVIEW_EVENTS = ['catalog:idea-review-changed'];
-const RUNTIMES_PATH = '/models/llms-runtimes';
+// Provider and runtime changes can release a queued assessment that waits on them.
+const REVIEW_EVENTS = ['catalog:idea-review-changed', 'providers:changed'];
+const PREREQUISITES = {
+  provider: { path: '/ai/presets', fallback: 'Providers', text: 'Waiting for the Splash / Inkling 2 Mini API preset. Enable it in' },
+  runtime: { path: '/models/llms-runtimes', fallback: 'Runtimes', text: 'Waiting for Splash to serve Inkling 2 Mini. Start it in' },
+};
 
-// `revision` changes when the idea's saved text changes, so a shown assessment is revalidated.
-export default function IdeaReviewPanel({ id, revision }) {
+function PrerequisiteNotice({ kind }) {
+  const prerequisite = PREREQUISITES[kind];
+  if (!prerequisite) return null;
+  return <p>
+    {prerequisite.text}{' '}
+    <Link to={prerequisite.path} className="text-port-accent hover:underline">
+      {getNavPageForPath(prerequisite.path)?.breadcrumb || prerequisite.fallback}
+    </Link>.
+  </p>;
+}
+
+// Drop draft fields that now match the saved review, so only real edits stay unsaved.
+const pruneDraft = (draft, review) => {
+  const kept = Object.entries(draft).filter(([field, value]) => value !== review[field]);
+  return kept.length === Object.keys(draft).length ? draft : Object.fromEntries(kept);
+};
+
+/**
+ * `revision` changes when the idea's saved text changes, so a shown assessment is revalidated.
+ * `draft` holds only the rating/readiness fields the owner changed; the editor owns it so it
+ * survives tab switches and counts toward the unsaved-changes guard.
+ */
+export default function IdeaReviewPanel({ id, revision, draft, onDraftChange }) {
   const ratingId = useId();
-  // Unsaved rating/readiness edits; null until the owner changes a control.
-  const [draft, setDraft] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [pending, setPending] = useState(false);
+  const queuedRef = useRef(false);
   const { data: review, error: loadError, refetch, updateData } = useSocketResource(
     ({ signal }) => getCatalogIdeaReview(id, { silent: true, signal }),
-    { events: REVIEW_EVENTS, resourceKey: id, matchesEvent: event => event?.id === id },
+    {
+      events: REVIEW_EVENTS, resourceKey: id,
+      matchesEvent: (payload, event) => event === 'providers:changed' ? queuedRef.current : payload?.id === id,
+    },
   );
+  queuedRef.current = review?.status === 'queued';
 
   const seenRevision = useRef(revision);
   useEffect(() => {
@@ -26,18 +54,23 @@ export default function IdeaReviewPanel({ id, revision }) {
     refetch();
   }, [revision, refetch]);
 
-  const rating = draft ? draft.rating : review?.rating ?? null;
-  const ready = draft ? draft.ready : review?.ready ?? false;
-  const editDraft = change => setDraft({ rating, ready, ...change });
+  useEffect(() => {
+    if (review) onDraftChange(previous => pruneDraft(previous, review));
+  }, [review, onDraftChange]);
 
-  async function act(action, { keepsDraft = true } = {}) {
+  const rating = 'rating' in draft ? draft.rating : review?.rating ?? null;
+  const ready = 'ready' in draft ? draft.ready : review?.ready ?? false;
+  const changes = review ? pruneDraft(draft, review) : {};
+  const editDraft = (field, value) => onDraftChange(previous => pruneDraft({ ...previous, [field]: value }, review));
+
+  async function act(action, { clearsDraft = false } = {}) {
     setPending(true);
     setActionError(null);
     try {
       updateData(await action());
-      if (!keepsDraft) setDraft(null);
+      if (clearsDraft) onDraftChange({});
     } catch (err) {
-      setActionError(err.message);
+      setActionError({ message: err.message, code: err.code });
     } finally {
       setPending(false);
       // The worker may have settled while this request was in flight; reconcile after it.
@@ -45,25 +78,28 @@ export default function IdeaReviewPanel({ id, revision }) {
     }
   }
 
-  const error = actionError ?? (!review && loadError ? loadError.message : null);
+  const error = actionError?.message ?? (!review && loadError ? loadError.message : null);
   return <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
     <h2 className="font-semibold">Idea review</h2>
-    {error && <p role="alert">{error}</p>}
+    {error && <div role="alert" className="space-y-1">
+      <p>{error}</p>
+      {actionError?.code === 'INKLING_PROVIDER_UNAVAILABLE' && <PrerequisiteNotice kind="provider" />}
+    </div>}
     {!review ? (loadError ? <button type="button" className="bg-port-bg border border-port-border rounded px-3 py-1"
       onClick={refetch}>Retry</button>
       : <p>Loading idea review…</p>) : <>
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor={ratingId}>Your rating</label>
         <select id={ratingId} className="bg-port-bg border border-port-border rounded px-2 py-1"
-          value={rating ?? ''} disabled={pending} onChange={event => editDraft({ rating: event.target.value ? Number(event.target.value) : null })}>
+          value={rating ?? ''} disabled={pending} onChange={event => editDraft('rating', event.target.value ? Number(event.target.value) : null)}>
           <option value="">Not rated</option>
           {[1, 2, 3, 4, 5].map(score => <option value={score} key={score}>{score} / 5</option>)}
         </select>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ready} disabled={pending}
-          onChange={event => editDraft({ ready: event.target.checked })} /> Ready for development</label>
+          onChange={event => editDraft('ready', event.target.checked)} /> Ready for development</label>
         <button type="button" className="bg-port-bg border border-port-border rounded px-3 py-1 disabled:opacity-50"
-          disabled={pending || (rating === review.rating && ready === review.ready)}
-          onClick={() => act(() => saveCatalogIdeaRating(id, { rating, ready }, { silent: true }), { keepsDraft: false })}>
+          disabled={pending || !Object.keys(changes).length}
+          onClick={() => act(() => saveCatalogIdeaRating(id, changes, { silent: true }), { clearsDraft: true })}>
           Save rating
         </button>
       </div>
@@ -71,12 +107,7 @@ export default function IdeaReviewPanel({ id, revision }) {
         <h3 className="font-medium">Local Inkling assessment</h3>
         {review.status === 'queued' ? <div role="status" className="space-y-1">
           <p>Queued. Inkling assesses the last saved text when the local model is available.</p>
-          {review.waitingForInkling && <p>
-            Waiting for Splash to serve Inkling 2 Mini. Start it in{' '}
-            <Link to={RUNTIMES_PATH} className="text-port-accent hover:underline">
-              {getNavPageForPath(RUNTIMES_PATH)?.breadcrumb || 'Runtimes'}
-            </Link>.
-          </p>}
+          <PrerequisiteNotice kind={review.waitingFor} />
         </div> : <>
           {review.status === 'stale' && <p>The idea changed. Request a new assessment.</p>}
           {review.status === 'failed' && <p>Inkling couldn’t assess this idea. Check that Splash is running, then retry.</p>}

@@ -18,7 +18,7 @@ import {
   catalogEmbeddingsBackfillSchema, catalogRevisionQuerySchema, catalogRelatedImagesQuerySchema,
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
-  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema,
+  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -43,6 +43,7 @@ router.put('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
   res.json(await (await ideaReviews()).saveIdeaRating(req.params.id, rating));
 }));
 router.post('/ingredients/:id/idea-review/queue', asyncHandler(async (req, res) => {
+  validateRequest(catalogIdeaReviewQueueSchema, req.body);
   res.status(202).json(await (await ideaReviews()).queueIdeaReview(req.params.id));
 }));
 

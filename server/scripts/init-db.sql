@@ -1265,6 +1265,11 @@ DROP TRIGGER IF EXISTS trg_catalog_identity_member ON catalog_ingredient_revisio
 CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON catalog_ingredient_revisions
       FOR EACH ROW EXECUTE FUNCTION guard_catalog_identity_member();
 
+DROP TRIGGER IF EXISTS trg_catalog_identity_member ON catalog_idea_reviews;
+
+CREATE TRIGGER trg_catalog_identity_member BEFORE INSERT OR UPDATE OR DELETE ON catalog_idea_reviews
+      FOR EACH ROW EXECUTE FUNCTION guard_catalog_identity_member();
+
 DO $$ BEGIN
     IF to_regclass('catalog_identity_read_sources') IS NOT NULL AND EXISTS (
       SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'catalog_ingredient_sources'

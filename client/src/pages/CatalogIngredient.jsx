@@ -238,7 +238,8 @@ function IngredientEditor() {
         )}
 
         {activeTab === 'profile' && record.type === 'idea' && !identityReadOnly &&
-          <IdeaReviewPanel key={record.id} id={record.id} revision={record.updatedAt} />}
+          <IdeaReviewPanel key={record.id} id={record.id} revision={record.updatedAt}
+            draft={editor.ideaReviewDraft} onDraftChange={editor.setIdeaReviewDraft} />}
 
         {activeTab === 'profile' && (
           <CatalogMergePanel record={record}

@@ -47,6 +47,9 @@ beforeAll(async () => {
     await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'idea', 'Fenced idea', $2::jsonb)",
       [ideaId, toPgJson({ summary: 'An identity merge is still being coordinated.' })]);
   }
+  // Queued before the identity operation began, so the worker must step past it.
+  await query(`INSERT INTO catalog_idea_reviews (ingredient_id, digest, status, requested_at)
+    VALUES ($1, 'fixture', 'queued', now() - interval '1 day')`, [fenced]);
   // A prepared identity operation fences both records until it completes.
   await query(`INSERT INTO catalog_identity_operations (id, source_id, survivor_id, source_owner, survivor_owner, local_owner, state, plan, plan_hash)
     VALUES ($1, $2, $3, 'idea-test-local', 'idea-test-peer', 'idea-test-local', 'prepared', '{}'::jsonb, 'fixture')`,
@@ -61,16 +64,27 @@ afterAll(async () => {
 describe('Catalog idea assessment', () => {
   it('keeps owner judgment separate, refuses remote providers, and binds the local assessment to saved text', async () => {
     await expectStatus(request(app).put(route).send({ rating: 6, ready: true }), 400);
+    await expectStatus(request(app).put(route).send({}), 400);
     await expectStatus(request(app).put(route).send({ rating: 3, ready: true }), 200);
+    // A readiness-only save keeps the saved rating, and a rating-only save keeps readiness.
+    expect((await expectStatus(request(app).put(route).send({ ready: false }), 200)).body).toMatchObject({ rating: 3, ready: false });
+    expect((await expectStatus(request(app).put(route).send({ rating: 4 }), 200)).body).toMatchObject({ rating: 4, ready: false });
+    await expectStatus(request(app).put(route).send({ ready: true }), 200);
+    expect(emitToOperators).toHaveBeenLastCalledWith('catalog:idea-review-changed', { id });
+    await expectStatus(request(app).post(`${route}/queue`).send({ force: true }), 400);
     const provider = { id: 'splash', type: 'api', enabled: true, endpoint: `${SPLASH_ORIGIN}/v1`, models: [SPLASH_MODEL] };
     getProviderById.mockResolvedValue({ ...provider, endpoint: 'https://example.com/v1' });
-    await expectStatus(request(app).post(`${route}/queue`).send({}), 409);
+    const refused = await expectStatus(request(app).post(`${route}/queue`).send({}), 409);
+    expect(refused.body.code).toBe('INKLING_PROVIDER_UNAVAILABLE');
     await checkQueuedIdeaReviews();
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
 
     getProviderById.mockResolvedValue(provider);
     const batch = '/api/catalog/ideas/review-queue';
     await expectStatus(request(app).put(`/api/catalog/ingredients/${fenced}/idea-review`).send({ rating: 2, ready: false }), 409);
+    // The database refuses the write even past the preflight.
+    await expect(query('UPDATE catalog_idea_reviews SET rating = 1 WHERE ingredient_id = $1', [fenced])).rejects.toThrow(/protected/);
+    emitToOperators.mockClear();
     await expectStatus(request(app).post(`/api/catalog/ingredients/${fenced}/idea-review/queue`).send({}), 409);
     const queue = await expectStatus(request(app).post(batch).send({ ids: [id, id, 'idea-absent', fenced] }), 202);
     expect(queue.body).toEqual({ queued: 1, alreadyCurrent: 0, skipped: 2 });
@@ -82,7 +96,7 @@ describe('Catalog idea assessment', () => {
     probeSplashEndpoint.mockResolvedValue({ state: 'external', model: 'another-model' });
     await checkQueuedIdeaReviews();
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
-    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ status: 'queued', waitingForInkling: true });
+    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ status: 'queued', waitingFor: 'runtime' });
 
     probeSplashEndpoint.mockResolvedValue({ state: 'external', model: SPLASH_MODEL });
     const assessment = { score: 5, ready: false, rationale: 'Strong premise; missing stakes.', nextStep: 'Try one detail the tides put at risk.' };
@@ -92,15 +106,17 @@ describe('Catalog idea assessment', () => {
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
       provider, model: SPLASH_MODEL, completion: expect.any(Object), prompt: expect.stringContaining('pier'),
     }));
+    const { rows: [held] } = await query('SELECT status FROM catalog_idea_reviews WHERE ingredient_id = $1', [fenced]);
+    expect(held.status).toBe('queued');
     const finished = await expectStatus(request(app).get(route), 200);
-    expect(finished.body).toMatchObject({ rating: 3, ready: true, status: 'reviewed', assessment });
+    expect(finished.body).toMatchObject({ rating: 4, ready: true, status: 'reviewed', assessment });
 
     await query("UPDATE catalog_ingredients SET name = 'Revised pier' WHERE id = $1", [id]);
-    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ rating: 3, ready: true, status: 'stale' });
+    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ rating: 4, ready: true, status: 'stale' });
     await expectStatus(request(app).post(`${route}/queue`).send({}), 202);
     runPromptThroughProvider.mockResolvedValue({ text: '{"score":9}' });
     await checkQueuedIdeaReviews();
-    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ rating: 3, ready: true, status: 'failed', assessment: null });
+    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ rating: 4, ready: true, status: 'failed', assessment: null });
 
     // A maintenance hold that lands after the pre-check defers the job instead of failing it.
     await expectStatus(request(app).post(`${route}/queue`).send({}), 202);
