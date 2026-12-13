@@ -47,7 +47,10 @@ describe('Game rename and delete', () => {
       await writeFile(join(state.root, id, 'manifests', 'game-assets-v1.json'), '{}');
     }
   });
-  afterEach(() => rm(state.root, { recursive: true, force: true }));
+  afterEach(() => {
+    state.rmError = null;
+    return rm(state.root, { recursive: true, force: true });
+  });
 
   it('renames a Game and refuses a blank name', async () => {
     expect((await updateGame('game-a', { name: ' Renamed ' })).name).toBe('Renamed');
