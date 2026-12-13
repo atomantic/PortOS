@@ -1,4 +1,5 @@
 import { walkTree } from '../../lib/walkTree.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, indexLegacyCodexKeys, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
@@ -60,7 +61,7 @@ import {
   UNKNOWN_MODEL,
   claudeProjectSlug,
   decodeGrokSessionDir,
-  parseAgyTranscript,
+  parseAgyTranscriptLines,
   parseClaudeTranscriptLines,
   parseCodexRollout,
   parseAgyHistory,
@@ -444,6 +445,26 @@ async function transcriptStat(path, from) {
   };
 }
 
+// Streams a transcript through `parseLines`, so its prompt and tool text is
+// never held in the heap. Each key is claimed the moment it is counted, because
+// the stream awaits between lines and a claim deferred to the end would let a
+// concurrent run read the same message unclaimed (the race `reserveFrom` closes
+// for the whole-file readers). Overlapping readers of one file may split its
+// keys between them unless the caller serializes them; each is billed once.
+// `parsed` is null when unreadable mid-stream;
+// `release` hands the claims back when nothing is billed.
+async function parseClaimed(path, parseLines, { from, to, claim, releaseClaim, excludeFor }) {
+  const counted = [];
+  const release = () => { for (const key of counted) releaseClaim(path, key); };
+  const parsed = await parseLines(readLines(path), {
+    from,
+    to,
+    exclude: excludeFor(path),
+    onCount: (key) => { claim(path, key); counted.push(key); }
+  }).catch(() => null);
+  return { parsed, release };
+}
+
 async function readClaudeSessions({ home, workspacePath, from, to, fold, claim, releaseClaim, excludeFor }) {
   // The project directory name is the slugified cwd — an exact lookup, with
   // no directory scan and no chance of picking up another repo's sessions.
@@ -460,22 +481,9 @@ async function readClaudeSessions({ home, workspacePath, from, to, fold, claim, 
   for (const [index, path] of paths.entries()) {
     const { stale, empty } = stats[index];
     if (stale || empty) continue;
-    // Streamed: the session's prompt and tool text is never held in the heap.
-    // Each key is claimed the moment it is counted, because the stream awaits
-    // between lines and a claim deferred to the end would let a concurrent run
-    // read the same message unclaimed (the race `reserveFrom` closes for the
-    // whole-file readers).
-    const counted = [];
-    const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-    const parsed = await parseClaudeTranscriptLines(lines, {
-      from,
-      to,
-      exclude: excludeFor(path),
-      onCount: (key) => { claim(path, key); counted.push(key); }
-    }).catch(() => null);
+    const { parsed, release } = await parseClaimed(path, parseClaudeTranscriptLines, { from, to, claim, releaseClaim, excludeFor });
     if (!parsed) {
-      // Unreadable mid-stream: nothing was billed, so release what was claimed.
-      for (const key of counted) releaseClaim(path, key);
+      release();
       continue;
     }
     fold(parsed);
@@ -580,20 +588,38 @@ async function transcriptStats(paths, from) {
   return out;
 }
 
-// Streams a JSONL file into parsed objects (the parser accepts pre-parsed
-// arrays) so the raw transcript text is never held whole. `needle`, when given,
-// reports whether any raw line contained it; `only` skips parsing lines without
-// it. Returns null when unreadable.
-async function streamJsonLines(path, { needle = null, only = null } = {}) {
-  const entries = [];
-  let hasNeedle = false;
-  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+// A file's lines, closing the stream however the consumer stops.
+async function* readLines(path) {
+  const input = createReadStream(path, { encoding: 'utf8' });
+  const lines = createInterface({ input, crlfDelay: Infinity });
   try {
-    for await (const line of lines) {
+    yield* lines;
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+
+// Whether any raw line contains `needle`, parsing nothing and stopping at the
+// first hit. False when unreadable. Transcripts are append-only, so a match
+// still holds when the file is reopened for the parse.
+async function fileMentions(path, needle) {
+  try {
+    for await (const line of readLines(path)) {
+      if (line.includes(needle)) return true;
+    }
+  } catch { return false; }
+  return false;
+}
+
+// Streams the lines containing `only` into parsed objects, so the raw transcript
+// text is never held whole. Returns null when unreadable.
+async function streamJsonLines(path, only) {
+  const entries = [];
+  try {
+    for await (const line of readLines(path)) {
       const trimmed = line.trim();
-      if (!trimmed) continue;
-      if (needle && !hasNeedle && trimmed.includes(needle)) hasNeedle = true;
-      if (only && !trimmed.includes(only)) continue;
+      if (!trimmed || !trimmed.includes(only)) continue;
       // A truncated mid-write line is expected; skip it.
       try {
         const parsed = JSON.parse(trimmed);
@@ -601,7 +627,7 @@ async function streamJsonLines(path, { needle = null, only = null } = {}) {
       } catch { continue; }
     }
   } catch { return null; }
-  return { entries, hasNeedle };
+  return entries;
 }
 
 /**
@@ -619,7 +645,9 @@ export async function listAgyConversations(root) {
   return conversations;
 }
 
-async function readAgySessions({ home, workspacePath, from, to, fold, reserveFrom, excludeFor }) {
+const queueAgyTranscript = createKeyCachedQueue();
+
+async function readAgySessions({ home, workspacePath, from, to, fold, claim, releaseClaim, excludeFor }) {
   // Antigravity writes no token counts anywhere, so every row it produces is
   // an honest chars/4 estimate. `history.jsonl` is the only cwd-keyed index;
   // the brain transcript it points at carries the per-step timestamps that
@@ -639,16 +667,21 @@ async function readAgySessions({ home, workspacePath, from, to, fold, reserveFro
     // match (worktree paths are unique per run).
     const transcriptPath = transcriptPaths[index];
     if (stale) continue;
-    const streamed = await streamJsonLines(transcriptPath, { needle: conversation.workspace ? null : workspacePath });
-    if (!streamed?.entries.length) continue;
-    if (!conversation.workspace && !streamed.hasNeedle) continue;
-    const parsed = parseAgyTranscript(streamed.entries, { from, to, exclude: excludeFor(transcriptPath) });
-    const estimated = agyEstimatedBuckets(parsed);
-    if (totalTranscriptTokens(estimated) === 0) continue;
-    reserveFrom(transcriptPath, parsed);
-    // No model is named anywhere in the transcript — the UNKNOWN_MODEL bucket
-    // lets the caller attribute it to the provider's own configured model.
-    fold({ ...estimated, models: [], byModel: { [UNKNOWN_MODEL]: { ...estimated } } }, estimated.source || 'estimate');
+    if (!conversation.workspace && !(await fileMentions(transcriptPath, workspacePath))) continue;
+    // One reader per transcript at a time: a step's claim and the measured vs
+    // estimated choice both need the whole window's steps in one read.
+    await queueAgyTranscript(transcriptPath, async () => {
+      const { parsed, release } = await parseClaimed(transcriptPath, parseAgyTranscriptLines, { from, to, claim, releaseClaim, excludeFor });
+      const estimated = parsed && agyEstimatedBuckets(parsed);
+      // Unreadable or nothing billable: leave the steps unclaimed.
+      if (!estimated || totalTranscriptTokens(estimated) === 0) {
+        release();
+        return;
+      }
+      // No model is named anywhere in the transcript — the UNKNOWN_MODEL bucket
+      // lets the caller attribute it to the provider's own configured model.
+      fold({ ...estimated, models: [], byModel: { [UNKNOWN_MODEL]: { ...estimated } } }, estimated.source || 'estimate');
+    });
   }
 }
 
@@ -667,9 +700,9 @@ async function readKimiSessions({ home, workspacePath, from, to, fold, reserveFr
     const stats = await transcriptStats(wirePaths, from);
     for (const [index, wirePath] of wirePaths.entries()) {
       if (stats[index].stale || stats[index].empty) continue;
-      const streamed = await streamJsonLines(wirePath, { only: '"usage.record"' });
-      if (!streamed) continue;
-      const parsed = parseKimiWireLog(streamed.entries, { from, to, exclude: excludeFor(wirePath) });
+      const entries = await streamJsonLines(wirePath, '"usage.record"');
+      if (!entries) continue;
+      const parsed = parseKimiWireLog(entries, { from, to, exclude: excludeFor(wirePath) });
       reserveFrom(wirePath, parsed);
       fold(parsed);
     }
