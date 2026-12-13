@@ -178,7 +178,6 @@ vi.mock('./layaMlxWorker.js', () => ({
 }));
 vi.mock('./modelAbuseGuardCandidateWorker.js', () => ({
   stopGuardCandidateWorker: steps.stopGuardCandidateWorker, drainGuardCandidateWorkerStops: steps.drainGuardCandidateWorkerStops,
-  drainRealtimeSidecarStops: steps.drainRealtimeSidecarStops,
 }));
 vi.mock('./voice/avatarRuntime.js', () => ({ stopAvatarForShutdown: steps.stopAvatarForShutdown }));
 vi.mock('./mediaService.js', () => ({
