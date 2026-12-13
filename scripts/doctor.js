@@ -51,7 +51,7 @@ import { probeGitMergeTree } from '../lib/gitMergeTree.js';
 import { certPaths } from '../lib/certPaths.js';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { commandExists } from '../server/lib/commandExists.js';
-import { isStaleGitLock } from '../server/lib/gitStaleLock.js';
+import { isStaleGitLock, resolveCommonGitDir } from '../server/lib/gitStaleLock.js';
 import { scrubHomePath } from '../server/lib/homePath.js';
 import { SUPPORTED_NODE_RANGE, compareVersions, satisfiesMinNode } from './checkNodeVersion.js';
 import { MIN_NPM, parseNpmUserAgent, readBundledNpmVersion } from './checkNpmVersion.js';
@@ -230,7 +230,10 @@ async function probeSubmodule(root) {
     missingDetail: 'lib/slashdo is empty — run: git submodule update --init --recursive',
   });
   if (probe.available) return probe;
-  const lockPath = join(root, '.git', 'modules', 'lib', 'slashdo', 'index.lock');
+  // In a linked worktree `.git` is a pointer file, so the shared submodule dir lives under the common dir.
+  const commonGitDir = resolveCommonGitDir(join(root, '.git'));
+  if (!commonGitDir) return probe;
+  const lockPath = join(commonGitDir, 'modules', 'lib', 'slashdo', 'index.lock');
   return isStaleGitLock(lockPath)
     ? { available: false, detail: `lib/slashdo checkout is blocked by a stale git lock — delete ${lockPath}, then run: git submodule update --init --recursive` }
     : probe;

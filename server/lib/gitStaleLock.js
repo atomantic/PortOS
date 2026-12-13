@@ -139,7 +139,7 @@ export function clearStaleGitLocksIn(gitDir) {
  * `gitdir: <path>`; and that per-worktree dir holds only its own HEAD/index locks, while the shared
  * `modules/<submodule>/index.lock` and refs live in the COMMON dir named by its `commondir` file.
  */
-function resolveCommonGitDir(gitPath) {
+export function resolveCommonGitDir(gitPath) {
   if (typeof gitPath !== 'string' || !existsSync(gitPath)) return null;
   let pointer = gitPath;
   if (!statSync(gitPath).isDirectory()) {
