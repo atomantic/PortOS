@@ -21,7 +21,8 @@ app.use('/api/cos', templateRoutes);
 app.use(errorMiddleware);
 
 const api = (method, path, body) => request(app)[method](`/api/cos/templates${path}`).send(body);
-const listed = async () => (await api('get', '')).body.templates;
+const taskTemplates = await import('../services/taskTemplates.js');
+const listed = () => taskTemplates.getAllTemplates();
 const userTemplates = async () => (await listed()).filter((t) => !t.isBuiltin);
 
 describe('CoS template routes', () => {

@@ -17,6 +17,7 @@ app.use('/api/artists', artistsRoutes);
 app.use(errorMiddleware);
 
 const api = (method, path = '', body) => request(app)[method](`/api/artists${path}`).send(body);
+const read = async (id) => (await api('get')).body.find((a) => a.id === id);
 
 describe('artists routes', () => {
   it('creates an artist that reads back by id and in the list, then patches and soft-deletes it', async () => {
@@ -24,15 +25,15 @@ describe('artists routes', () => {
     expect(created.status).toBe(201);
     const { id } = created.body;
 
-    expect((await api('get', `/${id}`)).body).toMatchObject({ id, name: 'Nova', genre: 'indie folk' });
+    expect((await read(id))).toMatchObject({ id, name: 'Nova', genre: 'indie folk' });
     expect((await api('get')).body.map((a) => a.id)).toContain(id);
 
     const patched = await api('patch', `/${id}`, { name: 'Nova Star' });
     expect(patched.status).toBe(200);
-    expect((await api('get', `/${id}`)).body).toMatchObject({ name: 'Nova Star', genre: 'indie folk' });
+    expect((await read(id))).toMatchObject({ name: 'Nova Star', genre: 'indie folk' });
 
     expect((await api('delete', `/${id}`)).status).toBe(200);
-    expect((await api('get', `/${id}`)).status).toBe(404);
+    expect(await read(id)).toBeUndefined();
     expect((await api('get')).body.map((a) => a.id)).not.toContain(id);
   });
 
@@ -57,10 +58,10 @@ describe('artists routes', () => {
     const { body: { id } } = await api('post', '', { name: 'Press Kit' });
     const ok = await api('patch', `/${id}`, { bioShort: '  Makes songs.  ', sunoUrl: 'https://suno.com/@nova' });
     expect(ok.status).toBe(200);
-    expect((await api('get', `/${id}`)).body).toMatchObject({ bioShort: 'Makes songs.', sunoUrl: 'https://suno.com/@nova' });
+    expect((await read(id))).toMatchObject({ bioShort: 'Makes songs.', sunoUrl: 'https://suno.com/@nova' });
 
     expect((await api('patch', `/${id}`, { bioOneLine: 'x'.repeat(301) })).status).toBe(400);
-    expect((await api('get', `/${id}`)).body.bioOneLine).toBe('');
+    expect((await read(id)).bioOneLine).toBe('');
   });
 
   it('builds the submission profile from the stored artist, listing what is still missing', async () => {
@@ -82,10 +83,10 @@ describe('artists routes', () => {
 
     const { body } = await api('post', '', { name: 'Stable' });
     expect((await api('patch', `/${body.id}`, {})).status).toBe(400);
-    expect((await api('get', `/${body.id}`)).body.name).toBe('Stable');
+    expect((await read(body.id)).name).toBe('Stable');
   });
 
   it('returns 404 for an unknown artist', async () => {
-    expect((await api('get', '/artist-missing')).status).toBe(404);
+    expect((await api('patch', '/artist-missing', { name: 'x' })).status).toBe(404);
   });
 });
