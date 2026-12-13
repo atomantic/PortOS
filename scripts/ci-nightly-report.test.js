@@ -37,7 +37,7 @@ function stubFetch(routes, { writeStatus = 201, rerunStatus = writeStatus } = {}
     }
     const hit = Object.entries(routes).find(([fragment]) => url.includes(fragment));
     if (!hit || hit[1] === null) return { ok: false, status: 500, json: async () => ({}) };
-    return { ok: true, status: 200, json: async () => hit[1] };
+    return { ok: true, status: 200, json: async () => hit[1], text: async () => (typeof hit[1] === 'string' ? hit[1] : '') };
   });
   const writes = () => calls.filter((call) => call.method !== 'GET');
   return { fetchImpl, calls, writes };
@@ -511,5 +511,138 @@ describe('reportMainHealth', () => {
     expect(result).toMatchObject({ action: 'created', syncFailed: false });
     expect(result.report).toContain('The commit range could not be read');
     expect(writes()[0].body.body).toContain(`${BASE}...${HEAD}`);
+  });
+
+  describe('flaky test recording (#23029)', () => {
+    const RUN_URL = 'https://github.com/example/repo/actions/runs/500';
+    const failJob = (id, name, stepName = 'Run server tests') => ({
+      id, name, conclusion: 'failure', steps: [{ name: stepName, conclusion: 'failure' }],
+    });
+    const stamp = '2026-12-12T10:00:00.1234567Z ';
+    const logOf = (...lines) => lines.map((line) => `${stamp}${line}`).join('\n');
+    const flakyRoutes = ({ jobs, logs, issues = [], extra = {} }) => ({
+      ...greenRoutes(issues, FULL_GREEN_JOBS, { jobs }),
+      ...Object.fromEntries(Object.entries(logs).map(([id, text]) => [`/actions/jobs/${id}/logs`, text])),
+      ...extra,
+    });
+    const record = (routes) => {
+      const stub = stubFetch(routes);
+      const summaries = [];
+      return reportMainHealth({ env: GREEN_RETRY, logger, writeSummary: (text) => summaries.push(text), fetchImpl: stub.fetchImpl })
+        .then((result) => ({ result, summaries, ...stub }));
+    };
+    const twoFileLog = logOf(
+      ' FAIL  lib/alpha.test.js > alpha suite > does a thing',
+      'AssertionError: expected 1 to be 2',
+      '   at /home/runner/work/repo/repo/server/lib/alpha.test.js:10:5',
+      ' FAIL  lib/beta.test.js > beta suite > other thing',
+      'Error: timed out after 5000ms',
+    );
+
+    it('files one issue per failing test file with the dispatch labels', async () => {
+      const { result, writes } = await record(flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog },
+      }));
+      expect(result).toMatchObject({ action: 'none', syncFailed: false });
+      expect(writes().map(({ method, url, body }) => [method, url.split('/repos/example/repo')[1], body.title]))
+        .toEqual([
+          ['POST', '/issues', 'Flaky on main: server/lib/alpha.test.js'],
+          ['POST', '/issues', 'Flaky on main: server/lib/beta.test.js'],
+        ]);
+      const [first] = writes();
+      expect(first.body.labels).toEqual(['tests', 'area:testing', 'model:medium', 'effort:low']);
+      expect(first.body.body).toContain(RUN_URL);
+      expect(first.body.body).toContain('`alpha suite > does a thing`');
+      expect(first.body.body).toContain('`AssertionError: expected 1 to be 2`');
+      expect(first.body.body).toContain('idle host');
+    });
+
+    it('comments on an open issue instead of filing a duplicate, once per run', async () => {
+      const open = { number: 91, title: 'Flaky on main: server/lib/beta.test.js', body: 'older' };
+      const routes = flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: [open],
+        extra: { '/issues/91/comments': [] },
+      });
+      const { writes } = await record(routes);
+      expect(writes().map(({ method, url }) => `${method} ${url.split('/repos/example/repo')[1]}`))
+        .toEqual(['POST /issues', 'POST /issues/91/comments']);
+      expect(writes()[1].body.body).toContain(RUN_URL);
+
+      const again = await record({ ...routes, '/issues/91/comments': [{ body: `Flaked again\n\nRun: ${RUN_URL}` }] });
+      expect(again.writes().map(({ url }) => url.split('/repos/example/repo')[1])).toEqual(['/issues']);
+    });
+
+    it('files nothing for an already-recorded run, even when the issue body names it', async () => {
+      const open = [
+        { number: 90, title: 'Flaky on main: server/lib/alpha.test.js', body: `Run: ${RUN_URL}` },
+        { number: 91, title: 'Flaky on main: server/lib/beta.test.js', body: `Run: ${RUN_URL}` },
+      ];
+      const { writes } = await record(flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: open,
+      }));
+      expect(writes()).toEqual([]);
+    });
+
+    it('files nothing for capacity-only or container-start failures', async () => {
+      const capacity = { name: 'Server tests (2/2)', conclusion: 'cancelled', steps: [] };
+      const containerStart = failJob(9002, 'Server tests (1/2)', 'Initialize containers');
+      const registry = failJob(9003, 'Server tests (1/2)', 'Set up job');
+      const { writes, calls } = await record(flakyRoutes({
+        jobs: [capacity, containerStart, registry],
+        logs: { 9002: logOf(' FAIL  lib/alpha.test.js > x', 'toomanyrequests: rate limit') },
+      }));
+      expect(writes()).toEqual([]);
+      expect(calls.some(({ url }) => url.includes('/logs'))).toBe(false);
+    });
+
+    it('files nothing when a failed job log holds no FAIL lines', async () => {
+      const { writes } = await record(flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: logOf('npm ERR! network timeout') },
+      }));
+      expect(writes()).toEqual([]);
+    });
+
+    it('files at most five issues and lists the rest in the summary', async () => {
+      const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+      const log = logOf(...names.flatMap((name) => [` FAIL  lib/${name}.test.js > suite > t`, 'Error: boom']));
+      const { result, writes, summaries } = await record(flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: log },
+      }));
+      expect(result.syncFailed).toBe(false);
+      expect(writes().filter(({ url }) => url.endsWith('/issues'))).toHaveLength(5);
+      const summary = summaries.at(-1);
+      expect(summary).toContain('server/lib/f.test.js');
+      expect(summary).toContain('server/lib/g.test.js');
+      expect(summary).not.toContain('server/lib/a.test.js');
+    });
+
+    it('keeps untrusted log text inert and bounded', async () => {
+      const hostile = 'x'.repeat(500);
+      const log = logOf(
+        ' FAIL  lib/alpha.test.js > s > `evil` @someone fixes #1 [x](https://example.com)',
+        `Error: Closes #5 ${hostile}`,
+        'second line must not appear',
+        ' FAIL  ../../etc/passwd.test.js > s > t',
+        'Error: path escape',
+        ' FAIL  lib/bad;rm -rf.test.js > s > t',
+      );
+      const { writes } = await record(flakyRoutes({ jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: log } }));
+      expect(writes()).toHaveLength(1);
+      const { body } = writes()[0];
+      expect(body.title).toBe('Flaky on main: server/lib/alpha.test.js');
+      expect(body.body).toContain("`s > 'evil' @someone fixes #1 [x](https://example.com)`");
+      expect(body.body).not.toContain('second line');
+      expect(body.body).not.toContain('x'.repeat(301));
+      expect(body.body).not.toContain('/home/runner');
+      expect(body.body).not.toMatch(/passwd/);
+    });
+
+    it('reports a sync failure when the first attempt log cannot be read', async () => {
+      const { result, writes } = await record(flakyRoutes({
+        jobs: [failJob(9001, 'Server tests (1/2)')], logs: {}, extra: { '/actions/jobs/9001/logs': null },
+      }));
+      expect(result.syncFailed).toBe(true);
+      expect(writes()).toEqual([]);
+    });
   });
 });
