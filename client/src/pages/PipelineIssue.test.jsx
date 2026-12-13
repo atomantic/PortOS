@@ -32,13 +32,16 @@ vi.mock('../components/pipeline/stages/AudioStage', () => ({ default: () => null
 vi.mock('../components/pipeline/IssueJudgePanel', () => ({ default: () => null }));
 vi.mock('../components/pipeline/SeriesLlmPicker', () => ({ default: () => null }));
 vi.mock('../components/pipeline/LengthProfilePicker', () => ({ default: () => null }));
-vi.mock('../components/pipeline/ArcRolePicker', () => ({ default: () => null }));
+vi.mock('../components/pipeline/ArcRolePicker', () => ({
+  default: ({ onChange }) => <button type="button" onClick={() => onChange('climax')}>Set arc role</button>,
+}));
 vi.mock('../components/CatalogCastPanel', () => ({ default: () => null }));
 vi.mock('../components/pipeline/stages/VisualGenSettings', () => ({ VisualGenSettingsPanel: () => <div>Visual settings form</div> }));
 
 import {
   getPipelineIssue,
   getPipelineSeries,
+  updatePipelineIssue,
   startPipelineAutoRunText,
   cancelPipelineAutoRunText,
 } from '../services/apiPipeline.js';
@@ -137,6 +140,25 @@ describe('PipelineIssue live refresh', () => {
     getPipelineIssue.mockResolvedValue(issueWith({ idea: 'ready', prose: 'ready' }));
     await act(async () => { socket.emit('pipeline-series:changed', { id: 'series-example' }); });
     expect(getPipelineIssue).toHaveBeenCalledWith('issue-example', { silent: true });
+    await waitFor(() => expect(statusLine()).not.toHaveTextContent('Next up: Prose'));
+  });
+
+  it('keeps a later write\'s read when an older PATCH response arrives while it is in flight', async () => {
+    const user = userEvent.setup();
+    await renderIssue(issueWith({ idea: 'ready', prose: 'empty' }));
+    getPipelineIssue.mockClear();
+    let resolvePatch;
+    updatePipelineIssue.mockReturnValue(new Promise((r) => { resolvePatch = r; }));
+    let resolveRead;
+    getPipelineIssue.mockReturnValueOnce(new Promise((r) => { resolveRead = r; }));
+
+    await user.click(screen.getByRole('button', { name: 'Set arc role' }));
+    // A later write (auto-run, render completion) emits while the PATCH is unanswered.
+    await act(async () => { socket.emit('pipeline-series:changed', { id: 'series-example' }); });
+    expect(getPipelineIssue).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolvePatch(issueWith({ idea: 'ready', prose: 'empty' })));
+    await act(async () => resolveRead(issueWith({ idea: 'ready', prose: 'ready' })));
     await waitFor(() => expect(statusLine()).not.toHaveTextContent('Next up: Prose'));
   });
 });

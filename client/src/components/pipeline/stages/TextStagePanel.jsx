@@ -92,6 +92,9 @@ export default function TextStagePanel({
   // user typed into the editor, or after the panel moved to another record.
   const draftOutputRef = useRef(draftOutput);
   useEffect(() => { draftOutputRef.current = draftOutput; }, [draftOutput]);
+  const draftInputRef = useRef(draftInput);
+  useEffect(() => { draftInputRef.current = draftInput; }, [draftInput]);
+  const lastSeenRef = useRef(null);
 
   // Live generation progress (#3393). The URL is set for the duration of one
   // generate call. Note this attaches CONCURRENTLY with the POST, not strictly
@@ -169,10 +172,20 @@ export default function TextStagePanel({
   // auto-run pushed a new output).
   useEffect(() => {
     setServerGenerating(stage.status === 'generating');
+    // The persisted values the editor last saw, per record. A live re-read of
+    // the issue (pipeline-series:changed, e.g. this stage flipping to
+    // `generating`) must not replace text the user typed and has not saved, so
+    // the drafts are replaced only while the editor is clean against them.
+    const seen = lastSeenRef.current;
+    const sameRecord = seen?.key === progressKey;
+    const clean = !sameRecord
+      || (draftOutputRef.current === seen.output && draftInputRef.current === seen.input);
+    lastSeenRef.current = { key: progressKey, output: stage.output || '', input: stage.input || '' };
     // A regeneration held for review keeps the unsaved editor text until the
     // user decides — but only for the record it was generated against. Switching
     // issue/stage drops the review and reloads normally.
     if (pendingDiffRef.current?.key === progressKey) return;
+    if (!clean) return;
     setPending(null);
     setConfirmRegenerate(false);
     setDraftOutput(stage.output || '');

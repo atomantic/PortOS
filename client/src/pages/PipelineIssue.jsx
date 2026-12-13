@@ -140,11 +140,10 @@ export default function PipelineIssue() {
   // The page stays mounted across an issue switch, so a PATCH answered after
   // the route moved on must not paint the previous issue under the new URL.
   const applyIssueUpdate = useCallback((updated) => {
-    if (updated && updated.id === issueIdRef.current) {
-      // A PATCH response is newer than any read still in flight.
-      issueRequestRef.current += 1;
-      setIssue(updated);
-    }
+    // No read-generation bump: a read started by a later write's event may still
+    // be in flight, and this response must not cancel it. The PATCH's own
+    // pipeline-series:changed read starts after the save and supersedes older reads.
+    if (updated && updated.id === issueIdRef.current) setIssue(updated);
   }, []);
 
   useEffect(() => {
