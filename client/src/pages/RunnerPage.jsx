@@ -195,7 +195,7 @@ ${prompt.trim()}`;
       workspaceName: selectedApp?.name,
       timeout: timeoutMinutes * 60 * 1000, // Convert minutes to milliseconds
       screenshots: screenshots.map(s => s.path) // Include screenshot paths
-    }).catch(err => ({ error: err.message }));
+    }, { silent: true }).catch(err => ({ error: err.message }));
 
     if (result.error) {
       setOutput(`Error: ${result.error}`);
@@ -214,7 +214,7 @@ ${prompt.trim()}`;
     setOutput('');
     setRunning(true);
 
-    const result = await executeCommand(command, workspacePath || undefined)
+    const result = await executeCommand(command, workspacePath || undefined, { silent: true })
       .catch(err => ({ error: err.message }));
 
     if (result.error) {
@@ -227,15 +227,17 @@ ${prompt.trim()}`;
   };
 
   const handleStop = async () => {
-    if (runId) {
-      await stopRun(runId);
-      setRunning(false);
-      setRunId(null);
-    }
-    if (commandId) {
-      await stopCommand(commandId);
-      setRunning(false);
-      setCommandId(null);
+    // A 404 means the run is no longer active (e.g. the server restarted mid-run),
+    // so no completion event will ever arrive: always return the page to idle.
+    const stop = runId ? stopRun(runId, { silent: true }) : commandId ? stopCommand(commandId, { silent: true }) : null;
+    if (!stop) return;
+    const failure = await stop.then(() => null, err => err);
+    setRunning(false);
+    setRunId(null);
+    setCommandId(null);
+    if (failure) {
+      const notice = failure.status === 404 ? 'Run was no longer active' : failure.message;
+      setOutput(prev => (prev ? `${prev}\n${notice}` : notice));
     }
   };
 

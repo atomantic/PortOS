@@ -117,6 +117,26 @@ describe('RunnerPage list resources (#12171)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('returns to Run with a notice when Stop is rejected with 404, and reports create failures inline only', async () => {
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+    api.createRun.mockRejectedValueOnce(new Error('create failed'));
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    await screen.findByLabelText('Workspace');
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Go' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText('Error: create failed')).toBeInTheDocument();
+    expect(api.createRun.mock.calls[0][1]).toEqual({ silent: true });
+
+    api.createRun.mockResolvedValueOnce({ runId: 'run-1' });
+    api.stopRun.mockRejectedValueOnce(Object.assign(new Error('Run not found'), { status: 404 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Stop/ }));
+    expect(await screen.findByText(/Run was no longer active/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Run' })).toBeInTheDocument();
+    expect(api.stopRun).toHaveBeenCalledWith('run-1', { silent: true });
+  });
+
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
     api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
     api.getAllowedCommands.mockResolvedValue([]);
@@ -131,7 +151,7 @@ describe('RunnerPage list resources (#12171)', () => {
       providerId: 'llm',
       model: 'model-a',
       prompt: 'Check status',
-    })));
+    }), { silent: true }));
     unmount();
 
     api.createRun.mockClear();

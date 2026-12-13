@@ -8,6 +8,7 @@ import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { tokenizeQuery, matchHaystack } from '../../lib/mediaSearch.js';
 import { isLaunchableTuiProvider } from '../../lib/providers/providerTypes';
 
+import ListLoadError from '../ui/ListLoadError';
 import ExecutionOptionsSelect from '../providers/ExecutionOptionsSelect.jsx';
 import { saveExecutionOptionSelection } from '../../services/apiProviders.js';
 
@@ -59,9 +60,12 @@ export function launchableProviders(providers) {
  * @param {() => void} [props.onOpen] - fired on each open so the host can load
  *   providers lazily; a Shell visit that never opens this menu pays nothing.
  * @param {boolean} [props.loading] - providers are in flight (first open).
+ * @param {Error|null} [props.loadError] - the provider read failed; shown with a Retry
+ *   instead of the "no providers" copy.
+ * @param {() => void} [props.onRetry]
  * @param {'below'|'above'} [props.placement] - preferred side; flips if there's no room
  */
-export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loading = false, placement = 'below' }) {
+export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loading = false, loadError = null, onRetry, placement = 'below' }) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -83,7 +87,7 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
     position: placement === 'above' ? 'above' : 'below',
     // The panel's height changes as the list loads and as the filter narrows it,
     // and that height is what decides whether the preferred side still fits.
-    contentDeps: [visible.length, loading],
+    contentDeps: [visible.length, loading, !!loadError],
   });
 
   const close = () => {
@@ -219,7 +223,11 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
             <button type="button" disabled={saving} className="mt-2 text-sm text-port-accent" onClick={() => handlePick(selection.id)}>Launch selected configuration</button>
           </div>}
 
-          {visible.length === 0 && (
+          {loadError && !loading && (
+            <ListLoadError what="AI providers" error={loadError} onRetry={onRetry} />
+          )}
+
+          {visible.length === 0 && !loadError && (
             <div role="status" aria-live="polite" className="px-3 py-3 text-xs text-gray-500">
               {loading
                 ? 'Loading providers…'

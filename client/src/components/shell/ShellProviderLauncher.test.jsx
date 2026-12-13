@@ -106,6 +106,16 @@ describe('ShellProviderLauncher', () => {
     expect(screen.queryByText('Claude Code TUI')).toBeNull();
   });
 
+  it('shows a retryable error, not the no-providers guidance, when the read failed', () => {
+    const onRetry = vi.fn();
+    render(<ShellProviderLauncher providers={[]} loadError={new Error('offline')} onRetry={onRetry} onLaunch={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('Launch an AI CLI'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load AI providers — offline');
+    expect(screen.queryByText(/No enabled TUI providers/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('points at the Providers page when nothing is enabled', () => {
     render(<ShellProviderLauncher providers={[tui({ enabled: false })]} onLaunch={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('Launch an AI CLI'));

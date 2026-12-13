@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { ImageUp, Send, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import FormField from '../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
+import { SHELL_IMAGE_MESSAGE_MAX } from '../../../../server/lib/shellLimits.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 import useEscapeKey from '../../hooks/useEscapeKey';
 import useClickOutside from '../../hooks/useClickOutside.js';
@@ -110,7 +112,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
   }, [selectFile]);
 
   const send = useCallback(async () => {
-    if (!picked || sending) return;
+    if (!picked || sending || isTextOverLimit(message, SHELL_IMAGE_MESSAGE_MAX)) return;
     const gen = draftGenRef.current;
     setSending(true);
     const ok = await onSend(picked.file, message.trim());
@@ -204,7 +206,8 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
           )}
 
           <FormField label="Message" labelClassName="block text-xs text-gray-400 mb-1">
-            <textarea
+            <LimitedTextarea
+              limit={SHELL_IMAGE_MESSAGE_MAX}
               value={message}
               onChange={(e) => editMessage(e.target.value)}
               onKeyDown={(e) => {
@@ -224,7 +227,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
           <div className="flex items-center gap-2">
             <button
               onClick={send}
-              disabled={!picked || sending}
+              disabled={!picked || sending || isTextOverLimit(message, SHELL_IMAGE_MESSAGE_MAX)}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded text-xs transition-colors min-h-[40px]"
             >
               <Send size={14} />

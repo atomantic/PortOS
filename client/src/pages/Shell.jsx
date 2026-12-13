@@ -4,7 +4,7 @@ import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Mi
 import { getApps } from '../services/apiApps.js';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
-import { getProviders } from '../services/apiProviders.js';
+import useProviderList from '../hooks/useProviderList';
 import { readClipboard } from '../lib/clipboard';
 import useClickOutside from '../hooks/useClickOutside';
 import useEscapeKey from '../hooks/useEscapeKey';
@@ -47,8 +47,8 @@ function PortosShellView() {
   // where the header/tabs/quick-commands otherwise eat most of the screen.
   const [isFullscreen, setIsFullscreen] = useState(false);
   const { items: appFolders, state: appFoldersState, error: appFoldersError, retry: retryAppFolders } = useListResource(fetchAppFolders);
-  const [providers, setProviders] = useState({ list: [], loading: false });
-  const providersRequestedRef = useRef(false);
+  const [launcherOpened, setLauncherOpened] = useState(false);
+  const { items: providers, state: providersState, error: providersError, retry: retryProviders } = useProviderList({ enabled: launcherOpened });
   const [folderDropdownOpen, setFolderDropdownOpen] = useState(false);
   const [showPasteInput, setShowPasteInput] = useState(false);
   const pasteInputRef = useRef(null);
@@ -89,21 +89,9 @@ function PortosShellView() {
   // on the page, not in the launcher, because the launcher unmounts on every
   // fullscreen toggle and would otherwise refetch each time.
   //
-  // `silent` — the page is usable without it; the menu just says there's nothing
-  // to launch, and a toast would land on top of the terminal.
-  const loadProviders = useCallback(() => {
-    if (providersRequestedRef.current) return;
-    providersRequestedRef.current = true;
-    setProviders(prev => ({ ...prev, loading: true }));
-    getProviders({ silent: true })
-      .then(res => setProviders({ list: res?.providers || [], loading: false }))
-      .catch(err => {
-        console.warn('fetch providers:', err?.message ?? String(err));
-        // Re-armed, so the next open retries rather than showing an empty menu forever.
-        providersRequestedRef.current = false;
-        setProviders({ list: [], loading: false });
-      });
-  }, []);
+  // The read is silent (useProviderList): a failure renders in the launcher with
+  // a Retry rather than a toast over the terminal.
+  const loadProviders = useCallback(() => setLauncherOpened(true), []);
 
   const closeFolderDropdown = useCallback(() => setFolderDropdownOpen(false), []);
   useClickOutside(dropdownRef, folderDropdownOpen, closeFolderDropdown);
@@ -259,8 +247,10 @@ function PortosShellView() {
             <TerminalHotKeys {...hotKeyProps} />
             <div className="w-px h-6 bg-port-border shrink-0" />
             <ShellProviderLauncher
-              providers={providers.list}
-              loading={providers.loading}
+              providers={providers}
+              loading={providersState === 'loading'}
+              loadError={providersError}
+              onRetry={retryProviders}
               onOpen={loadProviders}
               onLaunch={launchProvider}
             />
@@ -363,8 +353,10 @@ function PortosShellView() {
                   the viewport — and both portal out, so this scroller can't clip them. */}
               <TerminalHotKeys {...hotKeyProps} popoverPlacement="above" />
               <ShellProviderLauncher
-                providers={providers.list}
-                loading={providers.loading}
+                providers={providers}
+                loading={providersState === 'loading'}
+                loadError={providersError}
+                onRetry={retryProviders}
                 onOpen={loadProviders}
                 onLaunch={launchProvider}
                 placement="above"
