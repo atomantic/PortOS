@@ -3,9 +3,10 @@ import { EventEmitter } from 'events';
 import { createServer } from 'http';
 import { fileURLToPath } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm, stat, writeFile } from 'fs/promises';
+import { mkdir as makeDir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { applyDownloadDirPreference } from './chromeLaunch.js';
 import { createBrowserSupervisor, ensureDirectory, shouldStartSupervisor } from './server.js';
 
 const SERVER_MODULE_URL = new URL('./server.js', import.meta.url).href;
@@ -385,6 +386,60 @@ describe('browser Chrome supervise loop', () => {
     for (const path of paths) expect(logs).not.toContain(path);
   });
 
+  it.each([
+    ['linux', { headless: true, ...CONFIGURED_LOCATIONS }, 'Failed to spawn Chrome (code=ENOENT)'],
+    ['darwin', { ...CONFIGURED_LOCATIONS, headless: false }, 'Failed to spawn Chrome via open (code=ENOENT)'],
+  ])('reports a redacted %s spawn error on /health and clears it on recovery', async (platform, config, expected) => {
+    let cdpUp = false;
+    const session = start({
+      platform,
+      config,
+      checkCdp: async () => (cdpUp ? CDP_UP : null),
+      ensureDirectory: async () => {},
+    });
+    await session.supervisor.ready;
+    expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
+    session.spawn.mock.results[0].value.emit('error', Object.assign(new Error(`spawn ${CONFIGURED_LOCATIONS.chromePath}`), { code: 'ENOENT' }));
+    expect(await advanceToSuperviseSleep(session.sleeper)).toBe(2000);
+    const port = session.supervisor.healthServer.address().port;
+    expect(await readHealth(port)).toMatchObject({ statusCode: 503, body: { lastError: expected } });
+
+    cdpUp = true;
+    releasePending(session.sleeper);
+    await advanceToSuperviseSleep(session.sleeper);
+    expect(await readHealth(port)).toMatchObject({ statusCode: 200, body: { lastError: null } });
+  });
+
+  it('closes the keep-alive socket when the Chrome child exits', async () => {
+    const session = start({
+      checkCdp: async () => (session.spawn.mock.calls.length > 0 ? CDP_UP : null),
+      ensureDirectory: async () => {},
+    });
+    await session.supervisor.ready;
+    expect(await advanceToSuperviseSleep(session.sleeper)).toBe(2000);
+    const closed = vi.fn();
+    session.sockets.at(-1).addEventListener('close', closed);
+    session.spawn.mock.results[0].value.emit('exit', 1);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(await waitForSleep(session.sleeper)).toBe(2000);
+  });
+
+  it.each([
+    ['the configured bundle', { macAppBundle: '/opt/example/Configured.app', chromePath: '/opt/example/Derived.app/Contents/MacOS/Derived' }, '/opt/example/Configured.app'],
+    ['the bundle derived from chromePath', { chromePath: '/opt/example/Derived.app/Contents/MacOS/Derived' }, '/opt/example/Derived.app'],
+    ['the default Chrome bundle', { chromePath: '/opt/example/bin/chrome' }, '/Applications/Google Chrome.app'],
+  ])('launches macOS headed Chrome from %s', async (_label, config, bundle) => {
+    const session = start({
+      platform: 'darwin',
+      config: { ...config, headless: false },
+      checkCdp: async () => (session.spawn.mock.calls.length > 0 ? CDP_UP : null),
+      ensureDirectory: async () => {},
+    });
+    await session.supervisor.ready;
+    await advanceToSuperviseSleep(session.sleeper);
+    expect(session.spawn.mock.calls[0][1].slice(0, 2)).toEqual(['-na', bundle]);
+  });
+
   it('stops a still-running Chrome before the next launch attempt', async () => {
     const session = start({
       checkCdp: async () => null,
@@ -448,5 +503,61 @@ describe('ensureDirectory', () => {
     const blocker = join(root, 'blocker');
     await writeFile(blocker, '');
     await expect(ensureDirectory(join(blocker, 'child'))).rejects.toThrow();
+  });
+});
+
+describe('applyDownloadDirPreference', () => {
+  let root;
+  let prefsPath;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'portos-browser-prefs-'));
+    prefsPath = join(root, 'Default', 'Preferences');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  });
+  const readPrefs = async () => JSON.parse(await readFile(prefsPath, 'utf-8'));
+  const writePrefs = async (text) => {
+    await makeDir(join(root, 'Default'), { recursive: true });
+    await writeFile(prefsPath, text);
+  };
+  const downloadPrefs = { default_directory: '/opt/example/downloads', prompt_for_download: false };
+  const apply = () => applyDownloadDirPreference(root, '/opt/example/downloads');
+
+  it('creates a missing Preferences file and is a no-op the second time', async () => {
+    expect(await apply()).toBe(true);
+    expect(await readPrefs()).toEqual({ download: downloadPrefs, savefile: { default_directory: '/opt/example/downloads' } });
+    expect(await apply()).toBe(false);
+  });
+
+  it('preserves sibling keys', async () => {
+    await writePrefs(JSON.stringify({ theme: 'dark', download: { keep: 1 }, savefile: { type: 2 } }));
+    expect(await apply()).toBe(true);
+    expect(await readPrefs()).toEqual({
+      theme: 'dark',
+      download: { keep: 1, ...downloadPrefs },
+      savefile: { type: 2, default_directory: '/opt/example/downloads' },
+    });
+  });
+
+  it.each([['a string', 'bad'], ['an array', [1]], ['null', null]])('replaces %s download/savefile branch', async (_label, branch) => {
+    await writePrefs(JSON.stringify({ download: branch, savefile: branch }));
+    expect(await apply()).toBe(true);
+    expect(await readPrefs()).toEqual({ download: downloadPrefs, savefile: { default_directory: '/opt/example/downloads' } });
+  });
+
+  it.each([['corrupt', '{"download":'], ['non-object', '[1,2]']])('leaves %s Preferences bytes untouched', async (_label, text) => {
+    await writePrefs(text);
+    expect(await apply()).toBe(false);
+    expect(await readFile(prefsPath, 'utf-8')).toBe(text);
+  });
+
+  it('leaves an unreadable Preferences entry in place', async () => {
+    // A directory makes readFile fail with a non-ENOENT error on every platform and user.
+    await makeDir(prefsPath, { recursive: true });
+    expect(await apply()).toBe(false);
+    expect((await stat(prefsPath)).isDirectory()).toBe(true);
   });
 });
