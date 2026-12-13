@@ -20,7 +20,6 @@ vi.mock('../services/mortalLoomStore.js', () => ({
 
 import { getDateString, PATHS } from '../lib/fileUtils.js';
 import meatspaceRoutes from './meatspace.js';
-import { addWorkout } from '../services/meatspace/meatspaceHealth.js';
 
 const app = express();
 app.use(express.json());
@@ -81,9 +80,9 @@ describe('MeatSpace core HTTP routes', () => {
     });
   });
 
-  it('returns logging stats from a workout logged through the voice tool writer', async () => {
+  it('returns logging stats from records written through the workout route', async () => {
     const date = getDateString(new Date(Date.now() - 24 * 60 * 60 * 1000));
-    await addWorkout({ date, type: 'walk' });
+    expect(await request(app).post(`${base}/workouts`).send({ date, type: 'walk' })).toMatchObject({ status: 201 });
     expect(await request(app).get(`${base}/logging-stats`)).toMatchObject({
       status: 200,
       body: {

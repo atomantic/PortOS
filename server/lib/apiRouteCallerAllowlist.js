@@ -140,6 +140,13 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'PUT /api/meatspace/post/memory-items/:id',
     // docs/features/openclaw-operator-chat.md: send a message and collect the complete reply.
     'POST /api/openclaw/sessions/:id/messages',
+    // Manual health records entered through the API or an agent: no page has a form for them, and panels
+    // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
+    // that API contract (flat numeric analytes).
+    'POST /api/meatspace/blood',
+    'POST /api/meatspace/body',
+    'POST /api/meatspace/epigenetic',
+    'POST /api/meatspace/workouts',
     // Dedicated Apple Health day erasure operation.
     'DELETE /api/apple-health/days/:date',
     // docs/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.

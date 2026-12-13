@@ -8,7 +8,11 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
+  bloodTestSchema,
+  bodyEntrySchema,
   bloodPressureSchema,
+  workoutSchema,
+  epigeneticTestSchema,
   eyeExamSchema,
   eyeExamUpdateSchema,
   healthRowParamSchema,
@@ -31,6 +35,16 @@ router.get('/blood', asyncHandler(async (req, res) => {
   res.json(data);
 }));
 
+/**
+ * POST /api/meatspace/blood
+ * Add a blood test
+ */
+router.post('/blood', asyncHandler(async (req, res) => {
+  const data = validateRequest(bloodTestSchema, req.body);
+  const test = await healthService.addBloodTest(data);
+  res.status(201).json(test);
+}));
+
 router.delete('/blood/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(healthRowParamSchema, req.params);
   const removed = await healthService.removeBloodTest(id);
@@ -45,6 +59,16 @@ router.delete('/blood/:id', asyncHandler(async (req, res) => {
 router.get('/body', asyncHandler(async (req, res) => {
   const history = await healthService.getBodyHistory();
   res.json(history);
+}));
+
+/**
+ * POST /api/meatspace/body
+ * Log a body entry
+ */
+router.post('/body', asyncHandler(async (req, res) => {
+  const data = validateRequest(bodyEntrySchema, req.body);
+  const entry = await healthService.addBodyEntry(data);
+  res.status(201).json(entry);
 }));
 
 router.delete('/body/:id', asyncHandler(async (req, res) => {
@@ -82,11 +106,21 @@ router.delete('/blood-pressure/:date', asyncHandler(async (req, res) => {
 
 /**
  * GET /api/meatspace/workouts
- * Workout entries logged via voice or the palette
+ * Workout entries logged via voice, palette, or API
  */
 router.get('/workouts', asyncHandler(async (req, res) => {
   const workouts = await healthService.getWorkouts();
   res.json({ workouts });
+}));
+
+/**
+ * POST /api/meatspace/workouts
+ * Log a workout
+ */
+router.post('/workouts', asyncHandler(async (req, res) => {
+  const data = validateRequest(workoutSchema, req.body);
+  const workout = await healthService.addWorkout(data);
+  res.status(201).json(workout);
 }));
 
 router.delete('/workouts/:id', asyncHandler(async (req, res) => {
@@ -103,6 +137,16 @@ router.delete('/workouts/:id', asyncHandler(async (req, res) => {
 router.get('/epigenetic', asyncHandler(async (req, res) => {
   const data = await healthService.getEpigeneticTests();
   res.json(data);
+}));
+
+/**
+ * POST /api/meatspace/epigenetic
+ * Add epigenetic test result
+ */
+router.post('/epigenetic', asyncHandler(async (req, res) => {
+  const data = validateRequest(epigeneticTestSchema, req.body);
+  const test = await healthService.addEpigeneticTest(data);
+  res.status(201).json(test);
 }));
 
 router.delete('/epigenetic/:id', asyncHandler(async (req, res) => {
