@@ -313,6 +313,17 @@ describe('Image Cleaner GPU jobs', () => {
     expect(cleanImage.mock.calls[2][1]).toMatchObject({ diffusion: 'gpu' });
   });
 
+  it('shows a missing job id in the After pane with Retry', async () => {
+    cleanImage.mockResolvedValueOnce(cleanedResponse()).mockResolvedValueOnce({ gpu: true, job: {} });
+    const { container } = renderPage();
+    await upload(container);
+    toggleStep(/Disrupt SynthID/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run GPU clean' })); });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('GPU clean did not return a job id');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('ignores completion events and fetched bytes for a superseded job', async () => {
     const stale = deferred();
     cleanImage

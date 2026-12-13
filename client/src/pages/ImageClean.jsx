@@ -229,8 +229,7 @@ export default function ImageClean() {
     // the bytes on completion. Keep `busy` true (the spinner shows job progress).
     if (cleaned.gpu) {
       if (!cleaned.job?.jobId) {
-        setBusy(false);
-        toast.error('GPU clean did not return a job id');
+        failGpu('GPU clean did not return a job id');
         return;
       }
       setGpuJob(cleaned.job);
