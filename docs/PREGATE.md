@@ -72,6 +72,21 @@ slot. Queued gates can be interrupted independently of the running gate. The
 empty lock file in Git's common directory remains in place so all waiters use
 the same inode. The operating system releases the lock when its owners exit.
 
+## Shared local test slots
+
+Every unfiltered local Vitest run (a standalone `npm test`, or any pregate
+stage's server or client run) first takes one of `max(1, floor(cpus / 4))`
+admission slots, `portos-test-slot-<i>.lock` in Git's common directory, so all
+worktrees of one checkout share them. It is acquired in
+`scripts/vitestTempRootSetup.js` through `scripts/lib/localTestAdmission.js`
+with macOS `lockf` on an inherited descriptor: the kernel frees the slot when
+its holder exits or is killed, so a crashed run never holds one. A waiting run
+prints how long it waited. The wait is bounded (45 minutes, override with
+`PORTOS_TEST_SLOT_WAIT_MS`); afterwards the run proceeds unqueued with a
+warning. Hosted CI (`CI` set), runs with explicit test-file filters, watch
+mode, nested runs started by a holder and hosts without `lockf` never queue.
+The shared guard slot above is separate and unchanged.
+
 ## Interrupting pregate
 
 On POSIX, Ctrl-C or SIGTERM reaches the active stage's process group.

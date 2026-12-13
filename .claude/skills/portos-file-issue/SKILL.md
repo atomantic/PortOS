@@ -11,6 +11,8 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
 
 - **Check [the audit ledger](../../../docs/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
 
+- **A deadline miss seen only under local load is not a test defect.** If a test timed out while other worktrees' suites or gates were running, re-run it alone first (no sibling gate, `PORTOS_TEST_MEMO=off`, `--retry=0`). File it only when it fails there or in hosted CI, cite that run, and write the acceptance against that environment, not "the full macOS suite". Unfiltered local runs already queue for a shared slot ([PREGATE](../../../docs/PREGATE.md#shared-local-test-slots)), so a miss that survives a quiet re-run is real.
+
 - **Severity is never a deferral reason**: follow the root [Resolve every accepted finding](../../../AGENTS.md) rule.
 
 - **Capture deferred work before finishing.** If during a task you identify a refactor, cleanup, abstraction, or enhancement that you decide *not* to do (out of scope, risk, time), file it as a GitHub issue with enough specificity that it can be picked up cold — file paths, line numbers, why it was skipped. Examples: code-review findings rated "skip for this PR," `/simplify` items deferred for scope, "we should also do X but later." Don't end a session with these living only in chat — they evaporate.

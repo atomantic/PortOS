@@ -98,6 +98,11 @@ ordinary application role. Keep that role's existing privileges.
 - Test what a boundary owns. For a route, assert validation, defaults, response
   shaping, or emitted events as applicable. Keep the underlying behavior in
   service tests. Prefer a real service when it is cheap and isolated.
+- A deadline miss seen only while other worktrees' suites or gates were running
+  is not a test defect. Re-run it alone first (no sibling gate,
+  `PORTOS_TEST_MEMO=off`, `--retry=0`) and file it only if it fails there or in
+  hosted CI, citing that run. Unfiltered local runs queue for a shared slot
+  ([details](docs/PREGATE.md#shared-local-test-slots)).
 - Name the regression a test catches. Keep repository-wide scans in the
   [structural guard runners](docs/GITHUB_ACTIONS.md#guard-selection-and-registration).
 
