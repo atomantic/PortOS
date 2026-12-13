@@ -258,6 +258,17 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(api.setTabletopRules).toHaveBeenCalledWith('tabletop-1', starterTabletopRules(baseGame), { silent: true }));
   });
 
+  it('reports a partial rules spec as errors instead of crashing the Rules tab', async () => {
+    renderAt('/tabletop/tabletop-1/rules');
+    const editor = await screen.findByLabelText('Rules spec JSON');
+    const partial = '{"turn":{"phases":[{"id":"main","name":"Main"}]}}';
+    fireEvent.change(editor, { target: { value: partial } });
+    expect(await screen.findByText(/errors? \(the game can't start until fixed\)/)).toBeInTheDocument();
+    expect(screen.getByText('resources')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /rules summary/i })).not.toBeInTheDocument();
+    expect(editor).toHaveValue(partial);
+  });
+
   it('keeps a declared player count inside the playable range', () => {
     expect(playerRange({ players: { min: 10, max: 12 } })).toEqual({ min: 10, max: 12 });
     expect(playerRange({ players: { min: null, max: null } })).toEqual({ min: 2, max: 4 });
