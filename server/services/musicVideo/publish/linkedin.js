@@ -1,12 +1,5 @@
 /**
- * LinkedIn adapter: a native video post (LinkedIn shows uploaded video to far
- * more people than a post with an outside link), with short text and the
- * links, when the director wants them, saved for the first comment instead.
- *
- * prepare() opens the feed's share box, uploads the 1080p encode through the
- * media chooser, steps through the media editor's Next (that only returns
- * to the composer), pastes the text, and waits for the upload. PortOS never
- * presses Post.
+ * Share a note with the YouTube link, or upload the social video on request.
  *
  * LinkedIn stays on the feed after Post and offers "View post" in a toast.
  * Once the director opens it, findPost records the post's link and, when there
@@ -96,9 +89,9 @@ export const linkedinAdapter = {
   label,
   async prepare(page, payload) {
     await openComposer(page);
-    await attachVideo(page, payload.video);
+    if (payload.video) await attachVideo(page, payload.video);
     await step(label, 'write the post', () => pasteInto(page, page.locator(EDITOR).first(), payload.text));
-    await step(label, 'wait for the upload', async () => {
+    if (payload.video) await step(label, 'wait for the upload', async () => {
       const deadline = Date.now() + UPLOAD_WAIT_MS;
       while (!(await uploadSettled(page))) {
         if (Date.now() > deadline) throw new Error('the upload did not finish');

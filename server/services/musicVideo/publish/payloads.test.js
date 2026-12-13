@@ -47,30 +47,41 @@ describe('buildPublishPayload (#9282)', () => {
     expect(buildPublishPayload('youtube', fresh).video.name).toBe('master.mp4');
   });
 
+  it.each(['linkedin', 'facebook'])('defaults %s to the note and YouTube link without media or a comment', (target) => {
+    const p = project({ exports: [], copy: { [target]: { post: 'Who would you take?' } } });
+    const payload = buildPublishPayload(target, p);
+    expect(payload).toEqual({ text: 'Who would you take?\n\nhttps://youtu.be/abc', crossLinks: ['youtube'] });
+    expect(publishPreviewParts(target, p, payload)).toEqual([{ label: 'Post', text: payload.text }]);
+    p.publishKit.copy[target].post = payload.text;
+    expect(buildPublishPayload(target, p, { socialFormat: 'youtube' })).toEqual(payload);
+    p.publishKit.links = {};
+    expect(() => buildPublishPayload(target, p)).toThrow(/YouTube/);
+  });
+
   it('uploads the 1080p encode to LinkedIn with the links in the first comment, never in the post', () => {
-    const p = buildPublishPayload('linkedin', project());
+    const p = buildPublishPayload('linkedin', project(), { socialFormat: 'native' });
     expect(p).toEqual({
       video: { dir: 'videos', name: 'x.mp4' }, text: 'I made a music video.',
       firstComment: 'Full video: https://youtu.be/abc\nThe song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc',
       crossLinks: ['youtube', 'suno'],
     });
     expect(publishPreviewParts('linkedin', project(), p).map((r) => r.label)).toEqual(['Video', 'Post', 'First comment (you press Comment)']);
-    expect(buildPublishPayload('linkedin', project(), { linksComment: false }).firstComment).toBeNull();
+    expect(buildPublishPayload('linkedin', project(), { socialFormat: 'native', linksComment: false }).firstComment).toBeNull();
     expect(() => buildPublishPayload('linkedin', project({ copy: {} }))).toThrow(/LinkedIn post/);
     expect(() => buildPublishPayload('linkedin', project({ copy: { linkedin: { post: 'x'.repeat(3001) } } }))).toThrow(/limit is 3000/);
-    expect(() => buildPublishPayload('linkedin', { ...project(), audioAnalysis: { durationSec: 16 * 60 } })).toThrow(/up to 15 minutes/);
+    expect(() => buildPublishPayload('linkedin', { ...project(), audioAnalysis: { durationSec: 16 * 60 } }, { socialFormat: 'native' })).toThrow(/up to 15 minutes/);
   });
 
   it('uploads the 1080p encode to Facebook with the full video, song and other posts in the first comment', () => {
     const posted = project({ copy: { facebook: { post: 'I made a music video.' } }, posts: { x: { url: 'https://x.com/example/status/42' }, facebook: { url: 'https://www.facebook.com/reel/1' } } });
-    const p = buildPublishPayload('facebook', posted);
+    const p = buildPublishPayload('facebook', posted, { socialFormat: 'native' });
     expect(p).toEqual({
       video: { dir: 'videos', name: 'x.mp4' }, text: 'I made a music video.', aiLabel: true,
       firstComment: 'Full video: https://youtu.be/abc\nThe song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nX: https://x.com/example/status/42',
       crossLinks: ['youtube', 'suno', 'x'],
     });
     expect(publishPreviewParts('facebook', posted, p).map((r) => r.label)).toEqual(['Video', 'Post', 'AI label', 'First comment (you press Enter)']);
-    expect(buildPublishPayload('facebook', posted, { linksComment: false, aiLabel: false })).toMatchObject({ firstComment: null, crossLinks: [], aiLabel: false });
+    expect(buildPublishPayload('facebook', posted, { socialFormat: 'native', linksComment: false, aiLabel: false })).toMatchObject({ firstComment: null, crossLinks: [], aiLabel: false });
     expect(() => buildPublishPayload('facebook', project())).toThrow(/Facebook post/);
   });
 
@@ -238,7 +249,7 @@ describe('buildPublishPayload (#9282)', () => {
     p.publishKit.copy.facebook = { post: 'Facebook post' };
     const expected = width ? `${width} × ${height}` : 'dimensions unknown';
     for (const platform of ['x', 'linkedin', 'facebook']) {
-      const parts = publishPreviewParts(platform, p, buildPublishPayload(platform, p));
+      const parts = publishPreviewParts(platform, p, buildPublishPayload(platform, p, { socialFormat: 'native' }));
       expect(JSON.stringify(parts)).toContain(`up to 1080p (12 Mbps) · ${expected}`);
     }
   });
