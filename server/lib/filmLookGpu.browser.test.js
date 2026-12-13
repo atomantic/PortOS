@@ -174,8 +174,9 @@ describe.skipIf(!canRun).each([
       rawSamples.forEach((rgb, i) => rgb.forEach((c, j) => expect(Math.abs(c - expectedRaw[i][j])).toBeLessThanOrEqual(2)));
       const origin = 'http://film-look-primary.test';
       const open = async gpu => {
-        const p = await blackBase(await fixture.browser.newPage({ viewport: { width: w, height: h } }));
+        const p = await fixture.browser.newPage({ viewport: { width: w, height: h } });
         pages.push(p);
+        await blackBase(p);
         await p.route(`${origin}/**`, route => route.fulfill(route.request().url().endsWith('.mp4')
           ? { body: clip, contentType: 'video/mp4' }
           : { contentType: 'text/html', body: `<!doctype html><style>*{margin:0}video,canvas{display:block;width:${w}px;height:${h}px}#out{position:fixed;left:0;top:0}</style>
@@ -236,8 +237,9 @@ describe.skipIf(!canRun).each([
     const body = (extra) => `<video id="v" src="${origin}/clip.webm" muted style="display:block;width:${width}px;height:${height}px;object-fit:fill"></video>${extra}`;
     const pages = [];
     const open = async (extra) => {
-      const p = await blackBase(await fixture.browser.newPage({ viewport: { width, height } }));
+      const p = await fixture.browser.newPage({ viewport: { width, height } });
       pages.push(p);
+      await blackBase(p);
       await p.route(`${origin}/**`, (route) => route.fulfill(route.request().url().endsWith('.webm')
         ? { body: clip, contentType: 'video/webm' } : { body: page(body(extra)), contentType: 'text/html' }));
       await p.goto(`${origin}/`);
