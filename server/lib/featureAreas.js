@@ -507,7 +507,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/apps/tabs/!(Datadog*|Gsd*|Jira*)',
       'client/src/components/apps/tabs/*/**',
       'client/src/components/apps/maintenance/**',
-      'client/src/components/{github,dataManager}/**',
+      'client/src/components/{github,dataManager,runner}/**',
     ],
   }),
   area({

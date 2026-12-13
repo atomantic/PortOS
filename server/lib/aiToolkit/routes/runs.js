@@ -1,9 +1,10 @@
 /** Build AI Toolkit routes for starting, canceling, listing, and deleting runs. */
 
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
-import { runSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
+import { runSchema, runContinuationPreviewSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
+import { assertContinuationFits, continuationLimit, loadContinuation } from '../internal/runContinuation.js';
 
-export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerError, emit, withRunAdmission = handler => handler }) {
+export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerError, emit, withRunAdmission = handler => handler, providerService = null }) {
   const router = Router();
 
   router.get('/', asyncHandler(async (req, res) => {
@@ -28,10 +29,10 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     if (!result.success) {
       throw new ServerError('Invalid run data', { status: 400, code: 'VALIDATION_ERROR', context: { details: result.errors } });
     }
-    const { providerId, model, prompt, workspacePath, workspaceName, timeout, screenshots, executionOptions } = result.data;
-    console.log(`🚀 POST /runs - provider: ${providerId || 'auto'}, model: ${model || 'default'}, workspace: ${workspaceName}`);
+    const { providerId, model, prompt: requestPrompt, workspacePath, workspaceName, timeout, screenshots, executionOptions, continueFromRunId } = result.data;
+    console.log(`🚀 POST /runs - provider: ${providerId || 'auto'}, model: ${model || 'default'}, workspace: ${workspaceName}${continueFromRunId ? `, continuing ${continueFromRunId}` : ''}`);
 
-    if (!prompt) {
+    if (!requestPrompt) {
       throw new ServerError('prompt is required', { status: 400 });
     }
 
@@ -61,6 +62,15 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
         code: 'VALIDATION_ERROR',
         context: { details: `Disallowed screenshot reference(s): ${rejected.join(', ')}` },
       });
+    }
+
+    // A continuation is assembled here, by the builder the preview route uses,
+    // and refused whole when it exceeds the selected model's window.
+    let prompt = requestPrompt;
+    if (continueFromRunId) {
+      const built = await loadContinuation(runnerService, continueFromRunId, requestPrompt, { ServerError });
+      assertContinuationFits(built, await continuationLimit(providerService, { providerId, model }));
+      prompt = built.prompt;
     }
 
     const runData = await runnerService.createRun({
@@ -219,6 +229,19 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     }
 
     res.type('text/plain').send(prompt);
+  }));
+
+  // The exact prompt POST / would send for `continueFromRunId: :id`, from the
+  // same builder, with each part counted and the selected model's limit.
+  router.post('/:id/continuation-preview', asyncHandler(async (req, res) => {
+    const body = validate(runContinuationPreviewSchema, req.body ?? {});
+    if (!body.success) {
+      throw new ServerError('Invalid continuation preview', { status: 400, code: 'VALIDATION_ERROR', context: { details: body.errors } });
+    }
+    const { prompt, providerId, model } = body.data;
+    const built = await loadContinuation(runnerService, req.params.id, prompt, { ServerError });
+    const limit = await continuationLimit(providerService, { providerId, model });
+    res.json({ ...built, limit, overLimit: Boolean(limit && built.chars > limit.maxChars) });
   }));
 
   router.post('/:id/stop', asyncHandler(async (req, res) => {

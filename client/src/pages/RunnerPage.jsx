@@ -1,7 +1,7 @@
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from '../lib/router/index.js';
-import { Clock, Image, X, Info, Code2 } from '../components/icons';
+import { Clock, Image, X, Code2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import { getApps } from '../services/apiApps.js';
@@ -11,10 +11,14 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import useProviderModels from '../hooks/useProviderModels';
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
+import ContinuationBanner from '../components/runner/ContinuationBanner';
+import useContinuationPreview from '../components/runner/useContinuationPreview';
+import { describeDefaultModel, describeSelection } from '../components/defaultModelLabel';
 
 export function RunnerPage() {
   const location = useLocation();
@@ -39,6 +43,38 @@ export function RunnerPage() {
   const [continueContext, setContinueContext] = useState(null);
   const outputRef = useRef(null);
   const continueWorkspaceRef = useRef(location.state?.continueFrom?.workspacePath ?? null);
+  // A resume runs on the resumed run's provider and model unless the user picks
+  // another; the banner chip names whichever the request will carry.
+  const resumePicker = useProviderModels({ allowDefault: true, silent: true, enabled: Boolean(continueContext) });
+  const { setSelectedProviderId: setResumeProvider, setSelectedModel: setResumeModel } = resumePicker;
+  // Seed once per resumed run: the setters change identity when the provider
+  // list loads, and that must not undo a choice the user already made.
+  const seededContextRef = useRef(null);
+  useEffect(() => {
+    if (!continueContext?.providerId || seededContextRef.current === continueContext) return;
+    seededContextRef.current = continueContext;
+    setResumeProvider(continueContext.providerId);
+    setResumeModel(continueContext.model || '');
+  }, [continueContext, setResumeProvider, setResumeModel]);
+  const resuming = Boolean(continueContext && resumePicker.selectedProviderId);
+  const runSelection = resuming
+    ? { providerId: resumePicker.selectedProviderId, model: resumePicker.selectedModel }
+    : selection;
+  const resumeProvider = resumePicker.providers.find(p => p.id === resumePicker.selectedProviderId);
+  const resumeRunsOn = describeSelection({
+    providerName: resumeProvider?.name
+      || (resumePicker.selectedProviderId === continueContext?.providerId ? continueContext?.providerName : '')
+      || resumePicker.selectedProviderId,
+    model: resumePicker.selectedModel || resumeProvider?.defaultModel,
+  });
+  const instructions = prompt.trim();
+  const continuationPreview = useContinuationPreview({
+    runId: continueContext?.runId,
+    instructions,
+    providerId: runSelection.providerId,
+    model: runSelection.model,
+  });
+  const overLimit = Boolean(continueContext && continuationPreview.preview?.overLimit);
 
   const fetchApps = useCallback(async () => {
     const list = await getApps({ silent: true });
@@ -145,51 +181,18 @@ export function RunnerPage() {
   }, [commandId]);
 
   const handleRunAI = async () => {
-    if (!prompt.trim()) return;
-
-    // Build final prompt, merging with continuation context if present
-    let finalPrompt = prompt.trim();
-    if (continueContext) {
-      if (continueContext.success === false) {
-        // Resuming a failed run - include error context
-        finalPrompt = `RESUMING FAILED RUN:
-
---- PREVIOUS PROMPT ---
-${continueContext.prompt}
-${continueContext.output ? `
---- PREVIOUS OUTPUT (BEFORE FAILURE) ---
-${continueContext.output}
-` : ''}
---- ERROR ---
-${continueContext.error || 'Unknown error'}
-${continueContext.suggestedFix ? `
---- SUGGESTED FIX ---
-${continueContext.suggestedFix}
-` : ''}
---- NEW INSTRUCTIONS ---
-${prompt.trim()}`;
-      } else {
-        // Continuing a successful conversation
-        finalPrompt = `CONTINUATION OF PREVIOUS CONVERSATION:
-
---- PREVIOUS PROMPT ---
-${continueContext.prompt}
-
---- PREVIOUS OUTPUT ---
-${continueContext.output}
-
---- NEW INSTRUCTIONS ---
-${prompt.trim()}`;
-      }
-    }
+    if (!instructions || overLimit) return;
 
     setOutput('');
     setRunning(true);
 
+    // A continuation sends only the run reference and the new instructions; the
+    // server assembles the prompt with the builder the banner previews.
     const result = await createRun({
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
-      prompt: finalPrompt,
+      ...(runSelection.providerId ? { providerId: runSelection.providerId } : {}),
+      ...(runSelection.model ? { model: runSelection.model } : {}),
+      prompt: instructions,
+      ...(continueContext?.runId ? { continueFromRunId: continueContext.runId } : {}),
       workspacePath: workspacePath || undefined,
       // Take the name from the app that is actually selected, not from a
       // reverse lookup by repoPath. When the selected app's Repository Path is
@@ -274,66 +277,14 @@ ${prompt.trim()}`;
 
       {/* Continuation Context Banner */}
       {continueContext && (
-        <div className={`${continueContext.success === false ? 'bg-port-warning/10 border-port-warning/30' : 'bg-port-success/10 border-port-success/30'} border rounded-xl p-4`} data-testid="continuation-banner">
-          <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Info size={18} className={continueContext.success === false ? 'text-port-warning' : 'text-port-success'} />
-              <span className={`font-medium ${continueContext.success === false ? 'text-port-warning' : 'text-port-success'}`}>
-                {continueContext.success === false ? 'Resuming Failed Run' : 'Continuing Previous Conversation'}
-              </span>
-              {continueContext.providerName && (
-                <span className="text-xs text-gray-400 bg-port-card px-2 py-0.5 rounded">
-                  {continueContext.providerName}
-                </span>
-              )}
-            </div>
-            <button
-              onClick={() => setContinueContext(null)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white"
-              title="Dismiss context"
-              aria-label="Dismiss context"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="space-y-2 text-sm">
-            <div>
-              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Previous Prompt</div>
-              <div className="text-gray-300 bg-port-card/50 rounded px-2 py-1 font-mono text-xs max-h-20 overflow-auto">
-                {continueContext.prompt?.substring(0, 500)}{continueContext.prompt?.length > 500 ? '...' : ''}
-              </div>
-            </div>
-            {continueContext.success === false && continueContext.error && (
-              <div role="status">
-                <div className="text-xs text-port-error uppercase tracking-wide mb-1">Error</div>
-                <div className="text-port-error/80 bg-port-error/10 rounded px-2 py-1 font-mono text-xs max-h-20 overflow-auto">
-                  {continueContext.error}
-                </div>
-              </div>
-            )}
-            {continueContext.success === false && continueContext.suggestedFix && (
-              <div>
-                <div className="text-xs text-port-warning uppercase tracking-wide mb-1">Suggested Fix</div>
-                <div className="text-gray-300 bg-port-warning/10 rounded px-2 py-1 text-xs max-h-20 overflow-auto">
-                  {continueContext.suggestedFix}
-                </div>
-              </div>
-            )}
-            {continueContext.output && (
-              <div>
-                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Previous Output</div>
-                <div className="text-gray-300 bg-port-card/50 rounded px-2 py-1 font-mono text-xs max-h-24 overflow-auto">
-                  {continueContext.output?.substring(0, 800)}{continueContext.output?.length > 800 ? '...' : ''}
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="text-xs text-gray-500 mt-3 italic">
-            {continueContext.success === false
-              ? 'Enter instructions to retry the task. The previous context and error will be included automatically.'
-              : 'Enter your follow-up instructions below. The previous context will be included automatically.'}
-          </div>
-        </div>
+        <ContinuationBanner
+          context={continueContext}
+          instructions={instructions}
+          runsOn={resuming ? resumeRunsOn : describeDefaultModel(defaultModel)}
+          picker={resumePicker}
+          preview={continuationPreview}
+          onDismiss={() => setContinueContext(null)}
+        />
       )}
 
       {/* Mode Toggle */}
@@ -380,7 +331,8 @@ ${prompt.trim()}`;
 
         {mode === 'ai' && (
           <>
-            <DefaultModelRunsOn />
+            {/* A resume names and picks its model in the banner instead. */}
+            {!resuming && <DefaultModelRunsOn />}
 
             {/* Timeout */}
             <div className="flex items-center gap-2">
@@ -456,7 +408,7 @@ ${prompt.trim()}`;
           ) : (
             <button
               onClick={handleRunAI}
-              disabled={!prompt.trim()}
+              disabled={!instructions || overLimit}
               className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               Run

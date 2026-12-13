@@ -209,26 +209,17 @@ export default function RunsTab() {
     pinExpanded.current = null;
   }, [deepLinkRunId]);
 
-  const handleResume = async (run) => {
-    const details = await loadRunDetails(run.id);
-    if (details.status !== 'ready') {
-      setExpandedId(run.id);
-      return;
-    }
+  // The runner page asks the server to assemble the continuation from the
+  // stored run, so only the reference and display fields travel here.
+  const handleResume = (run) => {
     navigate('/devtools/runner', {
       state: {
         continueFrom: {
-          prompt: details.prompt,
-          output: details.output,
           runId: run.id,
           providerId: run.providerId,
           providerName: run.providerName,
           model: run.model,
           workspacePath: run.workspacePath,
-          workspaceName: run.workspaceName,
-          error: run.error,
-          errorCategory: run.errorCategory,
-          suggestedFix: run.suggestedFix,
           success: run.success
         }
       }

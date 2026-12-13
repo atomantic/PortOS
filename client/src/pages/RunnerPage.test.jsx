@@ -6,6 +6,8 @@ const api = vi.hoisted(() => ({
   getApps: vi.fn(),
   getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
+  getProviders: vi.fn(),
+  previewRunContinuation: vi.fn(),
   getAllowedCommands: vi.fn(),
   createRun: vi.fn(),
   stopRun: vi.fn(),
@@ -15,13 +17,13 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings: api.getSettings }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider: api.getActiveProvider }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider: api.getActiveProvider, getProviders: api.getProviders }));
 vi.mock('../services/apiCommands.js', () => ({
   getAllowedCommands: api.getAllowedCommands,
   executeCommand: api.executeCommand,
   stopCommand: api.stopCommand,
 }));
-vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun }));
+vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun, previewRunContinuation: api.previewRunContinuation }));
 vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
@@ -177,5 +179,82 @@ describe('RunnerPage list resources (#12171)', () => {
     await waitFor(() => expect(api.createRun).toHaveBeenCalledTimes(1));
     expect(api.createRun.mock.calls[0][0]).not.toHaveProperty('providerId');
     expect(api.createRun.mock.calls[0][0]).not.toHaveProperty('model');
+  });
+});
+
+describe('RunnerPage resume (#22995)', () => {
+  const PROVIDERS = [
+    { id: 'run-provider', name: 'Run Provider', type: 'cli', enabled: true, models: ['old-model', 'other-model'], defaultModel: 'old-model' },
+    { id: 'llm', name: 'Example LLM', type: 'api', enabled: true, models: ['model-a'], defaultModel: 'model-a' },
+  ];
+  const preview = ({ overLimit = false, instructions = '' } = {}) => {
+    const parts = [
+      { id: 'previous-prompt', label: 'Previous prompt', text: 'Build the widget', chars: 16 },
+      { id: 'previous-output', label: 'Previous output', text: 'full previous output', chars: 20 },
+      { id: 'error', label: 'Error', text: 'Tool exited 1', chars: 13 },
+      { id: 'instructions', label: 'New instructions', text: instructions, chars: instructions.length },
+    ];
+    const prompt = `RESUMING FAILED RUN:\n\n${parts.map(p => p.text).join('\n\n')}`;
+    return { prompt, chars: prompt.length, parts, overLimit, limit: overLimit ? { maxChars: 40, model: 'old-model' } : null };
+  };
+  const renderResume = () => render(
+    <MemoryRouter initialEntries={[{ pathname: '/devtools/runner', state: { continueFrom: {
+      runId: 'run-failed', providerId: 'run-provider', providerName: 'Run Provider', model: 'old-model', success: false,
+    } } }]}>
+      <RunnerPage />
+    </MemoryRouter>
+  );
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    api.getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+    api.getProviders.mockResolvedValue({ providers: PROVIDERS, activeProvider: 'llm' });
+    api.previewRunContinuation.mockImplementation(async (_id, body) => preview({ instructions: body.prompt }));
+  });
+
+  it('runs on the resumed run\'s provider and model, shows each addition with its count, and sends only the run reference', async () => {
+    renderResume();
+    const chip = await screen.findByTestId('continuation-runs-on');
+    await waitFor(() => expect(chip).toHaveTextContent('Run Provider · old-model'));
+    expect(screen.queryByRole('button', { name: /Default model:/ })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: '+ Previous output (20 characters)' }));
+    expect(screen.getByText('full previous output')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByRole('button', { name: 'Copy full prompt' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Retry it' } });
+    await waitFor(() => expect(api.previewRunContinuation).toHaveBeenLastCalledWith(
+      'run-failed', { prompt: 'Retry it', providerId: 'run-provider', model: 'old-model' }, { silent: true },
+    ));
+    api.createRun.mockResolvedValueOnce({ runId: 'run-new' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(api.createRun).toHaveBeenCalledWith(expect.objectContaining({
+      providerId: 'run-provider', model: 'old-model', prompt: 'Retry it', continueFromRunId: 'run-failed',
+    }), { silent: true }));
+  });
+
+  it('updates the chip and the preview when the selection changes', async () => {
+    renderResume();
+    const chip = await screen.findByTestId('continuation-runs-on');
+    await waitFor(() => expect(chip).toHaveTextContent('Run Provider · old-model'));
+    await screen.findByRole('option', { name: /other-model/ });
+    fireEvent.change(screen.getByLabelText('Resume model'), { target: { value: 'other-model' } });
+    expect(chip).toHaveTextContent('Run Provider · other-model');
+    await waitFor(() => expect(api.previewRunContinuation).toHaveBeenLastCalledWith(
+      'run-failed', expect.objectContaining({ providerId: 'run-provider', model: 'other-model' }), { silent: true },
+    ));
+  });
+
+  it('refuses to run an over-limit continuation and states the count and limit', async () => {
+    api.previewRunContinuation.mockImplementation(async (_id, body) => preview({ overLimit: true, instructions: body.prompt }));
+    renderResume();
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Retry it' } });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/is \d+ characters, over the limit of 40 characters for old-model/);
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
 });
