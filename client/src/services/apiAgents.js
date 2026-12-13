@@ -318,7 +318,7 @@ export const getCosLearningDashboard = (options = {}) => request('/cos/learning/
 export const getCosLearningDurations = (options = {}) => request('/cos/learning/durations', options);
 export const getCosLearningSummary = (options) => request('/cos/learning/summary', options);
 export const backfillCosLearning = () => request('/cos/learning/backfill', { method: 'POST' });
-export const resetCosTaskTypeLearning = (taskType) => request(`/cos/learning/reset/${encodeURIComponent(taskType)}`, { method: 'POST' });
+export const resetCosTaskTypeLearning = (taskType, options = {}) => request(`/cos/learning/reset/${encodeURIComponent(taskType)}`, { method: 'POST', ...options });
 export const dismissCosRecommendation = (id, snapshot) => request('/cos/learning/recommendations/dismiss', {
   method: 'POST',
   body: JSON.stringify({ id, snapshot })

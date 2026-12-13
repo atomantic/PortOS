@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import LearningTab from './LearningTab';
@@ -124,11 +124,38 @@ describe('LearningTab — Requires Approval controls', () => {
     await user.click(screen.getByRole('button', { name: 'Mark all resolved' }));
     await user.click(screen.getByRole('button', { name: 'Reset and resolve all' }));
     expect(screen.getByRole('button', { name: 'Resolving all…' })).toBeDisabled();
-    expect(api.resetCosTaskTypeLearning).toHaveBeenCalledExactlyOnceWith('internal-task');
+    expect(api.resetCosTaskTypeLearning).toHaveBeenCalledExactlyOnceWith('internal-task', { silent: true });
 
     await act(async () => finishReset({ reset: true }));
     expect(api.resetCosTaskTypeLearning).toHaveBeenCalledTimes(2);
-    expect(api.resetCosTaskTypeLearning).toHaveBeenLastCalledWith('self-improve:claim-issue');
+    expect(api.resetCosTaskTypeLearning).toHaveBeenLastCalledWith('self-improve:claim-issue', { silent: true });
     expect(screen.getByRole('button', { name: 'Mark all resolved' })).toBeEnabled();
+  });
+
+  it('reports reset-all once, with the failure count, instead of one toast per item', async () => {
+    const user = userEvent.setup();
+    api.resetCosTaskTypeLearning
+      .mockResolvedValueOnce({ reset: true })
+      .mockRejectedValueOnce(new Error('Example reset failed'));
+    renderTab();
+
+    await user.click(await screen.findByRole('button', { name: 'Mark all resolved' }));
+    await user.click(screen.getByRole('button', { name: 'Reset and resolve all' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.success.mock.calls[0][0]).toMatch(/Marked 1 task type resolved.*\(1 failed\)/);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('shows one error when every reset-all call fails', async () => {
+    const user = userEvent.setup();
+    api.resetCosTaskTypeLearning.mockRejectedValue(new Error('Example reset failed'));
+    renderTab();
+
+    await user.click(await screen.findByRole('button', { name: 'Mark all resolved' }));
+    await user.click(screen.getByRole('button', { name: 'Reset and resolve all' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Example reset failed'));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

@@ -167,13 +167,19 @@ export default function LearningTab() {
     if (lowItems.length === 0) return;
     setResettingAll(true);
     let successCount = 0;
+    let lastError = '';
+    // Silent per-item calls: one summary toast below replaces N server toasts.
     for (const item of lowItems) {
-      const result = await resetCosTaskTypeLearning(item.taskType).catch(() => null);
+      const result = await resetCosTaskTypeLearning(item.taskType, { silent: true })
+        .catch((err) => { lastError = err?.message || lastError; return null; });
       if (result?.reset) successCount++;
     }
+    const failCount = lowItems.length - successCount;
     if (successCount > 0) {
-      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}`);
+      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}${failCount > 0 ? ` (${failCount} failed)` : ''}`);
       await loadData();
+    } else {
+      toast.error(lastError || `Could not reset ${failCount} task type${failCount > 1 ? 's' : ''}`);
     }
     setResettingAll(false);
   }, [confidence, loadData, approvalSuffix]);
