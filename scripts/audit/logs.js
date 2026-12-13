@@ -108,11 +108,12 @@ async function collect({ since, now }) {
         if (time < since || time > now) continue;
         processCounts.entries++;
         const site = findSource(body);
-        if (site) {
+        if (site && !site.bare) {
           group = countEntry(sourceGroups, JSON.stringify(site), site, timestamp);
         } else {
           const shape = shapeOf(body);
           group = countEntry(shapeGroups, shape, { shape }, timestamp);
+          if (site) group.candidates = Math.max(group.candidates ?? 0, site.candidates);
         }
       }
     } catch {
@@ -133,7 +134,7 @@ async function collect({ since, now }) {
   }[status];
   return {
     status, ...(message && { message }), entriesWithStack, linesWithoutTimestamp, unreadableLogs,
-    attributed, shapes, processes: [...countsByProcess.values()],
+    attributed, shapes, variableFirstCalls: findSource.variableFirst ?? [], processes: [...countsByProcess.values()],
   };
 }
 
@@ -142,16 +143,21 @@ function markdown(report) {
   const topShapes = report.shapes.slice(0, 25);
   const counts = ({ count, firstSeen, lastSeen, entriesWithStack }) => [count, firstSeen, lastSeen, entriesWithStack];
   const columns = ['Count', 'First seen (UTC)', 'Last seen (UTC)', 'With stack'];
+  const isPortos = ({ process, entries }) => entries > 0 || process.startsWith('portos-');
+  const shown = report.processes.filter(isPortos);
+  const folded = report.processes.filter(p => !isPortos(p));
   return [
     report.message,
     topSites.length ? `## Attributed entries\n\n${table(['Source head', 'File:line', ...columns],
       topSites.map(entry => [entry.head, entry.locations.join(', '), ...counts(entry)]))}` : '',
-    topShapes.length ? `## Unattributed entries\n\n${table(['Shape', ...columns],
-      topShapes.map(entry => [entry.shape, ...counts(entry)]))}` : '',
+    topShapes.length ? `## Unattributed entries\n\n${table(['Shape', 'Candidate statements', ...columns],
+      topShapes.map(entry => [entry.shape, entry.candidates || '', ...counts(entry)]))}` : '',
     report.attributed.length > topSites.length || report.shapes.length > topShapes.length
       ? 'Showing up to 25 rows per group table. Use --json for all rows.' : '',
-    report.processes.length ? `## PM2 processes\n\n${table(['Process', 'Entries in window', 'Untimestamped lines skipped'],
-      report.processes.map(({ process, entries, linesWithoutTimestamp }) => [process, entries, linesWithoutTimestamp]))}` : '',
+    shown.length ? `## PM2 processes\n\n${table(['Process', 'Entries in window', 'Untimestamped lines skipped'],
+      shown.map(({ process, entries, linesWithoutTimestamp }) => [process, entries, linesWithoutTimestamp]))}` : '',
+    folded.length ? `${folded.length} other processes, ${folded.reduce((sum, p) => sum + p.linesWithoutTimestamp, 0)} untimestamped lines skipped.` : '',
+    report.variableFirstCalls.length ? `## Variable-first stderr statements\n\n${report.variableFirstCalls.length} console.error/console.warn calls start with an interpolation after the marker and need a static lead-in:\n\n${report.variableFirstCalls.map(site => `- ${site}`).join('\n')}` : '',
     report.entriesWithStack ? `${report.entriesWithStack} entries included stack frames.` : '',
     report.linesWithoutTimestamp ? `${report.linesWithoutTimestamp} lines without a usable timestamp skipped.` : '',
     report.unreadableLogs ? `${report.unreadableLogs} logs could not be read completely.` : '',

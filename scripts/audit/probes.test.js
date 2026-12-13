@@ -117,6 +117,30 @@ describe('local audit CLI probes', () => {
     expect(markdown).toContain('| portos-server | 1 | 0 |');
   });
 
+  it('reports bare-marker lines as unattributed shapes and folds idle unrelated processes', () => {
+    const stamp = new Date(Date.now() - 60_000).toISOString();
+    write('logs/portos-server-error.log', [
+      `${stamp}: ⚠️ widget-sync: EACCES permission denied`,
+      `${stamp}: ⚠️ cache-warm: ETIMEDOUT connect timeout`,
+    ].join('\n'));
+    write('logs/other-app-error.log', `no timestamp ${privateText}`);
+    write('logs/another-app-error.log', `no timestamp ${privateText}`);
+
+    const result = JSON.parse(cli('logs', '--json'));
+    expect(result.attributed).toEqual([]);
+    expect(result.shapes.map(({ shape }) => shape).sort()).toEqual([
+      '<text> : eacces permission denied',
+      '<text> : etimedout connect timeout',
+    ].sort());
+    for (const shape of result.shapes) expect(shape.candidates).toBeGreaterThan(1);
+    expect(result.variableFirstCalls.length).toBeGreaterThan(0);
+
+    const markdown = cli('logs');
+    expect(markdown).toContain('## Variable-first stderr statements');
+    expect(markdown).toContain('2 other processes, 2 untimestamped lines skipped.');
+    expect(markdown).not.toContain('<process');
+  });
+
   it('attributes media failures, folds multiline entries and tallies each process safely', () => {
     const earlier = new Date(Date.now() - 120 * 60_000).toISOString();
     const later = new Date(Date.now() - 60 * 60_000).toISOString();
