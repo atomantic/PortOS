@@ -16,10 +16,14 @@ vi.mock('./userTimezone.js', () => ({
   getUserTimezone: vi.fn().mockResolvedValue('America/Los_Angeles'),
 }));
 
+vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
+
 import { query, withTransaction } from '../lib/db.js';
+import { emitToOperators } from './socketIo.js';
 import { getUserTimezone } from './userTimezone.js';
 import {
   deleteAutoTouchpoints,
+  importPersonByIdentifiers,
   listPeople,
   getPerson,
   createPerson,
@@ -397,6 +401,7 @@ describe('tribe service — rowToPerson emails', () => {
 
 describe('tribe service — autoLogTouchpoints', () => {
   beforeEach(() => {
+    emitToOperators.mockClear();
     query.mockReset();
     withTransaction.mockReset();
     getUserTimezone.mockClear();
@@ -427,6 +432,8 @@ describe('tribe service — autoLogTouchpoints', () => {
     ]);
 
     expect(result).toEqual({ created: 2, matched: 3 });
+    expect(emitToOperators).toHaveBeenCalledTimes(1);
+    expect(emitToOperators).toHaveBeenCalledWith('tribe:changed', {});
     expect(getUserTimezone).toHaveBeenCalledTimes(1);
     expect(withTransaction).toHaveBeenCalledTimes(1);
     expect(clientQuery).toHaveBeenCalledTimes(2);
@@ -448,6 +455,7 @@ describe('tribe service — autoLogTouchpoints', () => {
     ]);
 
     expect(result).toEqual({ created: 0, matched: 1 });
+    expect(emitToOperators).not.toHaveBeenCalled();
     expect(clientQuery).toHaveBeenCalledTimes(1); // no last_contact_on UPDATE on a dup
   });
 
@@ -540,7 +548,10 @@ it('purges Signal touchpoints by exact source and conversation metadata, includi
     .mockResolvedValueOnce({ rows: [{ id: 'example-touchpoint' }] })
     .mockResolvedValueOnce({ rowCount: 2 });
   withTransaction.mockImplementationOnce((work) => work({ query: transactionQuery }));
+  emitToOperators.mockClear();
   expect(await deleteAutoTouchpoints({ signalConversationId: 'opaque:%_id:child' })).toEqual({ touchpoints: 1, auditRows: 2 });
+  expect(emitToOperators).toHaveBeenCalledTimes(1);
+  expect(emitToOperators).toHaveBeenCalledWith('tribe:changed', {});
   expect(transactionQuery).toHaveBeenNthCalledWith(1,
     expect.stringContaining("source = 'signal' AND metadata->>'conversationId' = $1"), ['opaque:%_id:child']);
   expect(transactionQuery).toHaveBeenNthCalledWith(2, expect.stringContaining('DELETE FROM record_audit'), [['example-touchpoint']]);
@@ -630,5 +641,20 @@ describe('tribe service — deleteAutoTouchpoints source + range selection', () 
       expect(await deleteAutoTouchpoints(selector)).toEqual({ touchpoints: 0, auditRows: 0 });
     }
     expect(withTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('tribe service — importPersonByIdentifiers change event', () => {
+  it('emits tribe:changed once for a created person and not for an existing match', async () => {
+    emitToOperators.mockClear();
+    withTransaction.mockResolvedValueOnce({ person: { id: 'new-person' }, created: true });
+    await importPersonByIdentifiers({ name: 'Example', phones: [], emails: [] });
+    expect(emitToOperators).toHaveBeenCalledTimes(1);
+    expect(emitToOperators).toHaveBeenCalledWith('tribe:changed', { personId: 'new-person' });
+
+    emitToOperators.mockClear();
+    withTransaction.mockResolvedValueOnce({ person: { id: 'old' }, created: false, reason: 'phone-match' });
+    await importPersonByIdentifiers({ name: 'Example', phones: [], emails: [] });
+    expect(emitToOperators).not.toHaveBeenCalled();
   });
 });

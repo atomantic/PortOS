@@ -641,6 +641,16 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate UTC-day aggregates when the current activity-calendar day expires.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'tribe:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate Tribe people, touchpoints and care queue after a write; personId is present when one person changed.',
+    payloadSchema: { type: 'object', properties: { personId: { type: 'string' } }, additionalProperties: false },
+  },
+  'timeline:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate Timeline day views and search after activity events were recorded, deleted or erased.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'goals:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate goals after a local write or peer merge.',

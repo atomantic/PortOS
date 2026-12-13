@@ -1,9 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(), withTransaction: vi.fn() }));
+vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
 import { query } from '../lib/db.js';
-import { deleteEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
-beforeEach(() => { query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 }); });
+import { emitToOperators } from './socketIo.js';
+import { deleteEvents, eraseEvents, recordEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
+beforeEach(() => { emitToOperators.mockClear(); query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 }); });
 it('groups and counts Signal conversations by the stored conversation identifier', async () => {
   query.mockResolvedValueOnce({ rows: [{ chat_guid: 'first', event_count: 2 }, { chat_guid: 'second', event_count: 1 }] });
   expect(await listConversations({ source: 'signal' })).toMatchObject([{ chatGuid: 'first' }, { chatGuid: 'second' }]);
@@ -130,4 +132,38 @@ it('scopes calendar subcalendar deletion to accountId + source=calendar and refu
     "(metadata->>'subcalendarId' = ANY($3::text[]) OR (NULLIF(metadata->>'subcalendarId', '') IS NULL AND metadata->>'externalId' = ANY($4::text[])))",
   );
   expect(query.mock.lastCall[1]).toEqual(['calendar', 'acct-1', ['cal-off'], ['evt-1']]);
+});
+
+it('emits timeline:changed once per recorded batch and not when every row was a duplicate', async () => {
+  const candidates = Array.from({ length: 3 }, (_, i) => ({
+    source: 'signal', kind: 'message', happenedAt: '2026-01-02T03:04:05Z', dedupeKey: `signal:${i}`, title: 'Example',
+  }));
+  query.mockResolvedValue({ rowCount: 3, rows: [] });
+  expect(await recordEvents(candidates)).toMatchObject({ recorded: 3 });
+  expect(emitToOperators).toHaveBeenCalledTimes(1);
+  expect(emitToOperators).toHaveBeenCalledWith('timeline:changed', {});
+
+  emitToOperators.mockClear();
+  query.mockResolvedValue({ rowCount: 0, rows: [] });
+  expect(await recordEvents(candidates)).toMatchObject({ recorded: 0 });
+  expect(emitToOperators).not.toHaveBeenCalled();
+});
+
+it('emits timeline:changed when deleteEvents or eraseEvents removed rows only', async () => {
+  query.mockResolvedValueOnce({ rowCount: 2 });
+  await deleteEvents({ source: 'signal', conversationId: 'example' });
+  expect(emitToOperators).toHaveBeenCalledTimes(1);
+
+  query.mockResolvedValueOnce({ rowCount: 0 });
+  await deleteEvents({ source: 'signal', conversationId: 'example' });
+  expect(emitToOperators).toHaveBeenCalledTimes(1);
+
+  query.mockResolvedValueOnce({ rowCount: 4 });
+  await eraseEvents({ source: 'spotify' });
+  expect(emitToOperators).toHaveBeenCalledTimes(2);
+  expect(emitToOperators).toHaveBeenLastCalledWith('timeline:changed', {});
+
+  query.mockResolvedValueOnce({ rowCount: 0 });
+  await eraseEvents({ source: 'spotify' });
+  expect(emitToOperators).toHaveBeenCalledTimes(2);
 });

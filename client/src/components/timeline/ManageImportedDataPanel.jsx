@@ -4,6 +4,7 @@ import { getTimelineSources, eraseTimelineSource } from '../../services/apiTimel
 import toast from '../ui/Toast';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useMounted from '../../hooks/useMounted';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, formatDateNumeric } from '../../lib/formatters';
 
 // Per-source counts with a typed-confirmation erase (#12987). Deleting is
@@ -20,6 +21,9 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
   const pending = useRef(false);
   const generation = useRef(0);
   const mounted = useMounted();
+  // Syncs and imports from elsewhere change the per-source counts.
+  const [liveKey, setLiveKey] = useState(0);
+  useSocketEvent('timeline:changed', () => setLiveKey((key) => key + 1));
 
   useEffect(() => {
     if (pending.current) return;
@@ -33,7 +37,7 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
       }
     }).catch((err) => { if (active && generation.current === current) setError(err.message || 'Could not load imported data.'); });
     return () => { active = false; };
-  }, [reloadKey]);
+  }, [reloadKey, liveKey]);
 
   const cancel = () => { setTarget(null); setTyped(''); };
 

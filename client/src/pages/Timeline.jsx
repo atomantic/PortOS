@@ -8,6 +8,7 @@ import TimelineImportPanels, { IMPORT_SOURCE_COUNT } from '../components/timelin
 import TimelineEventRow from '../components/timeline/TimelineEventRow';
 import TimelineSearch from '../components/timeline/TimelineSearch';
 import { usePagedCollection } from '../hooks/usePagedCollection';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { getTimelineDay } from '../services/apiTimeline.js';
 import { formatCount, formatWeekdayDate, localDateKey, shiftISODate } from '../lib/formatters';
 
@@ -140,6 +141,8 @@ export default function Timeline() {
   // explicit route date or browser local day to render the date controls.
   const today = day?.today || localDateKey();
   const date = day?.date || urlDate || today;
+  // Only today's view can gain newly synced events; other days are history.
+  useSocketEvent('timeline:changed', () => { if (date === today) void refreshFirst(); });
   const goto = (target) => {
     const query = searchParams.toString();
     navigate(`${target === today ? '/timeline' : `/timeline/${target}`}${query ? `?${query}` : ''}`);
