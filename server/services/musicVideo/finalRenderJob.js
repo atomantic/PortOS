@@ -33,6 +33,7 @@ import { mutateVideoHistory } from '../videoGen/history.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
 import { musicVideoEvents } from './events.js';
 import { getProject, updateProject, mutateProjectRecord } from './projects.js';
+import { isProjectGoneError } from './projectGone.js';
 import { createProjectJobRunner, terminal } from './projectJobRunner.js';
 import { assertProductionApproval, productionReviewBasis } from './productionReview.js';
 import { cancelMusicVideoRenderJob, isMusicVideoRenderCancelPending } from './renderCancellation.js';
@@ -48,6 +49,8 @@ const runner = createProjectJobRunner({
   label: 'Music-video render',
   active: projectRenders,
   release: releaseProjectRender,
+  // A deleted project's render is stopped like a cancel: the encoder is killed, not left to run on.
+  cancelJob: (job) => cancelMusicVideoRenderJob(job, { label: 'music-video render' }),
   errorCode: false,
   busyError: ({ jobId }) => new ServerError('Render already in progress for this project', {
     status: 409, code: 'RENDER_IN_PROGRESS', context: { jobId },
@@ -158,6 +161,7 @@ export function posterTimeFor(project, { songSec, leadSec = 0 }) {
 
 async function assertCurrentRenderApproval(projectId, preparedProject, options) {
   const current = await getProject(projectId);
+  if (!current) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   // The final render needs the approved storyboard; the animated proof is optional.
   assertProductionApproval(current, 'storyboard', { startedBy: options.startedBy });
   if (productionReviewBasis(current).proof !== productionReviewBasis(preparedProject).proof) {
@@ -247,12 +251,17 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   const short = jobId.slice(0, 8);
   // A project write that failed leaves the row behind the job, so the permit stays for recovery.
   const noteWriteFailure = (status, err) => {
+    // A deleted project has no row to settle: an expected end, not a write the permit must recover.
+    if (isProjectGoneError(err)) {
+      console.log(`⏭️ Music-video${tag} render [${short}] project ${projectId.slice(0, 8)} was deleted, status→${status} not written`);
+      return;
+    }
     permit.markUnsettled();
     console.error(`❌ Music-video${tag} render [${short}] project ${projectId.slice(0, 8)} status→${status} write failed: ${err.message}`);
   };
   const writeSettled = (status, extra) => settleRenderProject(projectId, job, status, extra).then((settled) => ({ ok: true, settled }), (err) => {
     noteWriteFailure(status, err);
-    return { ok: false };
+    return { ok: false, gone: isProjectGoneError(err) };
   });
 
   // Capture the pre-render status so a cancel restores it rather than blindly
@@ -338,6 +347,11 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     const extra = variant ? (current) => variant.record(current, { jobId, filename, renderedAt })
       : { renderHistoryId: jobId, renderDependencies: captureMusicVideoEvidence(project, { clipFrames: false }) };
     const { thumbnail, result } = await withBackupAssetPublication(async () => {
+      // The wait for a backup cut can be long: a project deleted meanwhile gets no poster and no history entry.
+      if (!(await getProject(projectId))) {
+        console.log(`⏭️ Music-video${tag} render [${short}] project ${projectId.slice(0, 8)} was deleted, nothing published`);
+        return { thumbnail: null, result: { ok: false, gone: true } };
+      }
       // Register the destination before FFmpeg runs so a partial write is cleaned up too.
       unpublishedPaths.push(join(PATHS.videoThumbnails, `${jobId}.jpg`));
       const thumbnail = await generateThumbnail(outputPath, jobId, { atSec: encoded.posterAtSec });
@@ -360,6 +374,12 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       });
       historyCommitted = true;
       const result = await writeSettled(variant ? priorStatus : 'complete', extra);
+      // Deleted after the check above: the entry names a render no project holds, so it goes with its file.
+      if (result.gone) {
+        await mutateVideoHistory((history) => history.filter((entry) => entry.id !== jobId));
+        historyCommitted = false;
+        return { thumbnail, result };
+      }
       if (result.ok && !variant) await fileFinalInCollection(project, jobId);
       return { thumbnail, result };
     }, {
@@ -385,9 +405,11 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       // A cancel that was accepted while the encode finished still wins: nothing is published after it.
       if (isMusicVideoRenderCancelPending(job)) throw renderCanceled();
     } catch (err) {
-      const canceled = isMusicVideoRenderCancelPending(job) || err?.code === 'CANCELED';
+      // An approval check that finds the project gone ends the render as a deleted project's does.
+      const deleted = isProjectGoneError(err);
+      const canceled = isMusicVideoRenderCancelPending(job) || err?.code === 'CANCELED' || deleted;
       const message = err?.message || String(err);
-      return fail({ canceled, reason: canceled ? 'Render cancelled' : named ? `${named} render failed: ${message}` : message });
+      return fail({ canceled, reason: deleted ? 'Project deleted' : canceled ? 'Render cancelled' : named ? `${named} render failed: ${message}` : message });
     }
     // Set in the same tick as the check above: from here a cancel is refused (renderCancellation.js).
     job.status = 'complete';
@@ -401,6 +423,8 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       // one that never started (a backup cut that outlasted even this wait) leaves no unsettled row.
       return fail({ canceled: false, reason: `Finalize failed: ${err?.message || String(err)}`, keepOutput: historyCommitted });
     }
+    // The project was deleted: nothing names the render, so it ends as a cancel and its files are removed.
+    if (published.gone) return fail({ canceled: true, reason: 'Project deleted' });
     if (!published.ok) {
       // The history entry names the file, so it stays; only the project row is unsettled.
       job.status = 'error';
