@@ -49,6 +49,7 @@ import { fileURLToPath } from 'url';
 
 import { probeGitMergeTree } from '../lib/gitMergeTree.js';
 import { certPaths } from '../lib/certPaths.js';
+import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { commandExists } from '../server/lib/commandExists.js';
 import { isStaleGitLock } from '../server/lib/gitStaleLock.js';
 import { scrubHomePath } from '../server/lib/homePath.js';
@@ -415,12 +416,15 @@ async function probePm2(root) {
 }
 
 async function probeCert(root) {
-  const { cert, key } = certPaths(join(root, 'data'));
-  const available = existsSync(cert) && existsSync(key);
+  const { dir, cert, key } = certPaths(join(root, 'data'));
+  // Same parse-and-pair check the server boots with, so the report can't disagree with it.
+  if (hasTailscaleCert(dir)) {
+    return { available: true, detail: 'data/certs/{cert,key}.pem valid — server boots HTTPS on :5555' };
+  }
   return {
-    available,
-    detail: available
-      ? 'data/certs/{cert,key}.pem present — server boots HTTPS on :5555'
+    available: false,
+    detail: existsSync(cert) || existsSync(key)
+      ? 'data/certs/{cert,key}.pem incomplete, unreadable or mismatched — server boots HTTP (re-run: npm run setup:cert, adding -- --self-signed without Tailscale)'
       : 'no cert — server boots HTTP (optional; run: npm run setup:cert)',
   };
 }
