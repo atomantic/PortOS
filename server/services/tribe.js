@@ -19,7 +19,7 @@
  */
 import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { ensureSchema, query, withTransaction } from '../lib/db.js';
+import { afterTransactionCommit, ensureSchema, query, withTransaction } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { cadenceStatus, DEFAULT_RING_CADENCE } from '../lib/tribeCadence.js';
@@ -664,7 +664,10 @@ export async function deleteAutoTouchpoints({
   const result = client ? await remove(client) : await withTransaction(remove);
   if (result.touchpoints > 0) {
     console.log(`🧹 Erased ${result.touchpoints} touchpoint(s) and ${result.auditRows} audit snapshot(s)`);
-    emitToOperators('tribe:changed', {});
+    // Inside a caller's transaction, wait for COMMIT so a re-read sees the delete.
+    const notify = () => emitToOperators('tribe:changed', {});
+    if (client) afterTransactionCommit(client, notify);
+    else notify();
   }
   return result;
 }

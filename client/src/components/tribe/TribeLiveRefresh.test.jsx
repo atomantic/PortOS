@@ -16,8 +16,8 @@ import TouchpointsPanel from './TouchpointsPanel';
 import OutreachQueue from './OutreachQueue';
 import { MemoryRouter } from '../../lib/router/index.js';
 
-const fire = (payload) => {
-  const handlers = socket.on.mock.calls.filter(([event]) => event === 'tribe:changed').map(([, handler]) => handler);
+const fire = (payload, name = 'tribe:changed') => {
+  const handlers = socket.on.mock.calls.filter(([event]) => event === name).map(([, handler]) => handler);
   act(() => { handlers.forEach((handler) => handler(payload)); });
 };
 
@@ -54,5 +54,15 @@ describe('Tribe panels follow tribe:changed', () => {
     fire({});
     expect(await screen.findByText('Example Person')).toBeTruthy();
     expect(getTribeOutreach).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads the outreach queue when a reply lands as timeline activity', async () => {
+    getTribeOutreach.mockResolvedValue({ threads: [] });
+    render(<MemoryRouter><OutreachQueue /></MemoryRouter>);
+    await act(async () => {});
+    const before = getTribeOutreach.mock.calls.length;
+    fire({}, 'timeline:changed');
+    await act(async () => {});
+    expect(getTribeOutreach.mock.calls.length).toBe(before + 1);
   });
 });
