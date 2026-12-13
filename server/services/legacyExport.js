@@ -27,6 +27,7 @@ import { getGenomeSummary } from './genome.js';
 import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
+import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
 import { getMemories } from './memory/memoryBackend.js';
 import { PERSISTENT_MIND_MEMORY_PROTECTION_TAGS } from '../lib/persistent/persistentMindMemory.js';
@@ -188,7 +189,7 @@ const SECTIONS = [
     dir: 'identity',
     label: 'Identity & Values',
     present: (d) => !!(d.twinPrompt || d.claudeMd || d.traits || d.chronotype || d.longevity || d.taste?.sections?.length),
-    counts: (d) => ({ hasTwinPrompt: !!d.twinPrompt, traits: d.traits?.dimensions ? Object.keys(d.traits.dimensions).length : 0 }),
+    counts: (d) => ({ hasTwinPrompt: !!d.twinPrompt, traits: traitCount(d.traits) }),
     files: (d) => {
       const out = [];
       if (d.twinPrompt) out.push({ name: 'identity/digital-twin-prompt.md', data: redactSecrets(d.twinPrompt) });
@@ -291,53 +292,28 @@ function mdHeader(title, subtitle) {
 
 function buildIdentityProfileMd(d) {
   const out = [mdHeader('Identity Profile', 'Personality, chronotype, taste, genome, and longevity')];
-  if (d.traits?.dimensions) {
-    out.push('## Personality Traits\n');
-    const lines = Object.entries(d.traits.dimensions)
-      .filter(([, v]) => v?.score != null)
-      .map(([k, v]) => `- **${titleize(k)}**: ${v.score}/100${v.label ? ` (${v.label})` : ''}`);
-    if (lines.length) out.push(lines.join('\n'));
-    if (d.traits.summary) out.push(`\n${redactSecrets(d.traits.summary)}`);
-  }
+  const traitBlocks = traitsMd(d.traits, { redact: redactSecrets });
+  if (traitBlocks.length) out.push('## Personality Traits\n', ...traitBlocks);
   if (d.chronotype?.type) {
     out.push('## Chronotype\n');
     out.push(`**Type**: ${d.chronotype.type}${d.chronotype.confidence ? ` (${Math.round(d.chronotype.confidence * 100)}% confidence)` : ''}`);
   }
-  const completed = (d.taste?.sections || []).filter(s => s.status === 'complete');
-  if (completed.length) {
-    out.push('## Taste Profile\n');
-    for (const s of completed) {
-      out.push(`### ${s.label}\n`);
-      if (s.summary) out.push(redactSecrets(s.summary));
-    }
-  }
+  const tasteBlocks = tasteMd(d.taste, { redact: redactSecrets });
+  if (tasteBlocks.length) out.push('## Taste Profile\n', ...tasteBlocks);
   if (d.genome?.uploaded) {
     out.push('## Genome\n');
     const g = [`- **SNPs analyzed**: ${num(d.genome.snpCount) != null ? d.genome.snpCount.toLocaleString() : 'unknown'}`];
     if (d.genome.markerCount) g.push(`- **Markers tracked**: ${d.genome.markerCount}`);
     out.push(g.join('\n'));
   }
-  if (d.longevity?.estimatedLifeExpectancy) {
-    out.push('## Longevity\n');
-    out.push(`- **Estimated life expectancy**: ${d.longevity.estimatedLifeExpectancy} years`);
-  }
+  const longevityBlocks = longevityMd(d.longevity);
+  if (longevityBlocks.length) out.push('## Longevity\n', ...longevityBlocks);
   return out.join('\n\n');
 }
 
 function buildAutobiographyMd(stories) {
   const out = [mdHeader('Autobiography', `${stories.length} life ${stories.length === 1 ? 'story' : 'stories'}`)];
-  const sorted = [...stories].sort((a, b) =>
-    (a.themeId || '').localeCompare(b.themeId || '') ||
-    String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-  let theme = null;
-  for (const story of sorted) {
-    if (story.themeId !== theme) {
-      theme = story.themeId;
-      out.push(`## ${theme ? titleize(theme) : 'Miscellaneous'}\n`);
-    }
-    if (story.prompt) out.push(`> *${redactSecrets(story.prompt)}*\n`);
-    if (story.content) out.push(redactSecrets(story.content));
-  }
+  out.push(...autobiographyMd(stories, { level: 2, redact: redactSecrets }));
   return out.join('\n\n');
 }
 
@@ -426,7 +402,7 @@ function collectDecisions(d) {
   // sort newest-first with undated items last.
   const seen = new Set();
   const deduped = out.filter(item => {
-    const key = `${item.label} ${item.detail}`;
+    const key = `${item.label}\0${item.detail}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

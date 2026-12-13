@@ -32,7 +32,7 @@ export const documentCategoryEnum = z.enum([
 // Export format enum
 // 'claude_md' is the pre-#4852 alias of 'agents_md' — kept so a persisted
 // preference on an existing install still validates.
-export const exportFormatEnum = z.enum(['system_prompt', 'agents_md', 'claude_md', 'json', 'individual']);
+export const exportFormatEnum = z.enum(['system_prompt', 'agents_md', 'claude_md', 'json', 'individual', 'legacy_portrait']);
 
 // Enrichment category enum
 export const enrichmentCategoryEnum = z.enum([
