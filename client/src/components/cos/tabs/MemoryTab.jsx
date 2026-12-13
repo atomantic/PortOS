@@ -117,7 +117,7 @@ export default function MemoryTab({ apps = [] }) {
   const queue = useSocketResource(async ({ signal }) => {
     const pending = await getMemories({ status: 'pending_approval', limit: 50, appId }, { signal, silent: true });
     if (!Array.isArray(pending?.memories)) throw new Error('Invalid pending memory response');
-    return pending.memories;
+    return { memories: pending.memories, total: Number.isSafeInteger(pending.total) ? pending.total : pending.memories.length };
   }, { namespace: 'cos', events: QUEUE_EVENTS, resourceKey: sourceFilter });
   // Counts and pending approvals fail independently: a stats outage must never
   // discard a usable approval queue (or vice versa).
@@ -140,7 +140,9 @@ export default function MemoryTab({ apps = [] }) {
   );
 
   const memories = list.data?.memories ?? [];
-  const pendingMemories = queue.data || [];
+  const pendingMemories = queue.data?.memories ?? [];
+  const pendingTotal = Math.max(queue.data?.total ?? 0, pendingMemories.length);
+  const [pendingLoadingMore, setPendingLoadingMore] = useState(false);
   const stats = counts.data;
   const embeddingStatus = modelStatus.data;
   const classifierStatus = embeddingStatus?.classifier;
@@ -168,7 +170,7 @@ export default function MemoryTab({ apps = [] }) {
     setActionInFlight(null);
     if (!result) return;
     toast.success(`Memory ${label}`);
-    queue.updateData(prev => prev?.filter(m => m.id !== id));
+    queue.updateData(prev => prev && { memories: prev.memories.filter(m => m.id !== id), total: Math.max(0, prev.total - 1) });
   };
 
   const handleApprove = (id) => handleMemoryAction(id, approveMemory, 'approved');
@@ -195,6 +197,23 @@ export default function MemoryTab({ apps = [] }) {
     setLoadingMore(true);
     await list.refetch();
     if (browseRequest.current === request) setLoadingMore(false);
+  };
+
+  const handleLoadMorePending = async () => {
+    if (pendingLoadingMore) return;
+    setPendingLoadingMore(true);
+    const page = await getMemories({ status: 'pending_approval', limit: MEMORY_PAGE_SIZE, offset: pendingMemories.length, appId }, { silent: true })
+      .catch(err => {
+        toast.error(err?.message || 'Failed to load more pending memories');
+        return null;
+      });
+    setPendingLoadingMore(false);
+    if (!Array.isArray(page?.memories)) return;
+    queue.updateData(prev => {
+      if (!prev) return prev;
+      const seen = new Set(prev.memories.map(m => m.id));
+      return { memories: [...prev.memories, ...page.memories.filter(m => !seen.has(m.id))], total: Number.isSafeInteger(page.total) ? page.total : prev.total };
+    });
   };
 
   const handleDelete = async (id) => {
@@ -366,7 +385,7 @@ export default function MemoryTab({ apps = [] }) {
       {/* Pending Approvals */}
       {pendingMemories.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-lg font-semibold text-yellow-500">Pending Approval ({pendingMemories.length})</h3>
+          <h3 className="text-lg font-semibold text-yellow-500">Pending Approval ({formatCount(pendingTotal)})</h3>
           {pendingMemories.map(memory => {
             const snippet = snippets.get(memory.id);
             return (
@@ -437,6 +456,11 @@ export default function MemoryTab({ apps = [] }) {
               </div>
             );
           })}
+          {pendingTotal > pendingMemories.length && (
+            <button type="button" className={SECONDARY_BUTTON} disabled={pendingLoadingMore} onClick={handleLoadMorePending}>
+              {pendingLoadingMore ? 'Loading more…' : `Load more pending (showing ${formatCount(pendingMemories.length)} of ${formatCount(pendingTotal)})`}
+            </button>
+          )}
         </div>
       )}
 
@@ -630,7 +654,7 @@ export default function MemoryTab({ apps = [] }) {
               });
             }
             if (pendingMemories.some(memory => memory.id === updated.id)) {
-              queue.updateData(prev => prev?.map(memory => memory.id === updated.id ? updated : memory));
+              queue.updateData(prev => prev && { ...prev, memories: prev.memories.map(memory => memory.id === updated.id ? updated : memory) });
             }
             closeMemory();
           }}
@@ -638,7 +662,7 @@ export default function MemoryTab({ apps = [] }) {
           onArchive={async id => {
             const archived = await handleDelete(id);
             if (archived) {
-              queue.updateData(prev => prev?.filter(memory => memory.id !== id));
+              queue.updateData(prev => prev && { memories: prev.memories.filter(memory => memory.id !== id), total: Math.max(0, prev.total - 1) });
               closeMemory();
             }
             return archived;

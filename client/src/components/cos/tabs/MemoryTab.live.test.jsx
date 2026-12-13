@@ -98,6 +98,23 @@ beforeEach(() => {
 });
 
 describe('MemoryTab graph filters', () => {
+  it('shows the true pending total and loads the rest of the approval queue', async () => {
+    const records = Array.from({ length: 73 }, (_, index) => ({
+      ...pending, id: `synthetic-pending-${index}`, summary: `Pending ${index + 1}`,
+    }));
+    getMemories.mockImplementation(async ({ status, offset = 0, limit }) => status
+      ? { memories: records.slice(offset, offset + limit), total: records.length }
+      : pageOf([]));
+
+    renderTab();
+    expect(await screen.findByText('Pending Approval (73)')).toBeInTheDocument();
+    expect(screen.queryByText('Pending 51')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more pending (showing 50 of 73)' }));
+    expect(await screen.findByText('Pending 73')).toBeInTheDocument();
+    expect(screen.getByText('Pending Approval (73)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Load more pending/ })).not.toBeInTheDocument();
+  });
+
   it('hides list-only controls in graph mode and restores selections when returning', async () => {
     getMemories.mockResolvedValue(pageOf([activeMemory]));
     searchMemories.mockResolvedValue({ memories: [{ ...activeMemory, summary: 'Filtered summary' }] });
