@@ -920,7 +920,7 @@ describe('fixture-owned CDP artifacts root', () => {
     await _cleanupTestBrowser({ proc: exited(), artifacts: passHandle ? artifacts : undefined, cleanup: () => {} });
     const { setup } = await import('../../../scripts/vitestTempRootSetup.js');
     const onClose = vi.fn();
-    setup({ vitest: { onClose } });
+    await setup({ vitest: { onClose } });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const originalExit = process.exitCode;
     let observed;
