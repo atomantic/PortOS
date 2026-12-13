@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react';
+import { useCallback, useState, useEffect, useId } from 'react';
 import {Download,
   Copy,
   Check,
@@ -23,6 +23,7 @@ const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 const fetchFormats = () => getDigitalTwinExportFormats({ silent: true });
 
 export default function ExportTab({ onRefresh: _onRefresh }) {
+  const formatHeadingId = useId();
   const documentsResource = useListResource(fetchDocuments);
   const formatsResource = useListResource(fetchFormats);
   const { items: documents, retry: retryDocuments } = documentsResource;
@@ -138,9 +139,8 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       {/* Configuration */}
       <div className="space-y-4 sm:space-y-6">
         {/* Format Selection */}
-        <fieldset className="bg-port-card rounded-lg border border-port-border p-4 min-w-0">
-          <legend className="sr-only">Export Format</legend>
-          <h2 aria-hidden="true" className="font-semibold text-white mb-4">Export Format</h2>
+        <fieldset aria-labelledby={formatHeadingId} className="bg-port-card rounded-lg border border-port-border p-4 min-w-0">
+          <h2 id={formatHeadingId} className="font-semibold text-white mb-4">Export Format</h2>
           <div className="space-y-2">
             {formats.map(format => {
               const Icon = getFormatIcon(format.id);
