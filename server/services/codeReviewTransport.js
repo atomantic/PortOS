@@ -142,12 +142,13 @@ const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
 
 async function probeLocalReviewerBackend(backend, timeoutMs) {
   // One deadline covers resolving the endpoint and listing its models, so a
-  // stalled endpoint resolver reads unknown instead of holding the batch.
-  const deadline = Date.now() + timeoutMs
+  // stalled endpoint resolver reads unknown instead of holding the batch. A
+  // monotonic clock keeps a wall-clock adjustment from stretching or skipping it.
+  const deadline = performance.now() + timeoutMs
   const endpoint = await withAbortTimeout(timeoutMs, (signal) => awaitWithAbort(BACKEND_BASE_URLS[backend](), signal))
     .catch(() => null)
   const baseUrl = normalizeOpenAiBaseUrl(String(endpoint || ''))
-  const remainingMs = deadline - Date.now()
+  const remainingMs = deadline - performance.now()
   if (!baseUrl || remainingMs <= 0) return null
   const probe = await probeOpenAiModels(baseUrl, { timeoutMs: remainingMs }).catch(() => null)
   if (!probe) return null
