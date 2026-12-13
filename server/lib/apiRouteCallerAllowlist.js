@@ -74,6 +74,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // server/services/autonomousJobs/automationOptimizerJob.js: the optimizer agent reads its inventory and submits its plan.
     'GET /api/cos/automation-optimizer/inventory',
     'POST /api/cos/automation-optimizer/plan',
+    // server/services/autonomousJobs/defaults.js: the daily briefing job prompt tells the agent to PUT the briefing markdown.
+    'PUT /api/cos/briefings/:date',
     // server/services/xSavedPrompts.js buildXSavedStylePrompt: the style-study agent records its prompt and test render.
     'POST /api/x/accounts/:id/saved/:remoteId/style-studies/:studyId/result',
     // server/lib/apiOperationContracts.js: a public OpenAPI operation exposed to agents through the API tool resource.
@@ -186,6 +188,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/character/sync/tasks',
     // client/src/pages/CharacterSheet.jsx: charPost builds `/character${path}`.
     '/api/character/xp',
+    // client/src/components/integrations/IntegrationInstancesPage.jsx: `api.post(`${apiBase}/instances`, payload)` creates an instance.
+    'POST /api/datadog/instances',
+    'POST /api/jira/instances',
     // client/src/components/integrations/IntegrationInstancesPage.jsx: builds `${apiBase}/instances/${instanceId}/test`.
     '/api/datadog/instances/:id/test',
     // client/src/components/integrations/IntegrationInstancesPage.jsx: builds `${apiBase}/instances/${instanceId}/test`.
