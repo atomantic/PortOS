@@ -54,9 +54,12 @@ function validateRecurrenceRule(rule) {
 // UI needs to know when it is active and which prompt actually runs.
 async function promptOverrideFields(job) {
   const override = await autonomousJobs.getJobPromptOverride(job);
-  return override
-    ? { promptOverride: true, promptOverrideSkill: override.skill, effectivePrompt: override.prompt }
-    : { promptOverride: false };
+  if (!override) return { promptOverride: false };
+  // An unusable override (no prompt section) is ignored at run time: the job
+  // runs its own prompt, so there is no effectivePrompt to show instead.
+  return override.prompt === null
+    ? { promptOverride: true, promptOverrideSkill: override.skill, promptOverrideUnusable: true }
+    : { promptOverride: true, promptOverrideSkill: override.skill, effectivePrompt: override.prompt };
 }
 
 // GET /api/cos/jobs - Get all autonomous jobs

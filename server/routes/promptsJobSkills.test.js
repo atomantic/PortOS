@@ -36,7 +36,7 @@ vi.mock('../services/autonomousJobs.js', async () => {
   };
 });
 
-import { getJobEffectivePrompt } from '../services/autonomousJobs/skillTemplates.js';
+import { getJobEffectivePrompt, getJobPromptOverride } from '../services/autonomousJobs/skillTemplates.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { LEGACY_JOB_SKILL_OVERRIDES } from '../services/autonomousJobs/constants.js';
 import { createPortOSPromptsRoutes } from './prompts.js';
@@ -63,8 +63,9 @@ describe('job skill template routes (#8762)', () => {
 
   it('rejects a traversal or unknown name with 400 and touches no file', async () => {
     for (const name of ['..%2F..%2Fx', '..%2FAGENTS', 'not-a-known-skill']) {
-      const put = await request(buildApp('127.0.0.1')).put(`/api/prompts/skills/jobs/${name}`).send({ content: 'x' });
+      const put = await request(buildApp('127.0.0.1')).put(`/api/prompts/skills/jobs/${name}`).send({ content: VALID });
       expect(put.status).toBe(400);
+      expect(put.body.error).toMatch(/Unknown job skill/);
       const get = await request(buildApp('127.0.0.1')).get(`/api/prompts/skills/jobs/${name}`);
       expect(get.status).toBe(400);
     }
@@ -108,6 +109,13 @@ describe('job skill template routes (#8762)', () => {
       fsCalls.read.mockImplementation(async () => 'template body');
     });
 
+    it('runs the job own prompt and flags the override unusable when the file has no prompt section', async () => {
+      fsCalls.read.mockImplementation(async () => 'free-form text with no headings');
+      expect(await getJobEffectivePrompt(job)).toBe('the job own prompt');
+      expect(await getJobPromptOverride(job)).toEqual({ skill: SKILL, prompt: null });
+      fsCalls.read.mockImplementation(async () => 'template body');
+    });
+
     it('404s when no override is installed', async () => {
       fsCalls.read.mockResolvedValueOnce(null);
       const res = await request(buildApp('127.0.0.1')).delete(`/api/prompts/skills/jobs/${SKILL}`);
@@ -119,6 +127,7 @@ describe('job skill template routes (#8762)', () => {
       for (const name of ['..%2F..%2Fx', 'not-a-known-skill']) {
         const res = await request(buildApp('127.0.0.1')).delete(`/api/prompts/skills/jobs/${name}`);
         expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Unknown job skill/);
       }
       const remote = await request(buildApp('192.0.2.10')).delete(`/api/prompts/skills/jobs/${SKILL}`);
       expect(remote.status).toBe(403);

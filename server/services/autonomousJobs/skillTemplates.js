@@ -50,14 +50,14 @@ function jobSkillTemplatePath(skillName) {
  * @param {string} skillName - The skill template name (e.g., 'daily-briefing')
  * @returns {Promise<string|null>} Template content or null if not found
  */
-async function loadJobSkillTemplate(skillName) {
+async function loadJobSkillTemplate(skillName, { quiet = false } = {}) {
   const filePath = jobSkillTemplatePath(skillName)
   const content = await tryReadFile(filePath)
   if (!content) return null
   if (skillName === 'datadog-error-monitor' && RETIRED_DATADOG_SKILL_HASHES.has(sha256Text(content.replaceAll('\r\n', '\n')))) {
     return null
   }
-  console.log(`🎯 Loaded job skill template: ${skillName}`)
+  if (!quiet) console.log(`🎯 Loaded job skill template: ${skillName}`)
   return content
 }
 
@@ -74,13 +74,13 @@ function announceOverrideChange(skillName) {
  * @param {string} content - The template content
  */
 async function saveJobSkillTemplate(skillName, content) {
+  const filePath = jobSkillTemplatePath(skillName)
   // The parser keeps only text under the known headings, so a file without a
   // Prompt Template section would run as an empty prompt.
   if (!PROMPT_SECTION_RE.test(content)) {
     throw new ServerError('A job skill override needs a "## Prompt Template" section; without it the job would run an empty prompt', { status: 400, code: 'VALIDATION_ERROR' })
   }
   await ensureDir(JOBS_SKILLS_DIR)
-  const filePath = jobSkillTemplatePath(skillName)
   await writeFileGuarded(filePath, content)
   console.log(`💾 Saved job skill template: ${skillName}`)
   announceOverrideChange(skillName)
@@ -168,23 +168,29 @@ async function getJobEffectivePrompt(job) {
 
   const template = await loadJobSkillTemplate(skillName)
   if (!template) return enrichJobPrompt(job, job.promptTemplate)
-  return buildOverridePrompt(job, template)
+  const overridePrompt = buildOverridePrompt(job, template)
+  if (overridePrompt !== null) return overridePrompt
+  console.log(`⏭️ Job skill override ${skillName} has no usable prompt section; ${job.id} runs its own prompt`)
+  return enrichJobPrompt(job, job.promptTemplate)
 }
 
 /**
  * Report the markdown override that replaces a job's own promptTemplate, with
- * the prompt that will actually run. Null when the job has no active override.
+ * the prompt that will actually run. Null when the job has no override file.
+ * `prompt` is null when the file has no usable section: the job then runs its
+ * own prompt and the override is ignored.
  * @param {Object} job - The job object
- * @returns {Promise<{skill: string, prompt: string}|null>}
+ * @returns {Promise<{skill: string, prompt: string|null}|null>}
  */
 async function getJobPromptOverride(job) {
   const skillName = LEGACY_JOB_SKILL_OVERRIDES[job.id]
   if (!skillName) return null
-  const template = await loadJobSkillTemplate(skillName)
+  const template = await loadJobSkillTemplate(skillName, { quiet: true })
   if (!template) return null
   return { skill: skillName, prompt: buildOverridePrompt(job, template) }
 }
 
+// Returns null when the template has no usable prompt or steps text.
 function buildOverridePrompt(job, template) {
   // Extract structured sections from the skill template and build a prompt
   // The skill template has: Prompt Template header, Steps, Expected Outputs, Success Criteria
@@ -203,6 +209,10 @@ function buildOverridePrompt(job, template) {
       sections[currentSection] += line + '\n'
     }
   }
+
+  // Free-form text outside the known headings is dropped above; with nothing
+  // left the override would run as an empty prompt, so it is unusable.
+  if (!sections.prompt.trim() && !sections.steps.trim()) return null
 
   // Build the effective prompt from structured sections
   let prompt = sections.prompt.trim()

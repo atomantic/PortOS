@@ -19,6 +19,12 @@ describe('JobPromptOverrideBanner', () => {
     expect(screen.getByRole('link', { name: /Open the override/ }).getAttribute('href')).toBe('/prompts/job-skills?skill=daily-briefing');
   });
 
+  it('says an unusable override is ignored and the job prompt runs', () => {
+    render(<MemoryRouter><JobPromptOverrideBanner job={{ ...baseJob, promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'daily-briefing' }} /></MemoryRouter>);
+    expect(screen.getByText(/has no "## Prompt Template" section, so it is being ignored/)).toBeTruthy();
+    expect(screen.queryByText(/runs the markdown override/)).toBeNull();
+  });
+
   it('shows the prompt that actually runs in the job details', () => {
     const job = { ...baseJob, promptOverride: true, promptOverrideSkill: 'daily-briefing', effectivePrompt: 'override prompt text' };
     render(<MemoryRouter><JobDetailsPanel job={job} recordLabel="J" providers={[]} onDelete={() => {}} deleteConfirmation={deleteConfirmation} /></MemoryRouter>);

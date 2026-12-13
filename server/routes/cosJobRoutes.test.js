@@ -113,6 +113,20 @@ describe('CoS Job Routes', () => {
       autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
     });
 
+    it('flags an override with no usable section as unusable and exposes no override prompt', async () => {
+      autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' }]);
+      autonomousJobs.getJobStats.mockResolvedValue({ total: 1 });
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'daily-briefing', prompt: null }));
+      hasGate.mockReturnValue(false);
+      getRegisteredGates.mockReturnValue([]);
+
+      const { body } = await request(app).get('/api/cos/jobs');
+
+      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'daily-briefing' });
+      expect(body.jobs[0]).not.toHaveProperty('effectivePrompt');
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
+    });
+
     it('projects the next run for rich recurrence jobs', async () => {
       const cronSchedule = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
       autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Biweekly', cronSchedule }]);
