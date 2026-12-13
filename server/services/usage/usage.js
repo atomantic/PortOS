@@ -280,14 +280,14 @@ async function loadUsageDraft({ mutableDraft = true } = {}) {
 /**
  * Save usage data to disk
  */
-async function saveUsage({ advanceRevision = true, previous = committedUsage, reset = false } = {}) {
+async function saveUsage({ advanceRevision = true, previous = committedUsage } = {}) {
   if (advanceRevision) {
     const previous = Date.parse(usageData.lastUpdated);
     usageData.lastUpdated = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
   }
   if (usesUsageDatabase()) {
     const database = await usageDatabase();
-    await database.writeUsageLedger(previous, usageData, { markers: draftMarkerBase, reset, copyOnWrite: Boolean(ownedRunDraftObjects) });
+    await database.writeUsageLedger(previous, usageData, { markers: draftMarkerBase, copyOnWrite: Boolean(ownedRunDraftObjects) });
     delete usageData.reconciledRuns;
     delete usageData.siblingReconciledRuns;
     delete usageData.grokRepairIds;
@@ -852,18 +852,6 @@ export function buildUsageDigest(source = getUsage(), options) {
   return digestUsage(source, options);
 }
 
-/**
- * Reset usage data
- */
-async function resetUsageDraft() {
-  if (usesUsageDatabase() && !usageData) await loadUsageDraft();
-  usageData = getEmptyUsage();
-  grokRepairIndex = new Set();
-  if (committedUsage) usageData.lastUpdated = committedUsage.lastUpdated;
-  await saveUsage({ previous: null, reset: true });
-  return true;
-}
-
 export async function loadUsage({ includeRepairEvidence = false } = {}) {
   closeRunBatch();
   return queueUsageWrite(async () => {
@@ -939,10 +927,6 @@ export async function addDatedUsage(...args) {
 
 export async function recordLimitBlock(...args) {
   return mutateUsage(recordLimitBlockDraft, args);
-}
-
-export async function resetUsage(...args) {
-  return mutateUsage(resetUsageDraft, args);
 }
 
 export async function addDatedUsageBatch(...args) {

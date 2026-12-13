@@ -11,7 +11,7 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-usage-commit-
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 const { PATHS } = await import('../../lib/fileUtils.js');
 const {
-  USAGE_FILE, getUsage, loadUsage, resetUsage, recordSession, recordRunUsage, addDatedUsageBatch, flushPendingUsageWrites,
+  USAGE_FILE, getUsage, loadUsage, recordSession, recordRunUsage, addDatedUsageBatch, flushPendingUsageWrites,
   applyHistoricalUsageCorrections, getReconciledUsageRunIds, getRecentCodexUsageClaims, buildUsageDigest
 } = await import('./usage.js');
 const { __resetUsageClaims, mergeUsageClaims, recordCompletedRunUsage, snapshotUsageClaims } = await import('./usageReconciler.js');
@@ -27,7 +27,9 @@ let errorLog;
 beforeEach(async () => {
   rename.mockClear();
   __resetUsageClaims();
-  await resetUsage();
+  // A fresh store per test: an absent ledger file loads as an empty, freshly written ledger.
+  await rm(USAGE_FILE, { force: true });
+  await loadUsage();
   errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => errorLog.mockRestore());

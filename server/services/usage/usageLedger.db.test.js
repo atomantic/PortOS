@@ -11,7 +11,7 @@ vi.stubEnv('MEMORY_BACKEND', 'postgres');
 
 const {
   USAGE_FILE, addDatedUsageBatch, buildUsageDigest, flushPendingUsageWrites, getRecentCodexUsageClaims,
-  getUsage, loadUsage, readUsageRepairLedger, recordRunUsage, recordSession, reloadRestoredUsageLedger, resetUsage,
+  getUsage, loadUsage, readUsageRepairLedger, recordRunUsage, recordSession, reloadRestoredUsageLedger,
 } = await import('./usage.js');
 const { importLegacyUsageLedger } = await import('./usageLedgerDb.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
@@ -87,9 +87,6 @@ describe.skipIf(!ready)('PostgreSQL usage ledger', () => {
     const reloaded = await loadUsage();
     expect(reloaded).toEqual(latest);
     expect(buildUsageDigest(reloaded)).toEqual(buildUsageDigest({ ...snapshot, lastUpdated: latest.lastUpdated }));
-    await resetUsage();
-    expect(await loadUsage()).toMatchObject({ totalSessions: 0, totalMessages: 0 });
-    expect(await getRecentCodexUsageClaims(0)).toEqual([]);
   }, 30_000);
 
   it('rolls back counters and markers together and drains the next batch on flush', async () => {

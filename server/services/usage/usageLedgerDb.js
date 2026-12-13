@@ -98,7 +98,7 @@ async function writeMarkers(client, changes, preserveExisting = false) {
 }
 
 export async function importLegacyUsageLedger(client, path) {
-  // An empty initialized ledger (including a reset) is still authoritative.
+  // An empty initialized ledger is still authoritative.
   // Keep the old JSON readable for upgrades and old file-only snapshots.
   await client.query("SELECT pg_advisory_xact_lock(hashtext('portos.usageLedgerImport'))");
   const { rowCount } = await client.query("SELECT 1 FROM usage_ledger_buckets WHERE bucket = 'totals' AND key = ''");
@@ -154,14 +154,10 @@ export async function readUsageLedgerExport() {
   });
 }
 
-export async function writeUsageLedger(previous, next, { markers, reset, copyOnWrite }) {
+export async function writeUsageLedger(previous, next, { markers, copyOnWrite }) {
   const changes = bucketChanges(previous, next, copyOnWrite ? Object.is : isDeepStrictEqual);
   const updates = markerChanges(markers, next);
   await withTransaction(async (client) => {
-    if (reset) {
-      await client.query('DELETE FROM usage_ledger_markers');
-      await client.query("DELETE FROM usage_ledger_buckets WHERE bucket <> 'totals'");
-    }
     await writeBuckets(client, changes);
     // Live batches only add markers. Keep the first durable transcript
     // boundary on conflict without fetching historical markers up front.
