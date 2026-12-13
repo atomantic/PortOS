@@ -790,7 +790,7 @@ export async function* runAsk({
   const prompt = await buildPromptParts({ question, mode, sources, history: sentHistory });
 
   // Refuse rather than cut: the model gets exactly the text the user sees.
-  const { assertTextFitsKnownWindow } = await import('./digitalTwin/autobiographyChainBudget.js');
+  const { assertTextFitsKnownWindow } = await import('./promptRunner/windowCheck.js');
   try {
     await assertTextFitsKnownWindow(provider, effectiveModel, `${prompt.persona}\n\n${prompt.request}`, 'Ask prompt');
   } catch (err) {
