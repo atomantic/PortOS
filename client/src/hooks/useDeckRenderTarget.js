@@ -15,7 +15,7 @@ import { IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, RENDER_TARGET, modeLabel } fro
  * re-render button must queue against the same options, name them and stand down for the same reason; resolving once also means one settings fetch and one runtime probe per page.
  */
 export default function useDeckRenderTarget(deck) {
-  const { imageCfg, backends } = useImageRenderSettings({ record: deck, target: RENDER_TARGET.DECK });
+  const { imageCfg, backends } = useImageRenderSettings({ record: deck, target: RENDER_TARGET.DECK, needsInputImages: false });
   const size = deckCardSize(deck);
   // `backends` is empty until the settings fetch lands, and imageCfg is then the UNRESOLVED placeholder, so probing would ask about the wrong model/runtime (a cloud-pinned deck never touches local). Wait for the real answer.
   const resolved = backends.length > 0;

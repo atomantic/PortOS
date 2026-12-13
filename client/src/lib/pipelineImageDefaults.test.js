@@ -79,16 +79,19 @@ describe('pipelineImageCfgToRenderOpts', () => {
 describe('unpinned image backend: one answer per settings row (#23018)', () => {
   const SD_URL = 'http://192.0.2.10:7860';
   const TARGET = RENDER_TARGET.MUSIC_VIDEO;
+  // These rows are text-only renders; image-input requests are tabled per caller in
+  // server/lib/renderModeLadder.callers.test.js.
+  const text = { needsInputImages: false };
   const RESOLVERS = {
     resolveDefaultImageMode: (settings) => resolveDefaultImageMode(settings),
-    pickUsableMode: (settings, record) => pickUsableMode(settings, imageModeCandidates(settings, TARGET, record)),
+    pickUsableMode: (settings, record) => pickUsableMode(settings, imageModeCandidates(settings, TARGET, record, text)),
     // The tagged generate route's call (prepareParams.resolveRecordRenderPin).
     resolveRenderTargetPins: (settings, record) => resolveRenderTargetPins(settings, TARGET, {
       recordMode: record?.imageMode, recordModel: record?.imageModelId, usableInstallFallback: true,
-      fallbackMode: resolveDefaultImageMode(settings),
+      fallbackMode: resolveDefaultImageMode(settings), ...text,
     }).mode,
-    resolveQueueImageMode: (settings, record) => resolveQueueImageMode(record?.imageMode ?? null, settings),
-    resolveRenderCfg: (settings, record) => resolveRenderCfg(settings, { record, target: TARGET }).mode,
+    resolveQueueImageMode: (settings, record) => resolveQueueImageMode(record?.imageMode ?? null, settings, text),
+    resolveRenderCfg: (settings, record) => resolveRenderCfg(settings, { record, target: TARGET, ...text }).mode,
   };
   const LADDERS = Object.keys(RESOLVERS).filter((name) => name !== 'resolveDefaultImageMode');
   const answers = (names, settings, record) => Object.fromEntries(names.map((name) => [name, RESOLVERS[name](settings, record)]));
@@ -132,9 +135,9 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
   it('pipeline visuals with no saved mode prefer a hosted backend over the derived default', () => {
     const [, settings] = ROWS[0];
     expect(resolveDefaultImageMode(settings)).toBe(IMAGE_GEN_MODE.LOCAL);
-    expect(pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL))).toBe(IMAGE_GEN_MODE.CODEX);
+    expect(pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL, null, text))).toBe(IMAGE_GEN_MODE.CODEX);
     const saved = { imageGen: { ...settings.imageGen, mode: IMAGE_GEN_MODE.LOCAL } };
-    expect(pickUsableMode(saved, imageModeCandidates(saved, RENDER_TARGET.PIPELINE_VISUAL))).toBe(IMAGE_GEN_MODE.LOCAL);
+    expect(pickUsableMode(saved, imageModeCandidates(saved, RENDER_TARGET.PIPELINE_VISUAL, null, text))).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 
   it.each(ROWS)('an explicit record pin wins over the install default: %s', (_label, settings) => {

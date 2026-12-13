@@ -31,16 +31,22 @@ import { loadSceneCastMedia } from './cast/castGuideMedia.js';
 import { resolveVideoMode } from '../videoGen/modes.js';
 const unavailable = (reason) => ({ reason });
 
-/** The frame route a standalone run renders on: the project's image pin, then the MUSIC_VIDEO target, then the install default. */
-async function frameRoute(project, env) {
+/** `resolveRenderTargetConfig` options for a standalone frame: the project's image pin, then the MUSIC_VIDEO target, then the install default; `needsInputImages` is the scene's conditioning (cast media, greybox set reference). */
+export function frameRouteOptions(project, { needsInputImages }) {
+  const pin = recordRenderPin(project);
+  return {
+    recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true, needsInputImages,
+  };
+}
+
+/** The frame route a standalone run renders on (`frameRouteOptions`). */
+async function frameRoute(project, env, requirement) {
   const [{ resolveRenderTargetConfig }, { selectLocalImageModelFromSettings }] = await Promise.all([
     import('../imageGen/cloudProviderConfig.js'),
     import('../imageGen/prepareParams.js'),
   ]);
-  const pin = recordRenderPin(project);
-  const resolved = resolveRenderTargetConfig(env.settings, RENDER_TARGET.MUSIC_VIDEO, {
-    recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true,
-  });
+  const resolved = resolveRenderTargetConfig(env.settings, RENDER_TARGET.MUSIC_VIDEO,
+    frameRouteOptions(project, { needsInputImages: requirement.conditioning > 0 }));
   if (!QUEUEABLE_IMAGE_MODES.includes(resolved.mode)) {
     return unavailable(`The ${resolved.mode} image backend is unavailable for unattended rendering — pin a queued frame backend, or generate this frame on the board`);
   }
@@ -69,9 +75,11 @@ async function planSection(project, section, env) {
   const problem = shotActionContractProblem(scene.direction?.actionContract, scene);
   if (problem) return unavailable(problem);
   const stepKind = section.kind === 'image' ? 'frame' : 'clip';
-  const planned = stepKind === 'frame' ? await frameRoute(project, env) : await clipRoute(project, env);
+  // The scene's requirement comes first: a frame's conditioning decides which backends can render it.
+  const requirement = sceneRequirement(project, scene, stepKind, stepKind === 'frame' ? await loadSceneCastMedia(scene, { project }) : null);
+  const planned = stepKind === 'frame' ? await frameRoute(project, env, requirement) : await clipRoute(project, env);
   if (planned.reason) return planned;
-  const refused = await routeUnavailableReason(planned.route, sceneRequirement(project, scene, stepKind, stepKind === 'frame' ? await loadSceneCastMedia(scene, { project }) : null), env);
+  const refused = await routeUnavailableReason(planned.route, requirement, env);
   return refused ? unavailable(refused) : { scene, stepKind, route: planned.route };
 }
 

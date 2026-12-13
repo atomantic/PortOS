@@ -69,7 +69,11 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
     import('../../../lib/imageCleanDefaults.js'),
     import('../../mediaJobQueue/index.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode: route.mode, model: route.model });
+  // A scene frame is conditioned on its cast media, greybox set and style references, which are
+  // gathered below; the route is pinned and any substitution refused, so declare them up front.
+  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {
+    mode: route.mode, model: route.model, needsInputImages: true,
+  });
   if (resolved.mode !== route.mode) {
     throw new ServerError(`The ${route.mode} image backend is not available; the run will not substitute ${resolved.mode}`, { status: 409, code: 'PRODUCTION_ROUTE_INELIGIBLE' });
   }

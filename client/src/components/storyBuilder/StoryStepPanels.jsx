@@ -225,7 +225,7 @@ function CharacterDescriptionField({ character, universeId, onUniverseUpdate }) 
 function StepCharacters({ session, universe, locked, onChanged, onUniverseCharRef, onUniverseUpdate }) {
   const cast = universe?.characters || [];
   // Universe canon renders, so they resolve the universe's pin ladder (see renderPinLadder).
-  const { imageCfg } = useImageRenderSettings({ record: universe, target: RENDER_TARGET.UNIVERSE_BIBLE });
+  const { imageCfg } = useImageRenderSettings({ record: universe, target: RENDER_TARGET.UNIVERSE_BIBLE, needsInputImages: false });
   // Which character the in-flight refine targets rides on the RUN (`meta`), not
   // on local state — this panel unmounts when the user clicks another step on
   // the rail, and the run outlives it (#3905), so local state would come back

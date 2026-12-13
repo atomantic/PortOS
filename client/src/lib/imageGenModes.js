@@ -38,6 +38,7 @@ import {
   normalizeRenderPinValue,
 } from '../../../server/lib/renderTargets.js';
 import {
+  assertInputImagesFact,
   resolveRenderPins,
   resolveRenderTargetPins,
   imageModeCandidates,
@@ -181,6 +182,8 @@ export {
   renderTargetDefaults,
   // The install default every unpinned resolver above starts from (#23018).
   resolveDefaultImageMode,
+  // Every resolver above takes a required `needsInputImages` boolean (#23018).
+  assertInputImagesFact,
 };
 
 export { MODE_LABELS };

@@ -39,7 +39,7 @@ function draftFrom(game) {
 export default function TabletopOverview({ game, mutate }) {
   const [draft, setDraft] = useState(() => draftFrom(game));
   const [saving, setSaving] = useState(false);
-  const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP });
+  const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP, needsInputImages: false });
   const baseline = useMemo(() => draftFrom(game), [game]);
   const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));

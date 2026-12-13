@@ -75,6 +75,7 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     recordMode: renderPin.mode,
     recordModel: renderPin.modelId,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+    needsInputImages: false, // bible renders are text-to-image
   });
 
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {

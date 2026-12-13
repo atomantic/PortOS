@@ -789,7 +789,8 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
   // reference renders and clean plates.
   const imageCfg = useMemo(
     () => resolveRenderCfg(renderSettings, {
-      record: draft, target: RENDER_TARGET.UNIVERSE_BIBLE, backends: pinBackends,
+      // Previews the page's text renders; a request with input images re-resolves on the server.
+      record: draft, target: RENDER_TARGET.UNIVERSE_BIBLE, backends: pinBackends, needsInputImages: false,
     }),
     [renderSettings, targetPin, draft.imageMode, draft.imageModelId, availableBackends],
   );

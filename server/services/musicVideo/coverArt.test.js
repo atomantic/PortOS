@@ -129,6 +129,8 @@ describe('release cover art', () => {
     const { requestId } = project.publishKit.coverArt.pending;
     const job = enqueue.mock.calls[0][0];
     expect(job).toMatchObject({ kind: 'image', params: { width: 1024, height: 1024, provider: 'grok', musicVideo: { projectId: id, coverArt: { requestId } } } });
+    // The route is chosen for the request as built: a reference image needs a backend that takes one (#23018).
+    expect(defaultRoute).toHaveBeenCalledExactlyOnceWith(expect.anything(), { needsInputImages: Boolean(job.params.referenceImagePaths?.length) });
     expect(job.params.prompt).toContain('Example image prompt');
     expect(job.params.prompt).toContain('Keep the top of the frame calm');
     expect(job.params.prompt).toContain('No text');

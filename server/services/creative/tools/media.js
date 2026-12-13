@@ -11,6 +11,7 @@ import { getSettings } from '../../settings.js';
 import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
 import { renderTargetDefaults, resolveRenderTargetConfig } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
+import { requestTakesInputImages } from '../../../lib/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
@@ -202,6 +203,22 @@ async function configureMusicJob(params, ctx, project) {
 }
 
 /**
+ * The pinned image backend for one commission render, or null when nothing pins it (params then
+ * pass through untouched). Project pin (explicit, per-record) → creative-agent renderDefaults
+ * pin, both usability-laddered so a disabled backend degrades instead of failing a nightly
+ * commission; External remains exact and accepts text only. The request's own input images and
+ * the project's style references (attached to a local render below) are its input images (#23018).
+ */
+export function resolveCommissionImageRoute(settings, params, project) {
+  const pin = project?.renderBackend?.image;
+  const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
+  if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return null;
+  const needsInputImages = requestTakesInputImages(params) || Boolean(project?.styleReferenceImages?.length);
+  const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode || params.mode, settings, { needsInputImages });
+  return { mode, needsInputImages };
+}
+
+/**
  * Force an image/video render onto the project's PINNED render backend (#3135),
  * overriding whatever `mode` the planner LLM authored.
  *
@@ -256,19 +273,15 @@ async function enforceRenderBackendPin(kind, params, project) {
   }
 
   const pin = project?.renderBackend?.[kind];
-  const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
-  if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return params;
-
-  // Project pin (explicit, per-record) → creative-agent renderDefaults pin —
-  // both usability-laddered so a disabled backend degrades instead of failing
-  // a nightly commission. External remains exact and accepts text only.
-  const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode || params.mode, settings);
+  const route = resolveCommissionImageRoute(settings, params, project);
+  if (!route) return params;
+  const { mode, needsInputImages } = route;
   // Mode is laddered above; this threads the creative-agent renderDefaults
   // imageModel into the cloud job params (#3231). The project's own
   // `pin.modelId` is deliberately NOT passed as the cloud model override —
   // commissions pick it from the LOCAL diffusion catalog, so it only applies
   // on the local branch below.
-  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.CREATIVE_AGENT, { mode });
+  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.CREATIVE_AGENT, { mode, needsInputImages });
   if (cloud) return { ...params, ...cloud.jobParams };
   if (mode === IMAGE_GEN_MODE.EXTERNAL) {
     const { externalImageJobParams } = await import('../../imageGen/external.js');

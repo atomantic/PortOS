@@ -96,7 +96,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
     preferInitialProvider,
   });
 
-  const { imageCfg, backends } = useImageRenderSettings({ includeExternal: true });
+  const { imageCfg, backends } = useImageRenderSettings({ includeExternal: true, needsInputImages: false });
   const resolvedMode = rendererMode || imageCfg?.mode || '';
   const canCompleteRender = QUEUEABLE_IMAGE_MODES.includes(resolvedMode);
   const rendererOptions = backends.some((b) => b.id === resolvedMode) || !resolvedMode

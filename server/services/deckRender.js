@@ -59,6 +59,7 @@ export async function renderDeckCards(deckId, { cardIds, onlyMissing = false, mo
     recordMode: pin.mode,
     recordModel: pin.modelId,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+    needsInputImages: false, // a card renders from its composed text prompt alone
   });
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {
     throw new ServerError(

@@ -36,6 +36,19 @@ export { resolveDefaultImageMode };
 const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
 
 /**
+ * Every entry that can reach the derived install default takes `needsInputImages` as an explicit
+ * boolean: does this request carry input images (init, references, edit source, mask, style
+ * references, conditioning), or is the surface always reference-driven? A caller that does not
+ * decide would silently get a backend that drops its images (#23018), so omitting it is a
+ * programmer error in every environment.
+ */
+export function assertInputImagesFact(fn, needsInputImages) {
+  if (typeof needsInputImages !== 'boolean') {
+    throw new TypeError(`${fn}: needsInputImages must be an explicit boolean (does this request carry input images?)`);
+  }
+}
+
+/**
  * The install rung for one request (#23018): the SAVED mode always; otherwise the derived
  * `resolveDefaultImageMode` when it can run this request, else null (no rung: the caller's
  * pre-#23018 unset-mode ladder decides, so nothing moves to a backend main never picked).
@@ -44,7 +57,7 @@ const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
  * derived backend takes none (`isEditCapableMode`). The derived default is never a metered
  * provider: it is external, local or one of codex/grok/agy.
  */
-function installImageMode(settings, target, needsInputImages = false) {
+function installImageMode(settings, target, needsInputImages) {
   const saved = settings?.imageGen?.mode;
   if (saved) return saved;
   if (HOSTED_FIRST_TARGETS.includes(target)) return null;
@@ -62,11 +75,16 @@ export function pickUsableMode(settings, candidates = []) {
 /**
  * The queue-capable image mode for a render request: the per-request override (a cloud backend only while enabled), else the install default when it can run (a saved External with an endpoint included), else the `pickUsableMode` tail.
  * A requested External stays exact so callers can report a missing endpoint or unsupported inputs.
+ * The install rung is `installImageMode`'s, except that an image-input request never defaults to
+ * External (saved or derived): it takes no input images, and this ladder never sent such a request
+ * there before #23018. A saved External is honoured for a text-only request.
  */
-export function resolveQueueImageMode(requested, settings) {
+export function resolveQueueImageMode(requested, settings, { needsInputImages } = {}) {
+  assertInputImagesFact('resolveQueueImageMode', needsInputImages);
   if (requested === IMAGE_GEN_MODE.LOCAL || requested === IMAGE_GEN_MODE.EXTERNAL) return requested;
   if (CLOUD_IMAGE_GEN_MODES.includes(requested) && isModeUsable(settings, requested)) return requested;
-  return pickUsableMode(settings, [resolveDefaultImageMode(settings)]);
+  const install = installImageMode(settings, null, needsInputImages);
+  return pickUsableMode(settings, [needsInputImages && install === IMAGE_GEN_MODE.EXTERNAL ? null : install]);
 }
 
 /** The user's saved per-surface pins for one render target (#3231 Phase 2), `settings.renderDefaults[target]` normalized: the `'auto'` sentinel and blanks collapse to null ("no pin"). */
@@ -85,7 +103,8 @@ export function renderTargetDefaults(settings, target) {
  *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`resolveDefaultImageMode`, #23018; the saved mode only, for a hosted-first target).
  * `record` is optional. Usability gating (`pickUsableMode`/`isModeUsable`) happens when the caller resolves the list, not here; the caller's explicit per-request override isn't part of this list: `pickUsableMode(settings, [explicitMode, ...imageModeCandidates(...)])`.
  */
-export function imageModeCandidates(settings, target, record = null, { needsInputImages = false } = {}) {
+export function imageModeCandidates(settings, target, record = null, { needsInputImages } = {}) {
+  assertInputImagesFact('imageModeCandidates', needsInputImages);
   return [
     recordRenderPin(record).mode,
     renderTargetDefaults(settings, target).imageMode,
@@ -105,8 +124,9 @@ export function resolveRenderPins(sources, { mode = null, usable = () => true } 
 /** Resolve preferences without filesystem, catalog, or provider dependencies. */
 export function resolveRenderTargetPins(settings, target, {
   mode = null, model = null, recordMode = null, recordModel = null, fallbackMode = null,
-  usableInstallFallback = false, needsInputImages = false,
+  usableInstallFallback = false, needsInputImages,
 } = {}) {
+  assertInputImagesFact('resolveRenderTargetPins', needsInputImages);
   const defaults = renderTargetDefaults(settings, target);
   const sources = [
     { imageMode: recordMode, imageModelId: recordModel },

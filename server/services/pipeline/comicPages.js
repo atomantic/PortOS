@@ -257,7 +257,7 @@ export async function enqueueVisualComicPage(issueId, options = {}) {
   // Resolved AFTER the init image, so an i2i render skips edit-incapable
   // backends rather than resolving to one that rejects the job in the queue
   // (#3243).
-  const mode = resolveMode(options, settings, series);
+  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(initImagePath) });
 
   // Build a free-text haystack from every panel's prose (description +
   // caption + sfx). Dialogue lines feed character matching via CAPS names
@@ -482,7 +482,7 @@ export async function refineComicPageRender(issueId, options = {}) {
 
   // A refine render always redraws from `initImagePath`, so it is unconditionally
   // an edit — edit-incapable backends are skipped (#3243).
-  const mode = resolveMode(options, settings, series);
+  const mode = resolveMode(options, settings, series, { needsInputImages: true });
   const initImageStrength = Number.isFinite(options.initImageStrength)
     ? Math.min(Math.max(options.initImageStrength, 0), 1)
     : REFINE_RENDER_DEFAULT_STRENGTH;
@@ -518,7 +518,7 @@ export async function enqueueVisualImage(issueId, stageId, options = {}) {
   // characterId/wardrobeId is a client/state bug worth a 400, not the silent
   // drop buildScenePrompt would otherwise apply.
   assertCharacterAppearancesResolve(options.characterAppearances, canon.characters);
-  const mode = resolveMode(options, settings, series);
+  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(options.initImagePath) });
   // Match on description + slugline so the featured-character set (and thus
   // which wardrobe picks apply) stays consistent with the scene-video / shot
   // paths and the storyboards picker UI — all of which match both fields.

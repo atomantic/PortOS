@@ -38,7 +38,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
   const request = useRef(null);
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
-  const { backends, imageCfg } = useImageRenderSettings();
+  const { backends, imageCfg } = useImageRenderSettings({ needsInputImages: false });
   const busy = submitting || job?.status === 'running';
 
   const apply = useCallback((next) => {

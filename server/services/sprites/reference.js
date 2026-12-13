@@ -546,7 +546,7 @@ async function planAnchorRender({ recordId, record, manifest, body, genKey }) {
   return { anchorId, direction, prompt, initImagePath, initImageStrength, designReferencePath: undefined, correctionPrompt };
 }
 
-function resolveReferenceRenderRoute(settings, body, mode, spritePin) {
+function resolveReferenceRenderRoute(settings, body, mode, spritePin, needsInputImages) {
   // External conditioning is checked after the planner supplies its inputs.
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
   // The model the provider will ACTUALLY run, for candidate provenance —
@@ -560,6 +560,7 @@ function resolveReferenceRenderRoute(settings, body, mode, spritePin) {
     model: body.model,
     recordMode: spritePin.mode,
     recordModel: spritePin.modelId,
+    needsInputImages,
   });
   const cloudJobParams = mode === IMAGE_GEN_MODE.CODEX
     ? { ...cloud?.jobParams, effort: body.effort || settings.imageGen?.codex?.effort }
@@ -622,13 +623,13 @@ async function startReferenceGenerationImpl(recordId, body, upload = null) {
     anchorId, direction, prompt, initImagePath, initImageStrength, designReferencePath, correctionPrompt,
   } = await planner({ recordId, record, manifest, body, upload, designPrompt, genKey, directional });
   const spritePin = recordRenderPin(record);
+  const needsInputImages = Boolean(initImagePath);
   const mode = resolveQueueImageMode(
-    body.mode || pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.SPRITE_REFERENCE, record, {
-      needsInputImages: Boolean(initImagePath),
-    })),
+    body.mode || pickUsableMode(settings, imageModeCandidates(settings, RENDER_TARGET.SPRITE_REFERENCE, record, { needsInputImages })),
     settings,
+    { needsInputImages },
   );
-  const { cleanC2PA, denoise, cloud, cloudJobParams, effectiveModel } = resolveReferenceRenderRoute(settings, body, mode, spritePin);
+  const { cleanC2PA, denoise, cloud, cloudJobParams, effectiveModel } = resolveReferenceRenderRoute(settings, body, mode, spritePin, needsInputImages);
   const baseParams = {
     prompt,
     // Codex ImageGen otherwise selects an arbitrary native aspect ratio. The
