@@ -27,9 +27,9 @@
  * cooldown baselines and last-skip display; the next tick starts fresh.
  */
 
-import { mkdir, open, rename } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { readJSONFile } from '../../lib/fileUtils.js';
+import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { PATHS } from '../../lib/paths.js';
@@ -112,14 +112,7 @@ async function writeRuntimeFile(path, data) {
   } catch (error) {
     if (error?.code !== 'EEXIST') throw error;
   }
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  const handle = await open(tmp, 'w');
-  try {
-    await handle.writeFile(JSON.stringify(data, null, 2));
-  } finally {
-    await handle.close();
-  }
-  await rename(tmp, path);
+  await atomicWrite(path, data, { createParent: false });
   return data;
 }
 
@@ -317,6 +310,279 @@ async function defaultCanUpdateHarness(harness) {
   return Boolean(runtime.selfUpdate) || harness.installable === true;
 }
 
+const isBusyError = (err) => err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY';
+const homebrewService = async (deps) => deps.homebrew || await import('../homebrewUpgrades.js');
+const intervalRemainingDetail = (config, elapsedMs) => {
+  const remainingMinutes = Math.max(1, Math.ceil((config.minIntervalMs - elapsedMs) / 60_000));
+  return `${remainingMinutes} minute(s) left of the ${config.minIntervalHours}h interval`;
+};
+
+/** Homebrew exists only on macOS; `findBrew` is imported lazily so other platforms never load it. */
+async function resolveHomebrewSupport({ deps, platform }) {
+  const brewPath = deps.findBrew !== undefined
+    ? deps.findBrew({ platform })
+    : (platform === 'darwin' ? (await import('../homebrewUpgrades.js')).findBrew({ platform }) : null);
+  return platform === 'darwin' && Boolean(brewPath);
+}
+
+/**
+ * The single Homebrew lock-handoff: confirm the lane is free, drop our coordination
+ * lock so `startHomebrewJob`'s own idle check does not see our render slot, then launch.
+ * Resolves `null` on success, else `{ busy, message }` (busy = another job/activity holds the lane).
+ */
+async function launchHomebrewJob({ deps, jobLock, releaseLock, startOptions }) {
+  const homebrewSvc = await homebrewService(deps);
+  try {
+    jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
+    releaseLock();
+    await homebrewSvc.startHomebrewJob({ ...startOptions, acknowledgeBusy: false });
+    return null;
+  } catch (err) {
+    return { busy: isBusyError(err), message: err.message };
+  }
+}
+
+/** Category 2: yt-dlp update (non-restarting). */
+async function runYtDlpCategory({ io, deps, result }) {
+  const readYtDlpStatus = deps.getYtDlpUpdateStatus || (await import('../ytdlpUpdate.js')).getYtDlpUpdateStatus;
+  const ytStatus = await readYtDlpStatus().catch(() => null);
+  if (!ytStatus) {
+    result.errors.push('yt-dlp: could not read update status');
+    return;
+  }
+  if (!(ytStatus.installed && ytStatus.updateAvailable && ytStatus.canUpdate && !ytStatus.job)) return;
+  console.log(`⬆️ Software auto-maintenance: updating yt-dlp (${ytStatus.version || 'unknown'} → ${ytStatus.latestVersion || 'latest'})`);
+  const outcome = await runYtDlpUpdateThroughRunner({ io, deps }).catch((err) => ({ ok: false, message: err.message }));
+  if (outcome.ok) result.actions.push('yt-dlp');
+  else result.errors.push(`yt-dlp: ${outcome.message || 'update failed'}`);
+}
+
+/** Category 3: coding-agent CLI harnesses (installed, enabled, updatable, no active CoS agent on that harness). */
+async function runHarnessesCategory({ io, deps, result }) {
+  const { actions, errors, skippedHarnesses } = result;
+  const listHarnessesFn = deps.listHarnesses || (await import('../harnesses.js')).listHarnesses;
+  const listEnablementFn = deps.listHarnessEnablement || (await import('../harnessEnablement.js')).listHarnessEnablement;
+  const getAgentsFn = deps.getAgents || (await import('../cos/cosAgentLifecycle.js')).getAgents;
+  const canUpdateFn = deps.canUpdateHarness || defaultCanUpdateHarness;
+  const runHarnessFn = deps.runHarnessAction || (await import('../harnessActionStream.js')).runHarnessAction;
+
+  const [harnesses, enablement, agents] = await Promise.all([
+    listHarnessesFn({ fresh: true }).catch(() => null),
+    listEnablementFn().catch(() => null),
+    getAgentsFn().catch(() => null),
+  ]);
+  if (agents === null) {
+    errors.push('harnesses: could not verify active CoS agents');
+    return;
+  }
+  if (!Array.isArray(enablement)) {
+    errors.push('harnesses: could not verify harness enablement');
+    return;
+  }
+  if (!Array.isArray(harnesses)) {
+    errors.push('harnesses: could not list harnesses');
+    return;
+  }
+  const runningAgents = agents.filter((agent) => agent?.status === 'running');
+  const updatableById = new Map();
+  for (const harness of harnesses) {
+    if (harness?.id) updatableById.set(harness.id, Boolean(await Promise.resolve(canUpdateFn(harness)).catch(() => false)));
+  }
+  const { eligible, skippedActive } = selectUpdatableHarnesses(harnesses, {
+    enablement,
+    runningAgents,
+    canUpdateRuntime: (harness) => updatableById.get(harness.id) === true,
+  });
+  for (const busyHarness of skippedActive) {
+    skippedHarnesses.push(busyHarness.id);
+    console.log(`⏭️ Software auto-maintenance: skipped ${busyHarness.label || busyHarness.id} (active CoS agent running)`);
+  }
+  for (const harness of eligible) {
+    // Re-check active CoS agents immediately before each individual harness update.
+    const currentAgents = await getAgentsFn().catch(() => null);
+    if (currentAgents === null) {
+      errors.push(`harness:${harness.id}: could not verify active CoS agents`);
+      continue;
+    }
+    if (isHarnessBusyWithCosAgent(harness, currentAgents.filter((agent) => agent?.status === 'running'))) {
+      skippedHarnesses.push(harness.id);
+      console.log(`⏭️ Software auto-maintenance: skipped ${harness.label || harness.id} (active CoS agent started)`);
+      continue;
+    }
+    console.log(`⬆️ Software auto-maintenance: updating harness ${harness.id} (${harness.version || 'unknown'} → ${harness.latestVersion})`);
+    const outcome = await runHarnessFn({ runtime: harness.id, action: 'update', io })
+      .catch((err) => ({ ok: false, frame: { message: err.message } }));
+    if (outcome?.ok) actions.push(`harness:${harness.id}`);
+    else errors.push(`harness:${harness.id}: ${outcome?.frame?.message || 'update failed'}`);
+  }
+}
+
+/**
+ * Category 4: Homebrew fallout repair takes priority over safe formula upgrades on the
+ * shared Homebrew lane so we never upgrade more formulae onto broken DB/Python.
+ * Resolves a `{ busy, message }` stand-down request when the lane was busy before any
+ * other action succeeded, otherwise records outcomes on `result`.
+ */
+async function runHomebrewCategory({ config, homebrewSupported, needsRepair, io, deps, jobLock, releaseLock, result }) {
+  const { actions, errors } = result;
+  let label;
+  let startOptions;
+  let onStarted;
+  if (needsRepair) {
+    label = 'homebrew-repair';
+    startOptions = { kind: 'repair', io };
+    onStarted = () => {
+      result.repairStarted = true;
+      actions.push('homebrew-repair');
+      console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
+    };
+  } else if (config.upgradeSafeHomebrewFormulae && homebrewSupported) {
+    const status = await (await homebrewService(deps)).getHomebrewStatus({ fresh: true }).catch(() => null);
+    if (!status) {
+      errors.push('homebrew: could not read status');
+      return null;
+    }
+    const safeFormulae = status.supported ? selectSafeHomebrewFormulae(status.packages) : [];
+    if (safeFormulae.length === 0) return null;
+    label = 'homebrew';
+    startOptions = { kind: 'upgrade', names: safeFormulae, acknowledgeRisk: false, io };
+    onStarted = () => {
+      actions.push(`homebrew-upgrade:${safeFormulae.join(',')}`);
+      console.log(`🍺 Software auto-maintenance: started safe Homebrew upgrade (${safeFormulae.join(', ')})`);
+    };
+  } else {
+    return null;
+  }
+  const failure = await launchHomebrewJob({ deps, jobLock, releaseLock, startOptions });
+  if (!failure) {
+    onStarted();
+    return null;
+  }
+  if (failure.busy && actions.length === 0) return failure;
+  errors.push(`${label}: ${failure.message}`);
+  return null;
+}
+
+/** Persist the outcome of a tick that launched at least one action. */
+async function recordRunOutcome({ result, doneIso, saveRuntime }) {
+  const { actions, errors, repairStarted } = result;
+  lastLoggedSkip = null;
+  const hasRegularActions = actions.some((action) => action !== 'homebrew-repair');
+  const summary = errors.length
+    ? `completed (${actions.join(', ')}); errors: ${errors.join('; ')}`
+    : `completed (${actions.join(', ')})`;
+  await writeRuntime({
+    ...(repairStarted ? { lastRepairRunAt: doneIso } : {}),
+    ...(hasRegularActions ? { lastRunAt: doneIso, lastCheckedAt: doneIso } : {}),
+    lastAttemptAt: doneIso,
+    lastSkip: null,
+    lastOutcome: summary,
+  }, 'run-record', saveRuntime);
+}
+
+/** Both the regular interval and the repair retry cooldown are still running. */
+function cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repairEnabled }) {
+  const waitParts = [];
+  if (regularEnabled) waitParts.push(intervalRemainingDetail(config, elapsedMs));
+  if (repairEnabled) {
+    const lastRepairMs = Date.parse(runtime.lastRepairRunAt);
+    const repairRemaining = Math.max(1, Math.ceil((HOMEBREW_REPAIR_COOLDOWN_MS - (now - lastRepairMs)) / 60_000));
+    waitParts.push(`${repairRemaining} minute(s) left on repair retry cooldown`);
+  }
+  return waitParts.join('; ');
+}
+
+/**
+ * Gate preamble: category support, interval/cooldown and host-idle checks. Resolves
+ * `{ exit }` (the tick result to return) when any gate stands down, else the due flags.
+ */
+async function evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown }) {
+  const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
+  const repairEnabled = config.autoRepairHomebrewFallout && homebrewSupported;
+  const regularEnabled = anyRegularCategoryEnabled(config, homebrewSupported);
+
+  if (!repairEnabled && !regularEnabled) {
+    const detail = (config.autoRepairHomebrewFallout || config.upgradeSafeHomebrewFormulae) && !homebrewSupported
+      ? 'Homebrew maintenance runs on macOS with Homebrew installed'
+      : 'enable at least one maintenance category';
+    return { exit: await standDown('no-categories-enabled', detail) };
+  }
+
+  const runtime = normalizeRuntime(await readRuntime());
+  const now = nowFn();
+  if (!runtime.armedAt) {
+    const armedAt = new Date(now).toISOString();
+    const armed = await writeRuntime({ armedAt }, 'arm', saveRuntime);
+    if (!armed) {
+      return { exit: await standDown('runtime-persistence-unavailable', 'could not persist the arming timestamp') };
+    }
+    runtime.armedAt = armedAt;
+  }
+
+  const repairDue = repairEnabled && repairCooldownDue(runtime, now);
+  const elapsedMs = now - maintenanceBaselineAt(runtime, now);
+  const regularDue = regularEnabled && elapsedMs >= config.minIntervalMs;
+
+  if (!repairDue && !regularDue) {
+    return { exit: await standDown('cooldown', cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repairEnabled })) };
+  }
+
+  const getActivity = deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity;
+  const processing = await getActivity().catch(() => null);
+  if (!processing?.activity) {
+    return { exit: await standDown('activity-unknown', 'could not read the activity snapshot') };
+  }
+  if (!processing.activity.idle) {
+    return { exit: await standDown('busy', describeActivityBlockers(processing.activity.blockers)) };
+  }
+  return { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs };
+}
+
+/** Repair-only tick (regular updates not due): launch the Homebrew repair job and record it. */
+async function runRepairOnly({ io, deps, jobLock, releaseLock, nowFn, saveRuntime, standDown }) {
+  const failure = await launchHomebrewJob({ deps, jobLock, releaseLock, startOptions: { kind: 'repair', io } });
+  if (failure?.busy) return await standDown('busy', failure.message);
+  if (failure) {
+    console.error(`❌ Software auto-maintenance Homebrew repair failed to start: ${failure.message}`);
+    await writeRuntime({ lastOutcome: `failed: ${failure.message}` }, 'outcome', saveRuntime);
+    return { ran: false, reason: 'launch-failed', detail: failure.message };
+  }
+  lastLoggedSkip = null;
+  const repairIso = new Date(nowFn()).toISOString();
+  console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
+  await writeRuntime({
+    lastRepairRunAt: repairIso,
+    lastAttemptAt: repairIso,
+    lastSkip: null,
+    lastOutcome: 'started (homebrew-repair)',
+  }, 'repair-record', saveRuntime);
+  return { ran: true, actions: ['homebrew-repair'] };
+}
+
+/** Turn the category results of a regular tick into the persisted record and the tick result. */
+async function finishRegularTick({ result, nowFn, saveRuntime, standDown }) {
+  const { actions, errors, skippedHarnesses } = result;
+  const doneIso = new Date(nowFn()).toISOString();
+  if (actions.length > 0) {
+    await recordRunOutcome({ result, doneIso, saveRuntime });
+    return { ran: true, actions, skippedHarnesses, errors };
+  }
+
+  if (errors.length > 0) {
+    const detail = errors.join('; ');
+    console.error(`❌ Software auto-maintenance failed: ${detail}`);
+    await writeRuntime({ lastAttemptAt: doneIso, lastOutcome: `failed: ${detail}` }, 'outcome', saveRuntime);
+    return { ran: false, reason: 'launch-failed', detail, skippedHarnesses };
+  }
+
+  if (skippedHarnesses.length > 0) {
+    return await standDown('harness-busy', `active CoS agent using ${skippedHarnesses.join(', ')}`);
+  }
+
+  await writeRuntime({ lastCheckedAt: doneIso }, 'checked', saveRuntime);
+  return await standDown('up-to-date', 'all enabled software categories are current');
+}
+
 /**
  * One scheduler tick. Enforces every gate on the same tick and never throws.
  *
@@ -352,58 +618,9 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
 
   let lock = null;
   try {
-    const brewPath = deps.findBrew !== undefined
-      ? deps.findBrew({ platform })
-      : (platform === 'darwin' ? (await import('../homebrewUpgrades.js')).findBrew({ platform }) : null);
-    const homebrewSupported = platform === 'darwin' && Boolean(brewPath);
-    const repairEnabled = config.autoRepairHomebrewFallout && homebrewSupported;
-    const regularEnabled = anyRegularCategoryEnabled(config, homebrewSupported);
-
-    if (!repairEnabled && !regularEnabled) {
-      const detail = (config.autoRepairHomebrewFallout || config.upgradeSafeHomebrewFormulae) && !homebrewSupported
-        ? 'Homebrew maintenance runs on macOS with Homebrew installed'
-        : 'enable at least one maintenance category';
-      return await standDown('no-categories-enabled', detail);
-    }
-
-    const runtime = normalizeRuntime(await readRuntime());
-    const now = nowFn();
-    if (!runtime.armedAt) {
-      const armedAt = new Date(now).toISOString();
-      const armed = await writeRuntime({ armedAt }, 'arm', saveRuntime);
-      if (!armed) {
-        return await standDown('runtime-persistence-unavailable', 'could not persist the arming timestamp');
-      }
-      runtime.armedAt = armedAt;
-    }
-
-    const repairDue = repairEnabled && repairCooldownDue(runtime, now);
-    const baselineAt = maintenanceBaselineAt(runtime, now);
-    const elapsedMs = now - baselineAt;
-    const regularDue = regularEnabled && elapsedMs >= config.minIntervalMs;
-
-    if (!repairDue && !regularDue) {
-      const waitParts = [];
-      if (regularEnabled) {
-        const remainingMinutes = Math.max(1, Math.ceil((config.minIntervalMs - elapsedMs) / 60_000));
-        waitParts.push(`${remainingMinutes} minute(s) left of the ${config.minIntervalHours}h interval`);
-      }
-      if (repairEnabled) {
-        const lastRepairMs = Date.parse(runtime.lastRepairRunAt);
-        const repairRemaining = Math.max(1, Math.ceil((HOMEBREW_REPAIR_COOLDOWN_MS - (now - lastRepairMs)) / 60_000));
-        waitParts.push(`${repairRemaining} minute(s) left on repair retry cooldown`);
-      }
-      return await standDown('cooldown', waitParts.join('; '));
-    }
-
-    const getActivity = deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity;
-    const processing = await getActivity().catch(() => null);
-    if (!processing?.activity) {
-      return await standDown('activity-unknown', 'could not read the activity snapshot');
-    }
-    if (!processing.activity.idle) {
-      return await standDown('busy', describeActivityBlockers(processing.activity.blockers));
-    }
+    const gates = await evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown });
+    if (gates.exit) return gates.exit;
+    const { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs } = gates;
 
     const jobLock = deps.softwareJobLock || await import('../softwareJobLock.js');
     try {
@@ -415,7 +632,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
       return await standDown('busy', err.message);
     }
 
-    const releaseCoordinationLock = () => {
+    const releaseLock = () => {
       if (!lock) return;
       lock.release();
       lock = null;
@@ -427,201 +644,25 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     // fallout can never starve them and no two jobs race the shared Homebrew lock.
     let needsRepair = false;
     if (repairDue) {
-      const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
-      const status = await homebrewSvc.getHomebrewStatus({ fresh: false }).catch(() => null);
+      const status = await (await homebrewService(deps)).getHomebrewStatus({ fresh: false }).catch(() => null);
       needsRepair = Boolean(status?.supported && hasRepairableHomebrewFallout(status.problems));
     }
 
     if (!regularDue) {
       if (needsRepair) {
-        const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
-        try {
-          jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
-          // Release our coordination lock right before handing off so startHomebrewJob's
-          // own `assertIdleUnlessAcknowledged` does not see our coordination render slot.
-          releaseCoordinationLock();
-          await homebrewSvc.startHomebrewJob({ kind: 'repair', acknowledgeBusy: false, io });
-        } catch (err) {
-          if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
-            return await standDown('busy', err.message);
-          }
-          console.error(`❌ Software auto-maintenance Homebrew repair failed to start: ${err.message}`);
-          await writeRuntime({ lastOutcome: `failed: ${err.message}` }, 'outcome', saveRuntime);
-          return { ran: false, reason: 'launch-failed', detail: err.message };
-        }
-        lastLoggedSkip = null;
-        const repairIso = new Date(nowFn()).toISOString();
-        console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
-        await writeRuntime({
-          lastRepairRunAt: repairIso,
-          lastAttemptAt: repairIso,
-          lastSkip: null,
-          lastOutcome: 'started (homebrew-repair)',
-        }, 'repair-record', saveRuntime);
-        return { ran: true, actions: ['homebrew-repair'] };
+        return await runRepairOnly({ io, deps, jobLock, releaseLock, nowFn, saveRuntime, standDown });
       }
-      if (regularEnabled) {
-        const remainingMinutes = Math.max(1, Math.ceil((config.minIntervalMs - elapsedMs) / 60_000));
-        return await standDown('cooldown', `${remainingMinutes} minute(s) left of the ${config.minIntervalHours}h interval`);
-      }
+      if (regularEnabled) return await standDown('cooldown', intervalRemainingDetail(config, elapsedMs));
       return await standDown('up-to-date', 'no Homebrew fallout detected');
     }
 
-    const actions = [];
-    const errors = [];
-    const skippedHarnesses = [];
-    let repairStarted = false;
+    const result = { actions: [], errors: [], skippedHarnesses: [], repairStarted: false };
+    if (config.updateYtDlp) await runYtDlpCategory({ io, deps, result });
+    if (config.updateHarnesses) await runHarnessesCategory({ io, deps, result });
+    const busy = await runHomebrewCategory({ config, homebrewSupported, needsRepair, io, deps, jobLock, releaseLock, result });
+    if (busy) return await standDown('busy', busy.message);
 
-    // Category 2: yt-dlp update (non-restarting).
-    if (config.updateYtDlp) {
-      const readYtDlpStatus = deps.getYtDlpUpdateStatus || (await import('../ytdlpUpdate.js')).getYtDlpUpdateStatus;
-      const ytStatus = await readYtDlpStatus().catch(() => null);
-      if (!ytStatus) {
-        errors.push('yt-dlp: could not read update status');
-      } else if (ytStatus.installed && ytStatus.updateAvailable && ytStatus.canUpdate && !ytStatus.job) {
-        console.log(`⬆️ Software auto-maintenance: updating yt-dlp (${ytStatus.version || 'unknown'} → ${ytStatus.latestVersion || 'latest'})`);
-        const outcome = await runYtDlpUpdateThroughRunner({ io, deps }).catch((err) => ({ ok: false, message: err.message }));
-        if (outcome.ok) actions.push('yt-dlp');
-        else errors.push(`yt-dlp: ${outcome.message || 'update failed'}`);
-      }
-    }
-
-    // Category 3: Coding-agent CLI harnesses (installed, enabled, updatable, no active CoS agent on that harness).
-    if (config.updateHarnesses) {
-      const listHarnessesFn = deps.listHarnesses || (await import('../harnesses.js')).listHarnesses;
-      const listEnablementFn = deps.listHarnessEnablement || (await import('../harnessEnablement.js')).listHarnessEnablement;
-      const getAgentsFn = deps.getAgents || (await import('../cos/cosAgentLifecycle.js')).getAgents;
-      const canUpdateFn = deps.canUpdateHarness || defaultCanUpdateHarness;
-      const runHarnessFn = deps.runHarnessAction || (await import('../harnessActionStream.js')).runHarnessAction;
-
-      const [harnesses, enablement, agents] = await Promise.all([
-        listHarnessesFn({ fresh: true }).catch(() => null),
-        listEnablementFn().catch(() => null),
-        getAgentsFn().catch(() => null),
-      ]);
-      if (agents === null) {
-        errors.push('harnesses: could not verify active CoS agents');
-      } else if (!Array.isArray(enablement)) {
-        errors.push('harnesses: could not verify harness enablement');
-      } else if (!Array.isArray(harnesses)) {
-        errors.push('harnesses: could not list harnesses');
-      } else {
-        const runningAgents = agents.filter((agent) => agent?.status === 'running');
-        const updatableById = new Map();
-        for (const harness of harnesses) {
-          if (harness?.id) updatableById.set(harness.id, Boolean(await Promise.resolve(canUpdateFn(harness)).catch(() => false)));
-        }
-        const { eligible, skippedActive } = selectUpdatableHarnesses(harnesses, {
-          enablement,
-          runningAgents,
-          canUpdateRuntime: (harness) => updatableById.get(harness.id) === true,
-        });
-        for (const busyHarness of skippedActive) {
-          skippedHarnesses.push(busyHarness.id);
-          console.log(`⏭️ Software auto-maintenance: skipped ${busyHarness.label || busyHarness.id} (active CoS agent running)`);
-        }
-        for (const harness of eligible) {
-          // Re-check active CoS agents immediately before each individual harness update.
-          const currentAgents = await getAgentsFn().catch(() => null);
-          if (currentAgents === null) {
-            errors.push(`harness:${harness.id}: could not verify active CoS agents`);
-            continue;
-          }
-          if (isHarnessBusyWithCosAgent(harness, currentAgents.filter((agent) => agent?.status === 'running'))) {
-            skippedHarnesses.push(harness.id);
-            console.log(`⏭️ Software auto-maintenance: skipped ${harness.label || harness.id} (active CoS agent started)`);
-            continue;
-          }
-          console.log(`⬆️ Software auto-maintenance: updating harness ${harness.id} (${harness.version || 'unknown'} → ${harness.latestVersion})`);
-          const outcome = await runHarnessFn({ runtime: harness.id, action: 'update', io })
-            .catch((err) => ({ ok: false, frame: { message: err.message } }));
-          if (outcome?.ok) actions.push(`harness:${harness.id}`);
-          else errors.push(`harness:${harness.id}: ${outcome?.frame?.message || 'update failed'}`);
-        }
-      }
-    }
-
-    // Category 4: Homebrew fallout repair takes priority over safe formula upgrades
-    // on the shared Homebrew lane so we never upgrade more formulae onto broken DB/Python.
-    if (needsRepair) {
-      const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
-      try {
-        jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
-        releaseCoordinationLock();
-        await homebrewSvc.startHomebrewJob({ kind: 'repair', acknowledgeBusy: false, io });
-        repairStarted = true;
-        actions.push('homebrew-repair');
-        console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
-      } catch (err) {
-        if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
-          if (actions.length === 0) return await standDown('busy', err.message);
-          errors.push(`homebrew-repair: ${err.message}`);
-        } else {
-          errors.push(`homebrew-repair: ${err.message}`);
-        }
-      }
-    } else if (config.upgradeSafeHomebrewFormulae && homebrewSupported) {
-      const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
-      const status = await homebrewSvc.getHomebrewStatus({ fresh: true }).catch(() => null);
-      if (!status) {
-        errors.push('homebrew: could not read status');
-      } else {
-        const safeFormulae = status.supported ? selectSafeHomebrewFormulae(status.packages) : [];
-        if (safeFormulae.length > 0) {
-          try {
-            jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
-            releaseCoordinationLock();
-            await homebrewSvc.startHomebrewJob({
-              kind: 'upgrade',
-              names: safeFormulae,
-              acknowledgeRisk: false,
-              acknowledgeBusy: false,
-              io,
-            });
-            actions.push(`homebrew-upgrade:${safeFormulae.join(',')}`);
-            console.log(`🍺 Software auto-maintenance: started safe Homebrew upgrade (${safeFormulae.join(', ')})`);
-          } catch (err) {
-            if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
-              if (actions.length === 0) return await standDown('busy', err.message);
-              errors.push(`homebrew: ${err.message}`);
-            } else {
-              errors.push(`homebrew: ${err.message}`);
-            }
-          }
-        }
-      }
-    }
-
-    const doneIso = new Date(nowFn()).toISOString();
-    if (actions.length > 0) {
-      lastLoggedSkip = null;
-      const hasRegularActions = actions.some((action) => action !== 'homebrew-repair');
-      const summary = errors.length
-        ? `completed (${actions.join(', ')}); errors: ${errors.join('; ')}`
-        : `completed (${actions.join(', ')})`;
-      await writeRuntime({
-        ...(repairStarted ? { lastRepairRunAt: doneIso } : {}),
-        ...(hasRegularActions ? { lastRunAt: doneIso, lastCheckedAt: doneIso } : {}),
-        lastAttemptAt: doneIso,
-        lastSkip: null,
-        lastOutcome: summary,
-      }, 'run-record', saveRuntime);
-      return { ran: true, actions, skippedHarnesses, errors };
-    }
-
-    if (errors.length > 0) {
-      const detail = errors.join('; ');
-      console.error(`❌ Software auto-maintenance failed: ${detail}`);
-      await writeRuntime({ lastAttemptAt: doneIso, lastOutcome: `failed: ${detail}` }, 'outcome', saveRuntime);
-      return { ran: false, reason: 'launch-failed', detail, skippedHarnesses };
-    }
-
-    if (skippedHarnesses.length > 0) {
-      return await standDown('harness-busy', `active CoS agent using ${skippedHarnesses.join(', ')}`);
-    }
-
-    await writeRuntime({ lastCheckedAt: doneIso }, 'checked', saveRuntime);
-    return await standDown('up-to-date', 'all enabled software categories are current');
+    return await finishRegularTick({ result, nowFn, saveRuntime, standDown });
   } finally {
     if (lock) lock.release();
     tickInFlight = false;
@@ -641,10 +682,7 @@ export async function getSoftwareAutoMaintenanceStatus({ deps = {} } = {}) {
   ]);
   const config = storableSoftwareAutoMaintenanceConfig(settings?.softwareAutoMaintenance);
   const resolved = resolveSoftwareAutoMaintenanceConfig(settings?.softwareAutoMaintenance);
-  const brewPath = deps.findBrew !== undefined
-    ? deps.findBrew({ platform })
-    : (platform === 'darwin' ? (await import('../homebrewUpgrades.js')).findBrew({ platform }) : null);
-  const homebrewSupported = platform === 'darwin' && Boolean(brewPath);
+  const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
   const regularEnabled = anyRegularCategoryEnabled(resolved, homebrewSupported);
 
   const processing = config.enabled
