@@ -99,6 +99,6 @@ describe('setupGhostty', () => {
     installBinary();
     const rootDir = makeRoot(`it's $HOME \`id\` "q" \\n`);
     run('linux', { rootDir });
-    expect(execFileSync('sh', ['-c', `. ${JSON.stringify(join(home, '.zshrc'))}`], { encoding: 'utf8' })).toBe('sourced\n');
+    expect(execFileSync('bash', ['-c', `. ${JSON.stringify(join(home, '.zshrc'))}`], { encoding: 'utf8' })).toBe('sourced\n');
   });
 });
