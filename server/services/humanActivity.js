@@ -753,10 +753,13 @@ export async function listEvents(filters = {}) {
 // text so microsecond precision survives; a JS Date would truncate to ms and let
 // rows sharing a millisecond be skipped or repeated at a page boundary.
 const encodeEventCursor = (row) => Buffer.from(JSON.stringify({ at: row.cursor_at, id: row.id })).toString('base64url');
-function decodeEventCursor(cursor) {
+// The exact text shape `happened_at::text` emits (e.g. 2026-07-04 15:00:00.123456+00). JavaScript's
+// lenient Date.parse accepts strings Postgres refuses, which would surface as a 500 instead of a 400.
+const PG_TIMESTAMPTZ_TEXT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:\d{2})?)?$/;
+export function decodeEventCursor(cursor) {
   try {
     const { at, id } = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
-    if (typeof at === 'string' && typeof id === 'string' && Number.isFinite(Date.parse(at))) return { at, id };
+    if (typeof at === 'string' && PG_TIMESTAMPTZ_TEXT.test(at) && typeof id === 'string' && id.length > 0 && !id.includes(String.fromCharCode(0))) return { at, id };
   } catch {
     // fall through to the refusal below
   }

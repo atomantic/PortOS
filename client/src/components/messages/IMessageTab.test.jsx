@@ -306,6 +306,28 @@ describe('IMessageTab — conversation events paging and read failures', () => {
     expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
   });
 
+  it('restarts from the newest page when a sync adds more than a page, so the gap stays reachable', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 2 }] });
+    api.getImessageConversationEvents
+      .mockResolvedValueOnce({ events: [ev('e2', '2026-01-02T00:00:00Z')], nextCursor: 'cursor-1', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e1', '2026-01-01T00:00:00Z')], nextCursor: null, identity: null })
+      // After the sync the newest page shares nothing with the loaded events and more rows remain beyond it.
+      .mockResolvedValueOnce({ events: [ev('e9', '2026-01-09T00:00:00Z')], nextCursor: 'cursor-gap', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e5', '2026-01-05T00:00:00Z')], nextCursor: null, identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('Event e1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText('Event e9')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+
+    expect(await screen.findByText('Event e5')).toBeTruthy();
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, cursor: 'cursor-gap', silent: true });
+  });
+
   it('shows a Retry instead of an empty chat when the event read fails', async () => {
     api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 1 }] });
     api.getImessageConversationEvents

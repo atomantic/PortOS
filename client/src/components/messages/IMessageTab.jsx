@@ -655,7 +655,12 @@ export default function IMessageTab() {
     const res = await getImessageConversationEvents(key, { limit: 200, silent: true }).catch(() => null);
     if (!res || selectedKeyRef.current !== key) return;
     // Nothing loaded yet (an empty chat that just received its first events): adopt the page and its cursor.
-    if (eventsRef.current.length === 0) {
+    const loaded = eventsRef.current;
+    const loadedIds = new Set(loaded.map((e) => e.id));
+    const overlaps = (res.events || []).some((e) => loadedIds.has(e.id));
+    // A sync can import more than a page of new events. If the newest page does not touch what is loaded and more
+    // rows exist beyond it, merging would hide the gap between them, so start over from that page and its cursor.
+    if (loaded.length === 0 || (!overlaps && res.nextCursor)) {
       setEvents(res.events || []);
       setNextCursor(res.nextCursor || null);
     } else {
