@@ -931,17 +931,21 @@ describe('GitHub inbox tab', () => {
   });
 
   it('shows each view count in its tile and narrows the list to one repository', async () => {
-    mock.getGitHubNotifications.mockResolvedValue({
-      notifications: [NOTIFICATION, { ...NOTIFICATION, threadId: '102', title: 'Other repo change', repoFullName: 'octocat/other' }],
+    // Choosing a repository asks the server for just that repository's rows.
+    mock.getGitHubNotifications.mockImplementation(async ({ repo }) => ({
+      notifications: [NOTIFICATION, { ...NOTIFICATION, threadId: '102', title: 'Other repo change', repoFullName: 'octocat/other' }]
+        .filter((row) => !repo || row.repoFullName === repo),
       counts: { 'needs-you': 2, suspect: 0, handled: 14, all: 16, 'with-agents': 3 },
+      facets: [{ repoFullName: 'octocat/hello', count: 1 }, { repoFullName: 'octocat/other', count: 1 }],
       sync: {},
-    });
+    }));
     await renderInbox();
     expect(await screen.findByRole('button', { name: 'Handled 14' })).toBeTruthy();
     expect(screen.getByText('3 with an agent now')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'octocat/other' } });
-    expect(screen.queryByText('Example change')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Example change')).toBeNull());
     expect(screen.getByText('Other repo change')).toBeTruthy();
+    expect(mock.getGitHubNotifications).toHaveBeenLastCalledWith(expect.objectContaining({ repo: 'octocat/other' }), expect.anything());
   });
 
   it('shows a failed sync for the account instead of an empty inbox', async () => {
@@ -970,7 +974,7 @@ describe('GitHub inbox triage', () => {
     expect(screen.getByText('Outside')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^Suspect/ }));
-    await waitFor(() => expect(mock.getGitHubNotifications).toHaveBeenLastCalledWith({ accountId: null, view: 'suspect' }, { silent: true }));
+    await waitFor(() => expect(mock.getGitHubNotifications).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: null, view: 'suspect' }), expect.objectContaining({ silent: true })));
 
     const calls = mock.getGitHubNotifications.mock.calls.length;
     await act(async () => socket.emit('github:notifications:changed', { accountId: 'github-com' }));
