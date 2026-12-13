@@ -352,7 +352,10 @@ export default function AutobiographyTab({ onRefresh }) {
         )}
         <div className="ml-auto flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setShowConfig(!showConfig)}
+            aria-expanded={showConfig}
+            aria-controls={showConfig && config ? 'autobiography-prompt-settings' : undefined}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 rounded text-gray-400 hover:text-white hover:bg-port-card transition-colors"
             title="Settings" aria-label="Settings"
           >
@@ -370,7 +373,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
       {/* Config Panel */}
       {showConfig && config && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
+        <div id="autobiography-prompt-settings" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
           <h3 className="text-sm font-medium text-white">Prompt Settings</h3>
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-sm text-gray-300">
@@ -676,11 +679,14 @@ export default function AutobiographyTab({ onRefresh }) {
             className="bg-port-card border border-port-border rounded-lg overflow-hidden"
           >
             <button
+              type="button"
               onClick={() => setExpandedStory(isExpanded ? null : story.id)}
+              aria-expanded={isExpanded}
+              aria-controls={isExpanded ? `autobiography-story-${story.id}` : undefined}
               className="w-full flex items-center justify-between p-4 text-left hover:bg-port-bg/50 transition-colors"
             >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
+              <span className="block flex-1 min-w-0">
+                <span className="flex items-center gap-2 mb-1">
                   <span className="text-xs font-medium text-port-accent">{story.themeLabel}</span>
                   {story.parentStoryId && (
                     <span className="flex items-center gap-0.5 text-xs text-amber-400">
@@ -692,14 +698,14 @@ export default function AutobiographyTab({ onRefresh }) {
                   <span className="text-xs text-gray-600">
                     {formatDateNumeric(story.createdAt)}
                   </span>
-                </div>
-                <p className="text-sm text-gray-300 truncate">{story.promptText}</p>
-              </div>
+                </span>
+                <span className="block text-sm text-gray-300 truncate">{story.promptText}</span>
+              </span>
               {isExpanded ? <ChevronUp size={16} className="text-gray-500 shrink-0" /> : <ChevronDown size={16} className="text-gray-500 shrink-0" />}
             </button>
 
             {isExpanded && (
-              <div className="border-t border-port-border p-4 space-y-3">
+              <div id={`autobiography-story-${story.id}`} className="border-t border-port-border p-4 space-y-3">
                 {isEditing ? (
                   <>
                     <textarea

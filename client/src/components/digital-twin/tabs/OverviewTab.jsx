@@ -228,7 +228,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-white">Soul Health</h2>
           <button
+            type="button"
             onClick={() => setShowSettings(!showSettings)}
+            aria-expanded={showSettings}
+            aria-controls={showSettings ? 'soul-health-settings' : undefined}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
             title="Settings" aria-label="Settings"
           >
@@ -292,7 +295,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
         {/* Settings Panel */}
         {showSettings && (
-          <div className="mt-6 pt-6 border-t border-port-border">
+          <div id="soul-health-settings" className="mt-6 pt-6 border-t border-port-border">
             <h3 className="text-sm font-medium text-gray-400 mb-4">Settings</h3>
             <div className="space-y-4">
               <label className="flex items-start gap-3">
@@ -370,7 +373,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             Completeness
           </h2>
           <button
+            type="button"
             onClick={() => setShowValidation(!showValidation)}
+            aria-expanded={showValidation}
+            aria-controls={showValidation && completeness?.missing?.length > 0 ? 'completeness-missing-sections' : undefined}
             className="text-sm text-port-accent hover:text-white transition-colors"
           >
             {showValidation ? 'Hide Details' : 'Show Details'}
@@ -412,7 +418,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             />
 
             {showValidation && completeness.missing.length > 0 && (
-              <div className="space-y-3 mt-4 pt-4 border-t border-port-border">
+              <div id="completeness-missing-sections" className="space-y-3 mt-4 pt-4 border-t border-port-border">
                 <h3 className="text-sm font-medium text-gray-400">Missing Sections</h3>
                 {completeness.missing.map(section => (
                   <div

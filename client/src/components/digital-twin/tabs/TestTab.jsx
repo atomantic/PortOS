@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import {Play,
   CheckCircle,
   XCircle,
@@ -522,17 +522,21 @@ export default function TestTab({ onRefresh }) {
                 </tr>
               </thead>
               <tbody>
-                {tests.filter(t => selectedTests.includes(t.testId)).map(test => (
-                  <tr
-                    key={test.testId}
-                    className="border-b border-port-border last:border-b-0 hover:bg-port-border/30"
-                  >
+                {tests.filter(t => selectedTests.includes(t.testId)).map(test => {
+                  const isExpanded = expandedTest === test.testId;
+                  const detailId = `test-detail-${test.testId}`;
+                  return (
+                  <Fragment key={test.testId}>
+                  <tr className="border-b border-port-border hover:bg-port-border/30">
                     <th scope="row" className="px-4 py-3 text-left font-normal">
                       <button
-                        onClick={() => setExpandedTest(expandedTest === test.testId ? null : test.testId)}
+                        type="button"
+                        onClick={() => setExpandedTest(isExpanded ? null : test.testId)}
+                        aria-expanded={isExpanded}
+                        aria-controls={isExpanded ? detailId : undefined}
                         className="flex items-center gap-2 text-sm text-white"
                       >
-                        {expandedTest === test.testId ? (
+                        {isExpanded ? (
                           <ChevronDown size={14} />
                         ) : (
                           <ChevronRight size={14} />
@@ -558,7 +562,100 @@ export default function TestTab({ onRefresh }) {
                       );
                     })}
                   </tr>
-                ))}
+                  {isExpanded && (
+                    <tr id={detailId} className="border-b border-port-border bg-port-bg">
+                      <td colSpan={results.length + 1} className="p-4">
+                        <div className="space-y-4">
+                          <div>
+                            <h3 className="text-sm font-medium text-gray-400 mb-1">Prompt</h3>
+                            <p className="text-white bg-port-card p-3 rounded">{test.prompt}</p>
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-medium text-gray-400 mb-1">Expected Behavior</h3>
+                            <p className="text-port-success bg-port-card p-3 rounded whitespace-pre-wrap">{test.expectedBehavior}</p>
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-medium text-gray-400 mb-1">Failure Signals</h3>
+                            <p className="text-port-error bg-port-card p-3 rounded whitespace-pre-wrap">{test.failureSignals}</p>
+                          </div>
+
+                          {/* Model Responses */}
+                          {results.map(r => {
+                            const testResult = r.results?.find(tr => tr.testId === test.testId);
+                            if (!testResult) return null;
+
+                            const fbKey = `${r.providerId}:${r.model}:${test.testId}`;
+                            const currentFeedback = feedbackGiven[fbKey];
+
+                            return (
+                              <div key={`${r.providerId}-${r.model}-response`}>
+                                <h3 className="text-sm font-medium text-gray-400 mb-1">
+                                  {r.model} Response {getResultIcon(testResult.result)}
+                                </h3>
+                                <div className="bg-port-card p-3 rounded">
+                                  <p className="text-white whitespace-pre-wrap">{testResult.response}</p>
+                                  {testResult.reasoning && (
+                                    <p className="text-sm text-gray-400 mt-2 pt-2 border-t border-port-border">
+                                      Reasoning: {testResult.reasoning}
+                                    </p>
+                                  )}
+
+                                  {/* Behavioral Feedback */}
+                                  <div className="mt-3 pt-3 border-t border-port-border">
+                                    <p className="text-xs text-gray-500 mb-2">Does this response sound like you?</p>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'sounds_like_me', r.documentsUsed)}
+                                        disabled={!!currentFeedback}
+                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
+                                          currentFeedback === 'sounds_like_me'
+                                            ? 'bg-port-success/20 text-port-success border border-port-success/30'
+                                            : 'text-gray-400 border border-port-border hover:text-port-success hover:border-port-success/30 disabled:opacity-30'
+                                        }`}
+                                      >
+                                        <ThumbsUp size={14} />
+                                        Sounds like me
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'not_quite', r.documentsUsed)}
+                                        disabled={!!currentFeedback}
+                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
+                                          currentFeedback === 'not_quite'
+                                            ? 'bg-port-warning/20 text-port-warning border border-port-warning/30'
+                                            : 'text-gray-400 border border-port-border hover:text-port-warning hover:border-port-warning/30 disabled:opacity-30'
+                                        }`}
+                                      >
+                                        <Minus size={14} />
+                                        Not quite
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'doesnt_sound_like_me', r.documentsUsed)}
+                                        disabled={!!currentFeedback}
+                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
+                                          currentFeedback === 'doesnt_sound_like_me'
+                                            ? 'bg-port-error/20 text-port-error border border-port-error/30'
+                                            : 'text-gray-400 border border-port-border hover:text-port-error hover:border-port-error/30 disabled:opacity-30'
+                                        }`}
+                                      >
+                                        <ThumbsDown size={14} />
+                                        Not me
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
 
                 {/* Summary Row */}
                 <tr className="bg-port-border/30">
@@ -588,101 +685,6 @@ export default function TestTab({ onRefresh }) {
               </tbody>
             </table>
           </div>
-
-          {/* Expanded Test Details */}
-          {expandedTest && (
-            <div className="p-4 bg-port-bg border-t border-port-border">
-              {(() => {
-                const test = tests.find(t => t.testId === expandedTest);
-                if (!test) return null;
-
-                return (
-                  <div className="space-y-4">
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-400 mb-1">Prompt</h3>
-                      <p className="text-white bg-port-card p-3 rounded">{test.prompt}</p>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-400 mb-1">Expected Behavior</h3>
-                      <p className="text-port-success bg-port-card p-3 rounded whitespace-pre-wrap">{test.expectedBehavior}</p>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-400 mb-1">Failure Signals</h3>
-                      <p className="text-port-error bg-port-card p-3 rounded whitespace-pre-wrap">{test.failureSignals}</p>
-                    </div>
-
-                    {/* Model Responses */}
-                    {results.map(r => {
-                      const testResult = r.results?.find(tr => tr.testId === expandedTest);
-                      if (!testResult) return null;
-
-                      const fbKey = `${r.providerId}:${r.model}:${expandedTest}`;
-                      const currentFeedback = feedbackGiven[fbKey];
-
-                      return (
-                        <div key={`${r.providerId}-${r.model}-response`}>
-                          <h3 className="text-sm font-medium text-gray-400 mb-1">
-                            {r.model} Response {getResultIcon(testResult.result)}
-                          </h3>
-                          <div className="bg-port-card p-3 rounded">
-                            <p className="text-white whitespace-pre-wrap">{testResult.response}</p>
-                            {testResult.reasoning && (
-                              <p className="text-sm text-gray-400 mt-2 pt-2 border-t border-port-border">
-                                Reasoning: {testResult.reasoning}
-                              </p>
-                            )}
-
-                            {/* Behavioral Feedback */}
-                            <div className="mt-3 pt-3 border-t border-port-border">
-                              <p className="text-xs text-gray-500 mb-2">Does this response sound like you?</p>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  onClick={() => submitFeedback(r.providerId, r.model, expandedTest, test.testName, testResult.response, 'sounds_like_me', r.documentsUsed)}
-                                  disabled={!!currentFeedback}
-                                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                    currentFeedback === 'sounds_like_me'
-                                      ? 'bg-port-success/20 text-port-success border border-port-success/30'
-                                      : 'text-gray-400 border border-port-border hover:text-port-success hover:border-port-success/30 disabled:opacity-30'
-                                  }`}
-                                >
-                                  <ThumbsUp size={14} />
-                                  Sounds like me
-                                </button>
-                                <button
-                                  onClick={() => submitFeedback(r.providerId, r.model, expandedTest, test.testName, testResult.response, 'not_quite', r.documentsUsed)}
-                                  disabled={!!currentFeedback}
-                                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                    currentFeedback === 'not_quite'
-                                      ? 'bg-port-warning/20 text-port-warning border border-port-warning/30'
-                                      : 'text-gray-400 border border-port-border hover:text-port-warning hover:border-port-warning/30 disabled:opacity-30'
-                                  }`}
-                                >
-                                  <Minus size={14} />
-                                  Not quite
-                                </button>
-                                <button
-                                  onClick={() => submitFeedback(r.providerId, r.model, expandedTest, test.testName, testResult.response, 'doesnt_sound_like_me', r.documentsUsed)}
-                                  disabled={!!currentFeedback}
-                                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                    currentFeedback === 'doesnt_sound_like_me'
-                                      ? 'bg-port-error/20 text-port-error border border-port-error/30'
-                                      : 'text-gray-400 border border-port-border hover:text-port-error hover:border-port-error/30 disabled:opacity-30'
-                                  }`}
-                                >
-                                  <ThumbsDown size={14} />
-                                  Not me
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </div>
-          )}
         </div>
       )}
 

@@ -197,3 +197,39 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(await screen.findByRole('option', { name: 'Alice Example' })).toBeInTheDocument();
   });
 });
+
+describe('TestTab result-row disclosure (#22889)', () => {
+  it('renders a test\'s details directly beneath its own row and wires aria-expanded/aria-controls', async () => {
+    const user = userEvent.setup();
+    getDigitalTwinTests.mockResolvedValue([
+      { testId: 1, testName: 'Honesty', prompt: 'first prompt', expectedBehavior: 'e', failureSignals: 'f' },
+      { testId: 2, testName: 'Humor', prompt: 'second prompt', expectedBehavior: 'e', failureSignals: 'f' },
+    ]);
+    runSoulTests.mockResolvedValue({
+      score: 1, passed: 2, total: 2, model: 'alpha', providerId: 'p1',
+      results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
+    });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+
+    const toggle = await screen.findByRole('button', { name: /1\. Honesty/ });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const detail = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(detail).not.toBeNull();
+    expect(within(detail).getByText('first prompt')).toBeInTheDocument();
+    // The panel is the row immediately after the clicked row, ahead of test #2.
+    expect(toggle.closest('tr').nextElementSibling).toBe(detail);
+    expect(detail.nextElementSibling).toBe(screen.getByRole('button', { name: /2\. Humor/ }).closest('tr'));
+    expect(detail.querySelector('td')).toHaveAttribute('colspan', '2');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('first prompt')).not.toBeInTheDocument();
+  });
+});

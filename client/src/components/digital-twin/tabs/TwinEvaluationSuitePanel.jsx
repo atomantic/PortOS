@@ -1,3 +1,4 @@
+import { Fragment, useId } from 'react';
 import {
   Play,
   CheckCircle,
@@ -90,6 +91,9 @@ export default function TwinEvaluationSuitePanel({
     successToast
   } = suite;
 
+  // Several suite panels render on one page, so detail-row ids need a
+  // per-instance prefix to stay unique for aria-controls.
+  const detailIdPrefix = useId();
   const {
     items,
     history,
@@ -189,17 +193,21 @@ export default function TwinEvaluationSuitePanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map(item => (
-                    <tr
-                      key={item.testId}
-                      className="border-b border-port-border last:border-b-0 hover:bg-port-border/30"
-                    >
+                  {items.map(item => {
+                    const isExpanded = expanded === item.testId;
+                    const detailId = `${detailIdPrefix}-detail-${item.testId}`;
+                    return (
+                    <Fragment key={item.testId}>
+                    <tr className="border-b border-port-border hover:bg-port-border/30">
                       <th scope="row" className="px-4 py-3 text-left font-normal">
                         <button
-                          onClick={() => setExpanded(expanded === item.testId ? null : item.testId)}
+                          type="button"
+                          onClick={() => setExpanded(isExpanded ? null : item.testId)}
+                          aria-expanded={isExpanded}
+                          aria-controls={isExpanded ? detailId : undefined}
                           className="flex items-center gap-2 text-sm text-white text-left"
                         >
-                          {expanded === item.testId ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           {item.testId}. {item.testName}
                         </button>
                       </th>
@@ -221,7 +229,16 @@ export default function TwinEvaluationSuitePanel({
                         );
                       })}
                     </tr>
-                  ))}
+                    {isExpanded && (
+                      <tr id={detailId} className="border-b border-port-border bg-port-bg">
+                        <td colSpan={results.length + 1} className="p-4">
+                          {renderDetail(item, { results, resultIcon })}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
+                    );
+                  })}
 
                   {/* Summary row */}
                   <tr className="bg-port-border/30">
@@ -245,17 +262,6 @@ export default function TwinEvaluationSuitePanel({
                   </tr>
                 </tbody>
               </table>
-            </div>
-          )}
-
-          {/* Expanded detail */}
-          {expanded && (
-            <div className="p-4 bg-port-bg border-t border-port-border">
-              {(() => {
-                const item = items.find(i => i.testId === expanded);
-                if (!item) return null;
-                return renderDetail(item, { results, resultIcon });
-              })()}
             </div>
           )}
 
