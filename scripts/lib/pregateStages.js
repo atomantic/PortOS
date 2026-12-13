@@ -6,7 +6,13 @@ import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './acti
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 import { runStage } from './pregateProcessGroup.js';
 
-const REPO_GUARD_RUNNER = 'server/test/guards/repo.guard.test.js';
+// Aggregate guards that scan the whole checkout. On macOS, linked worktrees'
+// pregates queue these runners for one shared slot instead of overlapping
+// their scans (#22766, #22952).
+const SHARED_SLOT_GUARD_RUNNERS = Object.freeze([
+  'server/test/guards/repo.guard.test.js',
+  'server/test/guards/runtime.guard.test.js',
+]);
 
 /**
  * Suites CI runs that a local run may have to leave to CI, each valued by what
@@ -139,7 +145,7 @@ export function describeStageCommand(stage) {
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
  * environment from scripts/lib/pregateResources.js.
  */
-export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareRepoGuardSlot = false } = {}) {
+export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false } = {}) {
   const base = baseSha ? { CI_BASE_SHA: baseSha } : {};
   const stages = [{
     name: 'hidden-content scan',
@@ -170,7 +176,7 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       files.forEach(file => guardedFiles[scope].add(file));
       stages.push({
         name: `${scope} structural guards`, suite: scope, guard: true, files,
-        sharedTestSlot: shareRepoGuardSlot && files.includes(REPO_GUARD_RUNNER),
+        sharedTestSlot: shareGuardSlot && files.some(file => SHARED_SLOT_GUARD_RUNNERS.includes(file)),
         script: 'run-ci-tests.js', args: [scope],
         env: { ...scopeEnv[scope], ...base, CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]' },
       });
@@ -353,14 +359,15 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
   const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
   const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint } });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
-  const shareRepoGuardSlot = process.platform === 'darwin' && !process.env.CI;
-  // Give the filesystem-heavy runner its own stage in ordinary local plans.
-  // The existing exact-file split removes it from the later unit stage.
-  const localGuardPlan = shareRepoGuardSlot
-    ? { server: { files: [REPO_GUARD_RUNNER] }, client: { files: [] } }
+  const shareGuardSlot = process.platform === 'darwin' && !process.env.CI;
+  // Give the filesystem-heavy aggregate runners their own stage in ordinary
+  // local plans; it holds only the ones the plan selected. The existing
+  // exact-file split removes them from the later unit stage.
+  const localGuardPlan = shareGuardSlot
+    ? { server: { files: [...SHARED_SLOT_GUARD_RUNNERS] }, client: { files: [] } }
     : null;
   const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, skip, databaseEnv,
-    guardPlan: options.full ? guardPlan : localGuardPlan, shareRepoGuardSlot });
+    guardPlan: options.full ? guardPlan : localGuardPlan, shareGuardSlot });
   if (actionlint?.ok) {
     const stage = stages.find(({ suite }) => suite === 'actionlint');
     if (stage) stage.env.PORTOS_PREGATE_ACTIONLINT_BIN = actionlint.bin;
