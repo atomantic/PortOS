@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -18,6 +18,8 @@ vi.mock('./evaluator.js', () => ({ runProsePass: vi.fn() }));
 const { runProsePass } = await import('./evaluator.js');
 const polish = await import('./polish.js');
 const local = await import('./local.js');
+const { wrDraftPath } = await import('./_shared.js');
+const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 
 const {
   scoreEvaluation, computeQualityScore, decideKeepRevert, shouldStopPlateau,
@@ -342,8 +344,8 @@ describe('startPolish runner', () => {
     // d1 got the kept revision; d2 remained active and completely untouched.
     const manifest = await local.getWork(work.id);
     expect(manifest.activeDraftVersionId).toBe(d2);
-    expect(await local.getDraftBody(work.id, d1)).toBe(revisedD1);
-    expect(await local.getDraftBody(work.id, d2)).toBe(editedD2);
+    expect(await getDraftBody(work.id, d1)).toBe(revisedD1);
+    expect(await getDraftBody(work.id, d2)).toBe(editedD2);
 
     // Every snapshot records d1, not d2.
     const snaps = await listSnapshots(work.id);
@@ -393,8 +395,8 @@ describe('startPolish runner', () => {
     expect(terminal.type).toBe('complete');
     expect(frames.find((f) => f.type === 'cycle')?.decision).toBe('revert');
     expect((await local.getWork(work.id)).activeDraftVersionId).toBe(d2);
-    expect(await local.getDraftBody(work.id, d1)).toBe(originalD1);
-    expect(await local.getDraftBody(work.id, d2)).toBe(editedD2);
+    expect(await getDraftBody(work.id, d1)).toBe(originalD1);
+    expect(await getDraftBody(work.id, d2)).toBe(editedD2);
   });
 
   it('aborts cleanly with a conflict SSE frame when the author edits the draft during revision', async () => {
@@ -437,7 +439,7 @@ describe('startPolish runner', () => {
     // Stopped before re-evaluation or cycle 2 (only baseline evaluate, cuts, revise ran).
     expect(runProsePass).toHaveBeenCalledTimes(3);
     // Manual edit survived intact.
-    expect(await local.getDraftBody(work.id, d1)).toBe(manualEdit);
+    expect(await getDraftBody(work.id, d1)).toBe(manualEdit);
 
     await new Promise((r) => setTimeout(r, 0));
     expect(isPolishActive(work.id)).toBe(false);
@@ -490,6 +492,6 @@ describe('startPolish runner', () => {
     });
     expect(frames.some((f) => f.type === 'complete' || f.type === 'cycle' || f.type === 'error')).toBe(false);
     // Revert refused to clobber the author's manual edit.
-    expect(await local.getDraftBody(work.id, d1)).toBe(manualEdit);
+    expect(await getDraftBody(work.id, d1)).toBe(manualEdit);
   });
 });

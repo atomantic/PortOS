@@ -607,6 +607,11 @@ describe('/api/privacy/subjects', () => {
     expect(bogus.status).toBe(400);
   });
 
+  it('rejects a non-UUID subject id on update and delete', async () => {
+    expect((await request(makeApp()).put('/api/privacy/subjects/not-a-uuid').send({ displayName: 'x' })).status).toBe(400);
+    expect((await request(makeApp()).delete('/api/privacy/subjects/not-a-uuid')).status).toBe(400);
+  });
+
   it('updates and deletes a subject', async () => {
     const put = await request(makeApp()).put(`/api/privacy/subjects/${VALID_UUID}`).send({ displayName: 'Renamed' });
     expect(put.status).toBe(200);

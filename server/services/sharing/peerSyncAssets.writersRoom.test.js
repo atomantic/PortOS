@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,9 @@ vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await im
 
 const { __resetBaseHashCacheForTests, conflictJournalStore } = await import('../../lib/conflictJournal.js');
 const { peerFetch } = await import('../../lib/peerHttpClient.js');
-const { createWork, saveDraftBody, snapshotDraft, getDraftBody, getWork, contentHash } = await import('../writersRoom/local.js');
+const { createWork, saveDraftBody, snapshotDraft, getWork, contentHash } = await import('../writersRoom/local.js');
+const { wrDraftPath } = await import('../writersRoom/_shared.js');
+const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 const { diffWorkBodyManifest, mergeWorksFromSync, getWorkForSync } = await import('../writersRoom/sync.js');
 const { listConflicts, resolveConflict } = await import('../conflictJournalResolver.js');
 const { pullMissingWorkBodies } = await import('./peerSyncAssets.js');

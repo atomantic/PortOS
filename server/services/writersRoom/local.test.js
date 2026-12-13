@@ -39,12 +39,14 @@ const {
   countWords, contentHash, buildSegmentIndex,
   listFolders, createFolder, deleteFolder,
   listWorks, countWorks, createWork, getWork, getWorkWithBody, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, setActiveDraft, getDraftBody, ERR_DRAFT_CONFLICT,
+  saveDraftBody, snapshotDraft, setActiveDraft, ERR_DRAFT_CONFLICT,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
   resolveLiveMode, recordLiveModeUsage, recordLiveModeRenderUsage, DEFAULT_LIVE_MODE,
   renderWorkVoiceGuide,
   segmentEvidenceRefs, renderWorkCharacterEvolutions,
 } = local;
+const { wrDraftPath } = await import('./_shared.js');
+const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 
 beforeEach(() => {
   tempRoot = mkdtempSync(join(tmpdir(), 'wr-test-'));

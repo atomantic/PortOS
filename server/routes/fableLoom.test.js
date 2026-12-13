@@ -44,7 +44,6 @@ vi.mock('../services/fableLoom/index.js', () => ({
   weaveEpisode: vi.fn(),
   checkHostedSessionReadiness: vi.fn(),
   createHostedSession: vi.fn(),
-  getHostedSession: vi.fn(),
   updateHostedSession: vi.fn(),
   endHostedSession: vi.fn(),
   planEpisodeProduction: vi.fn(),

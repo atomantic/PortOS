@@ -21,7 +21,7 @@ import {
 import {
   listFolders, createFolder, deleteFolder,
   listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, setActiveDraft, 
+  saveDraftBody, snapshotDraft, setActiveDraft,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
 import {

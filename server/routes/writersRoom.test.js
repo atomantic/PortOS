@@ -16,7 +16,6 @@ vi.mock('../services/writersRoom/local.js', () => ({
   saveDraftBody: vi.fn(async (id, body) => ({ manifest: { id }, body })),
   snapshotDraft: vi.fn(async (id) => ({ id, drafts: [{}, {}] })),
   setActiveDraft: vi.fn(async (id, draftId) => ({ id, activeDraftVersionId: draftId })),
-  getDraftBody: vi.fn(async () => 'draft body text'),
   listExercises: vi.fn(async () => []),
   createExercise: vi.fn(async (data) => ({ id: 'wr-ex-new', ...data })),
   finishExercise: vi.fn(async (id) => ({ id, status: 'finished' })),

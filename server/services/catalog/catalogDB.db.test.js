@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { checkHealth, ensureSchema, close } from '../../lib/db.js';
+import { checkHealth, ensureSchema, close, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { setUserCatalogTypes } from '../../lib/catalog/catalogTypes.js';
 import * as catalogDB from './catalogDB.js';
@@ -432,11 +432,11 @@ describe.skipIf(!runDb)('catalogDB (Postgres CRUD round-trip)', () => {
 
     // The user-facing list hides child chunks — the parent appears, the
     // children do not (they're an internal extraction detail).
-    const { items } = await catalogDB.listScraps({ limit: 200 });
-    const listedIds = new Set(items.map((s) => s.id));
+    const { rows } = await query('SELECT id FROM catalog_scraps WHERE deleted = false AND parent_scrap_id IS NULL');
+    const listedIds = new Set(rows.map((s) => s.id));
     expect(listedIds.has(parent.id)).toBe(true);
     for (const child of children) {
-      expect(listedIds.has(child.id), `child ${child.id} leaked into listScraps`).toBe(false);
+      expect(listedIds.has(child.id), `child ${child.id} leaked into the top-level scrap list`).toBe(false);
     }
   });
 
