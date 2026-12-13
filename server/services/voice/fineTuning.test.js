@@ -365,24 +365,57 @@ describe('fineTuning', () => {
     await expect(access(join(voiceProfilesRoot, PROFILE.id))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('escalates before failing withdrawal and allows a retry after the trainer exits', async () => {
+  it('keeps a trainer visible and cancellable when withdrawal times out, then persists and evicts it on exit', async () => {
     queryMock.mockResolvedValue({ rows: [{ data: PROFILE }] });
     await seedSourceAudio();
     const scripted = useScriptedRunner();
     const { jobId } = await startFineTuningJob({ profileId: PROFILE.id });
     const child = scripted();
     child.kill.mockImplementation(() => true);
+    const onUpdated = vi.fn();
+    fineTuningEvents.on('updated', onUpdated);
+    const cancelled = { id: jobId, status: 'cancelled', error: 'Cancelled during profile deletion', completedAt: expect.any(String) };
+    const draining = { ...cancelled, processActive: true };
+    const settled = { ...cancelled, processActive: false };
+    const update = (job) => ({ profileId: PROFILE.id, job: expect.objectContaining(job) });
+    let watchdog;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const withdrawn = expect(deleteVoiceProfile(PROFILE.id)).rejects.toMatchObject({ code: 'VOICE_TRAINER_STOP_TIMEOUT' });
+      const persisted = new Promise((resolve, reject) => {
+        watchdog = setWatchdog(() => reject(new Error('Terminal sidecar write did not finish')), 5_000);
+        let writes = 0;
+        onSidecarWritten = (path, record) => {
+          if (path === jobRecordPath(jobId) && record.status === 'cancelled' && ++writes === 2) resolve();
+        };
+      });
+      const withdrawn = expect(deleteVoiceProfile(PROFILE.id)).rejects.toMatchObject({ status: 503, code: 'VOICE_TRAINER_STOP_TIMEOUT' });
       await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith('SIGTERM'));
       await vi.advanceTimersByTimeAsync(10_000);
       await withdrawn;
       expect(child.kill).toHaveBeenCalledWith('SIGKILL');
       expect(queryMock.mock.calls.some(([sql]) => sql.startsWith('DELETE'))).toBe(false);
-      await access(jobRecordPath(jobId));
+      expect(await listFineTuningJobs(PROFILE.id)).toMatchObject([draining]);
+      expect(await getFineTuningJobStatus(jobId, PROFILE.id)).toMatchObject(draining);
+      expect(onUpdated).toHaveBeenLastCalledWith(update(draining));
+      await expect(startFineTuningJob({ profileId: PROFILE.id })).rejects.toMatchObject({ code: 'FINE_TUNE_ALREADY_RUNNING' });
+
+      child.kill.mockClear();
+      expect(cancelFineTuningJob(jobId, PROFILE.id)).toMatchObject({ ok: true, job: draining });
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+      // A trainer can report success while its stdout drains. The cancellation must win.
+      child.emitFrames({ stage: 'completed' });
+      child.exit(null, 'SIGTERM');
+      expect(onUpdated).toHaveBeenLastCalledWith(update(settled));
+      await persisted;
+      expect(JSON.parse(await readFile(jobRecordPath(jobId), 'utf8'))).toMatchObject(cancelled);
+      await vi.advanceTimersByTimeAsync(SSE_CLEANUP_DELAY_MS + 100);
+      await expect(getFineTuningJobStatus(jobId)).rejects.toMatchObject({ code: 'JOB_NOT_FOUND' });
+      expect(await getFineTuningJobStatus(jobId, PROFILE.id)).toMatchObject(settled);
     } finally {
-      child.exit(null, 'SIGKILL');
+      clearWatchdog(watchdog);
+      onSidecarWritten = null;
+      fineTuningEvents.off('updated', onUpdated);
+      child.exit(null, 'SIGTERM');
       vi.useRealTimers();
     }
     await expect(deleteVoiceProfile(PROFILE.id)).resolves.toEqual({ id: PROFILE.id });

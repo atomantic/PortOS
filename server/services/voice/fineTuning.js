@@ -109,6 +109,7 @@ const isJobRecord = (record) => Boolean(
 // finalize latch) that cannot — and must not — be serialized.
 const serializableJob = ({
   child: _child,
+  cancelEscalation: _cancelEscalation,
   persistChain: _persistChain,
   finalized: _finalized,
   withdrawn: _withdrawn,
@@ -213,6 +214,11 @@ async function loadJob(jobId, profileId) {
   return value;
 }
 
+const persistFinalizedJob = (jobState) => {
+  // Keep the entry discoverable by withdrawal until its final write has drained.
+  void persistJob(jobState).then(() => closeJobAfterDelay(activeJobs, jobState.id));
+};
+
 /**
  * Persist the terminal state, then evict the in-memory entry after the SSE
  * grace window so a status poll racing completion still hits memory while the
@@ -222,8 +228,9 @@ async function loadJob(jobId, profileId) {
 const finalizeJob = (jobState) => {
   if (jobState.finalized) return;
   jobState.finalized = true;
-  // Keep the entry discoverable by withdrawal until its final write has drained.
-  void persistJob(jobState).then(() => closeJobAfterDelay(activeJobs, jobState.id));
+  clearTimeout(jobState.cancelEscalation);
+  // Withdrawal owns persistence and eviction while it is stopping the trainer.
+  if (!jobState.withdrawn) persistFinalizedJob(jobState);
 };
 
 // Busy until the child has exited (`finalizeJob`), not merely until the status
@@ -480,7 +487,7 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
           // written. Step/loss progress deliberately is not persisted: it
           // arrives every step and is worthless once the process is gone.
           persistJob(jobState);
-        } else if (event.stage === 'completed') {
+        } else if (event.stage === 'completed' && jobState.status === 'running') {
           jobState.status = 'completed';
           jobState.progress = 100;
           jobState.completedAt = new Date().toISOString();
@@ -580,8 +587,16 @@ export function cancelFineTuningJob(jobId, profileId) {
   }
   if (job.status === 'running') {
     Object.assign(job, { status: 'cancelled', error: 'Cancelled by user', completedAt: new Date().toISOString() });
-    if (job.child) killWithEscalation(job.child, { label: 'voice fine-tune', stillRunning: () => !job.finalized });
     publishJob(job);
+  }
+  if (job.status === 'cancelled' && job.child && !job.finalized && !job.cancelEscalation) {
+    job.cancelEscalation = killWithEscalation(job.child, {
+      label: 'voice fine-tune',
+      stillRunning: () => {
+        job.cancelEscalation = null;
+        return !job.finalized;
+      },
+    });
   }
   return { ok: true, jobId, status: job.status, job: publicJob(job) };
 }
@@ -590,6 +605,8 @@ async function stopTrainer(job, { graceMs, timeoutMs }) {
   const child = job.child;
   if (!child || job.finalized) return;
 
+  clearTimeout(job.cancelEscalation);
+  job.cancelEscalation = null;
   let onClose;
   let timeout;
   let escalation;
@@ -617,10 +634,25 @@ async function stopTrainer(job, { graceMs, timeoutMs }) {
 /** Withdraw all live and flushing jobs before their profile directory is removed. */
 export async function cancelActiveJobsForProfile(profileId) {
   const jobs = [...activeJobs.values()].filter(job => job.profileId === profileId);
-  for (const job of jobs) job.withdrawn = true;
+  const liveJob = jobs.find(job => !job.finalized);
+  if (liveJob) {
+    liveJob.withdrawn = true;
+    if (liveJob.status !== 'cancelled') {
+      Object.assign(liveJob, { status: 'cancelled', error: 'Cancelled during profile deletion', completedAt: new Date().toISOString() });
+    }
+    try {
+      await stopTrainer(liveJob, { graceMs: WITHDRAWAL_TERM_GRACE_MS, timeoutMs: WITHDRAWAL_CLOSE_TIMEOUT_MS });
+    } catch (err) {
+      // The profile survives a failed stop, so resume persisting its job state.
+      liveJob.withdrawn = false;
+      if (liveJob.finalized) persistFinalizedJob(liveJob);
+      else void persistJob(liveJob);
+      throw err;
+    }
+  }
 
+  for (const job of jobs) job.withdrawn = true;
   await Promise.all(jobs.map(async (job) => {
-    await stopTrainer(job, { graceMs: WITHDRAWAL_TERM_GRACE_MS, timeoutMs: WITHDRAWAL_CLOSE_TIMEOUT_MS });
     await job.persistChain;
     activeJobs.delete(job.id);
   }));
