@@ -245,6 +245,8 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect(rest.nextCursor).toBeNull();
 
     await expect(listNotifications({ accountId: account.id, cursor: 'not-a-cursor' })).rejects.toMatchObject({ status: 400 });
+    // The cursor the server itself emits is accepted.
+    expect((await listNotifications({ accountId: account.id, view: 'all', limit: 2 })).nextCursor).toMatch(/^[\w-]+$/);
   });
 
   it('identifies current review recipients for the reading login only and never guesses from unrelated teams', async () => {

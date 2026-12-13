@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../services/apiGithub.js', () => ({
   clearFinishedGitHubNotifications: api.clearFinishedGitHubNotifications,
   getGitHubAccounts: api.getGitHubAccounts,
+  getGitHubNotification: vi.fn(),
   getGitHubNotifications: api.getGitHubNotifications,
   syncGitHubNotifications: api.syncGitHubNotifications,
 }));

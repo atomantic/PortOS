@@ -875,6 +875,70 @@ describe('GitHub inbox tab', () => {
     await waitFor(() => expect(mock.clearFinishedGitHubNotifications).toHaveBeenCalledWith(null));
   });
 
+  describe('after a server-side change', () => {
+    const rowAt = (threadId, title, day) => ({ ...NOTIFICATION, threadId, title, updatedAt: `2026-10-${day}T10:00:00.000Z` });
+    const newest = rowAt('103', 'Newest change', '03');
+    const middle = rowAt('102', 'Middle change', '02');
+    const oldest = rowAt('101', 'Oldest change', '01');
+    const changed = () => act(async () => socket.emit('github:notifications:changed', { accountId: 'github-com' }));
+
+    it('removes a row the server no longer lists, and an emptied view reads as clear', async () => {
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest, middle], nextCursor: null, sync: {} });
+      await renderInbox();
+      expect(await screen.findByText('Middle change')).toBeTruthy();
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest], nextCursor: null, sync: {} });
+      await changed();
+      await waitFor(() => expect(screen.queryByText('Middle change')).toBeNull());
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, sync: {} });
+      await changed();
+      expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
+    });
+
+    it('empties the list after Mark finished or read done, which only the changed event refreshes', async () => {
+      mock.getGitHubNotifications.mockResolvedValue({
+        notifications: [newest, middle], nextCursor: null, counts: { clearable: 2 }, sync: {},
+      });
+      mock.clearFinishedGitHubNotifications.mockResolvedValue({ cleared: 2, failed: 0 });
+      await renderInbox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark 2 finished or read done' }));
+      await waitFor(() => expect(mock.clearFinishedGitHubNotifications).toHaveBeenCalled());
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, counts: { clearable: 0 }, sync: {} });
+      await changed();
+      expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
+    });
+
+    it('keeps a row collapsing after Done when the changed event refreshes the list mid-collapse', async () => {
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest, middle], nextCursor: null, sync: {} });
+      mock.applyGitHubNotificationAction.mockResolvedValue({ ...middle, state: 'done', unread: false });
+      await renderInbox();
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Done' }))[1]);
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest], nextCursor: null, sync: {} });
+      await changed();
+      await waitFor(() => expect(screen.queryByText('Middle change')).toBeNull());
+      expect(screen.getByText('Newest change')).toBeTruthy();
+    });
+
+    it('keeps rows from a loaded later page, and corrects one whose action fails because it left the view', async () => {
+      mock.getGitHubNotifications.mockImplementation(async ({ cursor }) => (cursor
+        ? { notifications: [oldest], nextCursor: null }
+        : { notifications: [newest, middle], nextCursor: 'page-2', sync: {} }));
+      await renderInbox();
+      fireEvent.click(await screen.findByRole('button', { name: /Load more/ }));
+      expect(await screen.findByText('Oldest change')).toBeTruthy();
+      await changed();
+      await waitFor(() => expect(mock.getGitHubNotifications.mock.calls.filter(([args]) => !args.cursor).length).toBeGreaterThanOrEqual(3));
+      expect(screen.getByText('Oldest change')).toBeTruthy();
+
+      // The server moved the later-page row out of the view; acting on it fails, then the row is re-read.
+      mock.applyGitHubNotificationAction.mockRejectedValue(new Error('Notification already done'));
+      mock.getGitHubNotification.mockResolvedValue({ ...oldest, state: 'done', unread: false });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Done' }).at(-1));
+      await waitFor(() => expect(screen.queryByText('Oldest change')).toBeNull());
+      expect(mock.getGitHubNotification).toHaveBeenCalledWith('github-com', '101', expect.objectContaining({ silent: true }));
+      expect(screen.getByText('Newest change')).toBeTruthy();
+    });
+  });
+
   it('offers Resolve with agent on every open row, runs it on the picked agent, and says why when it cannot', async () => {
     mock.getProviders.mockResolvedValue({ providers: [{ id: 'example-provider', name: 'Example Provider', type: 'cli', enabled: true, models: ['example-model'], defaultModel: 'example-model' }] });
     mock.getGitHubNotifications.mockResolvedValue({

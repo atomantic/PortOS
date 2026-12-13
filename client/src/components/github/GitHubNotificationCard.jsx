@@ -94,7 +94,7 @@ const automationRuleLink = (notification, ruleKind = notification.ruleKind) => {
 };
 
 /** The same source-owned controls in the GitHub inbox and central Actions queue. */
-export default function GitHubNotificationCard({ notification: sourceNotification, accountLabel, busy: disabled = false, onUpdated, detailTo }) {
+export default function GitHubNotificationCard({ notification: sourceNotification, accountLabel, busy: disabled = false, onUpdated, onActionFailed, detailTo }) {
   const [localUpdate, setLocalUpdate] = useState(null);
   const notification = localUpdate?.source === sourceNotification ? localUpdate.notification : sourceNotification;
   const [pending, setPending] = useState(false);
@@ -120,6 +120,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
       ? resolveGitHubNotificationWithAgent(row.accountId, row.threadId, run)
       : applyGitHubNotificationAction(row.accountId, row.threadId, action)).catch(() => null);
     if (updated) applyUpdate(row, updated);
+    else onActionFailed?.(row);
     return Boolean(updated);
   });
   const [reviewing, setReviewing] = useState(false);
