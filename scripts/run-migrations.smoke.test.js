@@ -70,8 +70,10 @@ async function runScratchChild({ rootDir, mode, closedPort, args = [FILE_MIGRATI
       : `failed after ${elapsedMs}ms (exit ${error.code ?? 'none'}, signal ${error.signal ?? 'none'})`;
     const lastStage = lines(error.stdout, 'migration-smoke: ').at(-1) ?? 'none';
     const lastMigration = lines(error.stdout, '✅ Migration applied: ').at(-1) ?? 'none';
+    // A migration that started and never finished is the one holding the deadline.
+    const lastStarted = lines(error.stdout, '🔄 Running migration: ').at(-1) ?? 'none';
     throw new Error(
-      `migration smoke (${mode}) ${failed}. Last completed stage: ${lastStage}. Last applied migration: ${lastMigration}.\n`
+      `migration smoke (${mode}) ${failed}. Last completed stage: ${lastStage}. Last applied migration: ${lastMigration}. Last started migration: ${lastStarted}.\n`
         + (error.stderr?.trim().slice(-4000) || error.message),
     );
   }
@@ -112,9 +114,10 @@ it('reports a slow child timeout and removes its scratch root', async () => {
       args: ['-e', [
         "require('node:fs').writeFileSync(process.env.PORTOS_DATA_ROOT + '/in-progress', 'started')",
         "console.log('migration-smoke: scratch seed (1ms)')",
+        "console.log('🔄 Running migration: 999-slow.js')",
         'setInterval(() => {}, 1000)',
       ].join('\n')],
-    })).rejects.toThrow(/timed out after \d+ms \(deadline 5000ms, signal SIGKILL\).*Last completed stage: scratch seed/);
+    })).rejects.toThrow(/timed out after \d+ms \(deadline 5000ms, signal SIGKILL\).*Last completed stage: scratch seed.*Last started migration: 999-slow\.js/);
     expect(existsSync(join(rootDir, 'in-progress'))).toBe(true);
   });
   expect(existsSync(scratch)).toBe(false);

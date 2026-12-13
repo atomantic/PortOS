@@ -229,6 +229,8 @@ export async function runMigrations({
   }
 }
 
+const SLOW_MIGRATION_MS = 500;
+
 async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, scratchFastWrites }) {
   let phaseStarted = performance.now();
   const finishPhase = (name) => {
@@ -317,11 +319,15 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
     }
 
     console.log(`🔄 Running migration: ${file}`);
+    const migrationStarted = performance.now();
     await migration.up({ rootDir, migrationsDir });
     applied.push(file);
     await persistAppliedList();
     ran++;
     console.log(`✅ Migration applied: ${file}`);
+    // The file-migrations phase is one stage for every migration; naming the slow ones shows what consumed its time.
+    const migrationMs = Math.round(performance.now() - migrationStarted);
+    if (migrationMs >= SLOW_MIGRATION_MS) onPhaseComplete?.(`slow migration ${file}`, migrationMs);
   }
 
   if (ran === 0) {

@@ -50,8 +50,9 @@ const PYTHON_PROBE = 'import ssl, ctypes, sqlite3';
 
 let statusCache = null; // { at, value }
 const homebrewJob = { label: 'A Homebrew job', usesHomebrew: true };
+let lastLease = null;
 const jobOptions = {
-  reserve: () => acquireSoftwareJob('homebrew', homebrewJob),
+  reserve: () => (lastLease = acquireSoftwareJob('homebrew', homebrewJob)),
   recordMaintenance: recordSoftwareMaintenance,
 };
 let jobs = createSoftwareJobRunner(jobOptions);
@@ -544,6 +545,9 @@ export const __testing = {
     statusCache = null;
     activePackages = null;
     lastResult = null;
+    // The reservation lives in a module-level lock a fresh runner does not own; free a job a test left in flight.
+    lastLease?.release();
+    lastLease = null;
     jobs = createSoftwareJobRunner(jobOptions);
   },
   getJob: () => getJobs().job,
