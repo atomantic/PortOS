@@ -103,22 +103,16 @@ export function BrowserSidebar({ status }) {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-gray-400 text-sm">CDP Port</span>
-            <span className="text-sm font-mono text-white">{status?.config?.cdpPort || '-'}</span>
+            <span className="text-sm font-mono text-white">{status?.cdpPort || status?.config?.cdpPort || '-'}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-gray-400 text-sm">Health Port</span>
-            <span className="text-sm font-mono text-white">{status?.config?.healthPort || '-'}</span>
+            <span className="text-sm font-mono text-white">{status?.healthPort || status?.config?.healthPort || '-'}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-gray-400 text-sm">Mode</span>
             <span className={`text-sm font-medium ${(status?.headless ?? status?.config?.headless) === false ? 'text-port-warning' : 'text-port-success'}`}>
               {(status?.headless ?? status?.config?.headless) === false ? 'Headed (visible)' : 'Headless'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-gray-400 text-sm">Auto-connect</span>
-            <span className={`text-sm font-medium ${status?.config?.autoConnect ? 'text-port-success' : 'text-gray-500'}`}>
-              {status?.config?.autoConnect ? 'Yes' : 'No'}
             </span>
           </div>
           <div className="flex items-center justify-between">

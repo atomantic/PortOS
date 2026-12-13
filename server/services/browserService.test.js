@@ -802,10 +802,13 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    // The fake CDP listens on an ephemeral saved port, which only an isolated server honours.
+    vi.stubEnv('PORTOS_SHARED_SIDECARS', '0');
     tempRoot = createTempDataRoot('portos-browser-pin-');
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.doUnmock('../lib/fileUtils.js');
     await fake?.stop();
     fake = null;
@@ -1044,6 +1047,34 @@ describe('read-only browser observation', () => {
       process: { status: 'online' },
       pages: [],
     });
+  });
+
+  it('ignores saved CDP and health ports on a shared-sidecar install but honours them when isolated', async () => {
+    const previous = process.env.PORTOS_SHARED_SIDECARS;
+    try {
+      const service = await import('./browserService.js');
+      await service.saveConfig({ cdpPort: 6100, healthPort: 6101 });
+      process.env.PORTOS_SHARED_SIDECARS = '1';
+      const shared = await service.getHealthStatus();
+      expect(probe.mock.calls.find(([url]) => url.endsWith('/health'))[0]).toBe('http://127.0.0.1:5557/health');
+      expect(shared).toMatchObject({ healthPort: 5557, cdpPort: 5556 });
+      probe.mockClear();
+      await service.getOpenPages();
+      expect(probe.mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1:5556/json/list']);
+      process.env.PORTOS_SHARED_SIDECARS = '0';
+      probe.mockClear();
+      await service.getHealthStatus();
+      expect(probe.mock.calls.find(([url]) => url.endsWith('/health'))[0]).toBe('http://127.0.0.1:6101/health');
+    } finally {
+      if (previous === undefined) delete process.env.PORTOS_SHARED_SIDECARS;
+      else process.env.PORTOS_SHARED_SIDECARS = previous;
+    }
+  });
+
+  it('still loads a stored config that carries the retired autoConnect key', async () => {
+    await writeFile(join(tempRoot, 'browser-config.json'), JSON.stringify({ autoConnect: false, headless: true }));
+    const service = await import('./browserService.js');
+    expect(await service.getConfig()).toMatchObject({ headless: true });
   });
 
   it('uses the IPv4 health listener for IPv6 CDP and rejects incomplete health data', async () => {

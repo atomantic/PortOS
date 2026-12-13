@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { browserExecutablePath, deriveMacAppBundleFromChromePath } from '../lib/browserConfig.js';
+import { PORTS } from '../lib/ports.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 import { getConfig, getHealthStatus } from './browserService.js';
@@ -23,7 +24,7 @@ const COMMAND_TIMEOUT_MS = 5000;
 const RELEASE_TIMEOUT_MS = 10000;
 const RELEASE_TTL_MS = 6 * 60 * 60 * 1000;
 const RELEASE_RETRY_MS = 15 * 60 * 1000;
-const CONFIG_KEYS = ['cdpHost', 'cdpPort', 'healthPort', 'headless', 'chromePath', 'macAppBundle', 'userDataDir', 'downloadDir', 'autoConnect'];
+const CONFIG_KEYS = ['cdpHost', 'cdpPort', 'healthPort', 'headless', 'chromePath', 'macAppBundle', 'userDataDir', 'downloadDir'];
 const releaseCache = new Map();
 
 export function compareChromeVersions(a, b) {
@@ -91,9 +92,8 @@ function createBrowserUpdateReader({
     try {
       const [config, process] = await Promise.all([readConfig({ strict: true }), readProcess()]);
       if (process?.exists === false || process?.status === 'stopped') return { state: 'stopped' };
-      if (process?.status !== 'online' || !Number.isInteger(process.pid) || !LOCAL_HOSTS.has(config?.cdpHost)
-        || !validPort(config.healthPort)) return { state: 'unverified' };
-      if (await findListener(config.healthPort) !== String(process.pid)) return { state: 'unverified' };
+      if (process?.status !== 'online' || !Number.isInteger(process.pid) || !LOCAL_HOSTS.has(config?.cdpHost)) return { state: 'unverified' };
+      if (await findListener(PORTS.CDP_HEALTH) !== String(process.pid)) return { state: 'unverified' };
       const health = await readHealth({ strict: true });
       if (!health?.connected || typeof health.headless !== 'boolean' || !LOCAL_HOSTS.has(health.cdpHost)
         || !validPort(health.cdpPort)) return { state: 'unverified' };
@@ -129,7 +129,7 @@ function createBrowserUpdateReader({
       const publishedVersions = includePublished ? Object.fromEntries(await Promise.all(['mac_arm64', 'mac'].map(async target => [target,
         await Promise.resolve().then(() => readRelease(channel, target)).catch(() => null)]))) : null;
       const [again, finalPid, finalSupervisor, finalHealth, finalConfig, finalProcess, finalPlist, afterStamp, finalExecutable] = await Promise.all([
-        readVersion(health), findListener(health.cdpPort), findListener(config.healthPort), readHealth({ strict: true }),
+        readVersion(health), findListener(health.cdpPort), findListener(PORTS.CDP_HEALTH), readHealth({ strict: true }),
         readConfig({ strict: true }), readProcess(), readPlist(), fileStamp(stampPaths),
         command('/bin/ps', ['-p', pid, '-o', 'comm=']).then(result => canonical(result.stdout.trim())),
       ]);
@@ -150,7 +150,7 @@ function createBrowserUpdateReader({
       if (includeProof) {
         result.supervisorPid = process.pid;
         result.proof = createHash('sha256').update(JSON.stringify({ pid, supervisor: process.pid,
-          endpoint: [health.cdpHost, health.cdpPort, config.healthPort], headless: health.headless,
+          endpoint: [health.cdpHost, health.cdpPort, PORTS.CDP_HEALTH], headless: health.headless,
           config: CONFIG_KEYS.map(key => [key, config[key]]), configuredExecutable, configuredBundle, processPath, bundleId: plist.CFBundleIdentifier,
           runningVersion, installedVersion, stamp: beforeStamp })).digest('hex');
       }

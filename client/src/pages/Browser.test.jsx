@@ -47,7 +47,7 @@ beforeEach(() => {
   api.getBrowserStatus.mockResolvedValue(disconnected);
   api.getBrowserUpdatePreflight.mockResolvedValue({ state: 'current', runningVersion: '156.0.8078.74', installedVersion: '156.0.8078.74', ticket });
   api.getBrowserLogs.mockResolvedValue({ stderr: 'Chrome binary not found' });
-  api.getBrowserConfig.mockResolvedValue({ cdpPort: 5556, healthPort: 5557, cdpHost: '127.0.0.1', headless: false, autoConnect: true });
+  api.getBrowserConfig.mockResolvedValue({ cdpPort: 5556, healthPort: 5557, cdpHost: '127.0.0.1', headless: false });
 });
 
 it.each([true, false])('reserves the Open URL card while checking connectivity (connected: %s)', async connected => {
@@ -174,6 +174,53 @@ describe('Browser recovery', () => {
     expect(await screen.findByText('Host control requires an operator session.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restart unavailable' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Restart without version verification' })).not.toBeInTheDocument();
+  });
+
+  it('shows the sidecar ports read-only on a shared install and editable on an isolated server', async () => {
+    const user = userEvent.setup();
+    api.getBrowserConfig.mockResolvedValue({ cdpPort: 6100, healthPort: 6101, cdpHost: '127.0.0.1', headless: false, autoConnect: true });
+    const view = render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Edit configuration' }));
+    const cdpPort = await screen.findByLabelText('CDP Port');
+    expect(cdpPort).toHaveAttribute('readonly');
+    expect(cdpPort).toHaveValue('5556');
+    expect(screen.getByLabelText('Health Port')).toHaveValue('5557');
+    expect(screen.getByLabelText('CDP Host')).toHaveAttribute('readonly');
+    expect(screen.queryByText(/Auto-connect/)).not.toBeInTheDocument();
+    view.unmount();
+
+    api.getBrowserStatus.mockResolvedValue({ ...disconnected, process: { status: 'isolated' } });
+    render(<BrowserPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Config' }));
+    expect(await screen.findByLabelText('CDP Port')).not.toHaveAttribute('readonly');
+    expect(screen.getByLabelText('CDP Port')).toHaveValue(6100);
+    expect(screen.getByLabelText('CDP Host')).not.toHaveAttribute('readonly');
+  });
+
+  it('shows the server message with Retry when logs or config fail to load', async () => {
+    const user = userEvent.setup();
+    api.getBrowserLogs.mockRejectedValueOnce(new Error('PM2 unavailable'));
+    api.getBrowserConfig.mockRejectedValueOnce(new Error('Config unreadable'));
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Show logs' }));
+    expect(await screen.findByText(/Could not load browser logs — PM2 unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading logs')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Chrome binary not found')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit configuration' }));
+    expect(await screen.findByText(/Could not load browser config — Config unreadable/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('checkbox', { name: 'Headless mode' })).toBeInTheDocument();
+  });
+
+  it('opens a quick link through the same path as the URL form', async () => {
+    api.getBrowserStatus.mockResolvedValue({ ...disconnected, connected: true });
+    api.navigateBrowser.mockResolvedValue({ id: 'tab-1', url: 'https://outlook.office.com/mail/', title: 'Mail' });
+    render(<BrowserPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Outlook' }));
+    expect(api.navigateBrowser).toHaveBeenCalledWith('https://outlook.office.com/mail/', { silent: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Opened https://outlook.office.com/mail/'));
   });
 
   it('allows a failed initial status request to be retried without offering a blind launch', async () => {

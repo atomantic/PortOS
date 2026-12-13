@@ -42,6 +42,10 @@ address in the browser config. When an isolated server has a custom CDP
 address only, browser health reads the CDP listener directly. Managing the
 install's browser process through PM2 requires sharing.
 
+On a shared-sidecar install the server always probes the browser at `PORTS.CDP`
+and `PORTS.CDP_HEALTH` on `127.0.0.1`; the saved `cdpPort`, `healthPort` and
+`cdpHost` in the browser config apply only to an isolated server.
+
 ## PortOS Port Allocations
 
 | Port | Process | Label | Description |
