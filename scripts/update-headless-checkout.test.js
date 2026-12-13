@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, rmSyn
 import { join } from 'path';
 import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
-  REPO_ROOT, WINDOWS, makeSandbox, pm2Calls, productionApps, runUpdate, registerUpdateFixtures,
+  REPO_ROOT, WINDOWS, makeSandbox, pm2Calls, productionApps, runUpdate, registerUpdateFixtures, updateOutcome,
 } from './lib/updateHeadlessFixtures.js';
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependencies', () => {
@@ -62,7 +62,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
 
   it('still pulls and updates when the target supports the runtime', () => {
     const { repo, aheadSha } = sandboxes.cleanAhead;
-    expect(results.cleanAhead.status, results.cleanAhead.stdout).toBe(0);
+    expect(results.cleanAhead.status, updateOutcome(results.cleanAhead)).toBe(0);
     expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()).toBe(aheadSha);
   });
 
@@ -71,7 +71,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
 
   it('builds and verifies a real code-only update without any workspace installs', () => {
     const box = sandboxes.cleanAhead;
-    expect(results.cleanAhead.status, results.cleanAhead.stdout).toBe(0);
+    expect(results.cleanAhead.status, updateOutcome(results.cleanAhead)).toBe(0);
     expect(dependencyCalls(box)).toEqual(['rebuild server', 'root run build', 'health']);
     expect(pm2Calls(box).filter(call => call.startsWith('start '))).toHaveLength(1);
     expect(results.cleanAhead.stdout).toContain('STEP:npm-install:done:Verified existing workspace dependencies');
@@ -159,7 +159,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     });
     try {
       const result = await runUpdate(box);
-      expect(result.status, result.stdout).toBe(0);
+      expect(result.status, updateOutcome(result)).toBe(0);
       expect(installCalls(box)).toEqual(['server install --no-save']);
       expect(result.stdout).toContain('🧹 server package-lock.json changed in this update — clean reinstall (wiping node_modules)');
       expect(result.stdout).not.toContain('🧹 client ');
@@ -200,7 +200,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
       }
 
       const result = await runUpdate(box, { automatic: true });
-      expect(result.status, result.stdout).toBe(0);
+      expect(result.status, updateOutcome(result)).toBe(0);
       expect(installCalls(box)).toEqual(expected.map(label => `${label} install --no-save`));
       expect(JSON.parse(readFileSync(pg, 'utf8')).version).toBe('0.0.0');
       const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
@@ -219,7 +219,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     const box = await makeSandbox({ failAfterDelete: false, verified: true, originAhead: true });
     try {
       const result = await runUpdate(box, { automatic: true, localHead: box.headSha });
-      expect(result.status, result.stdout).toBe(0);
+      expect(result.status, updateOutcome(result)).toBe(0);
       expect(result.stdout).toContain('Using the checked-out revision without pulling');
       expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
       for (const step of ['npm-install', 'migrations', 'build', 'verify']) {
@@ -241,7 +241,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     try {
       installMarker(box);
       const result = await runUpdate(box); // manual/deferred path intentionally stops first
-      expect(result.status, result.stdout).not.toBe(0);
+      expect(result.status, updateOutcome(result)).not.toBe(0);
       expect(result.stdout).toContain('An existing rebase or patch application must be resolved before updating');
       expect(pm2Calls(box)).toEqual([]);
       expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
