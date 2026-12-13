@@ -285,7 +285,17 @@ export function invalidateUnansweredThreadsCache() {
  * Results are cached for DETECTION_CACHE_TTL_MS per detection window; a failed
  * pass is never cached.
  */
-export async function findUnansweredTribeThreads({
+export async function findUnansweredTribeThreads(opts = {}) {
+  return (await findUnansweredTribeOutreach(opts)).threads;
+}
+
+/**
+ * Same detection as `findUnansweredTribeThreads`, plus `skippedScopes`
+ * (`[{ source, reason }]`): every source whose scan was abandoned (a failed read,
+ * or more rows than the bounded paging reaches), so a caller can say so instead of
+ * showing a silently shorter list.
+ */
+export async function findUnansweredTribeOutreach({
   withinDays = DEFAULT_WITHIN_DAYS,
   staleAfterHours = DEFAULT_STALE_HOURS,
   limit = DEFAULT_LIMIT,
@@ -301,8 +311,37 @@ export async function findUnansweredTribeThreads({
       });
     detectionCache = entry;
   }
-  const threads = await detectionCache.promise;
-  return threads.slice(0, Math.max(0, limit));
+  const { threads, skippedScopes } = await detectionCache.promise;
+  return { threads: threads.slice(0, Math.max(0, limit)), skippedScopes };
+}
+
+const EVENT_PAGE_SIZE = 2000; // listEvents' own per-query ceiling
+const MAX_EVENT_PAGES = 5;
+
+/**
+ * One scope's events of one kind, newest first, paged backwards by `happenedAt`
+ * (`to` is exclusive) so a busy source is read instead of abandoned. `truncated`
+ * means the page budget ran out with rows still left — the caller must treat the
+ * scope as unverifiable rather than use a partial list.
+ */
+async function fetchScopeKind(listEvents, filter, kind, from) {
+  const events = [];
+  const seen = new Set();
+  let to;
+  for (let page = 0; page < MAX_EVENT_PAGES; page++) {
+    const rows = await listEvents({ ...filter, from, to, kind, limit: EVENT_PAGE_SIZE });
+    for (const ev of rows) {
+      if (ev.id != null) {
+        if (seen.has(ev.id)) continue;
+        seen.add(ev.id);
+      }
+      events.push(ev);
+    }
+    if (rows.length < EVENT_PAGE_SIZE) return { events, truncated: false };
+    // +1ms: `to` is exclusive and rows sharing the oldest millisecond must not be lost (deduped by id above).
+    to = new Date(Date.parse(rows[rows.length - 1].happenedAt) + 1).toISOString();
+  }
+  return { events, truncated: true };
 }
 
 /** One full detection pass — the uncached, unsliced scan behind the cache above. */
@@ -314,7 +353,7 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
   ]);
 
   const ctx = await loadResolverContext().catch(() => null);
-  if (!ctx) return [];
+  if (!ctx) return { threads: [], skippedScopes: [] };
   const now = Date.now();
   const withinMs = withinDays * DAY_MS;
   // Per-account two-way gate: which chat sources to scan source-wide, which email
@@ -329,10 +368,9 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
   const nameById = new Map((ctx.people || []).map((p) => [p.id, p.name]));
   // No non-external Tribe people → nothing to nudge about; skip the timeline scan.
   const hasTribe = (ctx.people || []).some((p) => p.ring && p.ring !== 'external');
-  if (!hasTribe) return [];
+  if (!hasTribe) return { threads: [], skippedScopes: [] };
 
   const from = new Date(now - withinMs).toISOString();
-  const EVENT_CAP = 2000;
   const received = [];
   const sent = [];
   // Fetch one scope's received + sent turns under its OWN cap, failing CLOSED.
@@ -349,17 +387,23 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
   // `received` — reporting an answered thread as unanswered. Better no nudge for
   // that (very heavy) scope than a false one. (received-cap is a false-negative
   // only, but skip either to be safe.)
+  const skippedScopes = [];
   const fetchScope = (label, filter) =>
     Promise.all([
-      listEvents({ ...filter, from, kind: 'message.received', limit: EVENT_CAP }),
-      listEvents({ ...filter, from, kind: 'message.sent', limit: EVENT_CAP }),
+      fetchScopeKind(listEvents, filter, 'message.received', from),
+      fetchScopeKind(listEvents, filter, 'message.sent', from),
     ]).then(([r, s]) => {
-      if (r.length >= EVENT_CAP || s.length >= EVENT_CAP) {
-        console.warn(`🤝 Skipping ${label} outreach scan — timeline query hit the ${EVENT_CAP}-row cap (can't verify reply state)`);
+      if (r.truncated || s.truncated) {
+        console.log(`🤝 Skipping ${label} outreach scan — more than ${EVENT_PAGE_SIZE * MAX_EVENT_PAGES} timeline rows in the window (can't verify reply state)`);
+        skippedScopes.push({ source: label, reason: `more than ${EVENT_PAGE_SIZE * MAX_EVENT_PAGES} messages in the last ${withinDays} days` });
         return;
       }
-      received.push(...r); sent.push(...s);
-    }).catch(() => { /* partial read → drop this scope to avoid false nudges */ });
+      received.push(...r.events); sent.push(...s.events);
+    }).catch((err) => {
+      // partial read → drop this scope to avoid false nudges, and say so
+      console.warn(`🤝 Skipping ${label} outreach scan — timeline read failed: ${err.message}`);
+      skippedScopes.push({ source: label, reason: `timeline read failed: ${err.message}` });
+    });
 
   // Chat sources are queried source-wide (both directions carry the same source,
   // and their conversation keys are globally unique). Email accounts are queried
@@ -410,7 +454,7 @@ async function detectUnansweredTribeThreads({ withinDays, staleAfterHours }) {
     withinMs,
   });
   console.log(`🤝 Outreach scan: ${threads.length} unanswered thread(s) from ${received.length} inbound turn(s) in ${Date.now() - now}ms`);
-  return threads;
+  return { threads, skippedScopes };
 }
 
 // Map one timeline event to a synthetic message (buildThreadContext /
@@ -516,7 +560,7 @@ async function generateOutreachDraftImpl({
     threadId: (chatGuid || conversationId) ? undefined : (threadId || undefined),
     handle: (chatGuid || conversationId || threadId) ? undefined : (handle || undefined),
     limit: 200,
-  }).catch(() => []);
+  });
 
   requireNonGoogleWorkspaceSource(source, ...(convoEvents || []).map(ev => ev.source));
   const sorted = (convoEvents || [])
@@ -560,7 +604,7 @@ async function generateOutreachDraftImpl({
   // for the SAME conversation + inbound instead of regenerating. (A newer inbound
   // has a different lastInboundAt and was already rejected above as stale.)
   if (conversationKey) {
-    const existing = (await listDrafts().catch(() => []))
+    const existing = (await listDrafts())
       .find((d) => d.generatedBy === 'tribe-outreach'
         && d.conversationKey === conversationKey
         && d.lastInboundAt === lastInboundAt
@@ -583,13 +627,12 @@ async function generateOutreachDraftImpl({
     // Channel-appropriate template: casual/no-signoff for chat, greeting+signoff for
     // email (Gmail threads now reach here via #2796).
     templateOverride: outreachTemplateForSource(source),
-  }).catch((err) => {
-    console.error(`❌ Outreach draft generation failed: ${err.message}`);
-    return null;
   });
+  // The provider's own error (message, status, code) propagates untouched; only an
+  // empty successful reply is refused here.
   const body = aiResult?.body;
   if (!body) {
-    throw new ServerError('Could not generate an outreach draft — check your reply provider in Comms → Config', { status: 502 });
+    throw new ServerError('The reply provider returned an empty outreach draft', { status: 502 });
   }
 
   // Recipient: `to` is a string[] (the shape every draft consumer expects —
