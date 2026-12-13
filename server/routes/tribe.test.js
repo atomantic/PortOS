@@ -27,6 +27,7 @@ vi.mock('../services/tribe.js', () => ({
 
 vi.mock('../services/tribeOutreach.js', () => ({
   findUnansweredTribeThreads: vi.fn(),
+  findUnansweredTribeOutreach: vi.fn(),
   generateOutreachDraft: vi.fn(),
   invalidateUnansweredThreadsCache: vi.fn(),
 }));
@@ -326,15 +327,32 @@ describe('Tribe Routes', () => {
   });
 
   it('lists unanswered outreach threads with a clamped limit', async () => {
-    tribeOutreach.findUnansweredTribeThreads.mockResolvedValue([
-      { conversationKey: 'chat:1', personId: PERSON_ID, personName: 'Ada', daysAgo: 3 },
-    ]);
+    tribeOutreach.findUnansweredTribeOutreach.mockResolvedValue({
+      threads: [{ conversationKey: 'chat:1', personId: PERSON_ID, personName: 'Ada', daysAgo: 3 }],
+      skippedScopes: [{ source: 'imessage', reason: 'more than 10000 messages in the last 14 days' }],
+    });
 
     const response = await request(app).get('/api/tribe/outreach?limit=999');
 
     expect(response.status).toBe(200);
     expect(response.body.threads).toHaveLength(1);
-    expect(tribeOutreach.findUnansweredTribeThreads).toHaveBeenCalledWith({ limit: 50 }); // clamped
+    expect(response.body.skippedScopes).toEqual([{ source: 'imessage', reason: 'more than 10000 messages in the last 14 days' }]);
+    expect(tribeOutreach.findUnansweredTribeOutreach).toHaveBeenCalledWith({ limit: 50 }); // clamped
+  });
+
+  it('passes a reply provider failure through with its status, message and code', async () => {
+    const { ServerError } = await import('../lib/errorHandler.js');
+    tribeOutreach.generateOutreachDraft.mockRejectedValue(
+      new ServerError('Provider rejected the request: model unavailable', { status: 422, code: 'PROVIDER_REJECTED' }),
+    );
+
+    const response = await request(app)
+      .post('/api/tribe/outreach/draft')
+      .send({ personId: PERSON_ID, source: 'imessage', chatGuid: 'chat-1' });
+
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe('PROVIDER_REJECTED');
+    expect(response.body.error).toBe('Provider rejected the request: model unavailable');
   });
 
   it('generates an outreach draft and announces the new draft', async () => {

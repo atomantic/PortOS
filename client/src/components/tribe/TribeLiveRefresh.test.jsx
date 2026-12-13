@@ -56,6 +56,19 @@ describe('Tribe panels follow tribe:changed', () => {
     expect(getTribeOutreach).toHaveBeenCalledTimes(2);
   });
 
+  it('names a skipped source even when no thread is waiting', async () => {
+    getTribeOutreach.mockResolvedValue({ threads: [], skippedScopes: [{ source: 'imessage', reason: 'more than 10000 messages in the last 14 days' }] });
+    render(<MemoryRouter><OutreachQueue /></MemoryRouter>);
+    expect(await screen.findByText(/iMessage was skipped: more than 10000 messages/)).toBeTruthy();
+  });
+
+  it('badges bridge touchpoint sources instead of calling them Manual', async () => {
+    getTribeTouchpoints.mockResolvedValue({ touchpoints: [{ id: 't1', happenedAt: '2026-01-02T00:00:00.000Z', source: 'signal', summary: 'Hi' }] });
+    render(<TouchpointsPanel personId="p1" />);
+    expect(await screen.findByText('Signal')).toBeTruthy();
+    expect(screen.queryByText('Manual')).toBeNull();
+  });
+
   it('re-reads the outreach queue when a reply lands as timeline activity', async () => {
     getTribeOutreach.mockResolvedValue({ threads: [] });
     render(<MemoryRouter><OutreachQueue /></MemoryRouter>);

@@ -11,6 +11,10 @@ const SOURCE_BADGES = {
   calendar: { Icon: Calendar, label: 'Calendar' },
   message: { Icon: MessageCircle, label: 'Message' },
   imessage: { Icon: MessageCircle, label: 'iMessage' },
+  signal: { Icon: MessageCircle, label: 'Signal' },
+  slack: { Icon: MessageCircle, label: 'Slack' },
+  telegram: { Icon: MessageCircle, label: 'Telegram' },
+  whatsapp: { Icon: MessageCircle, label: 'WhatsApp' },
   import: { Icon: Users, label: 'Import' },
   user: { Icon: UserRound, label: 'Manual' },
 };

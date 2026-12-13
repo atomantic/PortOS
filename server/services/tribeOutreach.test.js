@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { groupUnansweredThreads, generateOutreachDraft, findUnansweredTribeThreads, buildTwoWayGate, outreachTemplateForSource, invalidateUnansweredThreadsCache, DETECTION_CACHE_TTL_MS } from './tribeOutreach.js';
+import { groupUnansweredThreads, generateOutreachDraft, findUnansweredTribeThreads, findUnansweredTribeOutreach, buildTwoWayGate, outreachTemplateForSource, invalidateUnansweredThreadsCache, DETECTION_CACHE_TTL_MS } from './tribeOutreach.js';
 
 // generateOutreachDraft / findUnansweredTribeThreads dynamically import these —
 // mock them so the draft-side logic (idempotent reuse, anchoring the reply to the
@@ -343,6 +343,64 @@ describe('findUnansweredTribeThreads — per-account email querying (#2820)', ()
   });
 });
 
+describe('findUnansweredTribeOutreach — paging and skipped sources', () => {
+  beforeEach(() => {
+    primeDetector();
+    listAccounts.mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const row = (id, ageMs, kind = 'message.received') => ({
+    id, kind, source: 'imessage', happenedAt: new Date(NOW - ageMs).toISOString(), summary: id,
+    metadata: { chatGuid: 'chat-1', handle: '+15550001' },
+  });
+
+  it('pages a source past one query\'s row ceiling instead of skipping it', async () => {
+    const firstPage = Array.from({ length: 2000 }, (_, i) => row(`a${i}`, 2 * 86400000 + i * 1000));
+    const lastInbound = row('last', 5 * 86400000);
+    listEvents.mockImplementation(async ({ source, kind, to }) => {
+      if (source !== 'imessage' || kind !== 'message.received') return [];
+      return to ? [lastInbound] : firstPage;
+    });
+
+    const { threads, skippedScopes } = await findUnansweredTribeOutreach();
+
+    expect(skippedScopes).toEqual([]);
+    expect(threads).toHaveLength(1);
+    const pagedCall = listEvents.mock.calls.map(([a]) => a).find((a) => a.source === 'imessage' && a.to);
+    expect(pagedCall.to).toBeTruthy();
+  });
+
+  it('names a source still too busy after the page budget in skippedScopes', async () => {
+    let n = 0;
+    listEvents.mockImplementation(async ({ source, kind }) => (
+      source === 'imessage' && kind === 'message.received'
+        ? Array.from({ length: 2000 }, () => row(`r${n++}`, 2 * 86400000 + n))
+        : []
+    ));
+
+    const { threads, skippedScopes } = await findUnansweredTribeOutreach();
+
+    expect(threads).toEqual([]);
+    expect(skippedScopes).toHaveLength(1);
+    expect(skippedScopes[0]).toMatchObject({ source: 'imessage' });
+    expect(skippedScopes[0].reason).toMatch(/more than/);
+  });
+
+  it('names a source whose timeline read failed in skippedScopes, with the failure message', async () => {
+    listEvents.mockImplementation(async ({ source }) => {
+      if (source === 'imessage') throw new Error('db unavailable');
+      return [];
+    });
+
+    const { skippedScopes } = await findUnansweredTribeOutreach();
+
+    expect(skippedScopes).toEqual([{ source: 'imessage', reason: 'timeline read failed: db unavailable' }]);
+  });
+});
+
 describe('findUnansweredTribeThreads — detection cache + handle memoization (#6025)', () => {
   beforeEach(primeDetector);
 
@@ -409,6 +467,29 @@ describe('generateOutreachDraft', () => {
     listEvents.mockResolvedValue([
       { kind: 'message.received', happenedAt: '2026-07-15T00:00:00.000Z', summary: 'hi' },
     ]);
+  });
+
+  it('fails the request when the timeline read fails instead of reporting no history', async () => {
+    listEvents.mockRejectedValue(new Error('timeline down'));
+    await expect(generateOutreachDraft({ personId: 'p1', source: 'imessage', chatGuid: 'chat-1' }))
+      .rejects.toThrow('timeline down');
+    expect(generateReplyBody).not.toHaveBeenCalled();
+  });
+
+  it('fails the request when the drafts read fails instead of generating a second draft', async () => {
+    listDrafts.mockRejectedValue(new Error('drafts down'));
+    await expect(generateOutreachDraft({ personId: 'p1', source: 'imessage', chatGuid: 'chat-1', lastInboundAt: '2026-07-15T00:00:00.000Z' }))
+      .rejects.toThrow('drafts down');
+    expect(generateReplyBody).not.toHaveBeenCalled();
+    expect(createDraft).not.toHaveBeenCalled();
+  });
+
+  it('passes the reply provider error through unchanged', async () => {
+    const providerError = Object.assign(new Error('model unavailable'), { status: 422, code: 'PROVIDER_REJECTED' });
+    generateReplyBody.mockRejectedValue(providerError);
+    await expect(generateOutreachDraft({ personId: 'p1', source: 'imessage', chatGuid: 'chat-1', lastInboundAt: '2026-07-15T00:00:00.000Z' }))
+      .rejects.toBe(providerError);
+    expect(createDraft).not.toHaveBeenCalled();
   });
 
   it('logs only ids when filing a draft, never the contact name', async () => {

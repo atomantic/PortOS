@@ -60,8 +60,8 @@ router.get('/duplicate-identifiers', asyncHandler(async (req, res) => {
 // mirrors the `tribe_unanswered` proactive alert.
 router.get('/outreach', asyncHandler(async (req, res) => {
   const { limit } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 8, maxLimit: 50 });
-  const threads = await tribeOutreach.findUnansweredTribeThreads({ limit });
-  res.json({ threads });
+  const { threads, skippedScopes } = await tribeOutreach.findUnansweredTribeOutreach({ limit });
+  res.json({ threads, skippedScopes });
 }));
 
 // Generate a grounded outreach draft for one unanswered thread and file it through

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Copy, MessageSquareReply, Sparkles } from '../icons';
 import { getTribeOutreach, generateTribeOutreachDraft } from '../../services/apiTribe.js';
@@ -11,6 +11,9 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 const SOURCE_LABELS = {
   imessage: 'iMessage',
   signal: 'Signal',
+  slack: 'Slack',
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
   gmail: 'Gmail',
   outlook: 'Outlook',
   teams: 'Teams',
@@ -24,9 +27,14 @@ const agoLabel = (days) => (days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${
 // replied to. Detection is server-side and LLM-free; the "Draft reply" button is
 // the only path that calls a provider (user action, per the AI-provider policy).
 // Nothing is ever auto-sent — the generated draft is filed for review.
-const fetchOutreachThreads = () => getTribeOutreach({ silent: true }).then((result) => result?.threads || []);
-
 export default function OutreachQueue() {
+  // Sources the server could not scan ({ source, reason }) — shown so a busy or failing
+  // source is never mistaken for "nothing is unanswered".
+  const [skippedScopes, setSkippedScopes] = useState([]);
+  const fetchOutreachThreads = useCallback(() => getTribeOutreach({ silent: true }).then((result) => {
+    setSkippedScopes(result?.skippedScopes || []);
+    return result?.threads || [];
+  }), []);
   const { items: threads, state: threadsState, error: threadsError, retry: retryThreads, setItems: setThreads } = useListResource(fetchOutreachThreads, { retainOnRetry: true });
   // Syncs and replies change which threads are unanswered; keep the list while re-reading.
   useSocketEvent('tribe:changed', retryThreads, { reconcile: retryThreads });
@@ -83,7 +91,7 @@ export default function OutreachQueue() {
         toast.success(`Looks like you already replied to ${thread.personName}`);
       } else if (err?.code === 'STALE_INBOUND') {
         getTribeOutreach({ silent: true })
-          .then((r) => setThreads(r?.threads || []))
+          .then((r) => { setSkippedScopes(r?.skippedScopes || []); setThreads(r?.threads || []); })
           .catch(() => {});
         toast(`${thread.personName} sent a newer message — refreshed`);
       } else {
@@ -112,7 +120,7 @@ export default function OutreachQueue() {
   if (threadsState === 'error') return <ListLoadError what="threads waiting on a reply" error={threadsError} onRetry={retryThreads} />;
   // Quiet when loading or when nothing is unanswered — the Care Queue below still
   // shows cadence nudges, so an empty outreach panel would just be noise.
-  if (!threads.length) return null;
+  if (!threads.length && !skippedScopes.length) return null;
 
   return (
     <section className="border border-port-border bg-port-card rounded p-4">
@@ -124,6 +132,11 @@ export default function OutreachQueue() {
       <p className="mt-1 text-xs text-gray-500">
         Inbound messages from your Tribe you never replied to. Drafting a reply uses your configured AI provider; nothing is sent automatically.
       </p>
+      {skippedScopes.map((scope) => (
+        <p key={scope.source} className="mt-1 text-xs text-port-warning">
+          {sourceLabel(scope.source)} was skipped: {scope.reason}
+        </p>
+      ))}
       <div className="mt-3 grid gap-3">
         {threads.map((thread) => {
           const draft = drafts[thread.conversationKey];
