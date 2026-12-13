@@ -21,7 +21,7 @@ import {
   deleteWorkspaceContext,
 } from '../services/apiWorkspaceContexts.js';
 
-// Light-weight project switcher (#902): pick a project to see and save/restore
+// Light-weight project switcher (#902): pick a project to see, save and compare
 // its working context — git branch, in-repo shell sessions, scoped tasks.
 // Deep-linkable: /workspace-contexts (list) and /workspace-contexts/:appId.
 
@@ -99,7 +99,7 @@ function ContextDetail({ appId }) {
 
   const [restore, restoring] = useAsyncAction(async () => {
     const result = await restoreWorkspaceContext(appId, { silent: true });
-    setComparison(result?.restorable ?? null);
+    setComparison(result?.restorable ? { ...result.restorable, savedAt: result.saved?.savedAt } : null);
     toast.success('Compared with saved context');
     await load();
     return result;
@@ -146,14 +146,14 @@ function ContextDetail({ appId }) {
         <div className="flex items-center gap-2">
           <button
             onClick={save}
-            disabled={saving}
+            disabled={saving || restoring || removing}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-sm disabled:opacity-50"
           >
             <Save size={14} /> Save context
           </button>
           <button
             onClick={restore}
-            disabled={restoring || !ctx.saved}
+            disabled={restoring || saving || removing || !ctx.saved}
             title={ctx.saved ? 'Reconcile the saved context against what is live now' : 'Nothing saved yet'}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-card border border-port-border text-gray-200 hover:bg-port-border text-sm disabled:opacity-40"
           >
@@ -162,7 +162,7 @@ function ContextDetail({ appId }) {
           {ctx.saved && (
             <button
               onClick={removeSaved}
-              disabled={removing}
+              disabled={removing || restoring || saving}
               aria-label="Delete"
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1.5 px-2 py-1.5 rounded text-port-error hover:bg-port-error/10 text-sm disabled:opacity-50"
             >
@@ -240,7 +240,7 @@ function ContextDetail({ appId }) {
             <span>{pluralize(ctx.saved.shellSessionIds?.length || 0, 'shell')}</span>
             <span>{pluralize(ctx.saved.taskIds?.length || 0, 'task')}</span>
           </div>
-          {comparison && <ComparisonResult comparison={comparison} navigate={navigate} />}
+          {comparison && comparison.savedAt === ctx.saved.savedAt && <ComparisonResult comparison={comparison} navigate={navigate} />}
         </div>
       )}
     </div>
@@ -312,7 +312,7 @@ export default function WorkspaceContexts() {
     <PageLayout header={<PageHeader icon={Layers} title="Workspace Contexts" />}>
       <div className="max-w-5xl mx-auto space-y-4">
       <p className="text-sm text-gray-500">
-        Save and restore each project's working context — the active git branch, the
+        Save each project's working context and compare it with what is live now — the active git branch, the
         shell sessions rooted in its repo, and the tasks scoped to it.
       </p>
       {appId ? <ContextDetail key={appId} appId={appId} /> : <ContextList />}

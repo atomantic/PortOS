@@ -190,7 +190,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.shell-iterm': { aliases: ['iterm', 'iterm2'], keywords: ['terminal', 'mac', 'sessions'] },
   'nav.devtools.usage': { aliases: ['devtools-usage'] },
   'nav.devtools.video-download': { aliases: ['video-download', 'video-downloader', 'download-video'], keywords: ['youtube', 'x.com', 'twitter', 'yt-dlp', 'download', 'clip'] },
-  'nav.workspace-contexts': { aliases: ['workspaces', 'workspace-contexts', 'project-contexts', 'project-switcher'], keywords: ['project', 'context', 'switch project', 'branch', 'shell', 'tasks', 'restore', 'working context'] },
+  'nav.workspace-contexts': { aliases: ['workspaces', 'workspace-contexts', 'project-contexts', 'project-switcher'], keywords: ['project', 'context', 'switch project', 'branch', 'shell', 'tasks', 'compare', 'working context'] },
   'nav.twin.overview': { aliases: ['twin-profile', 'digital-twin', 'twin'], keywords: ['profile'] },
   'nav.twin.identity': { aliases: ['twin-identity', 'identity'], keywords: ['profile'] },
   'nav.twin.personas': { aliases: ['twin-personas', 'personas', 'persona'], keywords: ['profile', 'context', 'professional', 'casual', 'voice', 'mode'] },
