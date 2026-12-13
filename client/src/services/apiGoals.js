@@ -10,6 +10,10 @@ export const getCrossInsights = (options) => request('/digital-twin/identity/cro
 export const getChronotype = (options) => request('/digital-twin/identity/chronotype', options);
 export const getChronotypeEnergySchedule = (options) => request('/digital-twin/identity/chronotype/energy-schedule', options);
 export const deriveChronotype = () => request('/digital-twin/identity/chronotype/derive', { method: 'POST' });
+// Saves the usual wake/sleep times (HH:MM) and returns the re-derived chronotype.
+export const updateChronotypeSchedule = (schedule, options = {}) => request('/digital-twin/identity/chronotype', {
+  method: 'PUT', body: JSON.stringify(schedule), ...options,
+});
 export const getLongevity = (options) => request('/digital-twin/identity/longevity', options);
 export const deriveLongevity = () => request('/digital-twin/identity/longevity/derive', { method: 'POST' });
 export const getGoals = (options) => request('/digital-twin/identity/goals', options);

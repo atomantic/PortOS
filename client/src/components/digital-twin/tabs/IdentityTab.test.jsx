@@ -9,11 +9,13 @@ vi.mock('../../../services/apiGoals.js', () => ({
   getGoals: vi.fn(),
   getCrossInsights: vi.fn(),
   deriveChronotype: vi.fn(),
+  updateChronotypeSchedule: vi.fn(),
   deriveLongevity: vi.fn(),
 }));
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getTasteProfile: vi.fn(),
 }));
+vi.mock('../../ui/Toast');
 
 import {
   getIdentityStatus,
@@ -21,7 +23,9 @@ import {
   getLongevity,
   getGoals,
   getCrossInsights,
+  updateChronotypeSchedule,
 } from '../../../services/apiGoals.js';
+import toast from '../../ui/Toast';
 import { getTasteProfile } from '../../../services/apiDigitalTwin.js';
 import IdentityTab from './IdentityTab';
 
@@ -60,5 +64,66 @@ describe('IdentityTab load failures', () => {
     expect(await screen.findByText(/Derive your chronotype/)).toBeInTheDocument();
     expect(screen.getByText(/Complete the taste questionnaire/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('IdentityTab chronotype sleep schedule', () => {
+  const CHRONOTYPE = {
+    type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
+    behavioralData: { preferredWakeTime: '07:00', preferredSleepTime: '23:00' }, recommendations: {},
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getIdentityStatus.mockResolvedValue({ sections: {} });
+    getChronotype.mockResolvedValue(CHRONOTYPE);
+    getLongevity.mockResolvedValue(null);
+    getTasteProfile.mockResolvedValue(null);
+    getGoals.mockResolvedValue({ goals: [] });
+    getCrossInsights.mockResolvedValue(null);
+  });
+
+  const editSchedule = async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit sleep schedule' }));
+    expect(screen.getByLabelText('Usual wake time')).toHaveValue('07:00');
+    fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '05:30' } });
+    fireEvent.change(screen.getByLabelText('Usual sleep time'), { target: { value: '21:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+
+  it('saves the usual wake and sleep times and shows the re-derived chronotype', async () => {
+    updateChronotypeSchedule.mockResolvedValue({
+      ...CHRONOTYPE, type: 'Definite Morning',
+      behavioralData: { preferredWakeTime: '05:30', preferredSleepTime: '21:30' },
+    });
+    await editSchedule();
+
+    await waitFor(() => expect(updateChronotypeSchedule).toHaveBeenCalledWith(
+      { preferredWakeTime: '05:30', preferredSleepTime: '21:30' }, { silent: true },
+    ));
+    expect(await screen.findByText('Definite Morning')).toBeInTheDocument();
+    expect(screen.getByText('Usual schedule: wake 05:30 · sleep 21:30')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Usual wake time')).toBeNull();
+  });
+
+  it('keeps the typed times and shows the server message when the save is refused', async () => {
+    updateChronotypeSchedule.mockRejectedValue(new Error('Validation failed: preferredWakeTime: Must be HH:MM format'));
+    await editSchedule();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Validation failed: preferredWakeTime: Must be HH:MM format'));
+    expect(screen.getByLabelText('Usual wake time')).toHaveValue('05:30');
+    expect(screen.getByLabelText('Usual sleep time')).toHaveValue('21:30');
+    expect(screen.getByText('Intermediate')).toBeInTheDocument();
+  });
+
+  it('cancels without saving', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit sleep schedule' }));
+    fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '05:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(updateChronotypeSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('Usual schedule: wake 07:00 · sleep 23:00')).toBeInTheDocument();
   });
 });
