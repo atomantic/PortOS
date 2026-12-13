@@ -1,15 +1,17 @@
 import { dirname } from 'node:path';
 import { EventEmitter } from 'node:events';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: vi.fn() }));
-vi.mock('node:fs/promises', async (importOriginal) => ({
-  ...await importOriginal(), readFile: vi.fn(),
-}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, readFile: vi.fn(), mkdtemp: vi.fn(actual.mkdtemp) };
+});
 vi.mock('./qwen3TtsRuntime.js', async (importOriginal) => ({
   ...await importOriginal(), resolveQwen3Python: vi.fn().mockResolvedValue('python3'),
 }));
 import { spawn } from '../../lib/childProcess.js';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { resolveQwen3Python } from './qwen3TtsRuntime.js';
 import { synthesizeQwen3, listQwen3Voices } from './tts-qwen3.js';
 
 const modelId = 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign';
@@ -23,12 +25,21 @@ wav.write('data', 36); wav.writeUInt32LE(4800, 40);
 
 const writeInput = vi.fn();
 
+function runnerChild() {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = new EventEmitter();
+  child.stdin.end = writeInput;
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = vi.fn();
+  return child;
+}
+
 function runnerResponse(response, code = 0, inputError = null) {
   spawn.mockImplementation(() => {
-    const child = new EventEmitter();
-    child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
-    child.stdin = new EventEmitter();
-    child.stdin.end = writeInput;
+    const child = runnerChild();
     queueMicrotask(() => {
       if (inputError) child.stdin.emit('error', inputError);
       (code === 0 ? child.stdout : child.stderr).emit('data', JSON.stringify(response));
@@ -47,6 +58,51 @@ describe('tts-qwen3', () => {
     });
     runnerResponse(evidence);
   });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('does not resolve Python, create a directory or spawn for a pre-aborted signal', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(synthesizeQwen3('Example', {}, controller.signal)).rejects.toBe(controller.signal.reason);
+    expect(resolveQwen3Python).not.toHaveBeenCalled();
+    expect(mkdtemp).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['timeout', 'abort'])('escalates a synthesis %s and waits for close before removing its directory', async (stop) => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const controller = new AbortController();
+    const spawned = Promise.withResolvers();
+    const child = runnerChild();
+    spawn.mockImplementation((_python, args) => {
+      spawned.resolve(dirname(args.at(-1)));
+      return child;
+    });
+    const result = synthesizeQwen3('Example', {}, controller.signal);
+    const verdict = stop === 'timeout'
+      ? expect(result).rejects.toMatchObject({ status: 504, code: 'QWEN3_SYNTHESIS_TIMEOUT' })
+      : expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    const directory = await spawned.promise;
+
+    if (stop === 'timeout') await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    else controller.abort();
+    expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+    expect((await stat(directory)).isDirectory()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    expect((await stat(directory)).isDirectory()).toBe(true);
+
+    child.emit('close', null, 'SIGKILL');
+    await verdict;
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('enumerates default Qwen3 voices', async () => {
     const voices = await listQwen3Voices();
     expect(voices).toContainEqual(expect.objectContaining({
