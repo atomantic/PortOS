@@ -302,11 +302,29 @@ function GoalPicker({ goals, pending, disabled, open, onToggle, onPick }) {
   );
 }
 
+// Labelled chip stating how much earlier conversation the model was sent for this answer.
+function HistoryChip({ context }) {
+  const { turnsSent, turnsOmitted } = context || {};
+  if (!Number.isFinite(turnsSent) || !Number.isFinite(turnsOmitted) || turnsSent + turnsOmitted === 0) return null;
+  const omitted = turnsOmitted > 0;
+  return (
+    <span
+      data-testid="ask-history-chip"
+      className={`text-xs px-1.5 py-0.5 rounded ${omitted ? 'bg-port-warning/20 text-port-warning' : 'bg-port-border text-gray-400'}`}
+    >
+      {omitted
+        ? `Sent the last ${turnsSent} earlier turns; ${turnsOmitted} older ${turnsOmitted === 1 ? 'turn was' : 'turns were'} not sent`
+        : `Sent all ${turnsSent} earlier ${turnsSent === 1 ? 'turn' : 'turns'}`}
+    </span>
+  );
+}
+
 // Memoized so previously-rendered turns don't re-render on every streaming
 // delta — only the actively-streaming Turn at the bottom flips on each chunk.
-const Turn = memo(function Turn({ turn, sources, conversationId, goals, canPromote, onPromoted }) {
+const Turn = memo(function Turn({ turn, sources, context, conversationId, goals, canPromote, onPromoted }) {
   const isUser = turn.role === 'user';
   const turnSources = turn.sources || sources || [];
+  const turnContext = turn.context || context;
   // Local-only partial turns (set when a stream errors mid-flight) carry no
   // server-side id, so promotion would 404 — gate the bar on a real persisted
   // id rather than hide it for every assistant turn.
@@ -327,6 +345,7 @@ const Turn = memo(function Turn({ turn, sources, conversationId, goals, canPromo
             Copy
           </button>
         )}
+        {!isUser && turnContext && <div className="mt-2"><HistoryChip context={turnContext} /></div>}
         {!isUser && turnSources.length > 0 && (
           <div className="mt-3 pt-3 border-t border-port-border flex flex-wrap gap-1.5">
             {turnSources.map((s, i) => <SourceChip key={s.id} source={s} index={i} />)}
@@ -529,7 +548,7 @@ export default function Ask() {
     if (!trimmed || abortRef.current || !scopeValid || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
-    setStreamingTurn({ content: '', sources: [] });
+    setStreamingTurn({ content: '', sources: [], context: null });
     const controller = new AbortController();
     abortRef.current = controller;
     streamingConvIdRef.current = conversationId;
@@ -557,6 +576,7 @@ export default function Ask() {
     // case we omit the field so the server creates a new conversation.
     const persistedConvId = routeConv?.id && CONV_ID_RE.test(routeConv.id) ? routeConv.id : undefined;
     let collectedSources = [];
+    let collectedContext = null;
     // Accumulate deltas into an array; concat-on-state would be O(n²) since
     // each render also pays the React diff for an ever-growing string. We
     // join() only when flushing to state, and we batch state flushes with
@@ -566,7 +586,7 @@ export default function Ask() {
     let pendingFrame = 0;
     const flushStreamingTurn = () => {
       pendingFrame = 0;
-      setStreamingTurn({ content: chunks.join(''), sources: collectedSources });
+      setStreamingTurn({ content: chunks.join(''), sources: collectedSources, context: collectedContext });
     };
     let persistedTurn = null;
     // Tracks whether the SSE stream actually opened — until the first 'open'
@@ -612,6 +632,9 @@ export default function Ask() {
             }
           } else if (event === 'sources') {
             collectedSources = data.sources || [];
+            if (!pendingFrame) pendingFrame = requestAnimationFrame(flushStreamingTurn);
+          } else if (event === 'context') {
+            collectedContext = data;
             if (!pendingFrame) pendingFrame = requestAnimationFrame(flushStreamingTurn);
           } else if (event === 'delta') {
             if (data.text) chunks.push(data.text);
@@ -716,6 +739,7 @@ export default function Ask() {
         role: 'assistant',
         content: partialContent,
         sources: collectedSources,
+        ...(collectedContext ? { context: collectedContext } : {}),
         error: sseErrorMessage,
         createdAt: new Date().toISOString(),
       };
@@ -819,7 +843,7 @@ export default function Ask() {
             />
           ))}
           {streaming && streamingTurn && (
-            <Turn turn={{ id: 'streaming', role: 'assistant', content: streamingTurn.content }} sources={streamingTurn.sources} />
+            <Turn turn={{ id: 'streaming', role: 'assistant', content: streamingTurn.content }} sources={streamingTurn.sources} context={streamingTurn.context} />
           )}
         </div>
 

@@ -69,6 +69,18 @@ describe('Ask', () => {
     expect(await navigator.clipboard.readText()).toBe(answer);
   });
 
+  it('labels how many earlier turns the model was sent and how many were not', async () => {
+    getAskConversation.mockResolvedValue({
+      conversation: { id, turns: [
+        { id: 'q1', role: 'user', content: 'Question' },
+        { id: 'a1', role: 'assistant', content: 'Answer', context: { turnsSent: 12, turnsOmitted: 3 } },
+      ] },
+    });
+    showAsk(`/ask/${id}`);
+
+    expect(await screen.findByTestId('ask-history-chip')).toHaveTextContent('Sent the last 12 earlier turns; 3 older turns were not sent');
+  });
+
   it('switches mode, filters conversation titles, uses the global default model, and sends selected scope with local date bounds', async () => {
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'text-api', providerName: 'Text API', model: 'text-model', effort: '' }));
     listAskConversations.mockResolvedValue({ conversations: [

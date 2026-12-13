@@ -412,6 +412,36 @@ describe('POST /api/ask (streaming happy path)', () => {
     expect(providerSignal.aborted).toBe(false);
   });
 
+  it('hands runAsk every prior turn whole and stores the reported context on the assistant turn', async () => {
+    const longAnswer = 'Draft paragraph. '.repeat(400);
+    const prior = Array.from({ length: 14 }, (_, i) => ({
+      id: `t${i}`, role: i % 2 ? 'assistant' : 'user', content: i === 1 ? longAnswer : `turn ${i}`,
+    }));
+    convs.getConversation.mockResolvedValue({ id: 'ask_lwgnewabc_abcdef00', mode: 'draft', turns: prior });
+    convs.appendTurn.mockImplementation((id, turn) => Promise.resolve({
+      conversation: { id, mode: 'draft', turns: [...prior, { ...turn, id: 'tid' }] },
+      turn: { ...turn, id: 'tid' },
+    }));
+    svc.runAsk.mockImplementation(async function* () {
+      yield { type: 'context', turnsSent: 12, turnsOmitted: 2 };
+      yield { type: 'delta', text: 'Tightened.' };
+      yield { type: 'done', answer: 'Tightened.', sources: [], providerId: 'fake', model: 'm' };
+    });
+
+    const res = await request(makeApp())
+      .post('/api/ask')
+      .send({ question: 'tighten paragraph 3', conversationId: 'ask_lwgnewabc_abcdef00', mode: 'draft' });
+
+    expect(res.status).toBe(200);
+    const { history } = svc.runAsk.mock.calls[0][0];
+    expect(history).toHaveLength(14);
+    expect(history[1].content).toBe(longAnswer);
+    expect(res.text).toContain('event: context');
+    expect(res.text).toContain('"turnsOmitted":2');
+    const assistantCall = convs.appendTurn.mock.calls.find((c) => c[1].role === 'assistant');
+    expect(assistantCall[1].context).toEqual({ turnsSent: 12, turnsOmitted: 2 });
+  });
+
   it('cancels before the provider returns without creating a conversation or waiting for it', async () => {
     const requestId = 'ask_lwgnewabc_00000002';
     const provider = Promise.withResolvers();

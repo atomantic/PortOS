@@ -35,11 +35,6 @@ const activeStreams = new Map();
 const STOP_BEFORE_START_MS = 30_000;
 const streamKey = (id, requestId) => `${id}:${requestId}`;
 
-// How many prior turns to include when assembling the prompt. The persisted
-// conversation file keeps everything; trimming here keeps the prompt bounded
-// against multi-turn token blowup.
-const PROMPT_HISTORY_TURNS = 12;
-
 router.get('/', asyncHandler(async (_req, res) => {
   const conversations = await convs.listConversations({ limit: 100 });
   res.json({ conversations });
@@ -197,9 +192,9 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
     if (!writeOk) await awaitWritableDrain(res);
   };
 
-  // Drop the just-appended user turn (we're about to answer it) plus take
-  // the last PROMPT_HISTORY_TURNS prior turns as multi-turn context.
-  const history = (conversation.turns || []).slice(-(PROMPT_HISTORY_TURNS + 1), -1);
+  // Drop the just-appended user turn (we're about to answer it); runAsk windows
+  // the rest and reports how many turns it left out.
+  const history = (conversation.turns || []).slice(0, -1);
 
   // Accumulate deltas into an array and join once at the end; `+=` would be
   // O(n²) on long answers where each chunk reallocates the running string.
@@ -207,6 +202,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
   const assistantChunks = [];
   let assistantFallback = '';
   let assistantSources = [];
+  let assistantContext = null;
   let providerInfo = {};
 
   // After headers are flushed, the stream is "in SSE mode" —
@@ -234,6 +230,9 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
       if (evt.type === 'sources') {
         assistantSources = evt.sources;
         await send('sources', { sources: evt.sources });
+      } else if (evt.type === 'context') {
+        assistantContext = { turnsSent: evt.turnsSent, turnsOmitted: evt.turnsOmitted };
+        await send('context', assistantContext);
       } else if (evt.type === 'delta') {
         assistantChunks.push(evt.text);
         await send('delta', { text: evt.text });
@@ -261,6 +260,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
         role: 'assistant',
         content: assistantText,
         sources: assistantSources,
+        ...(assistantContext ? { context: assistantContext } : {}),
         mode: body.mode,
         ...providerInfo,
       });

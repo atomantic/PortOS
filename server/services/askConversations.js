@@ -11,7 +11,7 @@
  * Conversation shape:
  *   { id, title, mode, createdAt, updatedAt, promoted, turns[] }
  * Turn shape:
- *   { id, role: 'user'|'assistant', content, sources?, mode?, providerId?, model?, promotions?, createdAt }
+ *   { id, role: 'user'|'assistant', content, sources?, context?, mode?, providerId?, model?, promotions?, createdAt }
  *
  * Conversation ids are sortable: `ask_<base36-ms-padded>_<hex>`. Lexically
  * sorting filenames descending returns newest-first without reading any
@@ -222,6 +222,7 @@ async function appendTurnUnlocked(conversationId, turn) {
     content: typeof turn.content === 'string' ? turn.content : '',
     createdAt: turn.createdAt || new Date().toISOString(),
     ...(turn.sources ? { sources: turn.sources } : {}),
+    ...(turn.context ? { context: turn.context } : {}),
     ...(turn.mode ? { mode: turn.mode } : {}),
     ...(turn.providerId ? { providerId: turn.providerId } : {}),
     ...(turn.model ? { model: turn.model } : {}),
