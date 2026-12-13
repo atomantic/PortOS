@@ -220,6 +220,22 @@ describe('genome capture', () => {
     expect(stored.data['genome.json']).toBeUndefined();
   });
 
+  it('counts autobiography stories from the real stories file shape and reports the change in Compare', async () => {
+    const before = await createSnapshot('no stories');
+    mkdirSync(join(twinDir(), 'autobiography'), { recursive: true });
+    writeTwinJson('autobiography/stories.json', {
+      version: 1,
+      stories: [{ id: 'a' }, { id: 'b' }],
+      usedPrompts: [],
+      deletedStories: []
+    });
+    const after = await createSnapshot('two stories');
+
+    expect(after.summary.storiesCount).toBe(2);
+    const diff = await compareSnapshots(before.id, after.id);
+    expect(diff.changes).toContainEqual({ field: 'Autobiography stories', before: 0, after: 2 });
+  });
+
   it('reports a genome marker change between snapshots taken before and after upload', async () => {
     const before = await createSnapshot('before upload');
     writeMeatspaceGenome({ savedMarkers: { rs1: { id: 'rs1' } } });
