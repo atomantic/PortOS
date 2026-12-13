@@ -109,7 +109,7 @@ export default function ExplorerFocus({ filename, kind, options, onOptionsChange
   const treeMap = tree.nodes.length > 1 && <ExplorerTreeMap nodes={tree.nodes} focus={filename} path={path} large={treeLarge} onToggleSize={toggleTreeLarge} />;
   const picked = (
     <MediaImage src={imageSrc(filename)} alt={caption || 'Picked option'} title={caption || undefined}
-      className={`mx-auto max-w-full rounded-2xl object-contain ${treeLarge && treeMap ? 'max-h-[40vh]' : 'max-h-[46vh] md:max-h-[64vh]'}`} />
+      className={`mx-auto max-w-full rounded-2xl object-contain ${treeMap ? 'max-h-[30vh] lg:max-h-[36vh]' : 'max-h-[46vh] md:max-h-[64vh]'}`} />
   );
   const moreLabel = steer || subject.castFeatures ? `${EXPLORE_ROUND_DEFAULT} more, steered` : `${EXPLORE_ROUND_DEFAULT} more like this`;
   return (
@@ -122,12 +122,11 @@ export default function ExplorerFocus({ filename, kind, options, onOptionsChange
         {path.length > 1 && <span className="shrink-0 text-xs text-gray-400">Step {formatCount(path.length - 1)}</span>}
       </nav>
 
-      {/* Enlarged, the tree takes the wide column and the picked image moves beside the controls. */}
-      <div className={`grid grid-cols-1 gap-3 md:items-start ${treeLarge && treeMap ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]'}`}>
-        {treeLarge && treeMap}
-        {!(treeLarge && treeMap) && picked}
+      {/* The tree is the main view; the picked image sits small beside the controls. */}
+      <div className={`grid grid-cols-1 gap-3 md:items-start ${treeMap ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]'}`}>
+        {treeMap || picked}
         <div className="min-w-0 space-y-2">
-          {treeLarge && treeMap && picked}
+          {treeMap && picked}
           {(node.note || node.variation || node.castFeatures || node.variationLevel) && (
             <details key={filename} className="text-sm [overflow-wrap:anywhere]">
               <summary className="cursor-pointer py-2 text-port-accent">How this option was made</summary>
@@ -161,7 +160,6 @@ export default function ExplorerFocus({ filename, kind, options, onOptionsChange
             {round.written && <SentPromptPanel {...round.written} />}
           </form>
           {saving && <ExplorerSaveForm node={node} kind={focusKind} onCancel={() => setSaving(false)} />}
-          {!treeLarge && treeMap}
         </div>
       </div>
 
