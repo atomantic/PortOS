@@ -43,7 +43,8 @@ const FAKE_READ = vi.hoisted(() => vi.fn());
 vi.mock('./jira.js', () => ({
   getInstances: vi.fn(async () => ({ instances: store.jira.instances })),
   getProjects: vi.fn(async () => store.jira.projects),
-  getMyCurrentSprintTickets: vi.fn(async () => {
+  getMyCurrentSprintTickets: vi.fn(async (_instanceId, projectKey) => {
+    if (store.jira.failKeys?.includes(projectKey)) throw new Error(`JIRA 500 for ${projectKey}`);
     await store.jira.beforeTickets?.();
     return store.jira.tickets;
   }),
@@ -695,8 +696,8 @@ describe('Character mutation queue (#9817)', () => {
       };
       const result = await characterService.syncTaskXP();
 
-      expect(result.taskCount).toBe(1);
-      expect(result.totalXP).toBe(25);
+      expect(result.synced).toBe(1);
+      expect(result.xpGained).toBe(25);
       expect(store.value.syncedTaskIds.sort()).toEqual(['t1', 't2']);
       expect(store.value.xp).toBe(125);
     });
@@ -712,9 +713,27 @@ describe('Character mutation queue (#9817)', () => {
       const result = await characterService.syncTaskXP();
 
       // t0 was already synced; t1 appears in both queues but is granted once.
-      expect(result.taskCount).toBe(2);
+      expect(result.synced).toBe(2);
       expect(store.value.syncedTaskIds.sort()).toEqual(['t0', 't1', 't9']);
-      expect((await characterService.syncTaskXP()).taskCount).toBe(0);
+      expect((await characterService.syncTaskXP()).synced).toBe(0);
+    });
+
+    it('syncJiraXP reports no configured instance instead of a bare zero', async () => {
+      const result = await characterService.syncJiraXP();
+      expect(result).toMatchObject({ synced: 0, xpGained: 0, instanceCount: 0, failedProjects: [] });
+    });
+
+    it('syncJiraXP reports a failed project and still syncs the rest', async () => {
+      store.jira = {
+        instances: { main: {} },
+        projects: [{ key: 'BAD' }, { key: 'PRJ' }],
+        tickets: [{ key: 'PRJ-9', summary: 'z', status: 'Done' }],
+        failKeys: ['BAD'],
+        beforeTickets: null,
+      };
+      const result = await characterService.syncJiraXP();
+      expect(result.synced).toBe(1);
+      expect(result.failedProjects).toEqual([{ project: 'BAD', reason: 'JIRA 500 for BAD' }]);
     });
 
     it('syncJiraXP does not double-grant a ticket synced during discovery, and keeps a racing edit', async () => {
@@ -733,8 +752,10 @@ describe('Character mutation queue (#9817)', () => {
       };
       const result = await characterService.syncJiraXP();
 
-      expect(result.ticketCount).toBe(1);
-      expect(result.totalXP).toBe(50);
+      expect(result.synced).toBe(1);
+      expect(result.xpGained).toBe(50);
+      expect(result.instanceCount).toBe(1);
+      expect(result.failedProjects).toEqual([]);
       expect(store.value.name).toBe('Edited');
       expect(store.value.syncedJiraTickets.sort()).toEqual(['PRJ-1', 'PRJ-2']);
     });
