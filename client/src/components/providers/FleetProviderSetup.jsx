@@ -142,6 +142,8 @@ export default function FleetProviderSetup({
   const [fetchingKey, setFetchingKey] = useState(false);
   const [selfHostLoading, setSelfHostLoading] = useState(false);
   const [error, setError] = useState('');
+  const [selfHostReadFailed, setSelfHostReadFailed] = useState(false);
+  const [selfHostAttempt, setSelfHostAttempt] = useState(0);
   const availablePeers = useMemo(
     () => peers.filter((peer) => peer?.enabled !== false && (peer?.host || peer?.address)),
     [peers],
@@ -203,11 +205,17 @@ export default function FleetProviderSetup({
     let cancelled = false;
     setSelfHostLoading(true);
     setError('');
+    setSelfHostReadFailed(false);
+    // A rejected status read is a failed read, not "not set up": keep the two apart.
     Promise.all([
-      getFleetLlmHost({ silent: true }).catch(() => null),
+      getFleetLlmHost({ silent: true }).catch(() => undefined),
       revealFleetLlmHostKey({ silent: true }).catch(() => null),
     ]).then(([status, keyRes]) => {
       if (cancelled) return;
+      if (status === undefined) {
+        setSelfHostReadFailed(true);
+        return;
+      }
       if (!status?.hasApiKey) {
         setError('Complete Model host setup (the GPU host tab) on this machine first, then come back to connect it.');
         return;
@@ -218,7 +226,7 @@ export default function FleetProviderSetup({
       else setError('Could not read this host\'s API key. Enter it manually from the GPU host tab.');
     }).finally(() => { if (!cancelled) setSelfHostLoading(false); });
     return () => { cancelled = true; };
-  }, [selfHost, endpointInput]);
+  }, [selfHost, endpointInput, selfHostAttempt]);
 
   const handleFetchKey = () => fetchKeyFor(selectedPeerId);
 
@@ -459,6 +467,13 @@ export default function FleetProviderSetup({
             </div>
           )}
 
+          {selfHostReadFailed && (
+            <Banner tone="error" actions={(
+              <button type="button" onClick={() => setSelfHostAttempt((n) => n + 1)} className="min-h-[44px] px-2 underline">Retry</button>
+            )}>
+              Could not read this machine's model host status.
+            </Banner>
+          )}
           {error && <Banner tone="error">{error}</Banner>}
 
           <div className="flex items-center justify-between gap-3 pt-2">

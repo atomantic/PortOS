@@ -197,6 +197,23 @@ describe('FleetProviderSetup', () => {
     expect(await screen.findByText(/Complete Model host setup/)).toBeInTheDocument();
   });
 
+  it('shows a retryable error, not "set up first", when the self-host status read fails', async () => {
+    api.getFleetLlmHost.mockRejectedValueOnce(new Error('status read failed'));
+    api.getFleetLlmHost.mockResolvedValue({ hasApiKey: true, model: 'qwen3.8-27b' });
+
+    render(
+      <MemoryRouter initialEntries={['/ai/fleet?fleetStep=client&selfHost=1']}>
+        <FleetProviderSetup onClose={() => {}} onCreate={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Could not read this machine's model host status/)).toBeInTheDocument();
+    expect(screen.queryByText(/Complete Model host setup/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByLabelText('GPU host endpoint')).toHaveValue('http://127.0.0.1:18022/v1'));
+    expect(screen.queryByText(/Could not read this machine's model host status/)).not.toBeInTheDocument();
+  });
+
   it('updates an existing provider in place instead of creating a new one when repointing', async () => {
     const onUpdate = vi.fn().mockResolvedValue({});
     const onCreate = vi.fn();
