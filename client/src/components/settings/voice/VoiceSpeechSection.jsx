@@ -27,12 +27,32 @@ const WHISPER_MODELS = [
   { value: 'large-v3',  file: 'ggml-large-v3.bin',  label: 'large-v3 — 3 GB, multilingual, best' },
 ];
 
+const STT_LANGUAGES = [
+  { value: 'auto', label: 'Auto-detect' },
+  { value: 'en', label: 'English (en, default)' },
+  { value: 'es', label: 'Spanish (es)' },
+  { value: 'fr', label: 'French (fr)' },
+  { value: 'de', label: 'German (de)' },
+  { value: 'it', label: 'Italian (it)' },
+  { value: 'pt', label: 'Portuguese (pt)' },
+  { value: 'nl', label: 'Dutch (nl)' },
+  { value: 'ru', label: 'Russian (ru)' },
+  { value: 'ar', label: 'Arabic (ar)' },
+  { value: 'hi', label: 'Hindi (hi)' },
+  { value: 'ja', label: 'Japanese (ja)' },
+  { value: 'ko', label: 'Korean (ko)' },
+  { value: 'zh', label: 'Chinese (zh)' },
+];
+const CUSTOM_LANGUAGE = 'custom';
+
 export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices, guided = false, piperNeedsInstall = false }) {
   const mountedRef = useMounted();
   const [ttsEngines, setTtsEngines] = useState([]);
   const [ttsEngineError, setTtsEngineError] = useState(null);
   const [previewingVoice, setPreviewingVoice] = useState(null);
   const [downloadingVoice, setDownloadingVoice] = useState(null);
+
+  const [customLanguageChosen, setCustomLanguageChosen] = useState(false);
 
   const configuredEngine = cfg?.tts?.engine || 'piper';
   const engineMeta = ttsEngines.find((item) => (
@@ -99,6 +119,11 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
   };
 
   const sttEngine = cfg?.stt?.engine || 'whisper';
+  const sttLanguage = cfg?.stt?.language ?? 'en';
+  const customLanguage = customLanguageChosen || !STT_LANGUAGES.some((l) => l.value === sttLanguage);
+  // English-only Whisper models cannot honor any other language.
+  const englishOnlyModel = sttEngine === 'whisper'
+    && (cfg?.stt?.model || 'base.en').endsWith('.en') && sttLanguage !== 'en';
   const engineConfigKey = typeof engineMeta?.configKey === 'string' ? engineMeta.configKey : null;
   const fallbackConfigKey = [configuredEngine, configuredEngine.replace(/-tts$/, '')]
     .find((key) => cfg?.tts?.[key] && typeof cfg.tts[key] === 'object');
@@ -243,6 +268,41 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           ))}
         </select>
       </FormField>
+
+      {!guided && (
+        <FormField label="STT language" hint={englishOnlyModel
+          ? 'The selected Whisper model is English-only. Choose large-v3 for other languages.'
+          : sttEngine === 'web-speech'
+            ? 'Auto-detect follows your browser language.'
+            : 'Language you speak. Auto-detect needs a multilingual model.'}>
+          <select
+            value={customLanguage ? CUSTOM_LANGUAGE : sttLanguage}
+            onChange={(e) => {
+              const custom = e.target.value === CUSTOM_LANGUAGE;
+              setCustomLanguageChosen(custom);
+              if (!custom) patch('stt.language', e.target.value);
+            }}
+            className={inputCls}
+          >
+            {STT_LANGUAGES.map((l) => (
+              <option key={l.value} value={l.value}>{l.label}</option>
+            ))}
+            <option value={CUSTOM_LANGUAGE}>Custom code…</option>
+          </select>
+          {customLanguage && (
+            <input
+              type="text"
+              aria-label="Custom language code"
+              placeholder="e.g. sv or en-GB"
+              maxLength={16}
+              value={sttLanguage}
+              onChange={(e) => patch('stt.language', e.target.value.trim())}
+              onBlur={() => { if (!sttLanguage) patch('stt.language', 'en'); }}
+              className={`${inputCls} mt-2`}
+            />
+          )}
+        </FormField>
+      )}
 
       {!guided && sttEngine === 'whisper' && (
         <>

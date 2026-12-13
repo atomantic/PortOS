@@ -707,6 +707,23 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['whisper', 'auto', 'auto'],
+    ['web-speech', 'es', 'es'],
+    ['whisper', 'custom', 'sv'],
+  ])('saves the STT language for %s (%s)', async (engine, choice, expected) => {
+    voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), stt: { ...config.stt, engine } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+
+    fireEvent.change(await screen.findByLabelText('STT language'), { target: { value: choice } });
+    if (choice === 'custom') {
+      fireEvent.change(screen.getByLabelText('Custom language code'), { target: { value: expected } });
+    }
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' })));
+
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].stt.language).toBe(expected);
+  });
+
   it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
     const router = createMemoryRouter([
       { path: '/settings/voice', element: <VoiceTab /> },
