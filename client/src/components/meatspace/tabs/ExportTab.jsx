@@ -67,7 +67,7 @@ export default function ExportTab() {
             Clinician Summary
           </h2>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handleCopy}
@@ -110,11 +110,12 @@ export default function ExportTab() {
         {/* Lifestyle */}
         <section>
           <SectionTitle>Lifestyle</SectionTitle>
+          <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full text-sm border-collapse">
             <tbody>
               {report.lifestyle.map(row => (
                 <tr key={row.label} className="border-b border-port-border print:border-gray-300">
-                  <th scope="row" className="text-left font-medium text-gray-400 print:text-gray-700 py-1.5 pr-4 align-top w-40">
+                  <th scope="row" className="text-left font-medium text-gray-400 print:text-gray-700 py-1.5 pr-4 align-top sm:w-40">
                     {row.label}
                   </th>
                   <td className="py-1.5 pr-4 text-gray-200 print:text-black">{row.value}</td>
@@ -123,6 +124,7 @@ export default function ExportTab() {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
 
         {/* Blood panels */}

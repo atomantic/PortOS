@@ -38,3 +38,20 @@ it('associates the active tab with its panel when falling back to Overview and w
   expect(overview).not.toHaveAttribute('aria-controls');
   expect(await screen.findByText('Health content')).toBeVisible();
 });
+
+it('renders the compact phone icon row for its 11 tabs and keeps print overflow visible', async () => {
+  await act(async () => {
+    render(
+      <MemoryRouter initialEntries={['/meatspace/overview']}>
+        <Routes>
+          <Route path="/meatspace/:tab" element={<MeatSpace />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+
+  const tabs = screen.getAllByRole('tab');
+  expect(tabs.length).toBeGreaterThan(8);
+  for (const tab of tabs) expect(tab).toHaveClass('max-sm:min-w-[44px]');
+  expect(screen.getByRole('tabpanel')).toHaveClass('p-3', 'sm:p-6', 'print:overflow-visible');
+});

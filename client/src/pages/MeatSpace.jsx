@@ -77,6 +77,7 @@ export default function MeatSpace() {
 
       <TabPills
         tabs={TABS}
+        mobileCompact
         activeTab={activeTab}
         onChange={handleTabChange}
         ariaLabel="MeatSpace sections"
@@ -90,7 +91,7 @@ export default function MeatSpace() {
         id={`meatspace-panel-${activeTab}`}
         aria-labelledby={`tab-${activeTab}`}
         tabIndex={0}
-        className="flex-1 overflow-auto p-6 print:overflow-visible print:p-0"
+        className="flex-1 overflow-auto p-3 sm:p-6 print:overflow-visible print:p-0"
       >
         <Suspense fallback={<div className="flex justify-center py-12"><BrailleSpinner text="Loading" /></div>}>
           {renderTabContent()}
