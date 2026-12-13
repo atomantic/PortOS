@@ -84,6 +84,19 @@ describe('VoiceFineTuningPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Start Fine-Tuning Job/ })).toBeEnabled());
   });
 
+  it('allows retrying cancellation after a profile deletion times out', async () => {
+    const cancelled = { status: 'cancelled', error: 'Cancelled during profile deletion' };
+    mocks.list.mockResolvedValue({ jobs: [job({ ...cancelled, processActive: true })] });
+    mocks.cancel.mockResolvedValue({ ok: true, job: job({ ...cancelled, processActive: true }) });
+    render(<VoiceFineTuningPanel profileId={PROFILE_ID} />);
+
+    const retry = await screen.findByRole('button', { name: 'Retry Cancel' });
+    await act(async () => fireEvent.click(retry));
+    expect(mocks.cancel).toHaveBeenCalledWith(PROFILE_ID, JOB_ID, { silent: true });
+    emit('voice:fine-tune:updated', frame({ ...cancelled, processActive: false }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry Cancel' })).toBeNull());
+  });
+
   it('promotes a verified checkpoint, refreshes profiles, and keeps an unverified one blocked with its reason', async () => {
     const unverified = checkpoint(10, {
       id: 'checkpoint-10.safetensors', modelRevision: undefined, auditionUrl: null,
