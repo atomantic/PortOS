@@ -131,18 +131,15 @@ export function buildTwoWayGate(accounts = [], { now = Date.now(), coverageMs = 
   return { sources: [...sources], emailAccounts, isTwoWay };
 }
 
-// Channel-appropriate reply prompt for chat outreach — generateReplyBody's default
-// template is email-toned ("Write a professional reply to this email"), which reads
-// wrong for a text message. generateReplyBody substitutes {{from}}/{{body}} and
-// resolves the {{#instructions}} conditional block, so any caller-supplied guidance
-// actually reaches the model (the default template omits it and drops it silently).
+// Channel-appropriate reply prompt for chat outreach. It places the instructions
+// block itself, so generateReplyBody substitutes {{from}}/{{body}}/{{instructions}}
+// and does not append the instructions a second time.
 const OUTREACH_CHAT_TEMPLATE = 'Write a brief, warm, casual reply to reconnect over a text message. Keep it short and personal — no email subject line, no formal salutation or sign-off.{{#instructions}}\n\nAdditional guidance: {{instructions}}{{/instructions}}\n\nFrom: {{from}}\nTheir message:\n{{body}}';
 
-// Channel-appropriate reply prompt for EMAIL outreach (#2796). Email threads can now
-// reach draft generation, and the chat template above explicitly forbids a salutation/
-// sign-off — wrong for email. This one asks for a natural greeting + sign-off while
-// staying warm and concise, and (like the chat one) resolves the {{#instructions}}
-// block so caller guidance reaches the model (the default template drops it silently).
+// Channel-appropriate reply prompt for EMAIL outreach (#2796). The chat template
+// above forbids a salutation/sign-off, which is wrong for email; this one asks for a
+// natural greeting + sign-off. Like the chat one it places the instructions block
+// itself, so generateReplyBody does not append them again.
 const OUTREACH_EMAIL_TEMPLATE = 'Write a brief, warm, personal email reply to reconnect. Keep it genuine and concise, with a natural greeting and a friendly sign-off.{{#instructions}}\n\nAdditional guidance: {{instructions}}{{/instructions}}\n\nFrom: {{from}}\nTheir message:\n{{body}}';
 
 // Chat sources are the two-way messaging apps; everything else here is email-shaped.

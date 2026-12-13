@@ -95,6 +95,12 @@ describe('message trust boundary', () => {
     expect(prompt.split('Keep it brief.')).toHaveLength(2);
     expect(prompt).not.toContain('Additional operator instructions');
   });
+  it('appends the instructions once when a stored block holds no instructions tag', async () => {
+    mocks.settings.mockResolvedValue({ messages: { replyTemplate: '{{#instructions}}Follow the operator notes.{{/instructions}}' } });
+    mocks.analyze.mockResolvedValue({ ok: true, value: { body: 'Sure.' } });
+    await generateReplyBody(message, 'Keep it brief.');
+    expect(mocks.analyze.mock.calls[0][0].prompt.split('Keep it brief.')).toHaveLength(2);
+  });
   it.each(['signal', 'imessage'])('applies the %s provider pin and source to a reply even when email differs', async (source) => {
     mocks.settings.mockResolvedValue({ untrustedContent: { sources: {
       email: { providerId: 'email-api' },
