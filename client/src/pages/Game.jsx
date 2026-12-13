@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Boxes, Gamepad2, Images, MessageSquare, Plus } from '../components/icons';
+import { ArrowLeft, Boxes, Gamepad2, Images, MessageSquare, Plus, Trash2 } from '../components/icons';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -9,8 +9,10 @@ import AppContextPicker from '../components/AppContextPicker.jsx';
 import GameBindings from '../components/games/GameBindings.jsx';
 import GameCompilePanel from '../components/games/GameCompilePanel.jsx';
 import GameFeedback from '../components/games/GameFeedback.jsx';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow.jsx';
 import TabPills from '../components/ui/TabPills.jsx';
 import useDrawerTab from '../hooks/useDrawerTab.js';
+import useFieldDraft from '../hooks/useFieldDraft.js';
 import useListResource from '../hooks/useListResource.js';
 import {
   bindGameArtwork,
@@ -18,6 +20,7 @@ import {
   bindGameSprite,
   compileGameAssets,
   createGame,
+  deleteGame,
   getGame,
   getGameIntegrity,
   listGames,
@@ -27,6 +30,7 @@ import {
   unbindGameArtwork,
   unbindGameMusic,
   unbindGameSprite,
+  updateGame,
   updateGameArtwork,
   updateGameMusic,
 } from '../services/apiGames.js';
@@ -79,6 +83,8 @@ export default function Game() {
   // Music binding id whose publish hit a 409 PUBLISH_DEST_OCCUPIED — the row
   // shows an inline overwrite consent instead of a dead-end error toast.
   const [musicOverwrite, setMusicOverwrite] = useState(null);
+  // Id of the Game whose delete is awaiting inline confirmation.
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -144,6 +150,40 @@ export default function Game() {
   // finishes after the route moved on files its error under its own game.
   const setCompileError = (message) => setCompileErrorFor(message ? { gameId: game?.id, message } : null);
   const compileError = compileErrorFor && compileErrorFor.gameId === id ? compileErrorFor.message : '';
+
+  const renameGame = async (value) => {
+    const next = value.trim();
+    if (!game || !next || next === game.name) return;
+    const target = game.id;
+    setBusy('rename');
+    let message = '';
+    const updated = await updateGame(target, { name: next }, silent)
+      .catch((error) => { message = error?.message || 'Rename failed'; return null; });
+    setBusy('');
+    if (updated) replaceGame(updated);
+    else toast.error(`Could not rename the Game: ${message}`);
+  };
+  const nameDraft = useFieldDraft(game?.name, renameGame);
+  const resetNameDraft = nameDraft.reset;
+  // /game/A -> /game/B reuses this component; an unsaved edit must not carry over.
+  useEffect(() => { resetNameDraft(); }, [id]);
+
+  const removeGame = async () => {
+    const target = game.id;
+    setBusy('delete');
+    let message = '';
+    const result = await deleteGame(target, silent)
+      .catch((error) => { message = error?.message || 'Delete failed'; return null; });
+    setBusy('');
+    setConfirmDeleteId(null);
+    if (!result) {
+      toast.error(`Could not delete the Game: ${message}`);
+      return;
+    }
+    setGames((current) => current.filter((entry) => entry.id !== target));
+    toast.success('Game deleted');
+    navigate('/game');
+  };
 
   const artworkFilenamesKey = useMemo(() => (
     (game?.artworkBindings || []).map((binding) => binding.imageFilename).join(',')
@@ -461,6 +501,44 @@ export default function Game() {
           </>
         )}
       />
+
+      <div className="border-b border-port-border px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="game-rename" className="sr-only">Game name</label>
+          <input
+            id="game-rename"
+            value={nameDraft.value}
+            onChange={nameDraft.onChange}
+            onBlur={nameDraft.onBlur}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            maxLength={120}
+            disabled={busy === 'rename'}
+            className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white"
+          />
+          {confirmDeleteId !== game.id && (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteId(game.id)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:border-port-error/60 hover:text-port-error"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Delete Game
+            </button>
+          )}
+        </div>
+        {confirmDeleteId === game.id && (
+          <InlineConfirmRow
+            className="mt-2"
+            autoFocus
+            aria-label={`Delete ${game.name}`}
+            question={`Delete "${game.name}" and its compiled bundles? Bound sprites, music and artwork are not deleted.`}
+            confirmText={busy === 'delete' ? 'Deleting…' : 'Delete'}
+            confirmDisabled={busy === 'delete'}
+            onConfirm={removeGame}
+            onCancel={() => setConfirmDeleteId(null)}
+          />
+        )}
+      </div>
 
       <TabPills
         tabs={DETAIL_TABS.map((tab) => ({ ...tab, count: tab.count?.(game) }))}
