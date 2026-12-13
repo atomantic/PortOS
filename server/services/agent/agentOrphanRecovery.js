@@ -8,6 +8,7 @@ import { reconcileDeadOwnerReservations } from '../deadOwnerReservations.js';
 import { MAX_ORPHAN_RETRIES, ORPHAN_GUARDS, buildOrphanOutcome, classifyOrphanGuard, decideOrphanRetry } from './agentOrphanPolicy.js';
 import { matchesLatestTaskDispatch } from './agentCompletionTaskHandoff.js';
 import { currentTaskTypeName } from '../../lib/taskTypeRenames.js';
+import { hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { completeAgentRun } from './agentRunTracking.js';
@@ -620,7 +621,8 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
     || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType) === 'do-release';
   // The same holds for every pull-request delivery: a claim or worktree-branch
   // run's local commit may never have been pushed, so retry on its resume pointer.
-  const pullRequestDelivery = Boolean(agentMetadata?.worktreeBranch);
+  // Server-provisioned claim runs carry claim bindings instead of a worktreeBranch.
+  const pullRequestDelivery = Boolean(agentMetadata?.worktreeBranch) || hasClaimCheckoutBindings(agentMetadata);
   if (!releaseTask && !pullRequestDelivery && !providerStopped && await completeIfCommitted(ctx)) return;
 
   const decision = decideOrphanRetry({ task, wasInterrupted, now: Date.now() });

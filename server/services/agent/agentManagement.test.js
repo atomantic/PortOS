@@ -2559,6 +2559,27 @@ describe('orphan retries resume what the dead run left behind', () => {
     }
   });
 
+  it.each([
+    ['a bound claim branch', { claimBranch: 'claim/issue-1', claimBranches: ['claim/issue-1'] }],
+    ['a claim that picks its own branch', { claimPicksOwnBranch: true }],
+  ])('requeues an orphaned server-provisioned claim run (%s) instead of completing on a local commit', async (_label, bindings) => {
+    const task = { id: 'task-1', taskType: 'user', status: 'in_progress',
+      metadata: { orphanRetryCount: 0, totalSpawnCount: 1 } };
+    committedDuringRun.mockResolvedValue(true);
+    resolveTaskResumePatch.mockResolvedValueOnce({ resumedFromAgentId: 'agent-dead', existingBranch: 'claim/issue-1' });
+    try {
+      await handleProvenOrphan(task.id, 'agent-dead', vi.fn().mockResolvedValue(task), {
+        agentMetadata: { workspacePath: '/example-app/claim-checkout', isWorktree: false, ...bindings },
+        agentStartedAt: '2026-08-09T00:00:00.000Z',
+      });
+      expect(updateTask).not.toHaveBeenCalledWith(task.id, { status: 'completed' }, expect.anything(), expect.anything());
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'pending',
+        metadata: expect.objectContaining({ resumedFromAgentId: 'agent-dead' }) }), 'user', expect.any(Object));
+    } finally {
+      committedDuringRun.mockResolvedValue(false);
+    }
+  });
+
   it('does not treat a shared-checkout commit as proof an orphaned release finished', async () => {
     const task = { id: 'task-1', taskType: 'internal', status: 'in_progress',
       metadata: { analysisType: 'do-release', orphanRetryCount: 0, totalSpawnCount: 1 } };
