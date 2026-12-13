@@ -1,23 +1,42 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { Maximize2, Minimize2 } from '../icons';
 import { exploreTreeLayout, exploreTreeNeighbor } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import MediaImage from '../MediaImage';
 import { exploreIconClass, explorePath, imageSrc } from './ExplorerParts';
 
-const SIZES = { compact: { thumb: 44, gapX: 10, gapY: 26 }, large: { thumb: 88, gapX: 16, gapY: 40 } };
 const PAD = 8;
+const ZOOMED_THUMB = 104;
+const FIT_THUMB = { min: 22, max: 96 };
+const GAP_X = 0.16;
+const GAP_Y = 0.42;
+// The thumbnail size at which every column of the tree fits `width`, within a size still worth looking at.
+const fitThumb = (width, columns) => Math.max(FIT_THUMB.min, Math.min(FIT_THUMB.max,
+  Math.floor((width - PAD * 2) / (columns + (columns - 1) * GAP_X))));
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const typing = (target) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 // The whole exploration as a map: every option under the one it came from.
 // Click any image to move there; the arrow keys step to the parent, the first
-// child and the siblings.
+// child and the siblings. The map sizes its images so the whole tree fits its
+// width; `large` zooms in and scrolls instead.
 export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSize }) {
   const navigate = useNavigate();
   const scroller = useRef(null);
   const layout = useMemo(() => exploreTreeLayout(nodes), [nodes]);
-  const { thumb, gapX, gapY } = large ? SIZES.large : SIZES.compact;
+  const [boxWidth, setBoxWidth] = useState(0);
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return undefined;
+    setBoxWidth(box.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setBoxWidth(box.clientWidth));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  const thumb = large || !boxWidth ? ZOOMED_THUMB : fitThumb(boxWidth, Math.max(1, layout.columns));
+  const gapX = Math.round(thumb * GAP_X);
+  const gapY = Math.max(18, Math.round(thumb * GAP_Y));
   const left = (x) => PAD + x * (thumb + gapX);
   const top = (y) => PAD + y * (thumb + gapY);
   const width = PAD * 2 + layout.columns * (thumb + gapX) - gapX;
@@ -49,7 +68,7 @@ export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSiz
 
   return (
     <section aria-label="Exploration tree" className="relative rounded-2xl border border-port-border bg-port-card/60">
-      <div ref={scroller} className={`overflow-auto overscroll-contain ${large ? 'max-h-[50vh] lg:max-h-[72vh]' : 'max-h-56 md:max-h-72'}`}>
+      <div ref={scroller} className="max-h-[52vh] overflow-auto overscroll-contain lg:max-h-[74vh]">
         <div className="relative mx-auto" style={{ width, height }}>
           <svg aria-hidden="true" width={width} height={height} className="absolute inset-0">
             {layout.edges.map((edge) => {
@@ -67,7 +86,7 @@ export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSiz
             return (
               <Link key={node.filename} to={explorePath(node.filename)} aria-label={label} title={label} aria-current={current ? 'true' : undefined}
                 style={{ left: left(x), top: top(y), width: thumb, height: thumb }}
-                className={`absolute overflow-hidden rounded-xl border-2 transition-opacity hover:opacity-100 focus:outline-none focus-visible:border-white ${
+                className={`absolute overflow-hidden rounded-lg border-2 transition-opacity hover:opacity-100 focus:outline-none focus-visible:border-white ${
                   current ? 'border-port-accent opacity-100' : onPath.has(node.filename) ? 'border-port-accent/40 opacity-100' : 'border-transparent opacity-60'}`}>
                 <MediaImage thumbnail src={imageSrc(node.filename)} alt="" loading="lazy" className="h-full w-full object-cover" />
               </Link>
@@ -75,7 +94,7 @@ export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSiz
           })}
         </div>
       </div>
-      <button type="button" onClick={onToggleSize} aria-pressed={large} aria-label={large ? 'Shrink the tree' : 'Enlarge the tree'} title={large ? 'Shrink the tree' : 'Enlarge the tree'}
+      <button type="button" onClick={onToggleSize} aria-pressed={large} aria-label={large ? 'Shrink the tree' : 'Enlarge the tree'} title={large ? 'Fit the whole tree' : 'Zoom in'}
         className={`${exploreIconClass} port-media-overlay absolute right-1 top-1 min-h-11 min-w-11`}>
         {large ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
       </button>
