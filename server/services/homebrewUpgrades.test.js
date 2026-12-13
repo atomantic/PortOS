@@ -10,17 +10,16 @@ import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 const BREW = '/opt/homebrew/bin/brew';
 const nativePostgres = async () => ({ mode: 'native', major: 17, build: 'Homebrew' });
 const okStream = vi.fn(async () => ({ success: true }));
-const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 function makeIo() {
   const frames = [];
   return { frames, io: recordingOperatorIo((event, payload) => frames.push([event, payload])) };
 }
 
-/** Resolves once the job's `software:changed` lands. */
-async function settled(frames) {
-  for (let i = 0; i < 100 && !frames.some(([event]) => event === 'software:changed'); i += 1) await flush();
-}
+/** Resolves once the job's `software:changed` lands; fails loudly instead of leaving the job registered for the next test. */
+const settled = (frames) => vi.waitFor(() => {
+  if (!frames.some(([event]) => event === 'software:changed')) throw new Error('Homebrew job did not settle');
+}, { timeout: 10_000, interval: 5 });
 
 const outdated = {
   formulae: [
@@ -203,6 +202,19 @@ describe('startHomebrewJob', () => {
     release({ rows: [] });
     await settled(frames);
     expect(listActiveRenders()).toEqual([]);
+  });
+
+  it('frees the shared Homebrew lock when a test resets a job that is still running', async () => {
+    const deps = baseDeps();
+    let release;
+    const slow = vi.fn(() => new Promise((resolve) => { release = resolve; }));
+    await startHomebrewJob({ kind: 'repair', deps: { ...deps, query: slow } });
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    __testing.reset();
+    const { io, frames } = makeIo();
+    await expect(startHomebrewJob({ kind: 'repair', io, deps })).resolves.toMatchObject({ started: true });
+    await settled(frames);
+    release({ rows: [] });
   });
 
   it('repairs a pgvector library an upgrade removed by running the database setup', async () => {
