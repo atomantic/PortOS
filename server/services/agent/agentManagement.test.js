@@ -2584,6 +2584,36 @@ describe('orphan retries resume what the dead run left behind', () => {
     'internal', expect.objectContaining({ recoveryOwner: expect.objectContaining({ id: 'agent-dead' }) }));
   });
 
+  // A dead swarm picker's bound claims have no pinned-target pointer. Without a
+  // delivery reference the relaunch reads them as other runs' work, reports the
+  // queue exhausted, and the claim verifier refuses that on every retry.
+  it('points the relaunch of a dead swarm picker at its retained claims', async () => {
+    const task = { id: 'task-1', taskType: 'internal', status: 'in_progress',
+      metadata: { analysisType: 'claim-issue', orphanRetryCount: 0, totalSpawnCount: 1 } };
+    await handleProvenOrphan(task.id, 'agent-dead', vi.fn().mockResolvedValue(task), {
+      agentMetadata: { taskAnalysisType: 'claim-issue', isWorktree: false, claimPicksOwnBranch: true,
+        claimBranches: ['claim/issue-11', 'claim/issue-12', 'claim/issue-13'], claimReleasedBranches: ['claim/issue-12'] },
+    });
+    const update = updateTask.mock.calls.find(([id]) => id === task.id)[1];
+    expect(update.status).toBe('pending');
+    expect(update.metadata).toMatchObject({ deliveryDecisionAgentId: 'agent-dead', lastOrphanedAgentId: 'agent-dead',
+      taskOutcome: { status: 'incomplete' } });
+    expect(update.metadata.taskOutcome.reason).toContain('claim/issue-11, claim/issue-13.');
+    expect(update.metadata.taskOutcome.reason).not.toContain('claim/issue-12');
+  });
+
+  it('leaves the delivery reference alone when the dead claim picker bound nothing', async () => {
+    const task = { id: 'task-1', taskType: 'internal', status: 'in_progress',
+      metadata: { analysisType: 'claim-issue', orphanRetryCount: 0, totalSpawnCount: 1 } };
+    await handleProvenOrphan(task.id, 'agent-dead', vi.fn().mockResolvedValue(task), {
+      agentMetadata: { taskAnalysisType: 'claim-issue', isWorktree: false, claimPicksOwnBranch: true, claimBranches: [] },
+    });
+    const update = updateTask.mock.calls.find(([id]) => id === task.id)[1];
+    expect(update.status).toBe('pending');
+    expect(update.metadata.deliveryDecisionAgentId).toBeUndefined();
+    expect(update.metadata.taskOutcome).toBeUndefined();
+  });
+
   it('keeps an unpublished release with exhausted orphan budget blocked before lineage lookup', async () => {
     const task = { id: 'task-1', taskType: 'internal', status: 'in_progress', description: 'Release fixture',
       metadata: { analysisType: 'do-release', orphanRetryCount: 2, totalSpawnCount: 3 } };

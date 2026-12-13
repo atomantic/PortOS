@@ -7,6 +7,7 @@
  */
 
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
+import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isRetryHeld } from '../../lib/taskRetryHold.js';
@@ -115,7 +116,39 @@ export function decideOrphanRetry({ task, wasInterrupted, now }) {
  * @param {object} [args.resumePatch] - merged last, requeue only
  * @returns {{ status: 'pending'|'blocked', metadata: object }}
  */
-export function buildOrphanOutcome({ decision, task, agentId, now, resumePatch = {} }) {
+// Same shape `bindClaimBranch` admits; anything else never reaches the prompt.
+const CLAIM_BRANCH = /^(?:claim|next)\/[A-Za-z0-9._/-]{1,190}$/;
+const MAX_LISTED_CLAIM_BRANCHES = 20;
+
+/** Claim branches a dead claim-flow run bound and never released. Pure. */
+export function retainedOrphanClaimBranches(task, agentMetadata) {
+  if (!hasClaimFlowContract(task)) return [];
+  const bound = agentMetadata?.claimBranches;
+  if (!Array.isArray(bound)) return [];
+  const released = new Set(Array.isArray(agentMetadata.claimReleasedBranches) ? agentMetadata.claimReleasedBranches : []);
+  return [...new Set(bound)].filter(branch => typeof branch === 'string' && CLAIM_BRANCH.test(branch) && !released.has(branch));
+}
+
+/**
+ * A swarm picker binds several claims and has no pinned target, so the claim
+ * continuation pointer cannot name them. Without a delivery reference the relaunch
+ * reads its own retained claims as other runs' work, reports the queue exhausted,
+ * and the claim verifier refuses that stand-down on every retry. Record the dead
+ * run as the delivery decision so the relaunch prompt and the verifier's
+ * predecessor chain both reach its claims. Evidence only: it grants no ownership.
+ */
+function orphanClaimDelivery(task, agentId, agentMetadata) {
+  const branches = retainedOrphanClaimBranches(task, agentMetadata);
+  if (!branches.length || typeof agentId !== 'string' || !/^agent-[A-Za-z0-9-]+$/.test(agentId)) return {};
+  const listed = branches.slice(0, MAX_LISTED_CLAIM_BRANCHES).join(', ');
+  const more = branches.length > MAX_LISTED_CLAIM_BRANCHES ? ` and ${branches.length - MAX_LISTED_CLAIM_BRANCHES} more` : '';
+  return {
+    deliveryDecisionAgentId: agentId,
+    taskOutcome: { status: 'incomplete', reason: `Run ${agentId} stopped unexpectedly while it held this task's claim branches ${listed}${more}. They belong to this task, not to another run: resume, deliver or release each one before reporting the queue exhausted.` },
+  };
+}
+
+export function buildOrphanOutcome({ decision, task, agentId, now, resumePatch = {}, agentMetadata = null }) {
   const { outcome, interrupted, retryCount, totalSpawns, reason, cooldownRemaining } = decision;
   const nowIso = new Date(now).toISOString();
   const restartInterrupted = outcome === 'requeue' && interrupted;
@@ -142,7 +175,7 @@ export function buildOrphanOutcome({ decision, task, agentId, now, resumePatch =
       ...task.metadata,
       ...outcomeFields,
       interruptedByRestart: restartInterrupted,
-      ...(outcome === 'requeue' ? resumePatch : {}),
+      ...(outcome === 'requeue' ? { ...orphanClaimDelivery(task, agentId, agentMetadata), ...resumePatch } : {}),
     },
   };
 }
