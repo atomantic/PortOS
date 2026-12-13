@@ -252,13 +252,13 @@ export function resolveCloudProviderConfig(settings, mode, overrides = {}) {
  *  - `recordModel` — the record's persisted model pin. Rides only when the resolved
  *                    mode is the record's pinned backend (same leak guard as the
  *                    target's model pin).
- *  - `fallbackMode`— the surface's final fallback when nothing else resolves. Surfaces
- *                    with their own usability ladder resolve mode first and pass it as
- *                    `mode` here for model threading, keeping `recordMode`/`recordModel`
- *                    so the leak guard knows which backend the record pinned.
  *
- * `usableInstallFallback` opts inherited browser renders into a usable install
- * fallback; batch callers retain their disabled-provider skip contract.
+ * With no pin the install default (`resolveDefaultImageMode`, #23018) decides. Surfaces
+ * with their own usability ladder resolve mode first and pass it as `mode` here for
+ * model threading, keeping `recordMode`/`recordModel` so the leak guard knows which
+ * backend the record pinned. `usableInstallFallback` opts inherited browser renders into
+ * a usable fallback for a saved-but-disabled cloud default; batch callers retain their
+ * disabled-provider skip contract.
  *
  * Returns `{ mode, cloud, modelCandidates }` — `cloud` is the resolveCloudProviderConfig
  * bundle (null for non-cloud modes), with the layered model threaded through.
@@ -268,11 +268,10 @@ export function resolveRenderTargetConfig(settings, target, {
   model = null,
   recordMode = null,
   recordModel = null,
-  fallbackMode = null,
   usableInstallFallback = false,
 } = {}) {
   const resolved = resolveRenderTargetPins(settings, target, {
-    mode, model, recordMode, recordModel, fallbackMode, usableInstallFallback,
+    mode, model, recordMode, recordModel, usableInstallFallback,
   });
   return {
     mode: resolved.mode,

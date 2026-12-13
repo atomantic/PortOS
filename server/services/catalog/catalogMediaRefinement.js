@@ -109,7 +109,6 @@ export async function resolveCatalogImageTarget(id) {
   const pin = recordRenderPin(universe || {});
   return { universe, ...resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
     recordMode: pin.mode, recordModel: pin.modelId,
-    fallbackMode: IMAGE_GEN_MODE.LOCAL,
   }, 'Choose a queueable image backend in Settings before refining references') };
 }
 

@@ -34,6 +34,9 @@ export {
   CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES, QUEUEABLE_IMAGE_MODES,
 };
 
+// The queue resolver lives beside the install default it starts from (#23018).
+export { resolveQueueImageMode } from '../../lib/renderModeLadder.js';
+
 // The per-backend capability literals live in `lib/imageGenCapabilities.js`,
 // a dependency-free leaf the browser bundle can import — this module cannot be,
 // because `editIncapableModeError` below needs `ServerError` and through it
@@ -142,19 +145,3 @@ export function nearestAspectRatio(width, height, ratios) {
 
 /** `nearestAspectRatio` bound to agy's alphabet. */
 export const nearestAgyAspectRatio = (width, height) => nearestAspectRatio(width, height, AGY_ASPECT_RATIOS);
-
-/**
- * Resolve the queue-capable image mode for a render request: the per-request override
- * (only when that backend is enabled), else the saved dispatcher default, else the first
- * enabled cloud backend in CLOUD_IMAGE_GEN_MODES order → local. External
- * stays exact so callers can report a missing endpoint or unsupported inputs.
- */
-export function resolveQueueImageMode(requested, settings) {
-  const cloudEnabled = (mode) => CLOUD_IMAGE_GEN_MODES.includes(mode) && settings?.imageGen?.[mode]?.enabled === true;
-  if (cloudEnabled(requested)) return requested;
-  if (requested === IMAGE_GEN_MODE.LOCAL || requested === IMAGE_GEN_MODE.EXTERNAL) return requested;
-  const settingsMode = settings?.imageGen?.mode;
-  if (cloudEnabled(settingsMode)) return settingsMode;
-  if (settingsMode === IMAGE_GEN_MODE.LOCAL) return IMAGE_GEN_MODE.LOCAL;
-  return CLOUD_IMAGE_GEN_MODES.find(cloudEnabled) || IMAGE_GEN_MODE.LOCAL;
-}

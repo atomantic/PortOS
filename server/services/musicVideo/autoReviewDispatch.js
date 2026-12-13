@@ -39,7 +39,7 @@ async function frameRoute(project, env) {
   ]);
   const pin = recordRenderPin(project);
   const resolved = resolveRenderTargetConfig(env.settings, RENDER_TARGET.MUSIC_VIDEO, {
-    recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true,
+    recordMode: pin.mode, recordModel: pin.modelId, usableInstallFallback: true,
   });
   if (!QUEUEABLE_IMAGE_MODES.includes(resolved.mode)) {
     return unavailable(`The ${resolved.mode} image backend is unavailable for unattended rendering — pin a queued frame backend, or generate this frame on the board`);

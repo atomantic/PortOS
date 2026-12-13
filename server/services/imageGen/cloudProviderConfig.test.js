@@ -333,13 +333,13 @@ describe('resolveRenderTargetConfig (#3231)', () => {
     expect(resolveRenderTargetConfig(settings, 'series-first-pass').mode).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 
-  it("an 'auto' or absent pin falls through to the install default, then fallbackMode", () => {
-    const auto = withDefaults({}, { 'universe-bible': { imageMode: 'auto' } });
-    expect(resolveRenderTargetConfig(auto, 'universe-bible', { fallbackMode: IMAGE_GEN_MODE.EXTERNAL }).mode)
-      .toBe(IMAGE_GEN_MODE.EXTERNAL);
+  it("an 'auto' or absent pin falls through to the install default (#23018)", () => {
+    const auto = withDefaults({ external: { sdapiUrl: 'http://192.0.2.10:7860' } }, { 'universe-bible': { imageMode: 'auto' } });
+    expect(resolveRenderTargetConfig(auto, 'universe-bible').mode).toBe(IMAGE_GEN_MODE.EXTERNAL);
     const saved = withDefaults({ mode: IMAGE_GEN_MODE.GROK, grok: { enabled: true } }, {});
-    expect(resolveRenderTargetConfig(saved, 'universe-bible', { fallbackMode: IMAGE_GEN_MODE.EXTERNAL }).mode)
-      .toBe(IMAGE_GEN_MODE.GROK);
+    expect(resolveRenderTargetConfig(saved, 'universe-bible').mode).toBe(IMAGE_GEN_MODE.GROK);
+    // Nothing configured: the derived External default cannot run, so the ladder ends on local.
+    expect(resolveRenderTargetConfig(withDefaults({}, {}), 'universe-bible').mode).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 
   it('threads the target imageModel pin into the cloud provider params', () => {

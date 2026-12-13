@@ -33,7 +33,7 @@ import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listLorasFull } from '../../services/apiImageVideo.js';
 import {
   deriveAvailableBackends, renderPinLadder, renderTargetPin,
-  IMAGE_GEN_MODE, RENDER_TARGET,
+  IMAGE_GEN_MODE, RENDER_TARGET, resolveDefaultImageMode,
 } from '../../lib/imageGenBackends';
 import { resolveRenderCfg } from '../../lib/pipelineImageDefaults';
 import { sameJsonShape } from '../../lib/sameJsonShape';
@@ -243,8 +243,8 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     if (settings !== FETCH_FAILED) {
       const backends = deriveAvailableBackends(settings);
       setAvailableBackends(backends);
-      const saved = settings?.imageGen?.mode;
-      setDefaultMode(backends.find((backend) => backend.id === saved)?.id || backends[0]?.id || IMAGE_GEN_MODE.LOCAL);
+      const installDefault = resolveDefaultImageMode(settings);
+      setDefaultMode(backends.find((backend) => backend.id === installDefault)?.id || backends[0]?.id || IMAGE_GEN_MODE.LOCAL);
       setRenderSettings(settings);
       setTargetPin(renderTargetPin(settings, RENDER_TARGET.UNIVERSE_BIBLE));
     }

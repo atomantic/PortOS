@@ -63,6 +63,18 @@ describe('Image Gen queue lifecycle', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it('renders an unpinned tagged request on the install default, not the first hosted backend (#23018)', async () => {
+    const { getProject } = await import('../services/musicVideo/projects.js');
+    getProject.mockResolvedValue({ mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] });
+    const { getSettings } = await import('../services/settings.js');
+    getSettings.mockResolvedValue({ imageGen: {
+      local: { pythonPath: '/opt/example/bin/python3', modelId: 'flux2-example' }, codex: { enabled: true },
+    } });
+    const result = await api.post(`${base}/generate`).send({ prompt: 'A synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 's1' } });
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(result.body.mode).toBe('local');
+  });
+
   it('binds the saved Music Video External pin and refuses unsupported LoRAs before dispatch', async () => {
     const { getProject } = await import('../services/musicVideo/projects.js');
     const project = { imageMode: 'external', mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] };

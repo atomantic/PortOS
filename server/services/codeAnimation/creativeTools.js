@@ -127,9 +127,8 @@ async function defaults() {
       const { getSettings } = await import('../settings.js');
       const { resolveRenderTargetConfig } = await import('../imageGen/cloudProviderConfig.js');
       const { RENDER_TARGET } = await import('../../lib/renderTargets.js');
-      const { IMAGE_GEN_MODE } = await import('../../lib/generationModes.js');
       const settings = await getSettings();
-      return resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { fallbackMode: IMAGE_GEN_MODE.LOCAL }).mode;
+      return resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET).mode;
     },
     enqueueJob: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
   };
