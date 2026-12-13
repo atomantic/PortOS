@@ -17,9 +17,6 @@ export const LI_BLOCKING_LABEL = 'layered-intelligence:blocking';
 export const LI_LABEL_SPEC = Object.freeze({ name: LI_LABEL, color: '1d76db', description: 'Filed by the Layered Intelligence loop' });
 export const LI_BLOCKING_LABEL_SPEC = Object.freeze({ name: LI_BLOCKING_LABEL, color: 'b60205', description: 'Layered Intelligence loop is paused on this issue' });
 
-// Label marking work the user has COMMITTED to (the `plannedWork` source filter).
-export const PLANNED_WORK_LABEL = 'plan';
-
 export const PLANNED_WORK_MAX_ITEMS = 15;
 
 export const PLANNED_WORK_MAX_CHARS = 8000;

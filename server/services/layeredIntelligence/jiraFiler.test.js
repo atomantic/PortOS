@@ -18,7 +18,6 @@ import {
 import {
   LI_LABEL,
   LI_JIRA_BLOCKING_LABEL,
-  PLANNED_WORK_LABEL,
 } from './constants.js';
 
 describe('Jira filer', () => {
@@ -155,18 +154,12 @@ describe('Jira filer', () => {
 });
 
 describe('plannedWorkJql', () => {
-  it('filters to not-Done plan-labeled tickets and orders by priority', () => {
+  it('filters to open (not-Done) tickets and orders by priority without a plan label filter', () => {
     const jql = plannedWorkJql('PROJ');
     expect(jql).toContain('project = "PROJ"');
     expect(jql).toContain('statusCategory != Done');
     expect(jql).toContain('ORDER BY priority DESC');
-  });
-
-  it('filters on the plan label — parity with the forge, not "every open ticket"', () => {
-    // Without this the source would return the whole untriaged backlog under a
-    // header claiming the user committed to it, and tell the reasoner to suppress
-    // against essentially the entire tracker.
-    expect(plannedWorkJql('PROJ')).toContain(`labels = "${PLANNED_WORK_LABEL}"`);
+    expect(jql).not.toContain('labels =');
   });
 
   it('does NOT reference openSprints or filter on priority NAMES (both hard-400 on some projects)', () => {

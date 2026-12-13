@@ -432,6 +432,16 @@ describe('listForgeIssues label/state parameterization (#2698)', () => {
     expect(exec.mock.calls[1][1]).toContain('--all');
   });
 
+  it('omits --label when label is null (unfiltered open-backlog query)', async () => {
+    const exec = vi.fn().mockResolvedValue({ code: 0, stdout: '[]' });
+    await listForgeIssues({ cli: 'gh', cwd: '/x', label: null, state: 'open', exec });
+    expect(exec.mock.calls[0][1]).not.toContain('--label');
+    expect(exec.mock.calls[0][1]).toContain('--state');
+    await listForgeIssues({ cli: 'glab', cwd: '/x', label: null, state: 'open', exec });
+    expect(exec.mock.calls[1][1]).not.toContain('--label');
+    expect(exec.mock.calls[1][1]).not.toContain('--all');
+  });
+
   it('normalizes labels from both forges', async () => {
     const exec = vi.fn().mockResolvedValue({
       code: 0,

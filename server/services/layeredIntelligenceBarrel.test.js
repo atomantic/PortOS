@@ -73,7 +73,7 @@ describe('layeredIntelligence barrel re-exports (issue #2842)', () => {
       expect(typeof barrel[fn], fn).toBe('function');
     }
     for (const c of [
-      'LI_LABEL', 'LI_BLOCKING_LABEL', 'PLANNED_WORK_LABEL', 'LI_JOB_ID',
+      'LI_LABEL', 'LI_BLOCKING_LABEL', 'LI_JOB_ID',
       'PROPOSAL_SCOPES', 'PORTOS_ONLY_SCOPES', 'PROPOSAL_COMPLEXITIES',
       'LI_SCHEDULED_TASK_TYPE', 'LI_TASK_TYPE', 'PROPOSAL_OUTCOMES',
       'SELF_IMPROVE_SCOPES',

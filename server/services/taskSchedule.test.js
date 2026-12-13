@@ -884,7 +884,8 @@ describe('taskSchedule', () => {
       })
       const { resolveTrackerFilingBlock } = await import('../lib/workTracker.js')
       const block = await resolveTrackerFilingBlock({ repoPath: '/tmp/example-repo', workTracker: 'github' }, 'media-render-research')
-      expect(block.trackerInstructions).toContain('--label media-research --label area:media --label plan')
+      expect(block.trackerInstructions).toContain('--label media-research --label area:media --label model:')
+      expect(block.trackerInstructions).not.toMatch(/--label plan(?:\s|$)/)
     })
   })
 

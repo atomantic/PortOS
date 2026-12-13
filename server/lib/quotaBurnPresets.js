@@ -201,7 +201,7 @@ export const QUOTA_BURN_PROMPT_PRESETS = Object.freeze([
     id: 'ux-audit',
     label: 'UX issues',
     summary: 'Audit the UI for interaction friction and file the fixes as issues.',
-    labels: '`ux`, `area:ui`, `plan`',
+    labels: '`ux`, `area:ui`',
     dedupeSearch: 'ux audit',
     mission: `
 # UX audit — file issues, change nothing
@@ -242,7 +242,7 @@ cause: one finding, one owner. Prefer one high-traffic screen audited deeply ove
     id: 'a11y-audit',
     label: 'Accessibility issues',
     summary: 'Keyboard, screen-reader, focus, and contrast gaps in the UI.',
-    labels: '`ux`, `area:ui`, `plan`',
+    labels: '`ux`, `area:ui`',
     dedupeSearch: 'accessibility a11y',
     mission: `
 # Accessibility audit — file issues, change nothing
@@ -278,7 +278,7 @@ re-filing those wastes the window.`,
     id: 'mobile-audit',
     label: 'Mobile & responsive issues',
     summary: 'Small-screen layout, touch targets, and hover-only affordances.',
-    labels: '`ux`, `area:ui`, `plan`',
+    labels: '`ux`, `area:ui`',
     dedupeSearch: 'mobile responsive',
     mission: `
 # Mobile / responsive audit — file issues, change nothing
@@ -310,7 +310,7 @@ component is not a finding.`,
     id: 'resilience-audit',
     label: 'Error & empty-state issues',
     summary: 'Failure paths: silent catches, double toasts, stale data, lost edits.',
-    labels: '`bug`, `ux`, `plan`',
+    labels: '`bug`, `ux`',
     dedupeSearch: 'error handling empty state',
     mission: `
 # Failure-path audit — file issues, change nothing
@@ -342,7 +342,7 @@ and what the user sees instead of the truth.`,
     id: 'perf-audit',
     label: 'Performance issues',
     summary: 'Hot-path waste: render storms, N+1 reads, unbounded lists, polling.',
-    labels: '`bugs-perf`, `plan`',
+    labels: '`bugs-perf`',
     dedupeSearch: 'performance slow',
     mission: `
 # Performance audit — file issues, change nothing
@@ -375,7 +375,7 @@ a finding with a magnitude is one someone can prioritize.`,
     id: 'test-gap-audit',
     label: 'Test coverage gaps',
     summary: 'Untested logic where a regression would cost data, money, or quota.',
-    labels: '`tests`, `plan`',
+    labels: '`tests`',
     dedupeSearch: 'test coverage',
     mission: `
 # Test-gap audit — file issues, change nothing
@@ -408,7 +408,7 @@ where the test file belongs.`,
     id: 'simplify-audit',
     label: 'Dead code & duplication',
     summary: 'Unused exports, copy-paste drift, and helpers that should be reused.',
-    labels: '`code-quality`, `plan`',
+    labels: '`code-quality`',
     dedupeSearch: 'dead code duplication',
     mission: `
 # Dead-code and duplication audit — file issues, change nothing
@@ -441,7 +441,7 @@ migrations and version gates before proposing any such removal.`,
     id: 'data-safety-audit',
     label: 'Data & upgrade-safety issues',
     summary: 'Migrations, schema parity, and cross-version compatibility gaps.',
-    labels: '`bug`, `area:database`, `plan`',
+    labels: '`bug`, `area:database`',
     dedupeSearch: 'migration schema compatibility',
     mission: `
 # Data and upgrade-safety audit — file issues, change nothing
@@ -475,7 +475,7 @@ what, upgrading to what, and what breaks.`,
     id: 'docs-audit',
     label: 'Docs drift',
     summary: 'Docs and onboarding steps the code no longer matches.',
-    labels: '`documentation`, `plan`',
+    labels: '`documentation`',
     dedupeSearch: 'docs documentation drift',
     mission: `
 # Documentation-drift audit — file issues, change nothing
@@ -505,7 +505,7 @@ wrong deep-dive.`,
     id: 'security-audit',
     label: 'Security issues (in-threat-model)',
     summary: 'Real exposure for this deployment model — no boilerplate hardening.',
-    labels: '`bug`, `plan`',
+    labels: '`bug`',
     dedupeSearch: 'security',
     mission: `
 # Security audit — file issues, change nothing
@@ -543,7 +543,7 @@ harm. "Best practice says otherwise" is not one.`,
     id: 'api-contract-audit',
     label: 'API & route contracts',
     summary: 'Endpoint validation, status codes, query/param types, and error payloads.',
-    labels: '`bug`, `plan`',
+    labels: '`bug`',
     dedupeSearch: 'api route contract validation status code',
     mission: `
 # API contract audit — file issues, change nothing
@@ -573,7 +573,7 @@ invalid shape, and the concrete failure that occurs.`,
     id: 'ui-lifecycle-audit',
     label: 'UI lifecycle & state',
     summary: 'Resource cleanup, stale data, async ordering, and state continuity in interactive UI code.',
-    labels: '`bug`, `area:ui`, `plan`',
+    labels: '`bug`, `area:ui`',
     dedupeSearch: 'lifecycle state cleanup subscription stale race',
     mission: `
 # UI lifecycle and state audit — file issues, change nothing
@@ -616,7 +616,7 @@ semantics and existing safeguards.`,
     id: 'observability-audit',
     label: 'Logging & observability',
     summary: 'Silent failure swallowing, missing error logs, log noise, and diagnostic gaps.',
-    labels: '`code-quality`, `plan`',
+    labels: '`code-quality`',
     dedupeSearch: 'logging observability telemetry diagnostics',
     mission: `
 # Observability audit — file issues, change nothing
@@ -645,7 +645,7 @@ what operational blindspot it creates.`,
     id: 'copy-audit',
     label: 'Copy & text clarity',
     summary: 'Jargon, misleading labels, confusing error text, and missing pluralization.',
-    labels: '`ux`, `plan`',
+    labels: '`ux`',
     dedupeSearch: 'copy text clarity phrasing wording',
     mission: `
 # Copy clarity audit — file issues, change nothing

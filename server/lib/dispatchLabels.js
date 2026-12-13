@@ -750,7 +750,7 @@ export function mandatoryDispatchHintGuidance({ cli = 'gh' } = {}) {
     // A separate issue per light finding cost each one a full claim/review/CI/merge
     // cycle for a ~30-line PR (#16569); batching changes the shipping unit only.
     'Batch light findings: one run\'s `model:light` + `effort:low` findings sharing an `area` label go in ONE checklist issue (up to 10 `- [ ]` items, one PR), `bug`, security and data-safety findings stay standalone; every finding is still fixed.',
-    'Preserve existing category/scope labels (`plan`, `ux`, `bug`, `tests`, `area:*`, …). Never relabel a deduplicated existing issue.',
+    'Preserve existing category/scope labels (`ux`, `bug`, `tests`, `area:*`, …). Never relabel a deduplicated existing issue.',
     ISSUE_QUALITY_GUIDANCE,
   ].join('\n');
 }
@@ -844,7 +844,7 @@ export const REPO_STUDY_LABEL_CONTRACT = Object.freeze({
   dispatchGuidance: MANDATORY_DISPATCH_HINT_GUIDANCE,
   jiraDispatchGuidance: MANDATORY_JIRA_DISPATCH_HINT_GUIDANCE,
   instructions: [
-    '**Repo-study complete-label contract (mandatory):** every NEW proposal must carry `repo-study`, `plan`, at least one relevant `area:*`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected PortOS files and proposed implementation, never by stamping `medium` on both.',
+    '**Repo-study complete-label contract (mandatory):** every NEW proposal must carry `repo-study`, at least one relevant `area:*`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected PortOS files and proposed implementation, never by stamping `medium` on both.',
     PORTOS_AREA_LABEL_GUIDANCE,
     'If a proposal cannot be classified defensibly on all three axes, do not file that proposal; filing an incomplete issue is not a valid fallback. After each NEW issue, read its labels back and repair any missing required label before continuing; never relabel a duplicate you skipped. Contributor labels remain optional and must follow the shared guidance.',
   ].join('\n'),
@@ -863,7 +863,7 @@ export const REFERENCE_WATCH_LABEL_CONTRACT = Object.freeze({
   dispatchGuidance: MANDATORY_DISPATCH_HINT_GUIDANCE,
   jiraDispatchGuidance: MANDATORY_JIRA_DISPATCH_HINT_GUIDANCE,
   instructions: [
-    '**Reference-watch complete-label contract (mandatory):** every NEW proposal must carry `reference-watch`, `plan`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected reference diff and proposed implementation, never by stamping `medium` on both.',
+    '**Reference-watch complete-label contract (mandatory):** every NEW proposal must carry `reference-watch`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected reference diff and proposed implementation, never by stamping `medium` on both.',
     'If a proposal cannot be classified defensibly on both axes, do not file it; filing an incomplete issue is not a valid fallback. After each NEW issue, read its labels back and repair any missing required label before continuing; never relabel a duplicate you skipped.',
   ].join('\n'),
 });
@@ -873,7 +873,7 @@ export const GENERIC_REPO_STUDY_LABEL_CONTRACT = Object.freeze({
   forgeFlags: '--label area:<area> --label model:<tier> --label effort:<level>',
   jiraFlags: '`area:<area>` + `model-<tier>` + `effort-<level>`',
   instructions: [
-    '**Repo-study complete-label contract (mandatory):** every NEW proposal must carry `repo-study`, `plan`, at least one relevant `area:*`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected target-app files and proposed implementation, never by stamping `medium` on both.',
+    '**Repo-study complete-label contract (mandatory):** every NEW proposal must carry `repo-study`, at least one relevant `area:*`, exactly one justified model label (`model:*` on GitHub, `model::*` on GitLab, `model-*` on JIRA), and exactly one justified effort label (`effort:*` on GitHub, `effort::*` on GitLab, `effort-*` on JIRA). The dispatch axes are independent: choose them from the inspected target-app files and proposed implementation, never by stamping `medium` on both.',
     'Scope labels (`area:*`) are required for repo-study issues. Inspect the target app\'s existing tracker labels and apply the narrowest relevant labels; create a genuinely missing, clearly scoped area label only when the tracker supports it.',
     'If a proposal cannot be classified defensibly on all three axes, do not file that proposal; filing an incomplete issue is not a valid fallback. After each NEW issue, read its labels back and repair any missing required label before continuing; never relabel a duplicate you skipped. Contributor labels remain optional and must follow the shared guidance.',
   ].join('\n'),

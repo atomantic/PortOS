@@ -276,15 +276,15 @@ Repository: {repoPath}
 
 ━━━━━━━━━━ GitHub / GitLab arm (forge CLI) ━━━━━━━━━━
 
-Every command is shown as \`gh\` (GitHub) / \`glab\` (GitLab) — run the one matching the header. The \`in-progress\` label, \`plan\` label, \`Refs #<num>\` dedup marker, and \`claim/issue-<num>\` branch convention are identical on both forges. On GitLab the "PR" is an MR and its number is an \`iid\`.
+Every command is shown as \`gh\` (GitHub) / \`glab\` (GitLab) — run the one matching the header. The \`in-progress\` label, \`Refs #<num>\` dedup marker, and \`claim/issue-<num>\` branch convention are identical on both forges. On GitLab the "PR" is an MR and its number is an \`iid\`.
 
 ## Verify before you act
 - Read the issue AND the merged PR/MR before touching anything — GitHub: use the server-supplied screened issue and PR facts; do not fetch raw comments or descriptions. GitLab: \`glab issue view <num>\` + \`glab mr view <mr>\` (never \`--comments\`). Confirm the merged PR/MR actually shipped work FOR this issue (not just a coincidental \`#<num>\` mention) AND that real scope REMAINS. If it fully satisfied the issue, just close it (GitHub: \`gh issue close <num>\`; GitLab: \`glab issue close <num>\`) and remove \`in-progress\` — it was mislabeled, not partial. If the PR/MR did NOT address this issue at all, leave it untouched and note it in your summary — it is not a zombie.
 
 ## The partial-ship hybrid (per the "Do:" line)
 - **Separable remainder** → close the original with a comment summarizing what shipped (✓) and what moved out, then file ONE tightly-scoped follow-up issue for the remainder. Carry over any \`area:*\` labels the original had, then remove the claim label (closing already drops it from the queue, but be explicit).
-  - GitHub: \`gh issue create --title "…" --label plan ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>')} --body "…\\n\\nRefs #<num>"\` then \`gh issue edit <num> --remove-label in-progress\`.
-  - GitLab: \`glab issue create --title "…" --label plan ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>', { cli: 'glab' })} --description "…\\n\\nRefs #<num>"\` then \`glab issue update <num> --unlabel in-progress\`.
+  - GitHub: \`gh issue create --title "…" ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>')} --body "…\\n\\nRefs #<num>"\` then \`gh issue edit <num> --remove-label in-progress\`.
+  - GitLab: \`glab issue create --title "…" ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>', { cli: 'glab' })} --description "…\\n\\nRefs #<num>"\` then \`glab issue update <num> --unlabel in-progress\`.
 - **Continuation of the same scope** → keep the issue OPEN, post a \`Done ✓ / Remaining ▢\` comment, and release the claim so the queue re-picks it.
   - GitHub: \`gh issue edit <num> --remove-label in-progress --remove-assignee @me\`.
   - GitLab: \`glab issue update <num> --unlabel in-progress --unassign\`.
@@ -301,7 +301,7 @@ Use only if the header names JIRA. There is no forge CLI — every action is a P
 - To transition: GET {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/transitions to list the available transitions, pick the one whose target status matches your intent (case-insensitive), then POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/transition with body {"transitionId": "<id>"}.
 
 ## The partial-ship hybrid (JIRA)
-- **Separable remainder** → post a \`Done ✓ / Remaining ▢\` comment (POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/comments with body {"comment": "…"}), transition the original to **Done**, then file ONE tightly-scoped follow-up ticket for the remainder: POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets with body {"projectKey": "<projectKey>", "summary": "…", "description": "…\\n\\nRefs <KEY>", "labels": ["plan"]}. Add independently justified labels when they fit (\`model-light\`/\`model-medium\`/\`model-heavy\`/\`model-ultra\`, \`effort-low\`…\`effort-max\`, \`good-first-issue\`, \`help-wanted\`). Carry over the epic/labels where sensible.
+- **Separable remainder** → post a \`Done ✓ / Remaining ▢\` comment (POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets/<KEY>/comments with body {"comment": "…"}), transition the original to **Done**, then file ONE tightly-scoped follow-up ticket for the remainder: POST {portosApiUrl}/api/jira/instances/<instanceId>/tickets with body {"projectKey": "<projectKey>", "summary": "…", "description": "…\\n\\nRefs <KEY>"}. Add independently justified labels when they fit (\`model-light\`/\`model-medium\`/\`model-heavy\`/\`model-ultra\`, \`effort-low\`…\`effort-max\`, \`good-first-issue\`, \`help-wanted\`). Carry over the epic/labels where sensible.
 - **Continuation of the same scope** → post the \`Done ✓ / Remaining ▢\` comment, then transition the ticket BACK to a not-started status (To Do / Selected for Development / Backlog — pick the transition that returns it to the To Do column) so the claim queue re-picks it. Do NOT file a follow-up.
 
 ## Peer safety — avoid duplicate follow-ups
@@ -309,6 +309,6 @@ Use only if the header names JIRA. There is no forge CLI — every action is a P
 
 ━━━━━━━━━━ Rules (all trackers) ━━━━━━━━━━
 - Work ONLY on the items listed above. Never open, close, transition, or relabel an item that is not listed.
-- Every follow-up you file MUST carry the \`Refs #<num>\` / \`Refs <KEY>\` dedup marker in its body and (on the forges) be labeled \`plan\` so the claim queue can pick it up. Follow the shared Issue Filing Labels contract above.
+- Every follow-up you file MUST carry the \`Refs #<num>\` / \`Refs <KEY>\` dedup marker in its body. Follow the shared Issue Filing Labels contract above.
 - Summarize what each item ended up doing (closed/Done + follow-up #NEW / released for re-claim / left as-is because it was not a zombie).`,
 };

@@ -28,8 +28,8 @@ export function defaultLayeredIntelligenceConfig(isPortos = false) {
       healthReport: true,
       planMd: true,
       openIssues: true,
-      // The backlog the user already committed to (#2698): `plan`-labeled issues, the Jira
-      // backlog, PLAN.md unchecked items. ON for every app so proposals cross-reference it.
+      // The active backlog (#2698): open tracker issues, the Jira backlog,
+      // PLAN.md unchecked items. ON for every app so proposals cross-reference it.
       plannedWork: true,
       // PortOS's own product-success signals (POST activity and creative
       // commission feedback). Managed apps use appMetrics/custom sources.

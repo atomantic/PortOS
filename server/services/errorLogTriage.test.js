@@ -108,7 +108,7 @@ describe('runErrorLogTriage', () => {
     const first = await run({ tracker });
     expect(first.regressions).toBe(1);
     expect(tracker.created).toHaveLength(1);
-    expect(tracker.created[0]).toMatchObject({ labels: ['bug', 'plan', 'model:medium', 'effort:high'] });
+    expect(tracker.created[0]).toMatchObject({ labels: ['bug', 'model:medium', 'effort:high'] });
     expect(tracker.created[0].body).toContain('Refs #7');
 
     clock = '2026-10-23T12:00:00.000Z';

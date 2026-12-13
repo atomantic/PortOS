@@ -18,7 +18,6 @@ import {
   plannedWorkJql,
 } from './jiraFiler.js';
 import {
-  PLANNED_WORK_LABEL,
   PLANNED_WORK_MAX_ITEMS,
   PLANNED_WORK_NONE,
   PLANNED_WORK_UNAVAILABLE_PREFIX,
@@ -123,16 +122,16 @@ describe('hasPlannedWorkListing', () => {
 });
 
 describe('gatherPlannedWork', () => {
-  it('forge: queries the plan label + open state and summarizes with derived priority', async () => {
+  it('forge: queries open issues without a label filter and summarizes with derived priority', async () => {
     const listForge = vi.fn().mockResolvedValue({
       ok: true,
       issues: [
-        { number: 3, title: 'Planned A', state: 'open', labels: ['plan', 'priority: high'] },
-        { number: 4, title: 'Planned B', state: 'open', labels: ['plan'] }
+        { number: 3, title: 'Planned A', state: 'open', labels: ['ux', 'priority: high'] },
+        { number: 4, title: 'Planned B', state: 'open', labels: ['bug'] }
       ]
     });
     const out = await gatherPlannedWork({ filer: 'forge', forgeCli: 'gh', cwd: '/repo', listForge });
-    expect(listForge).toHaveBeenCalledWith({ cli: 'gh', cwd: '/repo', label: PLANNED_WORK_LABEL, state: 'open' });
+    expect(listForge).toHaveBeenCalledWith({ cli: 'gh', cwd: '/repo', label: null, state: 'open' });
     expect(out).toContain('- #3 Planned A');
     expect(out).toContain('priority: high');
     expect(out).toContain('- #4 Planned B');

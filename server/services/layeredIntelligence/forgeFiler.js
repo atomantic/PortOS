@@ -90,8 +90,9 @@ function incomplete(cli, count) {
 /**
  * List issues on a forge. Defaults to the layered-intelligence set (open +
  * recently closed) for the reasoner + dedup guard; `label`/`state` are
- * parameterized so the plannedWork source (#2698) can reuse the exact same
- * parse/normalize path for the `plan`-labeled committed backlog.
+ * parameterized (`label: null` lists all issues without a label filter) so the
+ * plannedWork source (#2698) can reuse the exact same parse/normalize path for
+ * the open backlog.
  *
  * Returns `{ ok, issues }` — `ok:false` means the tracker read FAILED (CLI error
  * or unparseable output), which is NOT the same as "no existing issues" (`ok:true,
@@ -100,11 +101,12 @@ function incomplete(cli, count) {
  */
 export async function listForgeIssues({ cli, cwd, env, label = LI_LABEL, state = 'all', exec = runCli } = {}) {
   // glab lists open issues by default and needs `--all` to widen to every state;
-  // gh takes the state explicitly.
+  // gh takes the state explicitly. A null/empty label omits `--label` to read all issues.
+  const labelArgs = label ? ['--label', label] : [];
   const parsed = await readForgeRows({
     cli, cwd, env, exec,
-    glabArgs: ['issue', 'list', '--label', label, ...(state === 'all' ? ['--all'] : [])],
-    ghArgs: ['issue', 'list', '--label', label, '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
+    glabArgs: ['issue', 'list', ...labelArgs, ...(state === 'all' ? ['--all'] : [])],
+    ghArgs: ['issue', 'list', ...labelArgs, '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
   });
   if (!parsed) return { ok: false, issues: [] };
   return {

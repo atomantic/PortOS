@@ -81,8 +81,8 @@ PortOS is built for a single developer managing active git repos, orchestrating 
 
 ## Current State
 
-The active roadmap lives in the GitHub issue tracker — open issues labeled
-[`plan`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Aplan)
+The active roadmap lives in the GitHub issue tracker —
+[open issues](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen)
 (claimable) and [`future`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Afuture)
 (parked ideas).
 

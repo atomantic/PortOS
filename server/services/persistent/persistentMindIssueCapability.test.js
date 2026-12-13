@@ -124,7 +124,7 @@ describe('persistent mind issue capability', () => {
   });
 
   it('files with both dispatch axes, the attribution labels, and the chosen category', async () => {
-    const result = await filePersistentMindIssue(fileRequest({ labels: ['plan'] }));
+    const result = await filePersistentMindIssue(fileRequest({ labels: ['bug'] }));
 
     expect(result).toMatchObject({ ok: true, duplicate: false, number: 42, url: 'https://github.com/example/demo/issues/42', forge: 'github' });
     expect(ghArgsFor('issue')).toEqual([[
@@ -136,12 +136,12 @@ describe('persistent mind issue capability', () => {
       // The planner axis records the model that WROTE the plan, independently
       // of the model:/effort: hints about how to RUN it.
       '--label', 'planner:opus-5',
-      '--label', 'plan',
+      '--label', 'bug',
     ]]);
     // Both CLIs 422 the whole create on an undefined label, so every label is
     // created first.
     expect(ghArgsFor('label').map((args) => args[2])).toEqual(
-      expect.arrayContaining(['persistent-mind', 'model:medium', 'effort:high', 'planner:opus-5', 'plan']),
+      expect.arrayContaining(['persistent-mind', 'model:medium', 'effort:high', 'planner:opus-5', 'bug']),
     );
   });
 

@@ -18,7 +18,7 @@ import { getSettings } from '../settings.js';
 import { computeWindowedStats } from '../taskLearning/store.js';
 import { computeChurn, summarizeRecentRuns, SHORT_LIVED_MS } from '../agent/agentChurn.js';
 import {
-  PLANNED_WORK_LABEL, PLANNED_WORK_NONE, PLANNED_WORK_UNAVAILABLE_PREFIX,
+  PLANNED_WORK_NONE, PLANNED_WORK_UNAVAILABLE_PREFIX,
   PLANNED_WORK_MAX_ITEMS, PLANNED_WORK_MAX_CHARS, LI_TASK_TYPE,
 } from './constants.js';
 import { computeScopeAwareness } from './awareness.js';
@@ -86,7 +86,7 @@ export function formatPlannedWork(items, { maxItems = PLANNED_WORK_MAX_ITEMS, ma
 
 /**
  * Extract a PLAN.md's UNCHECKED (`- [ ]`) items — the plan tracker's equivalent of
- * a `plan`-labeled issue. A `- [x]` item is finished work, not committed-and-
+ * open tracker issues. A `- [x]` item is finished work, not committed-and-
  * pending, so it is excluded: proposing something already done is a different
  * (and already-handled) problem than proposing something already scheduled.
  */
@@ -128,7 +128,7 @@ export async function gatherPlannedWork({
   readFileFn = tryReadFile
 } = {}) {
   if (filer === 'forge' && forgeCli && cwd) {
-    const { ok, issues } = await listForge({ cli: forgeCli, cwd, label: PLANNED_WORK_LABEL, state: 'open' });
+    const { ok, issues } = await listForge({ cli: forgeCli, cwd, label: null, state: 'open' });
     if (!ok) return plannedWorkUnavailable(`the ${forgeCli} issue list failed`);
     // gh honors --state open, but glab's label list can still surface a closed
     // issue depending on version — re-filter so a done item never reads as pending.

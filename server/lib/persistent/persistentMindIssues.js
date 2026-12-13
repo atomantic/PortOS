@@ -28,10 +28,9 @@ export const PERSISTENT_MIND_ISSUE_LABEL = 'persistent-mind';
 
 /**
  * The category labels a mind-filed issue may carry, with the colors used to create them lazily. A closed vocabulary: `gh issue create --label` fails the WHOLE call with a 422 when the repo never defined the label, so an invented name files nothing and the mind reads a forge error it can't act on.
- * Every name is a PortOS convention label (`plan`) or a GitHub default.
+ * Every name is a PortOS convention label or a GitHub default.
  */
 export const PERSISTENT_MIND_ISSUE_CATEGORY_LABELS = Object.freeze({
-  plan: { color: '0E8A16', description: 'Committed backlog item' },
   bug: { color: 'D73A4A', description: "Something isn't working" },
   tests: { color: 'C5DEF5', description: 'Test coverage or harness work' },
   ux: { color: 'D4C5F9', description: 'User-experience change' },

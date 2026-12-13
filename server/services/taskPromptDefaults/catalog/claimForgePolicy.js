@@ -13,4 +13,4 @@ export function claimOwnership(forge) {
 export const CLAIM_QUEUE_ORDER = `4. **Build the target order:** walk candidates oldest-first in TWO passes: eligible atomic issues first; only then undecomposed epics, which enter Phase 1b. Apply every condition:
    - Its number is outside the in-flight set. It has no assignees. A shared login does not confer run ownership.
    - Exclude {issueExcludeLabels}. {issueMinAgeRule}
-   - An epic has the \`${EPIC_LABEL}\` label or a title ending in "(epic)" or beginning with "[epic]" or "Epic:" (case-insensitive). Skip such a parent only when it also has \`${EPIC_DECOMPOSED_LABEL}\`. Its children remain eligible. The bare \`plan\` label is NOT a skip signal.`;
+   - An epic has the \`${EPIC_LABEL}\` label or a title ending in "(epic)" or beginning with "[epic]" or "Epic:" (case-insensitive). Skip such a parent only when it also has \`${EPIC_DECOMPOSED_LABEL}\`. Its children remain eligible.`;
