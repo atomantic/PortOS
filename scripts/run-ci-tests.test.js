@@ -1605,7 +1605,11 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
     }
   });
 
-  function launch(host, name, { blocking = false, abortOnSignal = false } = {}) {
+  function launch(host, name, { blocking = false, abortOnSignal = false, startupDelayMs = 0 } = {}) {
+    const started = performance.now();
+    const timing = phase => {
+      if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Launcher ${name} ${phase}: ${Math.round(performance.now() - started)}ms since launch`);
+    };
     const fixture = join(host, name);
     mkdirSync(fixture);
     const ready = join(fixture, 'ready.json');
@@ -1615,6 +1619,8 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       import { spawn, execFileSync } from 'node:child_process';
       import { renameSync, writeFileSync } from 'node:fs';
       test('blocking fixture', async () => {
+        // Readiness covers real worker startup before the launcher can be signaled.
+        if (${startupDelayMs}) await new Promise(resolve => setTimeout(resolve, ${startupDelayMs}));
         // A descendant that ignores graceful signals must be escalated too.
         const descendant = spawn(process.execPath, ['-e',
           "process.on('SIGTERM', () => {}); process.on('SIGINT', () => {}); setInterval(() => {}, 1000); process.send('ready');"],
@@ -1635,6 +1641,8 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       const result = await runNpm('server', 'test:ci', ${JSON.stringify(args)},
         ${abortOnSignal} ? { signal: controller.signal } : {});
       process.exitCode = result.status;`], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.once('spawn', () => timing('spawned'));
+    child.once('exit', () => timing('exited'));
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
@@ -1650,6 +1658,7 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       child.once('error', error => { clearTimeout(timeout); reject(error); });
       child.once('close', (code, signal) => {
         clearTimeout(timeout);
+        timing('closed');
         resolve({ code, signal, output });
       });
     });
@@ -1665,7 +1674,7 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       }
       await Promise.allSettled([closed]);
     }
-    return { child, closed, ready, cleanup };
+    return { child, closed, ready, cleanup, timing };
   }
 
   async function waitFor(check, message) {
@@ -1699,10 +1708,12 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
         let run;
         let pids;
         try {
-          run = launch(host, 'cancel', { blocking: true, abortOnSignal: signal === 'SIGUSR2' });
+          run = launch(host, 'cancel', { blocking: true, abortOnSignal: signal === 'SIGUSR2', startupDelayMs: 150 });
           await waitFor(() => existsSync(run.ready), 'test worker did not start');
+          run.timing('worker ready');
           pids = JSON.parse(readFileSync(run.ready, 'utf8'));
           expect(ownedRoot(host, run.child.pid)).toBeTruthy();
+          run.timing('signaled');
           run.child.kill(signal);
           const result = await run.closed;
           expect(result.code, result.output).toBe(signal === 'SIGINT' ? 130 : 143);
@@ -1729,6 +1740,7 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       const live = launch(host, 'live', { blocking: true });
       runs.push(live);
       await waitFor(() => existsSync(live.ready), 'live worker did not start');
+      live.timing('worker ready');
       const livePids = JSON.parse(readFileSync(live.ready, 'utf8'));
       descendants.push(livePids.worker, livePids.descendant);
       const liveRoot = ownedRoot(host, live.child.pid);
@@ -1737,6 +1749,7 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
       const doomed = launch(host, 'doomed', { blocking: true });
       runs.push(doomed);
       await waitFor(() => existsSync(doomed.ready), 'doomed worker did not start');
+      doomed.timing('worker ready');
       const doomedPids = JSON.parse(readFileSync(doomed.ready, 'utf8'));
       descendants.push(doomedPids.worker, doomedPids.descendant);
       const deadRoot = ownedRoot(host, doomed.child.pid);
@@ -1844,6 +1857,7 @@ describe('launcher wall-clock deadline (#18636)', () => {
           CI_TEST_MODE: 'full', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]', PORTOS_TEST_MEMO: 'off', PORTOS_TEST_MEMO_DIR: '',
           CI_SHARD: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
+      if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Never-exiting launcher returned: ${Date.now() - started}ms`);
       expect(result.status).not.toBe(0);
       expect(result.status).not.toBeNull();
       expect(result.stderr).toContain('Test launcher deadline of 0.03 minute(s) (PORTOS_CI_TEST_DEADLINE_MINUTES) expired');

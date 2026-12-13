@@ -1041,8 +1041,10 @@ describe('spawnTuiAgent runtime', () => {
     await sessionCallbacks.onData(Buffer.from('Reading the repository…\n'));
     await flushMicrotasks();
 
+    const started = vi.getRealSystemTime();
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     await flushMicrotasks();
+    if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ OpenCode 24-hour fake clock: ${vi.getRealSystemTime() - started}ms`);
 
     expect(agentLifecycle.finalizeAgent).not.toHaveBeenCalled();
     expect(shellService.pasteToSession).not.toHaveBeenCalledWith(

@@ -2354,9 +2354,13 @@ describe('blender starter reads stay inside py/starter (#17618)', () => {
   }, 120_000);
 
   it('no longer refuses backup.manifestScope for a starter path that can leave py/starter', () => {
+    const started = performance.now();
     const analyzer = analyzerFor();
     const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
+    if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Backup memo workspace setup: ${Math.round(performance.now() - started)}ms`);
+    const analysisStarted = performance.now();
     const floor = analyzer.analyzeTest('server/services/backup.manifestScope.test.js', { baseClosure, recorded: null }).floor;
+    if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Backup memo floor analysis: ${Math.round(performance.now() - analysisStarted)}ms`);
     expect(floor.reasons.join('\n')).not.toMatch(/py\/starter/);
   }, 60_000);
 });
