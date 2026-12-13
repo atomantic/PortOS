@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import { getGitHubDeploymentReview, reviewGitHubDeployment } from '../../services/apiGithub.js';
 
 const COMMENT_LIMIT = 1000;
@@ -9,22 +10,25 @@ const COMMENT_LIMIT = 1000;
 export default function GitHubDeploymentReview({ notification, onReviewed, onCancel }) {
   const formId = useId();
   const [environments, setEnvironments] = useState(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [submitError, setSubmitError] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(null);
 
   useEffect(() => {
     let live = true;
+    setLoadError(null);
     getGitHubDeploymentReview(notification.accountId, notification.threadId, { silent: true })
       .then((review) => {
         if (!live) return;
         setEnvironments(review.environments);
         setSelected(new Set(review.environments.filter((entry) => entry.canApprove).map((entry) => entry.environmentId)));
       })
-      .catch(() => live && setLoadFailed(true));
+      .catch((err) => live && setLoadError(err));
     return () => { live = false; };
-  }, [notification.accountId, notification.threadId]);
+  }, [notification.accountId, notification.threadId, attempt]);
 
   const toggle = (id) => setSelected((prev) => {
     const next = new Set(prev);
@@ -35,15 +39,19 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
 
   const submit = async (state) => {
     setSubmitting(state);
+    setSubmitError(null);
     const updated = await reviewGitHubDeployment(notification.accountId, notification.threadId, {
       state, environmentIds: [...selected], ...(comment.trim() ? { comment: comment.trim() } : {}),
-    }).catch(() => null);
+    }, { silent: true }).catch((err) => {
+      setSubmitError({ message: err.message, state });
+      return null;
+    });
     setSubmitting(null);
     if (updated) onReviewed(updated);
   };
 
   const panel = 'mt-2 space-y-2 rounded-lg border border-port-border bg-port-bg p-3 text-xs';
-  if (loadFailed) return <p role="alert" className={`${panel} text-port-error`}>Could not read the deployment from GitHub.</p>;
+  if (loadError) return <ListLoadError what="the deployment from GitHub" error={loadError} onRetry={() => setAttempt((n) => n + 1)} className="mt-2" />;
   if (!environments) return <p className={`${panel} text-gray-400`}>Loading the deployment…</p>;
   if (!environments.length) {
     return <p className={`${panel} text-gray-400`}>Nothing is waiting on this run any more. It was approved, rejected or expired; the next check marks it finished.</p>;
@@ -84,6 +92,19 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
           className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-white"
         />
       </label>
+      {submitError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-port-error">
+          <span className="min-w-0 break-words">{submitError.message}</span>
+          <button
+            type="button"
+            onClick={() => submit(submitError.state)}
+            disabled={busy}
+            className="min-h-[32px] rounded border border-port-border bg-port-card px-2 text-port-accent disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

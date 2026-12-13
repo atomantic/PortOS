@@ -5,6 +5,7 @@ import GitHubThreadDrawer from './GitHubThreadDrawer';
 import GitHubNotificationCard from './GitHubNotificationCard';
 import GitHubNotificationMutes from './GitHubNotificationMutes';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import toast from '../ui/Toast';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
@@ -154,8 +155,12 @@ export default function GitHubInboxTab() {
   // The server's changed event re-reads the list once the batch is done.
   const clearFinished = async () => {
     setClearing(true);
-    await clearFinishedGitHubNotifications(accountId).catch(() => null);
+    // A clear where every thread failed is a 502 that request() already toasts with the server's text.
+    const result = await clearFinishedGitHubNotifications(accountId).catch(() => null);
     setClearing(false);
+    if (result?.failed > 0) {
+      toast.warning(`Marked ${formatCount(result.cleared)} done; ${formatCount(result.failed)} failed${result.firstError ? `: ${result.firstError}` : ''}`);
+    }
   };
 
   const dropRow = (key) => {

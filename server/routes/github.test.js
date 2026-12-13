@@ -299,4 +299,23 @@ describe('GitHub routes', () => {
     expect(status).toBe(404);
     expect(body.code).toBe(code);
   });
+
+  it.each([
+    { method: 'post', path: '/notifications/clear-finished', service: notifications.clearFinishedNotifications, code: 'GITHUB_NOTIFICATIONS_CLEAR_FAILED' },
+    { method: 'post', path: `${auditPath}/apply`, service: audit.applyAuditSuggestion, input: { suggestionId: 'suggestion-1' }, code: 'GITHUB_AUDIT_MUTE_FAILED' },
+    { method: 'post', path: '/audit-changes/36/undo', service: audit.undoAuditChange, code: 'GITHUB_AUDIT_UNDO_FAILED' },
+  ])('$method $path returns the service 502 when every GitHub write failed', async ({ method, path, service, input, code }) => {
+    service.mockRejectedValue(new ServerError('GitHub would not do it: boom', { status: 502, code }));
+    const { status, body } = await request(app)[method](`${base}${path}`).send(input);
+    expect(status).toBe(502);
+    expect(body).toMatchObject({ code, error: 'GitHub would not do it: boom' });
+  });
+
+  it('returns a partial clear with its counts and first error as a 200', async () => {
+    const partial = { cleared: 1, failed: 2, firstError: 'boom' };
+    notifications.clearFinishedNotifications.mockResolvedValue(partial);
+    const { status, body } = await request(app).post(`${base}/notifications/clear-finished`).send({});
+    expect(status).toBe(200);
+    expect(body).toEqual(partial);
+  });
 });

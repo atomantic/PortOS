@@ -642,7 +642,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       suspect = (thread_id = '713') WHERE account_id = $1 AND thread_id IN ('712', '713')`, [account.id]);
     const actions = mockGh(() => listing([]));
     expect((await listNotifications({ accountId: account.id })).counts).toMatchObject({ 'needs-you': 0, clearable: 2 });
-    expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 2, failed: 0 });
+    expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 2, failed: 0, firstError: null });
     expect(actions.sort()).toEqual([['DELETE', 'notifications/threads/711'], ['DELETE', 'notifications/threads/712']]);
     expect((await getNotification(account.id, '713')).state).toBe('open');
     expect((await query('SELECT * FROM github_notification_rules WHERE account_id = $1', [account.id])).rows).toEqual([]);
@@ -655,7 +655,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     mockGh(() => listing([]));
     vi.mocked(execGh).mockClear();
     const tokenLookups = () => vi.mocked(execGh).mock.calls.filter(([args]) => args[0] === 'auth').length;
-    expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 3, failed: 0 });
+    expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 3, failed: 0, firstError: null });
     expect(tokenLookups()).toBe(1);
 
     vi.mocked(execGh).mockClear();
@@ -689,7 +689,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     const changed = vi.fn();
     githubNotificationEvents.on('changed', changed);
     try {
-      expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 8, failed: 0 });
+      expect(await clearFinishedNotifications({ accountId: account.id })).toEqual({ cleared: 8, failed: 0, firstError: null });
       expect(actions).toHaveLength(8);
       expect(peak).toBeGreaterThan(1);
       expect(peak).toBeLessThanOrEqual(5);

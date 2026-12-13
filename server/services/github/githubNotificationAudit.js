@@ -121,14 +121,20 @@ export async function applyAuditSuggestion(accountId, suggestionId) {
   } else {
     const env = await accountEnv(account);
     // A thread that is already gone from the inbox is skipped, not fatal.
+    let firstError = null;
     const outcomes = await mapWithConcurrency(suggestion.threadIds, BULK_GH_CONCURRENCY, (threadId) =>
       applyNotificationAction(account.id, threadId, 'mute', { detail: { via: 'audit' }, learn: false, emit: false, account, env })
         .then(() => true)
         .catch((error) => {
+          firstError ??= error.message;
           console.log(`⏭️ Audit mute skipped thread ${threadId}: ${error.message}`);
           return false;
         }));
     const muted = suggestion.threadIds.filter((_, index) => outcomes[index]);
+    // Nothing muted is not an applied change: record nothing so the card stays open.
+    if (!muted.length) {
+      throw new ServerError(`GitHub would not mute any of the ${suggestion.threadIds.length} thread${suggestion.threadIds.length === 1 ? '' : 's'}: ${firstError}`, { status: 502, code: 'GITHUB_AUDIT_MUTE_FAILED' });
+    }
     if (muted.length) githubNotificationEvents.emit('changed', { accountId: account.id });
     detail = { threadIds: muted };
   }
@@ -175,13 +181,19 @@ export async function undoAuditChange(id) {
   } else {
     const threadIds = change.detail?.threadIds || [];
     const env = threadIds.length ? await accountEnv(account) : null;
+    let firstError = null;
     const outcomes = await mapWithConcurrency(threadIds, BULK_GH_CONCURRENCY, (threadId) =>
       applyNotificationAction(account.id, threadId, 'resubscribe', { detail: { via: 'audit-undo' }, learn: false, emit: false, account, env })
         .then(() => true)
         .catch((error) => {
+          firstError ??= error.message;
           console.log(`⏭️ Audit undo skipped thread ${threadId}: ${error.message}`);
           return false;
         }));
+    // Nothing resubscribed: leave the change un-undone so Undo can be tried again.
+    if (threadIds.length && !outcomes.some(Boolean)) {
+      throw new ServerError(`GitHub would not resubscribe any of the ${threadIds.length} thread${threadIds.length === 1 ? '' : 's'}: ${firstError}`, { status: 502, code: 'GITHUB_AUDIT_UNDO_FAILED' });
+    }
     if (outcomes.some(Boolean)) githubNotificationEvents.emit('changed', { accountId: account.id });
   }
   await query('UPDATE github_notification_audit_changes SET undone_at = NOW() WHERE id = $1', [id]);
