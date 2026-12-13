@@ -19,6 +19,7 @@ import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { identityFromHandle, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
 import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
+import { createMutex } from '../lib/asyncMutex.js';
 
 const DEFAULT_AB_ROOT = '~/Library/Application Support/AddressBook';
 const CACHE_FILE = 'contacts-cache.json';
@@ -383,10 +384,18 @@ async function removeIfExists(filePath) {
   }
 }
 
+// A clear that lands mid-sync must not be undone by the sync's later cache write
+// (or wipe what it just wrote), so the two take turns; the clear applies after.
+const withCacheLock = createMutex();
+
 /**
  * Remove cached contacts and reset sync state idempotently.
  */
-export async function clearContactCache() {
+export function clearContactCache() {
+  return withCacheLock(doClearContactCache);
+}
+
+async function doClearContactCache() {
   const [cacheRemoved, stateRemoved] = await Promise.all([
     removeIfExists(cachePath()),
     removeIfExists(statePath()),
@@ -518,7 +527,7 @@ export async function checkSetup() {
 let syncInFlight = null;
 export async function runSync() {
   if (syncInFlight) return syncInFlight;
-  syncInFlight = doRunSync().then(scrubSyncValue).finally(() => { syncInFlight = null; });
+  syncInFlight = withCacheLock(doRunSync).then(scrubSyncValue).finally(() => { syncInFlight = null; });
   return syncInFlight;
 }
 

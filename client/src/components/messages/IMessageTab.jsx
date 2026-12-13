@@ -68,6 +68,17 @@ function ConfirmBar({ message, confirmLabel, onConfirm, onCancel, danger, busy =
   );
 }
 
+// Events arrive newest-first. Older pages append; a re-read of the newest page prepends what is new.
+const appendUnseen = (loaded, incoming = []) => {
+  const seen = new Set(loaded.map((e) => e.id));
+  return [...loaded, ...incoming.filter((e) => !seen.has(e.id))];
+};
+const mergeNewest = (loaded, newest = []) => {
+  const seen = new Set(loaded.map((e) => e.id));
+  const fresh = newest.filter((e) => !seen.has(e.id));
+  return fresh.length ? [...fresh, ...loaded] : loaded;
+};
+
 function ConversationList({ conversations, totalCount, selectedKey, onSelect, query, onQueryChange, loading, error, onRetry }) {
   return (
     <div className="flex h-full min-h-0 flex-col border border-port-border bg-port-card rounded-lg overflow-hidden">
@@ -170,6 +181,7 @@ function ConversationDetail({
   eventsError,
   onRetryEvents,
   loadingOlder,
+  hasOlder,
   onLoadOlder,
   busy,
   runPending,
@@ -415,19 +427,20 @@ function ConversationDetail({
               </button>
             </div>
           ))}
-          {total != null && (
+          {hasOlder && (
             <div className="flex flex-wrap items-center justify-center gap-2 py-2 text-xs text-gray-500">
-              <span>Showing {formatCount(events.length)} of {formatCount(Math.max(total, events.length))}</span>
-              {events.length < total && (
-                <button
-                  type="button"
-                  onClick={onLoadOlder}
-                  disabled={loadingOlder}
-                  className="rounded border border-port-border bg-port-bg px-3 py-1.5 text-gray-200 hover:border-port-accent disabled:opacity-40"
-                >
-                  {loadingOlder ? 'Loading…' : 'Load older'}
-                </button>
-              )}
+              <span>
+                Showing {formatCount(events.length)}
+                {total != null && <> of {formatCount(Math.max(total, events.length + 1))}</>}
+              </span>
+              <button
+                type="button"
+                onClick={onLoadOlder}
+                disabled={loadingOlder}
+                className="rounded border border-port-border bg-port-bg px-3 py-1.5 text-gray-200 hover:border-port-accent disabled:opacity-40"
+              >
+                {loadingOlder ? 'Loading…' : 'Load older'}
+              </button>
             </div>
           )}
           </>
@@ -522,12 +535,16 @@ export default function IMessageTab() {
   const [query, setQuery] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [events, setEvents] = useState([]);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
   const [conversationIdentity, setConversationIdentity] = useState(null);
   const [eventsLoading, setEventsLoading] = useState(false);
   // A failed read must not render as "No events in PortOS for this chat."
   const [eventsError, setEventsError] = useState(null);
   const [eventsAttempt, setEventsAttempt] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // Opaque keyset cursor from the server; non-null exactly when older events exist beyond the loaded pages.
+  const [nextCursor, setNextCursor] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const pendingKeysRef = useRef(new Set());
   const [pendingKeys, setPendingKeys] = useState(() => new Set());
@@ -586,6 +603,7 @@ export default function IMessageTab() {
     if (!selectedKey) {
       setEvents([]);
       setEventsError(null);
+      setNextCursor(null);
       setConversationIdentity(null);
       return undefined;
     }
@@ -597,12 +615,14 @@ export default function IMessageTab() {
       .then((res) => {
         if (active) {
           setEvents(res?.events || []);
+          setNextCursor(res?.nextCursor || null);
           setConversationIdentity(res?.identity || null);
         }
       })
       .catch((err) => {
         if (active) {
           setEvents([]);
+          setNextCursor(null);
           setConversationIdentity(null);
           setEventsError(err instanceof Error ? err : new Error('Request failed'));
         }
@@ -615,21 +635,32 @@ export default function IMessageTab() {
 
   const loadOlder = async () => {
     const key = selectedKey;
-    const oldest = events[events.length - 1]?.happenedAt;
-    if (!key || !oldest || loadingOlder) return;
+    if (!key || !nextCursor || loadingOlder) return;
     setLoadingOlder(true);
     let failure = null;
-    const res = await getImessageConversationEvents(key, { limit: 200, before: oldest, silent: true }).catch((err) => { failure = err; return null; });
+    const res = await getImessageConversationEvents(key, { limit: 200, cursor: nextCursor, silent: true }).catch((err) => { failure = err; return null; });
     if (selectedKeyRef.current !== key) return;
     setLoadingOlder(false);
     if (!res) {
       toast.error(failureMessage('Could not load older events', failure));
       return;
     }
-    setEvents((prev) => {
-      const seen = new Set(prev.map((e) => e.id));
-      return [...prev, ...(res.events || []).filter((e) => !seen.has(e.id))];
-    });
+    setEvents((prev) => appendUnseen(prev, res.events));
+    setNextCursor(res.nextCursor || null);
+  };
+
+  // After a sync the newest page may hold rows the loaded list lacks. Merge it in
+  // without discarding pages already loaded, and keep the older-pages cursor.
+  const refreshNewest = async (key) => {
+    const res = await getImessageConversationEvents(key, { limit: 200, silent: true }).catch(() => null);
+    if (!res || selectedKeyRef.current !== key) return;
+    // Nothing loaded yet (an empty chat that just received its first events): adopt the page and its cursor.
+    if (eventsRef.current.length === 0) {
+      setEvents(res.events || []);
+      setNextCursor(res.nextCursor || null);
+    } else {
+      setEvents((prev) => mergeNewest(prev, res.events));
+    }
   };
 
   const selectedConversation = useMemo(
@@ -651,7 +682,7 @@ export default function IMessageTab() {
           + (result.blockedSkipped ? `, ${result.blockedSkipped} blocked` : '')
           + (result.hasMore ? ' — more history remains' : ''),
       );
-      await loadList();
+      await Promise.all([loadList(), selectedKeyRef.current ? refreshNewest(selectedKeyRef.current) : null]);
     } else {
       if (!result?.toasted) toast.error(result?.fullDiskAccessRequired ? 'Full Disk Access required' : (result?.error || 'Sync failed'));
     }
@@ -806,6 +837,7 @@ export default function IMessageTab() {
             eventsError={eventsError}
             onRetryEvents={() => setEventsAttempt((n) => n + 1)}
             loadingOlder={loadingOlder}
+            hasOlder={Boolean(nextCursor)}
             onLoadOlder={loadOlder}
             identity={conversationIdentity}
             loading={eventsLoading}

@@ -30,6 +30,7 @@ import { getUserTimezone } from './userTimezone.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { emitToOperators } from './socketIo.js';
 import { invalidateUnansweredThreadsCache } from './tribe/outreachCache.js';
+import { ServerError } from '../lib/http/serverError.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid } from '../lib/gmailThreadKey.js';
 
@@ -743,7 +744,41 @@ function conversationFilter(field, source, parameter) {
      WHERE source = 'whatsapp' AND ${WHATSAPP_RAW_ID_SQL} = $${parameter}) = 1`;
 }
 
-export async function listEvents({ from, to, source, accountId, kind, personId, chatGuid, conversationId, threadId, handle, limit } = {}) {
+export async function listEvents(filters = {}) {
+  const rows = await selectEventRows(filters);
+  return rows.map(rowToEvent);
+}
+
+// Opaque keyset cursor over (happened_at, id). happened_at travels as Postgres
+// text so microsecond precision survives; a JS Date would truncate to ms and let
+// rows sharing a millisecond be skipped or repeated at a page boundary.
+const encodeEventCursor = (row) => Buffer.from(JSON.stringify({ at: row.cursor_at, id: row.id })).toString('base64url');
+function decodeEventCursor(cursor) {
+  try {
+    const { at, id } = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'));
+    if (typeof at === 'string' && typeof id === 'string' && Number.isFinite(Date.parse(at))) return { at, id };
+  } catch {
+    // fall through to the refusal below
+  }
+  throw new ServerError('Invalid cursor', { status: 400, code: 'BAD_REQUEST' });
+}
+
+/**
+ * One newest-first page of listEvents with a stable keyset cursor. `nextCursor`
+ * is non-null exactly when more rows exist beyond this page (the query peeks one
+ * row past the limit), so callers never infer "has older" from a total.
+ */
+export async function listEventsPage({ cursor, limit, ...filters } = {}) {
+  const cap = Math.min(Math.max(Number(limit) || 500, 1), 2000);
+  const rows = await selectEventRows({ ...filters, limit: cap, cursor: cursor ? decodeEventCursor(cursor) : null, peek: true });
+  const page = rows.slice(0, cap);
+  return {
+    events: page.map(rowToEvent),
+    nextCursor: rows.length > cap ? encodeEventCursor(page[page.length - 1]) : null,
+  };
+}
+
+async function selectEventRows({ from, to, source, accountId, kind, personId, chatGuid, conversationId, threadId, handle, limit, cursor = null, peek = false } = {}) {
   await ensureReady();
   const clauses = [];
   const params = [];
@@ -777,17 +812,21 @@ export async function listEvents({ from, to, source, accountId, kind, personId, 
     params.push(String(handle));
     clauses.push(`metadata->>'handle' = $${params.length}`);
   }
+  if (cursor) {
+    params.push(cursor.at, cursor.id);
+    clauses.push(`(happened_at, id) < ($${params.length - 1}::timestamptz, $${params.length})`);
+  }
   const cap = Math.min(Math.max(Number(limit) || 500, 1), 2000);
-  params.push(cap);
+  params.push(cap + (peek ? 1 : 0));
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const result = await query(
-    `SELECT * FROM human_activity_events
+    `SELECT *, happened_at::text AS cursor_at FROM human_activity_events
      ${where}
-     ORDER BY happened_at DESC
+     ORDER BY happened_at DESC, id DESC
      LIMIT $${params.length}`,
     params,
   );
-  return result.rows.map(rowToEvent);
+  return result.rows;
 }
 
 /**

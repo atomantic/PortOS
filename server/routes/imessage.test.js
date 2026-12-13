@@ -60,6 +60,20 @@ describe('imessage routes (#2413)', () => {
     expect(res.body.events[0].id).toBe('e1');
   });
 
+  it('GET /conversations/:chatKey/events forwards the keyset cursor and returns nextCursor', async () => {
+    const svc = await import('../services/imessageManage.js');
+    svc.listConversationEvents.mockResolvedValueOnce({ chatGuid: 'g1', chatKey: 'abc', events: [], nextCursor: 'next-1' });
+    const res = await request(makeApp()).get('/api/imessage/conversations/abc/events?limit=50&cursor=cursor-1');
+    expect(res.status).toBe(200);
+    expect(res.body.nextCursor).toBe('next-1');
+    expect(svc.listConversationEvents).toHaveBeenCalledWith('abc', { limit: 50, cursor: 'cursor-1' });
+  });
+
+  it('GET /conversations/:chatKey/events rejects an oversized cursor', async () => {
+    const res = await request(makeApp()).get(`/api/imessage/conversations/abc/events?cursor=${'x'.repeat(600)}`);
+    expect(res.status).toBe(400);
+  });
+
   it('GET /conversations/:chatKey/events 400s on invalid key', async () => {
     const res = await request(makeApp()).get('/api/imessage/conversations/bad/events');
     expect(res.status).toBe(400);

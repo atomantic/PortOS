@@ -49,6 +49,7 @@ router.get('/conversations', asyncHandler(async (req, res) => {
 const eventsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(2000).optional(),
   before: z.string().datetime().optional(),
+  cursor: z.string().min(1).max(512).optional(),
 });
 
 router.get('/conversations/:chatKey/events', asyncHandler(async (req, res) => {

@@ -275,13 +275,14 @@ export async function listConversations({ q, limit } = {}) {
   return enriched;
 }
 
-export async function listConversationEvents(chatKey, { limit, before } = {}) {
+export async function listConversationEvents(chatKey, { limit, before, cursor } = {}) {
   const chatGuid = decodeChatKey(chatKey);
-  if (chatGuid == null) return { chatGuid: null, chatKey, events: [] };
-  const events = await humanActivity.listEvents({
+  if (chatGuid == null) return { chatGuid: null, chatKey, events: [], nextCursor: null };
+  const { events, nextCursor } = await humanActivity.listEventsPage({
     source: SOURCE,
     chatGuid,
     to: before || undefined,
+    cursor,
     limit,
   });
   let enrichedEvents = events;
@@ -307,6 +308,7 @@ export async function listConversationEvents(chatKey, { limit, before } = {}) {
     chatGuid,
     chatKey: encodeChatKey(chatGuid),
     events: enrichedEvents,
+    nextCursor,
     identity: conversationMeta
       ? {
         displayName: conversationMeta.displayName,
