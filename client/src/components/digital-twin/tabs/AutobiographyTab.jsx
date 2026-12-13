@@ -113,7 +113,9 @@ export default function AutobiographyTab({ onRefresh }) {
   // Stats and config are single objects, not lists: a failed read stays `null`
   // (absent), which hides their panels rather than rendering a wrong value.
   const refreshStats = useCallback(async () => {
-    setStats(await getAutobiographyStats({ silent: true }).catch(() => null));
+    const next = await getAutobiographyStats({ silent: true }).catch(() => null);
+    // A failed background re-read keeps the counts already on screen.
+    if (next) setStats(next);
   }, []);
 
   const loadMeta = useCallback(async () => {
@@ -131,15 +133,14 @@ export default function AutobiographyTab({ onRefresh }) {
     loadMeta();
   }, [loadMeta]);
 
-  // Peer sync: re-read the lists, stats and settings. The reminder draft is left
-  // alone so a time being typed is not overwritten.
+  // Peer sync merges stories, not the machine-local prompt schedule: re-reading config
+  // here could resolve after a settings save and flip the toggles back.
   const handleSynced = useCallback(() => {
     retryStories();
     refreshSuggestions();
     refreshStats();
-    getAutobiographyConfig({ silent: true }).then(setConfig, () => {});
   }, [retryStories, refreshSuggestions, refreshStats]);
-  useSocketEvent(SYNC_EVENT, handleSynced);
+  useSocketEvent(SYNC_EVENT, handleSynced, { reconcile: handleSynced });
 
   // Auto-load prompt from URL param (when arriving from notification)
   useEffect(() => {

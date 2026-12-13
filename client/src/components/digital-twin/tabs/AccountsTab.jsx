@@ -136,7 +136,9 @@ export default function AccountsTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const loadStats = useCallback(async () => {
-    setStats(await getSocialAccountStats({ silent: true }).catch(() => null));
+    const next = await getSocialAccountStats({ silent: true }).catch(() => null);
+    // A failed background re-read keeps the totals already on screen.
+    if (next) setStats(next);
   }, []);
 
   useEffect(() => {
@@ -149,7 +151,7 @@ export default function AccountsTab() {
     retryOrgLinks();
     loadStats();
   }, [retryAccounts, retryOrgLinks, loadStats]);
-  useSocketEvent(SYNC_EVENT, handleSynced);
+  useSocketEvent(SYNC_EVENT, handleSynced, { reconcile: handleSynced });
 
   const reloadAll = () => {
     retryAccounts();
@@ -251,7 +253,8 @@ export default function AccountsTab() {
     groupedAccounts[category].push(account);
   }
 
-  const loadError = [accountsResource, platformsResource].find((resource) => resource.state === 'error');
+  // A reload that fails or is in flight keeps the rows already held on screen (retainOnRetry).
+  const loadError = [accountsResource, platformsResource].find((resource) => resource.state === 'error' && resource.items.length === 0);
   if (loadError) {
     return (
       <div className="p-4">
@@ -260,7 +263,7 @@ export default function AccountsTab() {
     );
   }
 
-  if (accountsResource.state === 'loading' || platformsResource.state === 'loading') {
+  if ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0)) {
     return (
       <div className="flex items-center justify-center py-12">
         <BrailleSpinner text="Loading" />
@@ -296,6 +299,9 @@ export default function AccountsTab() {
         </div>
       </div>
 
+      {accountsResource.state === 'error' && (
+        <ListLoadError what="social accounts" error={accountsResource.error} onRetry={retryAccounts} />
+      )}
       {orgLinksResource.state === 'error' && (
         <ListLoadError what="org registry links" error={orgLinksResource.error} onRetry={retryOrgLinks} />
       )}
