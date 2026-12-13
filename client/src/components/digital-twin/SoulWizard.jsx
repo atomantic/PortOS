@@ -1,5 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   ChevronLeft,
@@ -78,6 +78,16 @@ export default function SoulWizard({ onComplete, onCancel }) {
   const [currentStep, setCurrentStep] = useState(0);
   const [formData, setFormData] = useState({});
   const [saving, setSaving] = useState(false);
+  const stepHeadingRef = useRef(null);
+  // Seeded with the initial step so mount (and StrictMode's re-run) never steals focus;
+  // only a real step transition moves focus to the new step's heading.
+  const focusedStepRef = useRef(currentStep);
+
+  useEffect(() => {
+    if (focusedStepRef.current === currentStep) return;
+    focusedStepRef.current = currentStep;
+    stepHeadingRef.current?.focus();
+  }, [currentStep]);
 
   const step = WIZARD_STEPS[currentStep];
   const StepIcon = step.icon;
@@ -193,11 +203,17 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
 
       {/* Step Header */}
       <div className="flex items-center gap-3 sm:gap-4 mb-6">
-        <div className="p-2.5 sm:p-3 rounded-lg bg-port-accent/20 shrink-0">
+        <div className="p-2.5 sm:p-3 rounded-lg bg-port-accent/20 shrink-0" aria-hidden="true">
           <StepIcon className="w-5 h-5 sm:w-6 sm:h-6 text-port-accent" />
         </div>
         <div className="min-w-0">
-          <h3 className="text-base sm:text-lg font-semibold text-white">{step.title}</h3>
+          <h3
+            ref={stepHeadingRef}
+            tabIndex={-1}
+            className="text-base sm:text-lg font-semibold text-white focus:outline-hidden"
+          >
+            {step.title}
+          </h3>
           <p className="text-sm text-gray-400">{step.description}</p>
         </div>
       </div>
@@ -264,19 +280,23 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
           <button
             key={s.id}
             onClick={() => setCurrentStep(index)}
-            aria-label={`Go to step ${index + 1}: ${s.title}`}
+            aria-label={`Go to step ${index + 1}: ${s.title}${index < currentStep ? ' (completed)' : ''}`}
             aria-current={index === currentStep ? 'step' : undefined}
             className="min-h-[44px] min-w-[44px] flex items-center justify-center"
           >
+            {/* Completed dots carry a check so their state isn't conveyed by color alone. */}
             <span
-              className={`w-3 h-3 rounded-full transition-colors ${
+              aria-hidden="true"
+              className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${
                 index === currentStep
                   ? 'bg-port-accent'
                   : index < currentStep
                   ? 'bg-port-success'
                   : 'bg-port-border'
               }`}
-            />
+            >
+              {index < currentStep && <Check className="w-3 h-3 text-white" />}
+            </span>
           </button>
         ))}
       </div>

@@ -1,6 +1,6 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from '../../../lib/router/index.js';
+import { Link, useNavigate } from '../../../lib/router/index.js';
 import {
   Heart,
   FileText,
@@ -34,7 +34,6 @@ import {
   getHealthLabel
 } from '../constants';
 import { timeAgo } from '../../../lib/formatters';
-import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard.js';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import ConfidenceGauge from '../ConfidenceGauge';
@@ -534,19 +533,18 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             const count = status.documentsByCategory?.[key] || 0;
             const Icon = config.icon;
             return (
-              <div
+              <Link
                 key={key}
-                className={`p-4 rounded-lg border ${config.color} cursor-pointer hover:opacity-80 transition-opacity`}
-                onClick={() => navigate('/digital-twin/documents')}
-                {...clickableProps(() => navigate('/digital-twin/documents'))}
-                onKeyDown={onActivateKeyDown(() => navigate('/digital-twin/documents'))}
+                to="/digital-twin/documents"
+                aria-label={`${config.label}: ${count} ${count === 1 ? 'document' : 'documents'}`}
+                className={`block p-4 rounded-lg border ${config.color} hover:opacity-80 transition-opacity`}
               >
                 <div className="flex items-center gap-2 mb-2">
                   <Icon size={16} />
                   <span className="font-medium">{config.label}</span>
                 </div>
                 <div className="text-2xl font-bold">{count}</div>
-              </div>
+              </Link>
             );
           })}
         </div>
