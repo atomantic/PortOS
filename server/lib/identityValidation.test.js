@@ -66,6 +66,11 @@ describe('identityValidation', () => {
       expect(chronotypeBehavioralInputSchema.safeParse({ preferredWakeTime: '0630' }).success).toBe(false);
     });
 
+    it('accepts null as a clear and keeps rejecting an empty string', () => {
+      expect(chronotypeBehavioralInputSchema.safeParse({ preferredWakeTime: null }).data).toEqual({ preferredWakeTime: null });
+      expect(chronotypeBehavioralInputSchema.safeParse({ preferredSleepTime: '' }).success).toBe(false);
+    });
+
     it('accepts an empty object (all fields optional)', () => {
       expect(chronotypeBehavioralInputSchema.safeParse({}).success).toBe(true);
     });

@@ -74,7 +74,7 @@ const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
  * caller or is removed must leave the list.
  */
 const UNCALLED_ROUTE_BACKLOG = [
-  // tracked in #23076: removing it also retires the usage ledger's reset path and the suites that use it as a fixture.
+  // tracked in #23089: removing it also retires the usage ledger's reset path and the suites that use it as a fixture.
   'DELETE /api/usage',
 ];
 

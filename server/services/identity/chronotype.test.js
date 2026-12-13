@@ -93,3 +93,15 @@ describe('getEnergySchedule', () => {
     expect(await getEnergySchedule()).toEqual({ zones: [], type: null, confidence: 0 });
   });
 });
+
+it('clears a behavioral time sent as null and keeps one left out', async () => {
+  h.chronotypeData = { behavioralData: { preferredWakeTime: '05:00', preferredSleepTime: '21:00' } };
+  const updated = await updateChronotypeBehavioral({ preferredWakeTime: null });
+
+  expect(updated.behavioralData).toEqual({ preferredSleepTime: '21:00' });
+  expect(updated).toMatchObject({ type: 'morning', scores: { behavioral: -1 } });
+
+  const cleared = await updateChronotypeBehavioral({ preferredSleepTime: null });
+  expect(cleared.behavioralData).toEqual({});
+  expect(cleared).toMatchObject({ type: 'intermediate', confidence: 0 });
+});

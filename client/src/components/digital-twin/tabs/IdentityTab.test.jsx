@@ -127,3 +127,34 @@ describe('IdentityTab chronotype sleep schedule', () => {
     expect(screen.getByText('Usual schedule: wake 07:00 · sleep 23:00')).toBeInTheDocument();
   });
 });
+
+describe('IdentityTab chronotype sleep schedule clear', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getIdentityStatus.mockResolvedValue({ sections: {} });
+    getChronotype.mockResolvedValue({
+      type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
+      behavioralData: { preferredWakeTime: '07:00', preferredSleepTime: '23:00' }, recommendations: {},
+    });
+    getLongevity.mockResolvedValue(null);
+    getTasteProfile.mockResolvedValue(null);
+    getGoals.mockResolvedValue({ goals: [] });
+    getCrossInsights.mockResolvedValue(null);
+  });
+
+  it('sends an emptied time as null and shows it cleared', async () => {
+    updateChronotypeSchedule.mockResolvedValue({
+      type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
+      behavioralData: { preferredSleepTime: '23:00' }, recommendations: {},
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit sleep schedule' }));
+    fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateChronotypeSchedule).toHaveBeenCalledWith(
+      { preferredWakeTime: null, preferredSleepTime: '23:00' }, { silent: true },
+    ));
+    expect(await screen.findByText('Usual schedule: wake — · sleep 23:00')).toBeInTheDocument();
+  });
+});

@@ -21,11 +21,11 @@ export default function ChronotypeScheduleEditor({ chronotype, onSaved }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!wake && !sleep) { toast.error('Enter a wake time or a sleep time'); return; }
     setSaving(true);
+    // An emptied field is sent as null so the server clears the saved time.
     const saved = await updateChronotypeSchedule({
-      ...(wake ? { preferredWakeTime: wake } : {}),
-      ...(sleep ? { preferredSleepTime: sleep } : {}),
+      preferredWakeTime: wake || null,
+      preferredSleepTime: sleep || null,
     }, { silent: true }).catch((err) => {
       toast.error(err?.message || 'Could not save the sleep schedule');
       return null;
