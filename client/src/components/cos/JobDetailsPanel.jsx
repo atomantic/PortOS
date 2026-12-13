@@ -43,10 +43,10 @@ export default function JobDetailsPanel({ job, recordLabel, providers, onDelete,
       {isAgentJobType(job.type) && (
         <details className="group">
           <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">
-            {job.promptOverride ? 'View prompt (markdown override)' : 'View prompt template'}
+            {job.promptOverride && !job.promptOverrideUnusable ? 'View prompt (markdown override)' : 'View prompt template'}
           </summary>
           <div className="mt-2"><JobPromptOverrideBanner job={job} /></div>
-          <pre className="mt-2 p-3 bg-port-bg border border-port-border rounded-lg text-xs text-gray-400 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{job.promptOverride ? job.effectivePrompt : job.promptTemplate}</pre>
+          <pre className="mt-2 p-3 bg-port-bg border border-port-border rounded-lg text-xs text-gray-400 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{job.effectivePrompt ?? job.promptTemplate}</pre>
         </details>
       )}
       <JobNotepad jobId={job.id} jobName={job.name} />
