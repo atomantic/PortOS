@@ -10,7 +10,7 @@ import { mkdir } from 'fs/promises';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { recordSession } from '../usage/usage.js';
 import { recordCompletedRunUsage } from '../usage/usageReconciler.js';
-import { committedDuringRun } from '../../lib/gitCommitProbe.js';
+import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { readJSONFileStrict } from '../../lib/jsonIo.js';
 import { appendRunEvent } from './agentRunEventLog.js';
@@ -178,7 +178,7 @@ export async function completeAgentRun(runId, output, exitCode, duration, errorA
   let success = exitCode === 0;
   const runStartedAt = Date.parse(metadata.startTime);
   if (!success && successOverride !== false && !refused && metadata.taskId && metadata.workspacePath) {
-    if (await committedDuringRun(metadata.workspacePath, runStartedAt)) {
+    if (await committedDuringRunAsRun(metadata.workspacePath, runStartedAt)) {
       console.log(`⚠️ Agent ${metadata.agentId} reported failure (exit ${exitCode}) but work completed - commit found for task ${metadata.taskId}`);
       success = true;
     }

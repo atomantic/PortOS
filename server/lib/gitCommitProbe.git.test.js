@@ -86,10 +86,17 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('commitsSince against a real repository'
     expect(await commitsSince(repo, SINCE)).toBe(1);
   });
 
-  it('uses the supplied committer email in preference to the checkout identity', async () => {
-    await commitFile('pinned.txt', identityEnv({ name: 'Pinned Bot', email: 'bot@example.com' }, INSIDE));
+  it('counts a run under a pinned committer email that differs from the checkout identity', async () => {
+    const PINNED = { name: 'Pinned Bot', email: 'pinned@example.com' };
+    await commitFile('host.txt', identityEnv(HOST, INSIDE));
+    await commitFile('pinned.txt', identityEnv(PINNED, INSIDE));
+    // Without the run identity only the checkout's own identity is known, so the real commit is missed.
     expect(await commitsSince(repo, SINCE)).toBe(0);
-    expect(await commitsSince(repo, SINCE, { committerEmail: 'bot@example.com' })).toBe(1);
+    expect(await commitsSince(repo, SINCE, { committerEmail: PINNED.email })).toBe(1);
+    // A commit under the checkout's identity in the run's checkout is still local work; the host's is not.
+    await commitFile('local.txt', agentEnv(INSIDE));
+    expect(await commitsSince(repo, SINCE, { committerEmail: PINNED.email })).toBe(2);
+    expect(await commitsSince(repo, SINCE, { committerEmail: [PINNED.email, 'other@example.com'] })).toBe(2);
   });
 
   it('is unknown, never zero, when no committer identity resolves', async () => {

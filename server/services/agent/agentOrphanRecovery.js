@@ -29,7 +29,8 @@ import { LAST_SPAWNED_AT_KEY } from '../../lib/taskRequeue.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { holdRecoveredRunnerOllamaWork, readRunnerCompletionReceipt, syncRunnerAgents } from './agentRunnerSync.js';
 import { appendRunEvent } from './agentRunEventLog.js';
-import { committedDuringRun, toEpochMs } from '../../lib/gitCommitProbe.js';
+import { toEpochMs } from '../../lib/gitCommitProbe.js';
+import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { fileInvestigationTask } from '../investigationTaskProducer.js';
 import { buildInvestigationFingerprint } from '../../lib/investigationTasks.js';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
@@ -774,7 +775,7 @@ for (const { reason } of ORPHAN_GUARDS) {
 async function completeIfCommitted({ taskId, agentId, task, agentMetadata, agentStartedAt }) {
   const runStartedAt = toEpochMs(agentStartedAt);
   const commitFound = Number.isFinite(runStartedAt)
-    && await committedDuringRun(agentMetadata?.workspacePath || ROOT_DIR, runStartedAt);
+    && await committedDuringRunAsRun(agentMetadata?.workspacePath || ROOT_DIR, runStartedAt);
   if (!commitFound) return false;
   emitLog('info', `✅ Orphaned agent ${agentId} actually completed work - commit found for task ${taskId}`, { taskId, agentId });
   const taskUpdate = await stampOrphanVerdict({ status: 'completed' }, task, { success: true });
