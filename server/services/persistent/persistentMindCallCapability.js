@@ -75,6 +75,10 @@ const suppressed = (reason, extra = {}) => ({ placed: false, reason, ...extra })
 // write runs one caller at a time, so the next one reads the debited budget.
 const queueCallGate = createFileWriteQueue();
 
+// Calls that went out but could not be saved. They still count against the caps,
+// and ride along with the next ledger write that succeeds.
+let unsavedCalls = [];
+
 const trimmedIdentity = (config) => ({
   handle: String(config?.facetime?.targetHandle ?? '').trim(),
   name: String(config?.facetime?.targetName ?? '').trim(),
@@ -120,13 +124,15 @@ export async function buildInboundCallContext() {
  * Uses the same state lock the mind supervisor writes under, so a call landing
  * next to a turn completion cannot lose either write.
  */
-async function persistPlacedCall({ at, reason, source }) {
-  return withStateLock(async () => {
+async function persistPlacedCall(call) {
+  const calls = [...unsavedCalls, call];
+  unsavedCalls = calls;
+  await withStateLock(async () => {
     const root = await loadState();
-    root.persistentMind = recordPersistentMindCall(root.persistentMind, { at, reason, source });
+    root.persistentMind = calls.reduce(recordPersistentMindCall, root.persistentMind);
     await saveState(root);
-    return root.persistentMind;
   }, 'persistPlacedCall');
+  unsavedCalls = [];
 }
 
 const callEventId = (turnId, source, reason, at) => (
@@ -173,7 +179,8 @@ The request is refused, and no call is placed, when any of these hold: a browser
  *                                      own setting (notification escalation).
  * @param {string}  [input.turnId]      Mind turn to attribute the events to.
  * @param {AbortSignal} [input.signal]  Aborted turn places no call.
- * @param {number}  [input.now]         Injectable clock for the rate caps.
+ * @param {number}  [input.now]         Fixed clock for the rate caps; defaults to
+ *                                      the time the gate runs, after any wait.
  * @returns {Promise<{placed: boolean, reason: string|null}>}
  */
 export async function requestUserCall({
@@ -183,11 +190,12 @@ export async function requestUserCall({
   requireMindGrant = true,
   turnId = null,
   signal = null,
-  now = Date.now(),
+  now = null,
 } = {}) {
   const parsed = persistentMindCallRequestSchema.safeParse({ reason, openingLine });
-  const at = new Date(now).toISOString();
-  const eventId = callEventId(turnId, source, parsed.success ? parsed.data.reason : 'invalid', at);
+  const clock = () => now ?? Date.now();
+  const requestedAt = new Date(clock()).toISOString();
+  const eventId = callEventId(turnId, source, parsed.success ? parsed.data.reason : 'invalid', requestedAt);
 
   if (!parsed.success) {
     await recordCallEvent({
@@ -238,7 +246,8 @@ export async function requestUserCall({
 
     if (isCallActive()) return suppressed('call-in-progress');
 
-    const verdict = persistentMindCallRateVerdict(root.persistentMind, now, PERSISTENT_MIND_CALL_LIMITS);
+    const ledger = unsavedCalls.reduce(recordPersistentMindCall, root.persistentMind);
+    const verdict = persistentMindCallRateVerdict(ledger, clock(), PERSISTENT_MIND_CALL_LIMITS);
     if (!verdict.ok) return suppressed(verdict.reason, { retryAt: verdict.retryAt });
 
     const context = await buildCallContext(
@@ -256,7 +265,7 @@ export async function requestUserCall({
     // Recorded only on a call that actually went out, so a refused dial does not
     // spend the day's budget. The phone has already rung, so a failed write must
     // not lose the trajectory record or look like an unplaced call to retry.
-    await persistPlacedCall({ at, reason: request.reason, source }).catch((error) => {
+    await persistPlacedCall({ at: new Date(clock()).toISOString(), reason: request.reason, source }).catch((error) => {
       budgetRecorded = false;
       console.error(`❌ mind call placed but its budget was not saved: ${error.message}`);
     });

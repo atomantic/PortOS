@@ -164,13 +164,37 @@ describe('persistent mind call capability', () => {
     expect(startCall).toHaveBeenCalledTimes(1);
   });
 
-  it('still records a placed call when the budget cannot be saved', async () => {
+  it('records a placed call and keeps counting it when the budget cannot be saved', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     saveState.mockRejectedValueOnce(new Error('disk full'));
     await expect(request()).resolves.toEqual({ placed: true, reason: null });
     expect(eventKinds()).toEqual(['mind.call.requested', 'mind.call.placed']);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('disk full'));
     error.mockRestore();
+
+    setState(); // the failed write never reached disk
+    await expect(request()).resolves.toMatchObject({ placed: false, reason: 'too-soon' });
+
+    // The next successful write carries the unsaved debit with it.
+    await expect(request({ now: NOW + 31 * 60_000 })).resolves.toMatchObject({ placed: true });
+    expect(root.persistentMind.callHistory).toHaveLength(2);
+  });
+
+  it('reads the clock when the gate runs, not when the request arrived', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    setState({
+      config: { persistentMindCapabilities: { callUser: true } },
+      persistentMind: { callHistory: [{ at: minutesAgo(29) }] },
+    });
+    const config = await getVoiceConfig();
+    getVoiceConfig.mockImplementationOnce(async () => {
+      vi.setSystemTime(NOW + 2 * 60_000);
+      return config;
+    });
+    await expect(request({ now: undefined })).resolves.toMatchObject({ placed: true });
+    expect(root.persistentMind.callHistory.at(-1).at).toBe(new Date(NOW + 2 * 60_000).toISOString());
+    vi.useRealTimers();
   });
 
   it('does not spend the budget when the dial itself fails', async () => {
