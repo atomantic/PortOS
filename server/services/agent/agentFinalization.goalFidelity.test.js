@@ -619,6 +619,16 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(reportReviewerFailure).toHaveBeenCalledTimes(reason === 'reviewer-error' ? 1 : 0);
   });
 
+  it('treats a reply cut at the output cap as handled: no warning, no reviewer-health failure', async () => {
+    runLocalGoalFidelityReviewMock.mockResolvedValue({
+      ok: false, reason: 'reviewer-output-limit', inputChars: 10_000, error: 'ollama review reached its output token limit.',
+    });
+    await finalize();
+    expect(completion().goalFidelity).toEqual({ notJudged: true, reason: 'reviewer-output-limit', checkedAt: expect.any(String) });
+    expect(emitLog).not.toHaveBeenCalledWith('warn', expect.anything(), expect.anything());
+    expect(reportReviewerFailure).not.toHaveBeenCalled();
+  });
+
   it('queues overlapping reviews for one backend and records a timeout before the next verdict', async () => {
     const firstStarted = Promise.withResolvers();
     const firstResponse = Promise.withResolvers();

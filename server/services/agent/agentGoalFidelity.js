@@ -244,7 +244,8 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
       ...(priorDelivery ? { priorDeliveryDiff: priorDelivery.diff } : {}),
     }).catch(err => ({ ok: false, error: err.message }));
     const elapsedMs = Math.round(performance.now() - started);
-    if (result.ok || result.reason !== 'input-too-large') {
+    // An input refusal or a reply cut at the output cap is the review's shape, not reviewer health.
+    if (result.ok || !['input-too-large', 'reviewer-output-limit'].includes(result.reason)) {
       const healthUpdate = result.ok ? reportReviewerSuccess(config.backend)
         : reportReviewerFailure(config.backend, {
           reason: 'provider_error',
@@ -348,6 +349,8 @@ export async function reviewGoalFidelity({ agentId, task, workspacePath, started
     });
   } else if (fidelity.skipped) {
     emitLog('info', `⏭️ Goal-fidelity review skipped for ${agentId}: ${fidelity.error}`, { agentId, taskId: task?.id });
+  } else if (fidelity.review?.reason === 'reviewer-output-limit') {
+    // Handled state; the transport already logged the cut, so stay quiet here.
   } else if (fidelity.error) {
     emitLog('warn', `Goal-fidelity review returned no verdict for ${agentId} ${logMetrics}: ${fidelity.error}`, { agentId, taskId: task?.id });
   }
