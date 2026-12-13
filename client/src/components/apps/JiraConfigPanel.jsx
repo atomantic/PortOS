@@ -203,8 +203,9 @@ export default function JiraConfigPanel({ app, onSaved }) {
         })
         .catch(err => {
           if (cancelled) return;
-          // Only a 404 means the key does not exist; anything else says why the check failed.
-          setEpicValidation(err.status === 404 ? { state: 'stale' } : { state: 'error', message: err.message });
+          // Only a missing issue means the key does not exist; a missing instance (also a 404) or any other failure says why the check failed.
+          const instanceGone = /^JIRA instance .+ not found$/.test(err.message || '');
+          setEpicValidation(err.status === 404 && !instanceGone ? { state: 'stale' } : { state: 'error', message: err.message });
         });
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };

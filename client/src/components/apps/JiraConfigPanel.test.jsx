@@ -286,6 +286,16 @@ describe('JiraConfigPanel', () => {
       expect(screen.getByRole('status')).not.toHaveTextContent("doesn't resolve");
     });
 
+    it('does not call a key unresolvable when the whole instance is missing', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.getJiraIssue.mockRejectedValue(Object.assign(new Error('JIRA instance i1 not found'), { status: 404 }));
+      renderApp({ projectKey: 'PROJ' });
+
+      await user.type(await screen.findByRole('combobox', { name: 'Epic Key' }), 'PROJ-5');
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not check PROJ-5: JIRA instance i1 not found'));
+    });
+
     it('shows a retryable error when the epic search fails instead of an empty dropdown', async () => {
       const user = userEvent.setup();
       api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);

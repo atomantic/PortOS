@@ -102,3 +102,16 @@ describe('Generate all', () => {
     expect(toast.error).toHaveBeenCalledWith('Active: JIRA instance gone not found');
   });
 });
+
+it('ignores a stale ?app= for an archived app so Generate covers every active app', async () => {
+  api.getJiraReports.mockResolvedValue([]);
+  api.getApps.mockResolvedValue([
+    { id: 'a1', name: 'Active', jira: { enabled: true, instanceId: 'i', projectKey: 'EX' } },
+    { id: 'a2', name: 'Archived', archived: true, jira: { enabled: true, instanceId: 'i', projectKey: 'EX' } },
+  ]);
+  api.generateJiraReport.mockResolvedValue({ reports: [], skipped: [] });
+  render(<MemoryRouter initialEntries={['/?app=a2']}><JiraReports /></MemoryRouter>);
+  await act(async () => {});
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /generate report/i })));
+  expect(api.generateJiraReport).toHaveBeenCalledWith(null);
+});
