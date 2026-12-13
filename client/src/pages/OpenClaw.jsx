@@ -143,6 +143,8 @@ export default function OpenClaw() {
   const [statusLoading, setStatusLoading] = useState(true);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [pageError, setPageError] = useState('');
+  // The sessions endpoint answers an unreachable runtime with 200 + `error`.
+  const [sessionsError, setSessionsError] = useState('');
   const [showOlderChats, setShowOlderChats] = useState(false);
   // Below `lg` the side panel (runtime status + sessions) would stack above the
   // conversation and push the composer off-screen, so it's collapsed by default
@@ -213,6 +215,7 @@ export default function OpenClaw() {
     setStatusLoading(true);
     setSessionsLoading(true);
     setPageError('');
+    setSessionsError('');
 
     if (!featureEnabled) {
       setStatus({
@@ -245,6 +248,7 @@ export default function OpenClaw() {
 
       try {
         const sessionsData = await api.getOpenClawSessions();
+        if (sessionsData?.reachable === false && sessionsData.error) setSessionsError(sessionsData.error);
         const nextSessions = ensureDefaultSession(sessionsData?.sessions || [], statusData);
         setSessions(nextSessions);
 
@@ -440,6 +444,13 @@ export default function OpenClaw() {
               ) : !status?.configured ? (
                 <div className="p-4 text-sm text-gray-400">
                   Add local OpenClaw config to enable session discovery.
+                </div>
+              ) : sessionsError ? (
+                <div role="alert" className="flex flex-col items-start gap-3 p-4 text-sm text-red-200">
+                  <span>{sessionsError}</span>
+                  <button type="button" onClick={loadRuntime} className="px-3 py-1.5 rounded text-sm bg-port-accent hover:bg-port-accent/80 text-white transition-colors">
+                    Retry
+                  </button>
                 </div>
               ) : sessions.length === 0 ? (
                 <div className="p-4 text-sm text-gray-400">
