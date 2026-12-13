@@ -74,10 +74,16 @@ router.post('/outreach/draft', asyncHandler(async (req, res) => {
   res.status(201).json(result);
 }));
 
+// Detection is cached; drop it with every change so OutreachQueue's re-read is fresh.
+function notifyTribeChanged(req, payload) {
+  tribeOutreach.invalidateUnansweredThreadsCache();
+  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', payload);
+}
+
 router.post('/people', asyncHandler(async (req, res) => {
   const data = validateRequest(personSchema, req.body);
   const person = await tribe.createPerson(data);
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: person.id });
+  notifyTribeChanged(req, { personId: person.id });
   res.status(201).json(person);
 }));
 
@@ -91,14 +97,14 @@ router.put('/people/:id', asyncHandler(async (req, res) => {
   const data = validateRequest(personUpdateSchema, req.body);
   const person = await tribe.updatePerson(req.params.id, data);
   if (!person) throw new ServerError('Person not found', { status: 404 });
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: person.id });
+  notifyTribeChanged(req, { personId: person.id });
   res.json(person);
 }));
 
 router.delete('/people/:id', asyncHandler(async (req, res) => {
   const deleted = await tribe.deletePerson(req.params.id);
   if (!deleted) throw new ServerError('Person not found', { status: 404 });
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: req.params.id });
+  notifyTribeChanged(req, { personId: req.params.id });
   res.json({ success: true });
 }));
 
@@ -111,7 +117,7 @@ router.get('/people/:id/touchpoints', asyncHandler(async (req, res) => {
 router.post('/people/:id/touchpoints', asyncHandler(async (req, res) => {
   const data = validateRequest(touchpointSchema, req.body);
   const touchpoint = await tribe.createTouchpoint(req.params.id, data);
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: req.params.id });
+  notifyTribeChanged(req, { personId: req.params.id });
   res.status(201).json(touchpoint);
 }));
 
@@ -124,13 +130,13 @@ router.post('/people/:id/memories', asyncHandler(async (req, res) => {
   const { memoryId, note } = validateRequest(memoryLinkSchema, req.body);
   await tribe.linkMemory(req.params.id, memoryId, note);
   const links = await tribe.listMemoryLinks(req.params.id);
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: req.params.id });
+  notifyTribeChanged(req, { personId: req.params.id });
   res.status(201).json({ links });
 }));
 
 router.delete('/people/:id/memories/:memoryId', asyncHandler(async (req, res) => {
   await tribe.unlinkMemory(req.params.id, req.params.memoryId);
-  emitToOperatorsOn(req.app.get('io'), 'tribe:changed', { personId: req.params.id });
+  notifyTribeChanged(req, { personId: req.params.id });
   res.json({ success: true });
 }));
 

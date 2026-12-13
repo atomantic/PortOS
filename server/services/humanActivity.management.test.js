@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
-vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(), withTransaction: vi.fn(), afterTransactionCommit: vi.fn((_client, notify) => notify()) }));
+vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(), withTransaction: vi.fn(), afterTransactionCommitOnce: vi.fn((_client, _key, notify) => notify()) }));
 vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
-import { afterTransactionCommit, query } from '../lib/db.js';
+import { afterTransactionCommitOnce, query } from '../lib/db.js';
 import { emitToOperators } from './socketIo.js';
 import { deleteEvents, eraseEvents, recordEvents, listEvents, listConversations, sourceStats } from './humanActivity.js';
 beforeEach(() => { emitToOperators.mockClear(); query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 }); });
@@ -171,7 +171,7 @@ it('emits timeline:changed when deleteEvents or eraseEvents removed rows only', 
 it('defers the deleteEvents emit to COMMIT when a caller owns the transaction', async () => {
   const client = { query: vi.fn().mockResolvedValue({ rowCount: 2 }) };
   let commit;
-  afterTransactionCommit.mockImplementationOnce((_client, notify) => { commit = notify; });
+  afterTransactionCommitOnce.mockImplementationOnce((_client, _key, notify) => { commit = notify; });
   await deleteEvents({ source: 'signal', conversationId: 'example', client });
   expect(emitToOperators).not.toHaveBeenCalled();
   commit();

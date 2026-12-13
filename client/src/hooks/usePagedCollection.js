@@ -3,6 +3,7 @@
  * single-flight loading, abort/stale-query protection, retry, reset, and local mutation via setItems.
  *
  * Set `replaceOnRefresh` when a refreshed first page should replace previous pages on success.
+ * `mergeFirst` refreshes the first page into the loaded pages even under `replaceOnRefresh`.
  * An optional `meta` returned by `fetchPage` is exposed as the latest page's response-level data.
  * Use when: Growing cursor-based collections; pair with `InfiniteScrollFooter`.
  */
@@ -79,6 +80,9 @@ export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh
   const refreshFirst = useCallback(() => read(true), [read]);
   // Replace the window only once the new first page succeeds.
   const replaceFirst = useCallback(() => read(true, false, true), [read]);
+  // A background invalidation adds new rows to the loaded pages without discarding
+  // them, even when the collection replaces on refresh.
+  const mergeFirst = useCallback(() => read(true, false, false), [read]);
   // A membership change shifts offset cursors. Keep the visible rows while
   // restarting pagination so subsequent pages cannot skip shifted records.
   const reconcileFirst = useCallback(() => read(true, true), [read]);
@@ -118,5 +122,5 @@ export function usePagedCollection(fetchPage, { enabled = true, replaceOnRefresh
     return setItems(items => items.filter(item => item.id !== id)) ?? currentRead.current(true);
   }, [setItems]);
 
-  return { ...page, setItems, removeItem, hasMore: !page.loaded || page.nextCursor != null, loadMore, reload, refreshFirst, replaceFirst, reconcileFirst };
+  return { ...page, setItems, removeItem, hasMore: !page.loaded || page.nextCursor != null, loadMore, reload, refreshFirst, mergeFirst, replaceFirst, reconcileFirst };
 }

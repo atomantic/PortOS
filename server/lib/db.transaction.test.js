@@ -16,7 +16,7 @@ vi.mock('pg', async (importOriginal) => ({
   },
 }));
 
-import { withTransaction, query, withDatabaseMaintenance } from './db.js';
+import { withTransaction, query, withDatabaseMaintenance, afterTransactionCommitOnce } from './db.js';
 
 function makeClient(query) {
   const client = new EventEmitter();
@@ -32,6 +32,30 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   pool.connect.mockImplementation(async () => pool.client);
+});
+
+describe('afterTransactionCommitOnce', () => {
+  it('notifies once per transaction after commit, again for a later transaction on the same pooled client, and never after rollback', async () => {
+    const client = makeClient(vi.fn().mockResolvedValue({}));
+    pool.client = client;
+    const notify = vi.fn();
+    const register = async (guarded) => {
+      afterTransactionCommitOnce(guarded, 'example', notify);
+      afterTransactionCommitOnce(guarded, 'example', notify);
+    };
+
+    await withTransaction(async (guarded) => {
+      await register(guarded);
+      expect(notify).not.toHaveBeenCalled();
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    await expect(withTransaction(async (guarded) => { await register(guarded); throw new Error('rolled back'); })).rejects.toThrow('rolled back');
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    await withTransaction(register);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('withTransaction', () => {

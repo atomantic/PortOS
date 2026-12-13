@@ -468,6 +468,22 @@ export function afterTransactionCommit(client, callback) {
   callbacks.push(callback);
 }
 
+const onceNotifications = new WeakMap();
+
+/**
+ * Register a post-commit notification at most once per transaction and key.
+ * The client is the per-transaction guarded proxy, so a pooled connection reused
+ * by a later transaction starts clean and a rolled-back transaction drops its
+ * callbacks along with the marker.
+ */
+export function afterTransactionCommitOnce(client, key, callback) {
+  const keys = onceNotifications.get(client) ?? new Set();
+  if (keys.has(key)) return;
+  afterTransactionCommit(client, callback);
+  keys.add(key);
+  onceNotifications.set(client, keys);
+}
+
 async function runTransaction(fn, callbacks) {
   const client = await pool.connect();
   client.on('error', logCheckedOutClientError);

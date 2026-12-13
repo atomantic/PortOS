@@ -98,7 +98,7 @@ export default function Timeline() {
       ? { date: day.date, before: eventPage.nextBefore }
       : null };
   }, [urlDate, sourceQuery, hour]);
-  const { items, meta, loading, error, loaded, hasMore, loadMore, refreshFirst } = usePagedCollection(fetchPage, { replaceOnRefresh: true });
+  const { items, meta, loading, error, loaded, hasMore, loadMore, refreshFirst, mergeFirst } = usePagedCollection(fetchPage, { replaceOnRefresh: true });
   // The controls use full-day aggregates, which stay valid during a filter
   // change. Keep those controls in place while the new event page loads.
   const [lastDay, setLastDay] = useState(null);
@@ -142,7 +142,10 @@ export default function Timeline() {
   const today = day?.today || localDateKey();
   const date = day?.date || urlDate || today;
   // Only today's view can gain newly synced events; other days are history.
-  useSocketEvent('timeline:changed', () => { if (date === today) void refreshFirst(); });
+  // Merge rather than replace so a user's "Load earlier events" pages survive a sync;
+  // reconnect and tab-show catch up on events missed while away.
+  const refreshToday = () => { if (date === today) void mergeFirst(); };
+  useSocketEvent('timeline:changed', refreshToday, { reconcile: refreshToday });
   const goto = (target) => {
     const query = searchParams.toString();
     navigate(`${target === today ? '/timeline' : `/timeline/${target}`}${query ? `?${query}` : ''}`);

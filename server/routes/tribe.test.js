@@ -28,6 +28,7 @@ vi.mock('../services/tribe.js', () => ({
 vi.mock('../services/tribeOutreach.js', () => ({
   findUnansweredTribeThreads: vi.fn(),
   generateOutreachDraft: vi.fn(),
+  invalidateUnansweredThreadsCache: vi.fn(),
 }));
 
 import * as tribe from '../services/tribe.js';
@@ -136,6 +137,7 @@ describe('Tribe Routes', () => {
       tags: ['mentor'],
     }));
     expect(emit).toHaveBeenCalledWith('tribe:changed', { personId: PERSON_ID });
+    expect(tribeOutreach.invalidateUnansweredThreadsCache).toHaveBeenCalledTimes(1);
   });
 
   it('accepts and forwards an emails array on create', async () => {

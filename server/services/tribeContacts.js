@@ -20,6 +20,7 @@ import { loadContactIndex } from './contactsSync.js';
 import * as tribe from './tribe.js';
 import * as humanActivity from './humanActivity.js';
 import { emitToOperators } from './socketIo.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreach.js';
 
 /**
  * Match a contact to a tribe person: phone/email first, then exact unique name.
@@ -74,7 +75,10 @@ export async function enrichTribeFromContacts({ dryRun = false } = {}) {
     if (!dryRun && (await tribe.mergePersonIdentifiers(personId, fill))) updated++;
   }
 
-  if (updated > 0) emitToOperators('tribe:changed', {});
+  if (updated > 0) {
+    invalidateUnansweredThreadsCache();
+    emitToOperators('tribe:changed', {});
+  }
   return {
     dryRun: Boolean(dryRun),
     matched: planned.length,

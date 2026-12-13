@@ -19,7 +19,7 @@
  */
 import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { afterTransactionCommit, ensureSchema, query, withTransaction } from '../lib/db.js';
+import { afterTransactionCommitOnce, ensureSchema, query, withTransaction } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { cadenceStatus, DEFAULT_RING_CADENCE } from '../lib/tribeCadence.js';
@@ -27,6 +27,14 @@ import { buildCalendarSubcalendarClause, buildPersonMatchIndex, matchPeople, nor
 import { toUserDayKey } from '../lib/activeDays.js';
 import { getUserTimezone } from './userTimezone.js';
 import { emitToOperators } from './socketIo.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreach.js';
+
+// Unanswered-thread detection resolves handles through Tribe people and rings and
+// is cached, so every Tribe change must drop it or the re-read gets the old verdict.
+function notifyTribeChanged(payload = {}) {
+  invalidateUnansweredThreadsCache();
+  emitToOperators('tribe:changed', payload);
+}
 
 export function isoDate(value) {
   if (!value) return null;
@@ -385,7 +393,7 @@ export async function importPersonByIdentifiers(data) {
     const person = await createPerson({ ...data, phones, emails }, { client });
     return { person, created: true };
   });
-  if (result.created) emitToOperators('tribe:changed', { personId: result.person.id });
+  if (result.created) notifyTribeChanged({ personId: result.person.id });
   return result;
 }
 
@@ -665,9 +673,8 @@ export async function deleteAutoTouchpoints({
   if (result.touchpoints > 0) {
     console.log(`🧹 Erased ${result.touchpoints} touchpoint(s) and ${result.auditRows} audit snapshot(s)`);
     // Inside a caller's transaction, wait for COMMIT so a re-read sees the delete.
-    const notify = () => emitToOperators('tribe:changed', {});
-    if (client) afterTransactionCommit(client, notify);
-    else notify();
+    if (client) afterTransactionCommitOnce(client, 'tribe:changed', () => notifyTribeChanged());
+    else notifyTribeChanged();
   }
   return result;
 }
@@ -821,7 +828,7 @@ export async function autoLogTouchpoints(candidates = []) {
     return { created: inserted.length, matched: rows.length };
   });
   // One emit per sync batch, after commit, so a re-read sees the new rows.
-  if (result.created > 0) emitToOperators('tribe:changed', {});
+  if (result.created > 0) notifyTribeChanged();
   return result;
 }
 
