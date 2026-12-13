@@ -137,3 +137,16 @@ describe('dice notation bounds on damage and event routes (#13088)', () => {
     }
   });
 });
+
+describe('POST /api/character/sync/jira', () => {
+  it.each([
+    ['no instance', { synced: 0, xpGained: 0, instanceCount: 0, failedProjects: [] }],
+    ['partial failure', { synced: 2, xpGained: 100, instanceCount: 1, failedProjects: [{ project: 'BAD', reason: 'JIRA 500' }] }],
+    ['clean sync', { synced: 3, xpGained: 150, instanceCount: 1, failedProjects: [] }],
+  ])('returns the %s result shape', async (_label, shape) => {
+    characterService.syncJiraXP.mockResolvedValueOnce({ character: { name: 'Gandalf' }, ...shape });
+    const res = await request(makeApp()).post('/api/character/sync/jira').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ character: { name: 'Gandalf' }, ...shape });
+  });
+});

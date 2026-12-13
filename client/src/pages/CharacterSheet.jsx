@@ -271,11 +271,30 @@ export default function CharacterSheet() {
     } catch (err) { toast.error(err.message || 'Failed to log event'); }
   };
 
+  const reportSync = (type, result) => {
+    if (type === 'jira' && result.instanceCount === 0) {
+      toast.warning(
+        <span>
+          No JIRA instance configured.{' '}
+          <button type="button" className="underline" onClick={() => navigate('/devtools/jira')}>Set up JIRA</button>
+        </span>
+      );
+      return;
+    }
+    const noun = type === 'jira' ? 'tickets' : 'tasks';
+    toast.success(`Synced ${result.synced} ${noun} (+${result.xpGained} XP)`);
+    const failed = result.failedProjects || [];
+    if (failed.length) {
+      toast.warning(`${failed.length} JIRA project${failed.length === 1 ? '' : 's'} failed to sync: ${failed[0].reason}`);
+    }
+  };
+
   const handleSync = async (type) => {
     setSyncing(type);
     try {
       const result = await charPost(`/sync/${type}`, {});
       setChar(result.character);
+      reportSync(type, result);
     } catch (err) {
       toast.error(err.message || `Failed to sync ${type}`);
     } finally {

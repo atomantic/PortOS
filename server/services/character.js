@@ -532,13 +532,17 @@ export async function syncJiraXP() {
   const config = await jiraService.getInstances();
   const instances = config.instances || {};
   const doneTickets = [];
+  const failedProjects = [];
+  const instanceCount = Object.keys(instances).length;
 
   for (const [instanceId] of Object.entries(instances)) {
     let projects;
     try {
       projects = await jiraService.getProjects(instanceId);
-    } catch {
-      console.warn(`⚠️ Could not fetch projects for JIRA instance ${instanceId}`);
+    } catch (err) {
+      // Handled and reported to the caller via failedProjects, so not a warn-level event.
+      console.log(`🎫 Could not fetch projects for JIRA instance ${instanceId}: ${err.message}`);
+      failedProjects.push({ project: instanceId, reason: err.message });
       continue;
     }
 
@@ -548,8 +552,9 @@ export async function syncJiraXP() {
       let tickets;
       try {
         tickets = await jiraService.getMyCurrentSprintTickets(instanceId, project.key);
-      } catch {
-        console.warn(`⚠️ Could not fetch tickets for ${project.key}`);
+      } catch (err) {
+        console.log(`🎫 Could not fetch tickets for ${project.key}: ${err.message}`);
+        failedProjects.push({ project: project.key, reason: err.message });
         continue;
       }
       doneTickets.push(...tickets.filter(t => t.statusCategory === 'Done' || t.status === 'Done'));
@@ -574,7 +579,7 @@ export async function syncJiraXP() {
   });
 
   console.log(`🎫 Synced ${result.ticketCount} JIRA tickets for ${result.totalXP} XP`);
-  return { character: saved, ticketCount: result.ticketCount, totalXP: result.totalXP, leveledUp: false };
+  return { character: saved, synced: result.ticketCount, xpGained: result.totalXP, instanceCount, failedProjects, leveledUp: false };
 }
 
 export async function syncTaskXP() {
@@ -600,5 +605,5 @@ export async function syncTaskXP() {
   });
 
   console.log(`✅ Synced ${result.taskCount} tasks for ${result.totalXP} XP`);
-  return { character: saved, taskCount: result.taskCount, totalXP: result.totalXP, leveledUp: false };
+  return { character: saved, synced: result.taskCount, xpGained: result.totalXP, leveledUp: false };
 }
