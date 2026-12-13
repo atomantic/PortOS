@@ -63591,26 +63591,26 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 43,
+        "value": 43.2,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for low effort."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Low variant, read from the public model page data and rounded to one decimal (the page displays 43). Independent publisher measurement, not a PortOS run."
         }
       },
       "costPerTask": {
         "value": 0.39,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at low effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Low variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
         }
       },
       "inputPerMillion": {
         "value": 8,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63618,7 +63618,7 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63626,21 +63626,21 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/guides/reasoning",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
         }
       },
       "responseSeconds": null,
       "tokensPerSecond": {
-        "value": 55,
+        "value": 54.6,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T23:41:14.204Z",
-          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at low effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at low effort via the OpenAI API, from the model page headline data matched to this variant by its per-task token counts. Public measurement, not a PortOS run."
         }
       },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at low: 3.13k."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens; long-context requests cost $16 input / $60 output. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload (Terminal-Bench 4.1 replaced 4.0 and FrontierCode-AA 2.0 was regraded versus v5.0.1). AA also lists a Persistent variant (62.96, $18.53 per task) that has no matching selectable effort."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-medium-openai-standard",
@@ -63651,26 +63651,26 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 57,
+        "value": 57.2,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for medium effort."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Medium variant, read from the public model page data and rounded to one decimal (the page displays 57). Independent publisher measurement, not a PortOS run."
         }
       },
       "costPerTask": {
         "value": 1.01,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at medium effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Medium variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
         }
       },
       "inputPerMillion": {
         "value": 8,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63678,7 +63678,7 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63686,21 +63686,21 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/guides/reasoning",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
         }
       },
       "responseSeconds": null,
       "tokensPerSecond": {
-        "value": 57,
+        "value": 57.4,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T23:41:14.204Z",
-          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at medium effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at medium effort via the OpenAI API, from the model page headline data matched to this variant by its per-task token counts. Public measurement, not a PortOS run."
         }
       },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at medium: 7.94k."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens; long-context requests cost $16 input / $60 output. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload (Terminal-Bench 4.1 replaced 4.0 and FrontierCode-AA 2.0 was regraded versus v5.0.1). AA also lists a Persistent variant (62.96, $18.53 per task) that has no matching selectable effort."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-high-openai-standard",
@@ -63711,26 +63711,26 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 61,
+        "value": 61.1,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for high effort."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the High variant, read from the public model page data and rounded to one decimal (the page displays 61). Independent publisher measurement, not a PortOS run."
         }
       },
       "costPerTask": {
         "value": 1.95,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at high effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the High variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
         }
       },
       "inputPerMillion": {
         "value": 8,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63738,7 +63738,7 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63746,21 +63746,21 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/guides/reasoning",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
         }
       },
       "responseSeconds": null,
       "tokensPerSecond": {
-        "value": 55,
+        "value": 56.4,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T23:41:14.204Z",
-          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at high effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at high effort via the OpenAI API, from the model page headline data matched to this variant by its per-task token counts. Public measurement, not a PortOS run."
         }
       },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at high: 14k."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens; long-context requests cost $16 input / $60 output. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload (Terminal-Bench 4.1 replaced 4.0 and FrontierCode-AA 2.0 was regraded versus v5.0.1). AA also lists a Persistent variant (62.96, $18.53 per task) that has no matching selectable effort."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-xhigh-openai-standard",
@@ -63771,26 +63771,26 @@
       "billing": "api",
       "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
       "quality": {
-        "value": 62,
+        "value": 62.2,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for xhigh effort."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Xhigh variant, read from the public model page data and rounded to one decimal (the page displays 62). Independent publisher measurement, not a PortOS run."
         }
       },
       "costPerTask": {
         "value": 2.74,
         "source": {
-          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at xhigh effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Xhigh variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
         }
       },
       "inputPerMillion": {
         "value": 8,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63798,7 +63798,7 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63806,21 +63806,21 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/guides/reasoning",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
         }
       },
       "responseSeconds": null,
       "tokensPerSecond": {
-        "value": 58,
+        "value": 58.8,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T23:41:14.204Z",
-          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at xhigh effort via OpenAI API, from the model page table. Public measurement, not a PortOS run."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at xhigh effort via the OpenAI API, from the model page headline data matched to this variant by its per-task token counts. Public measurement, not a PortOS run."
         }
       },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at xhigh: 20.2k."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens; long-context requests cost $16 input / $60 output. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload (Terminal-Bench 4.1 replaced 4.0 and FrontierCode-AA 2.0 was regraded versus v5.0.1). AA also lists a Persistent variant (62.96, $18.53 per task) that has no matching selectable effort."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6.3-astra-max-openai-standard",
@@ -63834,23 +63834,23 @@
         "value": 64,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score rounded to the displayed integer for max effort."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Max variant, read from the public model page data and rounded to one decimal (the page displays 64). Independent publisher measurement, not a PortOS run."
         }
       },
       "costPerTask": {
         "value": 6.13,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
-          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per task at max effort, rounded to cents. Evaluation token charges include input, cache reads and writes, reasoning and answer tokens. Each evaluation contributes its index weight."
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Max variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
         }
       },
       "inputPerMillion": {
         "value": 8,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million uncached input tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63858,7 +63858,7 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI standard API USD per million output tokens for requests with at most 272,000 input tokens."
         }
       },
@@ -63866,14 +63866,21 @@
         "value": 40,
         "source": {
           "url": "https://developers.openai.com/api/docs/guides/reasoning",
-          "retrievedAt": "2026-12-11T19:49:02.699Z",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
           "methodology": "OpenAI bills reasoning tokens as output. The output rate for at most 272,000 input tokens applies without a surcharge. Rate source https://developers.openai.com/api/docs/models/gpt-6.3-astra"
         }
       },
       "responseSeconds": null,
-      "tokensPerSecond": null,
+      "tokensPerSecond": {
+        "value": 57.6,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis median output speed (tokens/s) for gpt-6.3-astra at max effort via the OpenAI API, from the model page headline data matched to this variant by its per-task token counts. Public measurement, not a PortOS run."
+        }
+      },
       "quota": null,
-      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload. AA output tokens per index task at max: 44.6k; speed and latency not published for max. A separate persistent (24h) mode scores 63 on AA but is not a selectable effort here."
+      "notes": "Standard API reference through 272,000 input tokens. Cached input costs $0.40 per million tokens; long-context requests cost $16 input / $60 output. Gateway charges and subscription allowances are separate. Task cost applies only to the v5.0.2 workload (Terminal-Bench 4.1 replaced 4.0 and FrontierCode-AA 2.0 was regraded versus v5.0.1). AA also lists a Persistent variant (62.96, $18.53 per task) that has no matching selectable effort."
     },
     {
       "id": "openai-gpt-6.3-astra-unspecified-pricing-2026-12-11-long-context",
@@ -63923,11 +63930,11 @@
       "billing": "api",
       "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
       "quality": {
-        "value": 45.1,
+        "value": 45.7,
         "source": {
           "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
-          "retrievedAt": "2026-12-11T23:41:14.204Z",
-          "methodology": "PortOS estimate: AA v5.0.2 low-effort score 43 mapped to the v4.3.2 scale with a least-squares line fitted on 12 exact paired model/effort identities (gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-luna; v4.3.2 = 0.639 x v5.0.1 + 17.66, RMS 2.0, fit range 19-50): 0.639x43+17.66 = 45.1. Cross-check: gpt-6-astra low scores 43 on v5.0.1 and 45.8 on v4.3.2. Uncertainty about +/-3 points, since v5.0.2 is assumed comparable to v5.0.1 at this level. Medium to max (57-64) lie beyond the fit range (max 50) and are not estimated. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra and https://artificialanalysis.ai/models/gpt-6-astra"
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "PortOS estimate: gpt-6-astra low (v4.3.2 45.8, v5.0.2 43.5) plus the measured v5.0.2 gain of gpt-6.3-astra low (43.2, delta -0.24) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 45.8 + 0.515 x -0.24 = 45.7. Cross-check: the fitted line gives 45.5. Uncertainty +/-2 points. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra, https://artificialanalysis.ai/models/gpt-6-astra"
         }
       },
       "costPerTask": null,
@@ -63937,7 +63944,616 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Low-confidence bridge for the v4.3.2 view only. No v4.3.2 or v5.0.1 measurement of gpt-6.3-astra is published (AA lists only v5.0.2), so no task-cost estimate is supplied."
+      "notes": "Estimate for the v4.3.2 view only; Artificial Analysis publishes gpt-6.3-astra only on Intelligence Index v5.0.2. No v4.3.2 task-cost estimate is supplied. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.2-astra-low-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "low",
+      "configuration": "OpenAI API standard pricing, fixed low reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 45.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Low variant, read from the public model page data and rounded to one decimal (the page displays 46). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 0.66,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Low variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.2-astra-medium-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "medium",
+      "configuration": "OpenAI API standard pricing, fixed medium reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 57,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Medium variant, read from the public model page data and rounded to one decimal (the page displays 57). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 1.62,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Medium variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.2-astra-high-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "configuration": "OpenAI API standard pricing, fixed high reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 60.3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the High variant, read from the public model page data and rounded to one decimal (the page displays 60). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 2.07,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the High variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.2-astra-xhigh-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "configuration": "OpenAI API standard pricing, fixed xhigh reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 61.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Xhigh variant, read from the public model page data and rounded to one decimal (the page displays 62). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 2.52,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Xhigh variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6.2-astra-max-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "configuration": "OpenAI API standard pricing, fixed max reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 62.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Max variant, read from the public model page data and rounded to one decimal (the page displays 62). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Max variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6-astra-low-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6-astra",
+      "effort": "low",
+      "configuration": "OpenAI API standard pricing, fixed low reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 43.5,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Low variant, read from the public model page data and rounded to one decimal (the page displays 43). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 1.54,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-low",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Low variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6-astra-medium-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6-astra",
+      "effort": "medium",
+      "configuration": "OpenAI API standard pricing, fixed medium reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 51.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Medium variant, read from the public model page data and rounded to one decimal (the page displays 52). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-medium",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Medium variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6-astra-high-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6-astra",
+      "effort": "high",
+      "configuration": "OpenAI API standard pricing, fixed high reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 54.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the High variant, read from the public model page data and rounded to one decimal (the page displays 55). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 3.45,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-high",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the High variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6-astra-xhigh-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6-astra",
+      "effort": "xhigh",
+      "configuration": "OpenAI API standard pricing, fixed xhigh reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 55.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Xhigh variant, read from the public model page data and rounded to one decimal (the page displays 55). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 3.91,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra-xhigh",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Xhigh variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
+    },
+    {
+      "id": "aa-web-v5.0.2-gpt-6-astra-max-openai-standard",
+      "provider": "OpenAI",
+      "model": "gpt-6-astra",
+      "effort": "max",
+      "configuration": "OpenAI API standard pricing, fixed max reasoning effort",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+      "quality": {
+        "value": 56.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis Intelligence Index v5.0.2 composite score for the Max variant, read from the public model page data and rounded to one decimal (the page displays 57). Independent publisher measurement, not a PortOS run."
+        }
+      },
+      "costPerTask": {
+        "value": 7.09,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Artificial Analysis v5.0.2 weighted mean USD per Intelligence Index task for the Max variant, rounded to cents; includes input, cache read/write, reasoning and answer token charges at the OpenAI API reference rates. Applies only to the v5.0.2 workload."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.3-astra-medium",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 medium-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 52.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "PortOS estimate: gpt-6-astra medium (v4.3.2 49.6, v5.0.2 51.7) plus the measured v5.0.2 gain of gpt-6.3-astra medium (57.2, delta +5.54) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 49.6 + 0.515 x 5.54 = 52.4. Cross-check: the fitted line gives 52.7. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only; Artificial Analysis publishes gpt-6.3-astra only on Intelligence Index v5.0.2. No v4.3.2 task-cost estimate is supplied. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.3-astra-high",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "high",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 high-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 54.1,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "PortOS estimate: gpt-6-astra high (v4.3.2 50.9, v5.0.2 54.9) plus the measured v5.0.2 gain of gpt-6.3-astra high (61.1, delta +6.15) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 50.9 + 0.515 x 6.15 = 54.1. Cross-check: the fitted line gives 54.7. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only; Artificial Analysis publishes gpt-6.3-astra only on Intelligence Index v5.0.2. No v4.3.2 task-cost estimate is supplied. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.3-astra-xhigh",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 xhigh-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 55.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "PortOS estimate: gpt-6-astra xhigh (v4.3.2 52.4, v5.0.2 55.4) plus the measured v5.0.2 gain of gpt-6.3-astra xhigh (62.2, delta +6.81) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 52.4 + 0.515 x 6.81 = 55.9. Cross-check: the fitted line gives 55.3. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only; Artificial Analysis publishes gpt-6.3-astra only on Intelligence Index v5.0.2. No v4.3.2 task-cost estimate is supplied. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.3-astra-max",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "max",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 max-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 56.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "PortOS estimate: gpt-6-astra max (v4.3.2 52.7, v5.0.2 56.9) plus the measured v5.0.2 gain of gpt-6.3-astra max (64, delta +7.18) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 52.7 + 0.515 x 7.18 = 56.4. Cross-check: the fitted line gives 56.2. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-3-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only; Artificial Analysis publishes gpt-6.3-astra only on Intelligence Index v5.0.2. No v4.3.2 task-cost estimate is supplied. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "vals-index-v2.3-gpt-6.3-astra-max-openai",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "max",
+      "configuration": "OpenAI API; max reasoning; Vals AI public evaluation",
+      "billing": "api",
+      "benchmark": "Vals Index v2.3",
+      "quality": {
+        "value": 71.74,
+        "source": {
+          "url": "https://www.vals.ai/benchmarks/vals_index",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Vals AI Index v2.3 accuracy (+/-1.13) on GDP-weighted agentic tasks in finance, coding, legal work and tax; leaderboard dated 2026-12-12."
+        }
+      },
+      "costPerTask": {
+        "value": 19.7,
+        "source": {
+          "url": "https://www.vals.ai/benchmarks/vals_index",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Vals AI v2.3 published USD per test for its named index workload, with 16.75 million tokens per test in the same leaderboard row."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Publisher model settings specify max reasoning effort, 128,000 max output tokens and default sampling: https://www.vals.ai/models/openai_gpt-6.3-astra. Published latency per test 56m38s; not comparable to a single-response time. Raw Vals v2.3 score; not an Artificial Analysis index value."
+    },
+    {
+      "id": "vals-index-v2.3-gpt-6.2-astra-max-openai",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "configuration": "OpenAI API; max reasoning; Vals AI public evaluation",
+      "billing": "api",
+      "benchmark": "Vals Index v2.3",
+      "quality": {
+        "value": 66.91,
+        "source": {
+          "url": "https://www.vals.ai/benchmarks/vals_index",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Vals AI Index v2.3 accuracy (+/-1.19) on GDP-weighted agentic tasks in finance, coding, legal work and tax; leaderboard dated 2026-12-12."
+        }
+      },
+      "costPerTask": {
+        "value": 10.66,
+        "source": {
+          "url": "https://www.vals.ai/benchmarks/vals_index",
+          "retrievedAt": "2026-12-13T06:43:57.911Z",
+          "methodology": "Vals AI v2.3 published USD per test for its named index workload, with 7.17 million tokens per test in the same leaderboard row."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Publisher model settings specify max reasoning effort, 128,000 max output tokens and default sampling: https://www.vals.ai/models/openai_gpt-6.2-astra. Published latency per test 52m08s; not comparable to a single-response time. Raw Vals v2.3 score; not an Artificial Analysis index value."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.2-astra-low",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "low",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 low-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 46.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:44:54.640Z",
+          "methodology": "PortOS estimate: gpt-6-astra low (v4.3.2 45.8, v5.0.2 43.5) plus the measured v5.0.2 gain of gpt-6.2-astra low (45.7, delta +2.16) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 45.8 + 0.515 x 2.16 = 46.9. Cross-check: the fitted line gives 46.8. Uncertainty +/-2 points. Sources: https://artificialanalysis.ai/models/gpt-6-2-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.2-astra-medium",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "medium",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 medium-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 52.3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:44:54.640Z",
+          "methodology": "PortOS estimate: gpt-6-astra medium (v4.3.2 49.6, v5.0.2 51.7) plus the measured v5.0.2 gain of gpt-6.2-astra medium (57, delta +5.34) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 49.6 + 0.515 x 5.34 = 52.3. Cross-check: the fitted line gives 52.6. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-2-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.2-astra-high",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 high-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 53.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:44:54.640Z",
+          "methodology": "PortOS estimate: gpt-6-astra high (v4.3.2 50.9, v5.0.2 54.9) plus the measured v5.0.2 gain of gpt-6.2-astra high (60.3, delta +5.39) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 50.9 + 0.515 x 5.39 = 53.7. Cross-check: the fitted line gives 54.3. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-2-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.2-astra-xhigh",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 xhigh-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 55.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:44:54.640Z",
+          "methodology": "PortOS estimate: gpt-6-astra xhigh (v4.3.2 52.4, v5.0.2 55.4) plus the measured v5.0.2 gain of gpt-6.2-astra xhigh (61.8, delta +6.41) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 52.4 + 0.515 x 6.41 = 55.7. Cross-check: the fitted line gives 55.1. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-2-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
+    },
+    {
+      "id": "portos-research-20261213-gpt-6.2-astra-max",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "configuration": "PortOS predecessor-delta estimate from AA v5.0.2 max-effort score",
+      "billing": "api",
+      "benchmark": "PortOS Research Index v1 (AA v4.3.2 scale)",
+      "quality": {
+        "value": 55.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/gpt-6-2-astra",
+          "retrievedAt": "2026-12-13T06:44:54.640Z",
+          "methodology": "PortOS estimate: gpt-6-astra max (v4.3.2 52.7, v5.0.2 56.9) plus the measured v5.0.2 gain of gpt-6.2-astra max (62.2, delta +5.34) scaled by the v4.3.2-per-v5.0.2 slope 0.515 fitted on the 5 exact gpt-6-astra efforts (RMS 0.42, v5.0.2 fit range 43.5-56.9): 52.7 + 0.515 x 5.34 = 55.4. Cross-check: the fitted line gives 55.3. Uncertainty +/-3 points; this score lies past the fit range and v4.3.2 compresses at the top. Sources: https://artificialanalysis.ai/models/gpt-6-2-astra, https://artificialanalysis.ai/models/gpt-6-astra"
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Estimate for the v4.3.2 view only, using the same family method as the gpt-6.3-astra estimates so the generations compare consistently. AA never published gpt-6.2-astra on v4.3.2; the cross-family v5.0.1-to-v4.3.2 calibration (47 pairs, RMS 2.8) over-predicts the measured gpt-6-astra efforts by 1.3-3.0 points. gpt-6-astra v4.3.2 per-effort scores: https://artificialanalysis.ai/models/gpt-6-astra-low (and -medium, -high, -xhigh variants)."
     }
   ]
 }
