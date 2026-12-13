@@ -106,7 +106,7 @@ export default function GoalsTab({ onRefresh }) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <Activity className="w-5 h-5 text-port-accent" />
-            <h3 className="font-medium text-white">Life Expectancy</h3>
+            <h2 className="font-medium text-white">Life Expectancy</h2>
           </div>
           <div className="flex flex-wrap gap-2">
             {hasBirthDate && (
@@ -227,9 +227,9 @@ export default function GoalsTab({ onRefresh }) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2">
             <Target className="w-5 h-5 text-port-accent" />
-            <h3 className="font-medium text-white">
+            <h2 className="font-medium text-white">
               Goals ({activeGoals.length} active)
-            </h3>
+            </h2>
           </div>
           <Link
             to={GOALS_NEW_PATH}
@@ -299,10 +299,10 @@ export default function GoalsTab({ onRefresh }) {
       {/* Completed Goals */}
       {completedGoals.length > 0 && (
         <div className="bg-port-card border border-port-border rounded-lg p-4">
-          <h3 className="font-medium text-gray-400 mb-3 flex items-center gap-2">
+          <h2 className="font-medium text-gray-400 mb-3 flex items-center gap-2">
             <Check className="w-4 h-4 text-port-success" />
             Completed ({completedGoals.length})
-          </h3>
+          </h2>
           <ul className="space-y-1">
             {completedGoals.map(goal => {
               const cat = categoryOf(goal);
@@ -330,7 +330,7 @@ export default function GoalsTab({ onRefresh }) {
           <div className="px-4 pb-4 space-y-3">
             {Object.keys(longevity.longevityMarkers || {}).length > 0 && (
               <div>
-                <h4 className="text-xs font-medium text-gray-500 mb-2">Longevity Markers</h4>
+                <h3 className="text-xs font-medium text-gray-500 mb-2">Longevity Markers</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {Object.entries(longevity.longevityMarkers).map(([name, marker]) => (
                     <div key={name} className="flex items-center justify-between bg-port-bg rounded px-3 py-2 text-xs">
@@ -351,7 +351,7 @@ export default function GoalsTab({ onRefresh }) {
             )}
             {Object.keys(longevity.cardiovascularMarkers || {}).length > 0 && (
               <div>
-                <h4 className="text-xs font-medium text-gray-500 mb-2">Cardiovascular Markers</h4>
+                <h3 className="text-xs font-medium text-gray-500 mb-2">Cardiovascular Markers</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {Object.entries(longevity.cardiovascularMarkers).map(([name, marker]) => (
                     <div key={name} className="flex items-center justify-between bg-port-bg rounded px-3 py-2 text-xs">

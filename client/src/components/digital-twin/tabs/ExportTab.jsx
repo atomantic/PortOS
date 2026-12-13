@@ -139,7 +139,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       <div className="space-y-4 sm:space-y-6">
         {/* Format Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h3 className="font-semibold text-white mb-4">Export Format</h3>
+          <h2 className="font-semibold text-white mb-4">Export Format</h2>
           <div className="space-y-2">
             {formats.map(format => {
               const Icon = getFormatIcon(format.id);
@@ -176,7 +176,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
         {/* Document Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-white">Documents ({selectedDocs.length})</h3>
+            <h2 className="font-semibold text-white">Documents ({selectedDocs.length})</h2>
             <div className="flex gap-3">
               <button
                 onClick={() => setSelectedDocs(documents.map(d => d.id))}
@@ -258,10 +258,10 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       {/* Preview / Result */}
       <div className="bg-port-card rounded-lg border border-port-border overflow-hidden flex flex-col min-h-[300px] pointer-fine:lg:min-h-0">
         <div className="p-4 border-b border-port-border flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-white flex items-center gap-2">
+          <h2 className="font-semibold text-white flex items-center gap-2">
             <Eye size={18} />
             Preview
-          </h3>
+          </h2>
 
           {exportResult && (
             <div className="flex items-center gap-2">
@@ -307,7 +307,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       {/* Usage Instructions */}
       {exportResult && (
         <div className="lg:col-span-2 bg-port-card rounded-lg border border-port-border p-4">
-          <h3 className="font-semibold text-white mb-3">How to Use</h3>
+          <h2 className="font-semibold text-white mb-3">How to Use</h2>
 
           {selectedFormat === 'system_prompt' && (
             <div className="text-sm text-gray-400 space-y-2">

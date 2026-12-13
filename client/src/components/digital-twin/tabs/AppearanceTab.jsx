@@ -219,7 +219,7 @@ export default function AppearanceTab({ onRefresh }) {
             {DETAIL_FIELDS.map(({ key, label }) => (
               result[key] && (
                 <div key={key} className="bg-port-bg rounded-lg border border-port-border p-4">
-                  <h4 className="text-sm font-semibold text-port-accent mb-2">{label}</h4>
+                  <h3 className="text-sm font-semibold text-port-accent mb-2">{label}</h3>
                   <p className="text-sm text-gray-300">{result[key]}</p>
                 </div>
               )

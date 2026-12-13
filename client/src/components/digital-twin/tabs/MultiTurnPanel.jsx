@@ -58,7 +58,7 @@ const renderTranscript = (tr) => (
 const renderDetail = (scenario, ctx) => (
   <div className="space-y-4">
     <div>
-      <h4 className="text-sm font-medium text-gray-400 mb-1">User Turns</h4>
+      <h3 className="text-sm font-medium text-gray-400 mb-1">User Turns</h3>
       <ol className="space-y-2 list-decimal list-inside">
         {scenario.turns?.map((turn, i) => (
           <li key={i} className="text-white bg-port-card p-3 rounded">{turn}</li>

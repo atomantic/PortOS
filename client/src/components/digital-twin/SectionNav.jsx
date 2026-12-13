@@ -51,6 +51,7 @@ export default function SectionNav({ activeSection, onChange }) {
         size="sm"
         mobileCompact
         ariaLabel={`${activeGroup.label} sections`}
+        controlsIdPrefix="digital-twin-panel"
         className="m-2"
       />
     </div>

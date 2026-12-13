@@ -38,9 +38,9 @@ export function SuiteModelResponses({ item, results, resultIcon, label, renderBo
     if (!tr) return null;
     return (
       <div key={`${r.providerId}-${r.model}-resp`}>
-        <h4 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
+        <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
           {r.model} {label} {resultIcon(tr.result)}
-        </h4>
+        </h3>
         {body(tr)}
       </div>
     );
@@ -132,10 +132,10 @@ export default function TwinEvaluationSuitePanel({
     <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
       <div className="p-4 border-b border-port-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h3 className="font-semibold text-white flex items-center gap-2">
+          <h2 className="font-semibold text-white flex items-center gap-2">
             <HeaderIcon className="w-5 h-5 text-port-accent" />
             {title}
-          </h3>
+          </h2>
           <p className="text-xs text-gray-500 mt-1">{description}</p>
         </div>
         <button
@@ -261,10 +261,10 @@ export default function TwinEvaluationSuitePanel({
           {/* History */}
           {history.length > 0 && (
             <div className="p-4 border-t border-port-border">
-              <h4 className="font-semibold text-white mb-3 flex items-center gap-2 text-sm">
+              <h3 className="font-semibold text-white mb-3 flex items-center gap-2 text-sm">
                 <History size={16} />
                 {historyTitle}
-              </h4>
+              </h3>
               <div className="space-y-2">
                 {history.map(entry => (
                   <div key={entry.runId} className="flex items-center justify-between p-3 rounded bg-port-bg">

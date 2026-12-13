@@ -341,7 +341,7 @@ export default function AutobiographyTab({ onRefresh }) {
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-amber-400" />
-          <span className="text-lg font-semibold text-white">Autobiography</span>
+          <h2 className="text-lg font-semibold text-white">Autobiography</h2>
         </div>
         {stats && (
           <div className="flex flex-wrap gap-3 text-sm text-gray-400">
@@ -440,7 +440,7 @@ export default function AutobiographyTab({ onRefresh }) {
         <div className="bg-port-card border border-port-border rounded-lg p-5 space-y-4">
           <div className="flex items-center gap-2">
             <Lightbulb className="w-4 h-4 text-amber-400" />
-            <span className="text-sm font-medium text-white">Story ideas</span>
+            <h3 className="text-sm font-medium text-white">Story ideas</h3>
             <span className="text-xs text-gray-500">Every story answers a question</span>
           </div>
           {suggestionsState === 'error' && (
@@ -501,7 +501,7 @@ export default function AutobiographyTab({ onRefresh }) {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              <span className="text-sm font-medium text-amber-300">Go Deeper</span>
+              <h3 className="text-sm font-medium text-amber-300">Go Deeper</h3>
             </div>
             <button
               onClick={() => setFollowUps(null)}

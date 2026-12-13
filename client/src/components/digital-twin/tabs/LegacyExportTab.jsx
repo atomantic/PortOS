@@ -109,7 +109,7 @@ export default function LegacyExportTab() {
         <div className="flex items-start gap-3">
           <Archive className="w-6 h-6 text-port-accent shrink-0 mt-0.5" />
           <div>
-            <h3 className="font-semibold text-white">Legacy Bundle</h3>
+            <h2 className="font-semibold text-white">Legacy Bundle</h2>
             <p className="text-sm text-gray-400 mt-1">
               A portable, human-readable archive of your identity — Markdown + JSON for each
               section, zipped with a manifest. Pick what to include and download a time capsule
@@ -122,7 +122,7 @@ export default function LegacyExportTab() {
       {/* Section picker */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-white">Sections ({selectedPresent.length})</h3>
+          <h2 className="font-semibold text-white">Sections ({selectedPresent.length})</h2>
           <button
             onClick={loadPreview}
             className="flex items-center gap-1.5 text-xs py-1 px-2 min-h-[32px] text-gray-400 hover:text-white"
