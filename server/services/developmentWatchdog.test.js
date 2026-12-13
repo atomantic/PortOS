@@ -160,7 +160,7 @@ it('retires a pending review follow-up when the forge confirms its PR is already
 
   expect(m.updates).toEqual([expect.objectContaining({
     id: task.id,
-    updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up' } },
+    updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up', taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target pull request was merged.' } } },
     type: 'internal', options: { expectedStatus: 'pending', suppressDequeue: true },
   })]);
   expect(task.status).toBe('completed');
@@ -185,13 +185,35 @@ it('retires a blocked review follow-up when the forge confirms its PR is already
 
   expect(m.updates).toEqual([expect.objectContaining({
     id: task.id,
-    updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up' } },
+    updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up', taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target pull request was merged.' } } },
     type: 'internal', options: { expectedStatus: 'blocked', suppressDequeue: true },
   })]);
   expect(task.status).toBe('completed');
   expect(receipt.apps[0].retiredReviewFollowUps).toEqual([{
     taskId: task.id, prNumber: 7, prState: 'MERGED', reason: 'pull-request-merged-before-follow-up',
   }]);
+});
+
+it.each([
+  ['existingBranch', { existingBranch: 'claim/issue-9' }],
+  ['resumeWorktreePath', { resumeWorktreePath: '/tmp/example-worktree' }],
+  ['operator hold', { prStaysOpen: true }],
+  ['read-only', { readOnly: true }],
+])('keeps a merged-PR follow-up that carries %s', async (_label, extra) => {
+  const task = {
+    id: 'sys-rl-kept', status: 'pending',
+    metadata: {
+      app: 'app', reviewLoopFollowUp: true, reviewLoopPRNumber: '9', reviewLoopPRHost: 'github.com',
+      reviewLoopPROwner: 'atomantic', reviewLoopPRRepo: 'example',
+      reviewLoopPRUrl: 'https://github.com/atomantic/example/pull/9', ...extra,
+    },
+  };
+  m.tasks = [task];
+  m.prStates['9'] = { status: 'known', state: 'MERGED' };
+  const receipt = await runDevelopmentWatchdog({ force: true });
+  expect(m.updates).toEqual([]);
+  expect(task.status).toBe('pending');
+  expect(receipt.apps[0].retiredReviewFollowUps).toEqual([]);
 });
 
 it('keeps a blocked follow-up when its PR is still open', async () => {

@@ -29,12 +29,24 @@ export async function verifyMergedReviewFollowUp(task, workspacePath) {
  * Only `completed` means this call persisted a terminal transition; `skip` also
  * stops stale dispatches but must not wake the queue as a new completion.
  */
+const INDEPENDENT_WORK_KEYS = ['retirementReview', 'recoveryOrigin', 'recoveryMergeTarget', 'cleanupReviewTarget',
+  'cleanupReviewLaunchEvidence', 'pendingMergeGuardTarget', 'pendingMergeGuardLaunchEvidence', 'resumedFromAgentId',
+  'resumeWorktreePath', 'existingBranch', 'deliveryRecovery'];
+
+/** The one rule for retiring a review follow-up because its PR went terminal:
+ * an app-scoped follow-up that is not held for the operator and carries no
+ * independent work (a resume/cleanup/delivery target that may own unpushed work).
+ * Both the spawn-time settlement and the development watchdog use it.
+ */
+export function isDischargeableReviewFollowUp(task) {
+  const meta = task?.metadata;
+  return isTruthyMeta(meta?.reviewLoopFollowUp) && Boolean(meta.app) && !prHeldForOperator(task)
+    && !INDEPENDENT_WORK_KEYS.some(key => meta[key]);
+}
+
 export async function settleMergedReviewFollowUpBeforeSpawn(input) {
   const meta = input?.metadata;
-  if (input?.taskType !== 'internal' || !isTruthyMeta(meta?.reviewLoopFollowUp) || !meta.app || isTruthyMeta(meta.readOnly)
-    || ['retirementReview', 'recoveryOrigin', 'recoveryMergeTarget', 'cleanupReviewTarget', 'cleanupReviewLaunchEvidence',
-      'pendingMergeGuardTarget', 'pendingMergeGuardLaunchEvidence', 'resumedFromAgentId', 'resumeWorktreePath',
-      'existingBranch', 'deliveryRecovery'].some(key => meta[key])) return false;
+  if (input?.taskType !== 'internal' || !isDischargeableReviewFollowUp(input)) return false;
   const { isDeepStrictEqual } = await import('node:util');
   const { getTaskById, updateTask } = await import('./cos/cosTaskStore.js');
   const fresh = await getTaskById(input.id);

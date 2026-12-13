@@ -13,6 +13,7 @@ import { execGit } from '../lib/execGit.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { currentTaskTypeName, SELF_IMPROVEMENT_TASK_TYPES } from '../lib/scheduledTaskTypes.js';
 import { isRecoveryTask } from './recoveryTasks.js';
+import { isDischargeableReviewFollowUp } from './reviewFollowUpCompletion.js';
 
 const queueScan = createFileWriteQueue();
 const ACTIVE_AGENT_STATUSES = new Set(['running', 'queued', 'finalizing', 'paused']);
@@ -208,7 +209,7 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
     const { getPullRequestState } = await import('./github/github.js');
     const openNumbers = new Set(row.pullRequests.map(pr => Number(pr.number)));
     const candidates = localReviewTasks.filter(task => ['pending', 'blocked'].includes(task.status)
-      && task.metadata?.app === app.id && !activeAgentTaskIds.has(task.id))
+      && task.metadata?.app === app.id && !activeAgentTaskIds.has(task.id) && isDischargeableReviewFollowUp(task))
       .map(task => ({ task, number: reviewFollowUpPrNumber(task, target) }))
       .filter(candidate => candidate.number && !openNumbers.has(candidate.number));
     const uniqueNumbers = [...new Set(candidates.map(candidate => candidate.number))];
@@ -254,7 +255,7 @@ async function retireTerminalReviewFollowUps(app, row) {
     if (hasAgent) continue;
     const reason = followUp.prState === 'MERGED' ? 'pull-request-merged-before-follow-up' : 'pull-request-closed-before-follow-up';
     const result = await updateTask(followUp.taskId, {
-      status: 'completed', metadata: { reviewLoopRetiredReason: reason },
+      status: 'completed', metadata: { reviewLoopRetiredReason: reason, taskOutcome: { status: 'no-action-needed', reason: `The assigned review target pull request was ${followUp.prState.toLowerCase()}.` } },
     }, 'internal', { expectedStatus: followUp.status, suppressDequeue: true });
     if (result?.status === 'completed') {
       row.retiredReviewFollowUps.push({
