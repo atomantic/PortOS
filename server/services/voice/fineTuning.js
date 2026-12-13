@@ -497,10 +497,7 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
   // otherwise land a user cancel on disk as 'failed'.
   const settle = (outcome) => {
     if (jobState.status === 'running') {
-      // A trainer signalled along with the server was interrupted, not broken.
-      Object.assign(jobState, isHostShuttingDown() && outcome.status === 'failed'
-        ? interruptedOutcome()
-        : { ...outcome, completedAt: new Date().toISOString() });
+      Object.assign(jobState, outcome, { completedAt: new Date().toISOString() });
     }
     finalizeJob(jobState);
   };
@@ -635,7 +632,11 @@ export async function cancelActiveJobsForProfile(profileId) {
  */
 export async function stopFineTuningForShutdown() {
   await Promise.all([...activeJobs.values()].filter(job => !job.finalized).map(async (job) => {
-    if (job.status === 'running') Object.assign(job, interruptedOutcome());
+    if (job.status === 'running') {
+      Object.assign(job, interruptedOutcome());
+      // Queued now: a trainer that never closes must not leave `running` on disk.
+      persistJob(job);
+    }
     await stopTrainer(job, { graceMs: SHUTDOWN_TERM_GRACE_MS, timeoutMs: SHUTDOWN_CLOSE_TIMEOUT_MS })
       .catch(() => console.error(`❌ Fine-tune ${job.id} trainer did not stop before shutdown`));
     await job.persistChain;

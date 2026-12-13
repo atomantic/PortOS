@@ -430,6 +430,20 @@ describe('fineTuning', () => {
     }
   });
 
+  it('records an interrupted run on disk even when the trainer never closes', async () => {
+    await seedSourceAudio();
+    queryMock.mockResolvedValue({ rows: [{ data: PROFILE, version: 1 }] });
+    const child = useScriptedRunner();
+    const { jobId } = await startFineTuningJob({ profileId: PROFILE.id });
+    child().kill = vi.fn();
+
+    await stopFineTuningForShutdown();
+    expect(child().kill).toHaveBeenCalledWith('SIGKILL');
+    expect(await drainJobRecord(jobId)).toMatchObject({ status: 'interrupted' });
+    child().exit(null, 'SIGKILL');
+    await drainJobRecord(jobId);
+  });
+
   it('reports an abnormal exit by its code, or by the signal that killed it', async () => {
     queryMock.mockResolvedValue({ rows: [{ data: PROFILE }] });
     await seedSourceAudio();

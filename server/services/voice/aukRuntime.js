@@ -181,7 +181,7 @@ export function unloadAuk() {
   worker = null;
 }
 
-/** Host shutdown: unlike `unloadAuk`, stops a busy worker too and fails its render. */
+/** Host shutdown: unlike `unloadAuk`, stops a busy worker too and fails unfinished inference. */
 export function stopAukForShutdown() {
   clearTimeout(idleTimer);
   const child = worker;
