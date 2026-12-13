@@ -410,16 +410,11 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
     '--model-id', baseModel,
   ];
 
-  // Shutdown landed while the record was being written: start no trainer.
-  if (isHostShuttingDown()) {
-    if (jobState.status === 'running') Object.assign(jobState, interruptedOutcome());
-    finalizeJob(jobState);
-    assertHostRunning();
-  }
-
-  // Canceled while its record was being written: no trainer was started.
+  // Shutdown or cancel landed while the record was being written: start no trainer.
+  if (isHostShuttingDown() && jobState.status === 'running') Object.assign(jobState, interruptedOutcome());
   if (jobState.status !== 'running') {
     finalizeJob(jobState);
+    assertHostRunning();
     return { jobId, profileId: profile.id, status: jobState.status, totalSteps: null, trainingAdapter: jobState.trainingAdapter, startedAt: jobState.startedAt, job: publicJob(jobState) };
   }
 

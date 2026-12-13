@@ -184,7 +184,7 @@ export function unloadAuk() {
 /** Host shutdown: unlike `unloadAuk`, stops a busy worker too and fails its render. */
 export function stopAukForShutdown() {
   clearTimeout(idleTimer);
-  const child = worker ?? pending?.child;
+  const child = worker;
   worker = null;
   // Reject first so the kill's 'close' handler cannot replace the verdict.
   pending?.reject(new ServerError('PortOS is shutting down.', { status: 503 }));
