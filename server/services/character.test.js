@@ -44,7 +44,7 @@ const FAKE_READ = vi.hoisted(() => vi.fn());
 vi.mock('./jira.js', () => ({
   getInstances: vi.fn(async () => ({ instances: store.jira.instances })),
   getProjects: vi.fn(async () => store.jira.projects),
-  getMyCurrentSprintTickets: vi.fn(async (_instanceId, projectKey) => {
+  fetchMyCurrentSprintTickets: vi.fn(async (_instanceId, projectKey) => {
     if (store.jira.failKeys?.includes(projectKey)) throw new Error(`JIRA 500 for ${projectKey}`);
     await store.jira.beforeTickets?.();
     return store.jira.tickets;

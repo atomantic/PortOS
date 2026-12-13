@@ -50,6 +50,15 @@ describe('CharacterSheet sync toasts', () => {
       synced: 1, xpGained: 50, instanceCount: 1,
       failedProjects: [{ project: 'A', reason: 'JIRA 500' }, { project: 'B', reason: 'other' }],
     });
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('2 JIRA projects failed to sync: JIRA 500'));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Synced 1 tickets (+50 XP); 2 projects failed (JIRA 500)'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('says nothing was checked when every project failed', async () => {
+    await renderAndSync('Sync JIRA', {
+      synced: 0, xpGained: 0, instanceCount: 1, failedProjects: [{ project: 'A', reason: 'JIRA 500' }],
+    });
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('JIRA sync checked nothing new: 1 project failed (JIRA 500)'));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
