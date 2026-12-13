@@ -1,55 +1,45 @@
-# Release v5.1.0 - Sketches and Strategy
+# Release v5.2.0 - Cards and Catalogs
 
-Released: 2026-12-12
+Released: 2026-12-13
 
 ## Highlights
 
-- Start in Create → Explorer with an idea or a gallery image, branch into three visual directions at a time, and save the strongest cast, environment, or prop concept to your catalog.
-- Build a physical game in Create → Board Game, print its components and rulebook, and save a playable rules specification to playtest locally with friends or bots and simulate matches for balance.
-- Compose and revise local synth arrangements with editable notes, named sections, track locks, and isolated stem exports.
-- Run Persistent Mind in an interactive terminal you can watch and use from the conversation.
+- Build card games in Tabletop from a standard, tarot, or custom deck, then preview print-ready PDFs for home printers and print shops.
+- Read written ideas, concepts, and scenes in a dedicated Catalog workspace, and rate ideas or queue a local Inkling assessment before developing them.
+- Finish music videos with custom credit cards that hold on screen, or export song-only vertical videos up to three minutes long.
 
 ## Added
 
-- Explore a concept tree with the keyboard, lock cast references across variations, and make standard reference sheets from promising images.
-- Design cards, dice, boards, and other game components at print size, and review AI-written component and rulebook proposals before saving them.
-- Replay Board Game simulations by seed and compare seat win rates, game length, and how often cards and actions are used.
-- Shape synth parts with wavetable and plucked-string instruments, modulation routes, and harmony tools.
-- Loop selected bars, isolate synth lanes, compare scoped revisions, and keep favorite phrases or individual variations.
-- Arrange tempo and meter by section, score shots and animation cues, and create seeded themes and evolving ambient sketches.
-- Scout imported 3D sets for music video shots.
-- Review Persistent Mind's hosted render proposals before spending quota.
-- Preview how much space Claude and Codex harness backups will use.
-- Select Atlara as a provider and see GPT-6.3 Astra in model comparisons and pricing.
+- Approve individual card images in Decks and review the new image when an approved card is rerendered.
+- Print cards with aligned duplex backs and crop marks, tile boards and play mats across sheets, and include the rulebook in the same PDF.
+- Choose a pull request policy and reviewers for each Feature Agent from its Config tab.
+- Choose a speech recognition language, give Whisper a vocabulary prompt, and tune hands-free voice detection in Voice settings.
+- Install oMLX from Runtimes and see its status alongside other local model runtimes.
 
 ## Changed
 
-- New Music Videos open and close with Classic MTV title cards by default.
-- External text and image requests, avatar and voice images, and pipeline music renders use the shared media queue.
-- Create and Story Builder show added prompt context separately and preserve drafts when input exceeds a limit.
-- Edit saved Loops, set timeouts for each iteration, and see clearer labels for how Feature Agents are scheduled.
-- CoS can archive delivered Codex task chats, preserve job delivery settings, and queue eligible custom jobs when using spare quota.
+- Explorer gives the concept tree the main workspace and uses a smaller preview for the selected image.
+- Suno imports and generation prefer a verified WAV master when one is available.
+- New LinkedIn and Facebook music video posts default to a note with the YouTube link, and YouTube description chapters are opt-in.
+- Persistent Mind lists compatible Media Gen image and video providers for proposals and lets you edit the proposed prompt in Review Hub before starting a render.
+- Tracker views exclude parked work from the active backlog and file new work with the current category labels.
 
 ## Fixed
 
-- Restore Gemini Web image generation and full-size downloads after its interface update, and restore operator-started Grok image and video rendering.
-- Make Cast & Sets approvals independent of approval order and confirm when rebuilding will clear images under review.
-- Protect comic pages and art directions during editorial automation and limit pilot canon checks to the pilot.
-- Keep concurrent Story Builder edits, preserve catalog scraps in Markdown exports, and retain Digital Twin traits when an assessment proposes invalid changes.
-- Reopen saved code takes in Music, capture Tone takes with their mix, recover interrupted SuperCollider renders, and report Tone syntax errors at the offending line.
-- Bind Messages approvals to the selected chat, retain drafts after bridge refusals, and report skipped triage accounts.
-- Paginate Saved X views with accurate counts and action receipts, and retry transient read failures.
-- Keep app status accurate when a sibling process is still serving and preserve inherited settings when editing an app.
-- Keep Goals, CoS job views, Dashboard widgets, and setup readiness current as their underlying data changes.
-- Preserve saved provider selections when inventory reads fail, show model readiness in Persistent Mind, and restore managed Ollama on IPv4 loopback.
-- Surface partial Brain graph failures and improve the consistency of memory search across Brain and the command palette.
-- Show offline peers and readable outcomes for data sync, and reconnect dropped Eidoverse resident conversations.
-- Keep broker opt-out drafts aligned with vault settings, recover interrupted cases, and recheck submitted opt-outs when due.
-- Preserve deleted clinical panels and substance entries during imports and sync, replace Apple Health metric snapshots on re-import, and improve blood test import and export compatibility.
-- Improve keyboard and screen-reader access across the app shell and media filters, and make the sidebar scroll on short screens.
-- Prevent overlapping Loops and keep recent iteration history available after a restart.
-- Show clearer branch update errors and bind manual merges to the PR revision shown for review.
+- Keep existing Tabletop rules readable, check generated rules against game limits, and show errors when a match or bot move fails.
+- Preserve card rules and notes when refreshing a deck import, and keep card backs out of play.
+- Keep the video timeline within the viewport, search and page through clips, preview library audio, and undo edits with clearer controls.
+- Reopen saved blank-canvas sketches and reload image annotations directly.
+- Fill Apple Music credits in DistroKid and let you opt in to filling its required checkboxes.
+- Keep Data Manager usable during storage scans and preserve chat sessions during restore.
+- Keep built-in CoS jobs when deletion is requested, apply schedule changes promptly, and preserve the ownership of in-flight pull requests.
+- Keep the delegated Do:Review action on eligible same-repository pull requests under the app's merge policy.
+- Clear superseded Persistent Mind alerts and make workspace preflight report provider-backed reviewer availability.
+- Keep Voice quiet hours visible, refresh the realtime call panel when settings change, and restrict private voice settings and profile assets to authorized operators.
+- Improve Digital Twin keyboard navigation, screen-reader labels, and progress and error announcements.
+- Open the MeatSpace Life Calendar from its route, preserve unsaved lifestyle edits, and improve workout paging, small-screen layout, and imported blood test reference ranges.
+- Validate the TLS certificate and key together in Doctor, detect Ghostty on Windows, and save the PM2 process list through the bundled runtime.
 
 ## Full Changelog
 
-[Compare v5.0.0 and v5.1.0](https://github.com/atomantic/PortOS/compare/v5.0.0...v5.1.0)
+[Compare v5.1.0 and v5.2.0](https://github.com/atomantic/PortOS/compare/v5.1.0...v5.2.0)
