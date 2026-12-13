@@ -5,6 +5,7 @@ import {
   getGoalScorecard,
   getGoalScorecardRules,
   getGoalScorecardSettings,
+  refreshGoalScorecardNarrative,
   saveGoalScorecardRules,
   updateGoalScorecardSettings,
 } from '../../services/apiSystem.js';
@@ -67,7 +68,7 @@ it('requires a successful mapping read and keeps edits after a failed save', asy
   expect(saveGoalScorecardRules).toHaveBeenNthCalledWith(2, expected);
 });
 
-const scorecard = { available: true, weekStart: '2026-07-06', totals: { totalSeconds: 3600 }, goals: [], trend: [] };
+const scorecard = { available: true, timezone: 'UTC', weekStart: '2026-07-06', totals: { totalSeconds: 3600 }, goals: [], trend: [] };
 const settings = { enabled: true, provider: 'example-api', model: null, feedBrainDigest: false, weekStartsOn: 1 };
 const providers = [{ id: 'example-api', name: 'Example API', type: 'api', enabled: true, models: ['model-a', 'model-b'], defaultModel: 'model-a' }];
 
@@ -116,6 +117,7 @@ it('shows a retryable error, not "narrative off", when the settings read fails',
   getGoalScorecardSettings.mockRejectedValueOnce(new Error('Settings unreadable'));
   render(<GoalScorecardTab />);
   expect(await screen.findByText(/Settings unreadable/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('AI narrative')).toBeNull();
   expect(screen.queryByText(/narrative is off/i)).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -128,4 +130,59 @@ it('shows a retryable error when the provider list read fails', async () => {
   expect(await screen.findByText(/Providers unreadable/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByLabelText('Narrative provider')).toBeInTheDocument();
+});
+
+it('decides whether Next is allowed in the scorecard timezone, not the browser timezone', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-12T23:30:00Z'));
+  try {
+    // 2026-07-12 in UTC: the week of 07-06 is current, so Next (07-13) is not reachable yet.
+    const { unmount } = render(<GoalScorecardTab />);
+    expect(await screen.findByRole('button', { name: 'Next week' })).toBeDisabled();
+    unmount();
+
+    // The same instant is already 2026-07-13 in UTC+14, where the next week has begun.
+    getGoalScorecard.mockResolvedValue({ ...scorecard, timezone: 'Pacific/Kiritimati' });
+    render(<GoalScorecardTab />);
+    expect(await screen.findByRole('button', { name: 'Next week' })).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shows This week and disables Generate while an earlier week is displayed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-15T12:00:00Z'));
+  try {
+    const current = { ...scorecard, weekStart: '2026-07-13' };
+    getGoalScorecard.mockResolvedValue({ ...scorecard, weekStart: '2026-07-06' });
+    computeGoalScorecard.mockResolvedValue(current);
+    render(<GoalScorecardTab />);
+    expect(await screen.findByRole('button', { name: 'Generate' })).toBeDisabled();
+    expect(screen.getByText(/narrative is written for the current week/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await waitFor(() => expect(computeGoalScorecard).toHaveBeenLastCalledWith(undefined));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'This week' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('locks week changes and Recompute while a narrative is generating', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-08T12:00:00Z'));
+  try {
+    let finish;
+    refreshGoalScorecardNarrative.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(<GoalScorecardTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Previous week' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Recompute' })).toBeDisabled();
+    finish({ ...scorecard, available: true, narrative: 'Done' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Previous week' })).toBeEnabled());
+  } finally {
+    vi.useRealTimers();
+  }
 });
