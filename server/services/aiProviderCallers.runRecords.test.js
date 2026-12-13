@@ -70,6 +70,9 @@ vi.mock('./jira.js', () => ({
   }),
 }));
 vi.mock('./apps.js', () => ({ getActiveApps: async () => [] }));
+// The pre-dispatch window check's cached daemon listing; unobserved here, so
+// the stubbed fetch counts only the requests the callers send.
+vi.mock('./observedContextWindows.js', () => ({ withObservedContextWindows: async (provider) => provider }));
 vi.mock('./modelComparison.js', () => ({ recordPortosModelBenchmark: async () => {} }));
 vi.mock('../lib/cliProviderRun.js', () => ({ runCliProviderPrompt: vi.fn() }));
 vi.mock('./lmStudioManager.js', () => ({ getBaseUrl: vi.fn() }));
