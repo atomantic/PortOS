@@ -225,6 +225,63 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
     ]) }));
   });
 
+  describe('an open PR whose local head is ahead of its published head (#22984)', () => {
+    const branch = 'claim/issue-77';
+    const path = '/example/checkouts/ahead';
+    const localHead = 'b'.repeat(40);
+    const publishedHead = 'a'.repeat(40);
+    const prUrl = 'https://github.com/example/repo/pull/77';
+    const sweep = (row = {}, relation = 'local-ahead') => {
+      reconcileMock.mockResolvedValue(scan({ inFlight: [{ branch, worktreePath: path, tip: localHead, state: 'IN_REVIEW',
+        openPr: { number: 77, url: prUrl, isDraft: false, mergeable: 'MERGEABLE' }, ...row }],
+      worktreeInventory: [{ branch, path, head: localHead, locked: false, managed: true }] }));
+      inspectOpenDeliveryRepair.mockResolvedValue({ reason: `delivery-${relation}`, ancestry: { relation, localHead, publishedHead } });
+    };
+
+    it('dispatches a coordinator with the lease-guarded publish instead of parking a clean unowned checkout', async () => {
+      sweep();
+      const task = await generate();
+      expect(task).not.toBeNull();
+      expect(recordPerpetualDispatch).toHaveBeenCalled();
+      expect(parkPerpetual).not.toHaveBeenCalled();
+      expect(recordBranchReconcileOutcome).toHaveBeenCalledWith(APP.id, expect.objectContaining({
+        remaining: [{ branch, reason: 'actionable' }],
+      }));
+      expect(task.description).toContain(`### \`${branch}\` [IN_REVIEW]`);
+      expect(task.description).toContain(`published head \`${publishedHead}\``);
+      expect(task.description).toContain(`git push --force-with-lease=${branch}:${publishedHead} origin ${branch}`);
+    });
+
+    it.each([
+      ['local-behind', {}, 'delivery-local-behind'],
+      ['diverged', {}, 'delivery-diverged'],
+      ['local-ahead', { worktreeDirty: true }, 'delivery-local-ahead'],
+      ['local-ahead', { worktreeStatusUnavailable: true }, 'delivery-local-ahead'],
+      ['local-ahead', { liveOwnerReason: 'active-agent' }, 'delivery-local-ahead'],
+    ])('keeps holding a %s checkout (%j)', async (relation, row, reason) => {
+      sweep(row, relation);
+      expect(await generate()).toBeNull();
+      expect(recordPerpetualDispatch).not.toHaveBeenCalled();
+      expect(recordBranchReconcileOutcome).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ remaining: expect.arrayContaining([
+        expect.objectContaining({ branch, reason }),
+      ]) }));
+      expect(emitLog.mock.calls.findLast(([, message]) => message.includes('branch-reconcile parked'))?.[1])
+        .toContain(`delivery branch(es) awaiting completion (${reason})`);
+    });
+
+    it('keeps a completion-review-held open PR held rather than bypassing its review', async () => {
+      reconcileMock.mockResolvedValue(scan({ inFlight: [], wip: [{ branch, worktreePath: path, tip: localHead, rule: 'completion-policy',
+        completionPolicyReason: 'pr-completion-review-required', openPr: { number: 77, url: prUrl, isDraft: false } }],
+      worktreeInventory: [{ branch, path, head: localHead, locked: false, managed: true }] }));
+      inspectOpenDeliveryRepair.mockResolvedValue({ reason: 'delivery-local-ahead', ancestry: { relation: 'local-ahead', localHead, publishedHead } });
+      expect(await generate()).toBeNull();
+      expect(recordPerpetualDispatch).not.toHaveBeenCalled();
+      expect(recordBranchReconcileOutcome).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ remaining: expect.arrayContaining([
+        expect.objectContaining({ branch, reason: 'delivery-local-ahead' }),
+      ]) }));
+    });
+  });
+
   it.each([false, true])('does not grant merge-capable review work with autoMerge disabled (resolveConflicts=%s)', async resolveConflicts => {
     getTaskInterval.mockResolvedValue({ type: 'on-demand', taskMetadata: { autoMerge: false, resolveConflicts } });
     const branch = 'fix/no-auto-merge';

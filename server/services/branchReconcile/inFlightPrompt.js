@@ -294,6 +294,11 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
         ? '- Never pushed: no upstream on `origin`. Create it with `git push -u origin <branch>`.'
         : '- Never pushed: no upstream on `origin` — the push that opens the PR must create one (`git push -u origin <branch>`).');
     }
+    // Lease on the scanned published head so a concurrent push is refused, not overwritten (#22984).
+    if (b.unpublishedFastForward) {
+      const { localHead, publishedHead } = b.unpublishedFastForward;
+      lines.push(`- Unpublished fast-forward: the local branch head \`${localHead}\` is strictly ahead of the PR's published head \`${publishedHead}\` and no owner remains to publish it. Verify before publishing (run the repository's pre-push gate, e.g. \`npm run pregate\` where it exists, plus the touched workspaces' tests), then push with \`git push --force-with-lease=${b.branch}:${publishedHead} origin ${b.branch}\`. If the lease is refused or the published head is no longer \`${publishedHead}\`, do not force it: stop and report the branch as held (delivery-head-moved). Once published, continue with this branch's Do line.`);
+    }
     if (typeof b.behind === 'number') {
       lines.push(`- Drift: ${b.behind} commit(s) behind \`${defaultBranch}\`${typeof b.ahead === 'number' ? `, ${b.ahead} ahead` : ''}`);
     }

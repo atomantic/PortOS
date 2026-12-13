@@ -483,17 +483,31 @@ function dropRetiredBranches(result, retirements) {
   result.cleaned.push(...retiredNames);
 }
 
+// A clean, unowned in-flight checkout strictly ahead of its PR's published head
+// has no remaining delivery owner (#22984). A lease-guarded fast-forward cannot
+// overwrite unique published work, so a coordinator validates and publishes it.
+// Behind, diverged, dirty and owned checkouts stay held.
+const unpublishedFastForward = (branch, delivery) => (
+  delivery.reason === 'delivery-local-ahead' && delivery.ancestry?.relation === 'local-ahead'
+  && !branch.liveOwnerReason && !branch.worktreeDirty && !branch.worktreeStatusUnavailable
+    ? { localHead: delivery.ancestry.localHead, publishedHead: delivery.ancestry.publishedHead }
+    : null
+);
+
 /**
  * Why an open PR on the delivery path is held rather than dispatched. The
  * existing review-loop can merge; a resolve-only schedule cannot grant that
- * authority by entering this earlier deterministic dispatch path.
+ * authority by entering this earlier deterministic dispatch path. An in-flight
+ * unpublished fast-forward instead returns `{ fastForward }` for a coordinator.
  */
-async function resolveDeliveryHoldReason(app, result, branch, actions) {
+async function resolveDeliveryHoldReason(app, result, branch, actions, { inFlight = false } = {}) {
   const hold = (reason, extra = {}) => ({ reason, prUrl: branch.openPr?.url, ...extra });
   if (actions.autoMerge === false) return hold('auto-merge-disabled');
   const { inspectOpenDeliveryRepair } = await import('../repoCleanupObservation.js');
   const delivery = await inspectOpenDeliveryRepair(app.repoPath, branch.branch, branch.openPr?.url, { forgeAccount: app.forgeAccount ?? null })
     .catch(() => ({ reason: 'delivery-evidence-unavailable' }));
+  const fastForward = inFlight ? unpublishedFastForward(branch, delivery) : null;
+  if (fastForward) return { fastForward };
   if (delivery.evidence?.conflicts && actions.resolveConflicts === false) return hold('conflict-resolution-disabled');
   const tree = result.worktreeInventory?.find(row => row.branch === branch.branch && row.path === branch.worktreePath);
   if (!delivery.headSha || tree?.locked !== false) return hold(delivery.reason || 'completed-review-target-unverified');
@@ -515,8 +529,8 @@ async function resolveDeliveryHoldReason(app, result, branch, actions) {
 
 /**
  * CI waiting and an open PR alone do not require a provider. Existing local
- * receipts were nudged earlier; only current exact-head code repair is
- * cognitive. Splits the in-flight set (plus review-held open PRs) into branches
+ * receipts were nudged earlier; only current exact-head code repair and an
+ * unowned unpublished fast-forward are cognitive. Splits the in-flight set (plus review-held open PRs) into branches
  * a coordinator must drive and routine delivery holds.
  */
 async function classifyInFlightDelivery(app, result, actions) {
@@ -524,8 +538,11 @@ async function classifyInFlightDelivery(app, result, actions) {
   const cognitiveInFlight = [];
   const reviewHeldOpen = (result.wip || []).filter(isReviewHeldOpen);
   for (const branch of [...result.inFlight, ...reviewHeldOpen]) {
-    if (branch.state !== 'IN_REVIEW' && !reviewHeldOpen.includes(branch)) { cognitiveInFlight.push(branch); continue; }
-    routineDeliveryHolds.push({ branch: branch.branch, ...await resolveDeliveryHoldReason(app, result, branch, actions) });
+    const heldForReview = reviewHeldOpen.includes(branch);
+    if (branch.state !== 'IN_REVIEW' && !heldForReview) { cognitiveInFlight.push(branch); continue; }
+    const { fastForward, ...hold } = await resolveDeliveryHoldReason(app, result, branch, actions, { inFlight: !heldForReview });
+    if (fastForward) cognitiveInFlight.push({ ...branch, unpublishedFastForward: fastForward });
+    else routineDeliveryHolds.push({ branch: branch.branch, ...hold });
   }
   return { cognitiveInFlight, routineDeliveryHolds };
 }
