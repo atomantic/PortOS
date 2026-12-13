@@ -11,7 +11,7 @@ import { probeOpenAiModels } from '../lib/openAiModelsProbe.js'
 import { normalizeOpenAiBaseUrl } from '../lib/localProviderRuntime.js'
 import { LOCAL_LLM_REVIEWERS, isProviderReviewer, normalizeReviewerEffort } from '../lib/reviewerConfig.js'
 import { CODE_REVIEWERS_PAGE_BREADCRUMB } from '../lib/navManifest.js'
-import { reviewerCommandPermissionFailureCode, normalizeReviewFinishReason, reviewFailureDiagnostics, REVIEW_INPUT_OVER_LIMIT } from '../lib/reviewerHealth.js'
+import { reviewerCommandPermissionFailureCode, normalizeReviewFinishReason, reviewFailureDiagnostics, REVIEW_INPUT_OVER_LIMIT, REVIEW_OUTPUT_LIMIT } from '../lib/reviewerHealth.js'
 import { toOllamaMessages } from '../lib/openAiChatStream.js'
 import { estimateReviewPromptTokens, OLLAMA_REVIEW_OUTPUT_RESERVE_TOKENS, resolveLocalReviewWindow } from './localReviewWindow.js'
 import { listProviders, getProviderById } from './provider/providers.js'
@@ -223,7 +223,7 @@ async function modelRejectsThinking(backend, model, reviewBudget = null) {
 // Ollama's native body carries the effort as `think`, the same value its `/v1`
 // layer derives from `reasoning_effort`, so the thinking refusal (and its retry
 // below) reads the same on both wires.
-function chatRequest(backend, baseUrl, { model, messages, numCtx, numPredict }, effortForRequest) {
+function chatRequest(backend, baseUrl, { model, messages, numCtx, numPredict, responseSchema }, effortForRequest) {
   if (backend === 'ollama') {
     return {
       url: `${baseUrl}/api/chat`,
@@ -231,6 +231,8 @@ function chatRequest(backend, baseUrl, { model, messages, numCtx, numPredict }, 
         model,
         messages: toOllamaMessages(messages),
         stream: false,
+        // Structured output: the reply is the schema'd object and nothing else.
+        ...(responseSchema ? { format: responseSchema } : {}),
         options: { num_ctx: numCtx, temperature: 0.2, ...(numPredict ? { num_predict: numPredict } : {}) },
         ...(effortForRequest !== null ? { think: effortForRequest } : {}),
       },
@@ -260,8 +262,8 @@ function chatReply(backend, data) {
     : { content: data?.choices?.[0]?.message?.content, finishReason: data?.choices?.[0]?.finish_reason }
 }
 
-async function sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, timeoutMs }, effortForRequest) {
-  const { url, body } = chatRequest(backend, baseUrl, { model, messages, numCtx, numPredict }, effortForRequest)
+async function sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, responseSchema, timeoutMs }, effortForRequest) {
+  const { url, body } = chatRequest(backend, baseUrl, { model, messages, numCtx, numPredict, responseSchema }, effortForRequest)
   const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -529,7 +531,7 @@ async function runConfiguredProviderCompletion({ backend, model: pinnedModel, me
   return { ok: true, backend, model, ...(result.diagnostics ? { diagnostics: reviewFailureDiagnostics(result.diagnostics) } : {}), ...(result.executionOptions ? { executionOptions: result.executionOptions } : {}), effort: effort || provider.effort || null, content: result.text.trim(), finishReason: normalizeReviewFinishReason(result.finishReason), responseLengthChars: result.text.length }
 }
 
-export async function runReviewerCompletion({ backend, model: pinnedModel, messages, userMessage, systemPromptFor, effort, timeoutMs, timeoutExplicit = true, baseUrl: requestedBaseUrl = null, cwd, isolateFromCheckout = false, allowUnconfined = false, diffSizeBytes = null, thinkingDefault = null, providerSnapshot = null, reviewBudget = null, reserveCodexProbeRetry = false }) {
+export async function runReviewerCompletion({ backend, model: pinnedModel, messages, userMessage, systemPromptFor, effort, timeoutMs, timeoutExplicit = true, baseUrl: requestedBaseUrl = null, cwd, isolateFromCheckout = false, allowUnconfined = false, diffSizeBytes = null, thinkingDefault = null, providerSnapshot = null, reviewBudget = null, reserveCodexProbeRetry = false, responseSchema = null }) {
   if (isProviderReviewer(backend)) {
     const result = await runConfiguredProviderCompletion({ backend, model: pinnedModel, messages, userMessage, systemPromptFor, effort, timeoutMs, timeoutExplicit, cwd, isolateFromCheckout, allowUnconfined, providerSnapshot, reviewBudget, reserveCodexProbeRetry })
     if (result.ok || !Number.isFinite(diffSizeBytes) || !isTimeoutFailure(result.error)) return result
@@ -574,13 +576,13 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
     loadOllamaProvider: () => loadReviewProvider('provider:ollama') })
   try {
     if (window.unavailable) return { ok: false, backend, model, code: 'REVIEW_BATCH_FAILED', error: `${backend} review not sent: ${window.unavailable}` }
-    return await sendLocalReview({ backend, baseUrl, model, messages, numCtx: window.numCtx, contextWindow: window.contextWindow, promptTokens, effort, thinkingDefault, timeoutMs, diffSizeBytes, reviewBudget })
+    return await sendLocalReview({ backend, baseUrl, model, messages, numCtx: window.numCtx, contextWindow: window.contextWindow, promptTokens, effort, thinkingDefault, timeoutMs, diffSizeBytes, reviewBudget, responseSchema })
   } finally {
     window.release()
   }
 }
 
-async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, contextWindow, promptTokens, effort, thinkingDefault, timeoutMs, diffSizeBytes, reviewBudget }) {
+async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, contextWindow, promptTokens, effort, thinkingDefault, timeoutMs, diffSizeBytes, reviewBudget, responseSchema }) {
   // Count and refuse: a prompt over the window is never sent, because a backend
   // either drops its start (Ollama) or spends the call on an error.
   if (contextWindow && promptTokens > contextWindow) {
@@ -597,13 +599,15 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
   const requestedThinking = requestedEffort ?? (boundedOllamaReply ? false : null)
   let thinkingUnsupported = requestedThinking !== null && await modelRejectsThinking(backend, model, reviewBudget)
   let resolvedThinking = thinkingUnsupported ? null : requestedThinking
+  // Only the native Ollama wire takes a schema in `format`; other backends keep the free-text path.
+  const structuredSchema = backend === 'ollama' && responseSchema ? responseSchema : null
   const numPredict = boundedOllamaReply
     ? (requestedEffort ? OLLAMA_REVIEW_OUTPUT_RESERVE_TOKENS : OLLAMA_CLASSIFIER_OUTPUT_TOKENS)
     : null
 
   let remainingMs = takeCodeReviewCallBudget(reviewBudget, timeoutMs)
   if (remainingMs === null) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
-  let attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, timeoutMs: remainingMs }, resolvedThinking)
+  let attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, responseSchema: structuredSchema, timeoutMs: remainingMs }, resolvedThinking)
 
   if (!attempt.ok && attempt.status === 400 && resolvedThinking !== null && /does not support thinking/i.test(attempt.text || '')) {
     const refusal = requestedEffort ? 'ignores reasoning_effort' : 'rejects the thinking field'
@@ -613,7 +617,7 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
     thinkingUnsupported = true
     remainingMs = takeCodeReviewCallBudget(reviewBudget, timeoutMs)
     if (remainingMs === null) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
-    attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, timeoutMs: remainingMs }, null)
+    attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, numPredict, responseSchema: structuredSchema, timeoutMs: remainingMs }, null)
   }
 
   if (!attempt.ok) {
@@ -649,7 +653,8 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
   const { content, finishReason, outputTokens } = chatReply(backend, data)
   const outputMetrics = boundedOllamaReply && Number.isSafeInteger(outputTokens) && outputTokens >= 0 ? { outputTokens } : {}
   if (boundedOllamaReply && finishReason === 'length') {
-    return { ok: false, backend, model, ...outputMetrics, error: `${backend} review reached its output token limit.` }
+    console.log(`✂️ ${backend} review reply cut at its ${numPredict}-token output limit (${model})`)
+    return { ok: false, backend, model, code: REVIEW_OUTPUT_LIMIT, ...outputMetrics, error: `${backend} review reached its output token limit.` }
   }
   // Backstop for an estimate that ran short: Ollama truncates an over-window
   // prompt to the window and still answers, so a prompt that filled it is

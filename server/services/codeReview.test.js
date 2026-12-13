@@ -1534,8 +1534,28 @@ describe('codeReview helpers', () => {
       }))
 
       const result = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective, diff: 'diff' })
-      expect(result).toMatchObject({ ok: false, reason: 'reviewer-error', outputTokens: 2048 })
+      expect(result).toMatchObject({ ok: false, reason: 'reviewer-output-limit', code: 'REVIEW_OUTPUT_LIMIT', outputTokens: 2048 })
       expect(result).not.toHaveProperty('verdict')
+    })
+
+    it('sends the verdict schema as Ollama structured output, and parses a long reasoning field', async () => {
+      const reasoning = 'traced the retry through the uploader. '.repeat(120)
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
+        message: { content: JSON.stringify({ reasoning, verdict: 'ship', missing: [], unrequested: [], evidence: 'covered' }) },
+        done_reason: 'stop',
+      }))
+
+      const result = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective, diff: 'diff' })
+      expect(result).toMatchObject({ ok: true, verdict: 'ship', evidence: 'covered' })
+      const { format } = JSON.parse(global.fetch.mock.calls[0][1].body)
+      expect(format).toMatchObject({ type: 'object', required: expect.arrayContaining(['reasoning', 'verdict']) })
+      expect(format.properties.verdict.enum).toEqual(['ship', 'fix-first', 'rethink'])
+    })
+
+    it('keeps the free-text path, with no schema, on a backend without structured output', async () => {
+      global.fetch = vi.fn(async url => localReply(url, '{"verdict":"ship","missing":[],"unrequested":[],"evidence":"covered"}'))
+      await runLocalGoalFidelityReview({ backend: 'lmstudio', model: 'example-model', objective, diff: 'diff' })
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).not.toHaveProperty('format')
     })
 
     it('sends the objective as the requirement and the diff as untrusted evidence, and returns a validated verdict', async () => {
@@ -2241,7 +2261,7 @@ describe('codeReview helpers', () => {
       })
       expect(result).toMatchObject({ ok: false })
       expect(result).not.toHaveProperty('claimant')
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: false, options: { num_predict: 2048 } })
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: false, options: { num_predict: 2048 }, format: { required: ['claimant', 'suspicious'] } })
     })
 
     it('uses a tool-free structured prompt and returns only a validated claimant verdict', async () => {
