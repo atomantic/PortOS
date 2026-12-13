@@ -152,7 +152,7 @@ export default function SettingsTab({ onRefresh }) {
           Duplicate records are automatically skipped — safe to re-import the same file.
         </p>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <FilePickerButton
             accept=".json,application/json"
             onChange={handleJsonFileSelect}
@@ -170,7 +170,7 @@ export default function SettingsTab({ onRefresh }) {
             )}
           </FilePickerButton>
           {jsonFileName && !jsonImporting && !jsonResult && (
-            <span className="text-sm text-gray-400">{jsonFileName}</span>
+            <span className="text-sm text-gray-400 min-w-0 break-all">{jsonFileName}</span>
           )}
         </div>
 
@@ -224,7 +224,7 @@ export default function SettingsTab({ onRefresh }) {
           Large exports (500MB+) are streamed without loading into memory.
         </p>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <FilePickerButton
             accept=".xml,.zip,text/xml,application/xml,application/zip"
             onChange={handleXmlFileSelect}
@@ -242,7 +242,7 @@ export default function SettingsTab({ onRefresh }) {
             )}
           </FilePickerButton>
           {xmlFileName && !xmlImporting && !xmlResult && (
-            <span className="text-sm text-gray-400">{xmlFileName}</span>
+            <span className="text-sm text-gray-400 min-w-0 break-all">{xmlFileName}</span>
           )}
         </div>
 

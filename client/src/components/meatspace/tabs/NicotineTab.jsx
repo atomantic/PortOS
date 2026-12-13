@@ -137,7 +137,7 @@ export default function NicotineTab() {
         {productButtons && managingButtons ? (
           <div className="space-y-2">
             {productButtons.map((btn, idx) => (
-              <div key={idx} className="flex items-center gap-2">
+              <div key={idx} className="flex flex-wrap items-center gap-2 min-w-0">
                 {editingButtonIdx === idx ? (
                   <>
                     <input
@@ -182,7 +182,7 @@ export default function NicotineTab() {
               </div>
             ))}
             {editingButtonIdx === null && (
-              <form onSubmit={handleAddButton} className="flex items-center gap-2 pt-2 border-t border-port-border/50">
+              <form onSubmit={handleAddButton} className="flex flex-wrap items-center gap-2 min-w-0 pt-2 border-t border-port-border/50">
                 <input
                   type="text"
                   value={buttonForm.name}
