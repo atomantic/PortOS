@@ -104,7 +104,9 @@ describe.skipIf(!ready)('Stacker News configuration integrity', () => {
   });
 
   it('returns the newest analysis feedback with the item list and cascades an account delete', async () => {
-    const account = await createAccount({ label: 'Cascade account', username: `example_${randomUUID()}`, apiKey: 'example-key-not-real' });
+    const account = await createAccount({ label: 'Cascade account', username: `example_${randomUUID()}` });
+    // Seed the credential row directly: saveCredential would write the vault key into the live .env.
+    await query("INSERT INTO stacker_news_credentials (account_id, api_key_enc) VALUES ($1, 'example-ciphertext')", [account.id]);
     const analysisFor = async (itemId, stage, createdAt) => {
       const id = randomUUID();
       await query(
