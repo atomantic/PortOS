@@ -17,6 +17,7 @@ const owner = async () => {
   if (!id || id === UNKNOWN_INSTANCE_ID) throw new ServerError('This instance has not initialized its identity.', { status: 503, code: 'IDEA_DRAFT_INSTANCE' });
   return id;
 };
+const EXPIRED_REASON = 'The draft did not finish before its night window ended.';
 const lock = client => client.query('SELECT pg_advisory_xact_lock($1)', [1196406704]);
 
 export async function queueDraft(idea, input) {
@@ -51,17 +52,18 @@ export async function updateRunningPrompt(id, prompt) {
   return rowCount === 1;
 }
 
-export async function settleDraft(id, status, output = null) {
-  const { rows: [draft] } = await query(`UPDATE brain_idea_drafts SET status = $2, output = $3, updated_at = NOW()
-    WHERE id = $1 AND status = 'running' AND instance_id = $4 RETURNING *`, [id, status, output == null ? null : normalizePgString(output), await owner()]);
+export async function settleDraft(id, status, output = null, failureReason = null) {
+  const { rows: [draft] } = await query(`UPDATE brain_idea_drafts SET status = $2, output = $3, failure_reason = $5, updated_at = NOW()
+    WHERE id = $1 AND status = 'running' AND instance_id = $4 RETURNING *`,
+  [id, status, output == null ? null : normalizePgString(output), await owner(), failureReason == null ? null : normalizePgString(failureReason)]);
   return draft ?? null;
 }
 
 // Only the server process runs this scheduler. Claims from previous local
 // calendar days are never replayed; they can be explicitly revised or parked.
 export async function markExpiredDrafts(day) {
-  const { rowCount } = await query(`UPDATE brain_idea_drafts SET status = 'failed', updated_at = NOW()
-    WHERE status = 'running' AND attempted_day < $1 AND instance_id = $2`, [day, await owner()]);
+  const { rowCount } = await query(`UPDATE brain_idea_drafts SET status = 'failed', failure_reason = $3, updated_at = NOW()
+    WHERE status = 'running' AND attempted_day < $1 AND instance_id = $2`, [day, await owner(), EXPIRED_REASON]);
   return rowCount;
 }
 

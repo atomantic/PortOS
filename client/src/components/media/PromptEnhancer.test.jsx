@@ -127,6 +127,7 @@ describe('PromptEnhancer', () => {
     });
     expect(setPrompt).toHaveBeenCalledWith('an enhanced detailed prompt');
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('785'));
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('shortened: prompt'));
     expect(toast.success).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /toggle ai prompt enhancement options/i }));

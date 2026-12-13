@@ -64,6 +64,24 @@ const PAGE_SIZE = 60;
 
 const fetchPlaceUniverses = () => listUniverseNames({ silent: true });
 
+const SKIP_LABELS = {
+  'over-limit': (n) => `${n} too long to review`,
+  'no-text': (n) => `${n} with no text`,
+  'not-editable': (n) => `${n} not editable right now`,
+  'not-found': (n) => `${n} not found`,
+};
+
+// One "N <reason>: titles" phrase per skip reason, so a skipped idea is named and explained rather than counted.
+function describeSkippedIdeas(skippedIdeas = []) {
+  const byReason = Map.groupBy(skippedIdeas, (idea) => idea.reason);
+  return [...byReason].map(([reason, ideas]) => {
+    const titles = ideas.map((idea) => idea.title).filter(Boolean).join(', ');
+    const label = (SKIP_LABELS[reason] ?? ((n) => `${n} skipped`))(ideas.length);
+    const limit = reason === 'over-limit' ? ` (limit ${ideas[0].limit} tokens)` : '';
+    return `${label}${limit}${titles ? `: ${titles}` : ''}`;
+  });
+}
+
 export default function Catalog() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -484,7 +502,7 @@ export default function Catalog() {
       const result = await queueSelectedCatalogIdeaReviews(selectedIdeas.map(item => item.id), { silent: true });
       const parts = [`Queued ${result.queued} for local Inkling`];
       if (result.alreadyCurrent) parts.push(`${result.alreadyCurrent} already current or queued`);
-      if (result.skipped) parts.push(`${result.skipped} skipped (not an editable idea, no text, or too long)`);
+      parts.push(...describeSkippedIdeas(result.skippedIdeas));
       toast.success(parts.join(' · '));
     } catch (error) {
       toast.error(error.message || 'Could not queue selected ideas.');

@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS brain_idea_drafts (
       UNIQUE (instance_id, attempted_day)
     );
 
+ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id)
       WHERE status IN ('queued', 'running', 'ready', 'failed');
 

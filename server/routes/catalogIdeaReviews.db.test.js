@@ -87,10 +87,14 @@ describe('Catalog idea assessment', () => {
     emitToOperators.mockClear();
     await expectStatus(request(app).post(`/api/catalog/ingredients/${fenced}/idea-review/queue`).send({}), 409);
     const queue = await expectStatus(request(app).post(batch).send({ ids: [id, id, 'idea-absent', fenced] }), 202);
-    expect(queue.body).toEqual({ queued: 1, alreadyCurrent: 0, skipped: 2 });
+    expect(queue.body).toEqual({ queued: 1, alreadyCurrent: 0, skipped: 2, skippedIdeas: expect.any(Array) });
+    expect(queue.body.skippedIdeas).toEqual(expect.arrayContaining([
+      { id: 'idea-absent', title: null, reason: 'not-found' },
+      { id: fenced, title: 'Fenced idea', reason: 'not-editable' },
+    ]));
     expect(emitToOperators).toHaveBeenCalledExactlyOnceWith('catalog:idea-review-changed', { id });
     const duplicate = await expectStatus(request(app).post(batch).send({ ids: [id] }), 202);
-    expect(duplicate.body).toEqual({ queued: 0, alreadyCurrent: 1, skipped: 0 });
+    expect(duplicate.body).toEqual({ queued: 0, alreadyCurrent: 1, skipped: 0, skippedIdeas: [] });
 
     // Splash serving another model (or stopped) leaves the job queued rather than failed.
     probeSplashEndpoint.mockResolvedValue({ state: 'external', model: 'another-model' });

@@ -38,6 +38,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
   const [refinedPrompt, setRefinedPrompt] = useState('');
   const [refinedNegative, setRefinedNegative] = useState('');
   const [rationale, setRationale] = useState('');
+  const [shortened, setShortened] = useState([]);
   const [sent, setSent] = useState(null);
   const [refining, setRefining] = useState(false);
   const [queueing, setQueueing] = useState(false);
@@ -68,6 +69,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
     setRefinedPrompt('');
     setRefinedNegative('');
     setRationale('');
+    setShortened([]);
     try {
       const result = await refineMediaPrompt({
         kind: item.kind,
@@ -82,6 +84,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
       setRefinedPrompt(result.prompt || '');
       setRefinedNegative(result.negativePrompt || '');
       setRationale(result.rationale || '');
+      setShortened(result.truncatedFields ?? []);
       setSent(typeof result.sentPrompt === 'string' ? { sentPrompt: result.sentPrompt, additions: result.promptAdditions || [] } : null);
     } catch {
       // request() already toasted the server's error message.
@@ -170,6 +173,11 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
 
           {hasResult && (
             <div className="space-y-4">
+              {shortened.length > 0 && (
+                <p role="status" className="text-sm text-port-warning">
+                  The AI's answer ran long, so these were shortened: {shortened.join(', ')}.
+                </p>
+              )}
               {rationale && (
                 <p className="text-sm text-gray-300 bg-port-bg border border-port-border rounded-lg p-3">
                   {rationale}

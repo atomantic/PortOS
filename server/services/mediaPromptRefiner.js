@@ -1,7 +1,7 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { extractNonPlaceholderJson } from '../lib/jsonExtract.js';
-import { clampToCharLimit, trimTo } from '../lib/textUtils.js';
+import { clampToCharLimit } from '../lib/textUtils.js';
 import { resolveEffectiveModel, runPromptThroughProvider } from './promptRunner.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
@@ -11,11 +11,20 @@ const MAX_PROMPT_LEN = 8000;
 const MAX_REASON_LEN = 1200;
 const MAX_CHANGES = 8;
 
-const cleanChanges = (changes) => (
-  Array.isArray(changes)
-    ? changes.map((c) => trimTo(c, 240)).filter(Boolean).slice(0, MAX_CHANGES)
-    : []
-);
+const MAX_CHANGE_LEN = 240;
+
+// The route schema already refuses input over these caps, so this only normalizes whitespace; it never shortens what the user sent.
+const tidy = (value) => (typeof value === 'string' ? value.trim() : '');
+
+// Display-only bullets: cut to size, and say so when any bullet or bullet beyond the count was dropped.
+function cleanChanges(changes) {
+  if (!Array.isArray(changes)) return { changes: [], truncated: false };
+  const clamped = changes.map((c) => clampToCharLimit(c, MAX_CHANGE_LEN)).filter((c) => c.text);
+  return {
+    changes: clamped.slice(0, MAX_CHANGES).map((c) => c.text),
+    truncated: clamped.length > MAX_CHANGES || clamped.some((c) => c.truncated),
+  };
+}
 
 export function buildMediaPromptRefinePrompt({ kind, prompt, negativePrompt, feedback, renderConfig = {}, maxPromptLength }) {
   const kindLabel = kind === 'video' ? 'video' : 'image';
@@ -150,9 +159,9 @@ export async function refineMediaPrompt({
     throw new ServerError('Model is required for prompt refinement', { status: 400, code: 'MODEL_REQUIRED' });
   }
 
-  const userPrompt = trimTo(prompt, MAX_PROMPT_LEN);
-  const userNegative = trimTo(negativePrompt, MAX_PROMPT_LEN);
-  const userFeedback = trimTo(feedback, 3000);
+  const userPrompt = tidy(prompt);
+  const userNegative = tidy(negativePrompt);
+  const userFeedback = tidy(feedback);
   // Stamped here rather than by the runner (the stamp is idempotent) so the
   // response can show the exact text the LLM received, with the instructions
   // and the policy clause listed beside the user's own words (#11317).
@@ -190,29 +199,41 @@ export async function refineMediaPrompt({
     throw new ServerError(e.message, { status: 502, code: 'PROMPT_REFINE_BAD_JSON' });
   }
 
-  const refinedPrompt = trimTo(parsed.prompt, MAX_PROMPT_LEN);
-  if (!refinedPrompt) {
+  if (!tidy(parsed.prompt)) {
     throw new ServerError('LLM returned an empty prompt', { status: 502, code: 'PROMPT_REFINE_EMPTY_PROMPT' });
   }
 
   // The model is TOLD the cap (see `lengthRule`), but a model that overshoots
   // by a few characters would hand the user a prompt the renderer rejects
   // outright — reactor.inc's fast-h3 refuses an over-length prompt rather than
-  // trimming it. Report the clamp rather than swallowing it, so a shortened
-  // prompt doesn't read as the model losing detail on its own.
-  const { text: boundedPrompt, truncated } = clampToCharLimit(refinedPrompt, maxPromptLength);
-  if (truncated) {
-    console.warn(`✂️ media-prompt-refine [${provider.id}/${selectedModel || 'default'}] trimmed enhanced prompt ${refinedPrompt.length}→${boundedPrompt.length} chars (limit ${maxPromptLength})`);
+  // trimming it. One clamp at the tighter of the render cap and our own
+  // ceiling, reported rather than swallowed, so a shortened prompt doesn't
+  // read as the model losing detail on its own.
+  const promptLimit = Number.isFinite(maxPromptLength) && maxPromptLength > 0 ? Math.min(maxPromptLength, MAX_PROMPT_LEN) : MAX_PROMPT_LEN;
+  const clamped = {
+    prompt: clampToCharLimit(parsed.prompt, promptLimit),
+    negativePrompt: clampToCharLimit(parsed.negativePrompt, MAX_PROMPT_LEN),
+    rationale: clampToCharLimit(parsed.rationale, MAX_REASON_LEN),
+  };
+  const cleaned = cleanChanges(parsed.changes);
+  const truncatedFields = [
+    ...Object.entries(clamped).filter(([, c]) => c.truncated).map(([field]) => field),
+    ...(cleaned.truncated ? ['changes'] : []),
+  ];
+  if (truncatedFields.length) {
+    console.log(`✂️ media-prompt-refine [${provider.id}/${selectedModel || 'default'}] shortened model output: ${truncatedFields.join(', ')} (prompt limit ${promptLimit})`);
   }
 
   return {
-    prompt: boundedPrompt,
-    negativePrompt: trimTo(parsed.negativePrompt, MAX_PROMPT_LEN),
-    rationale: trimTo(parsed.rationale, MAX_REASON_LEN),
-    changes: cleanChanges(parsed.changes),
+    prompt: clamped.prompt.text,
+    negativePrompt: clamped.negativePrompt.text,
+    rationale: clamped.rationale.text,
+    changes: cleaned.changes,
     providerId: provider.id,
     model: selectedModel,
-    truncated,
+    truncated: clamped.prompt.truncated,
+    truncatedFields,
+    promptLimit,
     sentPrompt: llmPrompt,
     promptAdditions,
   };
