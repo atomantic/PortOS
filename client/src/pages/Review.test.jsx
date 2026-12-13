@@ -323,7 +323,7 @@ describe('GitHub alerts in central Actions', () => {
     render(<Review />);
     fireEvent.click(await screen.findByRole('button', { name: 'Review deployment' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve and deploy' }));
-    await waitFor(() => expect(reviewGitHubDeployment).toHaveBeenCalledWith('example-account', '42', { state: 'approved', environmentIds: [7] }));
+    await waitFor(() => expect(reviewGitHubDeployment).toHaveBeenCalledWith('example-account', '42', { state: 'approved', environmentIds: [7] }, { silent: true }));
     expect(routerState.navigate).toHaveBeenCalledWith('/review?view=today', { replace: true });
   });
 });
