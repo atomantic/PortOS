@@ -122,7 +122,7 @@ describe('hasPlannedWorkListing', () => {
 });
 
 describe('gatherPlannedWork', () => {
-  it('forge: queries open issues without a label filter and summarizes with derived priority', async () => {
+  it('forge: requests the active backlog and summarizes with derived priority', async () => {
     const listForge = vi.fn().mockResolvedValue({
       ok: true,
       issues: [
@@ -131,22 +131,26 @@ describe('gatherPlannedWork', () => {
       ]
     });
     const out = await gatherPlannedWork({ filer: 'forge', forgeCli: 'gh', cwd: '/repo', listForge });
-    expect(listForge).toHaveBeenCalledWith({ cli: 'gh', cwd: '/repo', label: null, state: 'open' });
+    expect(listForge).toHaveBeenCalledWith({ cli: 'gh', cwd: '/repo', label: null, state: 'open', excludeParked: true });
     expect(out).toContain('- #3 Planned A');
     expect(out).toContain('priority: high');
     expect(out).toContain('- #4 Planned B');
   });
 
-  it('forge: filters out a closed issue the tracker still returned', async () => {
+  it('forge: filters closed and parked issues before applying the summary cap', async () => {
     const listForge = vi.fn().mockResolvedValue({
       ok: true,
       issues: [
+        ...Array.from({ length: PLANNED_WORK_MAX_ITEMS }, (_, n) => ({
+          number: n + 10, title: 'Parked idea', state: 'open', labels: ['Future']
+        })),
         { number: 3, title: 'Open one', state: 'open', labels: [] },
         { number: 5, title: 'Done one', state: 'closed', labels: [] }
       ]
     });
     const out = await gatherPlannedWork({ filer: 'forge', forgeCli: 'glab', cwd: '/repo', listForge });
     expect(out).toContain('Open one');
+    expect(out).not.toContain('Parked idea');
     expect(out).not.toContain('Done one');
     expect(out).toContain('1 item(s)');
   });
@@ -166,7 +170,10 @@ describe('gatherPlannedWork', () => {
   it('jira: uses the planned-work JQL, requests the priority field, and prefers it over labels', async () => {
     const listJira = vi.fn().mockResolvedValue({
       ok: true,
-      issues: [{ number: 'PROJ-9', title: 'Jira item', state: 'open', labels: ['low'], priority: 'Highest' }]
+      issues: [
+        { number: 'PROJ-10', title: 'Parked Jira item', state: 'open', labels: ['future'] },
+        { number: 'PROJ-9', title: 'Jira item', state: 'open', labels: ['low'], priority: 'Highest' }
+      ]
     });
     const out = await gatherPlannedWork({
       filer: 'jira', jira: { instanceId: 'i1', projectKey: 'PROJ' }, listJira
@@ -177,6 +184,7 @@ describe('gatherPlannedWork', () => {
     // Jira's real priority field wins over the label-derived fallback.
     expect(out).toContain('priority: Highest');
     expect(out).toContain('- #PROJ-9 Jira item');
+    expect(out).not.toContain('Parked Jira item');
   });
 
   it('jira: falls back to a label-derived priority when the field is absent', async () => {

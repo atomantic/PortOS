@@ -63,7 +63,8 @@ export const persistentMindIssueFileSchema = z.object({
   // are required — see the module comment.
   model: z.enum([...DISPATCH_MODEL_TIERS]),
   effort: z.enum([...DISPATCH_EFFORT_LEVELS]),
-  labels: z.array(z.enum(Object.keys(PERSISTENT_MIND_ISSUE_CATEGORY_LABELS)))
+  // Accept the retired category for callers using the older published tool schema.
+  labels: z.array(z.enum(['plan', ...Object.keys(PERSISTENT_MIND_ISSUE_CATEGORY_LABELS)]))
     .max(PERSISTENT_MIND_ISSUE_LIMITS.maxCategoryLabels).optional(),
 }).strict();
 

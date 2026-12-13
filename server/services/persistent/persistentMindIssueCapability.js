@@ -243,7 +243,7 @@ export async function filePersistentMindIssue(args) {
       // and is independent of the model:/effort: dispatch hints above.
       planner: resolvePlannerId({ providerId: profile.providerId, model: profile.model }),
     }),
-    ...(args.labels || []),
+    ...(args.labels || []).filter(name => Object.hasOwn(PERSISTENT_MIND_ISSUE_CATEGORY_LABELS, name)),
   ].filter((name, index, all) => all.indexOf(name) === index);
 
   const created = await fileForgeIssue({

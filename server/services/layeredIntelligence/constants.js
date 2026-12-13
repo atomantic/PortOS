@@ -21,8 +21,10 @@ export const PLANNED_WORK_MAX_ITEMS = 15;
 
 export const PLANNED_WORK_MAX_CHARS = 8000;
 
+export const PARKED_WORK_LABEL = 'future';
+
 // Attached beneath the plannedWork block: turns "here is the backlog" into "do not file against it".
-export const PLANNED_WORK_GUIDANCE = 'Cross-reference your proposal against the user\'s actively-planned work above. If your proposal duplicates or conflicts with an active item, DO NOT file — return proposal: null. Only propose genuinely new work that does NOT overlap with what is already in scope.';
+export const PLANNED_WORK_GUIDANCE = 'Cross-reference your proposal against the active backlog above. If your proposal duplicates or conflicts with an active item, DO NOT file — return proposal: null. Only propose genuinely new work that does NOT overlap with what is already in scope.';
 
 // Human-authored playbook rendered verbatim as `liPlaybook`. Ships in the source tree
 // (not seeded to data/prompts/), so no PROMPT_VERSIONS bump. A missing file is a

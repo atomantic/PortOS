@@ -154,12 +154,11 @@ describe('Jira filer', () => {
 });
 
 describe('plannedWorkJql', () => {
-  it('filters to open (not-Done) tickets and orders by priority without a plan label filter', () => {
-    const jql = plannedWorkJql('PROJ');
-    expect(jql).toContain('project = "PROJ"');
-    expect(jql).toContain('statusCategory != Done');
-    expect(jql).toContain('ORDER BY priority DESC');
-    expect(jql).not.toContain('labels =');
+  it('queries the active backlog before Jira applies its result limit', async () => {
+    const search = vi.fn().mockResolvedValue([]);
+    await listJiraIssues({ instanceId: 'i1', projectKey: 'PROJ', jql: plannedWorkJql('PROJ'), search });
+    expect(search).toHaveBeenCalledWith('i1',
+      'project = "PROJ" AND statusCategory != Done AND (labels != "future" OR labels IS EMPTY) ORDER BY priority DESC, updated DESC');
   });
 
   it('does NOT reference openSprints or filter on priority NAMES (both hard-400 on some projects)', () => {

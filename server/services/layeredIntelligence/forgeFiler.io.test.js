@@ -432,14 +432,16 @@ describe('listForgeIssues label/state parameterization (#2698)', () => {
     expect(exec.mock.calls[1][1]).toContain('--all');
   });
 
-  it('omits --label when label is null (unfiltered open-backlog query)', async () => {
+  it('excludes parked issues at the tracker boundary before applying the result limit', async () => {
     const exec = vi.fn().mockResolvedValue({ code: 0, stdout: '[]' });
-    await listForgeIssues({ cli: 'gh', cwd: '/x', label: null, state: 'open', exec });
+    const options = { cwd: '/x', label: null, state: 'open', excludeParked: true, exec };
+    await listForgeIssues({ ...options, cli: 'gh' });
     expect(exec.mock.calls[0][1]).not.toContain('--label');
-    expect(exec.mock.calls[0][1]).toContain('--state');
-    await listForgeIssues({ cli: 'glab', cwd: '/x', label: null, state: 'open', exec });
+    expect(exec.mock.calls[0][1]).toEqual(expect.arrayContaining(['--state', 'open', '--search', '-label:future', '--limit']));
+    await listForgeIssues({ ...options, cli: 'glab' });
     expect(exec.mock.calls[1][1]).not.toContain('--label');
     expect(exec.mock.calls[1][1]).not.toContain('--all');
+    expect(exec.mock.calls[1][1]).toEqual(expect.arrayContaining(['--not-label', 'future', '--per-page', '--page']));
   });
 
   it('normalizes labels from both forges', async () => {

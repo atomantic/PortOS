@@ -58,7 +58,7 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
   };
   // plannedWork renders as its OWN block (below) rather than inside the generic
   // source list, so the cross-reference guidance is guaranteed to sit directly
-  // under the committed backlog it refers to instead of drifting to wherever
+  // under the active backlog it refers to instead of drifting to wherever
   // object key order happens to put it.
   const sourceBlocks = Object.entries(sources)
     .filter(([k, v]) => !BESPOKE_SOURCE_BLOCK_KEYS.has(k) && typeof v === 'string' && v.length)
@@ -90,11 +90,11 @@ export function buildPrompt({ app, config, sources = {}, openIssues = [], isPort
     ? '\nHand-off: a proposal you mark BOTH "complexity":"trivial" AND "safe":true may be handed directly to a coding agent to implement now (not just filed). Only mark a proposal trivial+safe when it is small, self-contained, and carries no regression or data-loss risk — when in doubt, use a higher complexity or "safe":false so a human triages it first. Note: even a trivial+safe proposal is filed for a human (not auto-handed-off) when it falls in a domain where LI\'s own past hand-offs chronically fail, so prefer to narrow such a proposal to a slice an agent can actually finish.\n'
     : '';
 
-  // The committed backlog (#2698) + the instruction to check against it. Emitted
+  // The active backlog (#2698) + the instruction to check against it. Emitted
   // whenever gatherPlannedWork produced ANY string — including its explicit
   // "could not be read" marker, which must still reach the reasoner: silently
   // dropping an unavailable read would look identical to "this app has nothing
-  // planned" and license a proposal straight into committed work.
+  // planned" and license a proposal that overlaps a backlog item.
   const plannedWorkBlock = (typeof sources.plannedWork === 'string' && sources.plannedWork.trim())
     ? `\n### plannedWork\n${recordSource('plannedWork', sources.plannedWork.trim())}\n\n${PLANNED_WORK_GUIDANCE}\n`
     : '';

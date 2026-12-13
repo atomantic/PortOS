@@ -6,7 +6,7 @@
 
 import { jiraIssueLabels, normalizeIssueHardwareRequirements } from '../../lib/dispatchLabels.js';
 import { createTicket, searchIssues, addLabels, escapeJql } from '../jira.js';
-import { LI_LABEL, LI_JIRA_BLOCKING_LABEL } from './constants.js';
+import { LI_LABEL, LI_JIRA_BLOCKING_LABEL, PARKED_WORK_LABEL } from './constants.js';
 import { slugMarker, extractSlugFromBody } from './dedup.js';
 import { normalizeIssueLabels } from './forgeFiler.js';
 import { scrubForgeIssueText } from '../appIssues.js';
@@ -53,13 +53,13 @@ export async function listJiraIssues({ instanceId, projectKey, jql, searchOption
 }
 
 /**
- * The JQL for a Jira project's active backlog (#2698): open (not-Done) tickets,
- * highest priority first. Deliberately NOT `sprint in openSprints()` (absent on
+ * The JQL for a Jira project's active backlog (#2698). Keep unlabeled tickets,
+ * which Jira omits from a negated label query. Deliberately NOT `sprint in openSprints()` (absent on
  * non-Scrum projects, where JQL on a missing field is a hard 400), and priority
  * is an ORDER BY, not a filter, because priority names are scheme-specific.
  */
 export function plannedWorkJql(projectKey) {
-  return `project = "${escapeJql(projectKey)}" AND statusCategory != Done ORDER BY priority DESC, updated DESC`;
+  return `project = "${escapeJql(projectKey)}" AND statusCategory != Done AND (labels != "${PARKED_WORK_LABEL}" OR labels IS EMPTY) ORDER BY priority DESC, updated DESC`;
 }
 
 /**

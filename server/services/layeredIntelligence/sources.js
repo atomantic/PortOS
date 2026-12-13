@@ -19,7 +19,7 @@ import { computeWindowedStats } from '../taskLearning/store.js';
 import { computeChurn, summarizeRecentRuns, SHORT_LIVED_MS } from '../agent/agentChurn.js';
 import {
   PLANNED_WORK_NONE, PLANNED_WORK_UNAVAILABLE_PREFIX,
-  PLANNED_WORK_MAX_ITEMS, PLANNED_WORK_MAX_CHARS, LI_TASK_TYPE,
+  PLANNED_WORK_MAX_ITEMS, PLANNED_WORK_MAX_CHARS, LI_TASK_TYPE, PARKED_WORK_LABEL,
 } from './constants.js';
 import { computeScopeAwareness } from './awareness.js';
 import { listForgeIssues, extractIssuePriority } from './forgeFiler.js';
@@ -38,15 +38,15 @@ import { listJiraIssues, plannedWorkJql } from './jiraFiler.js';
  * AGENTS.md exists to prevent.
  */
 export function plannedWorkUnavailable(why) {
-  return `${PLANNED_WORK_UNAVAILABLE_PREFIX} (${why}). Do NOT treat this as "nothing is planned" — this app may well have a committed backlog that simply could not be listed this run. Be conservative: prefer proposal: null over filing work that might already be in scope.`;
+  return `${PLANNED_WORK_UNAVAILABLE_PREFIX} (${why}). The backlog may contain work that could not be listed this run. Prefer proposal: null over filing work that might already be in scope.`;
 }
 
 /**
- * Whether a gathered plannedWork string is an actual LISTING of committed work —
+ * Whether a gathered plannedWork string is an actual backlog listing —
  * i.e. something the reasoner can be told to go read — as opposed to one of the
  * two sentinels ("nothing is planned" / "could not be read"). Both sentinels are
  * meaningful in the prompt and still render, but neither is a backlog: telling
- * the reasoner its proposals "may be overlapping with committed work — review the
+ * the reasoner its proposals "may overlap with backlog items — review the
  * plannedWork source above" directly beneath a block stating no planned work
  * exists is a contradiction that just biases it toward filing nothing.
  */
@@ -62,9 +62,8 @@ export function hasPlannedWorkListing(plannedWork) {
  *
  * Reports the count of everything it was HANDED even when the rendered list is
  * truncated to `maxItems`, so the reasoner knows it is seeing the top of a larger
- * backlog rather than all of it — 15 shown out of 100 must not read as "there are
- * only 15". Note the caller's own read is capped too (the tracker lists cap at
- * 100), so on a very large backlog this count is itself a floor, not a census.
+ * backlog. Tracker reads can also be capped, so the count describes the items
+ * available to the formatter.
  */
 export function formatPlannedWork(items, { maxItems = PLANNED_WORK_MAX_ITEMS, maxChars = PLANNED_WORK_MAX_CHARS } = {}) {
   const list = (Array.isArray(items) ? items : []).filter(i => i && typeof i === 'object' && (i.title || i.number != null));
@@ -79,8 +78,8 @@ export function formatPlannedWork(items, { maxItems = PLANNED_WORK_MAX_ITEMS, ma
     return `- ${ref}${(i.title || '').trim()}${meta ? ` (${meta})` : ''}`;
   });
   const header = list.length > top.length
-    ? `${list.length} items of actively-planned work the user has already committed to (showing the top ${top.length}):`
-    : `${list.length} item(s) of actively-planned work the user has already committed to:`;
+    ? `${list.length} items in the active backlog (showing the top ${top.length}):`
+    : `${list.length} item(s) in the active backlog:`;
   return [header, ...lines].join('\n').slice(0, maxChars);
 }
 
@@ -103,9 +102,8 @@ export function extractPlannedPlanItems(planContent) {
 }
 
 /**
- * Gather the app's actively-planned work — the backlog the user has ALREADY
- * committed to — so the reasoner can cross-reference a proposal against it before
- * filing (#2698). A deterministic tracker read: files + `gh`/`glab`/Jira REST, and
+ * Gather the app's active backlog so the reasoner can cross-reference a proposal
+ * against it before filing (#2698). A deterministic tracker read: files + `gh`/`glab`/Jira REST, and
  * NO LLM call (the no-cold-bootstrap rule).
  *
  * Returns a prompt-ready string, or `null` when the source does not apply at all
@@ -128,11 +126,9 @@ export async function gatherPlannedWork({
   readFileFn = tryReadFile
 } = {}) {
   if (filer === 'forge' && forgeCli && cwd) {
-    const { ok, issues } = await listForge({ cli: forgeCli, cwd, label: null, state: 'open' });
+    const { ok, issues } = await listForge({ cli: forgeCli, cwd, label: null, state: 'open', excludeParked: true });
     if (!ok) return plannedWorkUnavailable(`the ${forgeCli} issue list failed`);
-    // gh honors --state open, but glab's label list can still surface a closed
-    // issue depending on version — re-filter so a done item never reads as pending.
-    const open = issues.filter(i => i.state === 'open');
+    const open = issues.filter(isActiveBacklogIssue);
     return formatPlannedWork(open.map(i => ({
       number: i.number,
       title: i.title,
@@ -151,7 +147,7 @@ export async function gatherPlannedWork({
       searchOptions: { fields: 'summary,status,labels,updated,description,resolutiondate,priority' }
     });
     if (!ok) return plannedWorkUnavailable('the Jira search failed');
-    const open = issues.filter(i => i.state === 'open');
+    const open = issues.filter(isActiveBacklogIssue);
     return formatPlannedWork(open.map(i => ({
       number: i.number,
       title: i.title,
@@ -173,6 +169,10 @@ export async function gatherPlannedWork({
   }
 
   return null;
+}
+
+function isActiveBacklogIssue(issue) {
+  return issue.state === 'open' && !issue.labels?.some(label => label.toLowerCase() === PARKED_WORK_LABEL);
 }
 
 // Prompt-budget cap on the rendered cosMetrics document, unchanged from when the
@@ -315,7 +315,7 @@ export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShe
     if (health) out.healthReport = health;
   }
   if (src.plannedWork && tracker) {
-    // The committed backlog (#2698). Unlike the file sources above, an EMPTY or
+    // The active backlog (#2698). Unlike the file sources above, an EMPTY or
     // FAILED result still emits a key — each renders a distinct sentence, and
     // both are meaningful instructions to the reasoner (see gatherPlannedWork).
     const planned = await gatherPlannedWork(tracker);

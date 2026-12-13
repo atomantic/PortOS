@@ -44,6 +44,7 @@
         "items": {
           "type": "string",
           "enum": [
+            "plan",
             "bug",
             "tests",
             "ux",

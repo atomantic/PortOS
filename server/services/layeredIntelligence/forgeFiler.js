@@ -8,7 +8,7 @@
 import { dispatchLabelSpec, forgeIssueLabels, normalizeIssueHardwareRequirements, isDispatchModel, isDispatchEffort } from '../../lib/dispatchLabels.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { normalizeIssueState } from '../../lib/forgeIssueState.js';
-import { LI_LABEL, LI_BLOCKING_LABEL, LI_LABEL_SPEC, LI_BLOCKING_LABEL_SPEC } from './constants.js';
+import { LI_LABEL, LI_BLOCKING_LABEL, LI_LABEL_SPEC, LI_BLOCKING_LABEL_SPEC, PARKED_WORK_LABEL } from './constants.js';
 import { slugMarker, extractSlugFromBody } from './dedup.js';
 import { runCliBounded as runCli } from '../../lib/runCliBounded.js';
 import { withGlabJson } from '../../lib/glabArgs.js';
@@ -99,14 +99,14 @@ function incomplete(cli, count) {
  * issues:[]`). The handler must NOT file when the read failed, or a transient
  * `gh` blip would defeat dedup and file a duplicate (AGENTS.md sentinel rule).
  */
-export async function listForgeIssues({ cli, cwd, env, label = LI_LABEL, state = 'all', exec = runCli } = {}) {
+export async function listForgeIssues({ cli, cwd, env, label = LI_LABEL, state = 'all', excludeParked = false, exec = runCli } = {}) {
   // glab lists open issues by default and needs `--all` to widen to every state;
   // gh takes the state explicitly. A null/empty label omits `--label` to read all issues.
   const labelArgs = label ? ['--label', label] : [];
   const parsed = await readForgeRows({
     cli, cwd, env, exec,
-    glabArgs: ['issue', 'list', ...labelArgs, ...(state === 'all' ? ['--all'] : [])],
-    ghArgs: ['issue', 'list', ...labelArgs, '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
+    glabArgs: ['issue', 'list', ...labelArgs, ...(excludeParked ? ['--not-label', PARKED_WORK_LABEL] : []), ...(state === 'all' ? ['--all'] : [])],
+    ghArgs: ['issue', 'list', ...labelArgs, ...(excludeParked ? ['--search', `-label:${PARKED_WORK_LABEL}`] : []), '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
   });
   if (!parsed) return { ok: false, issues: [] };
   return {
