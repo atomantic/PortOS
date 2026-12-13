@@ -20,7 +20,7 @@ import { loadContactIndex } from './contactsSync.js';
 import * as tribe from './tribe.js';
 import * as humanActivity from './humanActivity.js';
 import { emitToOperators } from './socketIo.js';
-import { invalidateUnansweredThreadsCache } from './tribeOutreachCache.js';
+import { invalidateUnansweredThreadsCache } from './tribe/outreachCache.js';
 
 /**
  * Match a contact to a tribe person: phone/email first, then exact unique name.
