@@ -31,7 +31,7 @@ vi.mock('../integrations/stackerNews/index.js', () => ({
   executeStackerNewsOperation: vi.fn(), executeStackerNewsBrowserRead: vi.fn(), stackerNewsCapabilities: {},
 }));
 
-const { createAccount, createTerritory, getAccount, listTerritories, syncAccount, updateAccount, updateTerritory } = await import('./stackerNews.js');
+const { createAccount, createTerritory, deleteAccount, getAccount, ingestItem, listItems, listTerritories, setAnalysisFeedback, syncAccount, updateAccount, updateTerritory } = await import('./stackerNews.js');
 const health = await checkHealth().catch(() => ({ connected: false }));
 const ready = requireDbOrSkip('stackerNews.db.test', health.connected, 'test database unavailable');
 let accountId;
@@ -101,6 +101,34 @@ describe.skipIf(!ready)('Stacker News configuration integrity', () => {
     const missingId = randomUUID();
     expect(await updateAccount(missingId, { apiKey: 'example-key' })).toBeNull();
     expect(await updateTerritory(missingId, { slug: 'example-missing' })).toBeNull();
+  });
+
+  it('returns the newest analysis feedback with the item list and cascades an account delete', async () => {
+    const account = await createAccount({ label: 'Cascade account', username: `example_${randomUUID()}`, apiKey: 'example-key-not-real' });
+    const analysisFor = async (itemId, stage, createdAt) => {
+      const id = randomUUID();
+      await query(
+        `INSERT INTO stacker_news_analyses (id,item_id,stage,source_content_hash,created_at) VALUES ($1,$2,$3,'example-hash',$4)`,
+        [id, itemId, stage, createdAt],
+      );
+      return id;
+    };
+    const [{ id: itemId }, { id: otherItemId }] = await Promise.all(['1', '2'].map((remoteId) => ingestItem({
+      accountId: account.id, remoteId, kind: 'post', authorName: 'example_author', title: `Example ${remoteId}`, body: 'Example body',
+    })));
+    await analysisFor(itemId, 'ingress', '2026-01-01T00:00:00Z');
+    const policyId = await analysisFor(itemId, 'policy', '2026-01-01T00:01:00Z');
+    await analysisFor(otherItemId, 'policy', '2026-01-01T00:02:00Z');
+    expect(await setAnalysisFeedback(policyId, 'note')).toMatchObject({ id: policyId, accountId: account.id, moderatorFeedback: 'note' });
+    const items = await listItems(account.id);
+    expect(items.find((item) => item.id === itemId).latestAnalysis).toMatchObject({ id: policyId, stage: 'policy', moderatorFeedback: 'note' });
+    expect(items.find((item) => item.id === otherItemId).latestAnalysis.moderatorFeedback).toBe('');
+
+    expect(await deleteAccount(account.id)).toBe(true);
+    for (const [table, column] of [['stacker_news_credentials', 'account_id'], ['stacker_news_items', 'account_id']]) {
+      expect((await query(`SELECT 1 FROM ${table} WHERE ${column}=$1`, [account.id])).rowCount).toBe(0);
+    }
+    expect((await query('SELECT 1 FROM stacker_news_analyses WHERE id=$1', [policyId])).rowCount).toBe(0);
   });
 
   it('discards provider data fetched for a territory renamed during sync', async () => {

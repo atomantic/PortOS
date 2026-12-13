@@ -19,6 +19,7 @@ vi.mock('../services/stackerNews.js', () => ({
   listActions: vi.fn(async () => []),
   updateActionState: vi.fn(),
   listAccounts: vi.fn(async () => []),
+  setAnalysisFeedback: vi.fn(),
   verifyConnection: vi.fn(async () => ({ configured: true, connected: true, transport: 'browser', username: 'example_steward' })),
 }));
 
@@ -138,6 +139,21 @@ describe('Stacker News routes', () => {
     const transitioned = await submit();
     expect(transitioned.status).toBe(200);
     expect(emit).toHaveBeenCalledExactlyOnceWith('stacker-news:changed', { accountId });
+  });
+
+  it('broadcasts the owning account after feedback is saved and stays quiet for a missing analysis', async () => {
+    const emit = vi.fn();
+    app.set('io', recordingOperatorIo(emit));
+    const accountId = '00000000-0000-4000-8000-000000000001';
+    const analysisId = '00000000-0000-4000-8000-000000000009';
+    stackerNews.setAnalysisFeedback.mockResolvedValueOnce({ id: analysisId, accountId, moderatorFeedback: 'note' }).mockResolvedValueOnce(null);
+    const saved = await request(app).post(`/api/stacker-news/analyses/${analysisId}/feedback`).send({ feedback: 'note' });
+    expect(saved.status).toBe(200);
+    expect(emit).toHaveBeenCalledExactlyOnceWith('stacker-news:changed', { accountId });
+    // A fresh app has no recording io: the error middleware reports through it.
+    const missing = await request(makeApp()).post(`/api/stacker-news/analyses/${analysisId}/feedback`).send({ feedback: 'note' });
+    expect(missing.status).toBe(404);
+    expect(emit).toHaveBeenCalledTimes(1);
   });
 
   it('executes only through the dedicated approved-action primitive', async () => {

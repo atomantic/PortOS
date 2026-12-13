@@ -604,9 +604,12 @@ export async function analyzeItem(itemId) {
 }
 
 export async function setAnalysisFeedback(analysisId, feedback) {
-  const result = await query('UPDATE stacker_news_analyses SET moderator_feedback=$2 WHERE id=$1 RETURNING *', [analysisId, feedback]);
+  const result = await query(
+    'UPDATE stacker_news_analyses a SET moderator_feedback=$2 FROM stacker_news_items i WHERE a.id=$1 AND i.id=a.item_id RETURNING a.*, i.account_id',
+    [analysisId, feedback],
+  );
   const row = result.rows[0];
-  return row ? { id: row.id, itemId: row.item_id, stage: row.stage, moderatorFeedback: row.moderator_feedback, policyVersion: row.policy_version } : null;
+  return row ? { id: row.id, itemId: row.item_id, accountId: row.account_id, stage: row.stage, moderatorFeedback: row.moderator_feedback, policyVersion: row.policy_version } : null;
 }
 
 async function syncAccountUnlocked(accountId, { force = false } = {}) {
