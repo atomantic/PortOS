@@ -18,6 +18,7 @@ import {
   enrichTribeFromContacts,
   suggestTribeFromContacts,
   importContactToTribe,
+  clearContactsCache,
 } from '../../services/apiContacts.js';
 
 // Comms → Contacts (#2415). Opt-in read of macOS AddressBook → local cache
@@ -33,6 +34,10 @@ export default function ContactsTab() {
   const [suggestions, setSuggestions] = useState([]);
   const [loadingSuggest, setLoadingSuggest] = useState(false);
   const [importingId, setImportingId] = useState(null);
+  // True only after a successful load, so an empty result reads as "No suggestions" and a failure does not.
+  const [suggestionsLoaded, setSuggestionsLoaded] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const statusRequest = useRef(0);
   const reload = async () => {
@@ -96,7 +101,24 @@ export default function ContactsTab() {
     const res = await suggestTribeFromContacts({ limit: 30, silent: true }).catch((err) => { failure = err; return null; });
     setLoadingSuggest(false);
     setSuggestions(res?.suggestions || []);
+    setSuggestionsLoaded(Boolean(res));
     if (!res) toast.error(failureMessage('Could not load Tribe suggestions', failure));
+  };
+
+  const handleClearCache = async () => {
+    setClearing(true);
+    let failure = null;
+    const result = await clearContactsCache({ silent: true }).catch((err) => { failure = err; return null; });
+    setClearing(false);
+    setConfirmingClear(false);
+    if (!result) {
+      toast.error(failureMessage('Could not clear the Contacts cache', failure));
+      return;
+    }
+    toast.success('Cleared cached contacts');
+    setSuggestions([]);
+    setSuggestionsLoaded(false);
+    await reload();
   };
 
   const suggestionKey = (s, index) => s.contactId || s.handle || `${s.displayName}:${index}`;
@@ -208,6 +230,36 @@ export default function ContactsTab() {
             </dd>
           </div>
         </dl>
+        {confirmingClear ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-gray-200">
+            <span className="flex-1 min-w-[12rem]">Clear the cached contacts? Apple Contacts is unchanged; sync again to rebuild.</span>
+            <button
+              type="button"
+              onClick={() => setConfirmingClear(false)}
+              disabled={clearing}
+              className="rounded border border-port-border bg-port-bg px-3 py-1.5 text-xs hover:border-port-accent disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleClearCache}
+              disabled={clearing}
+              className="rounded bg-port-error/20 px-3 py-1.5 text-xs font-medium text-port-error hover:bg-port-error/30 disabled:opacity-40"
+            >
+              {clearing ? 'Clearing…' : 'Confirm clear'}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingClear(true)}
+            disabled={!status || Boolean(statusError) || !cache}
+            className="mt-3 inline-flex items-center min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-error text-gray-200 rounded-lg text-sm disabled:opacity-40"
+          >
+            Clear cached contacts
+          </button>
+        )}
         {status && !statusError && (cache?.contactCount || 0) === 0 && (
           <p className="mt-3 text-xs text-gray-500">
             Run <strong className="text-gray-400">Sync Contacts now</strong>, then open Comms → iMessage —
@@ -273,6 +325,9 @@ export default function ContactsTab() {
           Frequent iMessage counterparts (and unmatched contacts) not yet in Tribe.
           Import only people you want in your relationship graph — not the whole address book.
         </p>
+        {suggestionsLoaded && suggestions.length === 0 && (
+          <p className="text-sm text-gray-500">No suggestions</p>
+        )}
         {suggestions.length > 0 && (
           <ul className="divide-y divide-port-border rounded border border-port-border max-h-80 overflow-y-auto">
             {suggestions.map((s, index) => {

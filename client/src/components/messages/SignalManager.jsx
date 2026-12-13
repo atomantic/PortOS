@@ -20,7 +20,7 @@ export default function SignalManager() {
   const [confirm, setConfirm] = useState(null);
   const load = async () => {
     const [rows, blocklist] = await Promise.all([
-      listSignalConversations(query), data === null ? getSignalBlocklist() : null,
+      listSignalConversations(query, { silent: true }), data === null ? getSignalBlocklist({ silent: true }) : null,
     ]);
     setData(rows.conversations);
     if (blocklist) {
@@ -37,9 +37,9 @@ export default function SignalManager() {
   };
   const perform = async () => {
     if (confirm.block) {
-      await blockSignalConversation(confirm.id);
+      await blockSignalConversation(confirm.id, { silent: true });
       setConversations((current) => [...new Set([...lines(current), confirm.id])].join('\n'));
-    } else await purgeSignalConversation(confirm.id);
+    } else await purgeSignalConversation(confirm.id, { silent: true });
     setConfirm(null);
     await load();
     toast.success('Signal data updated');
@@ -69,7 +69,7 @@ export default function SignalManager() {
       <label htmlFor="signal-blocked-handles" className="block">Blocked handles (one per line)<textarea disabled={busy} id="signal-blocked-handles" value={handles} onChange={(event) => setHandles(event.target.value)} className="block w-full bg-port-bg border border-port-border rounded p-2" /></label>
       <label htmlFor="signal-blocked-conversations" className="block">Blocked conversation IDs (one per line)<textarea disabled={busy} id="signal-blocked-conversations" value={conversations} onChange={(event) => setConversations(event.target.value)} className="block w-full bg-port-bg border border-port-border rounded p-2" /></label>
       <p className="text-xs text-gray-400">Saving exclusions removes matching inbox messages and prevents future imports. Use Block and purge above to erase existing activity and touchpoints.</p>
-      <button disabled={busy} onClick={() => run(async () => { const saved = await setSignalBlocklist({ handles: lines(handles), conversationIds: lines(conversations) }); setHandles(saved.handles.join('\n')); setConversations(saved.conversationIds.join('\n')); await load(); toast.success('Signal exclusions saved'); })} className="min-h-10 p-2 border border-port-border rounded">Save exclusions</button>
+      <button disabled={busy} onClick={() => run(async () => { const saved = await setSignalBlocklist({ handles: lines(handles), conversationIds: lines(conversations) }, { silent: true }); setHandles(saved.handles.join('\n')); setConversations(saved.conversationIds.join('\n')); await load(); toast.success('Signal exclusions saved'); })} className="min-h-10 p-2 border border-port-border rounded">Save exclusions</button>
     </>}
   </section>;
 }

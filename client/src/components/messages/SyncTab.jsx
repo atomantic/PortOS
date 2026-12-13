@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS, isValidComposePattern, resolveComposeSelectors } from '../../../../server/lib/messageSelectorDefaults.js';
 import { RefreshCw, AlertCircle, CheckCircle2, Settings, Globe, Mail, MailOpen, Trash2, TestTube } from '../icons';
 import toast from '../ui/Toast';
+import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
@@ -200,8 +201,11 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
   };
 
   const handleTestToken = async (provider) => {
-    const result = await testMessageToken(provider).catch(() => null);
-    if (result?.api?.success === true) {
+    let failure = null;
+    const result = await testMessageToken(provider, { silent: true }).catch((err) => { failure = err; return null; });
+    if (failure) {
+      toast.error(`${provider} token test failed: ${failure.message}`);
+    } else if (result?.api?.success === true) {
       toast.success(`${provider} token is valid`);
     } else {
       const { status, error } = result?.api ?? {};
@@ -229,7 +233,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
       <div>
         <h2 className="text-lg font-semibold text-white mb-3">Sync Status</h2>
         {!accountsUnavailable && accounts.length === 0 && (
-          <p className="text-gray-500 text-sm">No accounts configured. Add one in the Accounts tab.</p>
+          <p className="text-gray-500 text-sm">No accounts configured. Add one in <Link to="/messages/config" className="text-port-accent hover:underline">Config</Link>.</p>
         )}
         <div className="space-y-2">
           {accounts.map((account) => (

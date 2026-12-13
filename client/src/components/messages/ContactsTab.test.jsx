@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { checkContactsSetup, getContactsStatus, importContactToTribe, suggestTribeFromContacts } from '../../services/apiContacts.js';
+import { checkContactsSetup, clearContactsCache, getContactsStatus, importContactToTribe, suggestTribeFromContacts } from '../../services/apiContacts.js';
 import ContactsTab from './ContactsTab';
 
 vi.mock('../../services/apiContacts.js', async (importOriginal) => ({
   ...(await importOriginal()),
   checkContactsSetup: vi.fn(),
+  clearContactsCache: vi.fn(),
   getContactsStatus: vi.fn(),
   importContactToTribe: vi.fn(),
   suggestTribeFromContacts: vi.fn(),
@@ -75,4 +76,32 @@ it('removes only the imported suggestion even when multiple suggestions share a 
 
   await waitFor(() => expect(screen.queryByText('Org A')).not.toBeInTheDocument());
   expect(screen.getByText('Org B')).toBeInTheDocument();
+});
+
+it('clears the cached contacts after an inline confirm and reloads the status', async () => {
+  getContactsStatus
+    .mockResolvedValueOnce({ cache: { contactCount: 5, sourceCount: 1, syncedAt: '2026-01-01T00:00:00Z' }, state: {} })
+    .mockResolvedValueOnce({ cache: null, state: {} });
+  clearContactsCache.mockResolvedValueOnce({ ok: true, cleared: true });
+  render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear cached contacts' }));
+  expect(clearContactsCache).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clear' }));
+
+  await waitFor(() => expect(clearContactsCache).toHaveBeenCalledWith({ silent: true }));
+  await waitFor(() => expect(getContactsStatus).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole('button', { name: 'Clear cached contacts' })).toBeDisabled();
+});
+
+it('says "No suggestions" after a successful empty load but not after a failed one', async () => {
+  getContactsStatus.mockResolvedValue({ cache: { contactCount: 2 }, state: {} });
+  suggestTribeFromContacts.mockResolvedValueOnce({ suggestions: [] }).mockRejectedValueOnce(new Error('Offline'));
+  render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Load suggestions' }));
+  expect(await screen.findByText('No suggestions')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Load suggestions' }));
+  await waitFor(() => expect(screen.queryByText('No suggestions')).not.toBeInTheDocument());
 });

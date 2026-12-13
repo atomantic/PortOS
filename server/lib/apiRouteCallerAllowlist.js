@@ -140,9 +140,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'PUT /api/meatspace/post/memory-items/:id',
     // docs/features/openclaw-operator-chat.md: send a message and collect the complete reply.
     'POST /api/openclaw/sessions/:id/messages',
-    // Dedicated Apple Health day and contacts cache erasure operations.
+    // Dedicated Apple Health day erasure operation.
     'DELETE /api/apple-health/days/:date',
-    'DELETE /api/contacts/cache',
     // docs/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
     // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
