@@ -242,7 +242,7 @@ export default function ImageClean() {
     const report = cleaned.report || {};
     setResult({ ...report, mimeType: cleaned.mimeType, objectUrl });
     toast.success(report.c2paStripped ? 'C2PA chunk removed' : 'Image cleaned');
-  }, [feather, strength, maxMp]);
+  }, [feather, strength, maxMp, failGpu]);
 
   const handleFile = async (file) => {
     if (!file) return;
