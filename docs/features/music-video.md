@@ -83,8 +83,8 @@ bounded lyric word times and verification for the current audio and timing
 revision. Changing words, times or audio invalidates that basis. Instrumentals
 use the explicit instrumental setting. Turning **Show automatic lyric overlays**
 off preserves lyric timing for planning and leaves independently authored text
-and title cards in place. See [local alignment](../../server/services/musicVideo/lyricAlign.js)
-and [verification](../../server/services/musicVideo/lyricVerify.js).
+and title cards in place. See [local alignment](../../server/services/musicVideo/lyrics/lyricAlign.js)
+and [verification](../../server/services/musicVideo/lyrics/lyricVerify.js).
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
