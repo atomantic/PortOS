@@ -250,6 +250,14 @@ describe('CreativeLibrary', () => {
     expect(await screen.findByRole('heading', { name: 'Example Story' })).toBeInTheDocument();
   });
 
+  it('shows a retryable stories error, not a missing story list, when a universe scope has failed stories', async () => {
+    listCatalogStories.mockRejectedValueOnce(new Error('Stories store down'));
+    listCatalogIngredients.mockResolvedValue({ items: [] });
+    renderLibrary('casting', '/casting?scope=u-1');
+    expect(await screen.findByText(/Could not load stories — Stories store down/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   // The story filter lists a storyboard's members (its refs and panel cast)
   // and offers creating cast that joins it.
   it('narrows to a story in the universe and drafts new cast that joins it', async () => {

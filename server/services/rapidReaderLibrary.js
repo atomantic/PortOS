@@ -40,7 +40,9 @@ function assertText(text) {
 }
 function metadata(record) { const { text, ...entry } = record; return entry; }
 function titleFromHtml(source) {
-  const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(source);
+  // The title lives in <head>; bounding the scan keeps a hostile page of repeated
+  // unclosed <title> tags from making the lazy match quadratic.
+  const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(source.slice(0, 64 * 1024));
   return match ? htmlToText(match[1]).trim() : '';
 }
 function hostnameFor(url) { return new URL(url).hostname; }

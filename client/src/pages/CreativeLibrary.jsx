@@ -411,7 +411,7 @@ export default function CreativeLibrary({ libraryId }) {
           )}
         </div>
 
-        {storyParam && storiesFailed && <ListLoadError what="stories" error={storiesResource.error} onRetry={storiesResource.retry} />}
+        {(storyParam || (scope && scope !== UNLINKED)) && storiesFailed && <ListLoadError what="stories" error={storiesResource.error} onRetry={storiesResource.retry} />}
         {story && <StoryHeader story={story} library={library} onDraft={() => updateParams({ create: 'prompt' })} onAddExisting={() => setPicking(true)} onLinked={refreshAfterJoin} />}
 
         {cards.error && <p role="alert" className="text-sm text-port-error">Could not refresh card context. <button type="button" onClick={cards.retry} className="underline">Retry cards</button></p>}

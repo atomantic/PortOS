@@ -65,7 +65,7 @@ export function htmlToText(html, { extraEntities, paragraphBreak = '\n', collaps
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, paragraphBreak)
     .replace(/<\/(div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, '');
+    .replace(/<[^<>]+>/g, ''); // [^<>] keeps an unclosed `<` from rescanning to the end of the page (quadratic)
   let text = decodeXmlEntities(stripped, { nbsp: ' ', ...extraEntities })
     .replace(/\r\n?/g, '\n')
     .replace(/\n{3,}/g, '\n\n');
