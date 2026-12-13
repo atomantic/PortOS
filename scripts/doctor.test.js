@@ -9,6 +9,7 @@
  * each of those is a behavior no caller-level test would catch.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateKeyPairSync } from 'crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
@@ -28,6 +29,7 @@ import {
   runProbe,
   summarize,
 } from './doctor.js';
+import { cert as TEST_CERT, key as TEST_KEY } from '../server/test/fixtures/remoteDesktopTls.js';
 
 const fact = (name, status, { required = true } = {}) => ({ name, status, detail: '', required });
 
@@ -365,5 +367,45 @@ describe('pm2 probe', () => {
       process.env.PATH = oldPath;
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('tls-cert probe', () => {
+  const probeWith = async (files) => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-tls-'));
+    try {
+      mkdirSync(join(root, 'data', 'certs'), { recursive: true });
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(root, 'data', 'certs', name), body);
+      return await defaultProbes({ root }).find((p) => p.name === 'tls-cert').run();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('reports a matching PEM pair as HTTPS', async () => {
+    const result = await probeWith({ 'cert.pem': TEST_CERT, 'key.pem': TEST_KEY });
+    expect(result.available).toBe(true);
+    expect(result.detail).toContain('HTTPS');
+  });
+
+  // A well-formed private key that does not belong to TEST_CERT.
+  const otherKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+  it.each([
+    ['empty files', { 'cert.pem': '', 'key.pem': '' }],
+    ['a truncated pair', { 'cert.pem': TEST_CERT.slice(0, 120), 'key.pem': TEST_KEY.slice(0, 60) }],
+    ['a mismatched pair', { 'cert.pem': TEST_CERT, 'key.pem': otherKey }],
+    ['a lone cert', { 'cert.pem': TEST_CERT }],
+  ])('reports %s as HTTP with a recovery hint', async (_label, files) => {
+    const result = await probeWith(files);
+    expect(result.available).toBe(false);
+    expect(result.detail).toContain('re-run: npm run setup:cert');
+  });
+
+  it('reports missing files as the optional no-cert state', async () => {
+    const result = await probeWith({});
+    expect(result.available).toBe(false);
+    expect(result.detail).toContain('no cert');
   });
 });
