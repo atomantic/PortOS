@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isPgTimestampText } from '../../lib/http/keysetCursor.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 const columns = `id, title, data, accepted_revision_id AS "acceptedRevisionId",
@@ -23,41 +24,14 @@ const missing = () => new ServerError('Production project not found', { status: 
 // Keep PostgreSQL's full timestamp precision in the token. node-postgres turns
 // timestamptz values into millisecond Date objects, which is not a safe keyset
 // boundary when two rows were inserted within the same millisecond.
-const encodePageCursor = ({ createdAt, id }) => Buffer.from(JSON.stringify({ createdAt, id })).toString('base64url');
-function validCursorTimestamp(timestamp) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(timestamp);
-  if (!match) return false;
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText, zone] = match;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  if (year === 0 || month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]
-    || hour > 23 || minute > 59 || second > 59) return false;
-  if (zone !== 'Z') {
-    const offset = /[+-](\d{2})(?::?(\d{2}))?$/.exec(zone);
-    if (!offset || Number(offset[1]) > 15 || Number(offset[2] || 0) > 59) return false;
-  }
-  return Number.isFinite(Date.parse(timestamp));
-}
+const encodePageCursor = ({ createdAt, id }) => encodeKeysetCursor([createdAt, id]);
 function decodePageCursor(cursor) {
   if (!cursor) return null;
   // Older clients sent a numeric offset. Resolve it once to a tuple, then
   // return a keyset cursor so subsequent requests use stable boundaries.
   if (/^(0|[1-9][0-9]{0,8})$/.test(cursor)) return { legacyOffset: Number(cursor) };
-  try {
-    const value = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    const timestamp = value.createdAt;
-    if (typeof timestamp !== 'string' || !validCursorTimestamp(timestamp)
-      || typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 255) throw new Error('invalid cursor');
-    return { createdAt: timestamp, id: value.id };
-  } catch {
-    throw new ServerError('Invalid page cursor', { status: 400, code: 'INVALID_CURSOR' });
-  }
+  const [createdAt, id] = decodeKeysetCursor(cursor, { arity: 2, validators: [isPgTimestampText] });
+  return { createdAt, id };
 }
 
 export async function createProjectRecord(id, settings) {

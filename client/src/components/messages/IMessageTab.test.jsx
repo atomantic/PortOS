@@ -278,6 +278,26 @@ describe('IMessageTab — conversation events paging and read failures', () => {
     expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
   });
 
+  it('restarts paging from the newest page when the server no longer decodes the older-pages cursor', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 3 }] });
+    api.getImessageConversationEvents
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], nextCursor: 'stale-cursor', identity: null })
+      .mockRejectedValueOnce(Object.assign(new Error('Invalid cursor'), { code: 'INVALID_CURSOR', status: 400 }))
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], nextCursor: 'fresh-cursor', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e1', '2026-01-01T00:00:00Z')], nextCursor: null, identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    expect(await screen.findByText(/Showing 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    await waitFor(() => expect(api.getImessageConversationEvents).toHaveBeenCalledTimes(3));
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, silent: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+
+    expect(await screen.findByText('Event e1')).toBeTruthy();
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, cursor: 'fresh-cursor', silent: true });
+    expect(screen.getAllByText('Event e3')).toHaveLength(1);
+  });
+
   it('shows no Load older control when the first page is complete, even if the conversation count claims more', async () => {
     api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 9 }] });
     api.getImessageConversationEvents.mockResolvedValue({ events: [ev('e1', '2026-01-01T00:00:00Z')], nextCursor: null, identity: null });

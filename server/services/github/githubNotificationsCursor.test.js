@@ -41,9 +41,9 @@ describe('listNotifications cursor validation', () => {
     ['a NUL in a part', encode(['2026-10-01 10:00:00+00', `a${NUL}`, 'b'])],
     ['a non-string part', encode([123, 'a', 'b'])],
     ['the wrong number of parts', encode(['2026-10-01 10:00:00+00', 'a'])],
-  ])('refuses %s with the bad-cursor 400 before querying', async (_name, cursor) => {
+  ])('refuses %s with the coded 400 before querying', async (_name, cursor) => {
     await expect(listNotifications({ accountId: account.id, cursor }))
-      .rejects.toMatchObject({ status: 400, code: 'GITHUB_NOTIFICATIONS_BAD_CURSOR' });
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_CURSOR' });
     expect(mocks.query).not.toHaveBeenCalled();
   });
 

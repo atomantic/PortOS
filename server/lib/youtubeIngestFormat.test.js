@@ -279,10 +279,11 @@ describe('ingest history cursor pagination (#8267)', () => {
     expect(decoded).toEqual({ ingestedAt: '2026-01-02T00:00:00.000Z', videoId: 'ccccccccccc' });
   });
 
-  it('decodeIngestCursor returns null (never throws) on garbage input', () => {
-    expect(decodeIngestCursor('not-base64url-json')).toBeNull();
-    expect(decodeIngestCursor(Buffer.from(JSON.stringify({ v: 1 })).toString('base64url'))).toBeNull();
-    expect(decodeIngestCursor(Buffer.from(JSON.stringify({ v: 2, ingestedAt: 'x', videoId: 'y' })).toString('base64url'))).toBeNull();
+  it('decodeIngestCursor throws the coded 400 on garbage and on the previous release token format', () => {
+    const legacy = Buffer.from(JSON.stringify({ v: 1, ingestedAt: '2026-01-02T00:00:00.000Z', videoId: 'ccccccccccc' })).toString('base64url');
+    for (const token of ['not-base64url-json', legacy, Buffer.from(JSON.stringify(['only-one'])).toString('base64url')]) {
+      expect(() => decodeIngestCursor(token)).toThrow(expect.objectContaining({ status: 400, code: 'INVALID_CURSOR' }));
+    }
   });
 
   it('pages without a cursor, returning a nextCursor keyed to the last row', () => {

@@ -253,3 +253,25 @@ describe('usePagedCollection syncFirst', () => {
     expect(result.current.items.map(item => item.id)).toEqual(['b', 'a']);
   });
 });
+
+describe('usePagedCollection rejected cursor', () => {
+  it('retries from the first page, keeping loaded rows, when the next-page cursor no longer decodes', async () => {
+    const stale = Object.assign(new Error('Invalid cursor'), { code: 'INVALID_CURSOR', status: 400 });
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ items: [row('c'), row('b')], nextCursor: 'old-token' })
+      .mockRejectedValueOnce(stale)
+      .mockResolvedValueOnce({ items: [row('c'), row('b')], nextCursor: 'fresh-token' })
+      .mockResolvedValueOnce({ items: [row('a')], nextCursor: null });
+    const { result } = renderHook(() => usePagedCollection(fetchPage));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => result.current.loadMore());
+    expect(result.current.error).toBe(stale);
+
+    await act(async () => result.current.loadMore());
+    expect(fetchPage).toHaveBeenNthCalledWith(3, expect.objectContaining({ cursor: null }));
+    expect(result.current.error).toBeNull();
+    await act(async () => result.current.loadMore());
+    expect(fetchPage).toHaveBeenNthCalledWith(4, expect.objectContaining({ cursor: 'fresh-token' }));
+    expect(result.current.items.map(item => item.id)).toEqual(['c', 'b', 'a']);
+  });
+});

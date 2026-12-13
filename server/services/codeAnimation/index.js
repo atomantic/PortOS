@@ -14,6 +14,7 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../lib/http/keysetCursor.js';
 import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
 import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
 import { emitCodeAnimationChanged } from './events.js';
@@ -443,14 +444,8 @@ const JOB_PAGE_MAX = 100;
 
 function decodeJobCursor(value) {
   if (!value) return null;
-  let tuple;
-  try { tuple = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')); } catch { /* invalid cursor */ }
-  if (!Array.isArray(tuple) || tuple.length !== 2
-      || typeof tuple[0] !== 'string' || Number.isNaN(Date.parse(tuple[0]))
-      || !isCodeAnimationJobId(tuple[1])) {
-    throw new ServerError('Invalid job cursor', { status: 400, code: 'INVALID_CURSOR' });
-  }
-  return { createdAt: new Date(tuple[0]).toISOString(), id: tuple[1] };
+  const [createdAt, id] = decodeKeysetCursor(value, { arity: 2, validators: [isIsoTimestamp, isCodeAnimationJobId] });
+  return { createdAt, id };
 }
 
 export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor } = {}) {
@@ -475,7 +470,7 @@ export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor } = 
     total: counts.total,
     counts: { running: counts.running, completed: counts.completed },
     nextCursor: rows.length > size && last
-      ? Buffer.from(JSON.stringify([last.createdAt, last.id])).toString('base64url') : null,
+      ? encodeKeysetCursor([new Date(last.createdAt).toISOString(), last.id]) : null,
   };
 }
 
