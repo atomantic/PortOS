@@ -56,6 +56,11 @@ function withActiveAgentOwnership(tasks, peerTasks, agents) {
   return allTasks;
 }
 
+function reviewFollowUpPrUrl(task) {
+  const metadata = task?.metadata || {};
+  return String(metadata.reviewLoopPRUrl || metadata.prUrl);
+}
+
 function reviewFollowUpPrNumber(task, target) {
   const metadata = task?.metadata || {};
   if (!isTruthyMeta(metadata.reviewLoopFollowUp)) return null;
@@ -210,16 +215,18 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
     const openNumbers = new Set(row.pullRequests.map(pr => Number(pr.number)));
     const candidates = localReviewTasks.filter(task => ['pending', 'blocked'].includes(task.status)
       && task.metadata?.app === app.id && !activeAgentTaskIds.has(task.id) && isDischargeableReviewFollowUp(task))
-      .map(task => ({ task, number: reviewFollowUpPrNumber(task, target) }))
+      .map(task => ({ task, number: reviewFollowUpPrNumber(task, target), url: reviewFollowUpPrUrl(task) }))
       .filter(candidate => candidate.number && !openNumbers.has(candidate.number));
-    const uniqueNumbers = [...new Set(candidates.map(candidate => candidate.number))];
-    const fetchedStates = await mapBatched(uniqueNumbers, FORGE_LOOKUP_BATCH, async number => [
-      number,
-      await getPullRequestState(String(number), { cwd: app.repoPath, env: exec.env }).catch(() => null),
+    // Look the PR up by its repo-qualified URL (already matched to this app's origin): a bare
+    // number lets gh resolve against an `upstream` remote and read another repo's PR.
+    const uniqueUrls = [...new Set(candidates.map(candidate => candidate.url))];
+    const fetchedStates = await mapBatched(uniqueUrls, FORGE_LOOKUP_BATCH, async url => [
+      url,
+      await getPullRequestState(url, { cwd: app.repoPath, env: exec.env }).catch(() => null),
     ]);
     const states = new Map(fetchedStates);
     for (const candidate of candidates) {
-      const state = states.get(candidate.number);
+      const state = states.get(candidate.url);
       if (state?.status === 'known' && ['MERGED', 'CLOSED'].includes(state.state)) {
         row.terminalReviewFollowUps.push({ taskId: candidate.task.id, prNumber: candidate.number, prState: state.state, status: candidate.task.status });
       }
@@ -246,7 +253,8 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
 
 async function retireTerminalReviewFollowUps(app, row) {
   if (!row.terminalReviewFollowUps?.length) return;
-  const { updateTask } = await import('./cos/cosTaskStore.js');
+  const { updateTask, getTaskById } = await import('./cos/cosTaskStore.js');
+  const { withClaimOwnershipLock } = await import('./cos/cosClaimOwnershipState.js');
   for (const followUp of row.terminalReviewFollowUps) {
     const current = await loadState();
     if (!mayCreateTasksForApp(current, app.id)) return;
@@ -254,9 +262,17 @@ async function retireTerminalReviewFollowUps(app, row) {
       && ACTIVE_AGENT_STATUSES.has(agent.status));
     if (hasAgent) continue;
     const reason = followUp.prState === 'MERGED' ? 'pull-request-merged-before-follow-up' : 'pull-request-closed-before-follow-up';
-    const result = await updateTask(followUp.taskId, {
-      status: 'completed', metadata: { reviewLoopRetiredReason: reason, taskOutcome: { status: 'no-action-needed', reason: `The assigned review target pull request was ${followUp.prState.toLowerCase()}.` } },
-    }, 'internal', { expectedStatus: followUp.status, suppressDequeue: true });
+    // Re-read under the claim-ownership fence the spawn-time settlement uses: a writer may have
+    // attached a resume/cleanup target since the scan, and the write is guarded on the fresh task.
+    const result = await withClaimOwnershipLock(async () => {
+      const fresh = await getTaskById(followUp.taskId);
+      if (!fresh || fresh.status !== followUp.status || fresh.metadata?.app !== app.id
+        || !isDischargeableReviewFollowUp(fresh)) return null;
+      const expectedTask = structuredClone({ description: fresh.description, priority: fresh.priority, metadata: fresh.metadata });
+      return updateTask(followUp.taskId, {
+        status: 'completed', metadata: { reviewLoopRetiredReason: reason, taskOutcome: { status: 'no-action-needed', reason: `The assigned review target pull request was ${followUp.prState.toLowerCase()}.` } },
+      }, 'internal', { expectedStatus: followUp.status, expectedTask, suppressDequeue: true });
+    });
     if (result?.status === 'completed') {
       row.retiredReviewFollowUps.push({
         taskId: followUp.taskId,

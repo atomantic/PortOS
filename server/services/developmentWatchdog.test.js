@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [] }));
+const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [], stateRefs: [], afterStateRead: null }));
 vi.mock('./cos/cosState.js', () => ({ loadState: async () => m.state, saveState: m.save, withStateLock: async fn => fn(), isImprovementEnabled: state => state.config.improvementEnabled }));
 vi.mock('./apps.js', () => ({ getActiveApps: async () => [{ id: 'app', name: 'Example', repoPath: '/example' }] }));
-vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: async () => ({ user: { tasks: [] }, cos: { tasks: m.tasks } }), updateTask: async (id, updates, type, options) => {
+vi.mock('./cos/cosClaimOwnershipState.js', () => ({ withClaimOwnershipLock: async fn => fn() }));
+vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async id => { return structuredClone(m.tasks.find(item => item.id === id) || null); }, getAllTasks: async () => ({ user: { tasks: [] }, cos: { tasks: m.tasks } }), updateTask: async (id, updates, type, options) => {
   m.updates.push({ id, updates, type, options });
   const task = m.tasks.find(item => item.id === id);
   if (!task) return { error: 'Task not found' };
@@ -38,7 +39,7 @@ vi.mock('./github/github.js', () => ({ execGh: async args => {
   if (args[0] === m.execGhFailureOn) throw new Error('forge unavailable');
   if (args[0] === m.invalidGhJsonOn) return 'not json';
   return JSON.stringify({ body: '', state: m.dependencyOpen ? 'OPEN' : 'CLOSED', labels: m.dependencyOpen ? [{ name: 'in-progress' }] : [] });
-}, getPullRequestState: async number => m.prStates[String(number)] || { status: 'unavailable', state: null } }));
+}, getPullRequestState: async ref => { m.stateRefs.push(ref); m.afterStateRead?.(); return m.prStates[String(ref).match(/(\d+)$/)?.[1]] || { status: 'unavailable', state: null }; } }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async (_path, options) => { m.execOptions.push(options); return {}; } }));
 vi.mock('./forgeActorTrust.js', () => ({ createGithubActorTrust: async () => ({ isTrusted: async () => true }) }));
 vi.mock('../lib/execGit.js', () => ({ execGit: async () => ({ stdout: m.branch }) }));
@@ -51,6 +52,7 @@ import { runDevelopmentWatchdog, readDevelopmentWatchdogSnapshot } from './devel
 import { readPersistentMindMaintenanceContext } from './persistent/persistentMindMaintenanceContext.js';
 
 beforeEach(() => {
+  m.stateRefs = []; m.afterStateRead = null;
   m.state = { config: { improvementEnabled: true, persistentMindMaintainer: { enabled: true, appIds: ['app'] }, persistentMindCapabilities: { readPortos: true, createTasks: true }, maxConcurrentAgents: 3 }, agents: {} };
   m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
   m.readiness = { shouldRun: true }; m.requests = []; m.duplicate = false; m.detectCalls = [];
@@ -161,7 +163,7 @@ it('retires a pending review follow-up when the forge confirms its PR is already
   expect(m.updates).toEqual([expect.objectContaining({
     id: task.id,
     updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up', taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target pull request was merged.' } } },
-    type: 'internal', options: { expectedStatus: 'pending', suppressDequeue: true },
+    type: 'internal', options: { expectedStatus: 'pending', expectedTask: expect.any(Object), suppressDequeue: true },
   })]);
   expect(task.status).toBe('completed');
   expect(receipt.apps[0].retiredReviewFollowUps).toEqual([{
@@ -186,7 +188,7 @@ it('retires a blocked review follow-up when the forge confirms its PR is already
   expect(m.updates).toEqual([expect.objectContaining({
     id: task.id,
     updates: { status: 'completed', metadata: { reviewLoopRetiredReason: 'pull-request-merged-before-follow-up', taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target pull request was merged.' } } },
-    type: 'internal', options: { expectedStatus: 'blocked', suppressDequeue: true },
+    type: 'internal', options: { expectedStatus: 'blocked', expectedTask: expect.any(Object), suppressDequeue: true },
   })]);
   expect(task.status).toBe('completed');
   expect(receipt.apps[0].retiredReviewFollowUps).toEqual([{
@@ -210,6 +212,34 @@ it.each([
   };
   m.tasks = [task];
   m.prStates['9'] = { status: 'known', state: 'MERGED' };
+  const receipt = await runDevelopmentWatchdog({ force: true });
+  expect(m.updates).toEqual([]);
+  expect(task.status).toBe('pending');
+  expect(receipt.apps[0].retiredReviewFollowUps).toEqual([]);
+});
+
+it('looks the PR up by its repo-qualified URL, not a bare number', async () => {
+  const url = 'https://github.com/atomantic/example/pull/11';
+  m.tasks = [{ id: 'sys-rl-ref', status: 'pending', metadata: { app: 'app', reviewLoopFollowUp: true, reviewLoopPRNumber: '11', reviewLoopPRUrl: url } }];
+  m.prStates['11'] = { status: 'known', state: 'MERGED' };
+  await runDevelopmentWatchdog({ force: true });
+  expect(m.stateRefs).toEqual([url]);
+});
+
+it('keeps a follow-up whose recorded PR belongs to a different repo', async () => {
+  m.tasks = [{ id: 'sys-rl-other-repo', status: 'pending', metadata: { app: 'app', reviewLoopFollowUp: true, reviewLoopPRNumber: '12', reviewLoopPRUrl: 'https://github.com/someone-else/fork/pull/12' } }];
+  m.prStates['12'] = { status: 'known', state: 'MERGED' };
+  const receipt = await runDevelopmentWatchdog({ force: true });
+  expect(m.stateRefs).toEqual([]);
+  expect(m.updates).toEqual([]);
+  expect(receipt.apps[0].retiredReviewFollowUps).toEqual([]);
+});
+
+it('keeps a follow-up that gains a resume target between the scan and the write', async () => {
+  const task = { id: 'sys-rl-race', status: 'pending', metadata: { app: 'app', reviewLoopFollowUp: true, reviewLoopPRNumber: '13', reviewLoopPRUrl: 'https://github.com/atomantic/example/pull/13' } };
+  m.tasks = [task];
+  m.prStates['13'] = { status: 'known', state: 'MERGED' };
+  m.afterStateRead = () => { task.metadata = { ...task.metadata, existingBranch: 'claim/issue-13' }; };
   const receipt = await runDevelopmentWatchdog({ force: true });
   expect(m.updates).toEqual([]);
   expect(task.status).toBe('pending');
