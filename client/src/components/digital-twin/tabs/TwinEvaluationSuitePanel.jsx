@@ -231,7 +231,7 @@ export default function TwinEvaluationSuitePanel({
                     </tr>
                     {isExpanded && (
                       <tr id={detailId} className="border-b border-port-border bg-port-bg">
-                        <td colSpan={results.length + 1} className="p-4">
+                        <td colSpan={results.length + 1} className="p-4 wrap-anywhere">
                           {renderDetail(item, { results, resultIcon })}
                         </td>
                       </tr>

@@ -335,6 +335,10 @@ export default function AutobiographyTab({ onRefresh }) {
     );
   }
 
+  // The settings panel needs loaded config, so the toggle's expanded state
+  // follows the panel's presence rather than the raw click state.
+  const configPanelOpen = showConfig && !!config;
+
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header Stats */}
@@ -354,8 +358,8 @@ export default function AutobiographyTab({ onRefresh }) {
           <button
             type="button"
             onClick={() => setShowConfig(!showConfig)}
-            aria-expanded={showConfig}
-            aria-controls={showConfig && config ? 'autobiography-prompt-settings' : undefined}
+            aria-expanded={configPanelOpen}
+            aria-controls={configPanelOpen ? 'autobiography-prompt-settings' : undefined}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 rounded text-gray-400 hover:text-white hover:bg-port-card transition-colors"
             title="Settings" aria-label="Settings"
           >
@@ -372,7 +376,7 @@ export default function AutobiographyTab({ onRefresh }) {
       </div>
 
       {/* Config Panel */}
-      {showConfig && config && (
+      {configPanelOpen && (
         <div id="autobiography-prompt-settings" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
           <h3 className="text-sm font-medium text-white">Prompt Settings</h3>
           <div className="flex flex-wrap items-center gap-4">

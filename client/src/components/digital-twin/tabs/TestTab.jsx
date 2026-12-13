@@ -564,7 +564,7 @@ export default function TestTab({ onRefresh }) {
                   </tr>
                   {isExpanded && (
                     <tr id={detailId} className="border-b border-port-border bg-port-bg">
-                      <td colSpan={results.length + 1} className="p-4">
+                      <td colSpan={results.length + 1} className="p-4 wrap-anywhere">
                         <div className="space-y-4">
                           <div>
                             <h3 className="text-sm font-medium text-gray-400 mb-1">Prompt</h3>
