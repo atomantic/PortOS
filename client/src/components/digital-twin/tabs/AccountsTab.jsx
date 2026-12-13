@@ -39,6 +39,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 
 // Platform icon mapping
 const PLATFORM_ICONS = {
@@ -110,11 +111,13 @@ const EMPTY_FORM = {
 const fetchAccounts = () => getSocialAccounts({}, { silent: true }).then((data) => data?.accounts ?? []);
 const fetchPlatforms = () => getSocialAccountPlatforms({ silent: true }).then((data) => data?.platforms ?? []);
 const fetchOrgLinks = () => getSocialAccountOrgLinks({ silent: true });
+// A peer sync merges social accounts; the server announces it with this event.
+const SYNC_EVENT = 'digital-twin:changed';
 
 export default function AccountsTab() {
-  const accountsResource = useListResource(fetchAccounts);
+  const accountsResource = useListResource(fetchAccounts, { retainOnRetry: true });
   const platformsResource = useListResource(fetchPlatforms);
-  const orgLinksResource = useListResource(fetchOrgLinks);
+  const orgLinksResource = useListResource(fetchOrgLinks, { retainOnRetry: true });
   const { items: accounts, setItems: setAccounts, retry: retryAccounts } = accountsResource;
   const { items: platforms, retry: retryPlatforms } = platformsResource;
   const { items: orgLinkRows, setItems: setOrgLinkRows, retry: retryOrgLinks } = orgLinksResource;
@@ -139,6 +142,14 @@ export default function AccountsTab() {
   useEffect(() => {
     loadStats();
   }, [loadStats]);
+
+  // The platform catalog is static; accounts, their org links and the stats are what a sync changes.
+  const handleSynced = useCallback(() => {
+    retryAccounts();
+    retryOrgLinks();
+    loadStats();
+  }, [retryAccounts, retryOrgLinks, loadStats]);
+  useSocketEvent(SYNC_EVENT, handleSynced);
 
   const reloadAll = () => {
     retryAccounts();

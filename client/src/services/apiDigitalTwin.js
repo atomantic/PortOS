@@ -299,21 +299,24 @@ export const deleteAutobiographyStory = (id, options = {}) => request(`/digital-
   method: 'DELETE',
   ...options
 });
-export const generateAutobiographyFollowUps = (storyId, providerId, options = {}) =>
+// `selection` is { providerId, model } from defaultModelSelection(); empty fields fall back to the active provider.
+const autobiographyModelBody = ({ providerId, model } = {}) => JSON.stringify({ providerId: providerId || undefined, model: model || undefined });
+export const generateAutobiographyFollowUps = (storyId, selection, options = {}) =>
   request(`/digital-twin/autobiography/stories/${storyId}/follow-ups`, {
     method: 'POST',
-    body: JSON.stringify({ providerId }),
+    body: autobiographyModelBody(selection),
     ...options
   });
-export const weaveAutobiographyNarrative = (storyId, providerId) =>
+export const weaveAutobiographyNarrative = (storyId, selection, options = {}) =>
   request(`/digital-twin/autobiography/stories/${storyId}/weave`, {
     method: 'POST',
-    body: JSON.stringify({ providerId })
+    body: autobiographyModelBody(selection),
+    ...options
   });
-export const evaluateAutobiographyStory = (storyId, providerId, options = {}) =>
+export const evaluateAutobiographyStory = (storyId, selection, options = {}) =>
   request(`/digital-twin/autobiography/stories/${storyId}/evaluate`, {
     method: 'POST',
-    body: JSON.stringify({ providerId }),
+    body: autobiographyModelBody(selection),
     ...options
   });
 

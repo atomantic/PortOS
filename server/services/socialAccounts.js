@@ -12,7 +12,6 @@
 import { ownRecord } from '../lib/objects.js';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import EventEmitter from 'events';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
 import { recordTombstone } from '../lib/tombstones.js';
 
@@ -22,8 +21,6 @@ const DATA_FILE = join(PATHS.digitalTwin, 'social-accounts.json');
 // that still has the account re-adds it forever. No migration is needed: an
 // existing file simply has no key, and every reader treats that as an empty list.
 const store = createCachedStore(DATA_FILE, { accounts: {}, deletedAccounts: [] }, { context: 'socialAccounts', mode: 0o600, dirMode: 0o700 });
-
-export const socialAccountEvents = new EventEmitter();
 
 // Supported platform definitions
 export const PLATFORMS = {
@@ -136,10 +133,6 @@ export const mutateAccounts = store.mutate;
 export const invalidateCache = store.invalidateCache;
 export const withLiveRestore = store.withLiveRestore;
 
-export function notifyChanged(action = 'update', accountId = null) {
-  socialAccountEvents.emit('changed', { action, accountId, timestamp: Date.now() });
-}
-
 /**
  * Get all social accounts
  */
@@ -204,7 +197,6 @@ export async function createAccount(accountData) {
   };
 
   await store.mutate((data) => { data.accounts[id] = account; });
-  notifyChanged('create', id);
 
   console.log(`🔗 Added social account: ${account.platform} (${id})`);
   return { id, ...account };
@@ -235,7 +227,6 @@ export async function updateAccount(id, updates) {
   });
 
   if (!account) return null;
-  notifyChanged('update', id);
 
   console.log(`📝 Updated social account: ${account.platform} (${id})`);
   return { id, ...account };
@@ -261,7 +252,6 @@ export async function deleteAccount(id) {
   });
 
   if (!account) return false;
-  notifyChanged('delete', id);
 
   console.log(`🗑️ Removed social account: ${account.platform} (${id})`);
   return true;

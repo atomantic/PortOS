@@ -4,6 +4,12 @@ import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 
 // Validation schemas
+// Optional provider/model pick for the actions that call a model; both fall back to the active provider.
+const providerModelSchema = z.object({
+  providerId: z.string().min(1).optional(),
+  model: z.string().min(1).optional()
+});
+
 export const CUSTOM_PROMPT_ID = 'custom';
 
 export const saveStorySchema = z.object({
@@ -18,21 +24,15 @@ export const saveStorySchema = z.object({
   { message: 'customPromptText is required when promptId is "custom"', path: ['customPromptText'] }
 );
 
-export const generateFollowUpsSchema = z.object({
-  providerId: z.string().optional()
-});
+export const generateFollowUpsSchema = providerModelSchema;
 
-export const weaveNarrativeSchema = z.object({
-  providerId: z.string().optional()
-});
+export const weaveNarrativeSchema = providerModelSchema;
 
 export const updateStorySchema = z.object({
   content: z.string().min(1).max(50000)
 });
 
-export const evaluateStorySchema = z.object({
-  providerId: z.string().optional()
-});
+export const evaluateStorySchema = providerModelSchema;
 
 export const nextPromptQuerySchema = z.object({ exclude: z.string().min(1).max(200).optional() });
 

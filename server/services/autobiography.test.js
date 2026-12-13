@@ -1238,3 +1238,49 @@ describe('Autobiography - follow-up theme inheritance', () => {
     expect(story.themeLabel).toBe('Childhood');
   });
 });
+
+describe('Autobiography - model pick and window refusal', () => {
+  const story = (content) => ({ id: 's1', content, promptText: 'p', themeLabel: 'Childhood' });
+  const answers = {
+    followUps: '["Q1?","Q2?","Q3?"]',
+    weave: 'One passage.'
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    writeFile.mockImplementation(async () => {});
+    mockGetProviderById.mockResolvedValue({ id: 'pick', defaultModel: 'default-model' });
+    mockGetActiveProvider.mockResolvedValue({ id: 'active', defaultModel: 'default-model' });
+  });
+
+  it.each([
+    ['generateFollowUps', generateFollowUps, answers.followUps],
+    ['weaveChainNarrative', weaveChainNarrative, answers.weave],
+    ['evaluateStory', evaluateStory, '{}']
+  ])('%s runs the picked provider and model', async (_name, run, text) => {
+    setupMocks(makeStoriesData({ stories: [story('short')] }), makeConfigData());
+    mockCallProviderAISimple.mockResolvedValue({ text });
+
+    await run('s1', 'pick', 'picked-model');
+
+    expect(mockGetProviderById).toHaveBeenCalledWith('pick');
+    expect(mockCallProviderAISimple.mock.calls[0][0]).toMatchObject({ id: 'pick' });
+    expect(mockCallProviderAISimple.mock.calls[0][1]).toBe('picked-model');
+  });
+
+  it.each([
+    ['generateFollowUps', generateFollowUps],
+    ['weaveChainNarrative', weaveChainNarrative],
+    ['evaluateStory', evaluateStory]
+  ])('%s refuses a story over the model window with its character count', async (_name, run) => {
+    const content = 'x'.repeat(50_000);
+    mockGetActiveProvider.mockResolvedValue({ id: 'small', defaultModel: 'm', contextWindow: 4_096 });
+    setupMocks(makeStoriesData({ stories: [story(content)] }), makeConfigData());
+
+    const failure = await run('s1').catch((e) => e);
+
+    expect(failure.status).toBe(422);
+    expect(failure.message).toMatch(/is \d{5,} characters, over the \d+-character budget for small\/m/);
+    expect(mockCallProviderAISimple).not.toHaveBeenCalled();
+  });
+});

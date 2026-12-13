@@ -45,6 +45,9 @@ import useListResource from '../../../hooks/useListResource';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { formatCount, formatDateTime, formatDateNumeric } from '../../../lib/formatters';
 import { isValidTimeString } from '../../../lib/timeWindow';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 
 // Mirrors the server's reminder default (server/services/autobiography.js
 // DEFAULT_CONFIG). The strict HH:MM check comes from the shared, parity-tested
@@ -58,14 +61,17 @@ const fetchThemes = () => getAutobiographyThemes({ silent: true });
 // Suggestions come from the prompt bank and what's already been written —
 // never from the theme filter.
 const fetchSuggestions = () => getAutobiographySuggestions({ silent: true });
+// A peer sync merges stories and settings; the server announces it with this event.
+const SYNC_EVENT = 'digital-twin:changed';
 
 export default function AutobiographyTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const selection = defaultModelSelection(useDefaultModel());
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filterTheme, setFilterTheme] = useState(null);
   const fetchStories = useCallback(() => getAutobiographyStories(filterTheme, { silent: true }), [filterTheme]);
-  const { items: stories, setItems: setStories, state: storiesState, error: storiesError, retry: retryStories } = useListResource(fetchStories);
+  const { items: stories, setItems: setStories, state: storiesState, error: storiesError, retry: retryStories } = useListResource(fetchStories, { retainOnRetry: true });
   const { items: themes, state: themesState, error: themesError, retry: retryThemes } = useListResource(fetchThemes);
 
   // Writing state
@@ -75,7 +81,7 @@ export default function AutobiographyTab({ onRefresh }) {
   const [saving, setSaving] = useState(false);
 
   // Story ideas — the same menu the daily prompt notification offers
-  const { items: suggestions, state: suggestionsState, error: suggestionsError, retry: refreshSuggestions } = useListResource(fetchSuggestions);
+  const { items: suggestions, state: suggestionsState, error: suggestionsError, retry: refreshSuggestions } = useListResource(fetchSuggestions, { retainOnRetry: true });
   const [ownQuestion, setOwnQuestion] = useState('');
 
   // Storytelling-craft evaluation, keyed by story id while it runs
@@ -124,6 +130,16 @@ export default function AutobiographyTab({ onRefresh }) {
   useEffect(() => {
     loadMeta();
   }, [loadMeta]);
+
+  // Peer sync: re-read the lists, stats and settings. The reminder draft is left
+  // alone so a time being typed is not overwritten.
+  const handleSynced = useCallback(() => {
+    retryStories();
+    refreshSuggestions();
+    refreshStats();
+    getAutobiographyConfig({ silent: true }).then(setConfig, () => {});
+  }, [retryStories, refreshSuggestions, refreshStats]);
+  useSocketEvent(SYNC_EVENT, handleSynced);
 
   // Auto-load prompt from URL param (when arriving from notification)
   useEffect(() => {
@@ -222,7 +238,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleGenerateFollowUps = async (storyId) => {
     setGeneratingFollowUps(true);
-    const result = await generateAutobiographyFollowUps(storyId, undefined, { silent: true })
+    const result = await generateAutobiographyFollowUps(storyId, selection, { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
 
     if (result?.followUps) {
@@ -238,7 +254,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleEvaluateStory = async (storyId) => {
     setEvaluatingStoryId(storyId);
-    const result = await evaluateAutobiographyStory(storyId, undefined, { silent: true })
+    const result = await evaluateAutobiographyStory(storyId, selection, { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
     if (result?.evaluation) {
       setStories(prev => prev.map(s => (s.id === storyId ? { ...s, evaluation: result.evaluation } : s)));
@@ -249,9 +265,8 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleWeaveNarrative = async (storyId) => {
     setWeavingStoryId(storyId);
-    // request() already toasts on failure; the catch only swallows so the
-    // loading state still resets (avoids the double-toast in AGENTS.md).
-    const result = await weaveAutobiographyNarrative(storyId).catch(() => null);
+    const result = await weaveAutobiographyNarrative(storyId, selection, { silent: true })
+      .catch((err) => { toast.error(err.message); return null; });
     if (result?.narrative) {
       setNarrative({ storyId, text: result.narrative, storyCount: result.storyCount });
     }
@@ -543,6 +558,7 @@ export default function AutobiographyTab({ onRefresh }) {
               })}
             </div>
           ) : (
+            <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={() => handleGenerateFollowUps(followUps.storyId)}
               disabled={generatingFollowUps}
@@ -553,6 +569,8 @@ export default function AutobiographyTab({ onRefresh }) {
                 : <Sparkles size={14} />}
               {generatingFollowUps ? 'Generating...' : 'Generate follow-up questions'}
             </button>
+            <DefaultModelRunsOn />
+            </div>
           )}
         </div>
       )}
@@ -800,6 +818,7 @@ export default function AutobiographyTab({ onRefresh }) {
                     )}
 
                     <div className="flex flex-wrap items-center gap-2 justify-end pt-2 border-t border-port-border/50">
+                      <DefaultModelRunsOn className="mr-auto" />
                       <button
                         onClick={() => handleEvaluateStory(story.id)}
                         disabled={evaluatingStoryId === story.id}
