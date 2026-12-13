@@ -788,33 +788,51 @@ function objectLiteralHasMethodKey(argument) {
   });
 }
 
+/** Index of the `options`/`opts` parameter of every `export const name = (...) =>` / `export function name(...)` wrapper. */
+function wrapperOptionsIndexes(files) {
+  const indexes = new Map();
+  const declaration = /\bexport\s+(?:const\s+([\w$]+)\s*=\s*(?:async\s*)?\(|(?:async\s+)?function\s+([\w$]+)\s*\()/g;
+  for (const [file, source] of files) {
+    if (!isScannedWrapper(file)) continue;
+    for (const match of source.matchAll(declaration)) {
+      const parameters = splitArguments(scanTo(source, match.index + match[0].length, []).text);
+      const at = parameters.findIndex((parameter) => FORWARDED_OPTIONS.test(parameter.replace(/\s*=.*$/s, '')));
+      if (at >= 0) indexes.set(match[1] ?? match[2], at);
+    }
+  }
+  return indexes;
+}
+
 /**
  * Client call sites that pass `method` inside the options object handed to a service wrapper
  * (`updateThing(id, { method: 'DELETE' })`). `readMethod` keeps a wrapper's literal method over a
  * later `...options` spread and treats a forwarded `options` as the transport default; both are
  * only sound while no caller overrides the method, so this is the guard that makes them true.
- * `sources` injects `{ 'components/Panel.jsx': '<source>' }` the way `scanClientApiPaths` does.
+ * Only the argument in the wrapper's own `options`/`opts` position counts: a `method` key in a data
+ * argument (`mergePullRequest(id, { method: 'squash' })`) is a payload field, not a transport override.
+ * `sources` injects `{ 'services/apiThing.js': '...', 'components/Panel.jsx': '...' }`.
  */
 export function findWrapperCallsPassingMethod({ repoRoot, sources } = {}) {
-  const files = sources
+  const files = (sources
     ? Object.entries(sources).filter(([file]) => !CLIENT_TEST_FILE.test(file))
-    : listClientSourceFiles(repoRoot).map((file) => [file, readFileSync(join(repoRoot, CLIENT_SRC_DIR, file), 'utf8')]);
+    : listClientSourceFiles(repoRoot).map((file) => [file, readFileSync(join(repoRoot, CLIENT_SRC_DIR, file), 'utf8')]))
+    .map(([file, source]) => [file, stripComments(source)]);
+  const optionsAt = wrapperOptionsIndexes(files);
   const found = [];
-  for (const [file, raw] of files) {
-    const source = stripComments(raw);
-    const imported = new Set();
+  for (const [file, source] of files) {
+    const imported = new Map();
     for (const [, names, module] of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
-      if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module) || /(?:^|\/)apiCore(?:\.js)?$/.test(module)) continue;
+      if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) continue;
       for (const part of names.split(',')) {
-        const local = part.trim().split(/\s+as\s+/).pop();
-        if (local) imported.add(local);
+        const [original, local = original] = part.trim().split(/\s+as\s+/);
+        if (optionsAt.has(original)) imported.set(local, original);
       }
     }
-    for (const name of imported) {
-      for (const call of source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(name)}\\s*\\(`, 'g'))) {
-        const { text } = scanTo(source, call.index + call[0].length, []);
-        if (splitArguments(text).some(objectLiteralHasMethodKey)) {
-          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: name });
+    for (const [local, original] of imported) {
+      for (const call of source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(local)}\\s*\\(`, 'g'))) {
+        const args = splitArguments(scanTo(source, call.index + call[0].length, []).text);
+        if (objectLiteralHasMethodKey(args[optionsAt.get(original)] ?? '')) {
+          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: local });
         }
       }
     }

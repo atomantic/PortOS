@@ -26,7 +26,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApiRouteCatalog } from './apiRouteGraph.js';
-import { findUncalledServerRoutes, findUnmountedClientPaths, scanClientApiPaths } from '../test/helpers/clientApiPaths.js';
+import { findUncalledServerRoutes, findUnmountedClientPaths, findWrapperCallsPassingMethod, scanClientApiPaths } from '../test/helpers/clientApiPaths.js';
 import { scanServerPeerApiPaths } from '../test/helpers/serverPeerApiPaths.js';
 import { OPERATOR_SCRIPT_CALLER_FILES, ROUTE_CALLER_CLASSES, UNCALLED_ROUTE_ALLOWLIST } from './apiRouteCallerAllowlist.js';
 
@@ -65,11 +65,62 @@ const DYNAMIC_SEGMENT_SITES = [
 // What `controlFaceTime(action)` can reach: the forward check cannot see these, so pin that they stay mounted.
 const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
 
+/**
+ * Mounted methods that the scanner has reported since it started counting a literal `method:` before a spread
+ * (#23002) and that nothing calls: no client wrapper, script, agent prompt, documented external API or peer. Each
+ * sat unseen beside a live wrapper on the same path. They are handlers to remove, not callers to justify, and
+ * removing one is a breaking change under docs/FEATURE_REMOVAL.md, so this list is a backlog and not an allowlist.
+ * The uncalled, un-allowlisted set must equal it EXACTLY: a new dead route fails the suite, and a route that gains a
+ * caller or is removed must leave the list.
+ */
+const UNCALLED_ROUTE_BACKLOG = [
+  'GET /api/agents/:pid',
+  'GET /api/albums/:id',
+  'GET /api/artists/:id',
+  'GET /api/authors/:id',
+  'GET /api/brain/ideas/idealoom/lists/:id',
+  'GET /api/brain/youtube/ingests/:videoId',
+  'GET /api/calendar/accounts/:id/subcalendars',
+  'GET /api/catalog/ingredients/:id/relations',
+  'GET /api/catalog/scraps',
+  'GET /api/cos/schedule/task/:taskType',
+  'GET /api/cos/templates',
+  'PUT /api/cos/templates/:id',
+  'PUT /api/digital-twin/identity/chronotype',
+  'GET /api/fableloom/sessions/:sessionId',
+  'GET /api/git/:appId',
+  'PUT /api/imessage/blocklist',
+  'PATCH /api/loras/:filename',
+  'PUT /api/meatspace/activities/:index',
+  'POST /api/meatspace/blood',
+  'POST /api/meatspace/body',
+  'POST /api/meatspace/epigenetic',
+  'POST /api/meatspace/workouts',
+  'GET /api/music-video/:id/dev-artifacts',
+  'GET /api/music-video/:id/dev-artifacts/:artifactId',
+  'GET /api/pipeline/series/:id/seasons',
+  'GET /api/privacy/orgs/:id',
+  'GET /api/privacy/subjects/:id',
+  'GET /api/privacy/vault/:id',
+  'GET /api/prompts/variables/:key',
+  'GET /api/providers/services/:slug',
+  'DELETE /api/review/items/:id',
+  'GET /api/stacker-news/accounts/:id',
+  'DELETE /api/story-builder/:id',
+  'DELETE /api/tools/:id',
+  'GET /api/tools/:id',
+  'GET /api/tribe/people/:id',
+  'DELETE /api/usage',
+  'GET /api/writers-room/works/:id/versions/:draftId',
+  'GET /api/x/accounts/:id',
+];
+
 const allowlistEntries = Object.values(UNCALLED_ROUTE_ALLOWLIST).flat();
 const routeKey = ({ method, path }) => `${method} ${path}`;
 const expandRoutes = (routes) => routes.flatMap(({ path, methods }) =>
   methods.map((method) => ({ path, method })));
 const covers = (entry, route) => entry === route.path || entry === routeKey(route);
+const unlistedUncalled = (routes) => routes.filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey);
 
 // These are the transports actually used by the listed scripts. Parse their call
 // expressions so comments, prose, and standalone path constants cannot pass.
@@ -160,9 +211,15 @@ describe('client ↔ server API route parity', () => {
 
   it('has a client caller or a justified allowlist entry for every mounted method', () => {
     expect(
-      uncalledRoutes.filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey),
+      unlistedUncalled(uncalledRoutes).filter((key) => !UNCALLED_ROUTE_BACKLOG.includes(key)),
       'mounted methods with no production caller: delete the handler and any unused wrapper, or cite its caller in apiRouteCallerAllowlist.js',
     ).toEqual([]);
+  });
+
+  it('keeps the dead-route backlog exact: every entry is still mounted, uncalled and not allowlisted', () => {
+    expect(new Set(UNCALLED_ROUTE_BACKLOG).size, 'duplicate entries').toBe(UNCALLED_ROUTE_BACKLOG.length);
+    expect(UNCALLED_ROUTE_BACKLOG.filter((key) => !unlistedUncalled(uncalledRoutes).includes(key)),
+      'backlog entries that gained a caller, an allowlist entry or were unmounted: delete them').toEqual([]);
   });
 
   it('keeps the allowlist honest: every entry covers only mounted, uncalled methods', () => {
@@ -204,8 +261,8 @@ describe('client ↔ server API route parity', () => {
     const callSites = [...peerCallSites.filter((site) => site.file !== file), ...rescanned];
     // The rest of the module's call sites still resolve, so only the deleted caller's route goes uncalled.
     expect(rescanned.length).toBeGreaterThanOrEqual(4);
-    const uncalled = expandRoutes(findUncalledServerRoutes(catalog.routes, [...referenced, ...callSites]))
-      .filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey);
+    const uncalled = unlistedUncalled(expandRoutes(findUncalledServerRoutes(catalog.routes, [...referenced, ...callSites])))
+      .filter((key) => !UNCALLED_ROUTE_BACKLOG.includes(key));
     expect(uncalled).toEqual(['GET /api/catalog/sync']);
   });
 
@@ -297,7 +354,7 @@ describe('client ↔ server API route parity', () => {
     const probeClient = [{ path: '/api/probe-called/:p' }, { path: '/api/probe-docs/:p/:p' }];
     const uncalled = findUncalledServerRoutes(probe, probeClient);
     expect(uncalled).toEqual([{ path: '/api/definitely-uncalled-probe', methods: ['GET', 'POST'] }]);
-    expect(expandRoutes(uncalled).filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey))
+    expect(unlistedUncalled(expandRoutes(uncalled)))
       .toEqual(['GET /api/definitely-uncalled-probe', 'POST /api/definitely-uncalled-probe']);
     // An empty client scan must leave every mounted route uncalled rather than pass silently.
     expect(findUncalledServerRoutes(catalog.routes, []).length).toBeGreaterThan(1000);
@@ -379,18 +436,73 @@ describe('client ↔ server API route parity', () => {
     expect(findUncalledServerRoutes(probe, scanned.referenced)).toEqual([{ path: '/api/probe/:id', methods: ['DELETE'] }]);
   });
 
+  // `readMethod` keeps a literal `method:` over a later spread (a later key wins in JavaScript, so a spread COULD
+  // override it; `findWrapperCallsPassingMethod` below is what makes the assumption true), takes a literal that
+  // follows a spread, and gives up on a spread with no literal before it or on a computed key.
   it.each([
-    ['request(`/probe/${id}`, options)', null],
-    ["fetch(`/api/probe/${id}`, { method })", null],
-    ["request(`/probe/${id}`, { method: 'GET', ...options })", null],
-    ["request(`/probe/${id}`, { ...options, 'method': 'delete' })", 'DELETE'],
-    ["api.get(`/probe/${id}`, { method: 'DELETE' })", 'DELETE'],
-    ["api.post(`/probe/${id}`, { method: 'DELETE' })", 'POST'],
-  ])('resolves the method for %s when the transport determines it statically', (call, method) => {
+    ['request(`/probe/${id}`, options)', 'apiProbe.js', 'GET'],
+    ['request(`/probe/${id}`, options)', 'pages/Probe.jsx', null],
+    ['request(`/probe/${id}`, opts)', 'apiProbe.js', 'GET'],
+    ['request(`/probe/${id}`, { ...options })', 'apiProbe.js', null],
+    ["fetch(`/api/probe/${id}`, { method })", 'apiProbe.js', null],
+    ["request(`/probe/${id}`, { method: 'GET', ...options })", 'apiProbe.js', 'GET'],
+    ["request(`/probe/${id}`, { method: 'DELETE', ...options })", 'apiProbe.js', 'DELETE'],
+    ["request(`/probe/${id}`, { ...options, 'method': 'delete' })", 'apiProbe.js', 'DELETE'],
+    ["request(`/probe/${id}`, { method: 'DELETE', ...options, method: 'PATCH' })", 'apiProbe.js', 'PATCH'],
+    ["request(`/probe/${id}`, { method: verb, ...options })", 'apiProbe.js', null],
+    ["request(`/probe/${id}`, { method: 'DELETE', [key]: 1 })", 'apiProbe.js', null],
+    ["request(`/probe/${id}`, { method: 'DELETE', get method() { return verb; } })", 'apiProbe.js', null],
+    ["api.get(`/probe/${id}`, { method: 'DELETE' })", 'apiProbe.js', 'DELETE'],
+    ["api.post(`/probe/${id}`, { method: 'DELETE' })", 'apiProbe.js', 'POST'],
+    ["api.post(`/probe/${id}`, body, { ...options })", 'apiProbe.js', null],
+  ])('resolves the method for %s in %s as %s', (call, file, method) => {
     const probe = [{ method: 'GET', path: '/api/probe/:id' }, { method: 'DELETE', path: '/api/probe/:id' }];
-    const scanned = scanProbe({ 'apiProbe.js': `const send = (id) => ${call};` });
+    const scanned = scanProbe({ [file]: `const send = (id, options, opts) => ${call};` });
     expect(scanned.referenced).toEqual([{ path: '/api/probe/:p', method }]);
     if (method === null) expect(findUncalledServerRoutes(probe, scanned.referenced)).toEqual([]);
+  });
+
+  it('keeps a local options object unknown: only a wrapper parameter named options is forwarded', () => {
+    const scanned = scanProbe({ 'apiProbe.js': "const options = { method: 'DELETE' };\nconst send = (id) => request(`/probe/${id}`, options);" });
+    expect(scanned.referenced).toEqual([{ path: '/api/probe/:p', method: null }]);
+  });
+
+  it('reports a DELETE handler beside a PATCH-only wrapper that spreads options (#23002)', () => {
+    const probe = [{ method: 'PATCH', path: '/api/probe/:id' }, { method: 'DELETE', path: '/api/probe/:id' }, { method: 'GET', path: '/api/probe/:id' }];
+    const scanned = scanProbe({
+      'apiProbe.js': [
+        "export const patchProbe = (id, data, options = {}) => request(`/probe/${id}`, { method: 'PATCH', body: JSON.stringify(data), ...options });",
+        'export const getProbe = (id, options) => request(`/probe/${id}`, options);',
+      ].join('\n'),
+      'pages/Probe.jsx': "import { patchProbe, getProbe } from '../services/apiProbe';\nexport const run = () => [patchProbe, getProbe];",
+    });
+    expect(findUncalledServerRoutes(probe, scanned.referenced)).toEqual([{ path: '/api/probe/:id', methods: ['DELETE'] }]);
+  });
+
+  it('finds a wrapper caller that passes its own method, and only that (the guard behind the literal-method rule)', () => {
+    const sources = {
+      'services/apiProbe.js': [
+        'export const patchProbe = (id, data, options = {}) => request(`/probe/${id}`, { method: "PATCH", ...options });',
+        'export function getProbe(id, options) { return request(`/probe/${id}`, options); }',
+        'export const mergeProbe = (id, data) => request(`/probe/${id}/merge`, { method: "POST", body: JSON.stringify(data) });',
+      ].join('\n'),
+      'components/Bad.jsx': [
+        "import { patchProbe, getProbe as load, mergeProbe } from '../services/apiProbe';",
+        "import { helper } from '../lib/helper';",
+        "const a = () => patchProbe(id, data, { method: 'DELETE' });",
+        "const b = () => load(id, { 'method': 'POST', silent: true });",
+        "const c = () => helper(id, { method: 'DELETE' });",
+        "const d = () => patchProbe(id, { method: 'squash' }, { silent: true });",
+        "const e = () => patchProbe(id, data, { silent: true, headers: { method: 'x' } });",
+        "const f = () => mergeProbe(id, { method: 'squash' });",
+      ].join('\n'),
+    };
+    expect(findWrapperCallsPassingMethod({ sources }).map(({ call, line }) => `${call}:${line}`)).toEqual(['patchProbe:3', 'load:4']);
+  });
+
+  it('has no client call site that passes a method to a service wrapper', () => {
+    expect(findWrapperCallsPassingMethod({ repoRoot: REPO_ROOT }),
+      'a wrapper caller overrides the wrapper method through options; add a dedicated wrapper instead').toEqual([]);
   });
 
   it('does not let a component literal reach the forward check, and reads no unresolved site from one', () => {
