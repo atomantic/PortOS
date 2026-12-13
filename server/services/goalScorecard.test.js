@@ -20,7 +20,17 @@ function getTempRoot() {
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => getTempRoot() }));
 
+// computeWeeklyScorecard reads the timeline and the user's timezone; both are
+// stubbed so the test controls which events fall in which local week.
+const stub = vi.hoisted(() => ({ timezone: 'UTC', events: [] }));
+vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => stub.timezone }));
+vi.mock('./humanActivity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  forEachEventPage: async (_range, onPage) => { await onPage(stub.events); },
+}));
+
 import {
+  computeWeeklyScorecard,
   shiftIsoDate,
   isoWeekStart,
   weekRangeUtc,
@@ -428,5 +438,43 @@ describe('goalScorecard strict reads (#4115)', () => {
     expect(await getRuleOverrides()).toEqual({});
     expect(await getScorecard()).toEqual({ available: false, reason: 'not_computed' });
     expect((await getEffectiveRules()).rules).toEqual([]);
+  });
+});
+
+describe('computeWeeklyScorecard week-start setting', () => {
+  const INSIGHTS = () => join(getTempRoot(), 'insights');
+
+  beforeEach(() => {
+    rmSync(getTempRoot(), { recursive: true, force: true });
+    mkdirSync(INSIGHTS(), { recursive: true });
+    stub.timezone = 'UTC';
+    stub.events = [];
+  });
+
+  it('buckets by the saved weekStartsOn: a Sunday start keeps Sunday and Monday in one week', async () => {
+    stub.events = [
+      ev({ happenedAt: '2026-07-05T12:00:00.000Z' }), // Sunday
+      ev({ happenedAt: '2026-07-06T12:00:00.000Z' }), // Monday
+    ];
+    await updateSettings({ weekStartsOn: 7 });
+    const sunday = await computeWeeklyScorecard({ weekStart: '2026-07-08' });
+    expect(sunday.weekStart).toBe('2026-07-05');
+    expect(sunday.totals.eventCount).toBe(2);
+
+    await updateSettings({ weekStartsOn: 1 });
+    const monday = await computeWeeklyScorecard({ weekStart: '2026-07-08' });
+    expect(monday.weekStart).toBe('2026-07-06');
+    expect(monday.totals.eventCount).toBe(1);
+  });
+
+  it('assigns events to weeks by the user local date, not the UTC date', async () => {
+    stub.timezone = 'America/Los_Angeles';
+    // 05:00Z on Monday is still Sunday evening in Los Angeles: previous Monday-start week.
+    stub.events = [ev({ happenedAt: '2026-07-06T05:00:00.000Z' })];
+    const prior = await computeWeeklyScorecard({ weekStart: '2026-06-29' });
+    expect(prior.weekStart).toBe('2026-06-29');
+    expect(prior.totals.eventCount).toBe(1);
+    const current = await computeWeeklyScorecard({ weekStart: '2026-07-06' });
+    expect(current.totals.eventCount).toBe(0);
   });
 });
