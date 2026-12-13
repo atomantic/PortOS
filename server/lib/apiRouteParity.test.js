@@ -70,10 +70,12 @@ const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
  * (#23002) and that nothing calls: no client wrapper, script, agent prompt, documented external API or peer. Each
  * sat unseen beside a live wrapper on the same path. They are handlers to remove, not callers to justify, and
  * removing one is a breaking change under docs/FEATURE_REMOVAL.md, so this list is a backlog and not an allowlist.
+ * The removal step is handed to #23075 and #23076, which each delete their own contiguous block below.
  * The uncalled, un-allowlisted set must equal it EXACTLY: a new dead route fails the suite, and a route that gains a
  * caller or is removed must leave the list.
  */
 const UNCALLED_ROUTE_BACKLOG = [
+  // GET entries: tracked in #23075 (allowlist the ones agents or peers use, remove the rest).
   'GET /api/agents/:pid',
   'GET /api/albums/:id',
   'GET /api/artists/:id',
@@ -85,17 +87,8 @@ const UNCALLED_ROUTE_BACKLOG = [
   'GET /api/catalog/scraps',
   'GET /api/cos/schedule/task/:taskType',
   'GET /api/cos/templates',
-  'PUT /api/cos/templates/:id',
-  'PUT /api/digital-twin/identity/chronotype',
   'GET /api/fableloom/sessions/:sessionId',
   'GET /api/git/:appId',
-  'PUT /api/imessage/blocklist',
-  'PATCH /api/loras/:filename',
-  'PUT /api/meatspace/activities/:index',
-  'POST /api/meatspace/blood',
-  'POST /api/meatspace/body',
-  'POST /api/meatspace/epigenetic',
-  'POST /api/meatspace/workouts',
   'GET /api/music-video/:id/dev-artifacts',
   'GET /api/music-video/:id/dev-artifacts/:artifactId',
   'GET /api/pipeline/series/:id/seasons',
@@ -104,15 +97,25 @@ const UNCALLED_ROUTE_BACKLOG = [
   'GET /api/privacy/vault/:id',
   'GET /api/prompts/variables/:key',
   'GET /api/providers/services/:slug',
-  'DELETE /api/review/items/:id',
   'GET /api/stacker-news/accounts/:id',
-  'DELETE /api/story-builder/:id',
-  'DELETE /api/tools/:id',
   'GET /api/tools/:id',
   'GET /api/tribe/people/:id',
-  'DELETE /api/usage',
   'GET /api/writers-room/works/:id/versions/:draftId',
   'GET /api/x/accounts/:id',
+  // Mutating entries: tracked in #23076 (wire the missing controls, remove the redundant handlers).
+  'PUT /api/cos/templates/:id',
+  'PUT /api/digital-twin/identity/chronotype',
+  'PUT /api/imessage/blocklist',
+  'PATCH /api/loras/:filename',
+  'PUT /api/meatspace/activities/:index',
+  'POST /api/meatspace/blood',
+  'POST /api/meatspace/body',
+  'POST /api/meatspace/epigenetic',
+  'POST /api/meatspace/workouts',
+  'DELETE /api/review/items/:id',
+  'DELETE /api/story-builder/:id',
+  'DELETE /api/tools/:id',
+  'DELETE /api/usage',
 ];
 
 const allowlistEntries = Object.values(UNCALLED_ROUTE_ALLOWLIST).flat();
@@ -485,9 +488,12 @@ describe('client ↔ server API route parity', () => {
         'export const patchProbe = (id, data, options = {}) => request(`/probe/${id}`, { method: "PATCH", ...options });',
         'export function getProbe(id, options) { return request(`/probe/${id}`, options); }',
         'export const mergeProbe = (id, data) => request(`/probe/${id}/merge`, { method: "POST", body: JSON.stringify(data) });',
+        'export const sameFile = (id, options) => getProbe(id, { method: "DELETE" });',
+        'export const passThrough = (id, options) => getProbe(id, { silent: true, ...options });',
       ].join('\n'),
       'components/Bad.jsx': [
         "import { patchProbe, getProbe as load, mergeProbe } from '../services/apiProbe';",
+        "import * as probes from '../services/apiProbe';",
         "import { helper } from '../lib/helper';",
         "const a = () => patchProbe(id, data, { method: 'DELETE' });",
         "const b = () => load(id, { 'method': 'POST', silent: true });",
@@ -495,9 +501,21 @@ describe('client ↔ server API route parity', () => {
         "const d = () => patchProbe(id, { method: 'squash' }, { silent: true });",
         "const e = () => patchProbe(id, data, { silent: true, headers: { method: 'x' } });",
         "const f = () => mergeProbe(id, { method: 'squash' });",
+        "const g = () => probes.getProbe(id, { method: 'DELETE' });",
+        "const o = { method: 'DELETE' };",
+        "const h = () => patchProbe(id, data, o);",
+        "const spreadOptions = { ...o, silent: true };",
+        "const i = () => patchProbe(id, data, { ...spreadOptions });",
+        "const j = () => patchProbe(id, data, { silent: true, ...options });",
+        "const k = () => patchProbe(id, data, unknownOptions);",
+        "const l = () => patchProbe(id, data, { silent: true });",
       ].join('\n'),
     };
-    expect(findWrapperCallsPassingMethod({ sources }).map(({ call, line }) => `${call}:${line}`)).toEqual(['patchProbe:3', 'load:4']);
+    // Named import (a, b, h, i), namespace import (g) and a same-module call (apiProbe.js:4); the call name is the wrapper's.
+    expect(findWrapperCallsPassingMethod({ sources }).map(({ file, call, line }) => `${file.split('/').pop()}:${call}:${line}`).sort()).toEqual([
+      'Bad.jsx:getProbe:10', 'Bad.jsx:getProbe:5', 'Bad.jsx:patchProbe:12', 'Bad.jsx:patchProbe:14', 'Bad.jsx:patchProbe:4',
+      'apiProbe.js:getProbe:4',
+    ]);
   });
 
   it('has no client call site that passes a method to a service wrapper', () => {

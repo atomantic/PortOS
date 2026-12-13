@@ -395,7 +395,8 @@ function foldReferencedLiteral(literal, context) {
 /**
  * A missing options argument uses the transport default. Later properties override earlier ones, so a
  * spread after a literal `method:` could in theory replace it; the scanner keeps the literal because
- * `findWrapperCallsPassingMethod` guarantees no wrapper caller supplies a `method`. A spread with no
+ * `findWrapperCallsPassingMethod` proves, for named and namespace imports and same-module calls, that no caller
+ * supplies a `method` through an options argument it can resolve. A spread with no
  * literal method before it, a computed key or a method-named accessor leaves the method unknown.
  */
 function readMethod(options, defaultMethod) {
@@ -777,14 +778,28 @@ export function scanClientApiPaths({ repoRoot, sources } = {}) {
   return { paths, unresolved, referenced };
 }
 
-/** True when an object literal argument names `method` as one of its own keys. */
-function objectLiteralHasMethodKey(argument) {
+/**
+ * True when an options argument is provably carrying a request method: an object literal with its own `method`
+ * key or a computed key, or a bare identifier or spread operand that the same file declares as such an object
+ * literal (`const o = { method: 'DELETE' }`). A value the file cannot resolve (a parameter, a call, an import)
+ * is not reported: nearly every caller passes one (`options`, `ownWrite()`), and flagging them all would bury
+ * the real cases, so that shape stays a documented gap of the guard.
+ */
+function optionsMayCarryMethod(argument, source, depth = 0) {
+  if (!argument || depth > 6) return false;
+  if (/^[A-Za-z_$][\w$]*$/.test(argument)) {
+    const declaration = source.match(new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(argument)}\\s*=\\s*(?=\\{)`));
+    if (!declaration) return false;
+    const { text } = scanTo(source, declaration.index + declaration[0].length, [';', '\n']);
+    return optionsMayCarryMethod(text.trim(), source, depth + 1);
+  }
   if (!argument.startsWith('{')) return false;
   const { text, end } = scanTo(argument, 1, []);
   if (argument[end] !== '}') return false;
   return splitArguments(text).some((property) => {
+    if (property.startsWith('...')) return optionsMayCarryMethod(property.slice(3).trim(), source, depth + 1);
     const name = scanTo(property, 0, [':', '(']).text.trim().replace(/^(?:(?:get|set|async)\s+)/, '');
-    return name === 'method' || stringLiteralValue(name) === 'method';
+    return name === 'method' || stringLiteralValue(name) === 'method' || name.startsWith('[');
   });
 }
 
@@ -804,12 +819,16 @@ function wrapperOptionsIndexes(files) {
 }
 
 /**
- * Client call sites that pass `method` inside the options object handed to a service wrapper
- * (`updateThing(id, { method: 'DELETE' })`). `readMethod` keeps a wrapper's literal method over a
- * later `...options` spread and treats a forwarded `options` as the transport default; both are
- * only sound while no caller overrides the method, so this is the guard that makes them true.
- * Only the argument in the wrapper's own `options`/`opts` position counts: a `method` key in a data
- * argument (`mergePullRequest(id, { method: 'squash' })`) is a payload field, not a transport override.
+ * Client call sites that may override a service wrapper's method through its options argument
+ * (`updateThing(id, { method: 'DELETE' })`). `readMethod` keeps a wrapper's literal method over a later
+ * `...options` spread and treats a forwarded `options` as the transport default; both are only sound while no
+ * caller supplies a `method`. Checked call shapes: a wrapper brought in by a named import (aliases included), a
+ * namespace import (`ns.wrapper(`) and a call inside the wrapper's own services module. In each, the argument in
+ * the wrapper's `options`/`opts` position must not be an object literal with a `method` or computed key, either
+ * written inline, spread in, or held by a variable the same file declares as one. A value the file cannot resolve
+ * (a parameter, a call result) is not reported, because nearly every caller passes one. Only that
+ * position counts: a `method` key in a data argument (`mergePullRequest(id, { method: 'squash' })`) is a payload
+ * field. Not checked: methods on factory-built wrapper objects (`createXApi(...)` results).
  * `sources` injects `{ 'services/apiThing.js': '...', 'components/Panel.jsx': '...' }`.
  */
 export function findWrapperCallsPassingMethod({ repoRoot, sources } = {}) {
@@ -818,21 +837,39 @@ export function findWrapperCallsPassingMethod({ repoRoot, sources } = {}) {
     : listClientSourceFiles(repoRoot).map((file) => [file, readFileSync(join(repoRoot, CLIENT_SRC_DIR, file), 'utf8')]))
     .map(([file, source]) => [file, stripComments(source)]);
   const optionsAt = wrapperOptionsIndexes(files);
+  const declaredIn = new Map();
+  for (const [file, source] of files) {
+    if (!isScannedWrapper(file)) continue;
+    for (const name of optionsAt.keys()) {
+      if (new RegExp(`\\bexport\\s+(?:const|(?:async\\s+)?function)\\s+${escapeRegExp(name)}\\b`).test(source)) declaredIn.set(name, file);
+    }
+  }
   const found = [];
   for (const [file, source] of files) {
-    const imported = new Map();
+    // Call pattern per local spelling -> the wrapper name it stands for.
+    const spellings = new Map();
     for (const [, names, module] of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
       if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) continue;
       for (const part of names.split(',')) {
         const [original, local = original] = part.trim().split(/\s+as\s+/);
-        if (optionsAt.has(original)) imported.set(local, original);
+        if (optionsAt.has(original)) spellings.set(`(?<![.\\w$])${escapeRegExp(local)}`, original);
       }
     }
-    for (const [local, original] of imported) {
-      for (const call of source.matchAll(new RegExp(`(?<![.\\w$])${escapeRegExp(local)}\\s*\\(`, 'g'))) {
+    for (const [, namespace, module] of source.matchAll(/\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*['"]([^'"]+)['"]/g)) {
+      if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) continue;
+      for (const name of optionsAt.keys()) spellings.set(`(?<![\\w$.])${escapeRegExp(namespace)}\\.${escapeRegExp(name)}`, name);
+    }
+    if (isScannedWrapper(file)) {
+      for (const [name, declaringFile] of declaredIn) if (declaringFile === file) spellings.set(`(?<![.\\w$])${escapeRegExp(name)}`, name);
+    }
+    for (const [pattern, name] of spellings) {
+      const sameModule = declaredIn.get(name) === file;
+      for (const call of source.matchAll(new RegExp(`${pattern}\\s*\\(`, 'g'))) {
+        // The wrapper's own declaration also matches `name(`: it has parameters, never an options value.
+        if (sameModule && /\b(?:function\s+|const\s+)[\w$]*\s*$/.test(source.slice(Math.max(0, call.index - 12), call.index + 1))) continue;
         const args = splitArguments(scanTo(source, call.index + call[0].length, []).text);
-        if (objectLiteralHasMethodKey(args[optionsAt.get(original)] ?? '')) {
-          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: local });
+        if (optionsMayCarryMethod(args[optionsAt.get(name)] ?? '', source)) {
+          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: name });
         }
       }
     }
