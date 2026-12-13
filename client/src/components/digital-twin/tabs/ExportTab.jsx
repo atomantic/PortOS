@@ -161,7 +161,9 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
                     onChange={() => setSelectedFormat(format.id)}
                     // onClick, not onChange: re-activating the already-checked
                     // format fires no change but still dismisses the result.
+                    // Chromium sends no click for Space on a checked radio.
                     onClick={() => setExportResult(null)}
+                    onKeyDown={(e) => { if (e.key === ' ') setExportResult(null); }}
                     className="sr-only"
                   />
                   <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${

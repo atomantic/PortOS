@@ -86,5 +86,12 @@ describe('ExportTab', () => {
     await user.click(json);
     expect(json).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+
+    // Keyboard reactivation (Space on the checked radio) dismisses it too.
+    await user.click(screen.getByRole('button', { name: 'Generate Export' }));
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
+    fireEvent.keyDown(json, { key: ' ' });
+    expect(json).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
   });
 });
