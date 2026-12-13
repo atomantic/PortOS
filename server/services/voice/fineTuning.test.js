@@ -62,7 +62,9 @@ const {
   getFineTuningJobStatus,
   cancelFineTuningJob,
   promoteCheckpoint,
+  stopFineTuningForShutdown,
 } = await import('./fineTuning.js');
+const { markHostShuttingDown, resetHostShutdownFlagForTests } = await import('../../lib/hostShutdown.js');
 
 const PROFILE = {
   id: 'voice-profile-ft',
@@ -409,6 +411,23 @@ describe('fineTuning', () => {
     expect(record.error).toBe('Cancelled by user');
     expect(record.checkpoints).toHaveLength(1);
     expect((await getFineTuningJobStatus(startRes.jobId, PROFILE.id)).status).toBe('cancelled');
+  });
+
+  it('stops a live trainer for host shutdown, records it as interrupted and refuses new runs', async () => {
+    await seedSourceAudio();
+    queryMock.mockResolvedValue({ rows: [{ data: PROFILE, version: 1 }] });
+    const child = useScriptedRunner();
+    const { jobId } = await startFineTuningJob({ profileId: PROFILE.id });
+
+    markHostShuttingDown();
+    try {
+      await stopFineTuningForShutdown();
+      expect(child().kill).toHaveBeenCalledWith('SIGTERM');
+      expect(await drainJobRecord(jobId)).toMatchObject({ status: 'interrupted' });
+      await expect(startFineTuningJob({ profileId: PROFILE.id })).rejects.toMatchObject({ status: 503 });
+    } finally {
+      resetHostShutdownFlagForTests();
+    }
   });
 
   it('reports an abnormal exit by its code, or by the signal that killed it', async () => {

@@ -24,6 +24,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { PATHS } from '../../lib/paths.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import {
@@ -69,6 +71,9 @@ const AUDIO_FILE_RE = /\.(wav|mp3|flac|m4a)$/i;
 const STDERR_TAIL_BYTES = 8192;
 const WITHDRAWAL_TERM_GRACE_MS = 8_000;
 const WITHDRAWAL_CLOSE_TIMEOUT_MS = WITHDRAWAL_TERM_GRACE_MS + 2_000;
+// Both fit inside the host's 10s shutdown ceiling.
+const SHUTDOWN_TERM_GRACE_MS = 1_000;
+const SHUTDOWN_CLOSE_TIMEOUT_MS = SHUTDOWN_TERM_GRACE_MS + 1_000;
 // Training frames arrive every optimizer step; the UI only needs a progress
 // tick, so step progress is pushed at most this often. Status changes and
 // sealed checkpoints are always pushed immediately.
@@ -78,6 +83,10 @@ const MAX_LISTED_JOBS = 20;
 // A `running` sidecar with no live process is a run the server lost on
 // restart: its child is gone, so it can neither progress nor be cancelled.
 const INTERRUPTED_ERROR = 'Training stopped when the server restarted';
+const interruptedOutcome = () => ({ status: 'interrupted', error: INTERRUPTED_ERROR, completedAt: new Date().toISOString() });
+const assertHostRunning = () => {
+  if (isHostShuttingDown()) throw new ServerError('PortOS is shutting down.', { status: 503, code: 'HOST_SHUTTING_DOWN' });
+};
 // The one reason a checkpoint is refused promotion; shown beside the disabled
 // Promote control and returned as the 409 message.
 const UNVERIFIED_CHECKPOINT_REASON = 'Checkpoint was not produced by a supported training adapter';
@@ -314,6 +323,7 @@ export async function startFineTuningJob({
   checkpointInterval = 50,
   baseModel = DEFAULT_CLONE_MODEL,
 } = {}) {
+  assertHostRunning();
   const validation = await validateFineTuningDataset(profileId);
   if (!validation.ready) {
     throw new ServerError(`Dataset not ready: ${validation.issues.join('; ')}`, {
@@ -352,6 +362,7 @@ export async function startFineTuningJob({
 }
 
 async function launchFineTuningJob({ profile, validation, python, trainingAdapter, baseModel, epochs, checkpointInterval }) {
+  assertHostRunning();
   assertNoRunningJob(profile.id);
   const dataset = buildTrainingDataset(profile, validation.sourceDir);
   const jobId = randomUUID();
@@ -398,6 +409,13 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
     '--checkpoint-interval', String(checkpointInterval),
     '--model-id', baseModel,
   ];
+
+  // Shutdown landed while the record was being written: start no trainer.
+  if (isHostShuttingDown()) {
+    if (jobState.status === 'running') Object.assign(jobState, interruptedOutcome());
+    finalizeJob(jobState);
+    assertHostRunning();
+  }
 
   // Canceled while its record was being written: no trainer was started.
   if (jobState.status !== 'running') {
@@ -484,7 +502,10 @@ async function launchFineTuningJob({ profile, validation, python, trainingAdapte
   // otherwise land a user cancel on disk as 'failed'.
   const settle = (outcome) => {
     if (jobState.status === 'running') {
-      Object.assign(jobState, outcome, { completedAt: new Date().toISOString() });
+      // A trainer signalled along with the server was interrupted, not broken.
+      Object.assign(jobState, isHostShuttingDown() && outcome.status === 'failed'
+        ? interruptedOutcome()
+        : { ...outcome, completedAt: new Date().toISOString() });
     }
     finalizeJob(jobState);
   };
@@ -573,7 +594,7 @@ export function cancelFineTuningJob(jobId, profileId) {
   return { ok: true, jobId, status: job.status, job: publicJob(job) };
 }
 
-async function stopWithdrawnTrainer(job) {
+async function stopTrainer(job, { graceMs, timeoutMs }) {
   const child = job.child;
   if (!child || job.finalized) return;
 
@@ -587,10 +608,10 @@ async function stopWithdrawnTrainer(job) {
       timeout = setTimeout(() => reject(new ServerError('Voice trainer did not stop. Retry deleting the profile.', {
         status: 503,
         code: 'VOICE_TRAINER_STOP_TIMEOUT',
-      })), WITHDRAWAL_CLOSE_TIMEOUT_MS);
+      })), timeoutMs);
       escalation = killWithEscalation(child, {
         label: 'voice fine-tune',
-        delayMs: WITHDRAWAL_TERM_GRACE_MS,
+        delayMs: graceMs,
         stillRunning: () => !job.finalized,
       });
     });
@@ -607,11 +628,26 @@ export async function cancelActiveJobsForProfile(profileId) {
   for (const job of jobs) job.withdrawn = true;
 
   await Promise.all(jobs.map(async (job) => {
-    await stopWithdrawnTrainer(job);
+    await stopTrainer(job, { graceMs: WITHDRAWAL_TERM_GRACE_MS, timeoutMs: WITHDRAWAL_CLOSE_TIMEOUT_MS });
     await job.persistChain;
     activeJobs.delete(job.id);
   }));
 }
+
+/**
+ * Stop every live trainer before the host exits, so none keeps the GPU or writes
+ * checkpoints for a run the next boot reports as interrupted.
+ */
+export async function stopFineTuningForShutdown() {
+  await Promise.all([...activeJobs.values()].filter(job => !job.finalized).map(async (job) => {
+    if (job.status === 'running') Object.assign(job, interruptedOutcome());
+    await stopTrainer(job, { graceMs: SHUTDOWN_TERM_GRACE_MS, timeoutMs: SHUTDOWN_CLOSE_TIMEOUT_MS })
+      .catch(() => console.error(`❌ Fine-tune ${job.id} trainer did not stop before shutdown`));
+    await job.persistChain;
+  }));
+}
+
+registerShutdownHook('voiceFineTuning:stop', stopFineTuningForShutdown);
 
 /**
  * Explicitly promote a selected checkpoint to the character's voice profile.
