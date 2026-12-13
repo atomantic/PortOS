@@ -27,7 +27,7 @@ import { buildCalendarSubcalendarClause, buildPersonMatchIndex, matchPeople, nor
 import { toUserDayKey } from '../lib/activeDays.js';
 import { getUserTimezone } from './userTimezone.js';
 import { emitToOperators } from './socketIo.js';
-import { invalidateUnansweredThreadsCache } from './tribeOutreach.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreachCache.js';
 
 // Unanswered-thread detection resolves handles through Tribe people and rings and
 // is cached, so every Tribe change must drop it or the re-read gets the old verdict.

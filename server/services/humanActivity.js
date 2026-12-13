@@ -29,7 +29,7 @@ import { getLocalParts, localDayRangeUtc, todayInTimezone, resolveEventInstant, 
 import { getUserTimezone } from './userTimezone.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { emitToOperators } from './socketIo.js';
-import { invalidateUnansweredThreadsCache } from './tribeOutreach.js';
+import { invalidateUnansweredThreadsCache } from './tribeOutreachCache.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid } from '../lib/gmailThreadKey.js';
 
