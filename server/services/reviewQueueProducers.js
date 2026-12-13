@@ -546,7 +546,7 @@ const PRODUCERS = [
         operations: completed
           ? [{ id: 'reopen', label: 'Reopen', available: true }]
           : [{ id: 'complete', label: 'Complete', available: true }],
-        meta: { status: item.status, reviewItemId: item.id },
+        meta: { status: item.status, reviewItemId: item.id, description: item.description || '' },
       };
     },
   },
