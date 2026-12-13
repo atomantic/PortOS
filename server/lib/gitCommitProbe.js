@@ -2,7 +2,7 @@
  * Run-window git probes: machine-checkable "what did this run leave behind?" primitives.
  *
  * They answer `did it
- * commit anything?` (the success criterion, by committer date) and `what did it commit?` (the
+ * commit anything?` (the success criterion, by committer date and identity) and `what did it commit?` (the
  * accumulated diff the goal-fidelity review reads, which also excludes absorbed upstream history that
  * dates alone can't attribute). Lives in `server/lib/` because several agent paths (finalize, run
  * completion, runner completion, orphan recovery) share the answer.
@@ -12,22 +12,42 @@ import { execGit } from './execGit.js';
 import { resolveRemoteDefaultRef } from './primaryCheckoutGuard.js';
 
 /**
- * Count commits reachable from HEAD whose COMMITTER date falls inside the run window. Commits the
- * agent created or rewrote are stamped now, while commits merely pulled from the remote keep their
- * older committer date, so they don't count as this agent's work.
+ * The email this run's commits carry as COMMITTER: the explicit one when the caller knows the spawn
+ * identity (`GIT_COMMITTER_EMAIL` from forgeAuth.js), else the checkout's effective `user.email`.
+ * Null when neither resolves, which makes the probe answer "unknown".
+ */
+async function resolveCommitterEmail(workspacePath, committerEmail) {
+  if (typeof committerEmail === 'string' && committerEmail.trim()) return committerEmail.trim();
+  const result = await execGit(['config', '--get', 'user.email'], workspacePath, { ignoreExitCode: true, timeout: 10_000 })
+    .catch(() => null);
+  const email = result?.exitCode === 0 ? result.stdout.trim() : '';
+  return email || null;
+}
+
+/**
+ * Count commits reachable from HEAD that fall inside the run window AND were committed by the run's
+ * own identity. The date alone is not attribution: a merge or squash commit the code host creates
+ * carries the merge time as its committer date, so history pulled into a shared checkout during the
+ * window would otherwise read as this agent's work. Commits the agent creates, amends or rebases are
+ * stamped now with its own committer identity and still count.
  *
- * Returns null when Git cannot establish a count. Only a successful count proves zero.
+ * Returns null when Git cannot establish a count or no committer identity resolves. Only a
+ * successful count proves zero.
  *
  * @param {string} workspacePath
  * @param {number} sinceMs - epoch ms marking the start of the run window
+ * @param {Object} [options]
+ * @param {string} [options.committerEmail] - the run's committer email when the spawn env set one
  * @returns {Promise<number|null>}
  */
-export async function commitsSince(workspacePath, sinceMs) {
+export async function commitsSince(workspacePath, sinceMs, { committerEmail } = {}) {
   if (!workspacePath || typeof workspacePath !== 'string' || !Number.isFinite(sinceMs)) return null;
   const since = new Date(sinceMs);
   if (Number.isNaN(since.getTime())) return null;
+  const email = await resolveCommitterEmail(workspacePath, committerEmail);
+  if (!email) return null;
   const result = await execGit(
-    ['rev-list', '--count', `--since=${since.toISOString()}`, 'HEAD'],
+    ['rev-list', '--count', `--since=${since.toISOString()}`, '--fixed-strings', '--regexp-ignore-case', `--committer=<${email}>`, 'HEAD'],
     workspacePath,
     { ignoreExitCode: true, timeout: 10_000 },
   ).catch(() => null);
@@ -51,8 +71,8 @@ export function toEpochMs(startedAt) {
 }
 
 /** Did this run leave a commit behind? null preserves an unavailable count. */
-export async function committedDuringRun(workspacePath, sinceMs) {
-  const count = await commitsSince(workspacePath, sinceMs);
+export async function committedDuringRun(workspacePath, sinceMs, options) {
+  const count = await commitsSince(workspacePath, sinceMs, options);
   return count === null ? null : count > 0;
 }
 

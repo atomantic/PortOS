@@ -14,6 +14,7 @@ import { commitsSince, committedDuringRun, runWindowDiff, toEpochMs } from './gi
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from './gitTestRepo.js';
 
 const SINCE = Date.parse('2026-08-08T18:23:30.000Z');
+const CE = { committerEmail: 'agent@example.com' };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -21,11 +22,11 @@ beforeEach(() => {
 });
 
 describe('commitsSince (#3637)', () => {
-  it('counts commits inside the run window, scoped by committer date', async () => {
+  it('counts commits inside the run window, scoped by committer date and identity', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '2\n', stderr: '' });
-    expect(await commitsSince('/tmp/ws', SINCE)).toBe(2);
+    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBe(2);
     expect(execGit).toHaveBeenCalledWith(
-      ['rev-list', '--count', '--since=2026-08-08T18:23:30.000Z', 'HEAD'],
+      ['rev-list', '--count', '--since=2026-08-08T18:23:30.000Z', '--fixed-strings', '--regexp-ignore-case', '--committer=<agent@example.com>', 'HEAD'],
       '/tmp/ws',
       { ignoreExitCode: true, timeout: 10_000 }
     );
@@ -33,24 +34,24 @@ describe('commitsSince (#3637)', () => {
 
   it('is 0 when nothing was committed during the run', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '0\n', stderr: '' });
-    expect(await commitsSince('/tmp/ws', SINCE)).toBe(0);
+    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBe(0);
   });
 
   // A repo with no commits yet makes `rev-list HEAD` exit non-zero with an empty
   // stdout — parsing that as work would launder a no-op run into a success.
   it('is unknown on a non-zero git exit (no HEAD / broken checkout)', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 128, stdout: '', stderr: 'bad revision' });
-    expect(await commitsSince('/tmp/ws', SINCE)).toBeNull();
+    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBeNull();
   });
 
   it('is unknown (never throws) when execGit rejects', async () => {
     vi.mocked(execGit).mockRejectedValue(new Error('timed out'));
-    expect(await commitsSince('/tmp/ws', SINCE)).toBeNull();
+    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBeNull();
   });
 
   it('is unknown for unparseable output', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '1invalid\n', stderr: '' });
-    expect(await commitsSince('/tmp/ws', SINCE)).toBeNull();
+    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBeNull();
   });
 
   it('is unknown for a bad path or a non-finite timestamp without touching git', async () => {
@@ -75,7 +76,7 @@ describe('commitsSince (#3637)', () => {
   // and this runs on the agent-completion path, so the tighter bound is explicit.
   it('bounds the git call at 10s rather than taking execGit’s 30s default', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '0\n', stderr: '' });
-    await commitsSince('/tmp/ws', SINCE);
+    await commitsSince('/tmp/ws', SINCE, CE);
     expect(execGit).toHaveBeenCalledWith(expect.anything(), '/tmp/ws', { ignoreExitCode: true, timeout: 10_000 });
   });
 });
@@ -108,12 +109,12 @@ describe('toEpochMs (#3637)', () => {
 describe('committedDuringRun (#3637)', () => {
   it('is true when the run left at least one commit behind', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '1\n', stderr: '' });
-    expect(await committedDuringRun('/tmp/ws', SINCE)).toBe(true);
+    expect(await committedDuringRun('/tmp/ws', SINCE, CE)).toBe(true);
   });
 
   it('is false when the run committed nothing', async () => {
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '0\n', stderr: '' });
-    expect(await committedDuringRun('/tmp/ws', SINCE)).toBe(false);
+    expect(await committedDuringRun('/tmp/ws', SINCE, CE)).toBe(false);
   });
 });
 
