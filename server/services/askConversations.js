@@ -200,6 +200,17 @@ export function createConversation({ mode = 'ask', title = '', requestedId } = {
   });
 }
 
+/** Removes one turn (a refused question) under the same lock as `appendTurn`; returns the conversation, or null when it is gone. */
+export function removeTurn(conversationId, turnId) {
+  return queueConversationWrite(conversationId, async () => {
+    const conv = await readConversation(conversationId);
+    if (!conv) return null;
+    conv.turns = (conv.turns || []).filter((t) => t.id !== turnId);
+    await atomicWrite(pathFor(conversationId), conv, { mode: 0o600, dirMode: 0o700 });
+    return conv;
+  });
+}
+
 export function appendTurn(conversationId, turn) {
   return queueConversationWrite(conversationId, () => appendTurnUnlocked(conversationId, turn));
 }

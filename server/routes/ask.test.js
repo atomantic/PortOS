@@ -9,6 +9,7 @@ vi.mock('../services/askConversations.js', () => ({
   getConversation: vi.fn(),
   createConversation: vi.fn(),
   appendTurn: vi.fn(),
+  removeTurn: vi.fn(),
   deleteConversation: vi.fn(),
   setPromoted: vi.fn(),
   recordTurnPromotion: vi.fn(),
@@ -440,6 +441,29 @@ describe('POST /api/ask (streaming happy path)', () => {
     expect(res.text).toContain('"turnsOmitted":2');
     const assistantCall = convs.appendTurn.mock.calls.find((c) => c[1].role === 'assistant');
     expect(assistantCall[1].context).toEqual({ turnsSent: 12, turnsOmitted: 2 });
+  });
+
+  it('drops the saved question and forwards the code when the prompt is over the model window', async () => {
+    const prior = [{ id: 'p0', role: 'user', content: 'earlier' }, { id: 'p1', role: 'assistant', content: 'reply' }];
+    convs.getConversation.mockResolvedValue({ id: 'ask_lwgnewabc_abcdef00', mode: 'ask', turns: prior });
+    convs.appendTurn.mockImplementation((id, turn) => Promise.resolve({
+      conversation: { id, mode: 'ask', turns: [...prior, { ...turn, id: 'q' }] },
+      turn: { ...turn, id: 'q' },
+    }));
+    convs.removeTurn.mockResolvedValue({ id: 'ask_lwgnewabc_abcdef00', turns: prior });
+    svc.runAsk.mockImplementation(async function* () {
+      yield { type: 'error', error: 'Ask prompt is 99999 characters, over the 20000-character budget', code: 'PIPELINE_CONTENT_OVER_WINDOW' };
+    });
+
+    const res = await request(makeApp())
+      .post('/api/ask')
+      .send({ question: 'very long', conversationId: 'ask_lwgnewabc_abcdef00' });
+
+    expect(convs.removeTurn).toHaveBeenCalledWith('ask_lwgnewabc_abcdef00', 'q');
+    expect(convs.deleteConversation).not.toHaveBeenCalled();
+    expect(res.text).toContain('event: error');
+    expect(res.text).toContain('"code":"PIPELINE_CONTENT_OVER_WINDOW"');
+    expect(convs.appendTurn.mock.calls.some((c) => c[1].role === 'assistant')).toBe(false);
   });
 
   it('cancels before the provider returns without creating a conversation or waiting for it', async () => {

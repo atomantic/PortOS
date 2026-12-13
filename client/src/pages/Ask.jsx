@@ -599,6 +599,8 @@ export default function Ask() {
     // preserve partial assistant text + flag the failure on the local turn
     // when the server bails after streaming some deltas (provider 5xx, etc.).
     let sseErrorMessage = null;
+    // The server drops a question it refused for exceeding the model window (code below).
+    let questionRefused = false;
 
     await streamAskTurn(
       {
@@ -643,6 +645,7 @@ export default function Ask() {
             persistedTurn = data.turn || null;
           } else if (event === 'error') {
             sseErrorMessage = data.error || 'Stream error';
+            if (data.code === 'PIPELINE_CONTENT_OVER_WINDOW') questionRefused = true;
             toast.error(sseErrorMessage);
           }
         },
@@ -697,6 +700,17 @@ export default function Ask() {
     // error, 4xx, transport hiccup), roll back the optimistic state — the
     // user turn was never persisted, so leaving it in local state would
     // ghost it on refresh / cause a duplicate when the user retries.
+    if (questionRefused) {
+      setActiveConv((prev) => {
+        if (!prev || prev.id === 'pending' || !persistedConvId) return null;
+        return { ...prev, turns: (prev.turns || []).filter((t) => t.id !== optimisticUserTurn.id) };
+      });
+      if (!persistedConvId) navigate('/ask', { replace: true });
+      setQuestion((draft) => draft || question);
+      refreshList();
+      return;
+    }
+
     if ((streamFailure || stopRequested) && !openedConversationId) {
       setActiveConv((prev) => {
         if (!prev) return prev;

@@ -134,6 +134,25 @@ describe('Ask', () => {
     expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('model');
   });
 
+  it('puts a question the server refused for exceeding the model window back in the box', async () => {
+    getAskConversation.mockResolvedValue({ conversation: { id, turns: [
+      { id: 'q1', role: 'user', content: 'Earlier question' },
+      { id: 'a1', role: 'assistant', content: 'Earlier answer' },
+    ] } });
+    streamAskTurn.mockImplementationOnce(async (_body, { onEvent }) => {
+      onEvent({ event: 'error', data: { error: 'Ask prompt is 99999 characters, over the 20000-character budget', code: 'PIPELINE_CONTENT_OVER_WINDOW' } });
+    });
+    showAsk(`/ask/${id}`);
+    const user = userEvent.setup();
+    await screen.findByText('Earlier answer');
+    await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Too long question');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByDisplayValue('Too long question')).toBeInTheDocument();
+    expect(screen.queryByText('Too long question', { selector: 'div' })).not.toBeInTheDocument();
+    expect(screen.getByText('Earlier answer')).toBeInTheDocument();
+  });
+
   it('keeps a refused question in the composer and retries after switching models', async () => {
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'local-api', providerName: 'Local API', model: 'local-model' }));
     getProviders.mockResolvedValue({

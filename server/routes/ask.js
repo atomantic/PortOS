@@ -26,6 +26,7 @@ import { awaitWritableDrain } from '../lib/streamBackpressure.js';
 import { SSE_HEADERS } from '../lib/sseHeaders.js';
 import { onClientDisconnect } from '../lib/sseDownload.js';
 import * as convs from '../services/askConversations.js';
+import { CONTENT_OVER_WINDOW_CODE } from '../lib/contextBudget.js';
 import { resolveAskProvider, runAsk } from '../services/askService.js';
 import { promoteTurnById } from '../services/askPromote.js';
 import { idSchema, askBodySchema, promoteBodySchema, promoteTurnBodySchema } from '../lib/askValidation.js';
@@ -168,6 +169,11 @@ router.post('/', asyncHandler(async (req, res) => {
   }
 }));
 
+async function discardRefusedQuestion(conversationId, turnId) {
+  const remaining = await convs.removeTurn(conversationId, turnId);
+  if (remaining && !remaining.turns?.length) await convs.deleteConversation(conversationId);
+}
+
 async function streamAnswer(res, { body, provider, conversation, userTurn, signal, abort }) {
   // Honour socket backpressure — for long answers with many delta frames,
   // a slow reader could otherwise force Node to buffer unbounded SSE data
@@ -245,7 +251,10 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
         if (assistantChunks.length === 0 && evt.answer) assistantFallback = evt.answer;
       } else if (evt.type === 'error') {
         streamErrored = true;
-        await send('error', { error: evt.error });
+        // A refused over-window question is not kept: it would ride along in every
+        // retry's history and be refused again.
+        if (evt.code === CONTENT_OVER_WINDOW_CODE) await discardRefusedQuestion(conversation.id, userTurn.id);
+        await send('error', { error: evt.error, ...(evt.code ? { code: evt.code } : {}) });
       }
     }
 
