@@ -1,4 +1,5 @@
 import { walkTree } from '../../lib/walkTree.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
@@ -444,8 +445,8 @@ async function transcriptStat(path, from) {
 // never held in the heap. Each key is claimed the moment it is counted, because
 // the stream awaits between lines and a claim deferred to the end would let a
 // concurrent run read the same message unclaimed (the race `reserveFrom` closes
-// for the whole-file readers). Overlapping readers of one file may therefore
-// split its keys between them, but each key is still billed exactly once.
+// for the whole-file readers). Overlapping readers of one file may split its
+// keys between them unless the caller serializes them; each is billed once.
 // `parsed` is null when unreadable mid-stream;
 // `release` hands the claims back when nothing is billed.
 async function parseClaimed(path, parseLines, { from, to, claim, releaseClaim, excludeFor }) {
@@ -640,6 +641,8 @@ export async function listAgyConversations(root) {
   return conversations;
 }
 
+const queueAgyTranscript = createKeyCachedQueue();
+
 async function readAgySessions({ home, workspacePath, from, to, fold, claim, releaseClaim, excludeFor }) {
   // Antigravity writes no token counts anywhere, so every row it produces is
   // an honest chars/4 estimate. `history.jsonl` is the only cwd-keyed index;
@@ -661,16 +664,20 @@ async function readAgySessions({ home, workspacePath, from, to, fold, claim, rel
     const transcriptPath = transcriptPaths[index];
     if (stale) continue;
     if (!conversation.workspace && !(await fileMentions(transcriptPath, workspacePath))) continue;
-    const { parsed, release } = await parseClaimed(transcriptPath, parseAgyTranscriptLines, { from, to, claim, releaseClaim, excludeFor });
-    const estimated = parsed && agyEstimatedBuckets(parsed);
-    // Unreadable or nothing billable: leave the steps unclaimed.
-    if (!estimated || totalTranscriptTokens(estimated) === 0) {
-      release();
-      continue;
-    }
-    // No model is named anywhere in the transcript — the UNKNOWN_MODEL bucket
-    // lets the caller attribute it to the provider's own configured model.
-    fold({ ...estimated, models: [], byModel: { [UNKNOWN_MODEL]: { ...estimated } } }, estimated.source || 'estimate');
+    // One reader per transcript at a time: a step's claim and the measured vs
+    // estimated choice both need the whole window's steps in one read.
+    await queueAgyTranscript(transcriptPath, async () => {
+      const { parsed, release } = await parseClaimed(transcriptPath, parseAgyTranscriptLines, { from, to, claim, releaseClaim, excludeFor });
+      const estimated = parsed && agyEstimatedBuckets(parsed);
+      // Unreadable or nothing billable: leave the steps unclaimed.
+      if (!estimated || totalTranscriptTokens(estimated) === 0) {
+        release();
+        return;
+      }
+      // No model is named anywhere in the transcript — the UNKNOWN_MODEL bucket
+      // lets the caller attribute it to the provider's own configured model.
+      fold({ ...estimated, models: [], byModel: { [UNKNOWN_MODEL]: { ...estimated } } }, estimated.source || 'estimate');
+    });
   }
 }
 
