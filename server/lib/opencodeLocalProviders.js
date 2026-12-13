@@ -49,6 +49,11 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
     name: 'mkserve (local)',
     options: { baseURL: `${MKSERVE_ORIGIN}/v1` },
   },
+  slotstream: {
+    npm: '@ai-sdk/openai-compatible',
+    name: 'Slotstream (local)',
+    options: { baseURL: `http://127.0.0.1:${PORTS.SLOTSTREAM}/v1` },
+  },
   llama: {
     npm: '@ai-sdk/openai-compatible',
     name: 'llama.cpp (local)',
@@ -75,7 +80,7 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
 /**
  * The canonical base URL PortOS declares for one local OpenCode provider entry;
  * read by `lib/localProviderRuntime.js` so readiness and spawn agree.
- * @param {'ollama'|'lmstudio'|'mtplx'|'llama'|'vllm'|'sglang'|string} providerKey
+ * @param {'ollama'|'lmstudio'|'mtplx'|'llama'|'vllm'|'sglang'|'slotstream'|string} providerKey
  * @returns {string|null}
  */
 export const opencodeLocalBaseUrl = (providerKey) =>
