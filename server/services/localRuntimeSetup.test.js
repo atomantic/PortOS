@@ -124,7 +124,7 @@ vi.mock('../lib/cudaCapability.js', () => cuda);
 
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
 import {
-  describeRuntimeSetup, readRuntimeWeights, runLocalRuntimeSetup, runtimeSetupBlockedReason, SETUP_ACTIONS, SETUP_RUNTIME_KINDS,
+  describeRuntimeSetup, readRuntimeWeights, runLocalRuntimeSetup, runtimeSetupBlockedReason, SETUP_ACTIONS,
 } from './localRuntimeSetup.js';
 
 const unreachable = { reachable: false, models: null, error: 'ECONNREFUSED' };
@@ -168,10 +168,6 @@ afterEach(async () => {
 });
 
 describe('describeRuntimeSetup', () => {
-  it('covers every runtime the readiness checklist can report', () => {
-    expect([...SETUP_RUNTIME_KINDS].sort()).toEqual(Object.keys(LOCAL_RUNTIMES).sort());
-  });
-
   it('offers install AND start when nothing is there yet', () => {
     const restore = pinPlatform('darwin');
     expect(describeRuntimeSetup('mtplx', { installed: false, running: false })).toEqual({

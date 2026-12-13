@@ -26,24 +26,6 @@ export { localBackendForProvider, localRuntimeKind, modelPinIsOffered, LOCAL_RUN
  * needs no edits; runtimes with a null `manageUrl` must not use the token.
  */
 export const LOCAL_RUNTIMES = Object.freeze({
-  llama: Object.freeze({
-    id: 'llama',
-    label: LOCAL_RUNTIME_LABELS.llama,
-    // The server binary, not the `llama` wrapper: what `llamaServerManager` resolves and starts.
-    command: 'llama-server',
-    defaultBaseUrl: opencodeLocalBaseUrl('llama'),
-    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.llama,
-    docsUrl: 'https://github.com/ggml-org/llama.cpp',
-    // Names what the user still has to fetch: GGUF weights are a separate download from the binary.
-    modelsHint: 'Pick a GGUF preset on that tab — PortOS downloads the weights and starts the server there.',
-    // One process, one model; the checklist must not read as "missing the model you asked for". The served id is a LABEL on the launch line (`--alias`), so a mismatch
-    // is a rename, which lets `providerReadiness.js` offer to relaunch the same weights under the id the provider asks for.
-    servesOneModel: true,
-    aliasFlag: '--alias',
-    // A stopped llama-server is a valid idle state, not an incomplete install: it needs a concrete GGUF launch choice and, with idle release, unloads and reloads in place.
-    standbyWhenStopped: true,
-    standbyDetail: 'No model server is running, which is a valid idle state. Choose a GGUF preset on {page} when you want to start one; with idle release configured, llama.cpp unloads it in place and reloads it on the next request.',
-  }),
   ollama: Object.freeze({
     id: 'ollama',
     label: LOCAL_RUNTIME_LABELS.ollama,
@@ -63,6 +45,36 @@ export const LOCAL_RUNTIMES = Object.freeze({
     modelsHint: 'Download a model in LM Studio and start its local server.',
     // No pre-spawn context preparation (unlike Ollama): LM Studio fixes context length at LOAD time and `loadModelWithArgs` would evict the operator's resident model,
     // so an `lmstudioBacked` provider's `numCtx` is set where the model is loaded.
+  }),
+  llama: Object.freeze({
+    id: 'llama',
+    label: LOCAL_RUNTIME_LABELS.llama,
+    // The server binary, not the `llama` wrapper: what `llamaServerManager` resolves and starts.
+    command: 'llama-server',
+    defaultBaseUrl: opencodeLocalBaseUrl('llama'),
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.llama,
+    docsUrl: 'https://github.com/ggml-org/llama.cpp',
+    // Names what the user still has to fetch: GGUF weights are a separate download from the binary.
+    modelsHint: 'Pick a GGUF preset on that tab — PortOS downloads the weights and starts the server there.',
+    // One process, one model; the checklist must not read as "missing the model you asked for". The served id is a LABEL on the launch line (`--alias`), so a mismatch
+    // is a rename, which lets `providerReadiness.js` offer to relaunch the same weights under the id the provider asks for.
+    servesOneModel: true,
+    aliasFlag: '--alias',
+    // A stopped llama-server is a valid idle state, not an incomplete install: it needs a concrete GGUF launch choice and, with idle release, unloads and reloads in place.
+    standbyWhenStopped: true,
+    standbyDetail: 'No model server is running, which is a valid idle state. Choose a GGUF preset on {page} when you want to start one; with idle release configured, llama.cpp unloads it in place and reloads it on the next request.',
+  }),
+  mtplx: Object.freeze({
+    id: 'mtplx',
+    label: LOCAL_RUNTIME_LABELS.mtplx,
+    command: 'mtplx',
+    defaultBaseUrl: opencodeLocalBaseUrl('mtplx'),
+    // No model CATALOG in PortOS, but Models → Runtimes owns its server (install, checkpoint, start/stop); the checklist's one-click setup (`services/localRuntimeSetup.js`) still runs in place.
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.mtplx,
+    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#mtplx-on-apple-silicon',
+    modelsHint: 'Point the server at the Qwen MTP checkpoint you want, or let the checklist fetch MTPLX\'s default one when nothing is cached.',
+    // MTPLX names the served model after the loaded checkpoint, so nothing to rename.
+    servesOneModel: true,
   }),
   vllm: Object.freeze({
     id: 'vllm',
@@ -95,41 +107,6 @@ export const LOCAL_RUNTIMES = Object.freeze({
     // One container, one checkpoint; the recipe picks the repo from the card class.
     servesOneModel: true,
   }),
-  splash: Object.freeze({
-    id: 'splash',
-    label: LOCAL_RUNTIME_LABELS.splash,
-    command: 'splash',
-    defaultBaseUrl: opencodeLocalBaseUrl('splash'),
-    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.splash,
-    docsUrl: 'https://github.com/incoai/splash/blob/1.7.8/docs/server.md',
-    modelsHint: 'Choose Start on the Splash card in {page} and wait for its model to load.',
-    servesOneModel: true,
-    standbyWhenStopped: true,
-    standbyDetail: 'Start Splash here or on {page} when you want to use its cached Inkling 2 Mini model.',
-  }),
-  omlx: Object.freeze({
-    id: 'omlx',
-    label: LOCAL_RUNTIME_LABELS.omlx,
-    command: 'omlx-cli',
-    defaultBaseUrl: opencodeLocalBaseUrl('omlx'),
-    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.omlx,
-    docsUrl: 'https://github.com/jundot/omlx',
-    modelsHint: 'Install and start oMLX from {page}, then add a local model.',
-    standbyWhenStopped: true,
-    standbyDetail: 'Start oMLX from {page} to serve installed models.',
-  }),
-  mkserve: Object.freeze({
-    id: 'mkserve',
-    label: LOCAL_RUNTIME_LABELS.mkserve,
-    command: 'mkserve',
-    defaultBaseUrl: opencodeLocalBaseUrl('mkserve'),
-    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.mkserve,
-    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/mkserve.md',
-    modelsHint: 'Install and start mkserve on {page}; it serves one fixed model.',
-    servesOneModel: true,
-    standbyWhenStopped: true,
-    standbyDetail: 'Start mkserve here or on {page} when you want to use its cached Inkling 2 Mini model.',
-  }),
   slotstream: Object.freeze({
     id: 'slotstream',
     label: LOCAL_RUNTIME_LABELS.slotstream,
@@ -143,26 +120,49 @@ export const LOCAL_RUNTIMES = Object.freeze({
     standbyWhenStopped: true,
     standbyDetail: 'No streaming runtime is running, which is a valid idle state. Start it from {page} when you want a model larger than this machine\'s RAM; with idle release configured, PortOS stops it and starts it again on the next request.',
   }),
-  mtplx: Object.freeze({
-    id: 'mtplx',
-    label: LOCAL_RUNTIME_LABELS.mtplx,
-    command: 'mtplx',
-    defaultBaseUrl: opencodeLocalBaseUrl('mtplx'),
-    // No model CATALOG in PortOS, but Models → Runtimes owns its server (install, checkpoint, start/stop); the checklist's one-click setup (`services/localRuntimeSetup.js`) still runs in place.
-    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.mtplx,
-    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#mtplx-on-apple-silicon',
-    modelsHint: 'Point the server at the Qwen MTP checkpoint you want, or let the checklist fetch MTPLX\'s default one when nothing is cached.',
-    // MTPLX names the served model after the loaded checkpoint, so nothing to rename.
+  splash: Object.freeze({
+    id: 'splash',
+    label: LOCAL_RUNTIME_LABELS.splash,
+    command: 'splash',
+    defaultBaseUrl: opencodeLocalBaseUrl('splash'),
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.splash,
+    docsUrl: 'https://github.com/incoai/splash/blob/1.7.8/docs/server.md',
+    modelsHint: 'Choose Start on the Splash card in {page} and wait for its model to load.',
     servesOneModel: true,
+    standbyWhenStopped: true,
+    standbyDetail: 'Start Splash here or on {page} when you want to use its cached Inkling 2 Mini model.',
+  }),
+  mkserve: Object.freeze({
+    id: 'mkserve',
+    label: LOCAL_RUNTIME_LABELS.mkserve,
+    command: 'mkserve',
+    defaultBaseUrl: opencodeLocalBaseUrl('mkserve'),
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.mkserve,
+    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/mkserve.md',
+    modelsHint: 'Install and start mkserve on {page}; it serves one fixed model.',
+    servesOneModel: true,
+    standbyWhenStopped: true,
+    standbyDetail: 'Start mkserve here or on {page} when you want to use its cached Inkling 2 Mini model.',
+  }),
+  omlx: Object.freeze({
+    id: 'omlx',
+    label: LOCAL_RUNTIME_LABELS.omlx,
+    command: 'omlx-cli',
+    defaultBaseUrl: opencodeLocalBaseUrl('omlx'),
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.omlx,
+    docsUrl: 'https://github.com/jundot/omlx',
+    modelsHint: 'Install and start oMLX from {page}, then add a local model.',
+    standbyWhenStopped: true,
+    standbyDetail: 'Start oMLX from {page} to serve installed models.',
   }),
 });
 
 /**
  * Local runtimes the measured-assessment feature can benchmark: the same key space as `LOCAL_RUNTIMES`, since a measurement is one bounded generation over the
- * OpenAI-compatible protocol. MANAGED runtimes have a provider record and installed-model catalog (run lands in `/runs`); ENDPOINT runtimes are bare loopback
+ * OpenAI-compatible protocol. Row order in `LOCAL_RUNTIMES` is the listing order. MANAGED runtimes have a provider record and installed-model catalog (run lands in `/runs`); ENDPOINT runtimes are bare loopback
  * daemons whose models are whatever `GET /v1/models` reports and are measured directly.
  */
-export const ASSESSABLE_RUNTIMES = Object.freeze(['ollama', 'lmstudio', 'llama', 'mtplx', 'vllm', 'sglang', 'slotstream', 'splash', 'mkserve', 'omlx']);
+export const ASSESSABLE_RUNTIMES = Object.freeze(Object.keys(LOCAL_RUNTIMES));
 
 /** Assessable runtimes PortOS holds a provider record and model catalog for. */
 export const MANAGED_ASSESSMENT_BACKENDS = Object.freeze(['ollama', 'lmstudio']);
