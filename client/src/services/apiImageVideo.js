@@ -853,6 +853,10 @@ const civitaiAuthResult = (row) => ({
 export const setCivitaiAuth = (apiKey, options) => saveCredential('civitai', apiKey, options).then(civitaiAuthResult);
 export const clearCivitaiAuth = (options) => saveCredential('civitai', '', options).then(civitaiAuthResult);
 export const deleteLoraFull = (filename, options = {}) => request(`/loras/${encodeURIComponent(filename)}`, { method: 'DELETE', ...options });
+// Edits the user-owned sidecar fields (name, recommendedScale); returns the saved sidecar.
+export const updateLora = (filename, fields, options = {}) => request(`/loras/${encodeURIComponent(filename)}`, {
+  method: 'PATCH', body: JSON.stringify(fields), ...options,
+});
 // Adapter-effect diagnostic (#4872) — measures whether a LoRA actually changes
 // anything before a long render commits to it. POST because it spawns the probe
 // and caches the measurement in the sidecar; `force` re-measures a cached one.
