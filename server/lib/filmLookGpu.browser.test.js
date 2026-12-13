@@ -60,6 +60,27 @@ const blackBase = async (target) => {
   return target;
 };
 
+const pixels = async (target) => sharp(await target.screenshot()).removeAlpha().raw().toBuffer();
+const applySvgLook = (target, { filter, css }) => target.evaluate(({ filter, css }) => {
+  document.getElementById('fx').innerHTML = `<defs>${filter}</defs>`;
+  document.documentElement.style.filter = css;
+}, { filter, css });
+// The software compositor re-runs a root filter on every frame it draws,
+// without sharing results that later primitives read again: Neon rain's 43
+// primitives cost about 3,550 evaluations (~6 CPU-seconds in Chrome's GPU
+// process at 640x360) and the extreme look's 75 cost over 80,000. A capture
+// forces a redraw of its own, so a screenshot taken while the frame that first
+// shows the filter is still drawing paid for two inside one deadline. Viz
+// acknowledges a frame only after drawing it, so the second animation frame
+// waits for that draw. Capture the reference before the WebGL page renders:
+// its SwiftShader work runs in the same process after evaluate returns.
+const svgReference = async (target) => {
+  await _withTestPreviewLoadDiagnostics(target, () => target.waitForFunction(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))), { phase: 'film-look-reference-presentation' });
+  return sharp(await _withTestPreviewLoadDiagnostics(target, () => target.screenshot(),
+    { phase: 'film-look-reference-screenshot' })).removeAlpha().raw().toBuffer();
+};
+
 const psnr = (a, b) => {
   let sum = 0;
   for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; sum += d * d; }
@@ -96,27 +117,23 @@ describe.skipIf(!canRun).each([
     try {
       const built = filmLookFilterMarkup(normalizeFilmLook({ version: 2, shoulder: 0.5, toe: 0.2 }), { width: w, height: h });
       await alphaPage.setContent(`<style>html,body{margin:0;background:transparent}img{display:block;filter:${built.css}}</style>${built.svg}<img width="${w}" height="${h}" src="data:image/png;base64,${src}">`);
-      const pixels = await sharp(await alphaPage.screenshot({ omitBackground: true })).ensureAlpha().raw().toBuffer();
-      expect(pixels[255 * 4]).toBeGreaterThan(pixels[230 * 4]);
-      expect(pixels[255 * 4]).toBeLessThan(255);
-      expect(pixels[(w + 128) * 4 + 3]).toBe(128);
-      expect(Math.abs(pixels[(w + 128) * 4] - pixels[128 * 4])).toBeLessThanOrEqual(2);
+      const rgba = await sharp(await alphaPage.screenshot({ omitBackground: true })).ensureAlpha().raw().toBuffer();
+      expect(rgba[255 * 4]).toBeGreaterThan(rgba[230 * 4]);
+      expect(rgba[255 * 4]).toBeLessThan(255);
+      expect(rgba[(w + 128) * 4 + 3]).toBe(128);
+      expect(Math.abs(rgba[(w + 128) * 4] - rgba[128 * 4])).toBeLessThanOrEqual(2);
     } finally { await alphaPage.close(); }
   });
 
   it.for(looks)('draws %s within 40 dB of the SVG filter', async ([, look], { skip }) => {
     // A Chrome without WebGL2 keeps the SVG filter; there is nothing to compare.
     if (!available) skip();
-    const { filter, css } = filmLookFilterMarkup(look, { frame, width, height });
-    await svgPage.evaluate(({ filter, css }) => {
-      document.getElementById('fx').innerHTML = `<defs>${filter}</defs>`;
-      document.documentElement.style.filter = css;
-    }, { filter, css });
+    await applySvgLook(svgPage, filmLookFilterMarkup(look, { frame, width, height }));
+    const svg = await svgReference(svgPage);
     await gpuPage.evaluate(({ look, frame, width, height }) => {
       globalThis.renderer.render(document.getElementById('src'), look, { frame, width, height });
     }, { look, frame, width, height });
-    const [svg, gpu] = await Promise.all([svgPage, gpuPage].map(async (p) => sharp(await p.screenshot()).removeAlpha().raw().toBuffer()));
-    expect(psnr(svg, gpu)).toBeGreaterThanOrEqual(40);
+    expect(psnr(svg, await pixels(gpuPage))).toBeGreaterThanOrEqual(40);
   }, 60000);
 
   // Independent video pixels, not two consumers of one canvas. The untagged
@@ -175,7 +192,7 @@ describe.skipIf(!canRun).each([
       expect(metadata).toMatchObject({ fullRange: false, matrix: tagged ? 'bt709' : 'smpte170m', primaries: tagged ? 'bt709' : 'smpte170m' });
       expect(['NV12', 'I420']).toContain(metadata.format);
       expect(metadata.transfer).toBe(tagged || metadata.format === 'NV12' ? 'bt709' : 'smpte170m');
-      const native = await sharp(await svg.screenshot()).removeAlpha().raw().toBuffer();
+      const native = await pixels(svg);
       if (!tagged) {
         const expectedNative = metadata.format === 'NV12'
           ? [[248, 36, 0], [63, 251, 0], [26, 35, 255], [249, 52, 255], [69, 253, 255]] : rawSamples;
@@ -186,29 +203,12 @@ describe.skipIf(!canRun).each([
         globalThis.primaryRenderer = globalThis.__portosFilmLookGpu.create(document.getElementById('out'));
         globalThis.primaryRenderer.render(document.getElementById('v'), look, { frame: 0, width: w, height: h, until: 0 });
       }, { look, w, h });
-      const source = await sharp(await gpu.screenshot()).removeAlpha().raw().toBuffer();
+      const source = await pixels(gpu);
       expect(psnr(native, source)).toBeGreaterThanOrEqual(40);
-      const { filter, css } = filmLookFilterMarkup(look, { frame: 0, width: w, height: h });
-      await svg.evaluate(({ filter, css }) => {
-        document.getElementById('fx').innerHTML = `<defs>${filter}</defs>`;
-        document.documentElement.style.filter = css;
-      }, { filter, css });
-      // The software compositor re-runs this root filter on every frame it
-      // draws, without sharing results that later primitives read again, so
-      // Neon rain's 43 primitives cost about 3,550 evaluations (~6 CPU-seconds
-      // in Chrome's GPU process). The capture forces a redraw of its own; with
-      // the frame that first shows the filter still drawing, the screenshot's
-      // deadline paid for two. Viz acks a frame only after drawing it, so the
-      // second animation frame waits for that draw. The WebGL render, whose
-      // SwiftShader work keeps running in the same process after evaluate
-      // returns, starts only after the reference is captured.
-      await _withTestPreviewLoadDiagnostics(svg, () => svg.waitForFunction(() => new Promise(resolve =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))), { phase: 'film-look-reference-presentation' });
-      const reference = await sharp(await _withTestPreviewLoadDiagnostics(svg, () => svg.screenshot(),
-        { phase: 'film-look-reference-screenshot' })).removeAlpha().raw().toBuffer();
+      await applySvgLook(svg, filmLookFilterMarkup(look, { frame: 0, width: w, height: h }));
+      const reference = await svgReference(svg);
       await gpu.evaluate(({ look, w, h }) => globalThis.primaryRenderer.render(document.getElementById('v'), look, { frame: 0, width: w, height: h }), { look, w, h });
-      const finished = await sharp(await gpu.screenshot()).removeAlpha().raw().toBuffer();
-      expect(psnr(reference, finished)).toBeGreaterThanOrEqual(40);
+      expect(psnr(reference, await pixels(gpu))).toBeGreaterThanOrEqual(40);
     } finally {
       await Promise.all(pages.map(p => p.close()));
       rmSync(dir, { recursive: true, force: true });
@@ -245,15 +245,12 @@ describe.skipIf(!canRun).each([
     };
     const svg = await open('<svg id="fx" width="0" height="0" style="position:absolute"></svg>');
     const gpu = await open(`<canvas id="out" width="${width}" height="${height}"></canvas><script>${filmLookGpuRuntimeSource()}</script>`);
-    const { filter, css } = filmLookFilterMarkup(look, { frame, width, height });
-    await svg.evaluate(({ filter, css }) => {
-      document.getElementById('fx').innerHTML = `<defs>${filter}</defs>`;
-      document.documentElement.style.filter = css;
-    }, { filter, css });
+    await applySvgLook(svg, filmLookFilterMarkup(look, { frame, width, height }));
+    const a = await svgReference(svg);
     await gpu.evaluate(({ look, frame, width, height }) => {
       globalThis.__portosFilmLookGpu.create(document.getElementById('out')).render(document.getElementById('v'), look, { frame, width, height });
     }, { look, frame, width, height });
-    const [a, b] = await Promise.all([svg, gpu].map(async (p) => sharp(await p.screenshot()).removeAlpha().raw().toBuffer()));
+    const b = await pixels(gpu);
     await Promise.all([svg.close(), gpu.close()]);
     expect(psnr(a, b)).toBeGreaterThanOrEqual(40);
   }, 60000);
