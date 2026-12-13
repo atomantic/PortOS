@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../lib/http/keysetCursor.js';
 import { PATHS } from '../../lib/paths.js';
 import { writeFileGuarded } from '../../lib/fileUtils.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -283,10 +284,8 @@ export async function listVoiceProfiles({ universeId, characterId } = {}) {
 export async function listStudioProfiles({ limit = 30, cursor } = {}) {
   let before = null;
   if (cursor) {
-    try { before = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { /* validated below */ }
-    if (!before || !PROFILE_ID_RE.test(before.id || '') || typeof before.at !== 'string' || !Number.isFinite(Date.parse(before.at))) {
-      throw new ServerError('Invalid voice library cursor', { status: 400 });
-    }
+    const [at, id] = decodeKeysetCursor(cursor, { arity: 2, validators: [isIsoTimestamp, (part) => PROFILE_ID_RE.test(part)] });
+    before = { at, id };
   }
   const filter = "(data->>'library' = 'true' OR approval_status = 'approved')";
   const [page, count] = await Promise.all([
@@ -301,7 +300,7 @@ export async function listStudioProfiles({ limit = 30, cursor } = {}) {
   const items = page.rows.slice(0, limit);
   const last = items.at(-1);
   return { items, total: count.rows[0].total, nextCursor: page.rows.length > limit
-    ? Buffer.from(JSON.stringify({ at: last.updatedAt, id: last.id })).toString('base64url') : null };
+    ? encodeKeysetCursor([last.updatedAt, last.id]) : null };
 }
 
 async function getBoundPresetProfile(universeId, characterId) {

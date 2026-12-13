@@ -646,8 +646,7 @@ export default function IMessageTab() {
       if (selectedKeyRef.current !== key) return;
       setLoadingOlder(false);
       if (first) {
-        setEvents((prev) => mergeNewest(prev, first.events));
-        setNextCursor(first.nextCursor || null);
+        applyNewestPage(first, { adoptCursor: true });
         return;
       }
     }
@@ -660,23 +659,29 @@ export default function IMessageTab() {
     setNextCursor(res.nextCursor || null);
   };
 
+  // Fold a freshly read newest page into the loaded list. A sync can import more than a page of new events: if the
+  // newest page does not touch what is loaded and more rows exist beyond it, merging would hide the gap between them,
+  // so start over from that page and its cursor. Otherwise merge; `adoptCursor` also takes the page's cursor when the
+  // held one is dead (a nothing-loaded chat always adopts the page and its cursor).
+  const applyNewestPage = (res, { adoptCursor = false } = {}) => {
+    const loaded = eventsRef.current;
+    const loadedIds = new Set(loaded.map((e) => e.id));
+    const overlaps = (res.events || []).some((e) => loadedIds.has(e.id));
+    if (loaded.length === 0 || (!overlaps && res.nextCursor)) {
+      setEvents(res.events || []);
+      setNextCursor(res.nextCursor || null);
+      return;
+    }
+    setEvents((prev) => mergeNewest(prev, res.events));
+    if (adoptCursor) setNextCursor(res.nextCursor || null);
+  };
+
   // After a sync the newest page may hold rows the loaded list lacks. Merge it in
   // without discarding pages already loaded, and keep the older-pages cursor.
   const refreshNewest = async (key) => {
     const res = await getImessageConversationEvents(key, { limit: 200, silent: true }).catch(() => null);
     if (!res || selectedKeyRef.current !== key) return;
-    // Nothing loaded yet (an empty chat that just received its first events): adopt the page and its cursor.
-    const loaded = eventsRef.current;
-    const loadedIds = new Set(loaded.map((e) => e.id));
-    const overlaps = (res.events || []).some((e) => loadedIds.has(e.id));
-    // A sync can import more than a page of new events. If the newest page does not touch what is loaded and more
-    // rows exist beyond it, merging would hide the gap between them, so start over from that page and its cursor.
-    if (loaded.length === 0 || (!overlaps && res.nextCursor)) {
-      setEvents(res.events || []);
-      setNextCursor(res.nextCursor || null);
-    } else {
-      setEvents((prev) => mergeNewest(prev, res.events));
-    }
+    applyNewestPage(res);
   };
 
   const selectedConversation = useMemo(

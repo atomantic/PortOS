@@ -48,7 +48,10 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     expect(page.items[0]).not.toHaveProperty('sourceAssets');
     expect(page.items[0]).not.toHaveProperty('inference');
     expect(page.total).toBeGreaterThanOrEqual(2);
-    await expect(listStudioProfiles({ cursor: 'not-a-cursor' })).rejects.toMatchObject({ status: 400 });
+    await expect(listStudioProfiles({ cursor: 'not-a-cursor' })).rejects.toMatchObject({ status: 400, code: 'INVALID_CURSOR' });
+    // Date.parse accepts "1" but the ::timestamptz cast does not: it must be the coded 400, not a 500.
+    const forged = Buffer.from(JSON.stringify(['1', 'profile-a'])).toString('base64url');
+    await expect(listStudioProfiles({ cursor: forged })).rejects.toMatchObject({ status: 400, code: 'INVALID_CURSOR' });
     await writeRaw(first.id, { id: first.id, name: 'Example universe', schemaVersion: 5, characters: [{ id: 'example-character', name: 'Example character' }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const target = { universeId: first.id, characterId: 'example-character' };
     const copies = await Promise.all([assignStudioVoice(first.id, target), assignStudioVoice(second.id, target)]);
