@@ -80,5 +80,11 @@ describe('ExportTab', () => {
 
     await user.click(screen.getByRole('button', { name: 'Generate Export' }));
     await waitFor(() => expect(exportSoul).toHaveBeenCalledWith('json', ['doc-1'], false));
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
+
+    // Re-activating the already-checked format dismisses the previous result.
+    await user.click(json);
+    expect(json).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
   });
 });

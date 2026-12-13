@@ -158,10 +158,10 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
                     name="digital-twin-export-format"
                     value={format.id}
                     checked={selectedFormat === format.id}
-                    onChange={() => {
-                      setSelectedFormat(format.id);
-                      setExportResult(null);
-                    }}
+                    onChange={() => setSelectedFormat(format.id)}
+                    // onClick, not onChange: re-activating the already-checked
+                    // format fires no change but still dismisses the result.
+                    onClick={() => setExportResult(null)}
                     className="sr-only"
                   />
                   <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${

@@ -246,5 +246,6 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
     expect(notQuite).toHaveAttribute('aria-pressed', 'true');
     expect(yes).toHaveAttribute('aria-pressed', 'false');
     expect(no).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Feedback saved: Not quite');
   });
 });

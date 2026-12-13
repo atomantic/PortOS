@@ -47,6 +47,7 @@ const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
 const FEEDBACK_EVENTS = ['digital-twin:changed'];
+const FEEDBACK_LABELS = { sounds_like_me: 'Sounds like me', not_quite: 'Not quite', doesnt_sound_like_me: 'Not me' };
 
 export default function TestTab({ onRefresh }) {
   const providerGroupIdPrefix = useId();
@@ -684,6 +685,9 @@ export default function TestTab({ onRefresh }) {
                                   Not me
                                 </button>
                               </div>
+                              <p role="status" className="sr-only">
+                                {currentFeedback ? `Feedback saved: ${FEEDBACK_LABELS[currentFeedback]}` : ''}
+                              </p>
                             </div>
                           </div>
                         </div>
