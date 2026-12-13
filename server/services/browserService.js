@@ -43,7 +43,6 @@ const DEFAULT_CONFIG = {
   cdpPort: PORTS.CDP,
   cdpHost: process.env.CDP_HOST || '127.0.0.1',
   healthPort: PORTS.CDP_HEALTH,
-  autoConnect: true,
   // Default HEADED — the managed CDP browser is meant to be visible (see
   // browser/server.js, which already launches headed unless `headless === true`).
   // Keeping this fallback headed matches that and the shipped seed.
@@ -52,9 +51,21 @@ const DEFAULT_CONFIG = {
   downloadDir: DEFAULT_DOWNLOAD_DIR
 };
 
+/**
+ * The sidecar binds the ports ecosystem.config.cjs gives it, so on a
+ * shared-sidecar install the saved config cannot move them. The saved values
+ * only describe an isolated server's own CDP listener.
+ */
+export function effectiveBrowserEndpoints(config) {
+  if (usesInstallSidecars()) return { cdpHost: '127.0.0.1', cdpPort: PORTS.CDP, healthPort: PORTS.CDP_HEALTH };
+  return { cdpHost: config.cdpHost, cdpPort: config.cdpPort, healthPort: config.healthPort };
+}
+
 function browserCdpAddress(config) {
-  const host = process.env.CDP_HOST || config.cdpHost;
-  const port = Number(process.env.CDP_PORT || config.cdpPort);
+  const endpoints = effectiveBrowserEndpoints(config);
+  const shared = usesInstallSidecars();
+  const host = (!shared && process.env.CDP_HOST) || endpoints.cdpHost;
+  const port = Number((!shared && process.env.CDP_PORT) || endpoints.cdpPort);
   const connectHost = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
   return { host: connectHost, port, origin: `http://${connectHost === '::1' ? '[::1]' : connectHost}:${port}` };
 }
@@ -67,8 +78,9 @@ function canUseBrowserCdp(config) {
 /** Prefer the explicitly configured CDP listener in isolation. */
 export async function getBrowserHealthProbe(config) {
   config ??= await loadConfig();
-  if (usesInstallSidecars() || config.healthPort !== PORTS.CDP_HEALTH) {
-    return { url: `http://127.0.0.1:${config.healthPort}/health`, supervisor: true };
+  const { healthPort } = effectiveBrowserEndpoints(config);
+  if (usesInstallSidecars() || healthPort !== PORTS.CDP_HEALTH) {
+    return { url: `http://127.0.0.1:${healthPort}/health`, supervisor: true };
   }
   if (!canUseBrowserCdp(config)) return null;
   return { url: `${browserCdpAddress(config).origin}/json/version`, supervisor: false };
@@ -151,6 +163,7 @@ export async function getHealthStatus({ strict = false } = {}) {
   const config = await loadConfig();
   const probe = await getBrowserHealthProbe(config);
   if (!probe) return { connected: false, processRunning: false, status: 'unavailable', error: ISOLATED_SIDECARS_REASON };
+  const endpoints = effectiveBrowserEndpoints(config);
   const response = await fetchWithTimeout(probe.url, {}, HEALTH_TIMEOUT_MS).catch(() => null);
   if (!probe.supervisor) {
     const { host, port } = browserCdpAddress(config);
@@ -169,10 +182,10 @@ export async function getHealthStatus({ strict = false } = {}) {
     return {
       connected: false,
       processRunning: false,
-      cdpPort: detail?.cdpPort || config.cdpPort,
-      cdpHost: detail?.cdpHost || config.cdpHost,
-      healthPort: config.healthPort,
-      cdpEndpoint: detail?.cdpEndpoint || `ws://${config.cdpHost}:${config.cdpPort}`,
+      cdpPort: detail?.cdpPort || endpoints.cdpPort,
+      cdpHost: detail?.cdpHost || endpoints.cdpHost,
+      healthPort: endpoints.healthPort,
+      cdpEndpoint: detail?.cdpEndpoint || `ws://${endpoints.cdpHost}:${endpoints.cdpPort}`,
       headless: detail?.headless ?? config.headless,
       status: typeof detail?.status === 'string' ? detail.status : undefined,
       ...(relaunching && Number.isInteger(detail.attempt) && detail.attempt > 0 ? { attempt: detail.attempt } : {}),
@@ -188,10 +201,10 @@ export async function getHealthStatus({ strict = false } = {}) {
   return {
     connected: data.status === 'healthy',
     processRunning: true,
-    cdpPort: data.cdpPort || config.cdpPort,
-    cdpHost: data.cdpHost || config.cdpHost,
-    healthPort: config.healthPort,
-    cdpEndpoint: data.cdpEndpoint || `ws://${config.cdpHost}:${config.cdpPort}`,
+    cdpPort: data.cdpPort || endpoints.cdpPort,
+    cdpHost: data.cdpHost || endpoints.cdpHost,
+    healthPort: endpoints.healthPort,
+    cdpEndpoint: data.cdpEndpoint || `ws://${endpoints.cdpHost}:${endpoints.cdpPort}`,
     headless: data.headless ?? config.headless,
     status: data.status
   };

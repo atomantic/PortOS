@@ -14,6 +14,7 @@ import {
   deleteBrowserDownload,
 } from '../services/apiSystem.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
 import { BrowserConfigPanel } from '../components/browser/BrowserConfigPanel';
 import { BrowserControls, BrowserRestartBanner } from '../components/browser/BrowserControls';
@@ -42,28 +43,41 @@ export default function BrowserPage() {
   const [showConfig, setShowConfig] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showPages, setShowPages] = useState(true);
-  const [logs, setLogs] = useState('');
+  const [logs, setLogs] = useState(null);
+  const [logsError, setLogsError] = useState(null);
   const [config, setConfig] = useState(null);
+  const [configError, setConfigError] = useState(null);
   const [configDraft, setConfigDraft] = useState(null);
   const [navUrl, setNavUrl] = useState('');
   const [showDownloads, setShowDownloads] = useState(true);
   const fetchLogs = useCallback(async () => {
-    const data = await getBrowserLogs(100, { silent: true }).catch(() => null);
+    setLogsError(null);
+    const data = await getBrowserLogs(100, { silent: true }).catch(err => {
+      setLogsError(err);
+      return null;
+    });
     if (data) {
       const combined = [data.stdout, data.stderr].filter(Boolean).join('\n');
       setLogs(combined || '(no logs)');
     }
   }, []);
 
+  const loadConfig = useCallback(async () => {
+    setConfigError(null);
+    const c = await getBrowserConfig({ silent: true }).catch(err => {
+      setConfigError(err);
+      return null;
+    });
+    if (c) {
+      setConfig(c);
+      setConfigDraft(c);
+    }
+  }, []);
+
   // Load config when settings panel opens
   useEffect(() => {
-    if (showConfig && !config) {
-      getBrowserConfig({ silent: true }).then(c => {
-        setConfig(c);
-        setConfigDraft(c);
-      }).catch(err => console.warn('load browser config:', err?.message ?? String(err)));
-    }
-  }, [showConfig, config]);
+    if (showConfig && !config && !configError) loadConfig();
+  }, [showConfig, config, configError, loadConfig]);
 
   // Load logs when panel opens
   useEffect(() => {
@@ -155,8 +169,8 @@ export default function BrowserPage() {
     }
   }, [setStatus]);
 
-  const handleNavigate = useCallback(async () => {
-    const trimmed = navUrl.trim();
+  const handleNavigate = useCallback(async (target = navUrl) => {
+    const trimmed = target.trim();
     if (!trimmed) return;
     const url = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     setActionLoading('navigate');
@@ -228,10 +242,15 @@ export default function BrowserPage() {
         </p>
       )}
 
+      {showConfig && configError && (
+        <ListLoadError what="browser config" error={configError} onRetry={loadConfig} className="mb-6" />
+      )}
       {showConfig && configDraft && (
         <BrowserConfigPanel
           configDraft={configDraft}
           setConfigDraft={setConfigDraft}
+          status={status}
+          isolated={status?.process?.status === 'isolated'}
           handleChromePathChange={handleChromePathChange}
           handleSaveConfig={handleSaveConfig}
         />
@@ -250,9 +269,13 @@ export default function BrowserPage() {
               <RefreshCw size={14} />
             </button>
           </div>
-          <pre className="p-3 text-xs text-gray-400 font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
-            {logs || <BrailleSpinner text="Loading logs" />}
-          </pre>
+          {logsError ? (
+            <ListLoadError what="browser logs" error={logsError} onRetry={fetchLogs} className="m-3" />
+          ) : (
+            <pre className="p-3 text-xs text-gray-400 font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
+              {logs ?? <BrailleSpinner text="Loading logs" />}
+            </pre>
+          )}
         </div>
       )}
 
@@ -318,17 +341,8 @@ export default function BrowserPage() {
                 ].map(({ label, url, icon: Icon }) => (
                   <button
                     key={label}
-                    onClick={() => {
-                      setNavUrl(url);
-                      setActionLoading('navigate');
-                      navigateBrowser(url, { silent: true }).then(() => {
-                        toast.success(`Opened ${label}`);
-                        setNavUrl('');
-                        fetchStatus();
-                      }).catch(err => toast.error(`Failed to navigate: ${err.message}`))
-                        .finally(() => setActionLoading(null));
-                    }}
-                    disabled={loading || !status || actionLoading !== null}
+                    onClick={() => handleNavigate(url)}
+                    disabled={actionLoading !== null}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-bg border border-port-border text-gray-400 rounded-lg hover:text-white hover:border-port-accent/50 transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     <Icon size={14} />

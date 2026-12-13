@@ -22,6 +22,8 @@ portos-browser (PM2 process)
 
 ## Ports
 
+Defined in `ecosystem.config.cjs` (`PORTS`); see [ports](../PORTS.md).
+
 | Port | Purpose |
 |------|---------|
 | 5556 | Chrome DevTools Protocol (CDP) |
@@ -68,7 +70,6 @@ Stored in `data/browser-config.json`:
   "cdpPort": 5556,
   "cdpHost": "127.0.0.1",
   "healthPort": 5557,
-  "autoConnect": true,
   "headless": false,
   "userDataDir": ""
 }
@@ -79,7 +80,7 @@ Stored in `data/browser-config.json`:
 1. Navigate to `/browser` in the PortOS UI
 2. Click **Launch Browser** to start the CDP browser process
 3. The status dashboard shows real-time connection state, open pages, and process metrics
-4. Use the **Config** panel to adjust CDP ports, headless mode, etc.
+4. Use the **Config** panel to adjust headless mode, the Chrome binary and the profile. The CDP port, CDP host and health port are read-only there on a normal install: the browser sidecar binds them from `PORTS` in `ecosystem.config.cjs`, and the server ignores any saved value. They are editable only on an isolated server (no shared sidecars), which reads the saved values for its own CDP listener.
 5. Connect external Playwright scripts to the CDP endpoint shown on the page
 
 ## Connecting External Scripts
