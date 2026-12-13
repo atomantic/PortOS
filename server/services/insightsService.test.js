@@ -85,7 +85,7 @@ describe('refreshCrossDomainNarrative context', () => {
     getCorrelationData.mockResolvedValue({
       dailyData: [
         { date: '2026-01-01', hrv: 40, restingHr: 60, steps: 4000, alcoholGrams: null },
-        { date: '2026-01-02', hrv: 50, restingHr: 62, steps: 6000, alcoholGrams: 14 },
+        { date: '2026-01-02', hrv: 50, restingHr: 62, steps: 6000, alcoholGrams: 14, hr: 72, nicotineMg: 4 },
       ],
       bloodTests: [],
     });
@@ -93,25 +93,28 @@ describe('refreshCrossDomainNarrative context', () => {
     await refreshCrossDomainNarrative();
 
     const prompt = callProviderAISimple.mock.calls[0][2];
-    expect(prompt).toContain('Days with data: 2');
-    expect(prompt).toContain('Mean daily steps: 5000');
-    expect(prompt).toContain('Mean resting heart rate: 61 bpm');
-    expect(prompt).toContain('Mean HRV (SDNN): 45 ms');
-    expect(prompt).toContain('Mean alcohol on logged days: 14 g');
+    expect(prompt).toContain('Mean daily steps: 5000 (2 days)');
+    expect(prompt).toContain('Mean heart rate: 72 bpm (1 day)');
+    expect(prompt).toContain('Mean resting heart rate: 61 bpm (2 days)');
+    expect(prompt).toContain('Mean HRV (SDNN): 45 ms (2 days)');
+    expect(prompt).toContain('Mean alcohol on logged days: 14 g (1 day)');
+    expect(prompt).toContain('Mean nicotine on logged days: 4 mg (1 day)');
   });
 
   it('sends every marker category with status, genotype and blood values', async () => {
     const savedMarkers = {};
     const categories = ['cardiovascular', 'iron', 'methylation', 'sleep', 'nutrition', 'longevity', 'caffeine', 'immune'];
     categories.forEach((category, i) => {
-      savedMarkers[`rs${i}`] = { rsid: `rs${i}`, gene: `GENE${i}`, name: `Marker ${i}`, category, genotype: 'AG', status: 'risk' };
+      savedMarkers[`rs${i}`] = { rsid: `rs${i}`, gene: `GENE${i}`, name: `Marker ${i}`, category, genotype: 'AG', status: 'concern' };
     });
+    savedMarkers.rsHfe = { rsid: 'rs1799945', gene: 'HFE', name: 'HFE H63D', category: 'iron', genotype: 'C/G', status: 'concern' };
     getGenomeSummary.mockResolvedValue({ uploaded: true, savedMarkers });
 
     await refreshCrossDomainNarrative();
 
     const prompt = callProviderAISimple.mock.calls[0][2];
-    categories.forEach((_, i) => expect(prompt).toContain(`Marker ${i} (AG, risk)`));
+    categories.forEach((_, i) => expect(prompt).toContain(`Marker ${i} (AG, No Benefit Variant)`));
+    expect(prompt).toContain('HFE H63D (C/G, Carrier)');
   });
 
   it('refuses an over-window prompt with the count and never calls the provider', async () => {
