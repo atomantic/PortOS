@@ -12,6 +12,10 @@ export const featureAgentScheduleModeSchema = z.enum(['continuous', 'interval', 
 export const featureAgentAutonomySchema = z.enum(['standby', 'assistant', 'manager', 'yolo']);
 export const featureAgentPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 
+// The PR policy and reviewer override; featureAgents.js normalizes the keys
+// with the scheduled-task sanitizer (kept out of this client-shared module).
+const featureAgentReviewSchema = z.record(z.string(), z.unknown()).nullable().optional();
+
 const cronExpressionSchema = z.string().trim().min(1).max(120).refine(isValidCronExpression, 'Invalid cron expression');
 const requireCronExpression = (schedule) => schedule.mode !== 'cron' || Boolean(schedule.cronExpression);
 const cronRequired = { path: ['cronExpression'], message: 'Enter a cron expression for this schedule' };
@@ -36,6 +40,7 @@ export const featureAgentSchema = z.object({
   model: z.string().optional().nullable(),
   effort: z.preprocess((value) => (value === '' ? undefined : value), z.enum(EFFORT_LEVELS).nullable().optional()),
   executionOptions: executionOptionsSchema.optional(),
+  review: featureAgentReviewSchema,
   autonomyLevel: featureAgentAutonomySchema.default('assistant'),
   priority: featureAgentPrioritySchema.default('MEDIUM'),
   startOnCreate: z.boolean().optional()
@@ -59,6 +64,7 @@ export const featureAgentUpdateSchema = z.object({
   model: z.string().optional().nullable(),
   effort: z.preprocess((value) => (value === '' ? undefined : value), z.enum(EFFORT_LEVELS).nullable().optional()),
   executionOptions: executionOptionsSchema.optional(),
+  review: featureAgentReviewSchema,
   autonomyLevel: featureAgentAutonomySchema.optional(),
   priority: featureAgentPrioritySchema.optional()
 });
