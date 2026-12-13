@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { posixPath as toPosix } from '../../lib/testHelper.js';
+import { notifyGameChanged } from './store.js';
 
 const state = vi.hoisted(() => ({
   game: null,
@@ -11,6 +12,7 @@ vi.mock('./store.js', () => ({
   gameRecordDir: (id) => `/tmp/games/${id}`,
   isValidGameId: (id) => id === 'game-1',
   queueGameWrite: vi.fn(async (_id, fn) => fn()),
+  notifyGameChanged: vi.fn(),
   readRaw: vi.fn(async () => state.game),
   writeRaw: vi.fn(async (_id, record) => {
     state.game = record;
@@ -131,5 +133,7 @@ describe('compileGameAssets', () => {
     const second = await compileGameAssets('game-1');
     expect(second).toEqual({ ...state.game.compiledManifest, created: false });
     expect(atomicWrite).toHaveBeenCalledTimes(1);
+    // Only the build that wrote a new pointer announces a change; the reuse does not.
+    expect(notifyGameChanged.mock.calls).toEqual([['game-1', 'updated']]);
   });
 });

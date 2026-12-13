@@ -20,6 +20,7 @@ vi.mock('./store.js', () => ({
   gameRecordDir: (id) => join(state.root, id),
   isValidGameId: (id) => typeof id === 'string' && /^game-[A-Za-z0-9-]{1,80}$/.test(id),
   queueGameWrite: vi.fn(async (_id, fn) => fn()),
+  notifyGameChanged: vi.fn(),
   readRaw: vi.fn(async (id) => state.records.get(id) ?? null),
   writeRaw: vi.fn(async (id, record) => { state.records.set(id, record); return record; }),
   deleteRaw: vi.fn(async (id) => { state.records.delete(id); }),
@@ -30,13 +31,15 @@ vi.mock('../pipeline/musicLibrary.js', () => ({ isSafeMusicFilename: () => true 
 vi.mock('../sprites/records.js', () => ({ getRecord: vi.fn(async () => null) }));
 vi.mock('../tracks/index.js', () => ({ getTrack: vi.fn(async () => null) }));
 
-const { deleteGame, updateGame } = await import('./records.js');
+const { createGame, deleteGame, updateGame, bindSprite, unbindSprite } = await import('./records.js');
+const { notifyGameChanged } = await import('./store.js');
 
 const record = (id, name) => ({ id, appId: 'app-1', name });
 
 describe('Game rename and delete', () => {
   beforeEach(async () => {
     state.rmError = null;
+    notifyGameChanged.mockClear();
     state.root = await mkdtemp(join(tmpdir(), 'games-records-'));
     state.records = new Map([
       ['game-a', record('game-a', 'Alpha')],
@@ -95,5 +98,35 @@ describe('Game rename and delete', () => {
   it('refuses an unknown Game', async () => {
     await expect(deleteGame('game-zzz')).rejects.toMatchObject({ status: 404 });
     expect(state.records.size).toBe(2);
+    expect(notifyGameChanged).not.toHaveBeenCalled();
+  });
+
+  it('announces each committed write once with its id and change kind', async () => {
+    const created = await createGame({ appId: 'app-1', name: 'Fresh' });
+    await updateGame('game-a', { name: 'Renamed' });
+    await deleteGame('game-b');
+    expect(notifyGameChanged.mock.calls).toEqual([
+      [created.id, 'created'],
+      ['game-a', 'updated'],
+      ['game-b', 'deleted'],
+    ]);
+  });
+
+  it('announces binding edits as updates of the owning Game, and a refused bind not at all', async () => {
+    const { getRecord } = await import('../sprites/records.js');
+    getRecord.mockResolvedValue({ id: 'hero', name: 'Hero', kind: 'character', status: 'ready' });
+    await bindSprite('game-a', { spriteId: 'hero' });
+    await expect(bindSprite('game-a', { spriteId: 'hero' })).rejects.toMatchObject({ status: 409 });
+    await unbindSprite('game-a', 'hero');
+    await expect(unbindSprite('game-a', 'hero')).rejects.toMatchObject({ status: 404 });
+    getRecord.mockResolvedValue(null);
+    expect(notifyGameChanged.mock.calls).toEqual([['game-a', 'updated'], ['game-a', 'updated']]);
+  });
+
+  it('announces nothing for a refused or failed write', async () => {
+    await expect(updateGame('game-a', { name: '   ' })).rejects.toMatchObject({ status: 400 });
+    await expect(updateGame('game-zzz', { name: 'X' })).rejects.toMatchObject({ status: 404 });
+    await expect(createGame({ appId: 'missing-app', name: 'X' })).rejects.toBeTruthy();
+    expect(notifyGameChanged).not.toHaveBeenCalled();
   });
 });

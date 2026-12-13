@@ -735,6 +735,16 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       additionalProperties: false,
     },
   },
+  'games:changed': {
+    direction: 'server-to-client',
+    summary: 'A Game record was created, updated (including bindings and compile results) or deleted; Games pages re-read the list and the open game.',
+    payloadSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, change: { type: 'string', enum: ['created', 'updated', 'deleted'] } },
+      required: ['id', 'change'],
+      additionalProperties: false,
+    },
+  },
   'cos:learning:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate learning aggregates and upcoming estimates after persistence.',
