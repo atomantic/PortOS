@@ -176,6 +176,8 @@ export function createTabletopEngine(rules, game) {
     switch (e.op) {
       case 'move': {
         const receiver = e.toWho ? targets(state, e.toWho, ctx.self)[0] : ctx.self;
+        // A solo match has no 'others' to receive: leave the cards where they are.
+        if (receiver === undefined) break;
         const count = Math.min(
           TABLETOP_RULES_LIMITS.COUNT_MAX,
           Math.max(0, Math.floor(value(state, ctx, e.count ?? 1))),

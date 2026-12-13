@@ -131,6 +131,19 @@ describe('tabletop engine', () => {
     expect(final.players[final.winners[0]].resources.vp).toBeGreaterThanOrEqual(10);
   });
 
+  it('keeps the cards when a solo match moves to others', () => {
+    const rules = spec((r) => {
+      r.actions[0].effects = [{ op: 'move', from: 'deck', to: 'hand', toWho: 'others' }];
+      return r;
+    });
+    const engine = createTabletopEngine(rules, game);
+    const state = engine.newMatch({ players: 1, seed: 6 });
+    const move = engine.legalMoves(state).find((m) => m.action !== TABLETOP_PASS_ACTION);
+    const next = engine.applyMove(state, move);
+    const held = (s) => [...Object.values(s.zones), ...s.players.flatMap((p) => Object.values(p.zones))].flat().sort();
+    expect(held(next)).toEqual(held(state));
+  });
+
   it('refills an empty deck from the discard pile', () => {
     const rules = spec((r) => {
       r.end.triggers = [];
