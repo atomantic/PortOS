@@ -10,7 +10,9 @@ import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib
 
 export async function setup({ vitest }) {
   // Queue behind other worktrees' full runs before any worker starts. Explicit file filters stay immediate.
-  const filtered = Array.isArray(vitest.config?._cliFilters) && vitest.config._cliFilters.length > 0;
+  // A run whose filter list cannot be read is treated as focused: never queue on a guess.
+  const cliFilters = vitest.config?._cliFilters;
+  const filtered = !Array.isArray(cliFilters) || cliFilters.length > 0;
   const admission = await acquireLocalTestSlot({ name: 'test run', filtered, watch: Boolean(vitest.config?.watch) });
   if (admission) process.env[HELD_ENV] = '1';
   const root = process.env.PORTOS_TEST_TEMP_ROOT;

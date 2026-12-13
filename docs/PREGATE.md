@@ -76,8 +76,9 @@ the same inode. The operating system releases the lock when its owners exit.
 
 Every unfiltered local Vitest run (a standalone `npm test`, or any pregate
 stage's server or client run) first takes one of `max(1, floor(cpus / 4))`
-admission slots, `portos-test-slot-<i>.lock` in Git's common directory, so all
-worktrees of one checkout share them. It is acquired in
+admission slots, `portos-test-slot-<i>.lock` in `/tmp/portos-test-slots-<uid>`, so
+every checkout and worktree on the machine shares them (a fixed path, because
+the setup file's import closure may read no run-time-built path). It is acquired in
 `scripts/vitestTempRootSetup.js` through `scripts/lib/localTestAdmission.js`
 with macOS `lockf` on an inherited descriptor: the kernel frees the slot when
 its holder exits or is killed, so a crashed run never holds one. A waiting run

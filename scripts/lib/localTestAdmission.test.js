@@ -20,7 +20,7 @@ describe('local test admission', () => {
   const logs = [];
   const log = (line) => logs.push(line);
   // The fake reports "busy" (lockf's EX_TEMPFAIL) while the block file exists, like a held slot.
-  const base = () => ({ commonDir: root, env: {}, platform: 'darwin', hasLockf: true, lockf: fakeLockf, slots: 2, log, name: 'server tests' });
+  const base = () => ({ dir: root, env: {}, platform: 'darwin', hasLockf: true, lockf: fakeLockf, slots: 2, log, name: 'server tests' });
 
   beforeEach(() => {
     logs.length = 0;
@@ -91,8 +91,8 @@ describe('local test admission', () => {
     expect(logs[0]).toMatch(/^⚠️ server tests: shared local test slots unavailable \(lockf exit 2\); running unqueued\./);
   });
 
-  it('works without a git checkout', async () => {
-    expect(await acquireLocalTestSlot({ ...base(), commonDir: null })).toBeNull();
+  it('runs unqueued without a slot directory', async () => {
+    expect(await acquireLocalTestSlot({ ...base(), dir: null })).toBeNull();
   });
 });
 
@@ -101,7 +101,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/lockf'))(
     const dir = mkdtempSync(join(tmpdir(), 'portos-admission-real-'));
     mkdirSync(dir, { recursive: true });
     try {
-      const options = { commonDir: dir, env: {}, slots: 1, log: () => {}, name: 'real' };
+      const options = { dir: dir, env: {}, slots: 1, log: () => {}, name: 'real' };
       const first = await acquireLocalTestSlot(options);
       expect(first.slot).toBe(0);
       expect(await acquireLocalTestSlot({ ...options, env: { PORTOS_TEST_SLOT_WAIT_MS: '0' } })).toBeNull();

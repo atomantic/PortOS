@@ -40,13 +40,26 @@ describe('vitestTempRootSetup teardown', () => {
     const onClose = vi.fn();
     try {
       process.env.PORTOS_TEST_TEMP_ROOT = root;
-      expect(setup({ vitest: { onClose } })).toBeUndefined();
+      expect(await setup({ vitest: { onClose } })).toBeUndefined();
       expect(existsSync(root)).toBe(true);
       expect(onClose).toHaveBeenCalledTimes(1);
       process.env.PORTOS_TEST_TEMP_ROOT = originalRoot;
       await onClose.mock.calls[0][0]();
       expect(existsSync(root)).toBe(false);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('takes no admission slot for a focused or unreadable run', async () => {
+    const before = process.env.PORTOS_TEST_SLOT_HELD;
+    delete process.env.PORTOS_TEST_SLOT_HELD;
+    try {
+      for (const config of [{ _cliFilters: ['some.test.js'] }, undefined]) {
+        await setup({ vitest: { onClose: vi.fn(), config } });
+        expect(process.env.PORTOS_TEST_SLOT_HELD).toBeUndefined();
+      }
+    } finally {
+      if (before !== undefined) process.env.PORTOS_TEST_SLOT_HELD = before;
+    }
   });
 
   it('ignores browser-owned Chrome scratch directories but still fails on a leaked fixture beside them', () => {

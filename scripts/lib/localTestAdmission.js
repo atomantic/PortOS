@@ -1,14 +1,14 @@
 /**
- * Machine-wide admission for unfiltered local Vitest runs: at most `max(1, cpus / 4)` run at once across every worktree of one checkout.
+ * Machine-wide admission for unfiltered local Vitest runs: at most `max(1, cpus / 4)` run at once across every checkout and worktree of the machine.
  *
- * Slots are `portos-test-slot-<i>.lock` files in the git common directory (shared by all linked worktrees) locked with macOS
+ * Slots are `portos-test-slot-<i>.lock` files in a per-user directory under /tmp (shared by every checkout and worktree) locked with macOS
  * `lockf` on an inherited descriptor, so the kernel frees a slot when its holder dies. A wait is bounded and falls back to an
  * unqueued run with a log line; hosted CI, focused runs, watch mode, nested runs and hosts without `lockf` never queue.
  */
-import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, openSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const LOCKF = '/usr/bin/lockf';
@@ -38,14 +38,12 @@ export function admissionSkipReason({ env = process.env, platform = process.plat
   return null;
 }
 
-function gitCommonDir(cwd) {
-  try {
-    const out = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return out ? (isAbsolute(out) ? out : resolve(cwd, out)) : null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * One directory per OS user for the whole machine, so every checkout and linked worktree shares the slots. It is a fixed path rather
+ * than the git common directory because this module loads from Vitest's global setup, whose import closure the test memo requires
+ * to read no path built at run time.
+ */
+export const SLOT_DIR = `/tmp/portos-test-slots-${process.getuid?.() ?? 'user'}`;
 
 function lockfStatus(lockf, fd) {
   return new Promise((resolveStatus, reject) => {
@@ -56,9 +54,10 @@ function lockfStatus(lockf, fd) {
 }
 
 /** One pass over the slots; returns the locked descriptor of the first free one, or null when all are held. */
-async function tryAnySlot(commonDir, slots, lockf) {
+async function tryAnySlot(dir, slots, lockf) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (let slot = 0; slot < slots; slot++) {
-    const fd = openSync(join(commonDir, `portos-test-slot-${slot}.lock`), 'a', 0o600);
+    const fd = openSync(join(dir, `portos-test-slot-${slot}.lock`), 'a', 0o600);
     let status;
     try {
       status = await lockfStatus(lockf, fd);
@@ -78,18 +77,18 @@ async function tryAnySlot(commonDir, slots, lockf) {
  * machinery unusable); the caller then runs unqueued. Never throws: admission is a courtesy, not a gate.
  */
 export async function acquireLocalTestSlot({
-  cwd = process.cwd(), env = process.env, name = 'tests', filtered = false, watch = false,
-  slots = admissionSlotCount(), commonDir = gitCommonDir(cwd), sleep = delay, now = Date.now, log = console.log,
+  env = process.env, name = 'tests', filtered = false, watch = false,
+  slots = admissionSlotCount(), dir = SLOT_DIR, sleep = delay, now = Date.now, log = console.log,
   hasLockf, platform, lockf = LOCKF,
 } = {}) {
-  if (admissionSkipReason({ env, filtered, watch, ...(hasLockf === undefined ? {} : { hasLockf }), ...(platform === undefined ? {} : { platform }) }) || !commonDir) return null;
+  if (admissionSkipReason({ env, filtered, watch, ...(hasLockf === undefined ? {} : { hasLockf }), ...(platform === undefined ? {} : { platform }) }) || !dir) return null;
   const started = now();
   const limit = waitLimitMs(env);
   let announced = false;
   for (;;) {
     let held;
     try {
-      held = await tryAnySlot(commonDir, slots, lockf);
+      held = await tryAnySlot(dir, slots, lockf);
     } catch (error) {
       log(`⚠️ ${name}: shared local test slots unavailable (${error.message}); running unqueued.`);
       return null;
