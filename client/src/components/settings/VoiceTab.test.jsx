@@ -187,6 +187,28 @@ describe('VoiceTab TTS engine registry', () => {
     expect(await screen.findByLabelText('Hotkey')).toHaveValue('KeyM');
   });
 
+  it('reports the Qwen3-TTS voice as runtime-managed, not missing', async () => {
+    voiceApi.getVoiceStatus.mockResolvedValue({ services: {}, models: { ttsVoice: null } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    expect(await screen.findByText('managed by the Qwen3-TTS runtime')).toBeTruthy();
+    expect(screen.queryByText('missing')).toBeNull();
+  });
+
+  it('toggles and saves realtime calls and avatar auto-start from Advanced settings', async () => {
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const realtime = await screen.findByRole('checkbox', { name: /Enable realtime speech-to-speech calls/ });
+    const avatar = screen.getByRole('checkbox', { name: /Start an installed avatar automatically/ });
+    expect(realtime).not.toBeChecked();
+    expect(avatar).toBeChecked();
+    fireEvent.click(realtime);
+    fireEvent.click(avatar);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' })));
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ realtime: { enabled: true }, avatar: { autoStart: false } }),
+      { silent: true, setup: true },
+    );
+  });
+
   it('explains the Kokoro upgrade and keeps Piper setup user-triggered', async () => {
     voiceApi.getVoiceConfig.mockResolvedValue({
       ...structuredClone(config), tts: { ...config.tts, engine: 'piper', retiredEngine: 'kokoro' },
