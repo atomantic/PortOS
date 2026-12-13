@@ -59,6 +59,10 @@ vi.mock('../services/apiTabletop.js', () => ({
   })),
 }));
 
+vi.mock('../services/apiMediaJobs.js', () => ({
+  getMediaJob: vi.fn(async () => ({ status: 'running' })),
+}));
+
 vi.mock('../services/apiDecks.js', () => ({
   listDecks: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
 }));
@@ -174,6 +178,23 @@ describe('Tabletop page', () => {
     fireEvent.click(download);
     await waitFor(() => expect(api.downloadTabletopPrintPdf).toHaveBeenCalledWith('tabletop-1', expect.objectContaining({ paper: 'letter', bleed: '3', margin: '10', backs: '1', rulebook: '1' })));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
+  });
+
+  it('renders only the missing-art components that are not already rendering', async () => {
+    const twoComponents = {
+      ...baseGame,
+      components: [
+        baseGame.components[0],
+        { ...baseGame.components[0], id: 'cmp-2', name: 'Tide Turn', imageRefs: [], render: { jobId: 'job-9', status: 'running' } },
+        { ...baseGame.components[0], id: 'cmp-3', name: 'Calm Sea', imageRefs: [], render: null },
+      ],
+    };
+    api.getTabletopGame.mockResolvedValueOnce(twoComponents);
+    api.renderTabletopComponents.mockResolvedValueOnce({ mode: 'local', jobs: [{ componentId: 'cmp-1', jobId: 'job-a' }, { componentId: 'cmp-3', jobId: 'job-b' }], skipped: 1 });
+    renderAt('/tabletop/tabletop-1/components');
+    const button = await screen.findByRole('button', { name: 'Render missing art (2)' });
+    fireEvent.click(button);
+    await waitFor(() => expect(api.renderTabletopComponents).toHaveBeenCalledWith('tabletop-1', expect.objectContaining({ onlyMissing: true, componentIds: ['cmp-1', 'cmp-3'] }), expect.anything()));
   });
 
   it('preserves a long rulebook request and blocks the writer and prompt preview', async () => {

@@ -53,7 +53,10 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
     return [...map.entries()];
   }, [visible, game.format]);
   const open = openId ? game.components.find((c) => c.id === openId) || null : null;
-  const missingArt = visible.filter((c) => c.prompt && !c.imageRefs.length && !tabletopComponentInFlightJobId(c)).length;
+  const missingArtIds = visible
+    .filter((c) => c.prompt && !c.imageRefs.length && !tabletopComponentInFlightJobId(c))
+    .map((c) => c.id);
+  const missingArt = missingArtIds.length;
 
   const patchLocal = (componentId, patch) => setGame((prev) => (prev ? {
     ...prev,
@@ -146,7 +149,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
           <div className="flex flex-wrap items-center gap-2 border-t border-port-border pt-3">
             <button
               type="button"
-              onClick={() => render({ onlyMissing: true, componentIds: visible.map((c) => c.id) })}
+              onClick={() => render({ onlyMissing: true, componentIds: missingArtIds })}
               disabled={rendering || missingArt === 0}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-port-border px-3 text-sm text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50"
             >
