@@ -2,6 +2,9 @@
 
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from './navManifest.js';
 import { PRIVATE_UNTRUSTED_CONTENT_SOURCES } from './untrustedContentSources.js';
+import { SPLASH_INKLING_ALIAS, SPLASH_MODEL } from './splashRuntime.js';
+
+const isPolicyLoopback = (endpoint) => ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname.toLowerCase());
 
 /** The API completion transport offers no tools or execution loop. */
 export function isUntrustedContentProvider(provider, source) {
@@ -9,7 +12,7 @@ export function isUntrustedContentProvider(provider, source) {
   const endpoint = URL.parse(provider.endpoint);
   if (!endpoint || !['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) return false;
   return !PRIVATE_UNTRUSTED_CONTENT_SOURCES.includes(source)
-    || ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname.toLowerCase());
+    || isPolicyLoopback(endpoint);
 }
 
 const PROVIDER_UNAVAILABLE = Object.freeze({ code: 'untrusted-content-provider-unavailable', message: `Configure an enabled text API provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}. Private messages require a local API endpoint. CLI agents and provider fallback are disabled for external content.` });
@@ -43,13 +46,24 @@ export function selectUntrustedContentProvider({ providers, policy, source, prov
   }
   const eligible = (providers || []).filter(item => isUntrustedContentProvider(item, source));
   if (!eligible.length) return PROVIDER_UNAVAILABLE;
+  const hasRoom = ({ provider, model }) => !windowOf || windowOf(provider, model) >= MIN_VIABLE_CONTEXT_TOKENS;
+  // Prefer the built-in direct Splash API, not a harness or a similarly named
+  // cloud endpoint. Never substitute a different model for an explicit choice.
+  if (!model && !policy.model) {
+    const splash = eligible.find(item => item.id === 'splash' && isPolicyLoopback(URL.parse(item.endpoint)));
+    if (splash) {
+      const models = [splash.defaultModel, ...(splash.models ?? []).map(item => typeof item === 'string' ? item : item?.id)];
+      const inkling = [SPLASH_MODEL, SPLASH_INKLING_ALIAS].find(id => models.includes(id) && hasRoom({ provider: splash, model: id }));
+      if (inkling) return { provider: splash, model: inkling };
+    }
+  }
   const candidates = [];
   for (const candidate of eligible) {
     const effectiveModel = model || policy.model || candidate.defaultModel;
     if (effectiveModel) candidates.push({ provider: candidate, model: effectiveModel });
   }
   if (candidates.length) {
-    return (windowOf && candidates.find(item => windowOf(item.provider, item.model) >= MIN_VIABLE_CONTEXT_TOKENS)) || candidates[0];
+    return candidates.find(hasRoom) || candidates[0];
   }
   return { code: 'untrusted-content-model-required', message: `No eligible API provider has a default model. Select an installed text model in ${ABUSE_GUARD_PAGE_BREADCRUMB}.` };
 }
