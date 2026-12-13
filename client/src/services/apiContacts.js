@@ -26,3 +26,4 @@ export const importContactToTribe = (data, options = {}) =>
     body: JSON.stringify(data),
     ...options,
   });
+export const clearContactsCache = (options = {}) => request('/contacts/cache', { method: 'DELETE', ...options });

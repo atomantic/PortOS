@@ -68,7 +68,7 @@ function ConfirmBar({ message, confirmLabel, onConfirm, onCancel, danger, busy =
   );
 }
 
-function ConversationList({ conversations, selectedKey, onSelect, query, onQueryChange, loading, error, onRetry }) {
+function ConversationList({ conversations, totalCount, selectedKey, onSelect, query, onQueryChange, loading, error, onRetry }) {
   return (
     <div className="flex h-full min-h-0 flex-col border border-port-border bg-port-card rounded-lg overflow-hidden">
       <div className="border-b border-port-border p-2">
@@ -151,6 +151,11 @@ function ConversationList({ conversations, selectedKey, onSelect, query, onQuery
             })}
           </ul>
         )}
+        {!error && !loading && totalCount != null && conversations.length < totalCount && (
+          <div className="py-2 text-center text-xs text-gray-500">
+            Showing {formatCount(conversations.length)} of {formatCount(totalCount)} conversations
+          </div>
+        )}
       </div>
     </div>
   );
@@ -162,7 +167,10 @@ function ConversationDetail({
   events,
   identity,
   loading,
-  timezone,
+  eventsError,
+  onRetryEvents,
+  loadingOlder,
+  onLoadOlder,
   busy,
   runPending,
   onBack,
@@ -179,6 +187,7 @@ function ConversationDetail({
     || 'Conversation';
   const organization = conversation?.organization || identity?.organization;
   const personId = conversation?.personId || identity?.personId;
+  const total = Number.isFinite(conversation?.eventCount) ? conversation.eventCount : null;
 
   const runPurge = () => runPending(chatKey, async () => {
     let failure = null;
@@ -371,10 +380,13 @@ function ConversationDetail({
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {loading ? (
           <div className="py-10 text-center text-gray-500 text-sm">Loading events…</div>
+        ) : eventsError ? (
+          <ListLoadError what="conversation events" error={eventsError} onRetry={onRetryEvents} retrying={loading} />
         ) : events.length === 0 ? (
           <div className="py-10 text-center text-sm text-gray-500">No events in PortOS for this chat.</div>
         ) : (
-          events.map((ev) => (
+          <>
+          {events.map((ev) => (
             <div
               key={ev.id}
               className="flex gap-2 rounded border border-port-border bg-port-bg/50 px-2.5 py-2"
@@ -382,7 +394,7 @@ function ConversationDetail({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-[10px] text-gray-500">
                   <span className="font-mono">
-                    {formatClockTime(new Date(ev.happenedAt), timezone ? { timeZone: timezone } : undefined)}
+                    {formatClockTime(new Date(ev.happenedAt))}
                   </span>
                   <span className="uppercase tracking-wide">
                     {ev.kind === 'message.sent' ? 'Sent' : ev.kind === 'message.received' ? 'Received' : ev.kind}
@@ -402,7 +414,23 @@ function ConversationDetail({
                 <Trash2 size={14} />
               </button>
             </div>
-          ))
+          ))}
+          {total != null && (
+            <div className="flex flex-wrap items-center justify-center gap-2 py-2 text-xs text-gray-500">
+              <span>Showing {formatCount(events.length)} of {formatCount(Math.max(total, events.length))}</span>
+              {events.length < total && (
+                <button
+                  type="button"
+                  onClick={onLoadOlder}
+                  disabled={loadingOlder}
+                  className="rounded border border-port-border bg-port-bg px-3 py-1.5 text-gray-200 hover:border-port-accent disabled:opacity-40"
+                >
+                  {loadingOlder ? 'Loading…' : 'Load older'}
+                </button>
+              )}
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>
@@ -496,6 +524,10 @@ export default function IMessageTab() {
   const [events, setEvents] = useState([]);
   const [conversationIdentity, setConversationIdentity] = useState(null);
   const [eventsLoading, setEventsLoading] = useState(false);
+  // A failed read must not render as "No events in PortOS for this chat."
+  const [eventsError, setEventsError] = useState(null);
+  const [eventsAttempt, setEventsAttempt] = useState(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const pendingKeysRef = useRef(new Set());
   const [pendingKeys, setPendingKeys] = useState(() => new Set());
@@ -553,11 +585,14 @@ export default function IMessageTab() {
   useEffect(() => {
     if (!selectedKey) {
       setEvents([]);
+      setEventsError(null);
       setConversationIdentity(null);
       return undefined;
     }
     let active = true;
     setEventsLoading(true);
+    setEventsError(null);
+    setLoadingOlder(false);
     getImessageConversationEvents(selectedKey, { limit: 200, silent: true })
       .then((res) => {
         if (active) {
@@ -569,14 +604,33 @@ export default function IMessageTab() {
         if (active) {
           setEvents([]);
           setConversationIdentity(null);
-          toast.error(failureMessage('Could not load the conversation', err));
+          setEventsError(err instanceof Error ? err : new Error('Request failed'));
         }
       })
       .finally(() => {
         if (active) setEventsLoading(false);
       });
     return () => { active = false; };
-  }, [selectedKey]);
+  }, [selectedKey, eventsAttempt]);
+
+  const loadOlder = async () => {
+    const key = selectedKey;
+    const oldest = events[events.length - 1]?.happenedAt;
+    if (!key || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    let failure = null;
+    const res = await getImessageConversationEvents(key, { limit: 200, before: oldest, silent: true }).catch((err) => { failure = err; return null; });
+    if (selectedKeyRef.current !== key) return;
+    setLoadingOlder(false);
+    if (!res) {
+      toast.error(failureMessage('Could not load older events', failure));
+      return;
+    }
+    setEvents((prev) => {
+      const seen = new Set(prev.map((e) => e.id));
+      return [...prev, ...(res.events || []).filter((e) => !seen.has(e.id))];
+    });
+  };
 
   const selectedConversation = useMemo(
     () => conversations.find((c) => c.chatKey === selectedKey) || null,
@@ -733,6 +787,7 @@ export default function IMessageTab() {
         <div className={`min-h-0 min-w-0 ${showDetailMobile ? 'hidden md:block' : 'block'} h-[min(50vh,28rem)] md:h-auto`}>
           <ConversationList
             conversations={conversations}
+            totalCount={statsReady && !debouncedQ ? stats.conversationCount : null}
             selectedKey={selectedKey}
             onSelect={select}
             query={query}
@@ -748,9 +803,12 @@ export default function IMessageTab() {
             chatKey={selectedKey}
             conversation={selectedConversation}
             events={events}
+            eventsError={eventsError}
+            onRetryEvents={() => setEventsAttempt((n) => n + 1)}
+            loadingOlder={loadingOlder}
+            onLoadOlder={loadOlder}
             identity={conversationIdentity}
             loading={eventsLoading}
-            timezone={undefined}
             busy={Boolean(selectedKey && pendingKeys.has(selectedKey))}
             runPending={runPending}
             onBack={() => select(null)}

@@ -16,7 +16,7 @@ export const cancelBridgePairing = (id, options = {}) => request(`/messages/acco
 export const connectBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/connect`, { method: 'POST', ...options });
 export const unpairBridgeAccount = (id, options = {}) => request(`/messages/accounts/${id}/bridge/unpair`, { method: 'POST', ...options });
 export const getMessageTokenStatus = (options = {}) => request('/messages/debug/token-status', options);
-export const testMessageToken = (provider) => request('/messages/debug/test-token', { method: 'POST', body: JSON.stringify({ provider }) });
+export const testMessageToken = (provider, options = {}) => request('/messages/debug/test-token', { method: 'POST', body: JSON.stringify({ provider }), ...options });
 export const clearMessageToken = (provider) => request('/messages/debug/clear-token', { method: 'POST', body: JSON.stringify({ provider }) });
 export const syncMessageAccount = (accountId, mode = 'unread', options = {}) => request(`/messages/sync/${accountId}`, { method: 'POST', body: JSON.stringify({ mode }), ...options });
 // Returns evaluations plus missingMessageIds for explicit requests (1–100 IDs).

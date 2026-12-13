@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS } from '../../../../server/lib/messageSelectorDefaults.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
@@ -35,7 +36,7 @@ vi.mock('../../services/socket', () => ({ default: socket }));
 
 const SyncTab = (await import('./SyncTab')).default;
 
-const renderTab = () => render(<SyncTab accounts={[]} onRefresh={vi.fn()} />);
+const renderTab = () => render(<MemoryRouter><SyncTab accounts={[]} onRefresh={vi.fn()} /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -111,7 +112,7 @@ describe('Messages sync lifecycle', () => {
   });
 
   it('releases provider failures without a dedicated event and preserves login guidance', async () => {
-    render(<SyncTab accounts={[account]} onRefresh={vi.fn()} />);
+    render(<MemoryRouter><SyncTab accounts={[account]} onRefresh={vi.fn()} /></MemoryRouter>);
     for (const status of ['no-browser', 'extraction-failed', 'unexpected-status']) {
       emit('started');
       expect(screen.queryByRole('button', { name: 'Sync Unread' })).toBeNull();
@@ -135,7 +136,7 @@ describe('Messages sync lifecycle', () => {
     let resolve;
     api.syncMessageAccount.mockImplementation(() => new Promise(done => { resolve = done; }));
     const onRefresh = vi.fn();
-    render(<SyncTab accounts={[account]} onRefresh={onRefresh} />);
+    render(<MemoryRouter><SyncTab accounts={[account]} onRefresh={onRefresh} /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Full Sync' }));
     expect(api.syncMessageAccount).toHaveBeenCalledWith(account.id, 'full', { silent: true });
     emit('started');
@@ -160,7 +161,7 @@ describe('Messages sync actions by provider capability (#9968)', () => {
 
   it('offers no unread-only sync for Teams but keeps Full Sync working', async () => {
     api.syncMessageAccount.mockResolvedValue({ status: 'success', newMessages: 0 });
-    render(<SyncTab accounts={[teams]} onRefresh={vi.fn()} />);
+    render(<MemoryRouter><SyncTab accounts={[teams]} onRefresh={vi.fn()} /></MemoryRouter>);
 
     expect(screen.queryByRole('button', { name: 'Sync Unread' })).toBeNull();
     expect(screen.getByText(/unread-only sync isn.t available/i)).toBeTruthy();
@@ -171,7 +172,7 @@ describe('Messages sync actions by provider capability (#9968)', () => {
   });
 
   it('keeps Sync Unread for accounts that support it, including payloads without syncModes', async () => {
-    render(<SyncTab accounts={[gmail, teams, legacy]} onRefresh={vi.fn()} />);
+    render(<MemoryRouter><SyncTab accounts={[gmail, teams, legacy]} onRefresh={vi.fn()} /></MemoryRouter>);
     await waitFor(() => expect(api.getMessageSelectors).toHaveBeenCalled());
     await act(async () => {});
 
@@ -312,7 +313,7 @@ describe('Messages sync live progress', () => {
   const emitProgress = (payload) => act(() => handlerFor('messages:sync:progress')?.({ accountId: account.id, ...payload }));
 
   it('shows per-account progress beside the spinner and clears it on start and settle', async () => {
-    render(<SyncTab accounts={[account]} onRefresh={vi.fn()} />);
+    render(<MemoryRouter><SyncTab accounts={[account]} onRefresh={vi.fn()} /></MemoryRouter>);
     await waitFor(() => expect(api.getMessageSelectors).toHaveBeenCalled());
     await act(async () => {});
     emit('started');
@@ -333,7 +334,7 @@ describe('Messages sync live progress', () => {
   });
 
   it('removes the progress listener on unmount', () => {
-    const { unmount } = render(<SyncTab accounts={[account]} onRefresh={vi.fn()} />);
+    const { unmount } = render(<MemoryRouter><SyncTab accounts={[account]} onRefresh={vi.fn()} /></MemoryRouter>);
     const onProgress = handlerFor('messages:sync:progress');
     expect(onProgress).toBeTypeOf('function');
     unmount();
@@ -379,9 +380,20 @@ describe('SyncTab token debug', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test teams token' }));
 
-    await waitFor(() => expect(api.testMessageToken).toHaveBeenCalledWith('teams'));
+    await waitFor(() => expect(api.testMessageToken).toHaveBeenCalledWith('teams', { silent: true }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('teams token is valid'));
     expect(api.getMessageTokenStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a transport failure with its own message, not an invalid token', async () => {
+    api.getMessageTokenStatus.mockResolvedValue(statuses);
+    api.testMessageToken.mockRejectedValue(new Error('Network down'));
+    renderTab();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test teams token' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('teams token test failed: Network down'));
+    expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('invalid or expired'));
   });
 
   it('reports API rejection even when the probe returns token metadata', async () => {
@@ -416,14 +428,14 @@ describe('SyncTab token debug', () => {
 
 it('only shows the empty account copy after a successful empty read', async () => {
   const onRefresh = vi.fn();
-  const { rerender } = render(<SyncTab accounts={[]} accountsUnavailable onRefresh={onRefresh} />);
+  const { rerender } = render(<MemoryRouter><SyncTab accounts={[]} accountsUnavailable onRefresh={onRefresh} /></MemoryRouter>);
   await act(async () => {});
   expect(screen.queryByText(/No accounts configured/)).not.toBeInTheDocument();
 
-  rerender(<SyncTab accounts={[]} onRefresh={onRefresh} />);
+  rerender(<MemoryRouter><SyncTab accounts={[]} onRefresh={onRefresh} /></MemoryRouter>);
   expect(screen.getByText(/No accounts configured/)).toBeInTheDocument();
 
-  rerender(<SyncTab accounts={[{ id: 'example', name: 'Example account' }]} onRefresh={onRefresh} />);
+  rerender(<MemoryRouter><SyncTab accounts={[{ id: 'example', name: 'Example account' }]} onRefresh={onRefresh} /></MemoryRouter>);
   expect(screen.getByText('Example account')).toBeInTheDocument();
   expect(screen.queryByText(/No accounts configured/)).not.toBeInTheDocument();
 });

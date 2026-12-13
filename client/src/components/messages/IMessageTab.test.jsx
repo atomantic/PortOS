@@ -256,3 +256,36 @@ describe('IMessageTab — conversation switch during destructive confirm/purge',
     expect(screen.getByText('Event for chat-b')).toBeTruthy();
   });
 });
+
+describe('IMessageTab — conversation events paging and read failures', () => {
+  const ev = (id, at) => ({ id, happenedAt: at, kind: 'message.received', summary: `Event ${id}` });
+
+  it('loads older events before the oldest loaded one and appends them', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 3 }] });
+    api.getImessageConversationEvents
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], identity: null })
+      .mockResolvedValueOnce({ events: [ev('e1', '2026-01-01T00:00:00Z')], identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    expect(await screen.findByText('Showing 2 of 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+
+    expect(await screen.findByText('Event e1')).toBeTruthy();
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, before: '2026-01-02T00:00:00Z', silent: true });
+    expect(screen.getByText('Event e3')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
+  });
+
+  it('shows a Retry instead of an empty chat when the event read fails', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 1 }] });
+    api.getImessageConversationEvents
+      .mockRejectedValueOnce(new Error('Events unavailable'))
+      .mockResolvedValueOnce({ events: [ev('e1', '2026-01-01T00:00:00Z')], identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    expect(await screen.findByText(/Could not load conversation events/)).toBeTruthy();
+    expect(screen.queryByText('No events in PortOS for this chat.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Event e1')).toBeTruthy();
+  });
+});
