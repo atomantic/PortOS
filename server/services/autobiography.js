@@ -891,12 +891,15 @@ export async function evaluateStory(storyId, providerId, modelId) {
   if (!provider) return { error: 'No AI provider available' };
 
   const model = modelId || provider.defaultModel;
-  await assertChainFitsWindow(provider, model, story.content, 'Story');
+  // Measure the prompt actually sent (rubric included), not just the story.
+  const prompt = await assertChainFitsWindow(
+    provider, model, buildStoryCraftEvaluationPrompt({ question: story.promptText, story: story.content }), 'Story scoring prompt'
+  );
 
   const result = await callProviderAISimple(
     provider,
     model,
-    buildStoryCraftEvaluationPrompt({ question: story.promptText, story: story.content }),
+    prompt,
     {
       source: 'autobiography-evaluate',
       // Low temperature: a rubric score the user will act on should be the same
