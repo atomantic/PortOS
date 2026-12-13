@@ -316,6 +316,21 @@ export async function parsePhaseResearch(repoPath, relativePath) {
   return { filename: researchFile, raw: content }
 }
 
+// The step a phase is waiting on, keyed by its derived status.
+const PHASE_NEXT_ACTION = { unplanned: 'plan', planned: 'execute', executed: 'verify' }
+
+/**
+ * Derive a phase's lifecycle status: completed (every task done and the
+ * verification passed), executed (every task done, not yet verified), planned
+ * (has plans with open tasks) or unplanned (no plans).
+ */
+function derivePhaseStatus({ plans, verification, totalTasks, completedTasks }) {
+  if (!(plans?.length > 0)) return 'unplanned'
+  const allTasksComplete = totalTasks > 0 && completedTasks === totalTasks
+  if (!allTasksComplete) return 'planned'
+  return verification?.status === 'passed' ? 'completed' : 'executed'
+}
+
 /**
  * Get full GSD project state for a single app
  */
@@ -354,6 +369,7 @@ export async function getGsdProject(appIdOrPath) {
       const completedTasks = plans.reduce((sum, p) => sum + p.tasks.filter(t => t.completed).length, 0)
       phases.push({
         id: entry.name,
+        status: derivePhaseStatus({ plans, verification, totalTasks, completedTasks }),
         plans,
         summaries,
         verification,
@@ -394,27 +410,10 @@ export async function getGsdPendingActions(appId) {
   const _currentPhase = project.state?.frontmatter?.current_phase
 
   for (const phase of project.phases) {
-    const hasPlans = phase.plans?.length > 0
-    const hasVerification = !!phase.verification
-    const allTasksComplete = phase.totalTasks > 0 && phase.completedTasks === phase.totalTasks
-    const verificationPassed = phase.verification?.status === 'passed'
-
-    let nextAction = null
-    if (!hasPlans) {
-      nextAction = 'plan'
-    } else if (!allTasksComplete) {
-      nextAction = 'execute'
-    } else if (!hasVerification || !verificationPassed) {
-      nextAction = 'verify'
-    }
-
-    if (nextAction) {
-      actions.push({
-        phaseId: phase.id,
-        currentStep: hasPlans ? (allTasksComplete ? 'executed' : 'planned') : 'unplanned',
-        nextAction
-      })
-    }
+    const currentStep = phase.status
+    if (currentStep === 'completed') continue
+    const nextAction = PHASE_NEXT_ACTION[currentStep]
+    actions.push({ phaseId: phase.id, currentStep, nextAction })
   }
 
   return actions

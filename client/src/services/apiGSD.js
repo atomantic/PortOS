@@ -18,7 +18,8 @@ export const triggerGsdPhaseAction = (appId, phaseId, action) => request(`/cos/g
   body: JSON.stringify({ action })
 });
 export const getGsdDocument = (appId, docName, options) => request(`/cos/gsd/projects/${appId}/documents/${docName}`, options);
-export const saveGsdDocument = (appId, docName, content, commitMessage) => request(`/cos/gsd/projects/${appId}/documents/${docName}`, {
+export const saveGsdDocument = (appId, docName, content, commitMessage, options = {}) => request(`/cos/gsd/projects/${appId}/documents/${docName}`, {
   method: 'PUT',
-  body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })
+  body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) }),
+  ...options
 });

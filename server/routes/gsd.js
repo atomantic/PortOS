@@ -92,14 +92,20 @@ router.post('/projects/:appId/concerns/tasks', asyncHandler(async (req, res) => 
     ? allTasks
     : allTasks.filter(t => body.concernIds.includes(t.metadata.gsdConcern))
 
-  const created = []
-  for (const task of tasksToCreate) {
-    const result = await addTask(task, 'internal')
-    created.push(result)
+  if (tasksToCreate.length === 0) {
+    throw new ServerError('None of the given concern ids match this project', { status: 404, code: 'CONCERN_NOT_FOUND' })
   }
 
-  console.log(`📋 Created ${created.length} CoS tasks from GSD concerns for ${req.params.appId}`)
-  res.json({ created: created.length, tasks: created })
+  const created = []
+  let duplicates = 0
+  for (const task of tasksToCreate) {
+    const result = await addTask(task, 'internal')
+    if (result.duplicate) duplicates++
+    else created.push(result)
+  }
+
+  console.log(`📋 Created ${created.length} CoS tasks from GSD concerns for ${req.params.appId} (${duplicates} already queued)`)
+  res.json({ created: created.length, duplicates, tasks: created })
 }))
 
 // POST /projects/:appId/phases/:phaseId/action — trigger plan/execute/verify as CoS task
@@ -124,6 +130,10 @@ router.post('/projects/:appId/phases/:phaseId/action', asyncHandler(async (req, 
     priority: 'MEDIUM',
     metadata: { gsdPhase: phaseId, gsdAction: action }
   }, 'internal')
+
+  if (result.duplicate) {
+    throw new ServerError(`A ${action} task for phase ${phaseId} is already ${result.status}`, { status: 409, code: 'DUPLICATE_TASK' })
+  }
 
   console.log(`🎯 GSD ${action} task created for ${appId} phase ${phaseId}`)
   res.json({ success: true, task: result })

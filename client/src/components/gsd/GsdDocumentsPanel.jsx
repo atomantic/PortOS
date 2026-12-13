@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { FileText, Pencil, Save, X } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
+import ListLoadError from '../ui/ListLoadError';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import { getGsdDocument, saveGsdDocument } from '../../services/apiGSD.js';
 
@@ -16,6 +17,9 @@ const DOCUMENTS = [
 
 export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
   const [content, setContent] = useState(null);
+  // A failed read (not a 404) is kept apart from "not found" so it can never offer Create over a real file.
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState('');
@@ -26,6 +30,7 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
 
     setEditing(false);
     setContent(null);
+    setLoadError(null);
 
     if (!selectedDoc) {
       setLoading(false);
@@ -37,15 +42,17 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
       .then(data => {
         if (!cancelled) setContent(data?.content ?? null);
       })
-      .catch(() => {
-        if (!cancelled) setContent(null);
+      .catch(err => {
+        if (cancelled) return;
+        setContent(null);
+        if (err?.status !== 404) setLoadError(err);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
 
     return () => { cancelled = true; };
-  }, [appId, selectedDoc]);
+  }, [appId, selectedDoc, attempt]);
 
   const enterEditMode = () => {
     setEditContent(content || '');
@@ -59,13 +66,13 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
 
   const handleSave = async () => {
     setSaving(true);
-    const result = await saveGsdDocument(appId, selectedDoc, editContent).catch(() => null);
+    const result = await saveGsdDocument(appId, selectedDoc, editContent, undefined, { silent: true }).catch(err => {
+      toast.error(err.message);
+      return null;
+    });
     setSaving(false);
 
-    if (!result) {
-      toast.error('Failed to save document');
-      return;
-    }
+    if (!result) return;
 
     if (result.noChanges) {
       toast('No changes to commit', { icon: '\u2139\uFE0F' });
@@ -106,6 +113,8 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
             <p className="text-gray-500 text-sm">Select a document to view</p>
           ) : loading ? (
             <BrailleSpinner text="Loading document" />
+          ) : loadError ? (
+            <ListLoadError what={selectedDoc} error={loadError} onRetry={() => setAttempt(n => n + 1)} />
           ) : editing ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { getGsdProject } from '../../../services/apiGSD.js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -40,5 +41,20 @@ describe('GsdProjectCard header row (nested-interactive regression)', () => {
     renderCard();
     fireEvent.click(screen.getByText('Example App'));
     expect(await screen.findByText('No phases found')).toBeInTheDocument();
+  });
+
+  it('counts completed phases and labels every timeline entry', async () => {
+    getGsdProject.mockResolvedValueOnce({
+      phases: [
+        { id: '01-setup', status: 'completed' },
+        { id: '02-build', status: 'planned' },
+        { id: '03-ship', status: 'unplanned' },
+      ],
+    });
+    renderCard();
+    fireEvent.click(screen.getByText('Example App'));
+    expect(await screen.findByText('01-setup')).toBeInTheDocument();
+    expect(screen.getByText('02-build')).toBeInTheDocument();
+    expect(screen.getByText('1/3 phases')).toBeInTheDocument();
   });
 });
