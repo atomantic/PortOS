@@ -1,20 +1,30 @@
-import { rm, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listSoftwareMaintenanceHistory, recordSoftwareMaintenance, __testing } from './softwareHistory.js';
 
+// Each case owns a fresh data root, so the suite never touches the checkout's
+// own data/cache/software-maintenance-history.json (#22976).
+const io = vi.hoisted(() => ({ root: '' }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, PATHS: { ...actual.PATHS, get data() { return io.root; } } };
+});
+
 beforeEach(async () => {
-  // A CI checkout has no data/cache. The writer refuses to create a missing
-  // data root, so the fixture prepares the cache directory the install already has.
-  await mkdir(dirname(__testing.filePath()), { recursive: true });
-  await rm(__testing.filePath(), { force: true });
+  io.root = await mkdtemp(join(tmpdir(), 'software-history-'));
 });
 
 afterEach(async () => {
-  await rm(__testing.filePath(), { force: true });
+  await rm(io.root, { recursive: true, force: true });
 });
 
 describe('software maintenance history', () => {
+  it('resolves its file inside the per-test data root', () => {
+    expect(relative(io.root, __testing.filePath())).toBe(join('cache', 'software-maintenance-history.json'));
+  });
+
   it('keeps the newest 20 runs and drops a home directory from the error', async () => {
     for (let index = 0; index < __testing.MAX_RUNS + 1; index += 1) {
       await recordSoftwareMaintenance({
@@ -30,7 +40,14 @@ describe('software maintenance history', () => {
   });
 
   it('treats a corrupt file as no history', async () => {
+    await mkdir(dirname(__testing.filePath()));
     await writeFile(__testing.filePath(), '{"nope":true}');
+    await expect(listSoftwareMaintenanceHistory()).resolves.toEqual({ runs: [] });
+  });
+
+  it('does not recreate a removed data root', async () => {
+    await rm(io.root, { recursive: true, force: true });
+    await expect(recordSoftwareMaintenance({ component: 'yt-dlp' })).resolves.toBeNull();
     await expect(listSoftwareMaintenanceHistory()).resolves.toEqual({ runs: [] });
   });
 });
