@@ -287,7 +287,7 @@ export default function GoalScorecardTab() {
             disabled={computing || !prevWeek}
             aria-label="Previous week"
             title="Compute the previous week"
-            className="p-1.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
+            className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
           >
             <ChevronLeft size={14} />
           </button>
@@ -297,7 +297,7 @@ export default function GoalScorecardTab() {
             disabled={computing || !nextWeek || nextWeek > localToday()}
             aria-label="Next week"
             title="Compute the next week"
-            className="p-1.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
+            className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
           >
             <ChevronRight size={14} />
           </button>
