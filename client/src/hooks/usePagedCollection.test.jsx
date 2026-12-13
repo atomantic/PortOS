@@ -199,3 +199,20 @@ it('retains the offset reset when a membership reconciliation is retried', async
   await act(async () => result.current.loadMore());
   expect(result.current.nextCursor).toBe('new-offset');
 });
+
+describe('usePagedCollection mergeFirst', () => {
+  it('adds new first-page rows and keeps loaded older pages even when refreshFirst replaces', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ items: [row('c'), row('b')], nextCursor: 'b' })
+      .mockResolvedValueOnce({ items: [row('a')], nextCursor: null })
+      .mockResolvedValueOnce({ items: [row('d'), row('c')], nextCursor: 'c' });
+    const { result } = renderHook(() => usePagedCollection(fetchPage, { replaceOnRefresh: true }));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => result.current.loadMore());
+    expect(result.current.items.map(item => item.id)).toEqual(['c', 'b', 'a']);
+
+    await act(async () => result.current.mergeFirst());
+    expect(result.current.items.map(item => item.id)).toEqual(['d', 'c', 'b', 'a']);
+    expect(result.current.hasMore).toBe(false);
+  });
+});

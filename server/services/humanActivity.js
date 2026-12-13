@@ -23,7 +23,7 @@ import { MESSAGE_ACCOUNT_TYPES } from '../lib/messageTransport.js';
  * email/handle index. No AI-provider calls happen here.
  */
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { afterTransactionCommit, ensureSchema, query, withTransaction } from '../lib/db.js';
+import { afterTransactionCommitOnce, ensureSchema, query, withTransaction } from '../lib/db.js';
 import { buildCalendarSubcalendarClause, normalizeFilterIds, normalizeIdentifier } from '../lib/tribeMatch.js';
 import { getLocalParts, localDayRangeUtc, todayInTimezone, resolveEventInstant, resolveCalendarInstant } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -324,7 +324,7 @@ function notifyTimelineChanged(client) {
     invalidateUnansweredThreadsCache();
     emitToOperators('timeline:changed', {});
   };
-  if (client) afterTransactionCommit(client, notify);
+  if (client) afterTransactionCommitOnce(client, 'timeline:changed', notify);
   else notify();
 }
 

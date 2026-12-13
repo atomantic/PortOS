@@ -23,7 +23,8 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
   const mounted = useMounted();
   // Syncs and imports from elsewhere change the per-source counts.
   const [liveKey, setLiveKey] = useState(0);
-  useSocketEvent('timeline:changed', () => setLiveKey((key) => key + 1));
+  const reloadCounts = () => setLiveKey((key) => key + 1);
+  useSocketEvent('timeline:changed', reloadCounts, { reconcile: reloadCounts });
 
   useEffect(() => {
     if (pending.current) return;

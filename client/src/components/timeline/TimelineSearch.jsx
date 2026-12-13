@@ -14,7 +14,7 @@ export default function TimelineSearch({ reloadKey }) {
     const result = await searchTimeline({ q: query, before: cursor, signal, silent: true });
     return { items: result.events, meta: result.timezone, nextCursor: result.eventPage.nextBefore };
   }, [query]);
-  const { items, meta: timezone, loaded, loading, error, hasMore, loadMore, refreshFirst } = usePagedCollection(fetchPage, {
+  const { items, meta: timezone, loaded, loading, error, hasMore, loadMore, refreshFirst, mergeFirst } = usePagedCollection(fetchPage, {
     enabled: Boolean(query),
     replaceOnRefresh: true,
   });
@@ -25,7 +25,8 @@ export default function TimelineSearch({ reloadKey }) {
     void refreshFirst();
   }, [reloadKey, refreshFirst]);
   // Search spans every day, so any recorded or erased activity can change its results.
-  useSocketEvent('timeline:changed', () => { if (query) void refreshFirst(); });
+  const mergeResults = () => { if (query) void mergeFirst(); };
+  useSocketEvent('timeline:changed', mergeResults, { reconcile: mergeResults });
   const groups = Map.groupBy(items, (event) => event.date);
   const clear = () => {
     setDraft('');
