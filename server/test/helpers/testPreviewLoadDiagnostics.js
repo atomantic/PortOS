@@ -11,7 +11,7 @@ const PROCESS_SAMPLE_MS = 250;
 const PROCESS_PROBE_MS = 1000;
 const DEADLINE = Symbol('deadline');
 const SAMPLED_PROCESS_TYPES = new Set(['browser', 'renderer', 'GPU']);
-const PHASES = new Set(['load', 'composition-readiness', 'film-look-reference-screenshot']);
+const PHASES = new Set(['load', 'composition-readiness', 'film-look-reference-presentation', 'film-look-reference-screenshot']);
 const count = value => Number.isInteger(value) && value >= 0 ? Math.min(value, LIMIT) : 'unavailable';
 const flag = value => typeof value === 'boolean' ? value : 'unavailable';
 const percent = value => Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), 10 * LIMIT) : 'unavailable';
