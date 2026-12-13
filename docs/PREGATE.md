@@ -60,10 +60,12 @@ Dispatch that job with
 ## Concurrent pregates on macOS
 
 In ordinary local pregate, linked worktrees sharing a Git repository queue
-the filesystem-heavy repository guard for one shared test slot. Each gate
-runs the rest of its selected tests after the guard, using the existing
-per-workspace worker cap. The digest search uses four Git threads while its
-guard owns the slot. Planning, scans and other test stages
+the filesystem-heavy repository and runtime aggregate guards for one shared
+test slot. One stage runs whichever of the two the plan selected, each once;
+a plan that selects neither adds no stage. Each gate runs the rest of its
+selected tests after that stage, using the existing per-workspace worker cap,
+so ordinary suites from different gates can still overlap. The digest search
+uses four Git threads while its guard owns the slot. Planning, scans and other test stages
 can run in parallel. A standalone server test run uses its own worker cap and
 can still run alongside the gate. Pregate prints time spent waiting for the
 slot. Queued gates can be interrupted independently of the running gate. The
