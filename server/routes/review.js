@@ -156,10 +156,4 @@ router.post('/items/bulk-status', asyncHandler(async (req, res) => {
   res.json({ updated: updated.length, items: updated });
 }));
 
-// DELETE /api/review/items/:id — delete an item
-router.delete('/items/:id', asyncHandler(async (req, res) => {
-  await reviewService.deleteItem(req.params.id);
-  res.status(204).end();
-}));
-
 export default router;
