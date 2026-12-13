@@ -510,11 +510,12 @@ export default function TestTab({ onRefresh }) {
           {/* Results Table */}
           <div className="overflow-x-auto -mx-4 sm:mx-0">
             <table className="w-full min-w-[500px]">
+              <caption className="sr-only">Test results by model</caption>
               <thead>
                 <tr className="border-b border-port-border">
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
+                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
                   {results.map(r => (
-                    <th key={`${r.providerId}-${r.model}`} className="px-4 py-3 text-left text-sm font-medium text-gray-400">
+                    <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
                       {r.model}
                     </th>
                   ))}
@@ -526,7 +527,7 @@ export default function TestTab({ onRefresh }) {
                     key={test.testId}
                     className="border-b border-port-border last:border-b-0 hover:bg-port-border/30"
                   >
-                    <td className="px-4 py-3">
+                    <th scope="row" className="px-4 py-3 text-left font-normal">
                       <button
                         onClick={() => setExpandedTest(expandedTest === test.testId ? null : test.testId)}
                         className="flex items-center gap-2 text-sm text-white"
@@ -538,7 +539,7 @@ export default function TestTab({ onRefresh }) {
                         )}
                         {test.testId}. {test.testName}
                       </button>
-                    </td>
+                    </th>
                     {results.map(r => {
                       const testResult = r.results?.find(tr => tr.testId === test.testId);
                       return (
@@ -561,7 +562,7 @@ export default function TestTab({ onRefresh }) {
 
                 {/* Summary Row */}
                 <tr className="bg-port-border/30">
-                  <td className="px-4 py-3 font-medium text-white">Total Score</td>
+                  <th scope="row" className="px-4 py-3 text-left font-medium text-white">Total Score</th>
                   {results.map(r => (
                     <td key={`${r.providerId}-${r.model}-score`} className="px-4 py-3">
                       {r.error ? (
