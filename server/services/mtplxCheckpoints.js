@@ -2,6 +2,7 @@
 
 import { ServerError } from '../lib/errorHandler.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 
 export function createMtplxCheckpointRunner({
   onDemand, getMtplxServerStatus, endpointFor, defaultPort, probeTimeoutMs,
@@ -23,6 +24,7 @@ export function createMtplxCheckpointRunner({
    * @param {{ signal?: AbortSignal, requireCached?: boolean }} [options] abort loading or require a complete cache entry
    */
   async function runOnMtplxCheckpoint(model, fn, { signal, requireCached = false } = {}) {
+    if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
     if (signal?.aborted) throw checkpointAborted();
     const switched = await onDemand.runStart(() => switchToCheckpoint(model, { signal, requireCached }));
     try {

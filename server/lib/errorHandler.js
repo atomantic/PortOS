@@ -221,11 +221,12 @@ const summarizeDetails = (details) => {
 };
 
 /**
- * stderr means "investigate" (root AGENTS.md). A 4xx is the server refusing a
- * request (validation, auth, not-found, a guard's 409): an answered request, so
- * stdout. Only a 5xx or a `critical` error is a fault and reaches stderr.
+ * stderr means "investigate" (root AGENTS.md). Client errors and isolated
+ * sidecar refusals are answered requests. Other 5xx and critical errors
+ * reach stderr.
  */
-const isServerFault = (error) => error.status >= 500 || error.severity === 'critical';
+const isServerFault = (error) => error.severity === 'critical'
+  || (error.status >= 500 && !(error.status === 503 && error.code === 'SIDECAR_UNAVAILABLE'));
 
 function logDatabaseUnavailable(error, route) {
   const reason = error.originalMessage ? ` ← ${error.originalMessage}` : '';
