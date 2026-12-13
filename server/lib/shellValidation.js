@@ -5,6 +5,7 @@
  */
 
 import { z } from './schema/index.js';
+import { SHELL_IMAGE_MESSAGE_MAX } from './shellLimits.js';
 
 // POST /api/shell/sessions/:sessionId/image — hand a photo to whatever is running
 // in a shell session. `data` is base64 image bytes; the real ceiling is enforced
@@ -14,5 +15,5 @@ import { z } from './schema/index.js';
 export const shellImageDropSchema = z.object({
   data: z.string().min(1, 'data is required (base64)').max(64 * 1024 * 1024),
   filename: z.string().min(1, 'filename is required').max(255),
-  message: z.string().max(5000).optional()
+  message: z.string().max(SHELL_IMAGE_MESSAGE_MAX).optional()
 });

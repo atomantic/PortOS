@@ -29,6 +29,18 @@ beforeEach(() => {
 });
 
 describe('ShellImageDrop', () => {
+  it('shows the count and disables Send when the message is over the server limit', () => {
+    const onSend = vi.fn();
+    render(<ShellImageDrop onSend={onSend} />);
+    openComposer();
+    pickFile(imageFile());
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'x'.repeat(5001) } });
+    expect(screen.getByText(/5,001 \/ 5,000/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('keeps the composer closed until the Photo button is clicked', () => {
     render(<ShellImageDrop onSend={vi.fn()} />);
     expect(screen.queryByLabelText(/choose a photo/i)).toBeNull();
