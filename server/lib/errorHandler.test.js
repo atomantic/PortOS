@@ -669,14 +669,12 @@ describe('errorHandler.js', () => {
       expect(logSpy.mock.calls[0][0]).toBe('🚫 Route refused [GET /api/thing] 400: Validation failed');
     });
 
-    // stderr is reserved for faults worth investigating: a 4xx is the server
-    // refusing a request (a guard's 409, validation, not-found), so it stays on
-    // stdout unless the thrower marked it critical.
-    it('routes a 4xx refusal to stdout and only 5xx/critical to stderr', async () => {
+    it('logs expected refusals, including isolated sidecar 503s, to stdout', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       try {
-        for (const status of [400, 404, 409]) {
-          await asyncHandler(async () => { throw new ServerError('kept', { status }); })(makeReqRes(null).req, makeReqRes(null).res, vi.fn());
+        const refusals = [{ status: 400 }, { status: 404 }, { status: 409 }, { status: 503, code: 'SIDECAR_UNAVAILABLE' }];
+        for (const options of refusals) {
+          await asyncHandler(async () => { throw new ServerError('kept', options); })(makeReqRes(null).req, makeReqRes(null).res, vi.fn());
         }
         await flushMicrotasks();
         expect(errorSpy).not.toHaveBeenCalled();
@@ -685,6 +683,7 @@ describe('errorHandler.js', () => {
           '🚫 Route refused [GET /api/thing] 400: kept',
           '🚫 Route refused [GET /api/thing] 404: kept',
           '🚫 Route refused [GET /api/thing] 409: kept',
+          '🚫 Route refused [GET /api/thing] 503: kept',
         ]);
 
         await asyncHandler(async () => { throw new ServerError('bad', { status: 409, severity: 'critical' }); })(makeReqRes(null).req, makeReqRes(null).res, vi.fn());
