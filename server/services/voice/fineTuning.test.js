@@ -444,6 +444,24 @@ describe('fineTuning', () => {
     await drainJobRecord(jobId);
   });
 
+  it('waits for a finished run whose terminal record is still being written', async () => {
+    await seedSourceAudio();
+    queryMock.mockResolvedValue({ rows: [{ data: PROFILE, version: 1 }] });
+    const child = useScriptedRunner();
+    const { jobId } = await startFineTuningJob({ profileId: PROFILE.id });
+    const write = Promise.withResolvers();
+    beforeAtomicWrite = () => write.promise;
+    child().exit(0);
+
+    let stopped = false;
+    const stopping = stopFineTuningForShutdown().then(() => { stopped = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(stopped).toBe(false);
+    write.resolve();
+    await stopping;
+    expect(await drainJobRecord(jobId)).toMatchObject({ status: 'completed' });
+  });
+
   it('reports an abnormal exit by its code, or by the signal that killed it', async () => {
     queryMock.mockResolvedValue({ rows: [{ data: PROFILE }] });
     await seedSourceAudio();

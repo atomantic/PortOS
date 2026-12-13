@@ -628,10 +628,11 @@ export async function cancelActiveJobsForProfile(profileId) {
 
 /**
  * Stop every live trainer before the host exits, so none keeps the GPU or writes
- * checkpoints for a run the next boot reports as interrupted.
+ * checkpoints for a run the next boot reports as interrupted. Finalized jobs are
+ * included so a still-queued terminal record lands before exit.
  */
 export async function stopFineTuningForShutdown() {
-  await Promise.all([...activeJobs.values()].filter(job => !job.finalized).map(async (job) => {
+  await Promise.all([...activeJobs.values()].map(async (job) => {
     if (job.status === 'running') {
       Object.assign(job, interruptedOutcome());
       // Queued now: a trainer that never closes must not leave `running` on disk.
