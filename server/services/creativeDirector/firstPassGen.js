@@ -80,6 +80,7 @@ async function resolveQueueModeParams(project = null) {
     recordMode: projectPin?.mode || null,
     recordModel: projectPin?.modelId || null,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+    needsInputImages: false, // a portrait renders from its text prompt alone
   });
   if (cloud) {
     if (!cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };

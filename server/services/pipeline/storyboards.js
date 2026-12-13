@@ -218,7 +218,7 @@ export async function enqueueStoryboardShotStartFrame(issueId, sceneIndex, shotI
     });
   }
 
-  const mode = resolveMode(options, settings, series);
+  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(options.initImagePath) });
   const matchedCharacters = matchCharactersInText(
     `${description} ${scene.slugline || ''}`,
     canon.characters,

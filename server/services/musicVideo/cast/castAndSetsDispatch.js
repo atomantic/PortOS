@@ -18,6 +18,7 @@ import { atomicWrite } from '../../../lib/fileCore.js';
 import { basename, extname } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
+import { requestTakesInputImages } from '../../../lib/imageGenCapabilities.js';
 import { resolveGalleryImage, resolveImageRef, resolveTemplateAsset } from '../../../lib/pathSafety.js';
 import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
@@ -158,15 +159,18 @@ async function fail(projectId, stage, reason, error = null) {
  * Codex when the brief allows it (or names no image tool) and it is enabled,
  * then the brief's other queueable image tools in catalog order, then the
  * install's Music Video render default. Returns `{ mode, model }` or null.
+ * Cast & Sets images are reference-driven (face-sheet templates, `refKeys`, `refImages` and
+ * greybox refs all become `referenceImagePaths`), so the route declares input images (#23018).
  */
-async function chooseCastAndSetsRoute(project, { preferred = null, settings } = {}) {
+export async function chooseCastAndSetsRoute(project, { preferred = null, settings } = {}) {
   if (castAndSetsDeps.resolveRoute) return castAndSetsDeps.resolveRoute(project, { preferred, settings });
   const { resolveRenderTargetConfig } = await import('../../imageGen/cloudProviderConfig.js');
+  const needsInputImages = true;
   // A mode is usable when it rides the queue and, for a cloud backend, its
   // opt-in toggle is on (the same resolver the dispatch itself goes through).
   const usable = (mode) => {
     if (!QUEUEABLE_IMAGE_MODES.includes(mode)) return false;
-    const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode });
+    const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode, needsInputImages });
     return resolved.mode === mode && (!resolved.cloud || resolved.cloud.enabled);
   };
   if (preferred?.mode) return usable(preferred.mode) ? { mode: preferred.mode, model: preferred.model || null } : null;
@@ -176,7 +180,7 @@ async function chooseCastAndSetsRoute(project, { preferred = null, settings } = 
   const listed = candidates.find((mode) => mode !== 'codex' && usable(mode));
   if (listed) return { mode: listed, model: null };
   if (tools.length) return null;
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {});
+  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { needsInputImages });
   return usable(resolved.mode) ? { mode: resolved.mode, model: null } : null;
 }
 
@@ -348,7 +352,9 @@ export async function imageJobParams(settings, route, common) {
     import('../../../lib/imageCleanDefaults.js'),
     import('../../imageGen/prepareParams.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode: route.mode, model: route.model });
+  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {
+    mode: route.mode, model: route.model, needsInputImages: requestTakesInputImages(common),
+  });
   // Never substitute another backend for the one the stage chose.
   if (resolved.mode !== route.mode) throw new ServerError(`The ${route.mode} image backend is not available`, { status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
   if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;

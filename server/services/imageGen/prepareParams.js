@@ -347,7 +347,7 @@ export function referenceImageCap({ peerRouted, mode, localModel, fableLoom, clo
   return 4;
 }
 
-async function resolveRecordRenderPin(data, settings, { needsInputImages = false } = {}) {
+async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
   // An unset `settings.imageGen.mode` resolves the same way every other
   // surface resolves it (#21639): `resolveDefaultImageMode` — not a flat
   // `external` default — so preparation and execution agree on the backend.
@@ -572,8 +572,12 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
       throw new ServerError('Each requested reference strength needs a matching reference image.', { status: 400, code: 'FABLELOOM_REFERENCE_STRENGTH_MISMATCH' });
     }
 
+    // A music-video scene fills its cast/set references, a continuity shot its continuity
+    // references, after the backend is chosen, and a FableLoom render is canon-conditioned, so
+    // they declare input images up front alongside the request's own (#23018).
     const { mode, localModelCandidates, musicVideoProject } = await resolveRecordRenderPin(data, settings, {
-      needsInputImages: Boolean(initUpload || data.initImageFile || namedReferenceFiles.length || referenceUploads.length),
+      needsInputImages: Boolean(initUpload || data.initImageFile || namedReferenceFiles.length || referenceUploads.length
+        || data.musicVideo?.sceneId || data.continuityShot || data.creativeDirector?.sceneId || data.fableLoom),
     });
     const localModel = !data.mediaProviderPeerId && mode === IMAGE_GEN_MODE.LOCAL
       ? selectLocalImageModelFromSettings(settings, data.modelId, getImageModels(), localModelCandidates) : null;

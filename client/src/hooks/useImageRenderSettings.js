@@ -18,9 +18,10 @@ import { deriveAvailableBackends } from '../lib/imageGenBackends';
  * @param {object|null} [opts.record] - Record whose `imageMode`/`imageModelId` pin wins.
  * @param {string|null} [opts.target] - RENDER_TARGET id whose `renderDefaults` pin is next.
  * @param {boolean} [opts.includeExternal] - Also list an enabled external SDAPI backend (default false; the mood-board poster opts in).
+ * @param {boolean} opts.needsInputImages - Required: whether the previewed render carries input images (`resolveRenderCfg`).
  * @returns {{ imageCfg: object, backends: Array<{id:string,label:string}> }} — `backends` is the enabled list the pin ladder was gated on (empty until settings land), for callers that also render a picker.
  */
-export default function useImageRenderSettings({ record = null, target = null, includeExternal = false } = {}) {
+export default function useImageRenderSettings({ record = null, target = null, includeExternal = false, needsInputImages } = {}) {
   // `null` = not fetched (or fetch failed), NOT a blob with no backends enabled: holding the raw blob keeps the two apart, since a derived `[]` backend list would read as "loaded, nothing enabled" and suppress every pin.
   const [settings, setSettings] = useState(null);
 
@@ -33,7 +34,7 @@ export default function useImageRenderSettings({ record = null, target = null, i
     const backends = settings ? deriveAvailableBackends(settings, { excludeExternal: !includeExternal }) : [];
     return {
       backends,
-      imageCfg: resolveRenderCfg(settings, { record, target }),
+      imageCfg: resolveRenderCfg(settings, { record, target, needsInputImages }),
     };
-  }, [settings, target, includeExternal, record?.imageMode, record?.imageModelId]);
+  }, [settings, target, includeExternal, needsInputImages, record?.imageMode, record?.imageModelId]);
 }

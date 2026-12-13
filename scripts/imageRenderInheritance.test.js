@@ -67,7 +67,7 @@ describe('inherited browser render preferences', () => {
   const submit = async (settings, record, overrides = {}) => {
     getSettings.mockResolvedValue(settings);
     getUniverseRenderPin.mockResolvedValue(record);
-    const cfg = resolveRenderCfg(settings, { record, target: 'universe-bible' });
+    const cfg = resolveRenderCfg(settings, { record, target: 'universe-bible', needsInputImages: false });
     const opts = pipelineImageCfgToRenderOpts(cfg, tag);
     expect(opts).not.toHaveProperty('mode');
     expect(opts).not.toHaveProperty('modelId');
@@ -139,7 +139,7 @@ describe('inherited browser render preferences', () => {
 
   it('skips a disabled install preference without weakening explicit mode rejection', async () => {
     const settings = { imageGen: { mode: 'grok', grok: { enabled: false }, codex: { enabled: true } } };
-    const cfg = resolveRenderCfg(settings);
+    const cfg = resolveRenderCfg(settings, { needsInputImages: false });
     expect(cfg.mode).toBe('codex');
     const inherited = await submit(settings, {});
     expect(inherited.status).toBe(200);

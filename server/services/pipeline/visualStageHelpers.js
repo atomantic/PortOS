@@ -76,10 +76,11 @@ const applyWorldStyle = (prompt, world, series = null) => {
 // imageGen/modes.js — #2896 hoisted that one first; this is the wider
 // param-assembly consolidation from #2881.)
 // An explicit External request stays pinned so enqueue can report missing setup or unsupported inputs.
-const resolveMode = (options, settings, series = null) => options.mode === IMAGE_GEN_MODE.EXTERNAL
+// `needsInputImages` (required) is whether this render carries an init image.
+const resolveMode = (options, settings, series, { needsInputImages }) => options.mode === IMAGE_GEN_MODE.EXTERNAL
   ? IMAGE_GEN_MODE.EXTERNAL : pickUsableMode(settings, [
   options.mode,
-  ...imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL, series),
+  ...imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL, series, { needsInputImages }),
 ]);
 
 /**
@@ -295,6 +296,7 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
     mode,
     recordMode: seriesPin.mode,
     recordModel: seriesPin.modelId,
+    needsInputImages: Boolean(options.initImagePath),
   });
   const localModel = mode === IMAGE_GEN_MODE.LOCAL
     ? selectedModel || selectLocalImageModelFromSettings(settings, options.modelId)

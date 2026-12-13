@@ -6,7 +6,7 @@
 // so Codex is the right default whenever the user has it wired up.
 
 import {
-  installLocalModelId, isCloudCliMode, IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL,
+  assertInputImagesFact, installLocalModelId, isCloudCliMode, IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL,
   resolveRenderTargetPins, supportsCloudModelOverride,
 } from './imageGenModes.js';
 
@@ -52,14 +52,17 @@ export const UNRESOLVED_RENDER_CFG = Object.freeze({
  * validation stay on the server: modelId is a preference, not an admitted model.
  * The provenance marker lets tagged submissions omit these inherited choices.
  * Pipeline forms use readPipelineImageSettings and remain explicit overrides.
+ * `needsInputImages` (required) says whether the previewed render carries input images.
  */
-export function resolveRenderCfg(settings, { record = null, target = null } = {}) {
+export function resolveRenderCfg(settings, { record = null, target = null, needsInputImages } = {}) {
+  assertInputImagesFact('resolveRenderCfg', needsInputImages);
   if (!settings) return UNRESOLVED_RENDER_CFG;
   const pin = resolveRenderTargetPins(settings, target, {
     recordMode: record?.imageMode,
     recordModel: record?.imageModelId,
     fallbackMode: IMAGE_GEN_MODE.LOCAL,
     usableInstallFallback: true,
+    needsInputImages,
   });
   const mode = pin.mode;
   const isLocal = mode === IMAGE_GEN_MODE.LOCAL;

@@ -61,6 +61,10 @@ import { listLoras, readTriggerWordsByFilename } from '../loras.js';
 import { getLoom, findEpisode } from './records.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 
+// Every FableLoom render is canon-conditioned (character, environment and predecessor
+// references), and its backend is chosen before that conditioning is built, so each backend
+// resolution declares input images (#23018): a derived default that takes none is skipped.
+const RENDER_NEEDS_INPUT_IMAGES = true;
 const BATCH_RUN_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const MAX_CONCURRENT_RUNS = 20;
 const _batchRuns = new Map();
@@ -447,7 +451,9 @@ function requestedImageModel(render, recordedConditioning = null) {
     || undefined;
 }
 
-function resolveImageBackend(settings, render, recordedConditioning = null) {
+/** The image backend for one FableLoom render: the recorded backend for an exact replay, else the requested one, else the install ladder. */
+export function resolveImageBackend(settings, render, recordedConditioning = null) {
+  const queueOptions = { needsInputImages: RENDER_NEEDS_INPUT_IMAGES };
   const recordedBackend = recordedConditioning?.capability?.backend;
   if (recordedBackend) {
     if (render.imageMode && render.imageMode !== recordedBackend) {
@@ -456,10 +462,10 @@ function resolveImageBackend(settings, render, recordedConditioning = null) {
     if (!QUEUEABLE_IMAGE_MODES.includes(recordedBackend)) {
       throw exactInputError(`Exact-input reproduction cannot replay unsupported image backend "${recordedBackend}".`);
     }
-    const resolvedRecorded = resolveQueueImageMode(recordedBackend, settings);
+    const resolvedRecorded = resolveQueueImageMode(recordedBackend, settings, queueOptions);
     if (resolvedRecorded !== recordedBackend) {
       const recordedCloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-        mode: recordedBackend,
+        mode: recordedBackend, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
       }).cloud;
       throw exactInputError(recordedCloud?.disabledError?.message
         || `Exact-input reproduction cannot use recorded image backend "${recordedBackend}" on this machine.`);
@@ -467,10 +473,10 @@ function resolveImageBackend(settings, render, recordedConditioning = null) {
     return recordedBackend;
   }
   const requested = render.imageMode || (render.imageModel ? IMAGE_GEN_MODE.LOCAL : null);
-  const mode = requested ? resolveQueueImageMode(requested, settings) : resolveQueueImageMode(null, settings);
+  const mode = resolveQueueImageMode(requested || null, settings, queueOptions);
   if (requested && mode !== requested) {
     const requestedCloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-      mode: requested,
+      mode: requested, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
     }).cloud;
     if (requestedCloud?.disabledError) throw requestedCloud.disabledError;
   }
@@ -578,6 +584,7 @@ async function prepareImageJob(run, asset) {
     ? null
     : resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
       mode,
+      needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
       model: recordedConditioning?.capability?.modelId
         || (run.render.imageMode === mode ? run.render.imageModel : null),
     }).cloud;
@@ -836,6 +843,7 @@ async function prepareVideoJob(run, asset) {
 
   const cloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
     mode: IMAGE_GEN_MODE.GROK,
+    needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
     model: recordedConditioning?.capability?.modelId || null,
   }).cloud;
   if (!cloud?.enabled) {
@@ -1056,7 +1064,7 @@ function recordedImageIssue(capability, settings) {
   }
   if (capability.backend === IMAGE_GEN_MODE.LOCAL) return null;
   const provider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-    mode: capability.backend,
+    mode: capability.backend, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
   }).cloud;
   return provider && !provider.enabled ? provider.disabledError.message : null;
 }
@@ -1108,7 +1116,7 @@ function renderEnvironmentIssues(render, settings) {
   const issues = [];
   if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
     const imageProvider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-      mode: render.imageMode,
+      mode: render.imageMode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
     }).cloud;
     if (imageProvider && !imageProvider.enabled) {
       issues.push(`${render.imageMode} image generation is disabled in Media Gen Settings.`);

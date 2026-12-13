@@ -39,7 +39,7 @@ describe('useSingleImageRender', () => {
     const cfg = resolveRenderCfg({
       imageGen: { mode: 'codex', codex: { enabled: true } },
       renderDefaults: { 'universe-bible': { imageMode: 'codex', imageModel: 'example-target' } },
-    }, { record: { imageMode: 'codex' }, target: 'universe-bible' });
+    }, { record: { imageMode: 'codex' }, target: 'universe-bible', needsInputImages: false });
     expect(cfg.cloudModel).toBe('example-target');
     const { result } = renderHook(() => useSingleImageRender({ buildPrompt: () => ({ prompt: 'Example image' }) }));
     const universeRun = { universeId: 'example-universe' };

@@ -63,7 +63,7 @@ export const shouldPersistProbe = ({ styleDirty, capturedKey, currentKey }) =>
 
 export default function StyleProbeImage({ universe, onUniverseChange, canRender = true, styleDirty = false, onPreview = null, onRenderComplete = null }) {
   // A universe render, so it resolves the universe's pin ladder (see renderPinLadder).
-  const { imageCfg } = useImageRenderSettings({ record: universe, target: RENDER_TARGET.UNIVERSE_BIBLE });
+  const { imageCfg } = useImageRenderSettings({ record: universe, target: RENDER_TARGET.UNIVERSE_BIBLE, needsInputImages: false });
   // The style key the in-flight probe was queued against, captured at render
   // time so the async completion can detect mid-render style drift. Keyed by
   // universe so this component can stay mounted across a universe switch (no

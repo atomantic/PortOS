@@ -17,6 +17,7 @@ import {
   maxInputImages,
 } from '../../lib/imageGenCapabilities.js';
 import {
+  assertInputImagesFact,
   isModeUsable,
   pickUsableMode,
   renderTargetDefaults,
@@ -256,8 +257,9 @@ export function resolveCloudProviderConfig(settings, mode, overrides = {}) {
  *                    with their own usability ladder resolve mode first and pass it as
  *                    `mode` here for model threading, keeping `recordMode`/`recordModel`
  *                    so the leak guard knows which backend the record pinned.
- *  - `needsInputImages` — this request carries input images (or the surface always does),
- *                    so an install default that takes none is skipped (#23018).
+ *  - `needsInputImages` — REQUIRED boolean: this request carries input images (or the surface
+ *                    always does), so an install default that takes none is skipped. Omitting
+ *                    it throws a TypeError (#23018).
  *
  * `usableInstallFallback` opts inherited browser renders into a usable install
  * fallback; batch callers retain their disabled-provider skip contract.
@@ -272,8 +274,9 @@ export function resolveRenderTargetConfig(settings, target, {
   recordModel = null,
   fallbackMode = null,
   usableInstallFallback = false,
-  needsInputImages = false,
+  needsInputImages,
 } = {}) {
+  assertInputImagesFact('resolveRenderTargetConfig', needsInputImages);
   const resolved = resolveRenderTargetPins(settings, target, {
     mode, model, recordMode, recordModel, fallbackMode, usableInstallFallback, needsInputImages,
   });

@@ -4,7 +4,7 @@ import {
   pickUsableMode,
   renderTargetDefaults,
   resolveCloudProviderConfig,
-  resolveRenderTargetConfig,
+  resolveRenderTargetConfig as resolveTargetConfig,
 } from './cloudProviderConfig.js';
 import {
   AGY_IMAGEGEN_DEFAULT_MODEL,
@@ -16,6 +16,28 @@ import { recordRenderPin } from '../../lib/renderTargets.js';
 import { FAL_IMAGE_DEFAULT_MODEL } from '../../lib/falImageModels.js';
 
 const settingsWith = (imageGen) => ({ imageGen });
+// These cases resolve text-only renders; the input-image fact has its own cases below.
+const resolveRenderTargetConfig = (settings, target, options = {}) => resolveTargetConfig(settings, target, { needsInputImages: false, ...options });
+
+describe('the input-image fact is required (#23018)', () => {
+  it.each([
+    ['resolveRenderTargetConfig', () => resolveTargetConfig({}, 'deck', {})],
+    ['resolveRenderTargetConfig', () => resolveTargetConfig({}, 'deck', { mode: IMAGE_GEN_MODE.LOCAL })],
+    ['resolveQueueImageMode', () => resolveQueueImageMode(null, {})],
+  ])('%s throws a TypeError when a call does not decide', (name, call) => {
+    expect(call).toThrow(TypeError);
+    expect(call).toThrow(name);
+  });
+
+  it('never defaults an image-input request to External; a text-only request takes the install default', () => {
+    const derived = settingsWith({ external: { sdapiUrl: 'http://192.0.2.10:7860' }, codex: { enabled: true } });
+    expect(resolveQueueImageMode(null, derived, { needsInputImages: false })).toBe(IMAGE_GEN_MODE.EXTERNAL);
+    expect(resolveQueueImageMode(null, derived, { needsInputImages: true })).toBe(IMAGE_GEN_MODE.CODEX);
+    const saved = settingsWith({ ...derived.imageGen, mode: IMAGE_GEN_MODE.EXTERNAL });
+    expect(resolveQueueImageMode(null, saved, { needsInputImages: false })).toBe(IMAGE_GEN_MODE.EXTERNAL);
+    expect(resolveQueueImageMode(null, saved, { needsInputImages: true })).toBe(IMAGE_GEN_MODE.CODEX);
+  });
+});
 
 describe('resolveCloudProviderConfig', () => {
   it('carries Runway model and resolution without the shared secret, and rejects an unknown paid model', () => {
@@ -311,11 +333,11 @@ describe('queue mode resolution with Agy', () => {
   });
 
   it('selects enabled Agy for text-to-image work', () => {
-    expect(resolveQueueImageMode(undefined, settings)).toBe(IMAGE_GEN_MODE.AGY);
+    expect(resolveQueueImageMode(undefined, settings, { needsInputImages: false })).toBe(IMAGE_GEN_MODE.AGY);
   });
 
   it('uses the same ladder for image-edit work — Agy takes input images too', () => {
-    expect(resolveQueueImageMode(IMAGE_GEN_MODE.AGY, settings)).toBe(IMAGE_GEN_MODE.AGY);
+    expect(resolveQueueImageMode(IMAGE_GEN_MODE.AGY, settings, { needsInputImages: true })).toBe(IMAGE_GEN_MODE.AGY);
   });
 });
 

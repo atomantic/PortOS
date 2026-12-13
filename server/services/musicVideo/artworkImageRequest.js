@@ -73,11 +73,10 @@ export function createArtworkImageRequest({
     const notSetUp = () => new ServerError('Image generation is not set up. Choose an image generator in Settings and try again', {
       status: 409, code: errors.routeCode,
     });
-    let route = await deps.defaultRoute(settings);
-    if (!route) throw notSetUp();
+    // The request is built first (pure) so the route knows whether a reference image rides
+    // along and needs a backend that takes one (#23018).
     const { common, reservation } = prepare();
-    // A reference image needs a backend that takes one (#23018).
-    if (requestTakesInputImages(common)) route = await deps.defaultRoute(settings, { needsInputImages: true });
+    const route = await deps.defaultRoute(settings, { needsInputImages: requestTakesInputImages(common) });
     if (!route) throw notSetUp();
     const requestId = randomUUID();
     // Reserve before enqueue so even an immediate completion finds its request.

@@ -248,7 +248,8 @@ function useVisualGenSettings(value, stageLabel, { series = null } = {}) {
     return p ? filterSelectableModels(p.models || [p.defaultModel]) : [];
   }, [providers, cfg.refineProvider]);
 
-  const autoMode = pickUsableMode(systemSettings, imageModeCandidates(systemSettings, RENDER_TARGET.PIPELINE_VISUAL, series));
+  // The label previews a text render; an init-image render re-resolves on the server.
+  const autoMode = pickUsableMode(systemSettings, imageModeCandidates(systemSettings, RENDER_TARGET.PIPELINE_VISUAL, series, { needsInputImages: false }));
   // Without the settings there is no "currently X" to name.
   const blurb = cfg.imageMode !== 'auto'
     ? MODE_BLURB[cfg.imageMode]

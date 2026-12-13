@@ -26,13 +26,13 @@ beforeEach(() => {
 describe('useImageRenderSettings', () => {
   it('starts on the always-usable backend before settings resolve', () => {
     getSettings.mockReturnValue(new Promise(() => {})); // never resolves
-    const { result } = renderHook(() => useImageRenderSettings());
+    const { result } = renderHook(() => useImageRenderSettings({ needsInputImages: false }));
     expect(result.current.imageCfg).toEqual(UNRESOLVED);
   });
 
   it('fails open to the same defaults when the settings fetch rejects', async () => {
     getSettings.mockRejectedValue(new Error('offline'));
-    const { result } = renderHook(() => useImageRenderSettings());
+    const { result } = renderHook(() => useImageRenderSettings({ needsInputImages: false }));
     // No throw; cfg stays at the defaults.
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
     expect(result.current.imageCfg).toEqual(UNRESOLVED);
@@ -54,13 +54,13 @@ describe('useImageRenderSettings', () => {
 
     it('retains the install preference for legacy runtime probes', async () => {
       getSettings.mockResolvedValue({ ...PIPELINE_FORM, imageGen: { local: { modelId: 'flux2-klein-9b' } } });
-      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck' }));
+      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck', needsInputImages: false }));
       await waitFor(() => expect(result.current.imageCfg.modelId).toBe('flux2-klein-9b'));
     });
 
     it('marks the shipped fallback as inherited', async () => {
       getSettings.mockResolvedValue(PIPELINE_FORM);
-      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck' }));
+      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck', needsInputImages: false }));
       await waitFor(() => expect(result.current.imageCfg.modelId).toBe(LOCAL_IMAGEGEN_DEFAULT_MODEL));
       expect(result.current.imageCfg.inheritedBackend).toBe(true);
     });
@@ -70,13 +70,13 @@ describe('useImageRenderSettings', () => {
         ...PIPELINE_FORM,
         imageGen: { mode: 'agy', agy: { enabled: true }, codex: { enabled: true } },
       });
-      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck' }));
+      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck', needsInputImages: false }));
       await waitFor(() => expect(result.current.imageCfg.mode).toBe('agy'));
     });
 
     it('leaves the geometry and prompt knobs at the shipped defaults', async () => {
       getSettings.mockResolvedValue(PIPELINE_FORM);
-      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck' }));
+      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck', needsInputImages: false }));
       await waitFor(() => expect(result.current.imageCfg.width).toBe(IMAGE_RENDER_KNOB_DEFAULTS.width));
       expect(result.current.imageCfg.seed).toBe('');
       expect(result.current.imageCfg.negativePrompt).toBe('');
@@ -91,7 +91,7 @@ describe('useImageRenderSettings', () => {
     it('resolves the record pin, then the target pin, then the install default', async () => {
       getSettings.mockResolvedValue({ imageGen: CLOUD_ON });
       const { result, rerender } = renderHook(
-        (props) => useImageRenderSettings(props),
+        (props) => useImageRenderSettings({ ...props, needsInputImages: false }),
         { initialProps: { record: { imageMode: 'agy' }, target: 'universe-bible' } },
       );
       await waitFor(() => expect(result.current.imageCfg.mode).toBe('agy'));
@@ -99,7 +99,7 @@ describe('useImageRenderSettings', () => {
       getSettings.mockResolvedValue({
         imageGen: CLOUD_ON, renderDefaults: { 'universe-bible': { imageMode: 'agy' } },
       });
-      const target = renderHook(() => useImageRenderSettings({ record: {}, target: 'universe-bible' }));
+      const target = renderHook(() => useImageRenderSettings({ record: {}, target: 'universe-bible', needsInputImages: false }));
       await waitFor(() => expect(target.result.current.imageCfg.mode).toBe('agy'));
 
       rerender({ record: {}, target: 'universe-bible' });
@@ -114,7 +114,7 @@ describe('useImageRenderSettings', () => {
         imageGen: { ...CLOUD_ON, local: { modelId: 'flux2-klein-9b' } },
       });
       const { result } = renderHook(() => useImageRenderSettings({
-        record: { imageMode: 'agy', imageModelId: 'gemini-3.8-flash' }, target: 'deck',
+        record: { imageMode: 'agy', imageModelId: 'gemini-3.8-flash' }, target: 'deck', needsInputImages: false,
       }));
       await waitFor(() => expect(result.current.imageCfg.cloudModel).toBe('gemini-3.8-flash'));
       expect(result.current.imageCfg.modelId).toBeNull();
@@ -122,7 +122,7 @@ describe('useImageRenderSettings', () => {
 
     it('leaves both model knobs unset when an unpinned install defaults to a cloud backend', async () => {
       getSettings.mockResolvedValue({ imageGen: { ...CLOUD_ON, local: { modelId: 'flux2-klein-9b' } } });
-      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck' }));
+      const { result } = renderHook(() => useImageRenderSettings({ target: 'deck', needsInputImages: false }));
       await waitFor(() => expect(result.current.imageCfg.mode).toBe('codex'));
       expect(result.current.imageCfg.modelId).toBeNull();
       expect(result.current.imageCfg.cloudModel).toBeNull();
@@ -131,7 +131,7 @@ describe('useImageRenderSettings', () => {
     it('drops a record pin naming a backend this install does not have enabled', async () => {
       getSettings.mockResolvedValue({ imageGen: CLOUD_ON });
       const { result } = renderHook(() => useImageRenderSettings({
-        record: { imageMode: 'grok' }, target: 'deck',
+        record: { imageMode: 'grok' }, target: 'deck', needsInputImages: false,
       }));
       await waitFor(() => expect(result.current.imageCfg.mode).toBe('codex'));
     });

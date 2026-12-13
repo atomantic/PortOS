@@ -16,7 +16,7 @@ export async function withMusicVideoStyle(project, params, mode, model, settings
   }
   const identities = params.referenceImagePaths || [];
   const cloudModel = mode === 'local' ? null : model || (await import('../imageGen/cloudProviderConfig.js'))
-    .resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode }).cloud?.modelId;
+    .resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, { mode, needsInputImages: true }).cloud?.modelId;
   const capacity = musicVideoStyleReferenceCapacity(mode, localModel, cloudModel);
   const styles = musicVideoStyleImages(project, identities.map((p) => basename(p)), capacity)
     .map((id) => resolveGalleryImage(id, { mustExist: false })).filter((p) => p && !identities.includes(p));
