@@ -101,7 +101,8 @@ ordinary application role. Keep that role's existing privileges.
 - A deadline miss seen only while other worktrees' suites or gates were running
   is not a test defect. Re-run it alone first (no sibling gate,
   `PORTOS_TEST_MEMO=off`, `--retry=0`) and file it only if it fails there or in
-  hosted CI, citing that run. Unfiltered local runs queue for a shared slot
+  hosted CI, citing that run, and write the acceptance against that environment,
+  not "the full macOS suite". Unfiltered local runs queue for a shared slot
   ([details](docs/PREGATE.md#shared-local-test-slots)).
 - Name the regression a test catches. Keep repository-wide scans in the
   [structural guard runners](docs/GITHUB_ACTIONS.md#guard-selection-and-registration).

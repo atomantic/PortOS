@@ -105,7 +105,7 @@ export async function acquireLocalTestSlot({
     }
     if (!announced) {
       announced = true;
-      log(`⏳ ${name} waiting for a shared local test slot (all ${slots} in use by other runs on this machine).`);
+      log(`⏳ ${name} waiting for a shared local test slot (all ${slots} in use by other runs on this machine); gives up and runs unqueued after ${Math.round(limit / 60000 * 10) / 10} min (set PORTOS_TEST_SLOT_WAIT_MS to change).`);
     }
     // The blocking lockf FD mode spins on macOS; sleep between nonblocking probes instead.
     await sleep(RETRY_MS);
