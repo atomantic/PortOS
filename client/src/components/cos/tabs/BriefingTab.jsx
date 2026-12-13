@@ -28,8 +28,11 @@ import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 
 const AGENT_COMPLETED = 'cos:agent:completed';
 const DAILY_BRIEFING_JOB = 'job-daily-briefing';
-const BRIEFING_EVENTS = [AGENT_COMPLETED];
+const BRIEFING_CHANGED = 'cos:briefing:changed';
+const BRIEFING_EVENTS = [AGENT_COMPLETED, BRIEFING_CHANGED];
 const isDailyBriefingAgent = agent => agent?.metadata?.jobId === DAILY_BRIEFING_JOB;
+// A saved-briefing push carries only its date; agent payloads carry metadata.
+const isBriefingSaved = payload => typeof payload?.date === 'string' && !payload.metadata;
 
 const SECTION_ICONS = {
   'Task Queue': CheckCircle,
@@ -141,7 +144,7 @@ export default function BriefingTab() {
     namespace: 'cos',
     events: BRIEFING_EVENTS,
     resourceKey: selectedDate,
-    matchesEvent: isDailyBriefingAgent,
+    matchesEvent: payload => isDailyBriefingAgent(payload) || isBriefingSaved(payload),
   });
   const dataRef = useRef(data);
   dataRef.current = data;

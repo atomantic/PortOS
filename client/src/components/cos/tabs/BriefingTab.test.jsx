@@ -319,3 +319,13 @@ it('shows no warning when a successful run saved its briefing', async () => {
   expect(await screen.findByRole('button', { name: 'Focus' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+it('reloads when a briefing is saved by anything other than the job run', async () => {
+  api.getCosLatestBriefing.mockResolvedValueOnce(null).mockResolvedValue({ date: '2026-09-12', content: '# Saved\n## Focus\nDone' });
+  renderTab();
+  await act(async () => {});
+  expect(screen.getByText('No briefing yet')).toBeInTheDocument();
+
+  await act(async () => socket.receive('cos:briefing:changed', { date: '2026-09-12' }));
+  expect(await screen.findByRole('button', { name: 'Focus' })).toBeInTheDocument();
+});
