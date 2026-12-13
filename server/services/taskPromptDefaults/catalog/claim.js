@@ -99,7 +99,7 @@ function claimImplement(forge) {
 
 Write code, tests and docs following the repository's AGENTS.md / CLAUDE.md.${jira ? ' Observe its route error handling, functional style, Zod validation, Tailwind tokens and reactive UI conventions.' : ''} Run relevant tests as you go.${jira ? '' : '\n\n' + claimSliceRule(pr)}
 
-**Roll discovered backbone work INTO this ${pr}** — include supporting helpers, refactors and tests. Only defer genuinely-large adjacent work.${jira ? '' : ` File it with \`${cli} issue create\`, label it \`plan\`, include \`Related to #<num>\` and follow the shared Issue Filing Labels contract above.`}
+**Roll discovered backbone work INTO this ${pr}** — include supporting helpers, refactors and tests. Only defer genuinely-large adjacent work.${jira ? '' : ` File it with \`${cli} issue create\`, include \`Related to #<num>\` and follow the shared Issue Filing Labels contract above.`}
 
 Commit with a conventional message: \`<type>: <one-line description> (${jira ? '<KEY>' : '#<num>'})\`.`;
 }

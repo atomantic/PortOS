@@ -17,7 +17,7 @@ export const LAYERED_INTELLIGENCE_SOURCE_KEYS = [
   'healthReport',
   'planMd',
   'openIssues',
-  // The committed backlog (#2698): `plan`-labeled tracker issues / the
+  // The active backlog (#2698): open tracker issues / the
   // prioritized Jira backlog / PLAN.md's unchecked items, fed in so the reasoner
   // can suppress a proposal that overlaps work already in scope. Default on.
   'plannedWork',

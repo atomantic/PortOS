@@ -8,7 +8,7 @@
 import { dispatchLabelSpec, forgeIssueLabels, normalizeIssueHardwareRequirements, isDispatchModel, isDispatchEffort } from '../../lib/dispatchLabels.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { normalizeIssueState } from '../../lib/forgeIssueState.js';
-import { LI_LABEL, LI_BLOCKING_LABEL, LI_LABEL_SPEC, LI_BLOCKING_LABEL_SPEC } from './constants.js';
+import { LI_LABEL, LI_BLOCKING_LABEL, LI_LABEL_SPEC, LI_BLOCKING_LABEL_SPEC, PARKED_WORK_LABEL } from './constants.js';
 import { slugMarker, extractSlugFromBody } from './dedup.js';
 import { runCliBounded as runCli } from '../../lib/runCliBounded.js';
 import { withGlabJson } from '../../lib/glabArgs.js';
@@ -90,21 +90,23 @@ function incomplete(cli, count) {
 /**
  * List issues on a forge. Defaults to the layered-intelligence set (open +
  * recently closed) for the reasoner + dedup guard; `label`/`state` are
- * parameterized so the plannedWork source (#2698) can reuse the exact same
- * parse/normalize path for the `plan`-labeled committed backlog.
+ * parameterized (`label: null` lists all issues without a label filter) so the
+ * plannedWork source (#2698) can reuse the exact same parse/normalize path for
+ * the open backlog.
  *
  * Returns `{ ok, issues }` — `ok:false` means the tracker read FAILED (CLI error
  * or unparseable output), which is NOT the same as "no existing issues" (`ok:true,
  * issues:[]`). The handler must NOT file when the read failed, or a transient
  * `gh` blip would defeat dedup and file a duplicate (AGENTS.md sentinel rule).
  */
-export async function listForgeIssues({ cli, cwd, env, label = LI_LABEL, state = 'all', exec = runCli } = {}) {
+export async function listForgeIssues({ cli, cwd, env, label = LI_LABEL, state = 'all', excludeParked = false, exec = runCli } = {}) {
   // glab lists open issues by default and needs `--all` to widen to every state;
-  // gh takes the state explicitly.
+  // gh takes the state explicitly. A null/empty label omits `--label` to read all issues.
+  const labelArgs = label ? ['--label', label] : [];
   const parsed = await readForgeRows({
     cli, cwd, env, exec,
-    glabArgs: ['issue', 'list', '--label', label, ...(state === 'all' ? ['--all'] : [])],
-    ghArgs: ['issue', 'list', '--label', label, '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
+    glabArgs: ['issue', 'list', ...labelArgs, ...(excludeParked ? ['--not-label', PARKED_WORK_LABEL] : []), ...(state === 'all' ? ['--all'] : [])],
+    ghArgs: ['issue', 'list', ...labelArgs, ...(excludeParked ? ['--search', `-label:${PARKED_WORK_LABEL}`] : []), '--state', state, '--json', 'number,title,body,state,stateReason,closedAt,url,labels,comments,closedByPullRequestsReferences'],
   });
   if (!parsed) return { ok: false, issues: [] };
   return {

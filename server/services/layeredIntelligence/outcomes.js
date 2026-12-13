@@ -399,7 +399,7 @@ export function computeOutcomesReport({ outcomes = [], hasPlannedWork = false } 
       // source is per-app-toggleable and yields nothing on an unresolvable
       // tracker, and citing a section that isn't in the prompt is just noise.
       hasPlannedWork
-        ? 'Review the "plannedWork" source above: your proposals may be overlapping with work the user has already committed to. Propose only work that is clearly outside that committed backlog — and if you cannot find any, return proposal: null rather than filing something marginal.'
+        ? 'Review the "plannedWork" source above. Your proposals may overlap with active backlog items. Propose work outside that backlog. If you have no strong candidate, return proposal: null.'
         : 'Your proposals may be overlapping with work the user has already committed to, or missing what they actually value. Hold a higher bar: return proposal: null rather than filing something marginal.'
     ]
     : [];

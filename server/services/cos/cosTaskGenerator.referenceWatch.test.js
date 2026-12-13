@@ -329,7 +329,8 @@ describe('scheduled repo maintenance', () => {
     expect(task.description).toContain('Act as the maintainer of Example App at /tmp/example-repo.');
     expect(task.description).toContain('deduplicate against open');
     expect(task.description).toContain('gh issue create');
-    expect(task.description).toContain('--label repo-maintenance --label plan');
+    expect(task.description).toContain('--label repo-maintenance --label model:');
+    expect(task.description).not.toMatch(/--label plan(?:\s|$)/);
     expect(task.description).toContain('model:light|medium|heavy');
     expect(task.description).not.toContain('{trackerInstructions}');
     expect(task.metadata).toMatchObject({

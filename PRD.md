@@ -254,4 +254,4 @@ No open questions remain unresolved as of this revision. Image/video queued-job 
 
 ---
 
-See [GOALS.md](./GOALS.md) for the strategic mission and long-term vision. The tactical backlog and current work items live in the GitHub issue tracker — open issues labeled [`plan`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Aplan) (claimable) and [`future`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Afuture) (parked ideas) — this repo has no root `PLAN.md`.
+See [GOALS.md](./GOALS.md) for the strategic mission and long-term vision. The [active backlog](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+-label%3Afuture) lives in the GitHub issue tracker. Issues are claimable when they meet the usual eligibility checks. Parked ideas carry [`future`](https://github.com/atomantic/PortOS/issues?q=is%3Aissue+is%3Aopen+label%3Afuture). This repo has no root `PLAN.md`.

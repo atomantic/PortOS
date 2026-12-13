@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { homedir } from 'os';
+import { persistentMindIssueFileSchema } from '../../lib/persistent/persistentMindIssues.js';
 
 const mocks = vi.hoisted(() => ({
   root: {},
@@ -124,7 +125,7 @@ describe('persistent mind issue capability', () => {
   });
 
   it('files with both dispatch axes, the attribution labels, and the chosen category', async () => {
-    const result = await filePersistentMindIssue(fileRequest({ labels: ['plan'] }));
+    const result = await filePersistentMindIssue(fileRequest({ labels: ['bug'] }));
 
     expect(result).toMatchObject({ ok: true, duplicate: false, number: 42, url: 'https://github.com/example/demo/issues/42', forge: 'github' });
     expect(ghArgsFor('issue')).toEqual([[
@@ -136,13 +137,24 @@ describe('persistent mind issue capability', () => {
       // The planner axis records the model that WROTE the plan, independently
       // of the model:/effort: hints about how to RUN it.
       '--label', 'planner:opus-5',
-      '--label', 'plan',
+      '--label', 'bug',
     ]]);
     // Both CLIs 422 the whole create on an undefined label, so every label is
     // created first.
     expect(ghArgsFor('label').map((args) => args[2])).toEqual(
-      expect.arrayContaining(['persistent-mind', 'model:medium', 'effort:high', 'planner:opus-5', 'plan']),
+      expect.arrayContaining(['persistent-mind', 'model:medium', 'effort:high', 'planner:opus-5', 'bug']),
     );
+  });
+
+  it('accepts the legacy plan category without creating or applying it', async () => {
+    const args = persistentMindIssueFileSchema.parse(fileRequest({ labels: ['plan', 'bug'] }));
+    const result = await filePersistentMindIssue(args);
+
+    expect(result).toMatchObject({ ok: true, number: 42 });
+    expect(result.labels).toContain('bug');
+    expect(result.labels).not.toContain('plan');
+    expect(ghArgsFor('issue')[0]).not.toContain('plan');
+    expect(ghArgsFor('label').map(args => args[2])).not.toContain('plan');
   });
 
   it('reuses an existing issue with the same title instead of filing a duplicate', async () => {

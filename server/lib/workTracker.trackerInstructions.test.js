@@ -63,7 +63,8 @@ function expectForgeDispatchContract(block, { cli, issueLabel }) {
   // The glab copy of the same example spells every prefixed label with GitLab's
   // scoped `::`, so it cannot assert the gh line — that is the whole point of
   // rendering the two separately.
-  expect(block).toContain(`--label ${issueLabel} --label plan ${formatOptionalIssueLabelFlags(REFERENCE_WATCH_LABEL_CONTRACT.forgeFlags, { cli })}`);
+  expect(block).toContain(`--label ${issueLabel} ${formatOptionalIssueLabelFlags(REFERENCE_WATCH_LABEL_CONTRACT.forgeFlags, { cli })}`);
+  expect(block).not.toMatch(/--label plan(?:\s|$)/);
   // The planner axis is part of that list, so the copy-pasteable command offers
   // it — not just the guidance prose above it.
   expect(block).toContain(cli === 'glab' ? '[--label planner::<model>]' : '[--label planner:<model>]');
@@ -174,28 +175,30 @@ describe('formatTrackerInstructions — forge dispatch hints (#4351)', () => {
 });
 
 describe('formatTrackerInstructions — metric labels beside the category', () => {
-  it('formats category + metric + plan as repeated --label flags', () => {
+  it('formats category + metric as repeated --label flags without a plan label', () => {
     expect(formatForgeCategoryLabelFlags('code-quality', ['cognitive-load']))
-      .toBe('--label code-quality --label cognitive-load --label plan');
-    expect(formatForgeCategoryLabelFlags('ux', [])).toBe('--label ux --label plan');
-    expect(formatForgeCategoryLabelFlags('ux', ['ux'])).toBe('--label ux --label plan');
+      .toBe('--label code-quality --label cognitive-load');
+    expect(formatForgeCategoryLabelFlags('ux', [])).toBe('--label ux');
+    expect(formatForgeCategoryLabelFlags('ux', ['ux'])).toBe('--label ux');
   });
 
   it('applies the metric label as a second forge label when it differs from the category', () => {
     const preset = getAuditFilingPreset('code-simplification');
     const github = formatTrackerInstructions('github', preset);
-    expect(github).toContain('--label code-quality --label code-simplification --label plan');
+    expect(github).toContain('--label code-quality --label code-simplification ');
+    expect(github).not.toMatch(/--label plan(?:\s|$)/);
     expect(github).toContain('gh label create code-simplification --color 0366D6 --description "Code simplification audit" 2>/dev/null || true');
     expect(github).not.toMatch(/gh label create [^`\n]*--force/);
     expect(github).not.toContain('[<slug>]');
-    expect(formatTrackerInstructions('gitlab', preset)).toContain('--label code-quality --label code-simplification --label plan');
+    expect(formatTrackerInstructions('gitlab', preset)).toContain('--label code-quality --label code-simplification ');
     expect(formatTrackerInstructions('jira', preset)).toContain('and the metric label `code-simplification`');
   });
 
   it('does not duplicate the category when the slug stem is already the issue label', () => {
     const github = formatTrackerInstructions('github', getAuditFilingPreset('security'));
-    expect(github).toContain('--label security --label plan');
+    expect(github).toContain('--label security --label model:');
     expect(github).not.toContain('--label security --label security');
+    expect(github).not.toMatch(/--label plan(?:\s|$)/);
     expect(github).not.toContain('then the metric label');
   });
 });
@@ -215,14 +218,15 @@ describe('formatTrackerInstructions — ux preset (#3273)', () => {
     expect(jira).toContain('The JIRA key is its ID');
   });
 
-  it('labels filed forge issues `ux` (and `plan`) while issue numbers remain their ids', () => {
+  it('labels filed forge issues `ux` while issue numbers remain their ids', () => {
     const github = formatTrackerInstructions('github', ux);
     expect(github).toContain('gh label create ux --color 0366D6 --description "Proposed from a UX/design audit" 2>/dev/null || true');
-    expect(github).toContain(`--label ux --label plan ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>')}`);
+    expect(github).toContain(`--label ux ${formatOptionalIssueLabelFlags('--label model:<tier> --label effort:<level>')}`);
+    expect(github).not.toMatch(/--label plan(?:\s|$)/);
     expect(github).toContain('The issue number is its ID');
     expect(github).not.toContain('--search');
     expect(formatTrackerInstructions('gitlab', ux)).toContain('glab api \'projects/:fullpath/issues?state=opened&per_page=100\' --paginate --output ndjson');
-    expect(formatTrackerInstructions('gitlab', ux)).toContain('--label ux --label plan');
+    expect(formatTrackerInstructions('gitlab', ux)).toContain('--label ux --label model::');
   });
 
   it('keeps the read-only-on-source contract in every block', () => {
@@ -338,15 +342,16 @@ describe('formatTrackerInstructions — plan-feature preset', () => {
     expect(jira).toContain('The JIRA key is its ID');
   });
 
-  it('labels filed forge issues `plan-feature` (+ `plan`) and preserves existing labels', () => {
+  it('labels filed forge issues `plan-feature` and preserves existing labels', () => {
     const github = formatTrackerInstructions('github', planFeature);
     expect(github).toContain('gh label create plan-feature --color 0366D6 --description "Feature plan filed by the plan-feature brainstorm" 2>/dev/null || true');
-    expect(github).toContain('--label plan-feature --label plan');
+    expect(github).toContain('--label plan-feature --label model:');
+    expect(github).not.toMatch(/--label plan(?:\s|$)/);
     expect(github).not.toMatch(/gh label create [^`\n]*--force/);
     expect(github).not.toContain('--search');
     const gitlab = formatTrackerInstructions('gitlab', planFeature);
     expect(gitlab).toContain('glab api \'projects/:fullpath/issues?state=opened&per_page=100\' --paginate --output ndjson');
-    expect(gitlab).toContain('--label plan-feature --label plan');
+    expect(gitlab).toContain('--label plan-feature --label model::');
   });
 
   it('grounds the plan motivation in the PRD first, with goals or repo docs as fallbacks', () => {
@@ -380,14 +385,14 @@ describe('formatTrackerInstructions — repo-study complete labels', () => {
     expect(github).toContain('area:*');
     expect(github).toContain('model:light|medium|heavy');
     expect(github).toContain('effort:low|medium|high|xhigh|max');
-    expect(github).toContain(`--label repo-study --label plan ${formatOptionalIssueLabelFlags(REPO_STUDY_LABEL_CONTRACT.forgeFlags)}`);
+    expect(github).toContain(`--label repo-study ${formatOptionalIssueLabelFlags(REPO_STUDY_LABEL_CONTRACT.forgeFlags)}`);
     expect(github).not.toContain('[--label model:<tier>]');
     expect(github).toContain('gh label list --search area:');
   });
 
   it('uses the same complete-label contract on GitLab and JIRA', () => {
     const gitlab = formatTrackerInstructions('gitlab', repoStudy);
-    expect(gitlab).toContain(`--label repo-study --label plan ${formatOptionalIssueLabelFlags(REPO_STUDY_LABEL_CONTRACT.forgeFlags, { cli: 'glab' })}`);
+    expect(gitlab).toContain(`--label repo-study ${formatOptionalIssueLabelFlags(REPO_STUDY_LABEL_CONTRACT.forgeFlags, { cli: 'glab' })}`);
     expect(gitlab).toContain('--label area::<area> --label model::<tier> --label effort::<level>');
     expect(gitlab).toContain('glab label list');
 

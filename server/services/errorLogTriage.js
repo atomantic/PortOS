@@ -53,7 +53,7 @@ const EXCERPT_MAX_CHARS = 2000;
 const COMMENT_EXCERPT_MAX_LINES = 15;
 const MAX_FINGERPRINT_RECORDS = 2000;
 const REGRESSION_LABELS = Object.freeze([
-  ['bug', 'D73A4A'], ['plan', '0E8A16'], ['model:medium', 'A371F7'], ['effort:high', '1D7874'],
+  ['bug', 'D73A4A'], ['model:medium', 'A371F7'], ['effort:high', '1D7874'],
 ]);
 
 const withTriageLock = createMutex();

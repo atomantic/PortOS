@@ -822,7 +822,7 @@ export function resolveUserActionDeliveryBlock(taskType, metadata) {
   if (taskType !== 'user-action-review') return '';
   return isFalsyMeta(metadata?.fileIssues)
     ? 'Deliver each accepted proposal as a QUEUED CoS TASK (`POST /api/cos/tasks`, one bounded task per proposal, priority LOW unless the evidence is severe) — the operator turned off file-issues mode for this schedule. Do not file tracker issues.'
-    : 'Deliver each accepted proposal as a FILED TRACKER ISSUE in the PortOS repository (`gh issue create` with the `plan` label; create the label first if missing). This is file-issues mode, the default. Do not queue CoS tasks.';
+    : 'Deliver each accepted proposal as a FILED TRACKER ISSUE in the PortOS repository (`gh issue create` with the required category and dispatch labels). This is file-issues mode, the default. Do not queue CoS tasks.';
 }
 
 /**
