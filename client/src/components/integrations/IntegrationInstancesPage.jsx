@@ -11,7 +11,7 @@ import { invalidateInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 const inputClass = 'w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white';
 
 export default function IntegrationInstancesPage({
-  title, icon, apiBase, feature, fields, initialForm, summarize, testSuccessDetail,
+  title, icon, apiBase, feature, fields, initialForm, fromInstance, toPayload, summarize, testSuccessDetail,
   helpSteps, headerActions, emptyDescription, deleteDescription, skeletonWidth
 }) {
   const [instances, setInstances] = useState({});
@@ -22,6 +22,7 @@ export default function IntegrationInstancesPage({
   const [testingInstance, setTestingInstance] = useState(null);
   const [testResults, setTestResults] = useState({});
   const [saveError, setSaveError] = useState(null);
+  const [nameError, setNameError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [formData, setFormData] = useState(initialForm);
@@ -51,50 +52,61 @@ export default function IntegrationInstancesPage({
     setFormData(initialForm);
     setCustomFields({});
     setSaveError(null);
+    setNameError(null);
   };
 
   const handleCreate = () => {
     setFormData(initialForm);
     setCustomFields({});
     setSaveError(null);
+    setNameError(null);
     setEditingInstance('new');
   };
 
   const handleEdit = instance => {
     setFormData({ ...initialForm, ...Object.fromEntries(Object.keys(initialForm)
       .filter(key => !fields.some(field => field.name === key && field.secret))
-      .map(key => [key, instance[key] ?? initialForm[key]])) });
+      .map(key => [key, instance[key] ?? initialForm[key]])), ...fromInstance?.(instance) });
     setCustomFields(Object.fromEntries(fields.filter(field => field.options).map(field => [
       field.name, !field.options.some(option => option.value !== 'custom' && option.value === instance[field.name])
     ])));
     setSaveError(null);
+    setNameError(null);
     setEditingInstance(instance.id);
   };
 
   const handleInputChange = event => {
-    const { name, value } = event.target;
-    setFormData(previous => ({ ...previous, [name]: value }));
+    const { name, type, checked, value } = event.target;
+    setFormData(previous => ({ ...previous, [name]: type === 'checkbox' ? checked : value }));
     setSaveError(null);
+    if (name === 'name' || name === 'id') setNameError(null);
   };
 
   const handleSave = async () => {
     setSaving(true);
     setSaveError(null);
-    const payload = {
+    setNameError(null);
+    const isNew = editingInstance === 'new';
+    const submitted = {
       ...formData,
       id: formData.id || formData.name.toLowerCase().replace(/\s+/g, '-'),
       ...Object.fromEntries(fields.filter(field => field.secret && !formData[field.name]).map(field => [field.name, undefined]))
     };
+    // 'create' makes the server refuse an id that is already taken instead of overwriting it.
+    const payload = { ...(toPayload ? toPayload(submitted) : submitted), mode: isNew ? 'create' : 'update' };
     try {
       const saved = await api.post(`${apiBase}/instances`, payload, { silent: true });
       invalidateInstanceFeatures(feature);
+      // A saved connection may differ from the one a stale result describes.
+      setTestResults(previous => ({ ...previous, [saved.id]: undefined }));
       toast.success(`${title} instance "${payload.name}" saved successfully`);
       setInstances(previous => ({ ...previous, [saved.id]: saved }));
       resetForm();
     } catch (error) {
       console.error(`❌ Failed to save ${title} instance: ${error.message}`);
-      setSaveError(error.message);
-      toast.error(`Failed to save: ${error.message}`);
+      if (error.code === 'INSTANCE_EXISTS') setNameError(`${error.message}. Choose a different name.`);
+      else setSaveError(error.message);
+      if (error.code !== 'INSTANCE_EXISTS') toast.error(`Failed to save: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -176,9 +188,13 @@ export default function IntegrationInstancesPage({
               <p className="text-xs text-gray-400 mt-1">Unique identifier (cannot be changed after creation)</p>
             </FormField>
             <FormField label="Display Name" labelClassName="block text-sm font-medium text-gray-300 mb-1">
-              <input type="text" name="name" value={formData.name} onChange={handleInputChange} className={inputClass} placeholder={`e.g., Company ${title}`} />
+              <input type="text" name="name" value={formData.name} onChange={handleInputChange} aria-invalid={nameError ? true : undefined} className={inputClass} placeholder={`e.g., Company ${title}`} />
+              {nameError && <p role="alert" className="text-xs text-port-error mt-1">{nameError}</p>}
             </FormField>
-            {fields.map(field => <FormField key={field.name} label={field.label} labelClassName="block text-sm font-medium text-gray-300 mb-1">
+            {fields.map(field => field.type === 'checkbox' ? <label key={field.name} className="flex items-start gap-2 text-sm text-gray-300">
+              <input type="checkbox" name={field.name} checked={!!formData[field.name]} onChange={handleInputChange} className="mt-1" />
+              <span>{field.label}{field.help && <span className="block text-xs text-gray-400">{field.help}</span>}</span>
+            </label> : <FormField key={field.name} label={field.label} labelClassName="block text-sm font-medium text-gray-300 mb-1">
               {field.options ? <select value={customFields[field.name] ? 'custom' : formData[field.name]} onChange={event => {
                   const isCustom = event.target.value === 'custom';
                   setCustomFields(previous => ({ ...previous, [field.name]: isCustom }));
@@ -190,7 +206,7 @@ export default function IntegrationInstancesPage({
               {field.help && <p className="text-xs text-gray-400 mt-1">{field.help}</p>}
             </FormField>)}
             <div className="flex flex-col sm:flex-row gap-2">
-              <button onClick={handleSave} disabled={saving || !formData.name || fields.some(field => !field.secret && !formData[field.name] || field.secret && editingInstance === 'new' && !formData[field.name])} className="max-w-full w-full @sm/page:w-auto px-4 py-2 bg-port-success hover:bg-port-success/80 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed">{saving ? 'Saving...' : 'Save'}</button>
+              <button onClick={handleSave} disabled={saving || !formData.name || fields.some(field => !field.secret && !field.optional && field.type !== 'checkbox' && !formData[field.name] || field.secret && editingInstance === 'new' && !formData[field.name])} className="max-w-full w-full @sm/page:w-auto px-4 py-2 bg-port-success hover:bg-port-success/80 text-white rounded disabled:opacity-50 disabled:cursor-not-allowed">{saving ? 'Saving...' : 'Save'}</button>
               <button onClick={resetForm} disabled={saving} className="max-w-full w-full @sm/page:w-auto px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded disabled:opacity-50">Cancel</button>
             </div>
           </div>

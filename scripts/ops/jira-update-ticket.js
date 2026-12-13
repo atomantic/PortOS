@@ -78,17 +78,17 @@ export function parseArgs(argv = process.argv.slice(2)) {
   return parsed;
 }
 
-export function buildUpdateFields(args, jiraConfig = {}) {
+export function buildUpdateFields(args) {
   const fields = {};
   if (args.summary !== undefined) fields.summary = args.summary;
   if (args.description !== undefined) fields.description = args.description;
   if (args.assignee !== undefined) fields.assignee = args.assignee;
   if (args.labels !== undefined) fields.labels = args.labels;
   if (args.points !== undefined) {
-    const pointsField = args.pointsField || jiraConfig.storyPointsField;
-    if (pointsField) {
-      fields[pointsField] = args.points;
+    if (args.pointsField) {
+      fields[args.pointsField] = args.points;
     } else {
+      // The service maps this onto the instance's configured story-points field.
       fields.storyPoints = args.points;
     }
   }
@@ -129,7 +129,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     return;
   }
 
-  const fields = buildUpdateFields(args, jira);
+  const fields = buildUpdateFields(args);
   const hasFieldUpdates = Object.keys(fields).length > 0;
   const hasComment = !!args.comment;
   const hasTransition = !!args.transition;

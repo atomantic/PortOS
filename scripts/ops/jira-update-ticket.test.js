@@ -68,12 +68,9 @@ describe('jira-update-ticket', () => {
       });
     });
 
-    it('uses --points-field or app jira.storyPointsField when configured', () => {
+    it('uses --points-field when given', () => {
       expect(buildUpdateFields({ points: 3, pointsField: 'customfield_20001' })).toEqual({
         customfield_20001: 3
-      });
-      expect(buildUpdateFields({ points: 5 }, { storyPointsField: 'customfield_20002' })).toEqual({
-        customfield_20002: 5
       });
     });
   });

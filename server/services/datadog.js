@@ -9,6 +9,7 @@ import path from 'path';
 import { PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { ServerError } from '../lib/errorHandler.js';
 
 const DATADOG_CONFIG_FILE = path.join(PATHS.data, 'datadog.json');
 const queueInstanceWrite = createFileWriteQueue();
@@ -20,6 +21,21 @@ function validateSite(site) {
   if (!site || !VALID_HOSTNAME_RE.test(site)) {
     throw new Error(`Invalid DataDog site hostname: "${site}". Must be a valid hostname (e.g., api.datadoghq.com)`);
   }
+}
+
+// DataDog answers failures as `{ errors: ["Forbidden"] }`; prefer that text to the bare `HTTP 403`.
+const datadogErrorMessage = (error) => {
+  const first = error.response?.data?.errors?.[0];
+  return typeof first === 'string' && first ? first : error.message;
+};
+
+async function resolveInstance(instanceId) {
+  const config = await getInstances();
+  const instances = config.instances ?? {};
+  if (!Object.hasOwn(instances, instanceId) || !instances[instanceId]) {
+    throw new ServerError(`DataDog instance ${instanceId} not found`, { status: 404, code: 'NOT_FOUND' });
+  }
+  return instances[instanceId];
 }
 
 function sanitizeQueryValue(value) {
@@ -57,15 +73,20 @@ export async function saveInstances(config) {
 /**
  * Add or update DataDog instance
  */
-export async function upsertInstance(instanceId, instanceData) {
+export async function upsertInstance(instanceId, instanceData, { mode = 'update' } = {}) {
   validateSite(instanceData.site);
   return queueInstanceWrite(async () => {
   const config = await getInstances();
   if (!config.instances) config.instances = {};
 
-  const existing = config.instances[instanceId];
+  const existing = Object.hasOwn(config.instances, instanceId) ? config.instances[instanceId] : undefined;
+  // Checked inside the write queue so two racing creates cannot both succeed.
+  if (mode === 'create' && existing) {
+    throw new ServerError(`DataDog instance ${instanceId} already exists`, { status: 409, code: 'INSTANCE_EXISTS' });
+  }
 
   config.instances[instanceId] = {
+    ...existing,
     id: instanceId,
     name: instanceData.name,
     site: instanceData.site,
@@ -107,23 +128,14 @@ function createDatadogClient(instance) {
  * Test DataDog instance connection
  */
 export async function testConnection(instanceId) {
-  const config = await getInstances();
-  const instance = config.instances[instanceId];
-
-  if (!instance) {
-    throw new Error(`DataDog instance ${instanceId} not found`);
-  }
-
+  const instance = await resolveInstance(instanceId);
   const client = createDatadogClient(instance);
 
   try {
     await client.get('/api/v1/validate');
     return { success: true };
   } catch (error) {
-    return {
-      success: false,
-      error: error.response?.data?.errors?.[0] || error.message
-    };
+    return { success: false, error: datadogErrorMessage(error) };
   }
 }
 
@@ -131,13 +143,7 @@ export async function testConnection(instanceId) {
  * Search for errors in DataDog logs
  */
 export async function searchErrors(instanceId, serviceName, environment = 'production', fromTime) {
-  const config = await getInstances();
-  const instance = config.instances[instanceId];
-
-  if (!instance) {
-    throw new Error(`DataDog instance ${instanceId} not found`);
-  }
-
+  const instance = await resolveInstance(instanceId);
   const client = createDatadogClient(instance);
   const from = fromTime || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
@@ -150,6 +156,8 @@ export async function searchErrors(instanceId, serviceName, environment = 'produ
     page: {
       limit: 100
     }
+  }).catch((error) => {
+    throw new ServerError(datadogErrorMessage(error), { status: 502, code: 'DATADOG_REQUEST_FAILED' });
   });
 
   return response.data;

@@ -15,7 +15,7 @@ const TIME_RANGES = [
 export default function DatadogTab({ app }) {
   const [errors, setErrors] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [fetchFailed, setFetchFailed] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
   const [timeRange, setTimeRange] = useState('24h');
   const [expandedErrorId, setExpandedErrorId] = useState(null);
   const [ddSite, setDdSite] = useState(null);
@@ -43,19 +43,15 @@ export default function DatadogTab({ app }) {
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
-    setFetchFailed(false);
+    setFetchError(null);
     const range = TIME_RANGES.find(r => r.value === timeRange);
     const fromTime = new Date(Date.now() - range.ms).toISOString();
-    const result = await searchDatadogErrors(dd.instanceId, dd.serviceName, dd.environment, fromTime, { signal: controller.signal, silent: true }).catch(err => {
-      if (err.name === 'AbortError') return 'aborted';
-      return null;
-    });
-    if (controller.signal.aborted) return;
-    if (result === 'aborted') return;
-    if (result) {
-      setErrors(result.data || []);
+    const result = await searchDatadogErrors(dd.instanceId, dd.serviceName, dd.environment, fromTime, { signal: controller.signal, silent: true }).catch(err => err);
+    if (controller.signal.aborted || result?.name === 'AbortError') return;
+    if (result instanceof Error) {
+      setFetchError(result);
     } else {
-      setFetchFailed(true);
+      setErrors(result?.data || []);
     }
     setLoading(false);
   }, [dd?.enabled, dd?.instanceId, dd?.serviceName, dd?.environment, timeRange]);
@@ -110,11 +106,11 @@ export default function DatadogTab({ app }) {
 
       {loading ? (
         <BrailleSpinner text="Fetching errors from DataDog" />
-      ) : fetchFailed ? (
+      ) : fetchError ? (
         <div className="p-8 text-center bg-port-card border border-port-border rounded-lg">
           <AlertTriangle size={24} className="mx-auto text-port-error mb-2" />
           <p className="text-port-error font-medium">Failed to fetch errors</p>
-          <p className="text-gray-500 text-sm mt-1">Could not reach DataDog. Check the instance configuration.</p>
+          <p className="text-gray-500 text-sm mt-1">{fetchError.message}</p>
         </div>
       ) : errors.length === 0 ? (
         <div className="p-8 text-center bg-port-card border border-port-border rounded-lg">

@@ -117,13 +117,29 @@ describe('report dates', () => {
   });
 });
 
+describe('generateReport', () => {
+  it('answers 404 JIRA_INSTANCE_NOT_FOUND for a deleted instance', async () => {
+    const orphan = { ...app('one'), jira: { enabled: true, instanceId: 'gone', projectKey: 'EX' } };
+    await expect(generateReport('one', orphan)).rejects.toMatchObject({ status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
+  });
+});
+
 describe('generateAllReports', () => {
   it('keeps the reports that worked and logs the app that failed', async () => {
     getActiveApps.mockResolvedValue([app('one'), app('two')]);
     search.mockRejectedValueOnce(new Error('JIRA 503'));
-    const reports = await generateAllReports();
+    const { reports, skipped } = await generateAllReports();
     expect(reports.map(r => r.appId)).toEqual(['two']);
+    expect(skipped).toEqual([{ appId: 'one', appName: 'App one', reason: 'JIRA 503' }]);
     expect(console.error).toHaveBeenCalledWith('❌ JIRA status report failed for App one: JIRA 503');
+  });
+
+  it('names an app whose instance was deleted without logging it as an error', async () => {
+    getActiveApps.mockResolvedValue([app('one'), { ...app('two'), jira: { enabled: true, instanceId: 'gone', projectKey: 'EX' } }]);
+    const { reports, skipped } = await generateAllReports();
+    expect(reports.map(r => r.appId)).toEqual(['one']);
+    expect(skipped).toEqual([expect.objectContaining({ appId: 'two', reason: expect.stringContaining('gone') })]);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it('reports the failure when no app succeeded instead of returning an empty success', async () => {

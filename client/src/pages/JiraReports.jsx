@@ -177,7 +177,8 @@ export default function JiraReports() {
     // request() toasts a failure; a failed fetch is unknown, not an empty list, so appsLoaded stays false.
     const allApps = await getApps({ silent: true }).catch(() => null);
     if (!allApps) return;
-    const jiraApps = (allApps || []).filter(a => a.jira?.enabled);
+    // The server only reports on active apps, so an archived one is not offered.
+    const jiraApps = (allApps || []).filter(a => a.jira?.enabled && !a.archived);
     setApps(jiraApps);
     setAppsLoaded(true);
   };
@@ -187,12 +188,14 @@ export default function JiraReports() {
     // A failed generation must re-enable the Generate buttons (request() toasts the error).
     const result = await generateJiraReport(appId).catch(() => null);
     if (result) {
-      const generated = Array.isArray(result) ? result.length : 1;
-      const missed = appId ? 0 : apps.filter(a => a.jira.instanceId && a.jira.projectKey).length - generated;
-      if (generated > 0 || missed <= 0) toast.success(appId ? 'Report generated' : `Generated ${pluralize(generated, 'report')}`);
-      if (missed > 0) toast.error(`${pluralize(missed, 'project')} could not be reported. Check its JIRA instance.`);
+      // Generate-all answers { reports, skipped }; a single app answers the report itself.
+      const isBatch = Array.isArray(result.reports);
+      const generated = isBatch ? result.reports.length : 1;
+      const skipped = isBatch ? result.skipped || [] : [];
+      if (generated > 0 || skipped.length === 0) toast.success(appId ? 'Report generated' : `Generated ${pluralize(generated, 'report')}`);
+      for (const { appName, reason } of skipped) toast.error(`${appName}: ${reason}`);
       loadReports();
-      if (!Array.isArray(result) && result.appId) {
+      if (!isBatch && result.appId) {
         // Set the full record directly (avoids a redundant re-fetch — the effect's
         // guard sees the params already match) and reflect it in the URL.
         setSelectedReport(result);

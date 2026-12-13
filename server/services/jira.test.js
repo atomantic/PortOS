@@ -51,6 +51,40 @@ describe('upsertInstance token preservation', () => {
     expect((await getInstances()).instances.example).toMatchObject({ apiToken: 'stored-secret', tokenUpdatedAt });
   });
 
+  it('keeps epic, story-point and self-signed settings when only the token is rotated', async () => {
+    await saveInstances({ instances: { example: {
+      id: 'example', name: 'Original', baseUrl: 'https://jira.example.com', email: 'user@example.com',
+      apiToken: 'old-secret', customFields: { epic: 'customfield_10201', storyPoints: 'customfield_10202' }, allowSelfSigned: true
+    } } });
+    await upsertInstance('example', { name: 'Original', baseUrl: 'https://jira.example.com', email: 'user@example.com', apiToken: 'new-secret' });
+    expect((await getInstances()).instances.example).toMatchObject({
+      apiToken: 'new-secret', customFields: { epic: 'customfield_10201', storyPoints: 'customfield_10202' }, allowSelfSigned: true
+    });
+  });
+
+  it('sets submitted settings, resets an emptied field id to the default and keeps the rest', async () => {
+    await saveInstances({ instances: { example: {
+      id: 'example', name: 'Original', baseUrl: 'https://jira.example.com', email: 'user@example.com',
+      apiToken: 'secret', customFields: { epic: 'customfield_10201', storyPoints: 'customfield_10202' }, allowSelfSigned: true
+    } } });
+    await upsertInstance('example', {
+      name: 'Original', baseUrl: 'https://jira.example.com', email: 'user@example.com',
+      customFields: { epic: '', storyPoints: 'customfield_10300' }, allowSelfSigned: false
+    });
+    const saved = (await getInstances()).instances.example;
+    expect(saved.customFields).toEqual({ storyPoints: 'customfield_10300' });
+    expect(saved.allowSelfSigned).toBe(false);
+  });
+
+  it('refuses create mode for an existing id and leaves the stored instance untouched', async () => {
+    await saveInstances({ instances: { example: {
+      id: 'example', name: 'Original', baseUrl: 'https://jira.example.com', email: 'user@example.com', apiToken: 'secret'
+    } } });
+    await expect(upsertInstance('example', { name: 'Other', baseUrl: 'https://other.example.com', email: 'x@example.com', apiToken: 't' }, { mode: 'create' }))
+      .rejects.toMatchObject({ status: 409, code: 'INSTANCE_EXISTS' });
+    expect((await getInstances()).instances.example).toMatchObject({ name: 'Original', apiToken: 'secret' });
+  });
+
   it('does not write an empty config when a read encounters ENOENT', async () => {
     await fs.rm(join(tempRoot, 'jira.json'), { force: true });
     await expect(getInstances()).resolves.toEqual({ instances: {} });

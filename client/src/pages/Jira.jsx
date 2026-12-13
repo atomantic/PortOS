@@ -11,13 +11,25 @@ const getTokenAgeDays = tokenUpdatedAt => tokenUpdatedAt
 const fields = [
   { name: 'baseUrl', label: 'Base URL', type: 'url', placeholder: 'https://jira.example.com' },
   { name: 'email', label: 'Email', type: 'email', placeholder: 'your.email@example.com' },
+  { name: 'epicField', label: 'Epic link field', optional: true, placeholder: 'customfield_10101', help: 'Custom field id that links a ticket to its epic. Leave blank for the default (customfield_10101).' },
+  { name: 'storyPointsField', label: 'Story points field', optional: true, placeholder: 'customfield_10106', help: 'Custom field id that holds story points. Leave blank for the default (customfield_10106).' },
+  { name: 'allowSelfSigned', label: 'Allow self-signed certificate', type: 'checkbox', help: 'Skip TLS certificate checks for a Server/Data Center instance with a private certificate.' },
   { name: 'apiToken', label: 'API Token (Personal Access Token)', type: 'password', secret: true, placeholder: 'Enter your JIRA Personal Access Token', help: 'Generate this from your JIRA profile → Personal Access Tokens' }
 ];
-const initialForm = { id: '', name: '', baseUrl: '', email: '', apiToken: '' };
+const initialForm = { id: '', name: '', baseUrl: '', email: '', apiToken: '', epicField: '', storyPointsField: '', allowSelfSigned: false };
+const fromInstance = instance => ({
+  epicField: instance.customFields?.epic ?? '',
+  storyPointsField: instance.customFields?.storyPoints ?? '',
+  allowSelfSigned: instance.allowSelfSigned === true
+});
+const toPayload = ({ epicField, storyPointsField, ...rest }) => ({
+  ...rest,
+  customFields: { epic: epicField.trim(), storyPoints: storyPointsField.trim() }
+});
 
 export default function Jira() {
   return <IntegrationInstancesPage
-    title="JIRA" apiBase="/jira" feature="jira" fields={fields} initialForm={initialForm}
+    title="JIRA" apiBase="/jira" feature="jira" fields={fields} initialForm={initialForm} fromInstance={fromInstance} toPayload={toPayload}
     icon={Ticket}
     skeletonWidth="w-52" emptyDescription="Add a JIRA instance to enable ticket creation for your apps."
     deleteDescription="This will not affect existing tickets."

@@ -15,7 +15,9 @@ vi.mock('../services/apiJira.js', () => ({
   generateJiraReport: api.generateJiraReport,
 }));
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
+vi.mock('../components/ui/Toast');
 
+import toast from '../components/ui/Toast';
 import JiraReports from './JiraReports';
 
 const renderPage = async () => {
@@ -66,4 +68,37 @@ it.each([false, true])('retries a failed reports read (has reports: %s)', async 
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(hasReports ? 'Example report' : /No reports yet/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+describe('Generate all', () => {
+  const generateAll = async () => {
+    api.getJiraReports.mockResolvedValue([]);
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /generate report/i })));
+  };
+
+  it('does not count an archived JIRA app as a missed report', async () => {
+    api.getApps.mockResolvedValue([
+      { id: 'a1', name: 'Active', jira: { enabled: true, instanceId: 'i', projectKey: 'EX' } },
+      { id: 'a2', name: 'Archived', archived: true, jira: { enabled: true, instanceId: 'i', projectKey: 'EX' } },
+    ]);
+    api.generateJiraReport.mockResolvedValue({ reports: [{ appId: 'a1' }], skipped: [] });
+    await generateAll();
+
+    expect(toast.success).toHaveBeenCalledWith('Generated 1 report');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByRole('option', { name: 'Archived' })).toBeNull();
+  });
+
+  it('names each skipped app with the reason the server gave', async () => {
+    api.getApps.mockResolvedValue([{ id: 'a1', name: 'Active', jira: { enabled: true, instanceId: 'i', projectKey: 'EX' } }]);
+    api.generateJiraReport.mockResolvedValue({
+      reports: [{ appId: 'a0' }],
+      skipped: [{ appId: 'a1', appName: 'Active', reason: 'JIRA instance gone not found' }],
+    });
+    await generateAll();
+
+    expect(toast.success).toHaveBeenCalledWith('Generated 1 report');
+    expect(toast.error).toHaveBeenCalledWith('Active: JIRA instance gone not found');
+  });
 });

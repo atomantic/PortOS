@@ -250,7 +250,7 @@ describe('JiraConfigPanel', () => {
       api.getJiraIssue
         .mockResolvedValueOnce({ key: 'PROJ-100', summary: 'Platform Epic', issueType: 'Epic' })
         .mockResolvedValueOnce({ key: 'PROJ-101', summary: 'Just a Task', issueType: 'Task' })
-        .mockRejectedValueOnce(new Error('404'));
+        .mockRejectedValueOnce(Object.assign(new Error('Issue not found'), { status: 404 }));
       renderApp({ projectKey: 'PROJ' });
 
       const epicInput = await screen.findByRole('combobox', { name: 'Epic Key' });
@@ -273,6 +273,32 @@ describe('JiraConfigPanel', () => {
       await waitFor(() => {
         expect(screen.getByRole('status')).toHaveTextContent("PROJ-999 doesn't resolve on this instance");
       });
+    });
+
+    it('shows the server message, not "doesn\'t resolve", when the epic check fails for another reason', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.getJiraIssue.mockRejectedValue(Object.assign(new Error('JIRA token expired or invalid'), { status: 401 }));
+      renderApp({ projectKey: 'PROJ' });
+
+      await user.type(await screen.findByRole('combobox', { name: 'Epic Key' }), 'PROJ-5');
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not check PROJ-5: JIRA token expired or invalid'));
+      expect(screen.getByRole('status')).not.toHaveTextContent("doesn't resolve");
+    });
+
+    it('shows a retryable error when the epic search fails instead of an empty dropdown', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.searchJiraEpics.mockRejectedValueOnce(new Error('search 500'));
+      renderApp({ projectKey: 'PROJ' });
+
+      await user.type(await screen.findByRole('combobox', { name: 'Epic Key' }), 'Auth');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load epic search results — search 500');
+
+      api.searchJiraEpics.mockResolvedValue([{ key: 'PROJ-10', summary: 'Auth migration' }]);
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByRole('option', { name: /PROJ-10/ })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 });

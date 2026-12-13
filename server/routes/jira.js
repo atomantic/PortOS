@@ -30,12 +30,23 @@ const jiraTransitionSchema = z.object({
   transitionId: z.union([z.string().min(1).max(64), z.number().int()])
 });
 
+const customFieldIdSchema = z.union([z.literal(''), z.string().regex(/^customfield_\d+$/, 'Use a field id such as customfield_10101')]);
+
 const jiraInstanceSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   baseUrl: z.string().url(),
   email: z.string().email(),
   apiToken: z.string().min(1).optional(),
+  // 'create' refuses an id that already exists (409); 'update' (the default,
+  // so existing API callers keep upsert behaviour) edits or creates it.
+  mode: z.enum(['create', 'update']).default('update'),
+  // Absent keeps the stored value; an empty field id resets that field to its default.
+  customFields: z.object({
+    epic: customFieldIdSchema.optional(),
+    storyPoints: customFieldIdSchema.optional(),
+  }).optional(),
+  allowSelfSigned: z.boolean().optional(),
 });
 
 const jiraTicketCreateSchema = z.object({
@@ -77,6 +88,25 @@ const generateReportSchema = z.object({
   appId: appIdSchema.optional()
 });
 
+// Never send the API token to the client.
+function sanitizeInstance(instance) {
+  return {
+    id: instance.id,
+    name: instance.name,
+    baseUrl: instance.baseUrl,
+    email: instance.email,
+    hasApiToken: !!instance.apiToken,
+    customFields: {
+      epic: instance.customFields?.epic ?? '',
+      storyPoints: instance.customFields?.storyPoints ?? ''
+    },
+    allowSelfSigned: instance.allowSelfSigned === true,
+    tokenUpdatedAt: instance.tokenUpdatedAt,
+    createdAt: instance.createdAt,
+    updatedAt: instance.updatedAt
+  };
+}
+
 const router = express.Router();
 router.param('ticketId', validateTicketParam);
 router.param('issueKey', validateTicketParam);
@@ -88,26 +118,11 @@ router.param('issueKey', validateTicketParam);
 router.get('/instances', asyncHandler(async (req, res) => {
   const config = await jiraService.getInstances();
 
-  // Don't send API tokens to client
-  const sanitized = {
+  res.json({
     instances: Object.fromEntries(
-      Object.entries(config.instances).map(([id, instance]) => [
-        id,
-        {
-          id: instance.id,
-          name: instance.name,
-          baseUrl: instance.baseUrl,
-          email: instance.email,
-          hasApiToken: !!instance.apiToken,
-          tokenUpdatedAt: instance.tokenUpdatedAt,
-          createdAt: instance.createdAt,
-          updatedAt: instance.updatedAt
-        }
-      ])
+      Object.entries(config.instances).map(([id, instance]) => [id, sanitizeInstance(instance)])
     )
-  };
-
-  res.json(sanitized);
+  });
 }));
 
 /**
@@ -115,11 +130,11 @@ router.get('/instances', asyncHandler(async (req, res) => {
  * Create or update JIRA instance
  */
 router.post('/instances', asyncHandler(async (req, res) => {
-  const { id, name, baseUrl, email, apiToken } = validateRequest(jiraInstanceSchema, req.body);
+  const { id, mode, name, baseUrl, email, apiToken, customFields, allowSelfSigned } = validateRequest(jiraInstanceSchema, req.body);
 
   if (!apiToken) {
     const { instances } = await jiraService.getInstances();
-    if (!instances?.[id]?.apiToken) {
+    if (!Object.hasOwn(instances ?? {}, id) || !instances[id]?.apiToken) {
       throw new ServerError('API token is required for a new JIRA instance', { status: 400, code: 'VALIDATION_ERROR' });
     }
   }
@@ -128,22 +143,12 @@ router.post('/instances', asyncHandler(async (req, res) => {
     name,
     baseUrl,
     email,
-    apiToken
-  });
+    apiToken,
+    customFields,
+    allowSelfSigned
+  }, { mode });
 
-  // Don't send API token back
-  const sanitized = {
-    id: instance.id,
-    name: instance.name,
-    baseUrl: instance.baseUrl,
-    email: instance.email,
-    hasApiToken: true,
-    tokenUpdatedAt: instance.tokenUpdatedAt,
-    createdAt: instance.createdAt,
-    updatedAt: instance.updatedAt
-  };
-
-  res.json(sanitized);
+  res.json(sanitizeInstance(instance));
 }));
 
 /**
