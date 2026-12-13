@@ -160,7 +160,7 @@ describe('AutobiographyTab model pick and peer sync', () => {
     expect(generateAutobiographyFollowUps).toHaveBeenCalledWith('story-1', selection, { silent: true });
   });
 
-  it('re-reads stories, ideas, stats and settings when digital-twin:changed arrives', async () => {
+  it('re-reads stories, ideas and stats (not the machine-local settings) when digital-twin:changed arrives', async () => {
     renderTab();
     await screen.findAllByText('A question?');
     getAutobiographyStories.mockResolvedValue([{ ...STORY, id: 'story-3', promptText: 'Synced from a peer?' }]);
@@ -172,7 +172,7 @@ describe('AutobiographyTab model pick and peer sync', () => {
 
     expect(await screen.findByText('Synced from a peer?')).toBeInTheDocument();
     expect(getAutobiographyStats).toHaveBeenCalledTimes(1);
-    expect(getAutobiographyConfig).toHaveBeenCalledTimes(1);
+    expect(getAutobiographyConfig).not.toHaveBeenCalled();
     expect(getAutobiographySuggestions).toHaveBeenCalledTimes(1);
   });
 });

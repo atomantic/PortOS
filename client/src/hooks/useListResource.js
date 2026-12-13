@@ -36,6 +36,8 @@ export default function useListResource(fetcher, { enabled = true, retainOnRetry
   // or a changed fetcher, supersedes it and its late answer is ignored.
   const generation = useRef(0);
   const previousFetcher = useRef(null);
+  const resourceRef = useRef(resource);
+  resourceRef.current = resource;
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -62,10 +64,18 @@ export default function useListResource(fetcher, { enabled = true, retainOnRetry
   }, [fetcher, enabled, retainOnRetry, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  const setItems = useCallback((update) => setResource((prev) => ({
-    ...prev,
-    items: typeof update === 'function' ? update(prev.items) : update,
-  })), []);
+  // A local mutation landing while a retained reload is in flight would otherwise be
+  // overwritten by that reload's older answer: drop it and read again from the mutation.
+  const setItems = useCallback((update) => {
+    const reloading = retainOnRetry && resourceRef.current.state === 'loading';
+    if (reloading) generation.current += 1;
+    setResource((prev) => ({
+      ...prev,
+      ...(reloading ? { state: 'ready', error: null } : {}),
+      items: typeof update === 'function' ? update(prev.items) : update,
+    }));
+    if (reloading) setAttempt((n) => n + 1);
+  }, [retainOnRetry]);
 
   return { ...resource, retry, setItems };
 }

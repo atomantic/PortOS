@@ -231,6 +231,7 @@ describe('AccountsTab', () => {
     expect(screen.getByPlaceholderText(/Your GitHub username/i)).toHaveValue('newuser');
     expect(getSocialAccountStats).toHaveBeenCalledTimes(1);
   });
+
   it('re-reads accounts, org links and stats when digital-twin:changed arrives', async () => {
     render(<AccountsTab />);
     expect(await screen.findByText('@octocat')).toBeInTheDocument();
@@ -243,5 +244,16 @@ describe('AccountsTab', () => {
     expect(await screen.findByText('@synced_peer')).toBeInTheDocument();
     expect(getSocialAccountStats).toHaveBeenCalledTimes(1);
     expect(getSocialAccountOrgLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the directory on screen when a re-read after a sync fails', async () => {
+    render(<AccountsTab />);
+    expect(await screen.findByText('@octocat')).toBeInTheDocument();
+    getSocialAccounts.mockRejectedValue(new Error('offline'));
+
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    await waitFor(() => expect(getSocialAccounts).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('@octocat')).toBeInTheDocument();
   });
 });

@@ -36,6 +36,23 @@ describe('useListResource', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a local mutation made during a retained reload and reads again after it', async () => {
+    const answers = [];
+    const fetcher = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const { result } = renderHook(() => useListResource(fetcher, { retainOnRetry: true }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => { answers[0]([{ id: 'a' }]); });
+    act(() => { result.current.retry(); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    act(() => { result.current.setItems((items) => [...items, { id: 'saved' }]); });
+    // The reload that began before the mutation answers late; it must not erase the mutation.
+    await act(async () => { answers[1]([{ id: 'a' }]); });
+    expect(result.current.items.map((i) => i.id)).toEqual(['a', 'saved']);
+    await waitFor(() => expect(answers).toHaveLength(3));
+    await act(async () => { answers[2]([{ id: 'a' }, { id: 'saved' }]); });
+    expect(result.current).toMatchObject({ state: 'ready', items: [{ id: 'a' }, { id: 'saved' }] });
+  });
+
   it('holds at loading without a request while disabled', async () => {
     const fetcher = vi.fn(async () => [1]);
     const { result, rerender } = renderHook(({ enabled }) => useListResource(fetcher, { enabled }), { initialProps: { enabled: false } });
