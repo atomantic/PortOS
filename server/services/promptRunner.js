@@ -303,7 +303,7 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
     // Refused before any run record exists, so an over-window prompt is
     // neither sent nor recorded as an attempt.
     const { completionContextRefusal } = await import('./chatCompletionExchange.js');
-    const refusal = completionContextRefusal(args.provider, args.model ?? null, args.prompt);
+    const refusal = await completionContextRefusal(args.provider, args.model ?? null, args.prompt);
     if (refusal) throw new Error(refusal);
     // Lazy: only bounded-completion callers pay for the exchange's closure.
     const { executeApiCompletionRun } = await import('./apiCompletionRun.js');

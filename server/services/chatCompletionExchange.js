@@ -28,7 +28,7 @@ import { normalizeChatCompletionUsage, reportedUsageFields } from '../lib/chatCo
 import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
 import { contextWindowRejection } from '../lib/aiToolkit/providerStatus.js';
-import { withOllamaRuntimeContextWindow } from '../lib/ollamaContext.js';
+import { withServedContextWindows } from './promptRunner/localBudget.js';
 import { openRouterBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { sendWithCredentialSession } from '../lib/aiToolkit/internal/preHeaderRetry.js';
@@ -38,14 +38,15 @@ import { sendWithCredentialSession } from '../lib/aiToolkit/internal/preHeaderRe
  * the message to refuse it with (naming both numbers), or `null`.
  *
  * The streamed path's pre-dispatch rule (`promptRunner.assertRequestFitsContext`)
- * on the prompt alone, since a completion declares no output reserve. It reads
- * only configured windows (`contextWindow`, the model catalog, `numCtx`, the
- * ambient Ollama ceiling) and skips that path's local `/models` probe, so a
- * completion sends nothing beyond its own request. An unknown window is never a
- * refusal. The prompt is refused whole, never cut.
+ * on the prompt alone, since a completion declares no output reserve, against
+ * the same windows: configured ones plus what a local daemon is serving now
+ * (`withServedContextWindows`, a TTL-cached model listing shared with that
+ * path, never an LLM call). An unknown window, including one that could not be
+ * observed, is never a refusal. The prompt is refused whole, never cut.
  */
-export function completionContextRefusal(provider, model, prompt) {
-  const reason = contextWindowRejection(withOllamaRuntimeContextWindow(provider), model, { requiredContextTokens: estimateTokens(prompt) });
+export async function completionContextRefusal(provider, model, prompt) {
+  const served = await withServedContextWindows(provider);
+  const reason = contextWindowRejection(served, model, { requiredContextTokens: estimateTokens(prompt) });
   if (!reason) return null;
   const message = `${provider.name || provider.id}${model ? ` (${model})` : ''}: ${reason}`;
   console.log(`📏 Refused before dispatch: ${message}`);
@@ -239,7 +240,7 @@ export async function runChatCompletion({ provider, model, prompt, temperature, 
   if (!retryModel || signal?.aborted) return { ...first, model, retried: false };
   // The caller judged only the first model's window; a repaired model may
   // have a smaller one, and its retry is refused rather than cut the same way.
-  const refusal = completionContextRefusal(provider, retryModel, prompt);
+  const refusal = await completionContextRefusal(provider, retryModel, prompt);
   if (refusal) return { error: refusal, model: retryModel, retried: false };
   const retry = await requestChatCompletion(provider, retryModel, prompt, opts);
   return { ...retry, model: retryModel, retried: true };

@@ -474,7 +474,7 @@ async function runTrackedCodexTurn({ provider, source, workspacePath, turnOption
 /** No toolkit means no run store or ledger ownership in this process. */
 async function runUntrackedCompletion(request) {
   const { completionContextRefusal, runChatCompletion } = await import('./chatCompletionExchange.js');
-  const refusal = completionContextRefusal(request.provider, request.model, request.prompt);
+  const refusal = await completionContextRefusal(request.provider, request.model, request.prompt);
   return refusal ? { error: refusal } : runChatCompletion(request);
 }
 

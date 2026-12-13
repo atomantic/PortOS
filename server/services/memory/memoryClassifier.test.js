@@ -89,6 +89,23 @@ describe('memoryClassifier', () => {
     expect(logSpy.mock.calls.map(a => a.join(' ')).join('\n')).toMatch(/Memory classifier skipped/);
   });
 
+  it('skips the same way when only the daemon reports the window', async () => {
+    const localProvider = { ...provider, endpoint: 'http://127.0.0.1:1234/v1' };
+    getProviderById.mockResolvedValue(localProvider);
+    const observe = vi.fn(async (served) => ({ ...served, modelContextWindows: { 'example-model': 1000 } }));
+    vi.doMock('../observedContextWindows.js', () => ({ withObservedContextWindows: observe }));
+    vi.resetModules();
+    classifier = await import('./memoryClassifier.js');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const result = await classifier.classifyMemories(task, 'y'.repeat(40000));
+    vi.doUnmock('../observedContextWindows.js');
+
+    expect(observe).toHaveBeenCalledWith(localProvider);
+    expect(result).toMatchObject({ usedLLM: false, skipped: 'output-over-limit', memories: [] });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
   it('skips with classifier-unassigned and makes no network or provider call when nothing is assigned', async () => {
     getSettings.mockResolvedValue({});
     const fetchSpy = vi.spyOn(globalThis, 'fetch');

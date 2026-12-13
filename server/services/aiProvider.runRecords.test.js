@@ -35,6 +35,11 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({
   ensureManagedRuntimeReady: vi.fn(async () => ({ success: true })),
   ensureProviderReadyForExecution: vi.fn(async () => ({ success: true })),
 }));
+// What a local daemon is serving now (a cached `GET /v1/models`). Unobserved
+// unless a test says otherwise, so a loopback provider's request stays the only
+// fetch the stub sees.
+const observeServed = vi.hoisted(() => vi.fn(async (provider) => provider));
+vi.mock('./observedContextWindows.js', () => ({ withObservedContextWindows: observeServed }));
 vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
   recordSession: usage.recordSession,
@@ -112,6 +117,7 @@ beforeEach(async () => {
   tempRoot = createTempDataRoot('portos-completion-runs-');
   runsDir = join(tempRoot, 'runs');
   vi.clearAllMocks();
+  observeServed.mockImplementation(async (provider) => provider);
   drainActivityNotesForTests();
   loadToolkit();
 });
@@ -247,6 +253,67 @@ describe('an Ollama provider with a context window', () => {
 
     expect(result.text).toBe('ok');
     expect(JSON.parse(sent(fetch).body).messages[0].content).toBe(prompt);
+  });
+});
+
+// #23079: a local model nobody configured a window for still has one, and the
+// daemon reports it; the completion check reads it exactly as the streamed one.
+describe('a local provider whose only window is the one its daemon serves', () => {
+  const plainOllama = { id: 'example-ollama', name: 'Example Ollama', type: 'api', endpoint: 'http://127.0.0.1:11434/v1' };
+  const prompt = 'word '.repeat(2000);
+  const serving = (tokens) => async (served) => ({ ...served, modelContextWindows: { 'model-1': tokens } });
+
+  it('refuses a prompt over the observed window before dispatch, naming both numbers', async () => {
+    observeServed.mockImplementation(serving(1000));
+    const fetch = respondWith(completion('never'));
+
+    const result = await callProviderAISimple(plainOllama, 'model-1', prompt, { source: 'goal-check-in' });
+
+    expect(result.error).toMatch(/^Example Ollama \(model-1\): known 1000-token context is below the \d+-token request budget$/);
+    expect(Number(result.error.match(/below the (\d+)-token/)[1])).toBeGreaterThan(1000);
+    expect(observeServed).toHaveBeenCalledWith(expect.objectContaining({ id: 'example-ollama' }));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await runIds()).toEqual([]);
+  });
+
+  it('sends the prompt as written when the daemon reports no window', async () => {
+    const fetch = respondWith(completion('ok'));
+
+    const result = await callProviderAISimple(plainOllama, 'model-1', prompt, { source: 'goal-check-in' });
+
+    expect(result.text).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(sent(fetch).body).messages[0].content).toBe(prompt);
+  });
+
+  it('sends the prompt as written, quietly, when the observation itself fails', async () => {
+    observeServed.mockRejectedValue(new Error('listing unavailable'));
+    const fetch = respondWith(completion('ok'));
+    const stderr = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
+    let stderrLines;
+
+    const result = await callProviderAISimple(plainOllama, 'model-1', prompt, { source: 'goal-check-in' }).finally(() => {
+      stderrLines = stderr.flatMap((spy) => spy.mock.calls);
+      for (const spy of stderr) spy.mockRestore();
+    });
+
+    expect(result.text).toBe('ok');
+    expect(observeServed).toHaveBeenCalled();
+    expect(JSON.parse(sent(fetch).body).messages[0].content).toBe(prompt);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('refuses a recovery retry whose model the daemon serves at a smaller window', async () => {
+    observeServed.mockImplementation(async (served) => ({ ...served, modelContextWindows: { 'model-1': 100000, 'model-small': 1000 } }));
+    const fetch = respondWith(mockTextResponse('model not found', { ok: false, status: 404 }), completion('never'));
+
+    const failure = await runPromptThroughProvider({
+      provider: plainOllama, prompt, source: 'goal-check-in', model: 'model-1',
+      completion: { temperature: 0, maxTokens: 32, recover: async () => 'model-small' },
+    }).catch((err) => err);
+
+    expect(failure.message).toMatch(/^Example Ollama \(model-small\): known 1000-token context is below the \d+-token request budget$/);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 

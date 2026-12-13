@@ -302,7 +302,7 @@ export async function classifyMemories(task, agentOutput, { gate = null } = {}) 
   // The prompt is sent whole or not at all: count it against the assigned
   // model's window and skip rather than cut the agent's closing summary.
   const { completionContextRefusal } = await import('../chatCompletionExchange.js');
-  if (completionContextRefusal(provider, model || provider.defaultModel || null, prompt)) {
+  if (await completionContextRefusal(provider, model || provider.defaultModel || null, prompt)) {
     console.log(`📏 Memory classifier skipped: ${agentOutput.length}-char output does not fit the assigned model's context window`);
     return { memories: [], rejected: [], usedLLM: false, skipped: 'output-over-limit', fallbackAvailable: config.fallbackToPatterns };
   }

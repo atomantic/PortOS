@@ -23,13 +23,26 @@ function loadObservedContextWindows() {
 }
 
 /**
- * `withObservedContextWindows(provider)` behind the deferred load, shared by the dispatch gate and
- * `stageRunner.resolveStageContext`. Rejects on load/probe failure; error policy is the caller's:
- * the gate lets it surface, the budgeter degrades to the provider as stored.
+ * `withObservedContextWindows(provider)` behind the deferred load, shared by the dispatch gates and
+ * `stageRunner.resolveStageContext`. Rejects on load/probe failure; error policy is the caller's.
  */
 export async function withObservedContextWindowsLazy(provider) {
   const { withObservedContextWindows } = await loadObservedContextWindows();
   return withObservedContextWindows(provider);
+}
+
+/**
+ * `provider` as its daemon is serving it RIGHT NOW rather than as the record remembers it: the
+ * windows a local daemon lists (a TTL-cached `GET /v1/models`, never an LLM call, nothing for a cloud
+ * endpoint) and the ceiling PortOS launched Ollama at, including the ambient `OLLAMA_CONTEXT_LENGTH`
+ * rung the toolkit cannot reach for itself (#7472). In-memory only.
+ *
+ * The one lookup the streamed gate and the completion check (`chatCompletionExchange.js`) both use,
+ * so the two cannot drift. A failure to observe is "unknown": the provider as stored, never an error.
+ */
+export async function withServedContextWindows(provider) {
+  const observed = await withObservedContextWindowsLazy(provider).catch(() => provider);
+  return withOllamaRuntimeContextWindow(observed);
 }
 
 // The category an oversized prompt already carries elsewhere (`agentErrorAnalysis.js`, `codexTurn.js`).
@@ -81,7 +94,7 @@ export async function resolveLocalOutputBudget(provider, model, { outputReserveT
   const unchanged = { outputReserveTokens, maxTokens };
   if (Number.isInteger(maxTokens) && maxTokens > 0) return unchanged;
   if (!Number.isFinite(Number(outputReserveTokens)) || !isLocalInferenceProvider(provider)) return unchanged;
-  const observed = withOllamaRuntimeContextWindow(await withObservedContextWindowsLazy(provider));
+  const observed = await withServedContextWindows(provider);
   const reserve = localOutputReserveTokens(outputReserveTokens, knownContextWindow(observed, model));
   return reserve ? { outputReserveTokens: reserve, maxTokens: reserve } : unchanged;
 }
@@ -99,7 +112,7 @@ export async function resolveLocalOutputBudget(provider, model, { outputReserveT
 export async function resolveLocalPromptBudget({ provider, model = null, outputReserveTokens }) {
   if (!isLocalInferenceProvider(provider)) return null;
   const resolvedModel = model || provider?.defaultModel || null;
-  const observed = withOllamaRuntimeContextWindow(await withObservedContextWindowsLazy(provider));
+  const observed = await withServedContextWindows(provider);
   const contextWindow = knownContextWindow(observed, resolvedModel);
   const reserve = localOutputReserveTokens(outputReserveTokens, contextWindow);
   if (!reserve) return null;
@@ -139,11 +152,7 @@ export async function assertRequestFitsContext(provider, model, requestCapabilit
   const required = Number(requestCapabilities?.requiredContextTokens);
   if (!Number.isFinite(required) || required <= 0) return;
 
-  // Two in-memory projections, both describing what the daemon is doing RIGHT
-  // NOW rather than what the record remembers: the windows it is serving, and
-  // the ceiling PortOS launched it at — including the ambient
-  // `OLLAMA_CONTEXT_LENGTH` rung the toolkit cannot reach for itself (#7472).
-  const observed = withOllamaRuntimeContextWindow(await withObservedContextWindowsLazy(provider));
+  const observed = await withServedContextWindows(provider);
   // `reason` already names both numbers, which is what the operator needs to
   // decide between a smaller prompt and a wider provider — so it IS the
   // message rather than being re-worded beside it.
