@@ -385,3 +385,18 @@ export async function getCorrelationData(from, to) {
 
   return { dailyData, bloodTests };
 }
+
+const CORRELATION_METRICS = ['hrv', 'hr', 'restingHr', 'alcoholGrams', 'nicotineMg', 'steps'];
+
+/**
+ * True only when at least one day in `getCorrelationData().dailyData` carries a
+ * non-null metric. The result object itself is always truthy, so callers must
+ * not treat "the read succeeded" as "there is Apple Health data".
+ *
+ * @param {Array<Object>|null|undefined} dailyData
+ * @returns {boolean}
+ */
+export function hasAppleHealthData(dailyData) {
+  return Array.isArray(dailyData)
+    && dailyData.some(day => CORRELATION_METRICS.some(key => day?.[key] != null));
+}

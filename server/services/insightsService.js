@@ -20,7 +20,9 @@ import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { MARKER_CATEGORIES, CURATED_MARKERS } from '../lib/curatedGenomeMarkers.js';
 import { getTasteProfile } from './taste-questionnaire.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { getCorrelationData } from './appleHealthQuery.js';
+import { getCorrelationData, hasAppleHealthData } from './appleHealthQuery.js';
+import { assertRequestFitsContext } from './promptRunner/localBudget.js';
+import { estimateTokens } from '../lib/contextBudget.js';
 import { stripCodeFences, parseLLMJSON, callProviderAISimple } from './aiProvider.js';
 
 const MARKER_BY_RSID = new Map(CURATED_MARKERS.map(m => [m.rsid, m]));
@@ -435,6 +437,43 @@ export function clearCrossDomainNarrative(afterClear) {
   });
 }
 
+const mean = values => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+/** Every marker category with markers: status, genotype and matched blood values. */
+function buildGenomeSection(genomeCorrResult) {
+  if (!genomeCorrResult?.available) return null;
+  const lines = genomeCorrResult.categories
+    .filter(c => c.markers.length > 0)
+    .map(c => {
+      const markers = c.markers
+        .map(m => `${m.name ?? m.gene} (${[m.genotype, m.status].filter(Boolean).join(', ')})`)
+        .join('; ');
+      // Matched blood values depend on the category only, so list them once.
+      const blood = (c.markers[0].matchedBloodValues ?? [])
+        .map(b => `${b.analyte} ${b.value}${b.unit ? ` ${b.unit}` : ''} (${b.date})`)
+        .join(', ');
+      return `- ${c.label}: ${markers}${blood ? ` | blood: ${blood}` : ''}`;
+    });
+  return lines.length ? `GENOME HEALTH MARKERS:\n${lines.join('\n')}` : null;
+}
+
+/** Compact 90-day Apple Health summary; each figure is omitted when absent. */
+function buildAppleHealthSection(dailyData) {
+  if (!hasAppleHealthData(dailyData)) return null;
+  const figure = (label, key, unit = '') => {
+    const values = dailyData.map(d => d[key]).filter(v => Number.isFinite(v));
+    return values.length ? `- ${label}: ${Math.round(mean(values) * 10) / 10}${unit}` : null;
+  };
+  const lines = [
+    `- Days with data: ${dailyData.length} (last 90 days)`,
+    figure('Mean daily steps', 'steps'),
+    figure('Mean resting heart rate', 'restingHr', ' bpm'),
+    figure('Mean HRV (SDNN)', 'hrv', ' ms'),
+    figure('Mean alcohol on logged days', 'alcoholGrams', ' g')
+  ].filter(Boolean);
+  return `APPLE HEALTH (last 90 days):\n${lines.join('\n')}`;
+}
+
 /**
  * INS-04: Generate cross-domain narrative via LLM with diff support.
  * Gathers genome, taste-identity, and Apple Health context; writes narrative
@@ -477,14 +516,8 @@ export async function refreshCrossDomainNarrative(providerId, model) {
   // Build context sections
   const contextParts = [];
 
-  if (genomeCorrResult?.available) {
-    const topCategories = genomeCorrResult.categories
-      .filter(c => c.markers.length > 0)
-      .slice(0, 6)
-      .map(c => `- ${c.label}: ${c.markers.map(m => m.name ?? m.gene).join(', ')}`)
-      .join('\n');
-    contextParts.push(`GENOME HEALTH MARKERS:\n${topCategories}`);
-  }
+  const genomeSection = buildGenomeSection(genomeCorrResult);
+  if (genomeSection) contextParts.push(genomeSection);
 
   if (themeResult?.themes?.length) {
     const themes = themeResult.themes
@@ -493,9 +526,8 @@ export async function refreshCrossDomainNarrative(providerId, model) {
     contextParts.push(`TASTE-IDENTITY THEMES:\n${themes}`);
   }
 
-  if (appleHealthData) {
-    contextParts.push('APPLE HEALTH: Activity and biometric data available.');
-  }
+  const appleHealthSection = buildAppleHealthSection(appleHealthData?.dailyData);
+  if (appleHealthSection) contextParts.push(appleHealthSection);
 
   if (!contextParts.length) {
     return { available: false, reason: 'no_data' };
@@ -508,6 +540,16 @@ ${contextParts.join('\n\n')}
 Write a 2-3 paragraph analytical narrative in second person ("Your data shows...") that synthesizes patterns across these domains. Be specific but accessible. Focus on actionable insights and meaningful connections between domains. Do not make medical claims — frame findings as patterns and correlations.
 
 Respond with only the narrative text, no JSON, no headings, no markdown.`;
+
+  // Refuse an over-window prompt with the count instead of cutting it silently.
+  try {
+    await assertRequestFitsContext(provider, selectedModel, { requiredContextTokens: estimateTokens(prompt) });
+  } catch (err) {
+    if (err?.errorAnalysis?.category === 'context-length') {
+      return { available: false, reason: err.message };
+    }
+    throw err;
+  }
 
   const result = await callProviderAISimple(provider, selectedModel, prompt, {
     source: 'insights-narrative',
