@@ -64136,7 +64136,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6-astra-medium-openai-standard",
@@ -64168,7 +64168,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6-astra-high-openai-standard",
@@ -64200,7 +64200,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6-astra-xhigh-openai-standard",
@@ -64232,7 +64232,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
     },
     {
       "id": "aa-web-v5.0.2-gpt-6-astra-max-openai-standard",
@@ -64264,7 +64264,7 @@
       "responseSeconds": null,
       "tokensPerSecond": null,
       "quota": null,
-      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.3-astra."
+      "notes": "Public publisher page data retrieved online; recorded so the v5.0.2 index can be calibrated against existing v5.0.1/v4.3.2 observations of the same model/effort. Benchmark task cost is not a subscription charge or a quote for another workload. Publisher marks this release superseded by gpt-6.2-astra."
     },
     {
       "id": "portos-research-20261213-gpt-6.3-astra-medium",
