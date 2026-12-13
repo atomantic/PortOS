@@ -85,6 +85,14 @@ describe('rapid reader shelf store', () => {
   });
 
   describe('URL import', () => {
+    it('imports a hostile unclosed-<title> page quickly, falling back to the hostname', async () => {
+      fetchPublicText.mockResolvedValue(`<p>alpha bravo</p>${'<title>ab'.repeat(500_000)}`);
+      const start = Date.now();
+      const entry = await library.fetchRapidReaderEntry({ url: 'https://example.com/a' });
+      expect(Date.now() - start).toBeLessThan(3000);
+      expect(entry.title).toBe('example.com');
+    });
+
     it('derives the title from the page <title> and keeps the source URL', async () => {
       fetchPublicText.mockResolvedValue('<html><head><title>  Example Article  </title></head><body><p>alpha bravo</p></body></html>');
 

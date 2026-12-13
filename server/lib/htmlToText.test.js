@@ -66,4 +66,14 @@ describe('htmlToText on hostile container tags', () => {
     expect(htmlToText(html)).toBe('tail');
     expect(performance.now() - started).toBeLessThan(1_000);
   });
+
+  it('keeps a stray < in text and strips real tags', () => {
+    expect(htmlToText('a < b and <b>c</b>')).toBe('a < b and c');
+  });
+
+  it('strips an unclosed-tag flood in linear time', () => {
+    const start = Date.now();
+    htmlToText('<a'.repeat(1024 * 1024));
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
 });
