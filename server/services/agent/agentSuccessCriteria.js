@@ -13,7 +13,7 @@ import { emitLog } from '../cos/cosEvents.js';
 import { getAgentRecord } from '../cos/cosAgentLifecycle.js';
 import { resolveFailedTaskDecision, resolveFailedTaskUpdate } from './agentErrorAnalysis.js';
 import { resolveAgentFinalVerdict } from '../../lib/agent/agentFinalVerdict.js';
-import { committedDuringRun } from '../../lib/gitCommitProbe.js';
+import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterion, isClaimFlowDispatch } from '../taskTypeHooks.js';
 import { isUpdateRepoRepairTask, verifyUpdateRepoRepairCompletion } from '../updateRepoRepairCompletion.js';
 import { permitsNoChangeCompletion } from '../../lib/noChangeCompletion.js';
@@ -38,7 +38,7 @@ export async function evaluateSuccessCriteria(input) {
  * (issue #2344). Distinct from the runner's exit-code `success`: it answers
  * "did the run actually produce the work it was supposed to?" using the one
  * machine-checkable criterion the CoS can actually observe — did the run leave
- * a commit behind inside its own run window (`committedDuringRun`)?
+ * a commit behind inside its own run window (`committedDuringRunAsRun`)?
  *
  * That probe replaced a task-id commit-marker grep in #3637. NOTHING ever
  * emitted that marker — no prompt, template, or slashdo command asked an agent
@@ -52,7 +52,7 @@ export async function evaluateSuccessCriteria(input) {
  * validate against), so downstream telemetry never conflates "not declared" with
  * "declared and failed". For autonomous tasks it verifies the commit on BOTH
  * success and failure — a clean exit that committed nothing is an honest miss,
- * and that is exactly the signal task-learning wants. `committedDuringRun` is
+ * and that is exactly the signal task-learning wants. `committedDuringRunAsRun` is
  * non-throwing and hard-timeout-bounded, so a non-repo workspace or a hung git
  * produces a distinct unavailable result for settlement.
  *
@@ -162,7 +162,7 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   // No usable run window means no way to attribute a commit to THIS run — the
   // sentinel, not a false verdict (#3637).
   if (!Number.isFinite(startedAt)) return null;
-  const committed = await committedDuringRun(workspacePath, startedAt);
+  const committed = await committedDuringRunAsRun(workspacePath, startedAt);
   if (committed === true) return true;
   return committed === false ? NO_COMMIT_IN_RUN : COMMIT_PROBE_UNAVAILABLE;
 }

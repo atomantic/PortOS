@@ -146,7 +146,7 @@ vi.mock('../gitlab.js', () => ({
   findMergeRequestForBranch: handles.findMergeRequestForBranch,
   getMergeRequestState: handles.getMergeRequestState,
 }));
-vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: handles.resolveForgeForRepo }));
+vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: handles.resolveForgeForRepo, resolveForgeTokenEnv: vi.fn(async () => ({})) }));
 vi.mock('../../lib/primaryCheckoutGuard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   detectPrimaryCheckoutDrift: handles.detectPrimaryCheckoutDrift,

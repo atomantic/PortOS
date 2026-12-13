@@ -23,10 +23,12 @@ beforeEach(() => {
 
 describe('commitsSince (#3637)', () => {
   it('counts commits inside the run window, scoped by committer date and identity', async () => {
+    vi.mocked(execGit).mockResolvedValueOnce({ exitCode: 0, stdout: 'agent@example.com\n', stderr: '' });
     vi.mocked(execGit).mockResolvedValue({ exitCode: 0, stdout: '2\n', stderr: '' });
-    expect(await commitsSince('/tmp/ws', SINCE, CE)).toBe(2);
-    expect(execGit).toHaveBeenCalledWith(
-      ['rev-list', '--count', '--since=2026-08-08T18:23:30.000Z', '--fixed-strings', '--regexp-ignore-case', '--committer=<agent@example.com>', 'HEAD'],
+    expect(await commitsSince('/tmp/ws', SINCE, { committerEmail: 'pinned@example.com' })).toBe(2);
+    // Both the run's pinned identity and the checkout's own identity count as local work.
+    expect(execGit).toHaveBeenLastCalledWith(
+      ['rev-list', '--count', '--since=2026-08-08T18:23:30.000Z', '--fixed-strings', '--regexp-ignore-case', '--committer=<pinned@example.com>', '--committer=<agent@example.com>', 'HEAD'],
       '/tmp/ws',
       { ignoreExitCode: true, timeout: 10_000 }
     );

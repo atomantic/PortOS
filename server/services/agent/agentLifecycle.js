@@ -44,7 +44,8 @@ import { PATHS, sleep, tryReadFile } from '../../lib/fileUtils.js';
 import { analyzeAgentFailure } from './agentErrorAnalysis.js';
 import { analyzeAgentFailureOnResidue } from './agentFailureClass.js';
 import { appendRunEvent } from './agentRunEventLog.js';
-import { committedDuringRun, toEpochMs } from '../../lib/gitCommitProbe.js';
+import { toEpochMs } from '../../lib/gitCommitProbe.js';
+import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { providerSuppliesGithubToken } from '../../lib/provider/providerModels.js';
 import { canTypeSlashCommands } from '../../lib/slashdoInvocation.js';
 import { composeProviderEnv } from '../../lib/cliChildEnv.js';
@@ -686,7 +687,7 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
     const runStartedAt = toEpochMs(agent.startedAt);
     let effectiveSuccess = success;
     if (!effectiveSuccess && task?.id && !agent.startupErrorAnalysis && !fallbackAnalysis) {
-      const commitFound = workspacePath && await committedDuringRun(workspacePath, runStartedAt);
+      const commitFound = workspacePath && await committedDuringRunAsRun(workspacePath, runStartedAt);
       if (commitFound) {
         emitLog('warn', `Agent ${agentId} reported failure (exit ${exitCode}) but work completed - commit found for task ${task.id}`, { agentId, taskId: task.id, exitCode });
         effectiveSuccess = true;

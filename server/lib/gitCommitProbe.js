@@ -12,16 +12,18 @@ import { execGit } from './execGit.js';
 import { resolveRemoteDefaultRef } from './primaryCheckoutGuard.js';
 
 /**
- * The email this run's commits carry as COMMITTER: the explicit one when the caller knows the spawn
- * identity (`GIT_COMMITTER_EMAIL` from forgeAuth.js), else the checkout's effective `user.email`.
- * Null when neither resolves, which makes the probe answer "unknown".
+ * The committer emails that count as this run's own: every explicit one the caller knows (the spawn
+ * env's `GIT_COMMITTER_EMAIL`), plus the checkout's effective `user.email`, since a commit made under
+ * the checkout's identity inside the run's own checkout is still local work. Empty when none resolves.
  */
-async function resolveCommitterEmail(workspacePath, committerEmail) {
-  if (typeof committerEmail === 'string' && committerEmail.trim()) return committerEmail.trim();
+async function resolveCommitterEmails(workspacePath, committerEmail) {
+  const explicit = (Array.isArray(committerEmail) ? committerEmail : [committerEmail])
+    .filter(email => typeof email === 'string' && email.trim())
+    .map(email => email.trim());
   const result = await execGit(['config', '--get', 'user.email'], workspacePath, { ignoreExitCode: true, timeout: 10_000 })
     .catch(() => null);
-  const email = result?.exitCode === 0 ? result.stdout.trim() : '';
-  return email || null;
+  const configured = result?.exitCode === 0 ? result.stdout.trim() : '';
+  return [...new Set(configured ? [...explicit, configured] : explicit)];
 }
 
 /**
@@ -37,17 +39,19 @@ async function resolveCommitterEmail(workspacePath, committerEmail) {
  * @param {string} workspacePath
  * @param {number} sinceMs - epoch ms marking the start of the run window
  * @param {Object} [options]
- * @param {string} [options.committerEmail] - the run's committer email when the spawn env set one
+ * @param {string|string[]} [options.committerEmail] - the run's committer email(s) when the spawn env set one
  * @returns {Promise<number|null>}
  */
 export async function commitsSince(workspacePath, sinceMs, { committerEmail } = {}) {
   if (!workspacePath || typeof workspacePath !== 'string' || !Number.isFinite(sinceMs)) return null;
   const since = new Date(sinceMs);
   if (Number.isNaN(since.getTime())) return null;
-  const email = await resolveCommitterEmail(workspacePath, committerEmail);
-  if (!email) return null;
+  const emails = await resolveCommitterEmails(workspacePath, committerEmail);
+  if (!emails.length) return null;
+  // Repeated --committer patterns are alternatives, so a commit by any run identity counts.
   const result = await execGit(
-    ['rev-list', '--count', `--since=${since.toISOString()}`, '--fixed-strings', '--regexp-ignore-case', `--committer=<${email}>`, 'HEAD'],
+    ['rev-list', '--count', `--since=${since.toISOString()}`, '--fixed-strings', '--regexp-ignore-case',
+      ...emails.map(email => `--committer=<${email}>`), 'HEAD'],
     workspacePath,
     { ignoreExitCode: true, timeout: 10_000 },
   ).catch(() => null);
