@@ -107,11 +107,28 @@ function sanitizeWriterEntry(raw) {
 }
 
 // A stored spec that no longer parses (a hand-edited record) reads as "no
-// rules" rather than handing the engine a malformed spec.
+// rules" rather than handing the engine a malformed spec. Every write re-saves
+// this sanitized copy, so a field the strict schema has since retired must be
+// dropped here, or the first save after an upgrade erases the whole spec.
 function sanitizeRules(raw) {
   if (raw == null) return null;
-  const parsed = tabletopRulesSchema.safeParse(raw);
+  const parsed = tabletopRulesSchema.safeParse(withoutRetiredRuleFields(raw));
   return parsed.success ? parsed.data : null;
+}
+
+// `end.triggers[].finishRound` shipped briefly (let the round play out before
+// a trigger ends the game) and was retired; the engine never reads it now.
+function withoutRetiredRuleFields(raw) {
+  const triggers = raw?.end?.triggers;
+  if (!Array.isArray(triggers) || !triggers.some((t) => t && typeof t === 'object' && 'finishRound' in t)) return raw;
+  return {
+    ...raw,
+    end: { ...raw.end, triggers: triggers.map((t) => {
+      if (!t || typeof t !== 'object') return t;
+      const { finishRound: _retired, ...rest } = t;
+      return rest;
+    }) },
+  };
 }
 
 export function sanitizeTabletopGame(raw) {
