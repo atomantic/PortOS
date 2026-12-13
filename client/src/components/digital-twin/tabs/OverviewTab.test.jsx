@@ -144,7 +144,7 @@ describe('OverviewTab announcements (#22890)', () => {
   it('announces the completeness analysis while it loads', async () => {
     getDigitalTwinCompleteness.mockReturnValue(new Promise(() => {}));
     renderTab();
-    expect(await screen.findByRole('status')).toHaveTextContent('Analyzing...');
+    expect(await screen.findByRole('status')).toHaveTextContent('Analyzing completeness…');
   });
 
   it('renders a failed contradiction check in an alert', async () => {

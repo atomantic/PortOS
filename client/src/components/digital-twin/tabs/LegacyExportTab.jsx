@@ -182,17 +182,20 @@ export default function LegacyExportTab() {
         )}
 
         {/* Large-bundle warning — the server flags an estimate over its soft cap
-            (it never truncates; the zip itself is compressed and smaller). */}
-        {preview?.sizeWarning && (
-          <div role="status" className="mt-3 flex items-start gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-2.5 text-xs text-port-warning">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              Large bundle — about {formatBytes(preview.sizeWarning.estimatedBytes)} of identity data
-              {preview.sizeWarning.largestSection && `, mostly from “${preview.sizeWarning.largestSection}”`}.
-              The download is compressed and smaller; deselect sections you don't need to trim it.
-            </span>
-          </div>
-        )}
+            (it never truncates; the zip itself is compressed and smaller). The
+            status wrapper stays mounted so the warning's arrival is announced. */}
+        <div role="status">
+          {preview?.sizeWarning && (
+            <div className="mt-3 flex items-start gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-2.5 text-xs text-port-warning">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Large bundle — about {formatBytes(preview.sizeWarning.estimatedBytes)} of identity data
+                {preview.sizeWarning.largestSection && `, mostly from “${preview.sizeWarning.largestSection}”`}.
+                The download is compressed and smaller; deselect sections you don't need to trim it.
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Optional rendered portrait */}

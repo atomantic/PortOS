@@ -384,9 +384,14 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           </button>
         </div>
 
+        {/* Stays mounted so the loading transition is announced; a live region
+            inserted already holding its text may be skipped by screen readers. */}
+        <p role="status" className="sr-only">
+          {loadingCompleteness ? 'Analyzing completeness…' : ''}
+        </p>
         {loadingCompleteness ? (
-          <div role="status" className="flex items-center gap-2 text-gray-400">
-            <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+          <div aria-hidden="true" className="flex items-center gap-2 text-gray-400">
+            <RefreshCw className="w-4 h-4 animate-spin" />
             Analyzing...
           </div>
         ) : completeness ? (

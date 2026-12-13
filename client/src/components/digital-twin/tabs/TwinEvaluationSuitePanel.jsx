@@ -162,9 +162,9 @@ export default function TwinEvaluationSuitePanel({
       </div>
 
       {loadError ? (
-        <div role="alert" className="p-6 flex flex-col items-center gap-3 text-center">
+        <div className="p-6 flex flex-col items-center gap-3 text-center">
           <AlertCircle className="w-6 h-6 text-port-error" aria-hidden="true" />
-          <p className="text-sm text-port-error">{loadError}</p>
+          <p role="alert" className="text-sm text-port-error">{loadError}</p>
           <button
             onClick={reload}
             className="flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] bg-port-card border border-port-border text-white rounded-lg font-medium hover:bg-port-border/40"
