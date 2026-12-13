@@ -26,6 +26,10 @@ export const EDIT_INCAPABLE_IMAGE_MODES = Object.freeze([IMAGE_GEN_MODE.EXTERNAL
 /** Can `mode` accept an input image (i2i / edit / reference)? */
 export const isEditCapableMode = (mode) => !EDIT_INCAPABLE_IMAGE_MODES.includes(mode);
 
+/** Does a render request carry an input image (init image or references, as paths or gallery files)? */
+export const requestTakesInputImages = (params) => Boolean(params?.initImagePath || params?.initImageFile
+  || params?.referenceImagePaths?.length || params?.referenceImageFiles?.length);
+
 // Complement of the list above, in `IMAGE_GEN_MODES` order (best backend first), as walked by `pickI2iMode`.
 export const I2I_CAPABLE_MODES = Object.freeze(IMAGE_GEN_MODES.filter(isEditCapableMode));
 

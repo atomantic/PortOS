@@ -58,6 +58,7 @@ export async function renderDeckCards(deckId, { cardIds, onlyMissing = false, mo
     model,
     recordMode: pin.mode,
     recordModel: pin.modelId,
+    fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
   });
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {
     throw new ServerError(

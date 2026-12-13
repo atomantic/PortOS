@@ -72,13 +72,14 @@ async function resolveOrRouteQueueParams(project = null) {
 async function resolveQueueModeParams(project = null) {
   const settings = await getSettings();
   // Render-target ladder: the CD project's persisted renderBackend image pin → the
-  // series-first-pass pin in settings.renderDefaults → the install default.
+  // series-first-pass pin in settings.renderDefaults → the install default → external.
   // The record pin follows the shared resolver, matching
   // enforceRenderBackendPin's live-settings contract.
   const projectPin = project?.renderBackend?.image || null;
   const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.SERIES_FIRST_PASS, {
     recordMode: projectPin?.mode || null,
     recordModel: projectPin?.modelId || null,
+    fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
   });
   if (cloud) {
     if (!cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };

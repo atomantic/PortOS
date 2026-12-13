@@ -347,7 +347,7 @@ export function referenceImageCap({ peerRouted, mode, localModel, fableLoom, clo
   return 4;
 }
 
-async function resolveRecordRenderPin(data, settings) {
+async function resolveRecordRenderPin(data, settings, { needsInputImages = false } = {}) {
   // An unset `settings.imageGen.mode` resolves the same way every other
   // surface resolves it (#21639): `resolveDefaultImageMode` — not a flat
   // `external` default — so preparation and execution agree on the backend.
@@ -379,7 +379,9 @@ async function resolveRecordRenderPin(data, settings) {
       model: data.cloudModel || null,
       recordMode: pin.mode,
       recordModel: pin.modelId,
+      fallbackMode: resolveDefaultImageMode(settings),
       usableInstallFallback: true,
+      needsInputImages,
     });
     mode = resolved.mode;
     localModelCandidates = resolved.modelCandidates;
@@ -570,7 +572,9 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
       throw new ServerError('Each requested reference strength needs a matching reference image.', { status: 400, code: 'FABLELOOM_REFERENCE_STRENGTH_MISMATCH' });
     }
 
-    const { mode, localModelCandidates, musicVideoProject } = await resolveRecordRenderPin(data, settings);
+    const { mode, localModelCandidates, musicVideoProject } = await resolveRecordRenderPin(data, settings, {
+      needsInputImages: Boolean(initUpload || data.initImageFile || namedReferenceFiles.length || referenceUploads.length),
+    });
     const localModel = !data.mediaProviderPeerId && mode === IMAGE_GEN_MODE.LOCAL
       ? selectLocalImageModelFromSettings(settings, data.modelId, getImageModels(), localModelCandidates) : null;
     const initInputCount = initUpload || data.initImageFile ? 1 : 0;

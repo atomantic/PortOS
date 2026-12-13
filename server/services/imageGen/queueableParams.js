@@ -12,6 +12,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
+import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
 
 /**
  * @param {object} settings - getSettings() result
@@ -24,7 +25,9 @@ export async function queueableImageParams(settings, { mode = null, model = null
     import('./cloudProviderConfig.js'),
     import('../../lib/imageCleanDefaults.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(settings, target, { mode, model, usableInstallFallback: true });
+  const resolved = resolveRenderTargetConfig(settings, target, {
+    mode, model, usableInstallFallback: true, needsInputImages: requestTakesInputImages(common),
+  });
   if ((mode && resolved.mode !== mode) || !QUEUEABLE_IMAGE_MODES.includes(resolved.mode)) {
     throw new ServerError(`The ${mode || resolved.mode} image backend cannot render ${refusal.what}`, {
       status: 409, code: refusal.code,

@@ -14,9 +14,7 @@ import {
   configuredSdUrl,
 } from './generationModes.js';
 import { isEditCapableMode, resolveDefaultImageMode } from './imageGenCapabilities.js';
-import {
-  IMAGE_INPUT_RENDER_TARGETS, RENDER_TARGET, normalizeRenderPinValue, recordRenderPin,
-} from './renderTargets.js';
+import { RENDER_TARGET, normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
 
 /** Hosted backends require opt-in. External uses the configured SD API endpoint. */
 export function isModeUsable(settings, mode) {
@@ -38,18 +36,21 @@ export { resolveDefaultImageMode };
 const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
 
 /**
- * The install rung for one render target (#23018): the SAVED mode always; otherwise the derived
- * `resolveDefaultImageMode`, except where that derived backend cannot serve the target. A
- * hosted-first target skips the derived default, and a target whose renders carry input images
- * skips a derived backend that takes none (`isEditCapableMode`: an SD URL alone must not turn
- * character sheets or sprite derives from local renders into External refusals). Null = no rung.
+ * The install rung for one request (#23018): the SAVED mode always; otherwise the derived
+ * `resolveDefaultImageMode` when it can run this request, else null (no rung: the caller's
+ * pre-#23018 unset-mode ladder decides, so nothing moves to a backend main never picked).
+ * The derived default is skipped on a hosted-first target, when it cannot run (External with
+ * no endpoint, i.e. nothing configured), and when the request carries input images and the
+ * derived backend takes none (`isEditCapableMode`). The derived default is never a metered
+ * provider: it is external, local or one of codex/grok/agy.
  */
-function installImageMode(settings, target) {
+function installImageMode(settings, target, needsInputImages = false) {
   const saved = settings?.imageGen?.mode;
   if (saved) return saved;
   if (HOSTED_FIRST_TARGETS.includes(target)) return null;
   const derived = resolveDefaultImageMode(settings);
-  return IMAGE_INPUT_RENDER_TARGETS.includes(target) && !isEditCapableMode(derived) ? null : derived;
+  if (!isModeUsable(settings, derived)) return null;
+  return needsInputImages && !isEditCapableMode(derived) ? null : derived;
 }
 
 /** First usable mode from an ordered candidate list, falling back to the cloud providers (`CLOUD_IMAGE_GEN_MODES` order) then local. A pin to a DISABLED backend falls through (the enforceRenderBackendPin contract); LOCAL is always usable, so the tail resolves. */
@@ -84,11 +85,11 @@ export function renderTargetDefaults(settings, target) {
  *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`resolveDefaultImageMode`, #23018; the saved mode only, for a hosted-first target).
  * `record` is optional. Usability gating (`pickUsableMode`/`isModeUsable`) happens when the caller resolves the list, not here; the caller's explicit per-request override isn't part of this list: `pickUsableMode(settings, [explicitMode, ...imageModeCandidates(...)])`.
  */
-export function imageModeCandidates(settings, target, record = null) {
+export function imageModeCandidates(settings, target, record = null, { needsInputImages = false } = {}) {
   return [
     recordRenderPin(record).mode,
     renderTargetDefaults(settings, target).imageMode,
-    installImageMode(settings, target),
+    installImageMode(settings, target, needsInputImages),
   ];
 }
 
@@ -103,7 +104,8 @@ export function resolveRenderPins(sources, { mode = null, usable = () => true } 
 
 /** Resolve preferences without filesystem, catalog, or provider dependencies. */
 export function resolveRenderTargetPins(settings, target, {
-  mode = null, model = null, recordMode = null, recordModel = null, usableInstallFallback = false,
+  mode = null, model = null, recordMode = null, recordModel = null, fallbackMode = null,
+  usableInstallFallback = false, needsInputImages = false,
 } = {}) {
   const defaults = renderTargetDefaults(settings, target);
   const sources = [
@@ -114,17 +116,20 @@ export function resolveRenderTargetPins(settings, target, {
   // Dispatch can then report the missing endpoint before sending the prompt.
   const usable = (candidate) => candidate === IMAGE_GEN_MODE.EXTERNAL || isModeUsable(settings, candidate);
   const pin = resolveRenderPins(sources, { usable });
-  const installMode = installImageMode(settings, target);
-  // No install rung for this target: the usable ladder picks, as `pickUsableMode` does. A
-  // derived External with no endpoint (nothing configured) stays External on purpose: dispatch
-  // refuses at once with "No SD API URL configured" instead of queueing a local job the
-  // runtime may not have. A SAVED cloud mode may outlive its enable toggle: opt-in callers fall
-  // through, batch callers keep it exact so they can skip the disabled backend; a saved
-  // External stays exact so dispatch reports the missing endpoint.
-  const savedCloudDisabled = CLOUD_IMAGE_GEN_MODES.includes(installMode) && !usable(installMode);
-  const installFallback = !installMode || (usableInstallFallback && savedCloudDisabled)
+  const installMode = installImageMode(settings, target, needsInputImages);
+  // A saved cloud preference may outlive its enable toggle: opt-in callers fall through the
+  // usable ladder, batch callers keep it exact so they can skip it; a saved External stays
+  // exact so dispatch reports a missing endpoint. With no install rung, the pre-#23018 unset
+  // ladder runs unchanged: opt-in callers take the first usable hosted backend when one is
+  // enabled, then each caller's own `fallbackMode` (its declared "nothing resolved" answer:
+  // External for an immediate "configure this" refusal, local for image-input surfaces, or
+  // none for callers that refuse a null route themselves).
+  const needsUsableFallback = installMode
+    ? CLOUD_IMAGE_GEN_MODES.includes(installMode) && !usable(installMode)
+    : CLOUD_IMAGE_GEN_MODES.some(usable);
+  const installFallback = usableInstallFallback && needsUsableFallback
     ? pickUsableMode(settings) : installMode;
-  const finalMode = mode || pin.mode || installFallback;
+  const finalMode = mode || pin.mode || installFallback || fallbackMode;
   const resolved = resolveRenderPins(sources, { mode: finalMode, usable });
   const requestedModel = typeof model === 'string' && model.trim() ? model.trim() : null;
   return { ...resolved, modelId: requestedModel || resolved.modelId };
