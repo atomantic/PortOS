@@ -100,6 +100,15 @@ export default function ImageClean() {
     resultUrlRef.current = null;
   }, []);
 
+  // Remembers the latest run so a GPU failure (reported from effects, outside
+  // runClean) can offer Retry with the same arguments.
+  const lastRunRef = useRef(null);
+  const failGpu = useCallback((message) => {
+    setBusy(false);
+    toast.error(message);
+    if (lastRunRef.current) setCleanFailure({ message, gpu: true, run: lastRunRef.current });
+  }, []);
+
   // Once the tracked GPU job completes, fetch the finished bytes and show them
   // in the After preview. Gated on the jobId so a stale completion (user moved
   // on) can't overwrite a newer render.
@@ -116,7 +125,7 @@ export default function ImageClean() {
         if (!alive || myJob !== gpuJobId) return;
         if (res.pending) {
           if (tries > 0) setTimeout(() => { if (alive && myJob === gpuJobId) attempt(tries - 1); }, 600);
-          else { setBusy(false); toast.error('GPU clean result never became available'); }
+          else failGpu('GPU clean result never became available');
           return;
         }
         if (resultUrlRef.current) { URL.revokeObjectURL(resultUrlRef.current); resultUrlRef.current = null; }
@@ -140,22 +149,20 @@ export default function ImageClean() {
         toast.success('GPU clean complete');
       }).catch((err) => {
         if (!alive) return;
-        setBusy(false);
-        toast.error(err.message || 'Failed to fetch clean result');
+        failGpu(err.message || 'Failed to fetch clean result');
       });
     };
     attempt(5);
     return () => { alive = false; };
-  }, [gpuJobId, jobProgress.status, original, gpuJob]);
+  }, [gpuJobId, jobProgress.status, original, gpuJob, failGpu]);
 
   // A failed/canceled GPU job clears the spinner and surfaces the error.
   useEffect(() => {
     if (!gpuJobId) return;
     if (jobProgress.status === 'failed' || jobProgress.status === 'canceled') {
-      setBusy(false);
-      toast.error(jobProgress.error || `GPU clean ${jobProgress.status}`);
+      failGpu(jobProgress.error || `GPU clean ${jobProgress.status}`);
     }
-  }, [gpuJobId, jobProgress.status, jobProgress.error]);
+  }, [gpuJobId, jobProgress.status, jobProgress.error, failGpu]);
 
   // `skipMask` lets a caller (e.g. Clear) force a mask-free re-clean without
   // depending on the painter ref having flushed its React state yet — clear()
@@ -164,6 +171,7 @@ export default function ImageClean() {
   const runClean = useCallback(async (file, selectedSteps, mode, opts = {}) => {
     const { skipMask = false } = opts;
     if (!file) return;
+    lastRunRef.current = { file, selectedSteps, mode, opts };
     const myRequestId = ++requestIdRef.current;
     setBusy(true);
     // Reset any prior GPU job/result state on a fresh run.
@@ -719,16 +727,14 @@ export default function ImageClean() {
                 {!busy && !result && cleanFailure && (
                   <div role="alert" className="flex flex-col items-center gap-3 text-center">
                     <p className="text-sm text-port-error break-words max-w-full">{cleanFailure.message}</p>
-                    {!cleanFailure.gpu && (
-                      <button
-                        type="button"
-                        onClick={retryClean}
-                        disabled={busy}
-                        className="px-3 py-1.5 rounded text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
-                      >
-                        Retry
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={retryClean}
+                      disabled={busy}
+                      className="px-3 py-1.5 rounded text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+                    >
+                      Retry
+                    </button>
                   </div>
                 )}
                 {!busy && !result && !cleanFailure && (

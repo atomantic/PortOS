@@ -293,6 +293,26 @@ describe('Image Cleaner GPU jobs', () => {
     expect(screen.getByRole('button', { name: 'Saved to gallery' })).toBeDisabled();
   });
 
+  it('keeps a failed result fetch visible in the After pane and Retry reruns the GPU clean', async () => {
+    cleanImage
+      .mockResolvedValueOnce(cleanedResponse())
+      .mockResolvedValueOnce({ gpu: true, job: { jobId: 'gpu-1' } })
+      .mockResolvedValueOnce({ gpu: true, job: { jobId: 'gpu-2' } });
+    fetchCleanResult.mockRejectedValueOnce(new Error('Result store offline'));
+    const { container } = renderPage();
+    await upload(container);
+    toggleStep(/Disrupt SynthID/);
+    fireEvent.click(screen.getByRole('button', { name: 'Run GPU clean' }));
+    expect(await screen.findByText('Queued (GPU)')).toBeInTheDocument();
+    await complete('gpu-1');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Result store offline');
+    expect(screen.queryByText('Select steps to clean')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(cleanImage).toHaveBeenCalledTimes(3);
+    expect(cleanImage.mock.calls[2][1]).toMatchObject({ diffusion: 'gpu' });
+  });
+
   it('ignores completion events and fetched bytes for a superseded job', async () => {
     const stale = deferred();
     cleanImage

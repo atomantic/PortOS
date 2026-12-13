@@ -105,6 +105,28 @@ describe('OpenClaw app context picker', () => {
   });
 });
 
+describe('OpenClaw unreachable runtime', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    coreApi.getApps.mockResolvedValue([]);
+    openClawApi.getOpenClawStatus.mockResolvedValue({ configured: true, enabled: true, reachable: false, defaultSession: 'session-1' });
+    openClawApi.getOpenClawSessions.mockResolvedValue({ configured: true, reachable: false, sessions: [], error: 'Runtime refused connection' });
+    openClawApi.getOpenClawMessages.mockResolvedValue({ messages: [] });
+  });
+
+  it('shows the server reason with Retry instead of "No sessions available."', async () => {
+    await renderPage();
+
+    expect(screen.getByText('Runtime refused connection')).toBeInTheDocument();
+    expect(screen.queryByText('No sessions available.')).toBeNull();
+
+    openClawApi.getOpenClawSessions.mockResolvedValue({ configured: true, reachable: true, sessions: [{ id: 'session-1', title: 'Example session' }] });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Example session')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Runtime refused connection')).toBeNull();
+  });
+});
+
 describe('OpenClaw ?session= deep link', () => {
   beforeEach(() => {
     vi.clearAllMocks();
