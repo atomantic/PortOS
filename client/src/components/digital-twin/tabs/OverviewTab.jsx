@@ -40,6 +40,13 @@ import ConfidenceGauge from '../ConfidenceGauge';
 import GapRecommendations from '../GapRecommendations';
 import NextActionBanner from '../NextActionBanner';
 
+// Contradiction severity: card tint plus a visible text label.
+const CONTRADICTION_SEVERITY = {
+  high: { label: 'High', card: 'bg-port-error/10 border-port-error/30', pill: 'bg-port-error/20 text-port-error' },
+  medium: { label: 'Medium', card: 'bg-port-warning/10 border-port-warning/30', pill: 'bg-port-warning/20 text-port-warning' },
+  low: { label: 'Low', card: 'bg-port-accent/10 border-port-accent/30', pill: 'bg-port-accent/20 text-port-accent' }
+};
+
 export default function OverviewTab({ status, settings, onRefresh, onSettingsChange }) {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
@@ -387,8 +394,13 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           </button>
         </div>
 
+        {/* Stays mounted so the loading transition is announced; a live region
+            inserted already holding its text may be skipped by screen readers. */}
+        <p role="status" className="sr-only">
+          {loadingCompleteness ? 'Analyzing completeness…' : ''}
+        </p>
         {loadingCompleteness ? (
-          <div className="flex items-center gap-2 text-gray-400">
+          <div aria-hidden="true" className="flex items-center gap-2 text-gray-400">
             <RefreshCw className="w-4 h-4 animate-spin" />
             Analyzing...
           </div>
@@ -504,7 +516,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         {contradictions && (
           <div className="mt-4 pt-4 border-t border-port-border">
             {contradictions.error ? (
-              <div className="text-port-error text-sm">{contradictions.error}</div>
+              <div role="alert" className="text-port-error text-sm">{contradictions.error}</div>
             ) : contradictions.issues?.length === 0 ? (
               <div className="flex items-center gap-2 text-port-success">
                 <CheckCircle size={18} />
@@ -513,26 +525,32 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
             ) : (
               <div className="space-y-3">
                 <div className="text-sm text-gray-400">{contradictions.summary}</div>
-                {contradictions.issues?.map((issue, i) => (
-                  <div
-                    key={i}
-                    className={`p-3 rounded-lg border ${
-                      issue.severity === 'high' ? 'bg-port-error/10 border-port-error/30' :
-                      issue.severity === 'medium' ? 'bg-port-warning/10 border-port-warning/30' :
-                      'bg-port-accent/10 border-port-accent/30'
-                    }`}
-                  >
-                    <div className="font-medium text-white mb-1">
-                      {issue.docs?.join(' & ')}
-                    </div>
-                    <div className="text-sm text-gray-300 mb-2">{issue.explanation}</div>
-                    {issue.suggestion && (
-                      <div className="text-sm text-gray-400">
-                        Suggestion: {issue.suggestion}
+                {contradictions.issues?.map((issue, i) => {
+                  // issue.severity is model output: own keys only, so 'constructor' etc. fall back.
+                  const severity = Object.hasOwn(CONTRADICTION_SEVERITY, issue.severity)
+                    ? CONTRADICTION_SEVERITY[issue.severity]
+                    : CONTRADICTION_SEVERITY.low;
+                  return (
+                    <div
+                      key={i}
+                      className={`p-3 rounded-lg border ${severity.card}`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2 font-medium text-white mb-1">
+                        {/* Visible text, so severity isn't conveyed by color alone (WCAG 1.4.1). */}
+                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${severity.pill}`}>
+                          {severity.label}<span className="sr-only"> severity</span>
+                        </span>
+                        <span className="min-w-0">{issue.docs?.join(' & ')}</span>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <div className="text-sm text-gray-300 mb-2">{issue.explanation}</div>
+                      {issue.suggestion && (
+                        <div className="text-sm text-gray-400">
+                          Suggestion: {issue.suggestion}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

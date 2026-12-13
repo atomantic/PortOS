@@ -227,18 +227,21 @@ export default function TestTab({ onRefresh }) {
     }
   };
 
+  // Icons are decorative: every place that renders one also renders
+  // getResultLabel's text, so status is never conveyed by icon color alone.
   const getResultIcon = (result) => {
     switch (result) {
       case 'passed':
-        return <CheckCircle className="w-5 h-5 text-port-success" />;
+        return <CheckCircle className="w-5 h-5 text-port-success" aria-hidden="true" />;
       case 'failed':
-        return <XCircle className="w-5 h-5 text-port-error" />;
+        return <XCircle className="w-5 h-5 text-port-error" aria-hidden="true" />;
       case 'partial':
-        return <AlertCircle className="w-5 h-5 text-port-warning" />;
+        return <AlertCircle className="w-5 h-5 text-port-warning" aria-hidden="true" />;
       default:
-        return <Clock className="w-5 h-5 text-gray-400" />;
+        return <Clock className="w-5 h-5 text-gray-400" aria-hidden="true" />;
     }
   };
+  const getResultLabel = (result) => TEST_STATUS[result]?.label || result || 'Pending';
 
   const generateTests = async () => {
     if (selectedProviders.length === 0) {
@@ -552,7 +555,7 @@ export default function TestTab({ onRefresh }) {
                             <div className="flex items-center gap-2">
                               {getResultIcon(testResult.result)}
                               <span className={`text-sm ${TEST_STATUS[testResult.result]?.color?.split(' ')[1]}`}>
-                                {TEST_STATUS[testResult.result]?.label}
+                                {getResultLabel(testResult.result)}
                               </span>
                             </div>
                           ) : (
@@ -589,8 +592,9 @@ export default function TestTab({ onRefresh }) {
 
                             return (
                               <div key={`${r.providerId}-${r.model}-response`}>
-                                <h3 className="text-sm font-medium text-gray-400 mb-1">
+                                <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
                                   {r.model} Response {getResultIcon(testResult.result)}
+                                  <span>{getResultLabel(testResult.result)}</span>
                                 </h3>
                                 <div className="bg-port-card p-3 rounded">
                                   <p className="text-white whitespace-pre-wrap">{testResult.response}</p>
