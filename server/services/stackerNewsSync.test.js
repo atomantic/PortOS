@@ -190,6 +190,7 @@ describe('Stacker News sync', () => {
           latest_analysis_rules_hash: latestAnalysis.rules_hash,
           latest_analysis_policy_version: latestAnalysis.policy_version,
           latest_analysis_result: latestAnalysis.result,
+          latest_analysis_moderator_feedback: 'Too harsh on a first post',
           latest_analysis_created_at: latestAnalysis.created_at,
         }],
       };
@@ -200,6 +201,7 @@ describe('Stacker News sync', () => {
       latestAnalysis: {
         stage: 'policy',
         result: { classification: 'review' },
+        moderatorFeedback: 'Too harsh on a first post',
       },
     }]);
   });

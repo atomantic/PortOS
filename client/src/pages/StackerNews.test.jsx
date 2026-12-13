@@ -19,6 +19,8 @@ const api = {
   getStackerNewsBrowserIdentity: vi.fn(),
   syncStackerNewsAccount: vi.fn(),
   analyzeStackerNewsItem: vi.fn(),
+  addStackerNewsAnalysisFeedback: vi.fn(),
+  deleteStackerNewsAccount: vi.fn(),
   createStackerNewsAction: vi.fn(),
   reviewStackerNewsAction: vi.fn(),
   executeStackerNewsAction: vi.fn(),
@@ -37,6 +39,8 @@ vi.mock('../services/apiStackerNews.js', () => ({
   getStackerNewsBrowserIdentity: api.getStackerNewsBrowserIdentity,
   syncStackerNewsAccount: api.syncStackerNewsAccount,
   analyzeStackerNewsItem: api.analyzeStackerNewsItem,
+  addStackerNewsAnalysisFeedback: api.addStackerNewsAnalysisFeedback,
+  deleteStackerNewsAccount: api.deleteStackerNewsAccount,
   createStackerNewsAction: api.createStackerNewsAction,
   reviewStackerNewsAction: api.reviewStackerNewsAction,
   executeStackerNewsAction: api.executeStackerNewsAction,
@@ -481,6 +485,58 @@ describe('StackerNews', () => {
     await act(async () => sync.resolve({ transport: 'api', ingested: 1, analyzed: 0, newestItemLimit: 30 }));
     expect(screen.getByText('Community a2')).toBeInTheDocument();
     expect(screen.queryByText('Loading communities…')).not.toBeInTheDocument();
+  });
+
+  it('keeps the loaded lists visible while a sync completes', async () => {
+    const user = userEvent.setup();
+    api.getStackerNewsItems.mockResolvedValue({ items: [{ id: 'i1', kind: 'post', title: 'Already loaded item' }] });
+    api.syncStackerNewsAccount.mockResolvedValue({ transport: 'api', ingested: 1, analyzed: 0, newestItemLimit: 30 });
+    renderPage('/stacker-news/a1/review');
+    expect(await screen.findByText('Already loaded item')).toBeInTheDocument();
+    const accountReads = api.getStackerNewsAccounts.mock.calls.length;
+    const itemReads = api.getStackerNewsItems.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Sync newest' }));
+    expect(await screen.findByText(/Sync complete via the API key/)).toBeInTheDocument();
+    expect(screen.getByText('Already loaded item')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
+    // The change event, not the sync handler, owns the re-read.
+    expect(api.getStackerNewsAccounts).toHaveBeenCalledTimes(accountReads);
+    expect(api.getStackerNewsItems).toHaveBeenCalledTimes(itemReads);
+  });
+
+  it('removes an account after an inline confirm and returns to the index', async () => {
+    const user = userEvent.setup();
+    api.deleteStackerNewsAccount.mockResolvedValue(undefined);
+    renderPage('/stacker-news/a1/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Remove account' }));
+    expect(api.deleteStackerNewsAccount).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole('group')).getByRole('button', { name: 'Remove account' }));
+    expect(api.deleteStackerNewsAccount).toHaveBeenCalledWith('a1', { silent: true });
+    await waitFor(() => expect(currentUrl()).toBe('/stacker-news'));
+    expect(await screen.findByText('Account removed.')).toBeInTheDocument();
+    expect(within(accountSwitcher()).queryByText(/Art steward/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the account when the inline remove confirm is cancelled', async () => {
+    const user = userEvent.setup();
+    renderPage('/stacker-news/a1/accounts');
+    await user.click(await screen.findByRole('button', { name: 'Remove account' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.deleteStackerNewsAccount).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Remove account' })).toBeInTheDocument();
+  });
+
+  it('shows saved feedback from a scheduled analysis and records new feedback against it', async () => {
+    const user = userEvent.setup();
+    const analysis = { id: 'an1', stage: 'policy', result: { decision: 'review', reasons: [] }, moderatorFeedback: 'Earlier note' };
+    api.getStackerNewsItems.mockResolvedValue({ items: [{ id: 'i1', kind: 'post', title: 'Scheduled item', latestAnalysis: analysis }] });
+    api.addStackerNewsAnalysisFeedback.mockResolvedValue({ id: 'an1', moderatorFeedback: 'Updated note' });
+    renderPage('/stacker-news/a1/review');
+    expect(await screen.findByText(/Saved feedback: Earlier note/)).toBeInTheDocument();
+    await typeSettled(user, screen.getByLabelText('Feedback for Scheduled item'), 'Updated note');
+    await user.click(screen.getByRole('button', { name: 'Save feedback' }));
+    expect(api.addStackerNewsAnalysisFeedback).toHaveBeenCalledWith('an1', 'Updated note', { silent: true });
+    expect(await screen.findByText(/Saved feedback: Updated note/)).toBeInTheDocument();
   });
 
   it('hides executable actions immediately when account selection changes', async () => {

@@ -8,6 +8,7 @@ import {
   getStackerNewsActions,
   createStackerNewsAccount,
   updateStackerNewsAccount,
+  deleteStackerNewsAccount,
   createStackerNewsTerritory,
   updateStackerNewsTerritory,
   deleteStackerNewsTerritory,
@@ -23,6 +24,7 @@ import {
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills from '../components/ui/TabPills';
 import useDrawerTab from '../hooks/useDrawerTab';
@@ -148,6 +150,10 @@ export default function StackerNews() {
   const [accountFormError, setAccountFormError] = useState('');
   const [analysisResults, setAnalysisResults] = useState({});
   const [feedbackDrafts, setFeedbackDrafts] = useState({});
+  // Saved feedback by analysis id, from the feedback route's own response, so a
+  // save shows at once without waiting for an items re-read.
+  const [savedFeedback, setSavedFeedback] = useState({});
+  const [confirmRemoveAccount, setConfirmRemoveAccount] = useState(false);
   const selectedLoadRef = useRef({});
   const accountsLoadRef = useRef(0);
   const currentAccountIdRef = useRef(accountId);
@@ -257,6 +263,7 @@ export default function StackerNews() {
     setEditingTerritoryId(null);
     setEditTerritory(emptyTerritory);
     setDeleteTerritoryId(null);
+    setConfirmRemoveAccount(false);
   }, [accountId]);
   useEffect(() => {
     if (!selected) {
@@ -326,6 +333,17 @@ export default function StackerNews() {
     });
   };
 
+  const removeAccount = () => {
+    if (!selected) return;
+    const removedId = selected.id;
+    finish('delete-account', deleteStackerNewsAccount(removedId, { silent: true }), () => {
+      setAccounts((previous) => previous.filter((candidate) => candidate.id !== removedId));
+      setConfirmRemoveAccount(false);
+      if (currentAccountIdRef.current === removedId) navigate('/stacker-news');
+      setNotice('Account removed.');
+    });
+  };
+
   const createTerritory = (event) => {
     event.preventDefault();
     if (!selected) return;
@@ -360,23 +378,31 @@ export default function StackerNews() {
   const checkBrowser = () => selected && finish('browser', getStackerNewsBrowserIdentity(selected.id, { silent: true }), (result) => {
     setNotice(`Pinned browser identity: @${result.username || 'unknown'}. ${result.matchesConfigured ? 'Matches this account.' : 'Mismatch: handoffs are blocked.'}`);
   });
-  const syncNow = () => selected && finish('sync', syncStackerNewsAccount(selected.id, { silent: true }), async (result) => {
+  // The route's `stacker-news:changed` event drives the refresh; reloading here
+  // as well would blank the visible lists to "Loading…".
+  const syncNow = () => selected && finish('sync', syncStackerNewsAccount(selected.id, { silent: true }), (result) => {
     if (result.skipped) {
       setNotice(result.reason === 'monitoring_disabled' ? 'Sync skipped because monitoring is disabled.' : 'Sync was skipped.');
     } else {
       setNotice(`Sync complete via ${result.transport === 'api' ? 'the API key' : 'the pinned browser'}: ${result.ingested} newest item(s) checked, ${result.analyzed} analyzed (cap ${result.newestItemLimit || selected.syncItemLimit || 30} per community).`);
     }
-    await Promise.all([loadAccounts(), loadSelected()]);
   });
   const analyze = (item) => finish(`analyze-${item.id}`, analyzeStackerNewsItem(item.id, { silent: true }), (result) => {
     setAnalysisResults((previous) => ({ ...previous, [item.id]: result }));
     setNotice(result.stale ? 'Content changed during analysis; the stale result cannot drive an action.' : `Policy decision: ${result.policy?.decision || 'review'}.`);
   });
+  // Feedback targets the newest policy-stage analysis, whether it was run by
+  // hand this session or by a scheduled sync.
+  const feedbackAnalysisId = (item) => analysisResults[item.id]?.analysisId
+    || (item.latestAnalysis?.stage === 'policy' ? item.latestAnalysis.id : null);
+  const feedbackFor = (item, analysisId) => savedFeedback[analysisId]
+    ?? (item.latestAnalysis?.id === analysisId ? item.latestAnalysis.moderatorFeedback : '');
   const saveFeedback = (item) => {
-    const analysisId = analysisResults[item.id]?.analysisId;
+    const analysisId = feedbackAnalysisId(item);
     const feedback = feedbackDrafts[item.id]?.trim();
     if (!analysisId || !feedback) return;
-    finish(`feedback-${item.id}`, addStackerNewsAnalysisFeedback(analysisId, feedback, { silent: true }), () => {
+    finish(`feedback-${item.id}`, addStackerNewsAnalysisFeedback(analysisId, feedback, { silent: true }), (result) => {
+      setSavedFeedback((previous) => ({ ...previous, [analysisId]: result.moderatorFeedback }));
       setFeedbackDrafts((previous) => ({ ...previous, [item.id]: '' })); setNotice('Moderator feedback recorded with the policy version.');
     });
   };
@@ -499,7 +525,7 @@ export default function StackerNews() {
                   <div className="mt-2 line-clamp-3 text-sm text-gray-400">{item.body || (hasImages ? 'Image-first post; run the configured Ollama vision model before deciding.' : 'No text content.')}</div>
                   {hasImages && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400"><span>Image evidence is normalized before Ollama sees it.</span>{itemUrl && <a className="text-port-accent underline" href={itemUrl} target="_blank" rel="noreferrer">Open item</a>}</div>}
                   {policy?.reasons?.length ? <div className="mt-2 text-xs text-port-warning">Why: {policy.reasons.join(', ')}</div> : null}
-                  {analysisResults[item.id] && <div className="mt-2 rounded bg-port-bg p-2 text-xs text-gray-300"><div>Latest run: {analysisResults[item.id].stale ? 'stale result discarded' : policy?.decision || 'review'}</div><div className="mt-2 flex flex-wrap gap-2"><input aria-label={`Feedback for ${item.title || item.id}`} className={`${fieldClass} min-w-0 flex-1`} placeholder="Moderator feedback" value={feedbackDrafts[item.id] || ''} onChange={(event) => setFeedbackDrafts((previous) => ({ ...previous, [item.id]: event.target.value }))} /><button className={secondaryButton} disabled={!analysisResults[item.id].analysisId || busy === `feedback-${item.id}`} onClick={() => saveFeedback(item)}>Save feedback</button></div></div>}
+                  {(analysisResults[item.id] || feedbackAnalysisId(item)) && <div className="mt-2 rounded bg-port-bg p-2 text-xs text-gray-300">{analysisResults[item.id] && <div>Latest run: {analysisResults[item.id].stale ? 'stale result discarded' : policy?.decision || 'review'}</div>}{feedbackAnalysisId(item) && <>{feedbackFor(item, feedbackAnalysisId(item)) && <div className="mt-2 whitespace-pre-wrap text-gray-400">Saved feedback: {feedbackFor(item, feedbackAnalysisId(item))}</div>}<div className="mt-2 flex flex-wrap gap-2"><input aria-label={`Feedback for ${item.title || item.id}`} className={`${fieldClass} min-w-0 flex-1`} placeholder="Moderator feedback" value={feedbackDrafts[item.id] || ''} onChange={(event) => setFeedbackDrafts((previous) => ({ ...previous, [item.id]: event.target.value }))} /><button className={secondaryButton} disabled={busy === `feedback-${item.id}`} onClick={() => saveFeedback(item)}>Save feedback</button></div></>}</div>}
                   <div className="mt-3 flex flex-wrap gap-2"><button className={buttonClass} disabled={accountActionsDisabled || busy === `analyze-${item.id}`} onClick={() => analyze(item)}>{hasImages ? 'Analyze image with Ollama' : 'Analyze with Ollama'}</button><button className={secondaryButton} disabled={accountActionsDisabled} onClick={() => prepareReply(item)}>Prepare reply</button><button className={secondaryButton} disabled={accountActionsDisabled || !resourceReady('actions') || queuedZap || busy === `handoff-${item.id}-zap`} onClick={() => queueItemHandoff(item, 'zap')}>{queuedZap ? 'Zap queued' : 'Queue zap'}</button><button className={secondaryButton} disabled={accountActionsDisabled || !resourceReady('actions') || queuedModeration || busy === `handoff-${item.id}-moderate`} onClick={() => queueItemHandoff(item, 'moderate')}>{queuedModeration ? 'Moderation queued' : 'Queue moderation'}</button></div>
                 </article>;
               })}
@@ -560,7 +586,9 @@ export default function StackerNews() {
             <button type="button" className={secondaryButton} disabled={accountActionsDisabled || !selected.apiKeyConfigured} title={selected.apiKeyConfigured ? 'Test the stored API key against Stacker News' : 'No API key stored. Reads use the signed-in pinned browser; a key is only needed for reviewed publishing.'} onClick={checkConnection}>Check API identity</button>
             <button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={checkBrowser}>Check browser identity</button>
             <button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={syncNow}>Sync now</button>
+            {!confirmRemoveAccount && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setConfirmRemoveAccount(true)}>Remove account</button>}
           </div>
+          {confirmRemoveAccount && <InlineConfirmRow className="mt-3" autoFocus question={`Remove ${scope} and its stored API key? Stored content, communities and actions for this account are deleted too.`} confirmText="Remove account" confirmDisabled={busy === 'delete-account'} cancelDisabled={busy === 'delete-account'} onConfirm={removeAccount} onCancel={() => setConfirmRemoveAccount(false)} />}
           {/* These three read server-side saved state, so an unsaved edit would
               silently not apply — say why they are disabled instead of leaving
               the user to guess (the checks are also disabled mid-save). Closing
