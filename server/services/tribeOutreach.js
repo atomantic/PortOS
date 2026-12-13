@@ -26,7 +26,7 @@ import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js
  */
 
 import { ServerError } from '../lib/errorHandler.js';
-import { cachedDetection, dropCachedDetection } from './tribeOutreachCache.js';
+import { cachedDetection, dropCachedDetection } from './tribe/outreachCache.js';
 
 const DAY_MS = 86400000;
 const HOUR_MS = 3600000;

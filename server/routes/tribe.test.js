@@ -31,13 +31,13 @@ vi.mock('../services/tribeOutreach.js', () => ({
   generateOutreachDraft: vi.fn(),
 }));
 
-vi.mock('../services/tribeOutreachCache.js', () => ({
+vi.mock('../services/tribe/outreachCache.js', () => ({
   invalidateUnansweredThreadsCache: vi.fn(),
 }));
 
 import * as tribe from '../services/tribe.js';
 import * as tribeOutreach from '../services/tribeOutreach.js';
-import { invalidateUnansweredThreadsCache } from '../services/tribeOutreachCache.js';
+import { invalidateUnansweredThreadsCache } from '../services/tribe/outreachCache.js';
 
 const PERSON_ID = '11111111-1111-4111-8111-111111111111';
 const MEMORY_ID = '22222222-2222-4222-8222-222222222222';

@@ -15,7 +15,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as tribe from '../services/tribe.js';
 import * as tribeOutreach from '../services/tribeOutreach.js';
-import { invalidateUnansweredThreadsCache } from '../services/tribeOutreachCache.js';
+import { invalidateUnansweredThreadsCache } from '../services/tribe/outreachCache.js';
 
 const router = Router();
 

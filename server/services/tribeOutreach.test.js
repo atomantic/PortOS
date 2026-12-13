@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { groupUnansweredThreads, generateOutreachDraft, findUnansweredTribeThreads, findUnansweredTribeOutreach, buildTwoWayGate, outreachTemplateForSource } from './tribeOutreach.js';
-import { invalidateUnansweredThreadsCache, DETECTION_CACHE_TTL_MS } from './tribeOutreachCache.js';
+import { invalidateUnansweredThreadsCache, DETECTION_CACHE_TTL_MS } from './tribe/outreachCache.js';
 
 // generateOutreachDraft / findUnansweredTribeThreads dynamically import these —
 // mock them so the draft-side logic (idempotent reuse, anchoring the reply to the
