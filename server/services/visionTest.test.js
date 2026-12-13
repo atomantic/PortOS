@@ -251,7 +251,7 @@ describe('Vision Test Service', () => {
         imagePath: '/nonexistent/image.png',
         prompt: 'Describe',
         expectedContent: []
-      })).rejects.toThrow('Failed to load image');
+      })).rejects.toMatchObject({ message: expect.stringContaining('Failed to load image'), status: 404, code: 'SCREENSHOT_NOT_FOUND' });
     });
 
     it('SECURITY: refuses a traversal/absolute imagePath without reading the file or calling the provider (#1820)', async () => {

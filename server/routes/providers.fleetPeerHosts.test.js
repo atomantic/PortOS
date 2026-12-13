@@ -13,7 +13,12 @@ vi.mock('../services/fleetLlmHost.js', () => ({
   disableFleetLlmHost: vi.fn(),
 }));
 
+vi.mock('../services/visionTest.js', () => ({
+  runVisionTestSuite: vi.fn(),
+}));
+
 const fleetLlmHost = await import('../services/fleetLlmHost.js');
+const visionTest = await import('../services/visionTest.js');
 const { createPortOSProviderRoutes } = await import('./providers.js');
 
 const buildApp = () => {
@@ -112,5 +117,14 @@ describe('POST /api/providers/fleet-peer-hosts/:peerId/key', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ apiKey: 'sample-peer-token' });
     expect(fleetLlmHost.revealFleetPeerHostKey).toHaveBeenCalledWith('peer-1');
+  });
+});
+
+describe('POST /api/providers/:id/vision-suite', () => {
+  it('accepts a bodyless request and runs the suite with the default model', async () => {
+    visionTest.runVisionTestSuite.mockResolvedValue({ success: true, results: [] });
+    const res = await request(buildApp()).post('/api/providers/lmstudio/vision-suite');
+    expect(res.status).toBe(200);
+    expect(visionTest.runVisionTestSuite).toHaveBeenCalledWith('lmstudio', undefined);
   });
 });
