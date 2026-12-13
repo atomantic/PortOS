@@ -11,12 +11,12 @@ import {
 } from './lib/updateHeadlessFixtures.js';
 
 describe('updater fixture setup concurrency and diagnostics', () => {
-  it('leads a failed run message with its exit status and keeps only the output tail', () => {
-    const stdout = ['STEP:waiting:running:Waiting', ...Array.from({ length: 40 }, (_, i) => `line ${i}`)].join('\n');
+  it('leads a failed run message with its exit status and keeps the whole output', () => {
+    const stdout = ['STEP:waiting:running:Waiting', ...Array.from({ length: 80 }, (_, i) => `line ${i}`)].join('\n');
     const message = updateOutcome({ status: 1, signal: null, stdout });
-    expect(message).toMatch(/^updater exited with status 1; last output:/);
-    expect(message).toContain('line 39');
-    expect(message).not.toContain('STEP:waiting');
+    expect(message).toMatch(/^updater exited with status 1; output/);
+    expect(message).toContain('STEP:waiting:running:Waiting');
+    expect(message).toContain('line 79');
     expect(updateOutcome({ status: null, signal: 'SIGKILL', stdout: '' })).toContain('(signal SIGKILL)');
   });
 

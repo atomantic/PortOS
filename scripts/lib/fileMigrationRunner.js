@@ -196,6 +196,7 @@ export async function runMigrations({
   // way, so the split sees what an in-order upgrade would have given it (#12813).
   through = null,
   onPhaseComplete,
+  onMigrationApplied,
   scratchFastWrites = false,
 } = {}) {
   // Backstop for #1947: a process booted from inside a CoS agent git worktree
@@ -223,15 +224,13 @@ export async function runMigrations({
   // the read is only trustworthy while no other runner can append to it.
   const releaseLock = await acquireMigrationLock(lockDirPath(rootDir), { waitMs: lockWaitMs, pollMs: lockPollMs });
   try {
-    return await runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, scratchFastWrites });
+    return await runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, onMigrationApplied, scratchFastWrites });
   } finally {
     await releaseLock();
   }
 }
 
-const SLOW_MIGRATION_MS = 500;
-
-async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, scratchFastWrites }) {
+async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, through, onPhaseComplete, onMigrationApplied, scratchFastWrites }) {
   let phaseStarted = performance.now();
   const finishPhase = (name) => {
     const now = performance.now();
@@ -325,9 +324,8 @@ async function runPendingMigrations({ rootDir, migrationsDir, appliedFile, throu
     await persistAppliedList();
     ran++;
     console.log(`✅ Migration applied: ${file}`);
-    // The file-migrations phase is one stage for every migration; naming the slow ones shows what consumed its time.
-    const migrationMs = Math.round(performance.now() - migrationStarted);
-    if (migrationMs >= SLOW_MIGRATION_MS) onPhaseComplete?.(`slow migration ${file}`, migrationMs);
+    // The file-migrations phase is one stage for every migration; per-migration timing shows what consumed it.
+    onMigrationApplied?.(file, Math.round(performance.now() - migrationStarted));
   }
 
   if (ran === 0) {

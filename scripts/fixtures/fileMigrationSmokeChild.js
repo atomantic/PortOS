@@ -10,6 +10,8 @@ import { DEFAULT_MIGRATIONS_DIR } from '../lib/migrationLedger.js';
 import { runMigrations } from '../run-migrations.js';
 import { seedSmokeRoot } from '../smoke-boot.js';
 
+const SLOW_MIGRATION_MS = 500;
+
 export const FILE_MIGRATION_SMOKE_CHILD = fileURLToPath(import.meta.url);
 
 async function runMigrationSmoke() {
@@ -58,7 +60,21 @@ async function runMigrationSmoke() {
   writeJson(providersPath, providers);
   report(fresh ? 'scratch seed' : 'upgrade seed', Math.round(performance.now() - seedStarted));
 
-  await runMigrations({ rootDir, onPhaseComplete: report, scratchFastWrites: fresh });
+  // A killed child cannot report, so the loop totals go to a file the parent reads after a timeout.
+  const progressPath = join(rootDir, 'migration-progress.json');
+  const progress = { applied: 0, loopMs: 0, slowest: null };
+  await runMigrations({
+    rootDir,
+    onPhaseComplete: report,
+    onMigrationApplied: (file, ms) => {
+      progress.applied += 1;
+      progress.loopMs += ms;
+      if (!progress.slowest || ms > progress.slowest.ms) progress.slowest = { file, ms };
+      if (ms >= SLOW_MIGRATION_MS) report(`slow migration ${file}`, ms);
+      writeJson(progressPath, progress);
+    },
+    scratchFastWrites: fresh,
+  });
 }
 
 if (isDirectlyInvoked(import.meta.url)) await runMigrationSmoke();
