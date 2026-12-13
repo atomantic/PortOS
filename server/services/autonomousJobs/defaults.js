@@ -50,7 +50,7 @@ Tasks to perform:
 
 Focus on actionable findings. Don't make changes directly — create CoS tasks for anything that needs doing.
 
-Save the report via the CoS report system.`,
+Put the report in your final summary; do not write it to a file.`,
     lastRun: null,
     runCount: 0,
     createdAt: null,
@@ -126,7 +126,11 @@ Tasks to perform:
 7. Suggest 2-3 focus areas for today based on open tasks and recent activity
 8. For each agent-actionable focus area (coding tasks, GitHub maintenance, system fixes — NOT personal activities), create a CoS task via POST /api/cos/tasks if no equivalent task already exists in the tasks arrays from both steps 1-2. Use type "internal", appropriate priority, and include context about why it was flagged.
 
-Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.`,
+Write the briefing as markdown in a concise, actionable format, starting with a "# " title line and using "## " sections. Note which tasks were created.
+
+Save the briefing, which is the only way it reaches the Briefing tab: take the date field from step 5's response (the user's local day, YYYY-MM-DD) and run
+curl -sS -X PUT {portosApiUrl}/api/cos/briefings/<date> -H "Content-Type: application/json" -H "Authorization: Bearer \${PORTOS_API_TOKEN:-}" -d '{"content": "<the briefing markdown as a JSON string>"}'
+Build the JSON body with a tool that escapes it (for example a small node or python script writing the file passed to curl with -d @file) rather than hand-escaping. Confirm the response contains the same date. Do not report success until the save succeeded.`,
     lastRun: null,
     runCount: 0,
     createdAt: null,
@@ -402,11 +406,17 @@ Focus on actionable findings. The goal is to keep the wiki healthy as it grows.`
 const RETIRED_JOB_PROMPT_SHA256 = {
   // Before agentless tracks, non-Git apps, and accepted no-change plans were clarified.
   'job-automation-optimizer': ['36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424'],
-  'job-daily-briefing': ['b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3'],
+  'job-daily-briefing': [
+    'b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3',
+    // Ended "Save it as a CoS report." with no path or API, so the briefing was never saved.
+    'f21c3349683cd7db881ae806a9a40ee584bd5f49f2aa98cabfc74d709040078d'
+  ],
   'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [
     // Pre-#12499 body, which hardcoded a fixed GitHub username.
-    'de63362ff8c5da05a638448d9b0f51a4b1bd59bda02bd9258ee0635748edf095'
+    'de63362ff8c5da05a638448d9b0f51a4b1bd59bda02bd9258ee0635748edf095',
+    // Ended "Save the report via the CoS report system", which does not exist.
+    'd118682a0e50b37301f66d8514b40f21f786a481047849d305d3ec8c22f1116b'
   ],
   'job-datadog-error-monitor': [
     // Pre-#12491 body, which passed raw error text into fix tasks unfenced.

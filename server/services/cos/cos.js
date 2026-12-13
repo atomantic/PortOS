@@ -30,8 +30,6 @@ import { COMPLETION_RECOVERY_BATCH_SIZE } from '../agent/agentDeliveryActivity.j
 import { recordJobExecution } from '../autonomousJobs.js';
 import { sleep } from '../../lib/fileUtils.js';
 import { addNotification, NOTIFICATION_TYPES } from '../notifications.js';
-import { todayInTimezone } from '../../lib/timezone.js';
-import { getUserTimezone } from '../userTimezone.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { mergePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
@@ -924,20 +922,25 @@ export async function init() {
     handleJobAgentCompleted(agent).catch(err =>
       console.error(`❌ Failed to record job incident for agent ${agent?.id}: ${err.message}`));
 
-    // Create notification when a daily briefing completes
+    // Create notification when a daily briefing completes. A run that ended without
+    // saving a briefing (handleJobAgentCompleted records that on the job) must not
+    // announce one: the tab would open on "No briefing yet".
     if (agent?.metadata?.jobId === 'job-daily-briefing' && agent?.result?.success) {
-      getUserTimezone()
-        .then(async tz => {
-          const today = todayInTimezone(tz);
-          const { getBriefingImageAttachments } = await import('./cosReports.js');
-          const attachments = await getBriefingImageAttachments(today);
+      import('./cosReports.js')
+        .then(async ({ getTodaysBriefing, getBriefingImageAttachments }) => {
+          const briefing = await getTodaysBriefing();
+          if (!briefing) {
+            console.log(`📋 Daily briefing run ${agent.id} finished without a saved briefing, so no ready notification`);
+            return null;
+          }
+          const attachments = await getBriefingImageAttachments(briefing.date);
           return addNotification({
             type: NOTIFICATION_TYPES.BRIEFING_READY,
             title: 'Daily Briefing Ready',
-            description: `Your daily briefing for ${today} is ready for review.`,
+            description: `Your daily briefing for ${briefing.date} is ready for review.`,
             priority: 'low',
             link: '/cos/briefing',
-            metadata: { date: today, agentId: agent.id, ...(attachments.length ? { attachments } : {}) }
+            metadata: { date: briefing.date, agentId: agent.id, ...(attachments.length ? { attachments } : {}) }
           });
         })
         .catch(err => console.error(`❌ Failed to create briefing notification: ${err.message}`));

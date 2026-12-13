@@ -113,6 +113,8 @@ vi.mock('../autonomousJobs/incidents.js', () => ({
   recordJobFailureIncident: (...a) => recordJobFailureIncident(...a),
   resolveJobIncidents: (...a) => resolveJobIncidents(...a),
 }));
+const getTodaysBriefing = vi.hoisted(() => vi.fn());
+vi.mock('./cosReports.js', () => ({ getTodaysBriefing: (...a) => getTodaysBriefing(...a) }));
 vi.mock('../jobGates.js', () => ({
   checkJobGate: (...a) => checkJobGate(...a),
   hasGate: vi.fn(() => false),
@@ -682,6 +684,30 @@ describe('handleJobAgentCompleted — incident ledger feed', () => {
 
     await handleJobAgentCompleted(agent({ success: true }));
     expect(resolveJobIncidents).toHaveBeenCalledWith('job-a');
+  });
+
+  describe('Daily Briefing job', () => {
+    const briefingAgent = () => agent({ success: true }, { jobId: 'job-daily-briefing', autonomousJob: true });
+
+    it('records a failure, not a resolution, when a green run saved no briefing', async () => {
+      getTodaysBriefing.mockResolvedValue(null);
+      await handleJobAgentCompleted(briefingAgent());
+      expect(recordJobFailureIncident).toHaveBeenCalledWith('job-daily-briefing', 'Daily Briefing finished without saving a briefing', expect.any(Object));
+      expect(resolveJobIncidents).not.toHaveBeenCalled();
+    });
+
+    it('resolves incidents when the briefing was saved', async () => {
+      getTodaysBriefing.mockResolvedValue({ date: '2026-12-13', content: '# Briefing' });
+      await handleJobAgentCompleted(briefingAgent());
+      expect(resolveJobIncidents).toHaveBeenCalledWith('job-daily-briefing');
+      expect(recordJobFailureIncident).not.toHaveBeenCalled();
+    });
+
+    it('treats an unreadable reports directory as unknown, not as a missing briefing', async () => {
+      getTodaysBriefing.mockRejectedValue(new Error('EIO'));
+      await handleJobAgentCompleted(briefingAgent());
+      expect(recordJobFailureIncident).not.toHaveBeenCalled();
+    });
   });
 
   it('ignores user tasks, runs without an error message, and agents without a job', async () => {
