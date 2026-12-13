@@ -71,7 +71,7 @@ describe('vitestTempRootSetup teardown', () => {
     try {
       await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: ['some.test.js'] } } });
       expect(process.env.PORTOS_TEST_SLOT_HELD).toBe('1');
-      expect(admissionSkipReason({ env: process.env })).toBe('nested run');
+      expect(admissionSkipReason({ env: { PORTOS_TEST_SLOT_HELD: process.env.PORTOS_TEST_SLOT_HELD } })).toBe('nested run');
       const started = Date.now();
       await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: [] } } });
       expect(Date.now() - started).toBeLessThan(900);
