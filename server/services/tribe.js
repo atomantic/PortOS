@@ -26,6 +26,7 @@ import { cadenceStatus, DEFAULT_RING_CADENCE } from '../lib/tribeCadence.js';
 import { buildCalendarSubcalendarClause, buildPersonMatchIndex, matchPeople, normalizeFilterIds, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
 import { toUserDayKey } from '../lib/activeDays.js';
 import { getUserTimezone } from './userTimezone.js';
+import { emitToOperators } from './socketIo.js';
 
 export function isoDate(value) {
   if (!value) return null;
@@ -361,7 +362,7 @@ export async function importPersonByIdentifiers(data) {
   const phones = normalizePhones(data.phones);
   const emails = normalizeEmails(data.emails);
   await ensureReady();
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     // Hold the lock through commit so a waiting import searches again after the insert.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('tribe_import_contact'))");
     // Multiple identifiers can match different existing people. Keep the existing
@@ -384,6 +385,8 @@ export async function importPersonByIdentifiers(data) {
     const person = await createPerson({ ...data, phones, emails }, { client });
     return { person, created: true };
   });
+  if (result.created) emitToOperators('tribe:changed', { personId: result.person.id });
+  return result;
 }
 
 export async function mergePersonIdentifiers(id, { addPhones = [], addEmails = [] } = {}) {
@@ -661,6 +664,7 @@ export async function deleteAutoTouchpoints({
   const result = client ? await remove(client) : await withTransaction(remove);
   if (result.touchpoints > 0) {
     console.log(`🧹 Erased ${result.touchpoints} touchpoint(s) and ${result.auditRows} audit snapshot(s)`);
+    emitToOperators('tribe:changed', {});
   }
   return result;
 }
@@ -749,7 +753,7 @@ export async function autoLogTouchpoints(candidates = []) {
     const contactDay = toUserDayKey(happenedAt, timezone) || happenedAt;
     return Array.from(personIds, (personId) => ({ id: uuidv4(), personId, happenedAt, contactDay, candidate }));
   });
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     // Order shared dedupe keys consistently across batches and keep the first
     // candidate when the same person and key appear more than once in a batch.
     const { rows: inserted } = await client.query(
@@ -813,6 +817,9 @@ export async function autoLogTouchpoints(candidates = []) {
     }
     return { created: inserted.length, matched: rows.length };
   });
+  // One emit per sync batch, after commit, so a re-read sees the new rows.
+  if (result.created > 0) emitToOperators('tribe:changed', {});
+  return result;
 }
 
 export async function listMemoryLinks(personId) {

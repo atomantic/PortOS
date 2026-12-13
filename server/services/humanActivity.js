@@ -28,6 +28,7 @@ import { buildCalendarSubcalendarClause, normalizeFilterIds, normalizeIdentifier
 import { getLocalParts, localDayRangeUtc, todayInTimezone, resolveEventInstant, resolveCalendarInstant } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { toPgJson } from '../lib/pgJson.js';
+import { emitToOperators } from './socketIo.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid } from '../lib/gmailThreadKey.js';
 
@@ -361,6 +362,8 @@ export async function recordEvents(candidates = [], { refineYoutubeWatches = fal
   const skipped = (candidates || []).length - recorded;
   if (recorded > 0) {
     console.log(`🗓️  Recorded ${recorded} activity event(s) (${skipped} skipped as duplicate/invalid)`);
+    // One emit per batch (all chunks committed), not per row.
+    emitToOperators('timeline:changed', {});
   }
   return { recorded, skipped };
 }
@@ -894,6 +897,7 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   const deleted = result.rowCount || 0;
   if (deleted > 0) {
     console.log(`🗓️  Deleted ${deleted} activity event(s)${source ? ` (source=${source})` : ''}`);
+    emitToOperators('timeline:changed', {});
   }
   return { deleted };
 }
@@ -918,6 +922,7 @@ export async function eraseEvents({ source, kind, from, to } = {}) {
   );
   const deleted = result.rowCount || 0;
   console.log(`🗓️  Erased ${deleted} activity event(s) (source=${source})`);
+  if (deleted > 0) emitToOperators('timeline:changed', {});
   return { deleted };
 }
 

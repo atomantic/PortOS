@@ -3,6 +3,7 @@ import { Calendar, MessageCircle, UserRound, Users } from '../icons';
 import { getTribeTouchpoints } from '../../services/apiTribe.js';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 
 // Icon + label per touchpoint source so an auto-logged calendar/message
 // touchpoint is visually distinct from a hand-logged one (#2033).
@@ -30,7 +31,11 @@ export default function TouchpointsPanel({ personId }) {
     () => getTribeTouchpoints(personId, 8, { silent: true }).then((result) => result?.touchpoints || []),
     [personId],
   );
-  const { items: touchpoints, state, error, retry } = useListResource(fetchTouchpoints, { enabled: !!personId });
+  const { items: touchpoints, state, error, retry } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
+  // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
+  useSocketEvent('tribe:changed', (payload) => {
+    if (personId && (!payload?.personId || payload.personId === personId)) retry();
+  }, { reconcile: personId ? retry : undefined });
 
   if (!personId) return null;
 

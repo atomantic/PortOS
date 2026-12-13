@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { searchTimeline } from '../../services/apiTimeline.js';
 import LoadFailedState from '../ui/LoadFailedState';
 import TimelineEventRow from './TimelineEventRow';
@@ -23,6 +24,8 @@ export default function TimelineSearch({ reloadKey }) {
     lastReloadKey.current = reloadKey;
     void refreshFirst();
   }, [reloadKey, refreshFirst]);
+  // Search spans every day, so any recorded or erased activity can change its results.
+  useSocketEvent('timeline:changed', () => { if (query) void refreshFirst(); });
   const groups = Map.groupBy(items, (event) => event.date);
   const clear = () => {
     setDraft('');
