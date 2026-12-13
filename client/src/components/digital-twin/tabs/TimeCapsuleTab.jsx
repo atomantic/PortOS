@@ -54,7 +54,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   const handleCreate = async () => {
-    if (!label.trim()) return;
+    if (!label.trim() || creating) return;
     setCreating(true);
     const snapshot = await createTimeCapsuleSnapshot(label.trim(), description.trim()).catch(() => null);
     setCreating(false);
@@ -172,7 +172,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 placeholder="Snapshot label (e.g., Spring 2026, Pre-career-change)"
                 className="w-full px-3 py-2 min-h-[40px] bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
                 autoFocus
-                onKeyDown={e => e.key === 'Enter' && label.trim() && handleCreate()}
+                onKeyDown={e => e.key === 'Enter' && !e.repeat && !creating && label.trim() && handleCreate()}
               />
             </FormField>
             <FormField label="Notes">

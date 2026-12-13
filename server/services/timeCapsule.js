@@ -167,6 +167,12 @@ async function collectTwinData() {
   return files;
 }
 
+// The stories file is `{ version, stories, ... }`; a bare array is the old shape.
+function countStories(stories) {
+  if (Array.isArray(stories)) return stories.length;
+  return Array.isArray(stories?.stories) ? stories.stories.length : 0;
+}
+
 /**
  * Build summary metadata from collected data
  */
@@ -184,7 +190,7 @@ function buildSummary(data) {
     enabledDocuments: docs.filter(d => d.enabled).length,
     markdownFiles: Object.keys(mdDocs).length,
     goalsCount: Array.isArray(goals?.goals) ? goals.goals.length : 0,
-    storiesCount: Array.isArray(stories) ? stories.length : 0,
+    storiesCount: countStories(stories),
     genomeMarkers: countGenomeMarkers(genome),
     hasIdentity: !!identity,
     testHistoryCount: Array.isArray(meta.testHistory) ? meta.testHistory.length : 0,

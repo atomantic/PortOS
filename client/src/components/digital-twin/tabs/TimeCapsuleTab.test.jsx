@@ -1,17 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', async (importOriginal) => ({
   ...await importOriginal(),
   listTimeCapsuleSnapshots: vi.fn(),
+  createTimeCapsuleSnapshot: vi.fn(),
 }));
 
 vi.mock('../../ui/Toast');
 
 import toast from '../../ui/Toast';
 import TimeCapsuleTab from './TimeCapsuleTab';
-import { listTimeCapsuleSnapshots } from '../../../services/apiDigitalTwin.js';
+import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot } from '../../../services/apiDigitalTwin.js';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -51,5 +52,24 @@ describe('TimeCapsuleTab failed reads stay distinct from an empty archive (#1278
 
     expect(await screen.findByText('No snapshots yet')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('creates one snapshot when Enter is held or repeated during a create', async () => {
+    const user = userEvent.setup();
+    listTimeCapsuleSnapshots.mockResolvedValue([]);
+    let finish;
+    createTimeCapsuleSnapshot.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    render(<TimeCapsuleTab />);
+    await user.click(await screen.findByRole('button', { name: /New Snapshot/ }));
+    const input = screen.getByPlaceholderText(/Snapshot label/);
+    await user.type(input, 'Example');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(createTimeCapsuleSnapshot).toHaveBeenCalledTimes(1);
+
+    finish({ id: 's1', label: 'Example', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
   });
 });
