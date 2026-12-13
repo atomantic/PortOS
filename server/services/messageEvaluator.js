@@ -126,8 +126,8 @@ export async function evaluateMessages(messages) {
 /** Draft only. The caller remains responsible for explicit send authorization. */
 export async function generateReplyBody(message, instructions = '', options = {}) {
   requireNonGoogleWorkspaceSource(message.source, options.source, ...(options.threadMessages || []).map(row => row.source));
-  const { useVoice, threadMessages, templateOverride } = options;
-  const source = options.source || 'email';
+  // The default covers only an omitted source; an empty or unmapped (null) one is refused below.
+  const { useVoice, threadMessages, templateOverride, source = 'email' } = options;
   // An unknown or public channel must not pick up a private reply's policy.
   if (!PRIVATE_UNTRUSTED_CONTENT_SOURCES.includes(source)) {
     throw new ServerError(`Unsupported reply source "${source}"`, { status: 400, code: 'UNTRUSTED_REPLY_SOURCE_INVALID' });

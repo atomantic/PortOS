@@ -90,8 +90,8 @@ describe('message trust boundary', () => {
     expect(mocks.analyze.mock.calls[0][0]).toMatchObject({ source, provider: { id: `${source}-local` }, model: 'strict-model' });
   });
 
-  it('refuses a source outside the private message channels before any model call', async () => {
-    await expect(generateReplyBody(message, '', { source: 'social-reply' })).rejects.toMatchObject({ code: 'UNTRUSTED_REPLY_SOURCE_INVALID' });
+  it.each(['social-reply', '', null])('refuses the reply source %j before any model call', async (source) => {
+    await expect(generateReplyBody(message, '', { source })).rejects.toMatchObject({ code: 'UNTRUSTED_REPLY_SOURCE_INVALID' });
     expect(mocks.analyze).not.toHaveBeenCalled();
   });
   it('lets dedicated provider selections and explicit automatic mode replace legacy provider/model pairs', async () => {

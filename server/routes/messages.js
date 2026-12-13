@@ -287,7 +287,7 @@ router.post('/drafts/generate', asyncHandler(async (req, res) => {
     threadMessages = await messageSync.getThread(data.accountId, data.threadId).catch(() => null);
   }
   const aiResult = await generateReplyBody(originalMsg, data.instructions, {
-    source: MESSAGE_ACCOUNT_TRANSPORT[account.type]?.abuseGuardSource,
+    source: MESSAGE_ACCOUNT_TRANSPORT[account.type]?.abuseGuardSource ?? null,
     useVoice: data.useVoice,
     threadMessages
   });
