@@ -74,7 +74,6 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     model: body.cloudModel,
     recordMode: renderPin.mode,
     recordModel: renderPin.modelId,
-    fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
   });
 
   if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {

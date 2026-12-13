@@ -58,7 +58,6 @@ export function resolveRenderCfg(settings, { record = null, target = null } = {}
   const pin = resolveRenderTargetPins(settings, target, {
     recordMode: record?.imageMode,
     recordModel: record?.imageModelId,
-    fallbackMode: IMAGE_GEN_MODE.LOCAL,
     usableInstallFallback: true,
   });
   const mode = pin.mode;

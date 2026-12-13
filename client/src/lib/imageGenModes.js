@@ -44,6 +44,7 @@ import {
   isModeUsable,
   pickUsableMode,
   renderTargetDefaults,
+  resolveDefaultImageMode,
 } from '../../../server/lib/renderModeLadder.js';
 import {
   AGY_IMAGEGEN_DEFAULT_MODEL,
@@ -178,6 +179,8 @@ export {
   isModeUsable,
   pickUsableMode,
   renderTargetDefaults,
+  // The install default every unpinned resolver above starts from (#23018).
+  resolveDefaultImageMode,
 };
 
 export { MODE_LABELS };

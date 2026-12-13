@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { PIPELINE_IMAGE_DEFAULTS, readPipelineImageSettings, pipelineImageCfgToRenderOpts } from './pipelineImageDefaults';
-import { IMAGE_GEN_MODE } from './imageGenBackends';
+import SEED_SETTINGS from '../../../data.reference/settings.json';
+import { resolveQueueImageMode } from '../../../server/lib/renderModeLadder.js';
+import {
+  PIPELINE_IMAGE_DEFAULTS, readPipelineImageSettings, pipelineImageCfgToRenderOpts, resolveRenderCfg,
+} from './pipelineImageDefaults';
+import {
+  IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, pickUsableMode, resolveDefaultImageMode, resolveRenderTargetPins,
+} from './imageGenModes';
 
 describe('readPipelineImageSettings', () => {
   it('prefers an enabled cloud backend over local, codex first', () => {
@@ -65,6 +71,54 @@ describe('pipelineImageCfgToRenderOpts', () => {
     // Local reads modelId instead — a cloudModel here would be dead weight.
     expect(pipelineImageCfgToRenderOpts({ mode: 'local', cloudModel: 'gemini-3.5-pro' }).cloudModel)
       .toBeUndefined();
+  });
+});
+
+// One table for every unpinned image-backend fallback (#23018): the same stored settings name
+// the same backend whether the server dispatch ladders or this browser preview resolve them.
+describe('unpinned image backend: one answer per settings row (#23018)', () => {
+  const SD_URL = 'http://192.0.2.10:7860';
+  const TARGET = RENDER_TARGET.MUSIC_VIDEO;
+  const RESOLVERS = {
+    resolveDefaultImageMode: (settings) => resolveDefaultImageMode(settings),
+    pickUsableMode: (settings, record) => pickUsableMode(settings, imageModeCandidates(settings, TARGET, record)),
+    resolveRenderTargetPins: (settings, record) => resolveRenderTargetPins(settings, TARGET, {
+      recordMode: record?.imageMode, recordModel: record?.imageModelId, usableInstallFallback: true,
+    }).mode,
+    resolveQueueImageMode: (settings, record) => resolveQueueImageMode(record?.imageMode ?? null, settings),
+    resolveRenderCfg: (settings, record) => resolveRenderCfg(settings, { record, target: TARGET }).mode,
+  };
+  const LADDERS = Object.keys(RESOLVERS).filter((name) => name !== 'resolveDefaultImageMode');
+  const answers = (names, settings, record) => Object.fromEntries(names.map((name) => [name, RESOLVERS[name](settings, record)]));
+  const every = (names, mode) => Object.fromEntries(names.map((name) => [name, mode]));
+  const ROWS = [
+    ['no saved mode, local python path and codex enabled', {
+      imageGen: { local: { pythonPath: '/opt/example/bin/python3' }, codex: { enabled: true } },
+    }, IMAGE_GEN_MODE.LOCAL],
+    ['no saved mode, only an external SD URL', {
+      imageGen: { external: { sdapiUrl: SD_URL } },
+    }, IMAGE_GEN_MODE.EXTERNAL],
+    ['saved external mode with a URL and codex enabled', {
+      imageGen: { mode: IMAGE_GEN_MODE.EXTERNAL, external: { sdapiUrl: SD_URL }, codex: { enabled: true } },
+    }, IMAGE_GEN_MODE.EXTERNAL],
+    ['shipped seed settings', SEED_SETTINGS, IMAGE_GEN_MODE.CODEX],
+  ];
+
+  it.each(ROWS)('%s', (_label, settings, expected) => {
+    expect(answers(Object.keys(RESOLVERS), settings, null)).toEqual(every(Object.keys(RESOLVERS), expected));
+  });
+
+  // #21639 keeps External as the install default when nothing is configured, so the Image Gen
+  // page shows its "No SD API URL configured" guidance. Every resolver that hands a job to the
+  // queue falls through to a backend that can run it instead (hosted, then local).
+  it('nothing configured: the install default stays External, render ladders fall to local', () => {
+    expect(resolveDefaultImageMode({ imageGen: {} })).toBe(IMAGE_GEN_MODE.EXTERNAL);
+    expect(answers(LADDERS, { imageGen: {} }, null)).toEqual(every(LADDERS, IMAGE_GEN_MODE.LOCAL));
+  });
+
+  it.each(ROWS)('an explicit record pin wins over the install default: %s', (_label, settings) => {
+    const pinned = { ...settings, imageGen: { ...settings.imageGen, grok: { enabled: true } } };
+    expect(answers(LADDERS, pinned, { imageMode: IMAGE_GEN_MODE.GROK })).toEqual(every(LADDERS, IMAGE_GEN_MODE.GROK));
   });
 });
 // @vitest-environment node

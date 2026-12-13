@@ -379,7 +379,6 @@ async function resolveRecordRenderPin(data, settings) {
       model: data.cloudModel || null,
       recordMode: pin.mode,
       recordModel: pin.modelId,
-      fallbackMode: resolveDefaultImageMode(settings),
       usableInstallFallback: true,
     });
     mode = resolved.mode;

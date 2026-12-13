@@ -651,11 +651,10 @@ export async function buildSheetRenderParams({
   // gets a clear remediation rather than a silently-degraded render.
   // Render-target ladder (#3231): the record's persisted pin (Phase 3) →
   // the universe-character-sheet pin in settings.renderDefaults → the install
-  // default → local.
+  // default (an unconfigured install falls through to local).
   const sheetTarget = resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
     recordMode: renderPin?.mode,
     recordModel: renderPin?.modelId,
-    fallbackMode: IMAGE_GEN_MODE.LOCAL,
   });
   const activeMode = sheetTarget.mode;
   const cloud = sheetTarget.cloud;
