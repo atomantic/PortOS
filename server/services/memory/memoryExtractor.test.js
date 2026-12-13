@@ -140,7 +140,11 @@ describe('extractAndStoreMemories', () => {
       memories: [expect.objectContaining({ ...active, status: 'active' })],
       pendingMemories: [expect.objectContaining({ ...pending, status: 'pending_approval' })],
     });
-    expect(fetchWithTimeout).not.toHaveBeenCalled();
+    // The only request outside the run is the assigned daemon's cached model
+    // listing, read for the pre-dispatch window check.
+    for (const [url, init] of fetchWithTimeout.mock.calls) {
+      expect([url, init.method]).toEqual(['http://127.0.0.1:11434/v1/models', 'GET']);
+    }
     expect(runPromptThroughProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       provider, model: 'qwen3:8b', prompt: `Analyze ${fallbackOutput}`, toolFree: true, allowFallback: false,
     }));
