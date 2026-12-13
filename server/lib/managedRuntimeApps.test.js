@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MANAGED_RUNTIME_APPS, managedRuntimeAppNames, onDemandRuntimeAppNames } from './managedRuntimeApps.js';
+import { managedRuntimeAppNames, onDemandRuntimeAppNames } from './managedRuntimeApps.js';
 import { LLAMA_APP, MTPLX_APP, SLOTSTREAM_APP } from './managedDaemon.js';
 
 describe('managed runtime table', () => {
