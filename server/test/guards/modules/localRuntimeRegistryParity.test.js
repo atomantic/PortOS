@@ -18,18 +18,15 @@ import { SETUP_RUNTIME_KINDS } from '../../../services/localRuntimeSetup.js';
 
 const RUNTIME_IDS = Object.keys(LOCAL_RUNTIMES).sort();
 
-// Slotstream is recognized by its dedicated port and nothing spawns OpenCode
-// against it, so it has neither a `*Backed` marker nor an OpenCode provider row.
-const without = (...excluded) => RUNTIME_IDS.filter((id) => !excluded.includes(id));
 const gatewayIds = new Set(PROVIDER_GATEWAYS.map((gateway) => gateway.id));
 
 describe('local runtime registry parity (#22862)', () => {
   it.each([
     ['LOCAL_RUNTIME_LABELS', Object.keys(LOCAL_RUNTIME_LABELS), RUNTIME_IDS],
     ['LOCAL_RUNTIME_MANAGE_URLS', Object.keys(LOCAL_RUNTIME_MANAGE_URLS), RUNTIME_IDS],
-    ['LOCAL_RUNTIME_MARKERS', Object.keys(LOCAL_RUNTIME_MARKERS), without('slotstream')],
+    ['LOCAL_RUNTIME_MARKERS', Object.keys(LOCAL_RUNTIME_MARKERS), RUNTIME_IDS],
     ['OPENCODE_LOCAL_BASE_PROVIDERS',
-      Object.keys(OPENCODE_LOCAL_BASE_PROVIDERS).filter((id) => !gatewayIds.has(id)), without('slotstream')],
+      Object.keys(OPENCODE_LOCAL_BASE_PROVIDERS).filter((id) => !gatewayIds.has(id)), RUNTIME_IDS],
     ['SERVICE_DEFINITIONS localRuntime', SERVICE_DEFINITIONS.flatMap((row) => row.localRuntime ?? []), RUNTIME_IDS],
     ['SETUP_RUNTIME_KINDS', [...SETUP_RUNTIME_KINDS], RUNTIME_IDS],
   ])('%s matches LOCAL_RUNTIMES', (_table, actual, expected) => {

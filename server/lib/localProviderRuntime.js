@@ -11,7 +11,6 @@
 import { isOpencodeCommand, parseOpencodeConfigContent } from './provider/providerModels.js';
 import { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 import { localRuntimeKind, LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from './modelPinMembership.js';
-import { PORTS } from './ports.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
 import { MANAGED_RUNTIME_APPS } from './managedRuntimeApps.js';
 
@@ -112,7 +111,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
     label: LOCAL_RUNTIME_LABELS.slotstream,
     command: 'slotstream',
     // Dedicated loopback port — never 11434, which is a PortOS-managed Ollama.
-    defaultBaseUrl: `http://127.0.0.1:${PORTS.SLOTSTREAM}/v1`,
+    defaultBaseUrl: opencodeLocalBaseUrl('slotstream'),
     manageUrl: LOCAL_RUNTIME_MANAGE_URLS.slotstream,
     docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/slotstream.md',
     modelsHint: 'A start never fetches weights — add a checkpoint on {page}, then start Slotstream there.',

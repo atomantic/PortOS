@@ -527,12 +527,10 @@ describe('buildOpencodeEnvVars', () => {
 // every generation control silently discarded (#4765). Walk LOCAL_RUNTIMES so a
 // seventh runtime cannot land with the same hole.
 describe('every OpenCode-reachable local runtime forwards generation controls', () => {
-  // Slotstream is skipped deliberately — nothing spawns OpenCode against it, so
-  // it has no provider entry (and no base URL) in opencodeConfig's table.
   const opencodeRuntimes = Object.keys(LOCAL_RUNTIMES).filter((id) => opencodeLocalBaseUrl(id));
 
   it('actually walks the runtimes (a degenerate filter would pass vacuously)', () => {
-    expect(opencodeRuntimes).toEqual(expect.arrayContaining(['vllm', 'sglang', 'lmstudio']));
+    expect(opencodeRuntimes).toEqual(expect.arrayContaining(['vllm', 'sglang', 'lmstudio', 'slotstream']));
     expect(opencodeRuntimes.length).toBeGreaterThanOrEqual(5);
   });
 
