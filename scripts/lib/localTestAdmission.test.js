@@ -50,7 +50,7 @@ describe('local test admission', () => {
     const slot = await acquireLocalTestSlot({ ...base(), sleep });
     expect(slot).not.toBeNull();
     expect(sleeps).toBe(2);
-    expect(logs[0]).toMatch(/^⏳ server tests waiting for a shared local test slot \(all 2 in use/);
+    expect(logs[0]).toMatch(/^⏳ server tests waiting for a shared local test slot \(all 2 in use.*after 45 min \(set PORTOS_TEST_SLOT_WAIT_MS/);
     expect(logs[1]).toMatch(/^▶️ server tests waited .*s for a shared local test slot/);
     slot.release();
   });

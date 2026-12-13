@@ -4,17 +4,31 @@
  * The server's exclusive capture projects share this single global owner.
  */
 import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
 import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
 
+/**
+ * Whether a run is narrowed to part of the suite and so skips the admission queue. Focused: explicit file filters, `related`,
+ * `--changed`, a test-name pattern, a project selection, or a config shape we cannot read. Not focused: a full or sharded run.
+ */
+export function isFocusedRun(config) {
+  if (!config || !Array.isArray(config._cliFilters)) return true;
+  const nonEmpty = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value));
+  return config._cliFilters.length > 0 || nonEmpty(config.related) || nonEmpty(config.changed)
+    || nonEmpty(config.testNamePattern) || nonEmpty(config.project);
+}
+
 export async function setup({ vitest }) {
-  // Queue behind other worktrees' full runs before any worker starts. Explicit file filters stay immediate.
-  // A run whose filter list cannot be read is treated as focused: never queue on a guess.
-  const cliFilters = vitest.config?._cliFilters;
-  const filtered = !Array.isArray(cliFilters) || cliFilters.length > 0;
-  const admission = await acquireLocalTestSlot({ name: 'test run', filtered, watch: Boolean(vitest.config?.watch) });
-  if (admission) process.env[HELD_ENV] = '1';
+  // Queue behind other worktrees' full runs before any worker starts; focused runs stay immediate.
+  const admission = await acquireLocalTestSlot({
+    name: `${basename(vitest.config?.root ?? process.cwd())} tests`,
+    filtered: isFocusedRun(vitest.config),
+    watch: Boolean(vitest.config?.watch),
+  });
+  // Every local run marks its descendants nested, slot or not: a nested fixture Vitest must never queue behind other worktrees
+  // (it has a short spawn deadline) when its focused or timed-out parent took no slot.
+  process.env[HELD_ENV] = '1';
   const root = process.env.PORTOS_TEST_TEMP_ROOT;
   // Vitest runs global teardown before closing its worker pool. Its close hook
   // runs after pool.close(), so live runner workers are not mistaken for leaks.

@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanupRunTempRoot, setup } from './vitestTempRootSetup.js';
+import { cleanupRunTempRoot, isFocusedRun, setup } from './vitestTempRootSetup.js';
+import { admissionSkipReason } from './lib/localTestAdmission.js';
 import { killTestProcessesUnder, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { readTestProcesses } from './lib/testOwnedProcesses.js';
 
@@ -49,16 +50,34 @@ describe('vitestTempRootSetup teardown', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it('takes no admission slot for a focused or unreadable run', async () => {
+  it.each([
+    ['explicit file filters', { _cliFilters: ['some.test.js'] }],
+    ['an unreadable config', undefined],
+    ['vitest related', { _cliFilters: [], related: ['lib/x.js'] }],
+    ['--changed', { _cliFilters: [], changed: true }],
+    ['a test-name pattern', { _cliFilters: [], testNamePattern: /one/ }],
+    ['a project selection', { _cliFilters: [], project: ['capture'] }],
+  ])('treats %s as focused', (_label, config) => {
+    expect(isFocusedRun(config)).toBe(true);
+  });
+
+  it('treats a full or sharded run as unfiltered', () => {
+    expect(isFocusedRun({ _cliFilters: [], related: [], changed: false, project: [], shard: { index: 1, count: 4 } })).toBe(false);
+  });
+
+  it('marks descendants nested even when the focused run took no slot, so a nested unfiltered run never waits', async () => {
     const before = process.env.PORTOS_TEST_SLOT_HELD;
     delete process.env.PORTOS_TEST_SLOT_HELD;
     try {
-      for (const config of [{ _cliFilters: ['some.test.js'] }, undefined]) {
-        await setup({ vitest: { onClose: vi.fn(), config } });
-        expect(process.env.PORTOS_TEST_SLOT_HELD).toBeUndefined();
-      }
+      await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: ['some.test.js'] } } });
+      expect(process.env.PORTOS_TEST_SLOT_HELD).toBe('1');
+      expect(admissionSkipReason({ env: process.env })).toBe('nested run');
+      const started = Date.now();
+      await setup({ vitest: { onClose: vi.fn(), config: { _cliFilters: [] } } });
+      expect(Date.now() - started).toBeLessThan(900);
     } finally {
-      if (before !== undefined) process.env.PORTOS_TEST_SLOT_HELD = before;
+      if (before === undefined) delete process.env.PORTOS_TEST_SLOT_HELD;
+      else process.env.PORTOS_TEST_SLOT_HELD = before;
     }
   });
 

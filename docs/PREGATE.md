@@ -84,9 +84,12 @@ with macOS `lockf` on an inherited descriptor: the kernel frees the slot when
 its holder exits or is killed, so a crashed run never holds one. A waiting run
 prints how long it waited. The wait is bounded (45 minutes, override with
 `PORTOS_TEST_SLOT_WAIT_MS`); afterwards the run proceeds unqueued with a
-warning. Hosted CI (`CI` set), runs with explicit test-file filters, watch
-mode, nested runs started by a holder and hosts without `lockf` never queue.
-The shared guard slot above is separate and unchanged.
+warning. Hosted CI (`CI` set), focused runs (file filters, `related`,
+`--changed`, `-t`, `--project`; a full or sharded run still queues), watch
+mode, nested runs started by any local run (it marks its descendants whether or not it took a slot) and hosts without `lockf` never queue.
+Pregate runs its stages one after another, so a gate holds at most one test slot
+at a time and cannot deadlock on its own stages. The shared guard slot above is
+separate and unchanged.
 
 ## Interrupting pregate
 
