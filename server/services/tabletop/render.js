@@ -11,21 +11,23 @@
 
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
-import { composeTabletopRenderPrompt, tabletopRenderSize } from '../../lib/tabletop/tabletopTemplates.js';
+import { composeTabletopRenderPrompt, tabletopComponentInFlightJobId, tabletopRenderSize } from '../../lib/tabletop/tabletopTemplates.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { markComponentsRenderQueued, requireTabletopGame } from './records.js';
 
 /**
  * Which components a render request covers: an explicit id list, else all of
- * them; `onlyMissing` drops components that already have art. Components with
- * no art prompt are always skipped — there is nothing to render.
+ * them; `onlyMissing` drops components that already have art or a render
+ * already queued/running (queuing those again would duplicate jobs and
+ * orphan the active one). Components with no art prompt are always skipped —
+ * there is nothing to render.
  */
 export function selectComponentsToRender(components, { componentIds, onlyMissing = false } = {}) {
   const wanted = Array.isArray(componentIds) && componentIds.length ? new Set(componentIds) : null;
   return components.filter((c) => {
     if (wanted && !wanted.has(c.id)) return false;
     if (!c.prompt) return false;
-    if (onlyMissing && c.imageRefs.length) return false;
+    if (onlyMissing && (c.imageRefs.length || tabletopComponentInFlightJobId(c))) return false;
     return true;
   });
 }
