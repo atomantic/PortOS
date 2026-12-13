@@ -64,4 +64,26 @@ describe('GameFeedback', () => {
     expect(screen.getByText('Add a victory cue.')).toBeInTheDocument();
     expect(screen.getByText('Review the plan.')).toBeInTheDocument();
   });
+
+  it('shows the sent prompt for entries that recorded one and renders old entries without it', async () => {
+    render(
+      <GameFeedback
+        submitting={false}
+        onSubmit={vi.fn()}
+        history={[
+          { id: 'old', prompt: 'Old request.', text: 'Old answer.', providerId: 'codex', createdAt: '2026-01-01T00:00:00.000Z' },
+          {
+            id: 'new', prompt: 'New request.', text: 'New answer.', providerId: 'codex', createdAt: '2026-01-02T00:00:00.000Z',
+            sentPrompt: 'Review instructions.\n\nUSER REQUEST:\nNew request.',
+            promptAdditions: [{ id: 'review-instructions', label: 'Review instructions', text: 'Review instructions.' }],
+          },
+        ]}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByText('Old answer.')).toBeInTheDocument();
+    expect(screen.getAllByText('Added to the prompt')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: '+ Review instructions' }));
+    expect(screen.getByText('Review instructions.')).toBeInTheDocument();
+  });
 });

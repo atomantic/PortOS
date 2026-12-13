@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import {
   resolveEffectiveModel,
   runPromptThroughProvider,
@@ -49,15 +50,20 @@ async function buildGameFeedbackPrompt(game, request) {
     })),
     compiledManifest: game.compiledManifest,
   };
-  return `You are reviewing an asset bundle plan for a game project.
+  const instructions = `You are reviewing an asset bundle plan for a game project.
 
-Give concise, actionable feedback about coverage, visual/audio cohesion, missing gameplay-facing assets, and the next highest-value improvements. Do not propose implementing a game engine or changing the managed app's repository.
-
-USER REQUEST:
-${request}
-
-GAME ASSET PLAN:
-${JSON.stringify(assetSummary, null, 2)}`;
+Give concise, actionable feedback about coverage, visual/audio cohesion, missing gameplay-facing assets, and the next highest-value improvements. Do not propose implementing a game engine or changing the managed app's repository.`;
+  const plan = `GAME ASSET PLAN:\n${JSON.stringify(assetSummary, null, 2)}`;
+  // The sent text is stamped here (the runner's own stamp is then a no-op) so the
+  // stored record shows exactly what reached the model, beside the user's request.
+  return {
+    sentPrompt: withCreativeLatitude(`${instructions}\n\nUSER REQUEST:\n${request}\n\n${plan}`),
+    promptAdditions: [
+      { id: 'review-instructions', label: 'Review instructions', text: instructions },
+      { id: 'asset-plan', label: 'Game asset plan', text: plan },
+      CREATIVE_LATITUDE_ADDITION,
+    ],
+  };
 }
 
 export async function requestGameFeedback(id, { providerId, model, effort, prompt }) {
@@ -77,17 +83,20 @@ export async function requestGameFeedback(id, { providerId, model, effort, promp
   // rejects `--model gemini-3.1-pro --effort medium`. Hand-baking it (as this
   // predated #3480 doing) resolved against the provider-wide ladder only, so a
   // tier the chosen model doesn't offer produced an invocation agy refuses.
+  const { sentPrompt, promptAdditions } = await buildGameFeedbackPrompt(game, prompt);
   const run = await runPromptThroughProvider({
     provider,
     model: selectedModel ?? undefined,
     effort: effort || undefined,
-    prompt: await buildGameFeedbackPrompt(game, prompt),
+    prompt: sentPrompt,
     source: 'game-asset-feedback',
   });
   const createdAt = new Date().toISOString();
   const feedback = {
     id: `feedback-${randomUUID()}`,
     prompt,
+    sentPrompt,
+    promptAdditions,
     text: run.text,
     providerId: run.provider?.id || run.fallbackProvider?.id || provider.id,
     model: run.model || selectedModel || provider.defaultModel || null,

@@ -22,6 +22,7 @@
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
 import {
   RHYTHM_SHAPES, VOICE_LAYERS, DIRGE_RHYTHM_SHAPES,
   HARMONY_PARTS, DERIVABLE_HARMONY_PARTS,
@@ -33,12 +34,28 @@ import {
 
 // Strip dangerous control chars that would corrupt the prompt or invite
 // structure-injection (a lyric containing a fake "# Output contract" header),
-// and cap length so a giant pasted lyric can't blow the context budget.
 // Newlines and tabs are PRESERVED — lyric line breaks carry meaning here.
-const PROMPT_FIELD_MAX = 4000;
+// No length cut: route validation already bounds every field, and a cut here
+// silently drops the tail of a long score (up to SCORE_MAX_LENGTH) the model is
+// asked to harmonize.
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const clean = (v) =>
-  (typeof v === 'string' ? v.replace(CONTROL_CHARS, '').slice(0, PROMPT_FIELD_MAX) : '');
+const clean = (v) => (typeof v === 'string' ? v.replace(CONTROL_CHARS, '') : '');
+
+// Assemble a prompt from ordered blocks. A block with an `addition` id/label is
+// text PortOS added (shown as a chip beside what the user typed); a block without
+// one is the user's own words or data. Returns the exact text handed to the
+// runner (already stamped with the creative-latitude clause, which the runner
+// would otherwise add itself) and the labelled additions for SentPromptPanel.
+const assemblePrompt = (blocks) => {
+  const present = blocks.filter((b) => b.text);
+  return {
+    sentPrompt: withCreativeLatitude(present.map((b) => b.text).join('\n\n')),
+    promptAdditions: [
+      ...present.filter((b) => b.addition).map((b) => ({ ...b.addition, text: b.text })),
+      CREATIVE_LATITUDE_ADDITION,
+    ],
+  };
+};
 
 // Compact vocabulary blocks the model can choose ids from. Listing them inline
 // keeps the editor pickers and the generated ids in sync without a round-trip.
@@ -75,22 +92,28 @@ const buildGeneratePrompt = ({ title, artist, brief, mood, existing }) => {
     mood && `Mood / feel: ${mood}`,
   ].filter(Boolean).join('\n');
 
-  const existingBlock = existing
-    ? `\n\nThe user already has this draft — extend and improve it, keep what works, fill the gaps:\n${existing}`
-    : '';
-
-  return `You are an a cappella arranger and songwriter. Write a singable, original a cappella arrangement (lyrics + voice-layer plan) the user can learn and perform unaccompanied. Lean toward folk/ballad/dirge sensibilities (e.g. "500 Miles" by Peter, Paul and Mary) unless the brief says otherwise.
-
-${want || 'Write a short, mournful a cappella ballad.'}${existingBlock}
-
-# Rhythm shapes you may pick from (return the id in rhythmShapeId)
+  return assemblePrompt([
+    {
+      addition: { id: 'arranger-instructions', label: 'Arranger instructions' },
+      text: `You are an a cappella arranger and songwriter. Write a singable, original a cappella arrangement (lyrics + voice-layer plan) the user can learn and perform unaccompanied. Lean toward folk/ballad/dirge sensibilities (e.g. "500 Miles" by Peter, Paul and Mary) unless the brief says otherwise.`,
+    },
+    { text: want || 'Write a short, mournful a cappella ballad.' },
+    {
+      addition: { id: 'existing-draft', label: 'Existing draft' },
+      text: existing && `The user already has this draft — extend and improve it, keep what works, fill the gaps:\n${existing}`,
+    },
+    {
+      addition: { id: 'vocabulary', label: 'Rhythm shapes and voice layers' },
+      text: `# Rhythm shapes you may pick from (return the id in rhythmShapeId)
 ${rhythmVocab()}
 Dirge/lament shapes: ${DIRGE_RHYTHM_SHAPES.map((s) => s.id).join(', ')}.
 
 # Voice layers — return these foundation-first (melody, then bass, then the mid harmonies, then the high harmonies). Use the id when it matches.
-${layerVocab()}
-
-# Output contract
+${layerVocab()}`,
+    },
+    {
+      addition: { id: 'output-contract', label: 'Output contract' },
+      text: `# Output contract
 Return ONLY a JSON object (no prose, no markdown fence) with this shape:
 {
   "title": "string",
@@ -103,7 +126,9 @@ Return ONLY a JSON object (no prose, no markdown fence) with this shape:
   "sections": [ { "label": "Verse 1", "lyrics": "..." } ],   // max ${SECTIONS_MAX}
   "layers":   [ { "id": "melody", "label": "Melody", "part": "Soprano/Tenor", "notes": "learning notes — intervals, entrances, breaths" } ]  // max ${LAYERS_MAX}
 }
-Keep lyrics original (do not reproduce copyrighted lyrics verbatim). Each string field under ${FIELD_MAX_LENGTH} characters.`;
+Keep lyrics original (do not reproduce copyrighted lyrics verbatim). Each string field under ${FIELD_MAX_LENGTH} characters.`,
+    },
+  ]);
 };
 
 /**
@@ -117,7 +142,7 @@ export async function generateRound({ title, artist, brief, mood, existingRound,
   assertProvider(provider, { message: 'No AI provider available for song generation', code: 'NO_PROVIDER' });
 
   const existing = existingRound ? summarizeSongForPrompt(existingRound) : '';
-  const prompt = buildGeneratePrompt({
+  const { sentPrompt: prompt, promptAdditions } = buildGeneratePrompt({
     title: clean(title), artist: clean(artist), brief: clean(brief), mood: clean(mood), existing,
   });
 
@@ -134,7 +159,7 @@ export async function generateRound({ title, artist, brief, mood, existingRound,
   }
   const { id: _drop, createdAt: _c, updatedAt: _u, ...fields } = song;
   console.log(`🎵 Generated song "${fields.title}" via ${provider.id}/${ranModel || 'default'}`);
-  return { song: fields, llm: { provider: provider.id, model: ranModel || null } };
+  return { song: fields, llm: { provider: provider.id, model: ranModel || null }, sentPrompt: prompt, promptAdditions };
 }
 
 // --- Evaluate --------------------------------------------------------------
@@ -260,18 +285,22 @@ const isDerivedPartsShape = (o) =>
 const buildDerivePrompt = ({ song, parts }) => {
   const key = clean(song.key) || 'C major';
   const baseScore = clean(song.score);
-  return `You are an a cappella arranger building a layered folk vocal stack (think a sparse, TikTok-style harmony build, NOT a dense chorale). Given a base MELODY in PortOS lead-sheet notation, write singable HARMONY parts that stack with it.
+  return assemblePrompt([
+    {
+      addition: { id: 'arranger-instructions', label: 'Arranger instructions and notation format' },
+      text: `You are an a cappella arranger building a layered folk vocal stack (think a sparse, TikTok-style harmony build, NOT a dense chorale). Given a base MELODY in PortOS lead-sheet notation, write singable HARMONY parts that stack with it.
 
 # Format (the melody below uses it; your output must too)
-${LEAD_SHEET_SPEC}
-
-# Base melody — key: ${key}
-${baseScore}
-
-# Parts to write (low → high)
-${partsBrief(parts)}
-
-# How to voice each part — CHORD-TONE, not parallel
+${LEAD_SHEET_SPEC}`,
+    },
+    { text: `# Base melody — key: ${key}\n${baseScore}` },
+    {
+      addition: { id: 'parts-to-write', label: 'Parts to write' },
+      text: `# Parts to write (low → high)\n${partsBrief(parts)}`,
+    },
+    {
+      addition: { id: 'voicing-rules', label: 'Voicing and output rules' },
+      text: `# How to voice each part — CHORD-TONE, not parallel
 - For each chord symbol ([G], [Em], [C], [Am7], [D7] …), spell its chord tones, then give each voice a chord tone from that chord, picking the octave that fits the voice's range. This vertical chord-tone map is the goal — NOT tracking the melody a fixed interval away.
 - DO NOT move every voice in parallel with the melody. Parallel 3rds/6ths under every syllable sound like a MIDI choir. Instead: favour COMMON TONES held across a chord change, and move by the smallest step when the chord changes (smooth voice leading).
 - SUSTAIN. A harmony voice should usually hold one chord tone per chord (whole/half notes) rather than singing every melodic syllable. It does NOT need the melody's rhythm or every lyric — use long notes and rests.
@@ -283,16 +312,20 @@ ${partsBrief(parts)}
 # Output rules
 - Same number of measures as the melody, same key signature, same time and tempo headers. Use "clef: bass" for the bass part and "clef: treble" for the others.
 - Carry the chord symbols ([G] …) on each part's downbeats so it is readable on its own.
-- Lyrics are optional on harmony parts — a sustained note can carry the bar's lead word (or none). Do not force a syllable onto every note.
-
-# Output contract
+- Lyrics are optional on harmony parts — a sustained note can carry the bar's lead word (or none). Do not force a syllable onto every note.`,
+    },
+    {
+      addition: { id: 'output-contract', label: 'Output contract' },
+      text: `# Output contract
 Return ONLY a JSON object (no prose, no markdown fence):
 {
   "parts": [
     { "id": "bass", "score": "clef: bass\\nkey: ${key.split(/\\s/)[0]}\\ntime: 4/4\\ntempo: 68\\n\\n| ... |" }
   ]
 }
-Include exactly one entry per requested part id, each a complete lead-sheet string (headers + measures). Each score under ${SCORE_MAX_LENGTH} characters.`;
+Include exactly one entry per requested part id, each a complete lead-sheet string (headers + measures). Each score under ${SCORE_MAX_LENGTH} characters.`,
+    },
+  ]);
 };
 
 // Project the model's parts onto the canonical scorePart shape. Matches each
@@ -342,7 +375,7 @@ export async function deriveRoundParts({ song, partIds, providerId, model } = {}
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'No AI provider available to derive parts', code: 'NO_PROVIDER' });
 
-  const prompt = buildDerivePrompt({ song, parts });
+  const { sentPrompt: prompt, promptAdditions } = buildDerivePrompt({ song, parts });
   const { text: raw, model: ranModel } = await runPromptThroughProvider({
     provider, model: selectedModel, prompt, source: 'song-derive-parts',
   });
@@ -353,5 +386,5 @@ export async function deriveRoundParts({ song, partIds, providerId, model } = {}
     throw new ServerError('The AI returned no usable harmony parts. Try a different model or rerun.', { status: 502, code: 'LLM_EMPTY' });
   }
   console.log(`🎶 Derived ${scoreParts.length} harmony part(s) for "${clean(song.title) || song.id}" via ${provider.id}/${ranModel || 'default'}`);
-  return { scoreParts, llm: { provider: provider.id, model: ranModel || null } };
+  return { scoreParts, llm: { provider: provider.id, model: ranModel || null }, sentPrompt: prompt, promptAdditions };
 }

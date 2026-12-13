@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { Music2, Plus, Trash2, Wand2, Loader2, ChevronDown, ChevronRight, AlertTriangle } from '../icons';
 import toast from '../ui/Toast';
 import ScoreSheet from './ScoreSheet.jsx';
+import SentPromptPanel from '../media/SentPromptPanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { deriveRoundParts } from '../../services/apiRounds.js';
@@ -40,6 +41,7 @@ const ROLE_OPTIONS = HARMONY_PARTS.filter((p) => p.derivable);
 export default function SongScoreParts({ songId, baseScore = '', baseDirty = false, scoreParts = [], onChange }) {
   const [deriving, setDeriving] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [sent, setSent] = useState(null); // { sentPrompt, additions } of the last derive run
 
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
@@ -68,6 +70,7 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
       .catch((err) => { toast.error(err?.message || 'Could not derive harmony parts'); return null; });
     setDeriving(false);
     if (!data?.scoreParts?.length) return;
+    setSent({ sentPrompt: data.sentPrompt, additions: data.promptAdditions || [] });
     // Merge by role: a derived part replaces an existing part of the same role
     // (re-deriving updates in place); roles not present yet are appended. Parts
     // with no role (hand-added/custom) are never clobbered.
@@ -122,6 +125,11 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
       </p>
 
       {hasBase && <DefaultModelRunsOn label="Derive with" className="mb-2" />}
+      {sent && (
+        <div className="mb-2 text-xs">
+          <SentPromptPanel sentPrompt={sent.sentPrompt} additions={sent.additions} alwaysShowFull />
+        </div>
+      )}
 
       {!hasBase && (
         <p className="text-xs text-gray-500">Add a base melody in the Sheet music editor above, then derive or add harmony parts.</p>

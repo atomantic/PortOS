@@ -93,6 +93,17 @@ describe('requestGameFeedback', () => {
     expect(result.game.feedbackHistory).toHaveLength(1);
   });
 
+  it('stores the exact sent prompt and its labelled additions on the history entry', async () => {
+    const result = await requestGameFeedback('game-1', { providerId: 'codex', prompt: 'Review the bundle.' });
+    const sent = runPromptThroughProvider.mock.calls[0][0].prompt;
+    expect(result.feedback.sentPrompt).toBe(sent);
+    expect(result.game.feedbackHistory[0].sentPrompt).toBe(sent);
+    expect(sent).toContain('USER REQUEST:\nReview the bundle.');
+    expect(result.feedback.promptAdditions.map((a) => a.id)).toEqual(['review-instructions', 'asset-plan', 'creative-latitude']);
+    for (const addition of result.feedback.promptAdditions) expect(sent).toContain(addition.text);
+    expect(result.feedback.prompt).toBe('Review the bundle.');
+  });
+
   it('does not silently substitute a different provider', async () => {
     getProviderById.mockResolvedValueOnce(null);
     await expect(requestGameFeedback('game-1', {

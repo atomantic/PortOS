@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Sparkles, Wand2, ClipboardCheck, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { generateRoundFor, evaluateRound } from '../../services/apiRounds.js';
+import SentPromptPanel from '../media/SentPromptPanel';
 
 const scoreColor = (n) => {
   if (n == null) return 'text-gray-400';
@@ -30,6 +31,7 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
   const [mood, setMood] = useState('');
   const [busy, setBusy] = useState(null); // 'generate' | 'expand' | 'evaluate' | null
   const [verdict, setVerdict] = useState(null);
+  const [sent, setSent] = useState(null); // { prompt, sentPrompt, additions } of the last generate run
 
   const runGenerate = async (expandExisting) => {
     setBusy(expandExisting ? 'expand' : 'generate');
@@ -40,6 +42,11 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
     ).catch((err) => { toast.error(err?.message || 'Generation failed'); return null; });
     setBusy(null);
     if (!data?.song) return;
+    setSent({
+      prompt: [brief.trim(), mood.trim()].filter(Boolean).join('\n'),
+      sentPrompt: data.sentPrompt,
+      additions: data.promptAdditions || [],
+    });
     // The server already folded the prior draft in when expandExisting was set,
     // so the parent just applies the returned fields either way.
     onApplyGenerated(data.song);
@@ -93,6 +100,12 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
         Generate writes a full draft into the editor; Expand builds on what you have. Both replace the
         draft below — review and <strong>Save</strong> to keep. Evaluation is read-only.
       </p>
+
+      {sent && (
+        <div className="text-xs">
+          <SentPromptPanel prompt={sent.prompt} sentPrompt={sent.sentPrompt} additions={sent.additions} />
+        </div>
+      )}
 
       {verdict && (
         <div className="border-t border-port-border pt-3 space-y-3">

@@ -4,6 +4,7 @@ import { MessageSquareText, Send } from '../icons';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { formatDateShort } from '../../lib/formatters.js';
+import SentPromptPanel from '../media/SentPromptPanel';
 
 const FEEDBACK_LIMIT = 4000;
 
@@ -72,6 +73,10 @@ export default function GameFeedback({ history, submitting, onSubmit }) {
                 <span>· {formatDateShort(entry.createdAt)}</span>
               </div>
               <p className="mb-2 text-xs italic text-gray-400">{entry.prompt}</p>
+              {/* Entries saved before sent prompts were recorded carry no sentPrompt; the panel renders nothing for them. */}
+              <div className="mb-2 text-xs">
+                <SentPromptPanel prompt={entry.prompt} sentPrompt={entry.sentPrompt} additions={entry.promptAdditions || []} />
+              </div>
               <p className="whitespace-pre-wrap text-sm leading-6 text-gray-200">{entry.text}</p>
             </article>
           ))}
