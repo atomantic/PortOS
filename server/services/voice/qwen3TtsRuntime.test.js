@@ -144,6 +144,41 @@ describe('qwen3TtsRuntime', () => {
     });
   });
 
+  it('returns an unavailable status without spawning for a cancelled probe with no error message', async () => {
+    const controller = new AbortController();
+    controller.abort(null);
+
+    await expect(getQwen3RuntimeStatus('fixture-python', { signal: controller.signal })).resolves.toMatchObject({
+      ok: false,
+      error: 'Qwen3 runtime did not complete',
+    });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('bounds a timed-out probe when a pipe prevents close even after SIGKILL', async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: null, signalCode: null, kill: vi.fn(),
+      });
+      spawn.mockReturnValue(child);
+      const probe = getQwen3RuntimeStatus('fixture-python');
+
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      await expect(probe).resolves.toMatchObject({ ok: false, error: 'Qwen3 runtime timed out' });
+      child.emit('close', null, 'SIGKILL');
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
+
   it('keeps training unavailable when inference is ready but the runner names no adapter', async () => {
     runnerResponse({ ok: true, models: {}, training_adapter: null });
     expect(await getQwen3RuntimeStatus()).toMatchObject({ ok: true, trainingAdapter: null });
