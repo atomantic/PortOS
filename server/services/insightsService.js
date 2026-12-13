@@ -289,7 +289,7 @@ export async function getGenomeHealthCorrelations() {
     new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     new Date().toISOString().slice(0, 10)
   ).catch(() => null);
-  if (appleHealthData) sources.push('Apple Health');
+  if (hasAppleHealthData(appleHealthData?.dailyData)) sources.push('Apple Health');
 
   const totalMarkers = Object.values(savedMarkers).length;
   const matchedMarkers = activeMarkers.length;
@@ -446,7 +446,7 @@ function buildGenomeSection(genomeCorrResult) {
     .filter(c => c.markers.length > 0)
     .map(c => {
       const markers = c.markers
-        .map(m => `${m.name ?? m.gene} (${[m.genotype, m.status].filter(Boolean).join(', ')})`)
+        .map(m => `${m.name ?? m.gene} (${[m.genotype, m.confidence?.label ?? m.status].filter(Boolean).join(', ')})`)
         .join('; ');
       // Matched blood values depend on the category only, so list them once.
       const blood = (c.markers[0].matchedBloodValues ?? [])
@@ -457,21 +457,24 @@ function buildGenomeSection(genomeCorrResult) {
   return lines.length ? `GENOME HEALTH MARKERS:\n${lines.join('\n')}` : null;
 }
 
-/** Compact 90-day Apple Health summary; each figure is omitted when absent. */
+/** Compact 90-day Apple Health summary; each figure carries its own day count and is omitted when absent. */
 function buildAppleHealthSection(dailyData) {
   if (!hasAppleHealthData(dailyData)) return null;
   const figure = (label, key, unit = '') => {
-    const values = dailyData.map(d => d[key]).filter(v => Number.isFinite(v));
-    return values.length ? `- ${label}: ${Math.round(mean(values) * 10) / 10}${unit}` : null;
+    const values = dailyData.map(d => d?.[key]).filter(v => Number.isFinite(v));
+    if (!values.length) return null;
+    const n = values.length;
+    return `- ${label}: ${Math.round(mean(values) * 10) / 10}${unit} (${n} day${n === 1 ? '' : 's'})`;
   };
   const lines = [
-    `- Days with data: ${dailyData.length} (last 90 days)`,
     figure('Mean daily steps', 'steps'),
+    figure('Mean heart rate', 'hr', ' bpm'),
     figure('Mean resting heart rate', 'restingHr', ' bpm'),
     figure('Mean HRV (SDNN)', 'hrv', ' ms'),
-    figure('Mean alcohol on logged days', 'alcoholGrams', ' g')
+    figure('Mean alcohol on logged days', 'alcoholGrams', ' g'),
+    figure('Mean nicotine on logged days', 'nicotineMg', ' mg')
   ].filter(Boolean);
-  return `APPLE HEALTH (last 90 days):\n${lines.join('\n')}`;
+  return lines.length ? `APPLE HEALTH (last 90 days):\n${lines.join('\n')}` : null;
 }
 
 /**
