@@ -852,3 +852,11 @@ export const catalogDesignRenderSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('age'), note: designText(DESIGN_NOTE_MAX).optional(), baseImageFile: designImageFile,
     count: z.number().int().min(1).max(DESIGN_MAX_TAKES).default(4), formId: z.string().trim().regex(FORM_ID_PATTERN) }).strict(),
 ]);
+
+// A personal idea rating and readiness decision, saved independently of any assessment.
+export const catalogIdeaRatingSchema = z.object({
+  rating: z.number().int().min(1).max(5).nullable(),
+  ready: z.boolean(),
+}).strict();
+
+export const catalogIdeaReviewBatchSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200) }).strict();

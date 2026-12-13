@@ -507,7 +507,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     },
   },
   'catalog:idea-review-changed': {
-    direction: 'server-to-client', summary: 'A local Creative Catalog idea assessment finished; refetch the authenticated review.',
+    direction: 'server-to-client', summary: 'A Creative Catalog idea assessment was queued or finished; refetch the authenticated review.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   },
   'voice-designs:changed': {

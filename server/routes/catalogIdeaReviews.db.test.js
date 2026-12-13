@@ -9,10 +9,14 @@ import { SPLASH_ORIGIN, SPLASH_MODEL } from '../lib/splashRuntime.js';
 import { checkQueuedIdeaReviews } from '../services/catalog/ideaReviews.js';
 import { getProviderById } from '../services/provider/providers.js';
 import { runPromptThroughProvider } from '../services/promptRunner.js';
+import { probeSplashEndpoint } from '../lib/splashProbe.js';
+import { emitToOperators } from '../services/socketIo.js';
 import ingredients from './catalogIngredients.js';
 
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
+vi.mock('../lib/splashProbe.js', () => ({ probeSplashEndpoint: vi.fn() }));
+vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn() }));
 const runAdmitted = vi.hoisted(() => vi.fn((_kind, _label, run) => run()));
 vi.mock('../lib/maintenanceAdmission.js', () => ({
   maintenance: { held: () => false, run: runAdmitted },
@@ -20,6 +24,9 @@ vi.mock('../lib/maintenanceAdmission.js', () => ({
 }));
 
 const id = `idea-test-${randomUUID()}`;
+const fenced = `idea-test-fenced-${randomUUID()}`;
+const survivor = `idea-test-survivor-${randomUUID()}`;
+const operation = `idea-test-op-${randomUUID()}`;
 const route = `/api/catalog/ingredients/${id}/idea-review`;
 const app = express();
 app.use(express.json());
@@ -36,9 +43,18 @@ beforeAll(async () => {
   await ensureSchema();
   await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'idea', 'Moon pier', $2::jsonb)",
     [id, toPgJson({ summary: 'A carpenter builds a pier that only appears at low tide.' })]);
+  for (const ideaId of [fenced, survivor]) {
+    await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'idea', 'Fenced idea', $2::jsonb)",
+      [ideaId, toPgJson({ summary: 'An identity merge is still being coordinated.' })]);
+  }
+  // A prepared identity operation fences both records until it completes.
+  await query(`INSERT INTO catalog_identity_operations (id, source_id, survivor_id, source_owner, survivor_owner, local_owner, state, plan, plan_hash)
+    VALUES ($1, $2, $3, 'idea-test-local', 'idea-test-peer', 'idea-test-local', 'prepared', '{}'::jsonb, 'fixture')`,
+  [operation, fenced, survivor]);
 });
 afterAll(async () => {
-  await query('DELETE FROM catalog_ingredients WHERE id = $1', [id]);
+  await query('DELETE FROM catalog_identity_operations WHERE id = $1', [operation]);
+  await query('DELETE FROM catalog_ingredients WHERE id = ANY($1::text[])', [[id, fenced, survivor]]);
   await close();
 });
 
@@ -54,11 +70,21 @@ describe('Catalog idea assessment', () => {
 
     getProviderById.mockResolvedValue(provider);
     const batch = '/api/catalog/ideas/review-queue';
-    const queue = await expectStatus(request(app).post(batch).send({ ids: [id, id, 'idea-absent'] }), 202);
-    expect(queue.body).toEqual({ queued: 1, alreadyCurrent: 0, skipped: 1 });
+    await expectStatus(request(app).put(`/api/catalog/ingredients/${fenced}/idea-review`).send({ rating: 2, ready: false }), 409);
+    await expectStatus(request(app).post(`/api/catalog/ingredients/${fenced}/idea-review/queue`).send({}), 409);
+    const queue = await expectStatus(request(app).post(batch).send({ ids: [id, id, 'idea-absent', fenced] }), 202);
+    expect(queue.body).toEqual({ queued: 1, alreadyCurrent: 0, skipped: 2 });
+    expect(emitToOperators).toHaveBeenCalledExactlyOnceWith('catalog:idea-review-changed', { id });
     const duplicate = await expectStatus(request(app).post(batch).send({ ids: [id] }), 202);
     expect(duplicate.body).toEqual({ queued: 0, alreadyCurrent: 1, skipped: 0 });
 
+    // Splash serving another model (or stopped) leaves the job queued rather than failed.
+    probeSplashEndpoint.mockResolvedValue({ state: 'external', model: 'another-model' });
+    await checkQueuedIdeaReviews();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ status: 'queued', waitingForInkling: true });
+
+    probeSplashEndpoint.mockResolvedValue({ state: 'external', model: SPLASH_MODEL });
     const assessment = { score: 5, ready: false, rationale: 'Strong premise; missing stakes.', nextStep: 'Try one detail the tides put at risk.' };
     runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(assessment) });
     await checkQueuedIdeaReviews();

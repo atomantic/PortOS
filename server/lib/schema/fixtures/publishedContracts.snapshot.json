@@ -5208,7 +5208,7 @@
   },
   "catalog:idea-review-changed": {
    "direction": "server-to-client",
-   "summary": "A local Creative Catalog idea assessment finished; refetch the authenticated review.",
+   "summary": "A Creative Catalog idea assessment was queued or finished; refetch the authenticated review.",
    "payloadSchema": {
     "type": "object",
     "required": [

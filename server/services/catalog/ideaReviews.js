@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 import { query } from '../../lib/db.js';
+import { probeSplashEndpoint } from '../../lib/splashProbe.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
@@ -10,11 +11,7 @@ import { isSplashApiPreset, splashPresetOffersInkling, SPLASH_API_PRESET_ID } fr
 import { emitToOperators } from '../socketIo.js';
 import { getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
-
-export const ideaRatingInput = z.object({
-  rating: z.number().int().min(1).max(5).nullable(),
-  ready: z.boolean(),
-}).strict();
+import { assertCatalogIdentityWritable, getCatalogIdentityAccessForIds } from '../catalogDB/identityAccess.js';
 
 const assessment = z.object({
   score: z.number().int().min(1).max(5),
@@ -42,8 +39,6 @@ export function parseIdeaAssessment(text) {
   return assessment.parse(JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i, '$1')));
 }
 
-export const ideaReviewBatchInput = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200) }).strict();
-
 async function idea(id) {
   const { rows: [row] } = await query(
     "SELECT id, name, payload FROM catalog_ingredients WHERE id = $1 AND type = 'idea' AND NOT deleted", [id],
@@ -52,20 +47,34 @@ async function idea(id) {
   return row;
 }
 
+// Splash serves one model at a time; a queued job waits until it serves Inkling.
+async function inklingServed() {
+  const probe = await probeSplashEndpoint(SPLASH_MODEL).catch(() => null);
+  return probe?.state === 'external' && probe.model === SPLASH_MODEL;
+}
+
 export async function getIdeaReview(id) {
   const input = buildIdeaReviewInput(await idea(id));
   const { rows: [saved] } = await query(
     'SELECT rating, ready, digest, status, result FROM catalog_idea_reviews WHERE ingredient_id = $1', [id],
   );
+  const status = saved?.digest && saved.digest !== input.digest ? 'stale' : (saved?.status ?? null);
   return {
     rating: saved?.rating ?? null, ready: saved?.ready ?? false,
     assessment: saved?.result ?? null,
-    status: saved?.digest && saved.digest !== input.digest ? 'stale' : (saved?.status ?? null),
+    status,
+    // Only a queued job waits on the runtime, so only then is it worth probing.
+    waitingForInkling: status === 'queued' ? !await inklingServed() : false,
   };
 }
 
-export async function saveIdeaRating(id, { rating, ready }) {
+async function writableIdea(id) {
   await idea(id);
+  await assertCatalogIdentityWritable(id);
+}
+
+export async function saveIdeaRating(id, { rating, ready }) {
+  await writableIdea(id);
   await query(`INSERT INTO catalog_idea_reviews (ingredient_id, rating, ready) VALUES ($1, $2, $3)
     ON CONFLICT (ingredient_id) DO UPDATE SET rating = EXCLUDED.rating, ready = EXCLUDED.ready`, [id, rating, ready]);
   return getIdeaReview(id);
@@ -88,18 +97,21 @@ async function requireInklingProvider() {
 
 async function enqueueReviews(inputs) {
   if (!inputs.length) return 0;
-  const { rowCount } = await query(`INSERT INTO catalog_idea_reviews (ingredient_id, digest, status, requested_at)
+  const { rows } = await query(`INSERT INTO catalog_idea_reviews (ingredient_id, digest, status, requested_at)
     SELECT id, digest, 'queued', now() FROM unnest($1::text[], $2::text[]) AS selected(id, digest)
     ON CONFLICT (ingredient_id) DO UPDATE
     SET digest = EXCLUDED.digest, status = 'queued', requested_at = now(), result = NULL
     WHERE catalog_idea_reviews.digest IS DISTINCT FROM EXCLUDED.digest
-      OR catalog_idea_reviews.status IN ('failed', 'stale')`,
+      OR catalog_idea_reviews.status IN ('failed', 'stale')
+    RETURNING ingredient_id`,
   [inputs.map(item => item.id), inputs.map(item => item.digest)]);
-  return rowCount;
+  for (const { ingredient_id: id } of rows) emitToOperators('catalog:idea-review-changed', { id });
+  return rows.length;
 }
 
 export async function queueIdeaReview(id) {
   const input = buildIdeaReviewInput(await idea(id));
+  await assertCatalogIdentityWritable(id);
   if (!canAssess(input)) {
     throw new ServerError('Add idea text, or shorten it before requesting an assessment.', { status: 400 });
   }
@@ -114,7 +126,9 @@ export async function queueSelectedIdeaReviews(ids) {
   const { rows } = await query(
     "SELECT id, name, payload FROM catalog_ingredients WHERE id = ANY($1::text[]) AND type = 'idea' AND NOT deleted", [uniqueIds],
   );
-  const inputs = rows.map(row => ({ id: row.id, ...buildIdeaReviewInput(row) })).filter(canAssess);
+  const access = await getCatalogIdentityAccessForIds(rows.map(row => row.id));
+  const inputs = rows.filter(row => access.get(row.id)?.writable !== false)
+    .map(row => ({ id: row.id, ...buildIdeaReviewInput(row) })).filter(canAssess);
   const queued = await enqueueReviews(inputs);
   return { queued, alreadyCurrent: inputs.length - queued, skipped: uniqueIds.length - inputs.length };
 }
@@ -132,7 +146,7 @@ export async function checkQueuedIdeaReviews() {
     const { maintenance, isMaintenanceHold } = await import('../../lib/maintenanceAdmission.js');
     if (maintenance.held()) return;
     const provider = await inklingProvider();
-    if (!provider) return;
+    if (!provider || !await inklingServed()) return;
     // A hold that lands after the check refuses admission; the job stays queued for the next tick.
     await maintenance.run('provider', 'Catalog idea assessment', async () => {
       const input = buildIdeaReviewInput(job);

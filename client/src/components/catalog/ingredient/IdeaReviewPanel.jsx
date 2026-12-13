@@ -1,73 +1,83 @@
-import { useEffect, useId, useState } from 'react';
-import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../../server/lib/navManifest.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getCatalogIdeaReview, queueCatalogIdeaReview, saveCatalogIdeaRating } from '../../../services/apiCatalog';
 
-export default function IdeaReviewPanel({ id }) {
+const REVIEW_EVENTS = ['catalog:idea-review-changed'];
+const RUNTIMES_PATH = '/models/llms-runtimes';
+
+// `revision` changes when the idea's saved text changes, so a shown assessment is revalidated.
+export default function IdeaReviewPanel({ id, revision }) {
   const ratingId = useId();
-  const [review, setReview] = useState(null);
-  const [rating, setRating] = useState(null);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState(null);
+  // Unsaved rating/readiness edits; null until the owner changes a control.
+  const [draft, setDraft] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [pending, setPending] = useState(false);
-  const [reload, setReload] = useState(0);
+  const { data: review, error: loadError, refetch, updateData } = useSocketResource(
+    ({ signal }) => getCatalogIdeaReview(id, { silent: true, signal }),
+    { events: REVIEW_EVENTS, resourceKey: id, matchesEvent: event => event?.id === id },
+  );
 
+  const seenRevision = useRef(revision);
   useEffect(() => {
-    let alive = true;
-    const controller = new AbortController();
-    getCatalogIdeaReview(id, { silent: true, signal: controller.signal }).then(data => {
-      if (!alive) return;
-      setReview(data);
-      setRating(data.rating);
-      setReady(data.ready);
-    }).catch(err => { if (alive) setError(err.message); });
-    return () => { alive = false; controller.abort(); };
-  }, [id, reload]);
+    if (seenRevision.current === revision) return;
+    seenRevision.current = revision;
+    refetch();
+  }, [revision, refetch]);
 
-  const isQueued = review?.status === 'queued';
-  function refreshAssessment() {
-    getCatalogIdeaReview(id, { silent: true })
-      .then(data => setReview(previous => previous && { ...previous, status: data.status, assessment: data.assessment }))
-      .catch(err => setError(err.message));
-  }
-  useSocketEvent('catalog:idea-review-changed', event => {
-    if (event?.id === id) refreshAssessment();
-  }, { reconcile: refreshAssessment });
+  const rating = draft ? draft.rating : review?.rating ?? null;
+  const ready = draft ? draft.ready : review?.ready ?? false;
+  const editDraft = change => setDraft({ rating, ready, ...change });
 
-  async function act(action) {
+  async function act(action, { keepsDraft = true } = {}) {
     setPending(true);
-    setError(null);
+    setActionError(null);
     try {
-      setReview(await action());
+      updateData(await action());
+      if (!keepsDraft) setDraft(null);
     } catch (err) {
-      setError(err.message);
+      setActionError(err.message);
     } finally {
       setPending(false);
+      // The worker may have settled while this request was in flight; reconcile after it.
+      refetch();
     }
   }
 
+  const error = actionError ?? (!review && loadError ? loadError.message : null);
   return <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
     <h2 className="font-semibold">Idea review</h2>
     {error && <p role="alert">{error}</p>}
-    {!review ? (error ? <button type="button" onClick={() => { setError(null); setReload(n => n + 1); }}>Retry</button>
+    {!review ? (loadError ? <button type="button" className="bg-port-bg border border-port-border rounded px-3 py-1"
+      onClick={refetch}>Retry</button>
       : <p>Loading idea review…</p>) : <>
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor={ratingId}>Your rating</label>
         <select id={ratingId} className="bg-port-bg border border-port-border rounded px-2 py-1"
-          value={rating ?? ''} disabled={pending} onChange={event => setRating(event.target.value ? Number(event.target.value) : null)}>
+          value={rating ?? ''} disabled={pending} onChange={event => editDraft({ rating: event.target.value ? Number(event.target.value) : null })}>
           <option value="">Not rated</option>
           {[1, 2, 3, 4, 5].map(score => <option value={score} key={score}>{score} / 5</option>)}
         </select>
         <label className="flex items-center gap-2"><input type="checkbox" checked={ready} disabled={pending}
-          onChange={event => setReady(event.target.checked)} /> Ready for development</label>
+          onChange={event => editDraft({ ready: event.target.checked })} /> Ready for development</label>
         <button type="button" className="bg-port-bg border border-port-border rounded px-3 py-1 disabled:opacity-50"
           disabled={pending || (rating === review.rating && ready === review.ready)}
-          onClick={() => act(() => saveCatalogIdeaRating(id, { rating, ready }, { silent: true }))}>
+          onClick={() => act(() => saveCatalogIdeaRating(id, { rating, ready }, { silent: true }), { keepsDraft: false })}>
           Save rating
         </button>
       </div>
       <div className="border-t border-port-border pt-3 space-y-2">
         <h3 className="font-medium">Local Inkling assessment</h3>
-        {isQueued ? <p role="status">Queued. Inkling assesses the last saved text when the local model is available.</p> : <>
+        {review.status === 'queued' ? <div role="status" className="space-y-1">
+          <p>Queued. Inkling assesses the last saved text when the local model is available.</p>
+          {review.waitingForInkling && <p>
+            Waiting for Splash to serve Inkling 2 Mini. Start it in{' '}
+            <Link to={RUNTIMES_PATH} className="text-port-accent hover:underline">
+              {getNavPageForPath(RUNTIMES_PATH)?.breadcrumb || 'Runtimes'}
+            </Link>.
+          </p>}
+        </div> : <>
           {review.status === 'stale' && <p>The idea changed. Request a new assessment.</p>}
           {review.status === 'failed' && <p>Inkling couldn’t assess this idea. Check that Splash is running, then retry.</p>}
           {review.status === 'reviewed' && review.assessment ? <div className="space-y-1">

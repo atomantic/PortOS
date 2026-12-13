@@ -238,7 +238,7 @@ function IngredientEditor() {
         )}
 
         {activeTab === 'profile' && record.type === 'idea' && !identityReadOnly &&
-          <IdeaReviewPanel key={record.id} id={record.id} />}
+          <IdeaReviewPanel key={record.id} id={record.id} revision={record.updatedAt} />}
 
         {activeTab === 'profile' && (
           <CatalogMergePanel record={record}

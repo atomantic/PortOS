@@ -484,7 +484,7 @@ export default function Catalog() {
       const result = await queueSelectedCatalogIdeaReviews(selectedIdeas.map(item => item.id), { silent: true });
       const parts = [`Queued ${result.queued} for local Inkling`];
       if (result.alreadyCurrent) parts.push(`${result.alreadyCurrent} already current or queued`);
-      if (result.skipped) parts.push(`${result.skipped} skipped (no usable idea text)`);
+      if (result.skipped) parts.push(`${result.skipped} skipped (not an editable idea, no text, or too long)`);
       toast.success(parts.join(' · '));
     } catch (error) {
       toast.error(error.message || 'Could not queue selected ideas.');

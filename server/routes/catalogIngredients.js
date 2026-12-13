@@ -18,6 +18,7 @@ import {
   catalogEmbeddingsBackfillSchema, catalogRevisionQuerySchema, catalogRelatedImagesQuerySchema,
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
+  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -38,17 +39,16 @@ router.get('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
   res.json(await (await ideaReviews()).getIdeaReview(req.params.id));
 }));
 router.put('/ingredients/:id/idea-review', asyncHandler(async (req, res) => {
-  const { ideaRatingInput, saveIdeaRating } = await ideaReviews();
-  res.json(await saveIdeaRating(req.params.id, validateRequest(ideaRatingInput, req.body)));
+  const rating = validateRequest(catalogIdeaRatingSchema, req.body);
+  res.json(await (await ideaReviews()).saveIdeaRating(req.params.id, rating));
 }));
 router.post('/ingredients/:id/idea-review/queue', asyncHandler(async (req, res) => {
   res.status(202).json(await (await ideaReviews()).queueIdeaReview(req.params.id));
 }));
 
 router.post('/ideas/review-queue', asyncHandler(async (req, res) => {
-  const { ideaReviewBatchInput, queueSelectedIdeaReviews } = await ideaReviews();
-  const { ids } = validateRequest(ideaReviewBatchInput, req.body);
-  res.status(202).json(await queueSelectedIdeaReviews(ids));
+  const { ids } = validateRequest(catalogIdeaReviewBatchSchema, req.body);
+  res.status(202).json(await (await ideaReviews()).queueSelectedIdeaReviews(ids));
 }));
 
 // Tag-picker autocomplete. `?q=` does a prefix-then-substring match on the
