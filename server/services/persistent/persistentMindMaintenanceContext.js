@@ -33,7 +33,7 @@ function watchdogProjection(receipt, appIds, now) {
   const apps = (receipt.apps || []).filter(app => appIds.includes(app.appId));
   const decisions = (receipt.decisions || []).filter(item => appIds.includes(item.appId));
   const truncated = apps.length > 10 || decisions.length > 10
-    || apps.some(app => (app.pullRequests || []).filter(pr => ['eligible', 'unknown', 'blocked'].includes(pr.disposition)).length > 5);
+    || apps.some(app => (app.pullRequests || []).filter(pr => ['idle', 'unknown', 'blocked'].includes(pr.disposition)).length > 5);
   const recovery = scopedRecovery(receipt, appIds);
   return {
     state: 'available', observedAt: receipt.checkedAt, receiptId: receipt.id,
@@ -42,7 +42,7 @@ function watchdogProjection(receipt, appIds, now) {
     apps: apps.slice(0, 10).map(app => ({ appId: app.appId, complete: app.complete,
       blockers: app.blockers, pullRequests: counts(app.pullRequests || []), issues: counts(app.issues || []),
       candidateSelectionLimited: app.candidateSelectionLimited === true,
-      unresolved: (app.pullRequests || []).filter(pr => ['eligible', 'unknown', 'blocked'].includes(pr.disposition))
+      unresolved: (app.pullRequests || []).filter(pr => ['idle', 'unknown', 'blocked'].includes(pr.disposition))
         .slice(0, 5).map(pr => ({ number: pr.number, state: pr.disposition,
           observedAgeMs: Number.isFinite(Date.parse(pr.firstObservedAt)) ? Math.max(0, now - Date.parse(pr.firstObservedAt)) : null })),
     })),

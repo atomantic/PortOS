@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencies: [], dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [] }));
+const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [] }));
 vi.mock('./cos/cosState.js', () => ({ loadState: async () => m.state, saveState: m.save, withStateLock: async fn => fn(), isImprovementEnabled: state => state.config.improvementEnabled }));
 vi.mock('./apps.js', () => ({ getActiveApps: async () => [{ id: 'app', name: 'Example', repoPath: '/example' }] }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: async () => ({ user: { tasks: [] }, cos: { tasks: m.tasks } }), updateTask: async (id, updates, type, options) => {
@@ -43,9 +43,6 @@ vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async (_path,
 vi.mock('./forgeActorTrust.js', () => ({ createGithubActorTrust: async () => ({ isTrusted: async () => true }) }));
 vi.mock('../lib/execGit.js', () => ({ execGit: async () => ({ stdout: m.branch }) }));
 vi.mock('../lib/peerHttpClient.js', () => ({ peerFetch: async () => { throw new Error('offline'); } }));
-vi.mock('./blockedIssueReconcile.js', () => ({ parseBlockingIssueNumbers: () => m.dependencies }));
-vi.mock('./codeReview.js', () => ({ resolveReviewLoopOptions: async () => ({ reviewers: ['codex'] }) }));
-vi.mock('./agent/agentWorktreeCleanup.js', () => ({ spawnReviewLoopFollowUp: async options => { m.adds.push(options); return { id: 'resolution' }; } }));
 vi.mock('./userActions.js', () => ({ listUserActions: async () => [] }));
 vi.mock('./reviewQueue.js', () => ({ buildQueue: async () => ({ sources: {}, partial: false, nextCursor: null }) }));
 vi.mock('./persistent/persistentMindVisibility.js', () => ({ readPersistentMindVisibility: async () => ({}) }));
@@ -55,7 +52,7 @@ import { readPersistentMindMaintenanceContext } from './persistent/persistentMin
 
 beforeEach(() => {
   m.state = { config: { improvementEnabled: true, persistentMindMaintainer: { enabled: true, appIds: ['app'] }, persistentMindCapabilities: { readPortos: true, createTasks: true }, maxConcurrentAgents: 3 }, agents: {} };
-  m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencies = []; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
+  m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
   m.readiness = { shouldRun: true }; m.requests = []; m.duplicate = false; m.detectCalls = [];
   m.metadata.mockReset().mockResolvedValue({ metadata: {} });
   m.prepare.mockReset().mockResolvedValue({
@@ -138,12 +135,13 @@ describe('development watchdog scan to dispatch', () => {
 });
 
 const orphan = { number: 5, url: 'https://github.com/atomantic/example/pull/5', headSha: 'abc', labels: [], checks: [], author: 'atomantic', headBranch: 'claim/issue-5', updatedAt: '2020-01-01T00:00:00Z' };
-it('queues abandoned claim PRs through review-then-merge and withholds changed heads', async () => {
-  m.prs = [orphan];
-  expect((await runDevelopmentWatchdog({ force: true })).counts.dispatched).toBe(1);
-  expect(m.adds[0]).toMatchObject({ prCompletion: 'review-then-merge', dispatch: 'queue', reviewers: ['codex'] });
-  m.adds = []; m.state.developmentWatchdog = null; m.prReads = 0; m.nextPrs = [{ ...orphan, headSha: 'changed' }];
-  expect((await runDevelopmentWatchdog({ force: true })).decisions[0].reason).toBe('evidence-changed'); expect(m.adds).toEqual([]);
+it('observes an idle trusted PR without ever starting a review loop on it', async () => {
+  m.prs = [{ ...orphan, headBranch: 'fix', checks: [{ status: 'COMPLETED', conclusion: 'FAILURE' }] }];
+  const receipt = await runDevelopmentWatchdog({ force: true });
+  expect(receipt.apps[0].pullRequests[0]).toMatchObject({ number: 5, disposition: 'idle' });
+  expect(receipt.decisions).toEqual([]);
+  expect(receipt.counts.dispatched).toBe(0);
+  expect(m.adds).toEqual([]);
 });
 
 it('retires a pending review follow-up when the forge confirms its PR is already merged', async () => {
@@ -232,24 +230,21 @@ it('keeps a pending review follow-up when the PR state is unavailable', async ()
   expect(m.updates).toEqual([]);
   expect(receipt.apps[0].retiredReviewFollowUps).toEqual([]);
 });
-it('keeps explicit live claim and open dependency evidence out of dispatch', async () => {
+it('keeps an explicit live claim PR as unresolved ownership evidence', async () => {
   m.prs = [orphan]; m.dependencyOpen = true;
-  let receipt = await runDevelopmentWatchdog({ force: true });
+  const receipt = await runDevelopmentWatchdog({ force: true });
   expect(receipt.apps[0].pullRequests[0]).toMatchObject({ disposition: 'unknown', reason: 'external-claim-owner-unverified' });
   expect(receipt.counts.ownedSkips).toBe(0);
-  m.prs = [{ ...orphan, headBranch: 'fix' }]; m.dependencies = [10];
-  receipt = await runDevelopmentWatchdog({ force: true });
-  expect(receipt.decisions[0].reason).toBe('open-dependency'); expect(m.adds).toEqual([]);
+  expect(m.adds).toEqual([]);
 });
 
-it.each(['atomantic/PortOS', 'Atomantic/PortOS'])('pins both watchdog forge lookups to upstream for %s', async fullName => {
+it.each(['atomantic/PortOS', 'Atomantic/PortOS'])('pins the watchdog forge lookup to upstream for %s', async fullName => {
   m.fullName = fullName;
   m.prs = [{ ...orphan, headBranch: 'fix' }];
-  m.dependencies = [10];
 
   await runDevelopmentWatchdog({ force: true });
 
-  expect(m.execOptions.slice(0, 2).map(options => options?.forgeAccount)).toEqual(['atomantic', 'atomantic']);
+  expect(m.execOptions[0]?.forgeAccount).toBe('atomantic');
 });
 
 it('treats a slashdo /do:next branch (next/issue-<num>) as a live external claim, not an orphan (#8161)', async () => {
@@ -280,47 +275,20 @@ it('turns failed or malformed claim reads into unknown evidence instead of abort
   expect(m.adds).toEqual([]);
 });
 
-it('withholds dispatch when PR or dependency evidence cannot be read', async () => {
-  m.prs = [{ ...orphan, headBranch: 'fix' }]; m.dependencies = [10]; m.execGhFailureOn = 'pr';
-  let receipt = await runDevelopmentWatchdog({ force: true });
-  expect(receipt.decisions[0].reason).toBe('forge-read-failed'); expect(m.adds).toEqual([]);
-  m.execGhFailureOn = 'issue';
-  receipt = await runDevelopmentWatchdog({ force: true });
-  expect(receipt.decisions[0].reason).toBe('dependency-read-failed'); expect(m.adds).toEqual([]);
-});
-
-it('waits for PR activity to go quiet before dispatching or redispatching', async () => {
-  m.prs = [{ ...orphan, headBranch: 'fix', checks: [{ status: 'COMPLETED', conclusion: 'FAILURE' }], updatedAt: new Date(Date.now() - 13 * 60_000).toISOString() }];
+it('reports PR activity as recently active, idle or unknown without dispatching', async () => {
+  m.prs = [{ ...orphan, headBranch: 'fix', updatedAt: new Date(Date.now() - 13 * 60_000).toISOString() }];
   let receipt = await runDevelopmentWatchdog({ force: true });
   expect(receipt.apps[0].pullRequests[0].disposition).toBe('recently-active');
-  expect(receipt.counts.deferred).toBe(1); expect(m.adds).toHaveLength(0);
+  expect(receipt.counts.deferred).toBe(1);
   m.prs[0].updatedAt = new Date(Date.now() - 121 * 60_000).toISOString();
   receipt = await runDevelopmentWatchdog({ force: true });
-  expect(receipt.apps[0].pullRequests[0].disposition).toBe('queued-for-resolution'); expect(m.adds).toHaveLength(1);
-  m.prs[0] = { ...m.prs[0], headSha: 'new-push', updatedAt: new Date().toISOString() };
-  receipt = await runDevelopmentWatchdog({ force: true });
-  expect(receipt.apps[0].pullRequests[0].disposition).toBe('recently-active'); expect(m.adds).toHaveLength(1);
+  expect(receipt.apps[0].pullRequests[0].disposition).toBe('idle');
   for (const updatedAt of [null, 'invalid']) {
     m.prs[0].updatedAt = updatedAt;
     receipt = await runDevelopmentWatchdog({ force: true });
-    expect(receipt.apps[0].pullRequests[0].disposition).toBe('unknown'); expect(m.adds).toHaveLength(1);
+    expect(receipt.apps[0].pullRequests[0].disposition).toBe('unknown');
   }
-});
-
-it('does not repeatedly resolve unchanged PR evidence after its task completes', async () => {
-  m.prs = [orphan];
-  await runDevelopmentWatchdog({ force: true });
-  const again = await runDevelopmentWatchdog({ force: true });
-  expect(m.adds).toHaveLength(1);
-  expect(again.apps[0].pullRequests[0]).toMatchObject({ disposition: 'blocked', reason: 'unchanged-after-dispatch' });
-});
-
-it('reconsiders completed resolution only when review evidence changes', async () => {
-  m.prs = [{ ...orphan, reviewDecision: 'REVIEW_REQUIRED' }];
-  await runDevelopmentWatchdog({ force: true });
-  m.prs = [{ ...orphan, reviewDecision: 'APPROVED' }];
-  expect((await runDevelopmentWatchdog({ force: true })).counts.dispatched).toBe(1);
-  expect(m.adds).toHaveLength(2);
+  expect(m.adds).toEqual([]);
 });
 
 it('uses complete PR and remote branch ownership rather than the legacy first page', async () => {
@@ -444,14 +412,14 @@ describe('development watchdog scan bookkeeping', () => {
     expect(receipt.availableSlots).toBe(2);
   });
 
-  it('a dry run spends a slot per would-queue item while a deferred dispatch spends none', async () => {
+  it('a dry run spends a slot per would-queue item and never plans a PR', async () => {
     m.state.config.maxConcurrentAgents = 1;
-    m.prs = [orphan]; m.backlog = [{ ref: '42' }];
+    m.prs = [{ ...orphan, headBranch: 'fix' }]; m.backlog = [{ ref: '42' }];
     let receipt = await runDevelopmentWatchdog({ dryRun: true });
-    expect(receipt.decisions.map(d => [d.kind, d.outcome])).toEqual([['pr', 'would-queue'], ['issue', 'capacity-full']]);
-    m.prs = [{ ...orphan, headBranch: 'fix' }]; m.dependencies = [10]; m.dependencyOpen = true;
+    expect(receipt.decisions.map(d => [d.kind, d.outcome])).toEqual([['issue', 'would-queue']]);
+    expect(receipt.availableSlots).toBe(0);
     receipt = await runDevelopmentWatchdog({ force: true });
-    expect(receipt.decisions.map(d => [d.kind, d.outcome, d.reason])).toEqual([['pr', 'deferred', 'open-dependency'], ['issue', 'queued', undefined]]);
+    expect(receipt.decisions.map(d => [d.kind, d.outcome])).toEqual([['issue', 'queued']]);
   });
 
   it('records a dispatch that throws as a deferred, source-unavailable decision', async () => {
@@ -461,14 +429,6 @@ describe('development watchdog scan bookkeeping', () => {
     const receipt = await runDevelopmentWatchdog({ force: true });
     spy.mockRestore();
     expect(receipt.decisions[0]).toMatchObject({ outcome: 'deferred', reason: 'dispatch-source-unavailable' });
-  });
-
-  it('marks a queued PR for resolution and keeps that task id while its evidence is unchanged', async () => {
-    m.prs = [orphan];
-    let receipt = await runDevelopmentWatchdog({ force: true });
-    expect(receipt.apps[0].pullRequests[0]).toMatchObject({ disposition: 'queued-for-resolution', taskId: 'resolution' });
-    receipt = await runDevelopmentWatchdog({ force: true });
-    expect(receipt.apps[0].pullRequests[0]).toMatchObject({ disposition: 'blocked', reason: 'unchanged-after-dispatch', taskId: 'resolution' });
   });
 
   it('an active agent owns its PR even when its task record is gone or already terminal', async () => {
@@ -493,7 +453,7 @@ describe('development watchdog scan bookkeeping', () => {
 
     const receipt = await runDevelopmentWatchdog({ force: true });
 
-    expect(receipt.counts.dispatched).toBe(1);
+    expect(receipt.apps[0].pullRequests[0].disposition).toBe('idle');
   });
 
   it('keeps a registered pinned claim from owning unrelated issues', async () => {
@@ -509,10 +469,10 @@ describe('development watchdog scan bookkeeping', () => {
     ]);
   });
 
-  it('rechecks an active review owner that appears after the scan starts', async () => {
-    m.prs = [{ ...orphan, headBranch: 'fix' }];
+  it('rechecks issue evidence that changes after the scan starts', async () => {
+    m.backlog = [{ ref: '42' }];
     m.onPrRead = count => {
-      if (count === 1) m.state.agents = { a: { status: 'running', taskId: 'gone', metadata: { taskApp: 'app', reviewLoopMergeTarget: { url: orphan.url, branch: 'fix' } } } };
+      if (count === 1) m.tasks = [{ id: 'claim', status: 'in_progress', metadata: { app: 'app', claimFlow: true, claimTarget: '42', analysisType: 'claim-issue' } }];
     };
 
     const receipt = await runDevelopmentWatchdog({ force: true });
@@ -605,18 +565,6 @@ describe('development watchdog scan bookkeeping', () => {
     const receipt = await runDevelopmentWatchdog({ force: true });
     expect(receipt.apps.find(app => app.appId === 'app')).toMatchObject({ complete: false, blockers: ['app-unavailable-or-not-granted'] });
     expect(receipt.decisions).toEqual([]);
-  });
-
-  it('prunes the dispatch ledger only for PRs a complete scan no longer sees', async () => {
-    m.prs = [orphan];
-    await runDevelopmentWatchdog({ force: true });
-    expect(Object.keys(m.state.developmentWatchdog.dispatches)).toEqual(['app:pr:5']);
-    m.prs = []; m.issueTruncated = true;
-    await runDevelopmentWatchdog({ force: true });
-    expect(Object.keys(m.state.developmentWatchdog.dispatches)).toEqual(['app:pr:5']);
-    m.issueTruncated = false;
-    await runDevelopmentWatchdog({ force: true });
-    expect(m.state.developmentWatchdog.dispatches).toEqual({});
   });
 
   it('leaves a terminal follow-up alone when an agent picks it up after the scan began', async () => {
