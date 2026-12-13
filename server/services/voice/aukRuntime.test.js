@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { readFile, rm } from 'node:fs/promises';
 import { pinPlatform, pinArch } from '../../lib/testHelper.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 const setupMocks = vi.hoisted(() => ({ spawn: vi.fn(), installLocked: vi.fn(), resolveUv: vi.fn() }));
@@ -45,7 +46,7 @@ vi.mock('../../lib/pythonSetup.js', () => ({ installLockedRuntime: setupMocks.in
 vi.mock('../../lib/spawnCwd.js', () => ({ withSpawnCwdEnv: (env, cwd) => ({ ...env, PWD: cwd }) }));
 vi.mock('../../lib/paths.js', () => ({ PATHS: { root: '/example' } }));
 const { listActiveRenders } = await import('../renderActivity.js');
-const { AUK_WEIGHT_SOURCES, synthesizeAuk, getAukStatus, startAukSetup, cancelAukSetup, unloadAuk } = await import('./aukRuntime.js');
+const { AUK_WEIGHT_SOURCES, synthesizeAuk, getAukStatus, startAukSetup, cancelAukSetup, unloadAuk, stopAukForShutdown } = await import('./aukRuntime.js');
 let restorePlatform;
 let restoreArch;
 beforeEach(() => {
@@ -146,6 +147,48 @@ describe('AuK resident inference lifecycle', () => {
     expect(await getAukStatus()).toMatchObject({ ready: false, loaded: false });
     await expect(render('Hello.')).rejects.toMatchObject({ status: 503 });
     expect(children).toHaveLength(0);
+  });
+});
+
+describe('AuK shutdown and settled-render races', () => {
+  it('stops an idle warm worker and a busy one, and refuses renders while the host shuts down', async () => {
+    let written = nextRequest();
+    const first = render('Hello.', {});
+    const idle = await written;
+    response(idle);
+    await first;
+    stopAukForShutdown();
+    expect(idle.kill).toHaveBeenCalledWith('SIGKILL');
+
+    written = nextRequest();
+    const busy = render('Again.', {});
+    const child = await written;
+    stopAukForShutdown();
+    await expect(busy).rejects.toMatchObject({ status: 503 });
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(await getAukStatus()).toMatchObject({ busy: false, loaded: false });
+
+    markHostShuttingDown();
+    try {
+      await expect(render('Later.')).rejects.toMatchObject({ status: 503 });
+    } finally {
+      resetHostShutdownFlagForTests();
+    }
+    expect(children).toHaveLength(2);
+  });
+  it('keeps the warm worker and the result when an abort lands during the WAV read and cleanup fails', async () => {
+    vi.mocked(readFile).mockImplementationOnce(async () => {
+      controller.abort();
+      return Buffer.from('late wav');
+    });
+    vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+    const written = nextRequest();
+    const result = render('Hello.', {});
+    const child = await written;
+    response(child);
+    expect((await result).wav.toString()).toBe('late wav');
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(await getAukStatus()).toMatchObject({ busy: false, loaded: true });
   });
 });
 

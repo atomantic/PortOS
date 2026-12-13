@@ -465,6 +465,18 @@ describe('voice playback cancellation', () => {
     }
   });
 
+  it.each([
+    ['auto', 'fr-CA', 'fr-CA'],
+    ['auto', '', 'en-US'],
+    ['es', 'fr-CA', 'es-ES'],
+    ['ru', 'fr-CA', 'ru'],
+    ['en-GB', 'fr-CA', 'en-GB'],
+  ])('resolves Web Speech language %s with browser locale "%s" to %s', (language, locale, expected) => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+    voiceClient.startWebSpeechCapture({ language });
+    expect(recognition.lang).toBe(expected);
+  });
+
   it('suppresses Web Speech during playback and the 700ms tail, and clears the tail on cancellation', async () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

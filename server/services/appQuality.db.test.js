@@ -109,7 +109,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
     });
     await write('privacy', 'priv-day2-partial', '2026-09-10T15:00:00Z', {
       version: 2, category: 'privacy', slice: 'server/routes', sliceScore: 40, worstSeverity: 7,
-      coverage: 'partial', confidence: 'high', summary: 'Partial follow-up.', scannedFiles: 10, totalFiles: 50,
+      coverage: 'partial', confidence: 'medium', summary: 'Partial follow-up.', scannedFiles: 10, totalFiles: 50,
     });
 
     const getOriginInfo = async () => ({ host: 'github.com', fullName: 'owner/app' });
@@ -137,7 +137,8 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       score: 88, runScore: 88, window: { runs: 1, worstSeverity: 1 },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
-      score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, window: { runs: 1, worstSeverity: 0 },
+      score: 90, runScore: 40, coverage: 'partial', confidence: 'medium', worstSeverity: 7,
+      window: { runs: 1, worstSeverity: 0, coverage: 'broad', confidence: 'high' },
     });
 
     const history = await getAppQualityHistory(app, 30, deps);
@@ -145,7 +146,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       score: 89, ratedCategories: 2,
       categories: {
         security: { score: 88, coverage: 'broad' },
-        privacy: { score: 90, coverage: 'partial' },
+        privacy: { score: 90, coverage: 'broad', confidence: 'high' },
       },
     });
   });

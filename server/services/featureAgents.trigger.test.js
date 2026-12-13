@@ -85,6 +85,25 @@ describe('triggerFeatureAgent', () => {
     expect(forceSpawnTask).toHaveBeenCalledWith(result.taskId);
   });
 
+  it('runs with the agent\'s own PR policy and reviewers over the app defaults, and a reset restores inheritance', async () => {
+    getAppById.mockResolvedValue({ id: 'app-example', repoPath, defaultPrCompletion: 'review-then-merge' });
+    const saved = await updateFeatureAgent(agent.id, { review: {
+      prCompletion: 'merge-on-green', reviewers: ['codex', 'nope'], reviewerMaxRounds: { codex: 2 }, openPR: false, slashdoCommand: 'pr-better',
+    } });
+    expect(saved.review).toEqual({ prCompletion: 'merge-on-green', reviewers: ['codex'], reviewerMaxRounds: { codex: 2 } });
+    await updateFeatureAgent(agent.id, { review: { prCompletion: 'merge-on-green' } });
+
+    await triggerFeatureAgent(agent.id);
+    const queued = addTask.mock.calls.at(-1)[0].metadata;
+    expect(queued.prCompletion).toBe('merge-on-green');
+    expect(queued).not.toHaveProperty('reviewers');
+
+    await stopFeatureAgent(agent.id);
+    await updateFeatureAgent(agent.id, { review: { reviewers: ['codex'] } });
+    await triggerFeatureAgent(agent.id);
+    expect(addTask.mock.calls.at(-1)[0].metadata).toMatchObject({ prCompletion: 'review-then-merge', reviewers: ['codex'] });
+  });
+
   it('force-spawns an equivalent pending task left by the scheduler', async () => {
     const pendingTask = { ...generateTaskFromFeatureAgent(agent), id: 'fa-run-existing', duplicate: true };
     addTask.mockResolvedValue(pendingTask);

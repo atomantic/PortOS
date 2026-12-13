@@ -88,6 +88,7 @@ function CheckpointRow({ job, checkpoint, active, disabled, promoting, error, on
 
 function JobCard({ job, activeModelRevision, disabled, cancelling, onCancel, promotingKey, promoteErrors, onPromote }) {
   const running = job.status === 'running';
+  const retryCancellation = job.status === 'cancelled' && job.processActive;
   const progress = Number.isFinite(job.progress) ? Math.max(0, Math.min(100, job.progress)) : 0;
   return (
     <div className="space-y-1.5 rounded border border-port-border/40 bg-port-bg/40 p-2 text-[10px]">
@@ -99,14 +100,14 @@ function JobCard({ job, activeModelRevision, disabled, cancelling, onCancel, pro
           {Number.isFinite(job.loss) ? <> · loss {job.loss.toFixed(3)}</> : null}
           {!running && job.processActive ? <> · <span className="inline-flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> stopping trainer</span></> : null}
         </p>
-        {running ? (
+        {running || retryCancellation ? (
           <button
             type="button"
             onClick={() => onCancel(job.id)}
             disabled={disabled || cancelling}
             className="inline-flex min-h-8 items-center gap-1 rounded border border-port-error/60 px-2 py-0.5 text-[10px] pointer-coarse:min-h-11 text-port-error hover:bg-port-error hover:text-white disabled:opacity-40"
           >
-            {cancelling ? <Loader2 size={10} className="animate-spin" /> : <Square size={10} />} Cancel
+            {cancelling ? <Loader2 size={10} className="animate-spin" /> : <Square size={10} />} {retryCancellation ? 'Retry Cancel' : 'Cancel'}
           </button>
         ) : null}
       </div>

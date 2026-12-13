@@ -85,6 +85,27 @@ describe('providers recommended-local routes', () => {
     expect(invalid.status).toBe(400);
   });
 
+  it('POST /api/providers/recommended-local/apply never returns provider secrets', async () => {
+    serviceMocks.applyRecommendedLocalProvider.mockResolvedValue({
+      success: true,
+      created: false,
+      provider: {
+        id: 'example-provider',
+        type: 'api',
+        apiKey: 'fake-api-key',
+        envVars: { ANTHROPIC_AUTH_TOKEN: 'fake-token', CUSTOM_VALUE: 'fake-custom', PLAIN: 'visible' },
+        secretEnvVars: ['CUSTOM_VALUE'],
+      },
+    });
+    const res = await request(buildApp()).post('/api/providers/recommended-local/apply').send({ harnessId: 'api' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.provider).not.toHaveProperty('apiKey');
+    expect(res.body.provider.hasApiKey).toBe(true);
+    expect(res.body.provider.envVars).toEqual({ ANTHROPIC_AUTH_TOKEN: '***', CUSTOM_VALUE: '***', PLAIN: 'visible' });
+    expect(res.text).not.toMatch(/fake-(api-key|token|custom)/);
+  });
+
   it('POST /api/providers/recommended-local/setup-runtime streams SSE progress and enforces runtime/action validation', async () => {
     serviceMocks.runLocalRuntimeSetup.mockImplementation(async (_kind, { emit }) => {
       emit('Installing Splash…');

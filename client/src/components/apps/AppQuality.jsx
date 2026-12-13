@@ -149,9 +149,12 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                     {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
                   </InfoTooltip>
                 </p>
-                <p className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
-                  {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
-                </p>
+                <div className="flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
+                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
+                  </span>
+                  {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
+                </div>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -243,9 +246,9 @@ function CategoryTile({ category, selected, below, onSelect }) {
 
 /** Evidence, provenance and actions for the selected category, shown under the chart. */
 function CategoryDetail({ category, runLink }) {
-  const details = category.summary || category.slice || category.totalFiles > 0 || category.id === 'better-dependency-freedom';
-  // Pre-#12076 servers send no window; a category with one shows how many runs fed its score.
-  const windowRuns = category.window?.runs ?? 0;
+  const showQualifyingScore = category.window?.runs === 1 && category.score != null
+    && (category.coverage !== 'broad' || category.confidence === 'low' || category.score !== category.runScore);
+  const details = showQualifyingScore || category.summary || category.slice || category.totalFiles > 0 || category.id === 'better-dependency-freedom';
   const menuItems = [
     { id: 'settings', label: 'Runner settings', to: `/cos/schedule?task=${encodeURIComponent(category.id)}` },
     ...(!category.sourcePeerId && category.agentId ? [{ id: 'run', label: 'View audit run', to: `/cos/agents/${category.agentId}` }] : []),
@@ -271,7 +274,7 @@ function CategoryDetail({ category, runLink }) {
           {details && <InfoTooltip label={`${category.label} assessment details`} placement="below" align="start" width={288} panelClassName="font-normal">
             {category.summary && <p className="break-words">{category.summary}</p>}
             {category.slice && <p className="mt-1 break-words">Latest slice: {category.slice}{category.runScore != null && ` · rated ${category.runScore}/100`}</p>}
-            {windowRuns === 1 && category.score != null && category.runScore != null && category.score !== category.runScore && <p className="mt-1">Qualifying score: {category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
+            {showQualifyingScore && <p className="mt-1">Qualifying score: {category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
             {category.totalFiles > 0 && <p className="mt-1">{category.scannedFiles}/{category.totalFiles} files scanned · Worst severity: {category.worstSeverity}/10</p>}
             {category.id === 'better-dependency-freedom' && <p className="mt-1">Assesses whether packages earn their place; dependency count carries no automatic penalty.</p>}
           </InfoTooltip>}

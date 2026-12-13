@@ -326,6 +326,22 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
               </div>
             </label>
 
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={cfg.realtime?.enabled === true} onChange={(e) => patch('realtime.enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                <span className="text-sm text-white">Enable realtime speech-to-speech calls</span>
+                <span className="text-xs text-gray-500">(requires Sophon, installed in the Realtime voice tab)</span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={cfg.avatar?.autoStart !== false} onChange={(e) => patch('avatar.autoStart', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                <span className="text-sm text-white">Start an installed avatar automatically</span>
+                <span className="text-xs text-gray-500">(optional AvatarForcing, installed in Video feed)</span>
+              </div>
+            </label>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {status?.services && Object.entries(status.services).map(([k, probe]) => (
                 <ServiceBadge key={k} label={SERVICE_LABELS[k] || k} probe={probe} />
@@ -392,7 +408,11 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
                 {ttsEngine === 'piper' && (
                   <div>piper: {status?.binaries?.piper || <em className="text-port-error">not found</em>}</div>
                 )}
-                <div>TTS voice: {status?.models?.ttsVoice || <em className="text-port-error">missing</em>}</div>
+                {ttsEngine === 'piper' ? (
+                  <div>TTS voice: {status?.models?.ttsVoice || <em className="text-port-error">missing</em>}</div>
+                ) : (
+                  <div>TTS voice: <em>managed by the Qwen3-TTS runtime</em></div>
+                )}
               </dl>
             </details>
           </>

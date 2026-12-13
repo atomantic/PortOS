@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { openMindBundle, readMindBundleHeader, sealMindBundle } from '../../lib/mindBundleCrypto.js';
+import * as mindBundleCrypto from '../../lib/mindBundleCrypto.js';
 import { MIND_BUNDLE_REFUSALS } from '../../lib/mindBundleFormat.js';
+
+const { openMindBundle, readMindBundleHeader, sealMindBundle } = mindBundleCrypto;
 
 const loadState = vi.fn();
 const readAllProtectedPersistentMindMemories = vi.fn();
@@ -420,6 +422,73 @@ describe('persistentMindBundle apply', () => {
     });
     expect(result.memories).toEqual({ imported: 0, skipped: 2 });
     expect(createPersistentMindMemory).not.toHaveBeenCalled();
+  });
+
+  it('serializes overlapping applies before either can reuse the same protected-memory snapshot', async () => {
+    const text = await sealOther({ scopes: ['memories'] });
+    const opened = await openMindBundle({ text, passphrase: PASSPHRASE });
+    // Give both applies the validated payload together, independent of scrypt timing.
+    const open = vi.spyOn(mindBundleCrypto, 'openMindBundle').mockResolvedValue(opened);
+    const firstWrite = Promise.withResolvers();
+    const releaseWrite = Promise.withResolvers();
+    const stored = [];
+    readAllProtectedPersistentMindMemories.mockImplementation(async () => [...stored]);
+    createPersistentMindMemory.mockImplementationOnce(async (memory) => {
+      firstWrite.resolve();
+      await releaseWrite.promise;
+      stored.push(memory);
+    }).mockImplementationOnce(async (memory) => {
+      stored.push(memory);
+    });
+    const request = { text, passphrase: PASSPHRASE, choices: { memories: 'use-imported' } };
+    const both = Promise.all([applyPersistentMindBundle(request), applyPersistentMindBundle(request)]);
+    try {
+      await Promise.race([firstWrite.promise, both]);
+      const readsWhileFirstWriteWasHeld = readAllProtectedPersistentMindMemories.mock.calls.length;
+      releaseWrite.resolve();
+      const [first, second] = await both;
+      expect(readsWhileFirstWriteWasHeld).toBe(1);
+      expect(first.memories).toEqual({ imported: 2, skipped: 0 });
+      expect(second.memories).toEqual({ imported: 0, skipped: 2 });
+      expect(createPersistentMindMemory).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseWrite.resolve();
+      open.mockRestore();
+    }
+  });
+
+  it('reports the completed config groups if choosing the imported name fails', async () => {
+    choosePersistentMindName.mockRejectedValueOnce(new Error('name could not be saved'));
+    await expect(applyPersistentMindBundle({
+      text: await sealOther({ scopes: ['profile'] }),
+      passphrase: PASSPHRASE,
+      choices: { personality: 'use-imported', playbook: 'use-imported', identity: 'use-imported' },
+    })).rejects.toMatchObject({
+      status: 500,
+      code: 'MIND_BUNDLE_PARTIAL_APPLY',
+      context: {
+        applied: ['personality', 'playbook'],
+        kept: ['identity', 'modelPolicy'],
+        memories: { imported: 0, skipped: 0 },
+        failedGroup: 'identity',
+      },
+    });
+    expect(appendMindEvent).toHaveBeenCalledExactlyOnceWith({
+      kind: 'mind.bundle.applied',
+      data: { appliedGroups: ['personality', 'playbook'], importedMemoryCount: 0, partial: true },
+    });
+  });
+
+  it('preserves the first write failure without emitting an apply marker', async () => {
+    const failure = new Error('config could not be saved');
+    updateConfig.mockRejectedValueOnce(failure);
+    await expect(applyPersistentMindBundle({
+      text: await sealOther(),
+      passphrase: PASSPHRASE,
+      choices: { avatar: 'use-imported', memories: 'use-imported' },
+    })).rejects.toBe(failure);
+    expect(createPersistentMindMemory).not.toHaveBeenCalled();
+    expect(appendMindEvent).not.toHaveBeenCalled();
   });
 
   it('does not count a legacy chosen-name record as already-here in the preview', async () => {

@@ -120,7 +120,10 @@ export default function GoalsTab({ onRefresh }) {
             )}
             {hasBirthDate && (
               <button
+                type="button"
                 onClick={() => setShowBirthDate(!showBirthDate)}
+                aria-expanded={showBirthDate}
+                aria-controls={showBirthDate ? 'goals-birth-date-form' : undefined}
                 className="text-xs px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 rounded bg-port-border text-gray-300 hover:bg-gray-600"
               >
                 Update Birth Date
@@ -130,7 +133,7 @@ export default function GoalsTab({ onRefresh }) {
         </div>
 
         {(showBirthDate || !hasBirthDate) && (
-          <div className="flex flex-wrap gap-2 mb-3">
+          <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"
               value={birthDateInput}

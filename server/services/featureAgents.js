@@ -16,6 +16,8 @@ import { ensureDir, expandHome, PATHS, readJSONFile, atomicWrite, rmGuarded } fr
 import { createMutex } from '../lib/asyncMutex.js';
 import { isPlainObject } from '../lib/objects.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
+import { REVIEWER_OVERRIDE_KEYS } from '../lib/reviewerVocabulary.js';
 import { resolveManualTaskRunShape } from '../lib/prDisposition.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
@@ -68,10 +70,24 @@ export async function getFeatureAgent(id) {
   return data.agents.find(a => a.id === id) || null;
 }
 
+// A Feature Agent's PR policy and reviewer override use the same keys and
+// normalizers as a scheduled task's `taskMetadata`, so its runs and the shared
+// reviewer controls speak one vocabulary. Absent keys inherit the app's
+// "After opening PR" default and the Code Review Defaults.
+const REVIEW_KEYS = ['prCompletion', ...REVIEWER_OVERRIDE_KEYS];
+
+export function sanitizeFeatureAgentReview(raw) {
+  const clean = sanitizeTaskMetadata(raw) || {};
+  return Object.fromEntries(REVIEW_KEYS.filter(key => key in clean).map(key => [key, clean[key]]));
+}
+
+const withSanitizedReview = (input) => ('review' in input ? { ...input, review: sanitizeFeatureAgentReview(input.review) } : input);
+
 /**
  * Create a new feature agent
  */
-export async function createFeatureAgent({ startOnCreate, ...input }) {
+export async function createFeatureAgent({ startOnCreate, ...rawInput }) {
+  const input = withSanitizedReview(rawInput);
   const created = await withLock(async () => {
     const data = await readData();
     const id = `fa-${uuidv4().slice(0, 8)}`;
@@ -107,7 +123,8 @@ export async function createFeatureAgent({ startOnCreate, ...input }) {
 /**
  * Update a feature agent's config
  */
-export async function updateFeatureAgent(id, updates) {
+export async function updateFeatureAgent(id, rawUpdates) {
+  const updates = withSanitizedReview(rawUpdates);
   return withLock(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
@@ -118,7 +135,8 @@ export async function updateFeatureAgent(id, updates) {
     const merged = { ...existing };
 
     for (const [key, value] of Object.entries(updates)) {
-      if (isPlainObject(value) && existing[key] && typeof existing[key] === 'object') {
+      // `review` is a complete override: a key the user reset must disappear.
+      if (key !== 'review' && isPlainObject(value) && existing[key] && typeof existing[key] === 'object') {
         merged[key] = { ...existing[key], ...value };
       } else {
         merged[key] = value;
@@ -343,7 +361,7 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
     if (runShape.reason) return { reason: runShape.reason, agent };
     const queuedTask = {
       ...task,
-      metadata: { ...task.metadata, ...runShape, app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true }
+      metadata: { ...task.metadata, ...runShape, ...sanitizeFeatureAgentReview(agent.review), app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true }
     };
     const { addTask } = await import('./cos/cosTaskStore.js');
     const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
@@ -390,7 +408,11 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
     }
 
     const taskWorkspace = pausedRun.metadata.featureAgentWorkspace === 'task';
+    // Reviewer overrides travel in the paused run's metadata; only the PR
+    // policy is re-derived here, so the agent's own pin must beat the app's.
     const policy = taskWorkspace ? await featureAgentRunShape(agent.appId) : {};
+    const pinnedPrCompletion = sanitizeFeatureAgentReview(agent.review).prCompletion;
+    if (taskWorkspace && pinnedPrCompletion) policy.prCompletion = pinnedPrCompletion;
     if (taskWorkspace && typeof pausedRun.metadata.configOpenPR === 'boolean') {
       policy.openPR = pausedRun.metadata.configOpenPR;
       if (pausedRun.metadata.prCompletionPolicy) policy.prCompletion = pausedRun.metadata.prCompletionPolicy;
