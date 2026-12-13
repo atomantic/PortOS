@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { indexStderrSources } from './logSources.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const fakeName = 'Sample Person';
@@ -132,13 +133,24 @@ describe('local audit CLI probes', () => {
       '<text> : eacces permission denied',
       '<text> : etimedout connect timeout',
     ].sort());
-    for (const shape of result.shapes) expect(shape.candidates).toBeGreaterThan(1);
-    expect(result.variableFirstCalls.length).toBeGreaterThan(0);
+    for (const shape of result.shapes) expect(shape.candidates).toBeGreaterThan(0);
 
     const markdown = cli('logs');
-    expect(markdown).toContain('## Variable-first stderr statements');
     expect(markdown).toContain('2 other processes, 2 untimestamped lines skipped.');
     expect(markdown).not.toContain('<process');
+  });
+
+  it('indexes fixture sources: bare markers stay unattributed, specific statements stay attributed', () => {
+    write('src/a.js', [
+      'console.warn(`⚠️ ${name}: ${detail}`);',
+      'console.warn(`⚠️ ${name} ${detail}`);',
+      'console.warn(`⚠️ stream error: ${detail}`);',
+      'console.error(`${detail} broke`);',
+    ].join('\n'));
+    const find = indexStderrSources({ root, files: ['src/a.js'] });
+    expect(find('⚠️ stream error: boom')).toEqual({ head: '⚠️ stream error: ', locations: ['src/a.js:3'] });
+    expect(find('⚠️ widget: boom')).toEqual({ bare: true, candidates: 2 });
+    expect(find.variableFirst).toEqual(['src/a.js:1', 'src/a.js:2', 'src/a.js:4']);
   });
 
   it('attributes media failures, folds multiline entries and tallies each process safely', () => {

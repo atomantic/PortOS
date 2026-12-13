@@ -67,11 +67,11 @@ function singleLineParts(parts) {
   return { head, tail: later };
 }
 
-export function indexStderrSources() {
+export function indexStderrSources({ root = REPO_ROOT, files } = {}) {
   const heads = new Map();
   const variableFirst = [];
-  for (const file of sourceCandidates()) {
-    const source = readFileSync(join(REPO_ROOT, file), 'utf8');
+  for (const file of files ?? sourceCandidates()) {
+    const source = readFileSync(join(root, file), 'utf8');
     if (!STDERR_CALL.test(source)) continue;
     for (const { method, line, args } of findConsoleCalls(source)) {
       if (method !== 'error' && method !== 'warn') continue;
@@ -96,15 +96,17 @@ export function indexStderrSources() {
     const head = prefixes.get(message[0])?.find(candidate => message.startsWith(candidate));
     if (!head) return null;
     const sites = heads.get(head);
-    if (sites.some(({ tail }) => isBare(head, tail))) return { bare: true, candidates: sites.length };
-    if (sites.length === 1) return { head, locations: [sites[0].location] };
     // A shared prefix is common before a job ID. Static text later in the
     // template can narrow the candidates without ever printing interpolations.
     const matching = sites.filter(({ tail }) => followsHead(message, head, tail));
+    const specific = matching.filter(({ tail }) => !isBare(head, tail));
+    if (!specific.length && (matching.length ? true : sites.every(({ tail }) => isBare(head, tail)))) {
+      return { bare: true, candidates: sites.length };
+    }
     const specificity = ({ tail }) => tail.reduce((length, part) => length + part.length, 0);
-    const max = Math.max(...matching.map(specificity));
-    const locations = (matching.length ? matching.filter(site => specificity(site) === max) : sites)
-      .map(({ location }) => location);
+    const pool = specific.length ? specific : sites;
+    const max = Math.max(...pool.map(specificity));
+    const locations = pool.filter(site => specificity(site) === max).map(({ location }) => location);
     return { head, locations };
   };
   find.variableFirst = variableFirst;
