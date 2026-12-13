@@ -3,6 +3,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import { rm, rmdir } from 'fs/promises';
 import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, pathExists } from '../../lib/fileUtils.js';
@@ -12,6 +13,7 @@ import { getRecord as getSpriteRecord } from '../sprites/records.js';
 import { getTrack } from '../tracks/index.js';
 import {
   deleteRaw,
+  gameRecordDir,
   isValidGameId,
   listRaw,
   queueGameWrite,
@@ -174,6 +176,15 @@ export async function deleteGame(id) {
   return queueGameWrite(id, async () => {
     await requireGameRaw(id);
     await deleteRaw(id);
+    // Only this Game's own compiled manifests go, resolved from its validated
+    // id. Bound sprites, tracks and artwork belong to their own libraries and
+    // are never touched. The record is already gone, so a failed cleanup
+    // leaves harmless orphan files rather than a half-deleted Game.
+    const dir = gameRecordDir(id);
+    await rm(join(dir, 'manifests'), { recursive: true, force: true });
+    await rmdir(dir).catch((err) => {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY') throw err;
+    });
     return { id };
   });
 }
