@@ -1121,10 +1121,9 @@ async function applyMeta(remoteMeta) {
 
 // Route through socialAccounts.js's own store so its cache stays fresh — a raw
 // write would leave the UI serving pre-sync data until the store's TTL lapses.
-// notifyChanged emits the change event so the Digital Twin UI updates at once.
 async function applySocialAccounts(remoteSocial) {
   if (!isPlainObject(remoteSocial)) return 0;
-  const { mutateAccounts, notifyChanged } = await import('../socialAccounts.js');
+  const { mutateAccounts } = await import('../socialAccounts.js');
   // Merge against the freshest state under the store's write queue so a local
   // account edit landing mid-sync is not dropped.
   let applied = false;
@@ -1133,9 +1132,7 @@ async function applySocialAccounts(remoteSocial) {
     applied = changed;
     return changed ? merged : local;
   });
-  if (!applied) return 0;
-  notifyChanged('sync');
-  return 1;
+  return applied ? 1 : 0;
 }
 
 export async function applyDigitalTwinRemote(remoteData) {

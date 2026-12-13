@@ -30,6 +30,7 @@ import {
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { callProviderAISimple, parseLLMJSON } from './aiProvider.js';
+import { assertChainFitsWindow } from './digitalTwin/autobiographyChainBudget.js';
 import { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
 export { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
 
@@ -596,7 +597,7 @@ export function depthGuidanceForChain(depth) {
  * Returns 2-3 deeper questions based on the story content. Questions become
  * progressively more reflective as the chain deepens (see depthGuidanceForChain).
  */
-export async function generateFollowUps(storyId, providerId) {
+export async function generateFollowUps(storyId, providerId, modelId) {
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
@@ -606,7 +607,7 @@ export async function generateFollowUps(storyId, providerId) {
     : await getActiveProvider();
   if (!provider) return { error: 'No AI provider available' };
 
-  const model = provider.defaultModel;
+  const model = modelId || provider.defaultModel;
 
   // Build chain context — include parent stories for deeper follow-ups
   const chainStories = [];
@@ -618,9 +619,9 @@ export async function generateFollowUps(storyId, providerId) {
       : null;
   }
 
-  const chainContext = chainStories.map((s, i) =>
+  const chainContext = await assertChainFitsWindow(provider, model, chainStories.map((s, i) =>
     `${i === 0 ? 'Original prompt' : `Follow-up #${i}`}: ${s.promptText}\nResponse: ${s.content}`
-  ).join('\n\n');
+  ).join('\n\n'), 'Story chain');
 
   // Depth-aware guidance: the deeper into a chain we are, the more the
   // questions should shift from gathering new details toward reflection,
@@ -724,7 +725,7 @@ export async function getStoryChain(storyId) {
  * the chained follow-ups were building toward. The result is returned to the
  * caller (not persisted as a story) so the user can review or copy it.
  */
-export async function weaveChainNarrative(storyId, providerId) {
+export async function weaveChainNarrative(storyId, providerId, modelId) {
   const chain = await getStoryChain(storyId);
   if (chain.length === 0) return { error: 'Story not found' };
 
@@ -733,11 +734,11 @@ export async function weaveChainNarrative(storyId, providerId) {
     : await getActiveProvider();
   if (!provider) return { error: 'No AI provider available' };
 
-  const model = provider.defaultModel;
+  const model = modelId || provider.defaultModel;
 
-  const chainContext = chain.map((s, i) =>
+  const chainContext = await assertChainFitsWindow(provider, model, chain.map((s, i) =>
     `${i === 0 ? 'Opening prompt' : `Follow-up #${i}`}: ${s.promptText}\nResponse: ${s.content}`
-  ).join('\n\n');
+  ).join('\n\n'), 'Story chain');
 
   const themeLabel = chain[0]?.themeLabel || 'this period';
 
@@ -879,7 +880,7 @@ export async function checkAndPrompt() {
  * provider call the autobiography feature makes outside follow-ups and weaving,
  * and nothing schedules it.
  */
-export async function evaluateStory(storyId, providerId) {
+export async function evaluateStory(storyId, providerId, modelId) {
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
@@ -889,9 +890,12 @@ export async function evaluateStory(storyId, providerId) {
     : await getActiveProvider();
   if (!provider) return { error: 'No AI provider available' };
 
+  const model = modelId || provider.defaultModel;
+  await assertChainFitsWindow(provider, model, story.content, 'Story');
+
   const result = await callProviderAISimple(
     provider,
-    provider.defaultModel,
+    model,
     buildStoryCraftEvaluationPrompt({ question: story.promptText, story: story.content }),
     {
       source: 'autobiography-evaluate',

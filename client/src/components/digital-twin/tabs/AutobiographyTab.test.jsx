@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -13,10 +13,24 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAutobiographyPrompt: vi.fn(),
   saveAutobiographyStory: vi.fn(),
   deleteAutobiographyStory: vi.fn(),
+  generateAutobiographyFollowUps: vi.fn(),
+  evaluateAutobiographyStory: vi.fn(),
+  weaveAutobiographyNarrative: vi.fn(),
 }));
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+// A browser pick, as the sidebar model widget stores it.
+vi.mock('../../../hooks/useDefaultModel', async (importOriginal) => ({
+  ...(await importOriginal()),
+  default: () => ({ source: 'browser', providerId: 'pick-provider', providerName: 'Pick', model: 'pick-model', effort: '' }),
+}));
+vi.mock('../../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on pick-model</span> }));
 vi.mock('../../ui/Toast');
 vi.mock('../StoryCraftPanel', () => ({ default: () => null }));
 
+import socket from '../../../services/socket';
 import AutobiographyTab from './AutobiographyTab';
 import {
   getAutobiographyStats,
@@ -24,6 +38,9 @@ import {
   getAutobiographyStories,
   getAutobiographyThemes,
   getAutobiographySuggestions,
+  generateAutobiographyFollowUps,
+  evaluateAutobiographyStory,
+  weaveAutobiographyNarrative,
 } from '../../../services/apiDigitalTwin.js';
 
 const STORY = {
@@ -109,5 +126,53 @@ describe('AutobiographyTab theme filter state (#22888)', () => {
     await user.keyboard(' ');
     expect(childhood).toHaveAttribute('aria-pressed', 'false');
     expect(all).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('AutobiographyTab model pick and peer sync', () => {
+  const CHILD = { ...STORY, id: 'story-2', parentStoryId: 'story-1', promptText: 'A follow-up?' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 1, totalWords: 4, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue(null);
+    getAutobiographyStories.mockResolvedValue([STORY, CHILD]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+  });
+
+  it('sends the browser model pick with Score craft, Follow-ups and Weave and says where they run', async () => {
+    generateAutobiographyFollowUps.mockResolvedValue({ followUps: ['Q?'] });
+    evaluateAutobiographyStory.mockResolvedValue({ evaluation: { overallScore: 3, maxScore: 5 } });
+    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven.', storyCount: 2 });
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByText('A question?'));
+    expect(screen.getAllByText('Runs on pick-model').length).toBeGreaterThan(0);
+    const selection = expect.objectContaining({ providerId: 'pick-provider', model: 'pick-model' });
+
+    await user.click(screen.getByRole('button', { name: /Score craft/ }));
+    expect(evaluateAutobiographyStory).toHaveBeenCalledWith('story-1', selection, { silent: true });
+    await user.click(screen.getByRole('button', { name: /Weave/ }));
+    expect(weaveAutobiographyNarrative).toHaveBeenCalledWith('story-1', selection, { silent: true });
+    await user.click(screen.getByRole('button', { name: /Follow-ups/ }));
+    expect(generateAutobiographyFollowUps).toHaveBeenCalledWith('story-1', selection, { silent: true });
+  });
+
+  it('re-reads stories, ideas, stats and settings when digital-twin:changed arrives', async () => {
+    renderTab();
+    await screen.findAllByText('A question?');
+    getAutobiographyStories.mockResolvedValue([{ ...STORY, id: 'story-3', promptText: 'Synced from a peer?' }]);
+    getAutobiographyStats.mockClear();
+    getAutobiographyConfig.mockClear();
+    getAutobiographySuggestions.mockClear();
+
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(await screen.findByText('Synced from a peer?')).toBeInTheDocument();
+    expect(getAutobiographyStats).toHaveBeenCalledTimes(1);
+    expect(getAutobiographyConfig).toHaveBeenCalledTimes(1);
+    expect(getAutobiographySuggestions).toHaveBeenCalledTimes(1);
   });
 });

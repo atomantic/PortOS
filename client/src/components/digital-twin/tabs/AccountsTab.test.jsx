@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -16,6 +16,11 @@ vi.mock('../../../services/apiPrivacy.js', () => ({
 }));
 
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
 
 import AccountsTab from './AccountsTab';
 import {
@@ -225,5 +230,18 @@ describe('AccountsTab', () => {
     await waitFor(() => expect(createSocialAccount).toHaveBeenCalledOnce());
     expect(screen.getByPlaceholderText(/Your GitHub username/i)).toHaveValue('newuser');
     expect(getSocialAccountStats).toHaveBeenCalledTimes(1);
+  });
+  it('re-reads accounts, org links and stats when digital-twin:changed arrives', async () => {
+    render(<AccountsTab />);
+    expect(await screen.findByText('@octocat')).toBeInTheDocument();
+    getSocialAccounts.mockResolvedValue({ accounts: [{ ...MOCK_ACCOUNTS.accounts[0], id: 'acc-9', username: 'synced_peer' }] });
+    getSocialAccountStats.mockClear();
+    getSocialAccountOrgLinks.mockClear();
+
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(await screen.findByText('@synced_peer')).toBeInTheDocument();
+    expect(getSocialAccountStats).toHaveBeenCalledTimes(1);
+    expect(getSocialAccountOrgLinks).toHaveBeenCalledTimes(1);
   });
 });
