@@ -163,7 +163,7 @@ export function auditQualityInstructions(taskType, app, { priorityScope = null }
   return `## Repository-wide discovery, remediation verification, and quality assessment
 
 This contract overrides narrower slice-selection or ranking advice in the mission, including customized prompts. Preserve the selected file-issues/fix mode and documented non-issues. Read the lane-health block: do not re-file a finding it lists as reverted or not-planned without new evidence.
-1. Inventory all first-party source roots with git ls-files or rg --files, excluding vendored/generated/build/dependency output. Do a cheap repository-wide signal scan BEFORE choosing where to investigate. Do not deep-read the entire repository.
+1. Use git ls-files or rg --files to build the eligible first-party inventory for this audit domain across the repository. Exclude vendored/generated/build/dependency output and paths outside the domain or assigned scope. Do a cheap repository-wide signal scan across that inventory BEFORE choosing where to investigate. Do not deep-read the entire repository.
 2. Category search: ${AUDIT_DISCOVERY[auditDomainFor(category)]}
 3. Check \`audit-slice-history\` FIRST for any slice that scored below ${QUALITY_HEALTHY_THRESHOLD} whose filed issues or fix PRs have landed in the checkout (skip slices already re-verified since those fixes). Prefer to re-verify one such remediated slice before rotating to a new area, still completing the cheap Step 1 signal scan so the run qualifies as \`broad\` and supersedes the older slice, and retaining the same canonical primary path or covering all original paths in AUDIT_SLICE. When rotating to a new area, rank at least the top five candidates (or all if fewer), with paths, measured signals, impact, reach, confidence and why higher candidates win. Validate the top candidates through callers, tests and relevant history before filing or fixing. Severity and user impact outrank ease, small scope and recency. Churn and fan-in break ties; inactivity alone never dismisses a severe offender. If the raw worst is exempt, already filed or not actionable, report why and continue down the ranking. Existing unresolved issues still count against quality. Never pick a nit while a verified major problem remains actionable. Scope a new rotation to a cohesive feature or subsystem slice (for example an entire router/service family or feature directory, typically 5–15 related files) rather than narrowing the slice to only the 1–2 files containing a defect, and place the specific feature or store path first in AUDIT_SLICE (not a shared hub file). Use canonical repo-relative paths in AUDIT_SLICE, never prose descriptions.
    Proportionality check, before filing or fixing any candidate: the proposed fix must be the smallest change that removes the demonstrated harm, and should avoid unnecessary validation layers, archives, ledgers, retries, recovery workflows, extra CI stages or slower processes. A demonstrated security boundary may require a new or strengthened control; do not reject one solely because it adds validation. Speed of execution (CI time, agent turnaround, local build/test gate time) counts as a cost: a fix that slows CI or process needs a measured harm that outweighs it. Defer to the project's existing sources of truth (for example its code host or CI system, whether GitHub, GitLab or a self-hosted/enterprise instance, for branch, merge and review state; the platform toolchain for build and signing state) instead of building a parallel verification of them. If proposed process machinery lacks demonstrated harm or a reachable failure to justify it, do not file that robust-process fix; file at most one documentation or decision-gap item stating the question and the simple options, and score the slice without penalizing the gap. When the audited code is itself machinery of that kind, prefer a finding that removes or simplifies it.
@@ -177,7 +177,7 @@ ${QUALITY_SCORE_BANDS.map(([band, meaning]) => `   - ${band}: ${meaning}.`).join
 6. Score the worst finding's severity separately on 1–10: 1–3 minor localized impact, 4–6 material recurring cost, 7–8 major workflow/reliability impact, 9–10 critical data/security/availability failure. Use 0 only when no material finding was verified. List this severity for every finding in the narrative.
 7. Include exactly one single-line QUALITY_AUDIT_JSON: {...} in your completion sentinel summary AND final response, with no secrets or personal data. Replace the example values with observed evidence. The category is fixed to this task; do not rate other categories. Beside it, include exactly one line AUDIT_SLICE: <comma-separated top-level paths or areas deep-reviewed> naming the same slice; PortOS records it so later runs of this lane can re-verify remediated slices or rotate to uncovered areas. Keep ordinary completion/PR instructions and summaries too. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines.
 QUALITY_AUDIT_JSON: {"version":2,"category":"${category}","slice":"top-level paths or area deep-reviewed","sliceScore":null,"worstSeverity":0,"coverage":"unavailable","confidence":"low","summary":"Explain the slice assessment and strongest evidence","scannedFiles":0,"totalFiles":0}
-Allowed coverage: broad, partial, unavailable, not-applicable. Allowed confidence: low, medium, high. coverage describes the signal scan in step 1, not the deep review: scannedFiles counts files actually included in the category signal scan; totalFiles is the eligible inventory. Broad requires scanning at least ${broadCoverageMinPercent}% of a nonempty inventory (deep review remains bounded). Partial assessments are excluded from the overall score. For partial coverage, use sliceScore:null when the inspected evidence cannot support a slice score; explain why rather than inventing one. A numeric partial score is provisional. If unavailable or not-applicable, sliceScore must be null and explain why. Even a zero-finding audit returns this assessment.
+Allowed coverage: broad, partial, unavailable, not-applicable. Allowed confidence: low, medium, high. coverage describes the Step 1 signal scan. totalFiles is this audit domain's eligible first-party inventory after exclusions (for example, UI files for accessibility, API files for api-contract, infrastructure/CI/dev-environment files for infrastructure-environment, or non-test source files for security and privacy). Do not use a raw repo-wide listing as the denominator unless every file in it is eligible. scannedFiles counts distinct eligible files actually covered by the Step 1 signal scan, never the Step 3 deep-read file count. Broad requires scanning at least ${broadCoverageMinPercent}% of a nonempty inventory (deep review remains bounded). Partial assessments are excluded from the overall score. For partial coverage, use sliceScore:null when the inspected evidence cannot support a slice score; explain why rather than inventing one. A numeric partial score is provisional. If unavailable or not-applicable, sliceScore must be null and explain why. Even a zero-finding audit returns this assessment.
 
 ${featurePriorityScope(category, priorityScope)}${reachabilityCheck(app)}`;
 }
@@ -453,7 +453,7 @@ function windowScore(window) {
  * broad coverage, medium/high confidence, scored), isolating consolidated domains
  * from pre-consolidation legacy member runs older than the earliest fresh
  * qualifying domain-native run; `window` reports whether a qualifying run fed it
- * (`runs: 0 | 1`) and that run's worst severity. A newer partial or low-confidence
+ * (`runs: 0 | 1`) along with that run's coverage, confidence, and worst severity. A newer partial or low-confidence
  * run does not erase a fresh qualifying score. With no qualifying run the row falls
  * back to the newest run's own score, shown beside its stale/partial/low-confidence
  * evidence, and does not contribute. Everything else about the row (coverage,
@@ -492,6 +492,7 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
   const categories = definitions.map(([id, definition]) => {
     const runs = (runsByCategory.get(id) || []).sort((a, b) => compareQualityRecords(b.record, a.record));
     const window = selectCategoryWindow(id, runs, now);
+    const qualifyingReport = window[0]?.report;
     // When same-day evidence ties or a legacy slice-less run yields to a named
     // slice, describe the winner. A newer partial/stale result still describes itself.
     const newest = runs[0];
@@ -519,7 +520,11 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
       id, label: definition.label,
       ...(valid ? { ...latestFields, ...(effectiveLatestWorst != null ? { worstSeverity: effectiveLatestWorst } : {}) } : { coverage: 'unavailable' }),
       score: window.length ? windowScore(window) : runScore, runScore, slice: valid ? slice ?? (record?.slice || null) : null,
-      window: { runs: window.length, worstSeverity: window.length ? Math.max(...window.map(run => qualityWorstSeverity(run.report) ?? run.report.worstSeverity)) : null },
+      window: {
+        runs: window.length,
+        worstSeverity: window.length ? Math.max(...window.map(run => qualityWorstSeverity(run.report) ?? run.report.worstSeverity)) : null,
+        ...(qualifyingReport ? { coverage: qualifyingReport.coverage, confidence: qualifyingReport.confidence } : {}),
+      },
       assessedAt: assessedAt || null, agentId: record?.agentId || null, sourcePeerId: record?.sourcePeerId || null, sourcePeerName: record?.sourcePeerName || null, stale, contributes, applicable, inapplicableReason,
       ...(Object.hasOwn(CONSOLIDATED_AUDIT_DOMAINS, id) ? { members: domainMemberSeries(id, runs, now) } : {}) };
   });
@@ -586,7 +591,9 @@ export function buildAppQualityHistory(records, days, now = Date.now()) {
     points.push({ date: new Date(day).toISOString().slice(0, 10), score: summary.score,
       ratedCategories: summary.ratedCategories,
       categories: Object.fromEntries(summary.categories.map(c => [c.id, {
-        score: c.stale ? null : c.score, coverage: c.coverage, confidence: c.confidence ?? null,
+        score: c.stale ? null : c.score,
+        coverage: c.window.runs > 0 ? c.window.coverage : c.coverage,
+        confidence: (c.window.runs > 0 ? c.window.confidence : c.confidence) ?? null,
       }])) });
   }
   return { days, totalCategories: Object.keys(AUDIT_DEFINITIONS).length, additionalCategories, points };
