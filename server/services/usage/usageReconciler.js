@@ -1,5 +1,5 @@
 import { walkTree } from '../../lib/walkTree.js';
-import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
+import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, indexLegacyCodexKeys, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Replace PortOS's estimated per-run token counts with the CLI's own measured
@@ -157,11 +157,14 @@ const removeClaim = (fileKey, messageKey) => {
 // mixing the two would double-subtract. Absolute totals are also immune to
 // several snapshots sharing one epoch millisecond.
 const codexHighWater = new Map();
+// Legacy keys enter only through mergeUsageClaims; reads write canonical keys.
+let codexLegacyIndex = indexLegacyCodexKeys([]);
 
 /** Test-only: forget every claim so suites start from a clean ledger. */
 export function __resetUsageClaims() {
   claimedMessages.clear();
   codexHighWater.clear();
+  codexLegacyIndex = indexLegacyCodexKeys([]);
 }
 
 /**
@@ -191,6 +194,7 @@ export function mergeUsageClaims({ claimedMessages: claimed = [], codexHighWater
     const existing = codexHighWater.get(path);
     codexHighWater.set(path, existing ? mergeCodexBoundary(existing, value) : value);
   }
+  indexLegacyCodexKeys(highWater, codexLegacyIndex);
 }
 
 /**
@@ -711,7 +715,7 @@ async function readCodexSessions({ home, workspacePath, from, to, fold, codexRes
     const previous = codexHighWater.get(path);
     // Old snapshots used a raw source path. Adopt an extant alias or the
     // standard rollout filename identity even after it moved/compressed.
-    const billed = resolveCodexBoundary(session, codexHighWater, previous);
+    const billed = resolveCodexBoundary(session, codexHighWater, previous, codexLegacyIndex);
     // Speed on this absolute read is only the growth past `billed`. Base
     // tokens stay cumulative so subtractBuckets still nets them. A missing
     // billed field does not constrain the frontier.
