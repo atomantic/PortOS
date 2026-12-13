@@ -288,6 +288,21 @@ describe('Insights generation provider and model choice', () => {
     await waitFor(() => expect(refreshInsightThemes).toHaveBeenCalledExactlyOnceWith('other-provider', 'model-c', { silent: true }));
   });
 
+  it('offers only direct-API providers and names each Overview picker distinctly', async () => {
+    getProviders.mockResolvedValue({
+      ...providerList,
+      providers: [...providerList.providers, { id: 'example-cli', name: 'Example CLI', enabled: true, type: 'cli', models: ['model-x'], defaultModel: 'model-x' }],
+    });
+    renderOverview();
+
+    const provider = await screen.findByLabelText('Taste & Identity provider');
+    await waitFor(() => expect(within(provider).getByRole('option', { name: 'Example Provider' })).toBeTruthy());
+    expect(within(provider).queryByRole('option', { name: /Example CLI/ })).toBeNull();
+    expect(screen.getByLabelText('Cross-Domain Patterns provider')).toBeTruthy();
+    fireEvent.change(provider, { target: { value: 'example-provider' } });
+    expect(await screen.findByLabelText('Taste & Identity model')).toBeTruthy();
+  });
+
   it('leaves the provider and model to the server default when nothing is chosen', async () => {
     refreshInsightNarrative.mockResolvedValue({ available: false, reason: 'no_data' });
     renderOverview();
