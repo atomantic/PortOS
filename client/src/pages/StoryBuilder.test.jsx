@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   getStorySession: vi.fn(),
   createStorySession: vi.fn(),
   updateStorySession: vi.fn(),
+  deleteStorySession: vi.fn(),
   setStoryCurrentStep: vi.fn(),
   lockStoryStep: vi.fn(),
   unlockStoryStep: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock('../services/apiStoryBuilder.js', () => ({
   getStorySession: api.getStorySession,
   createStorySession: api.createStorySession,
   updateStorySession: api.updateStorySession,
+  deleteStorySession: api.deleteStorySession,
   setStoryCurrentStep: api.setStoryCurrentStep,
   lockStoryStep: api.lockStoryStep,
   unlockStoryStep: api.unlockStoryStep,
@@ -317,6 +319,52 @@ describe('StoryBuilder — index', () => {
     await screen.findByLabelText('Universe / story name');
     await waitFor(() => expect(screen.queryByLabelText('Loading your stories')).toBeNull());
     expect(screen.queryByText('Continue a story')).toBeNull();
+  });
+
+  describe('session list: delete a story', () => {
+    const SESSIONS = [
+      { id: 'stb-1', title: 'Example Story', currentStep: 'idea' },
+      { id: 'stb-2', title: 'Second Story', currentStep: 'plotArc' },
+    ];
+    const armDelete = async (user) => {
+      renderAt('/story-builder');
+      await user.click(await screen.findByRole('button', { name: 'Delete Example Story' }));
+      expect(screen.getByText('Delete “Example Story”?')).toBeTruthy();
+    };
+
+    beforeEach(() => { api.listStorySessions.mockResolvedValue(SESSIONS); });
+
+    it('deletes the named story after confirmation and keeps the others', async () => {
+      const user = userEvent.setup();
+      api.deleteStorySession.mockResolvedValue({ id: 'stb-1' });
+      await armDelete(user);
+      await user.click(screen.getByRole('button', { name: 'Confirm delete Example Story' }));
+
+      expect(api.deleteStorySession).toHaveBeenCalledWith('stb-1', { silent: true });
+      await waitFor(() => expect(screen.queryByText('Example Story')).toBeNull());
+      expect(screen.getByText('Second Story')).toBeTruthy();
+    });
+
+    it('keeps the story and shows the server message when the delete is refused', async () => {
+      const user = userEvent.setup();
+      api.deleteStorySession.mockRejectedValue(new Error('Story Builder session not found: stb-1'));
+      await armDelete(user);
+      await user.click(screen.getByRole('button', { name: 'Confirm delete Example Story' }));
+
+      await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Story Builder session not found: stb-1'));
+      expect(screen.getByText('Example Story')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Delete Example Story' })).toBeTruthy();
+    });
+
+    it('cancels without deleting anything', async () => {
+      const user = userEvent.setup();
+      await armDelete(user);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(api.deleteStorySession).not.toHaveBeenCalled();
+      expect(screen.queryByText('Delete “Example Story”?')).toBeNull();
+      expect(screen.getByText('Example Story')).toBeTruthy();
+    });
   });
 
   it('remix handoff: hydrates selected ingredients into chips + a prefilled seed, and forwards the ids on create', async () => {
