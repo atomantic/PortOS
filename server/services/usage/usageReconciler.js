@@ -60,7 +60,7 @@ import {
   UNKNOWN_MODEL,
   claudeProjectSlug,
   decodeGrokSessionDir,
-  parseAgyTranscript,
+  parseAgyTranscriptLines,
   parseClaudeTranscriptLines,
   parseCodexRollout,
   parseAgyHistory,
@@ -462,8 +462,7 @@ async function readClaudeSessions({ home, workspacePath, from, to, fold, claim, 
     // read the same message unclaimed (the race `reserveFrom` closes for the
     // whole-file readers).
     const counted = [];
-    const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
-    const parsed = await parseClaudeTranscriptLines(lines, {
+    const parsed = await parseClaudeTranscriptLines(readLines(path).lines, {
       from,
       to,
       exclude: excludeFor(path),
@@ -576,20 +575,36 @@ async function transcriptStats(paths, from) {
   return out;
 }
 
-// Streams a JSONL file into parsed objects (the parser accepts pre-parsed
-// arrays) so the raw transcript text is never held whole. `needle`, when given,
-// reports whether any raw line contained it; `only` skips parsing lines without
-// it. Returns null when unreadable.
-async function streamJsonLines(path, { needle = null, only = null } = {}) {
-  const entries = [];
-  let hasNeedle = false;
-  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+const readLines = (path) => {
+  const input = createReadStream(path, { encoding: 'utf8' });
+  return { input, lines: createInterface({ input, crlfDelay: Infinity }) };
+};
+
+// Whether any raw line contains `needle`, parsing nothing and stopping at the
+// first hit. False when unreadable.
+async function fileMentions(path, needle) {
+  const { input, lines } = readLines(path);
   try {
     for await (const line of lines) {
+      if (line.includes(needle)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+
+// Streams a JSONL file into parsed objects so the raw transcript text is never
+// held whole; `only` skips parsing lines without it. Returns null when unreadable.
+async function streamJsonLines(path, { only }) {
+  const entries = [];
+  try {
+    for await (const line of readLines(path).lines) {
       const trimmed = line.trim();
-      if (!trimmed) continue;
-      if (needle && !hasNeedle && trimmed.includes(needle)) hasNeedle = true;
-      if (only && !trimmed.includes(only)) continue;
+      if (!trimmed || !trimmed.includes(only)) continue;
       // A truncated mid-write line is expected; skip it.
       try {
         const parsed = JSON.parse(trimmed);
@@ -597,7 +612,7 @@ async function streamJsonLines(path, { needle = null, only = null } = {}) {
       } catch { continue; }
     }
   } catch { return null; }
-  return { entries, hasNeedle };
+  return { entries };
 }
 
 /**
@@ -615,7 +630,7 @@ export async function listAgyConversations(root) {
   return conversations;
 }
 
-async function readAgySessions({ home, workspacePath, from, to, fold, reserveFrom, excludeFor }) {
+async function readAgySessions({ home, workspacePath, from, to, fold, claim, releaseClaim, excludeFor }) {
   // Antigravity writes no token counts anywhere, so every row it produces is
   // an honest chars/4 estimate. `history.jsonl` is the only cwd-keyed index;
   // the brain transcript it points at carries the per-step timestamps that
@@ -635,13 +650,22 @@ async function readAgySessions({ home, workspacePath, from, to, fold, reserveFro
     // match (worktree paths are unique per run).
     const transcriptPath = transcriptPaths[index];
     if (stale) continue;
-    const streamed = await streamJsonLines(transcriptPath, { needle: conversation.workspace ? null : workspacePath });
-    if (!streamed?.entries.length) continue;
-    if (!conversation.workspace && !streamed.hasNeedle) continue;
-    const parsed = parseAgyTranscript(streamed.entries, { from, to, exclude: excludeFor(transcriptPath) });
-    const estimated = agyEstimatedBuckets(parsed);
-    if (totalTranscriptTokens(estimated) === 0) continue;
-    reserveFrom(transcriptPath, parsed);
+    if (!conversation.workspace && !(await fileMentions(transcriptPath, workspacePath))) continue;
+    // Streamed, claiming each step as counted (see `readClaudeSessions`).
+    const counted = [];
+    const release = () => { for (const key of counted) releaseClaim(transcriptPath, key); };
+    const parsed = await parseAgyTranscriptLines(readLines(transcriptPath).lines, {
+      from,
+      to,
+      exclude: excludeFor(transcriptPath),
+      onCount: (key) => { claim(transcriptPath, key); counted.push(key); }
+    }).catch(() => null);
+    const estimated = parsed && agyEstimatedBuckets(parsed);
+    // Unreadable or nothing billable: leave the steps unclaimed.
+    if (!estimated || totalTranscriptTokens(estimated) === 0) {
+      release();
+      continue;
+    }
     // No model is named anywhere in the transcript — the UNKNOWN_MODEL bucket
     // lets the caller attribute it to the provider's own configured model.
     fold({ ...estimated, models: [], byModel: { [UNKNOWN_MODEL]: { ...estimated } } }, estimated.source || 'estimate');
