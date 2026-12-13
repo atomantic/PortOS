@@ -12,6 +12,7 @@
  *
  * The function exported here returns an async iterable of stream events:
  *   { type: 'sources', sources: Source[] }
+ *   { type: 'context', turnsSent: number, turnsOmitted: number }
  *   { type: 'delta', text: string }
  *   { type: 'done', answer: string, sources: Source[], providerId: string, model: string }
  *   { type: 'error', error: string }
@@ -44,6 +45,7 @@ import {
   toolFreeOneShotArgs,
   toolFreeOneShotRefusal,
 } from '../lib/provider/providerVendors.js';
+import { CONTENT_OVER_WINDOW_CODE } from '../lib/contextBudget.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isMoaProvider, isMoaProviderId } from '../lib/provider/providerTypes.js';
 import { prepareCliSpawn, killProcessTree } from '../lib/bufferedSpawn.js';
@@ -70,15 +72,15 @@ const PER_SOURCE_LIMIT = {
   catalog: 4,
 };
 
-// Truncation caps for prompt assembly. Source snippets are short summaries;
-// transcript turns are previous chat turns trimmed so multi-turn history
-// can't blow the token budget alone. Snippets are also normalized at
+// Source snippets are short summaries, normalized at
 // retrieval time (not just at prompt assembly) because they're streamed to
 // the client in the `sources` SSE event and persisted into the
 // conversation JSON on every assistant turn — letting full bodies through
 // would bloat both wire and disk.
 const SNIPPET_MAX_CHARS = 600;
-const HISTORY_TURN_MAX_CHARS = 1500;
+// How many prior turns a prompt carries. Each is sent whole; the count of turns
+// left out is reported to the client, and an over-window prompt is refused.
+const PROMPT_HISTORY_TURNS = 12;
 
 // Cap snippet at retrieval time to bound what gets persisted + sent to
 // the client. Collapse whitespace and trim before slicing.
@@ -424,7 +426,7 @@ function formatTranscriptForPrompt(history = []) {
   const lines = ['## Conversation so far'];
   for (const turn of history) {
     const who = turn.role === 'assistant' ? 'You (twin)' : 'User';
-    lines.push(`${who}: ${(turn.content || '').slice(0, HISTORY_TURN_MAX_CHARS)}`);
+    lines.push(`${who}: ${turn.content || ''}`);
   }
   return lines.join('\n');
 }
@@ -709,7 +711,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
  * @param {Object} opts
  * @param {string} opts.question - The user's question.
  * @param {'ask'|'advise'|'draft'} [opts.mode]
- * @param {Array} [opts.history] - Prior turns for multi-turn context.
+ * @param {Array} [opts.history] - All prior turns; the last PROMPT_HISTORY_TURNS are sent whole.
  * @param {Object} [opts.timeWindow] - { allTime?, days?, startDate?, endDate? } for calendar.
  * @param {number} [opts.maxSources]
  * @param {string} [opts.providerId]
@@ -784,9 +786,21 @@ export async function* runAsk({
     yield { type: 'error', error: `Provider "${provider.id}" has no default model — pass an explicit model or set provider.defaultModel.` };
     return;
   }
-  const prompt = await buildPromptParts({ question, mode, sources, history });
+  const sentHistory = history.slice(-PROMPT_HISTORY_TURNS);
+  const prompt = await buildPromptParts({ question, mode, sources, history: sentHistory });
+
+  // Refuse rather than cut: the model gets exactly the text the user sees.
+  const { assertTextFitsKnownWindow } = await import('./digitalTwin/autobiographyChainBudget.js');
+  try {
+    await assertTextFitsKnownWindow(provider, effectiveModel, `${prompt.persona}\n\n${prompt.request}`, 'Ask prompt');
+  } catch (err) {
+    if (err.code !== CONTENT_OVER_WINDOW_CODE) throw err;
+    yield { type: 'error', error: `${err.message}. Start a new conversation or shorten the question.`, code: err.code };
+    return;
+  }
 
   if (signal?.aborted) return;
+  yield { type: 'context', turnsSent: sentHistory.length, turnsOmitted: history.length - sentHistory.length };
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);

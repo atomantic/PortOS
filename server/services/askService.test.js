@@ -20,6 +20,8 @@ vi.mock('./askConversations.js', () => ({
   createConversation: vi.fn(),
   appendTurn: vi.fn(),
 }));
+// The live-window probe would dial a real local daemon for the Ollama/LM Studio-backed providers below.
+vi.mock('./observedContextWindows.js', () => ({ withObservedContextWindows: async (provider) => provider }));
 vi.mock('./askPromote.js', () => ({ promoteTurnById: vi.fn() }));
 
 // Issue #8104: `streamCompletion` routes every API-shaped provider through the
@@ -475,6 +477,40 @@ describe('runAsk', () => {
     expect(fullText).toBe('Hello, world.');
   });
 
+  describe('history sent to the model', () => {
+    const turns = (n, content = (i) => `message ${i}`) =>
+      Array.from({ length: n }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: content(i) }));
+
+    it('sends a long prior turn whole and reports the window it applied', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      const longDraft = 'Invented paragraph about a lighthouse keeper. '.repeat(100);
+      const history = turns(14, (i) => (i === 5 ? longDraft : `message ${i}`));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['ok']));
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'tighten it', history })) events.push(evt);
+      const { messages } = JSON.parse(fetchSpy.mock.calls[0][1].body);
+      fetchSpy.mockRestore();
+
+      expect(messages[1].content).toContain(longDraft);
+      expect(messages[1].content).not.toContain('message 1\n');
+      expect(events.find((e) => e.type === 'context')).toEqual({ type: 'context', turnsSent: 12, turnsOmitted: 2 });
+    });
+
+    it('refuses a prompt over the model window with the count and sends nothing', async () => {
+      providers.getActiveProvider.mockResolvedValue({ ...fakeStreamProvider(), contextWindow: 4000 });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi', history: turns(2, () => 'x'.repeat(40_000)) })) events.push(evt);
+      const calls = fetchSpy.mock.calls.length;
+      fetchSpy.mockRestore();
+
+      expect(calls).toBe(0);
+      const err = events.find((e) => e.type === 'error');
+      expect(err.error).toMatch(/Ask prompt is \d+ characters, over the \d+-character budget/);
+      expect(events.some((e) => e.type === 'context' || e.type === 'delta')).toBe(false);
+    });
+  });
+
   describe('usage accounting (#21510)', () => {
     function sse(frames) {
       const enc = new TextEncoder();
@@ -717,6 +753,7 @@ describe('runAsk', () => {
 
     const stream = askService.runAsk({ question: 'hi', signal: controller.signal });
     expect((await stream.next()).value.type).toBe('sources');
+    expect((await stream.next()).value.type).toBe('context');
     expect((await stream.next()).value).toEqual({ type: 'delta', text: 'partial' });
     controller.abort();
     expect(await stream.next()).toEqual({ done: true, value: undefined });
