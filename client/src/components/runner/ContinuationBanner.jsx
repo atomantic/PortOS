@@ -77,7 +77,7 @@ export default function ContinuationBanner({ context, instructions, runsOn, pick
           <SentPromptPanel prompt={instructions} sentPrompt={built.prompt} additions={additions} alwaysShowFull />
         </div>
       )}
-      {!built && preview.status === 'loading' && <p className="text-xs text-gray-500">Building the continuation prompt…</p>}
+      {preview.status === 'loading' && <p className="text-xs text-gray-500" role="status">Building the continuation prompt…</p>}
     </div>
   );
 }

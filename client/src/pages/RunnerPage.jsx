@@ -74,7 +74,10 @@ export function RunnerPage() {
     providerId: runSelection.providerId,
     model: runSelection.model,
   });
-  const overLimit = Boolean(continueContext && continuationPreview.preview?.overLimit);
+  // Only a ready preview describes the current inputs; a stale one never
+  // decides whether Run is allowed.
+  const previewPending = Boolean(continueContext && continuationPreview.status === 'loading');
+  const runBlocked = previewPending || Boolean(continueContext && continuationPreview.preview?.overLimit);
 
   const fetchApps = useCallback(async () => {
     const list = await getApps({ silent: true });
@@ -181,7 +184,7 @@ export function RunnerPage() {
   }, [commandId]);
 
   const handleRunAI = async () => {
-    if (!instructions || overLimit) return;
+    if (!instructions || runBlocked) return;
 
     setOutput('');
     setRunning(true);
@@ -408,7 +411,7 @@ export function RunnerPage() {
           ) : (
             <button
               onClick={handleRunAI}
-              disabled={!instructions || overLimit}
+              disabled={!instructions || runBlocked}
               className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               Run

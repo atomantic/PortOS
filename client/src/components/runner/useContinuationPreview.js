@@ -19,8 +19,8 @@ export default function useContinuationPreview({ runId, instructions, providerId
       return undefined;
     }
     let cancelled = false;
-    // Keep the last preview on screen while the next one loads.
-    setState(prev => ({ ...prev, status: 'loading', error: null }));
+    // Drop the last preview: it no longer describes the text a run would send.
+    setState({ status: 'loading', preview: null, error: null });
     const debounce = setTimeout(() => {
       previewRunContinuation(runId, {
         prompt: instructions,

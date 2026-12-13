@@ -227,9 +227,13 @@ describe('RunnerPage resume (#22995)', () => {
     expect(screen.getByRole('button', { name: 'Copy full prompt' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Retry it' } });
+    // Until the preview for the new instructions lands, the old one is gone and Run waits.
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Show full prompt' })).not.toBeInTheDocument();
     await waitFor(() => expect(api.previewRunContinuation).toHaveBeenLastCalledWith(
       'run-failed', { prompt: 'Retry it', providerId: 'run-provider', model: 'old-model' }, { silent: true },
     ));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
     api.createRun.mockResolvedValueOnce({ runId: 'run-new' });
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(api.createRun).toHaveBeenCalledWith(expect.objectContaining({
