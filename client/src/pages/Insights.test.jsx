@@ -242,8 +242,12 @@ describe('Insights generation results', () => {
   });
 
   it('preserves the goal scorecard narrative and explains the empty provider result', async () => {
+    const now = new Date();
+    const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7)));
     getGoalScorecard.mockResolvedValue({
       available: true,
+      timezone: 'UTC',
+      weekStart: monday.toISOString().slice(0, 10),
       totals: { totalSeconds: 60 },
       narrative: 'The previous weekly summary.',
     });
