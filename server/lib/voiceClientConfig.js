@@ -1,6 +1,5 @@
-// The one projection of the voice configuration the client sees: the shell
-// bootstrap's `voiceConfig` slice and the `voice:config:changed` event both
-// build it here, so a field added once reaches both.
+// Shared projection for shell bootstrap, the voice configuration change event,
+// and voice settings reads by callers without host control.
 
 import { TTS_ENGINE_CONFIG_KEYS } from './voiceEngines.js';
 
