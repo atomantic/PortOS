@@ -121,7 +121,7 @@ export default function GitHubInboxTab() {
       meta: cursor ? undefined : result,
     };
   }, [accountId, view, repo]);
-  const { items: pagedRows, meta: data, loaded, loading: pageLoading, error: loadError, hasMore, loadMore, reload, replaceFirst, mergeFirst, setItems } = usePagedCollection(fetchPage);
+  const { items: pagedRows, meta: data, loading: pageLoading, error: loadError, hasMore, loadMore, reload, replaceFirst, mergeFirst, setItems } = usePagedCollection(fetchPage);
   // Stored rows show at once; each finished sync and every server-side change
   // (a scheduled check, an action from another tab) merges a fresh first page
   // into the loaded ones, keeping later pages.
