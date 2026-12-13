@@ -8,6 +8,8 @@ import { parseGuardSource, REPO_ROOT } from '../lib/guardCorpus.js';
 const STDERR_CALL = /\bconsole\s*\.\s*(?:warn|error)\s*\(/;
 const STATIC_ARGUMENT = /^['"`]/;
 const FIRST_LINE = /[\r\n]/;
+const ALNUM = /[\p{L}\p{N}]/u;
+const WORD = /\p{L}{3,}/u;
 const SOURCE_PATHS = ['server', 'scripts', 'lib'].flatMap(dir =>
   ['js', 'mjs', 'cjs'].map(ext => `:(glob)${dir}/**/*.${ext}`));
 
@@ -19,6 +21,11 @@ function sourceCandidates() {
   if (result.status === 1 && !result.stderr) return [];
   if (result.status !== 0) throw new Error('Could not scan stderr call sites.');
   return result.stdout.split('\0').filter(Boolean);
+}
+
+/** A marker-only head with no word in the tail cannot identify one statement. */
+function isBare(head, tail) {
+  return !ALNUM.test(head) && !tail.some(part => WORD.test(part));
 }
 
 function staticParts(arg) {
@@ -62,12 +69,15 @@ function singleLineParts(parts) {
 
 export function indexStderrSources() {
   const heads = new Map();
+  const variableFirst = [];
   for (const file of sourceCandidates()) {
     const source = readFileSync(join(REPO_ROOT, file), 'utf8');
     if (!STDERR_CALL.test(source)) continue;
     for (const { method, line, args } of findConsoleCalls(source)) {
       if (method !== 'error' && method !== 'warn') continue;
-      const { head, tail } = singleLineParts(staticParts(args[0]));
+      const parts = staticParts(args[0]);
+      const { head, tail } = singleLineParts(parts);
+      if (parts.length > 1 && !ALNUM.test(head)) variableFirst.push(`${file}:${line}`);
       if (!head.trim()) continue;
       const sites = heads.get(head) ?? [];
       sites.push({ location: `${file}:${line}`, tail });
@@ -81,11 +91,12 @@ export function indexStderrSources() {
     bag.push(head);
     prefixes.set(head[0], bag);
   }
-  return (body) => {
+  const find = (body) => {
     const message = body.trimStart();
     const head = prefixes.get(message[0])?.find(candidate => message.startsWith(candidate));
     if (!head) return null;
     const sites = heads.get(head);
+    if (sites.some(({ tail }) => isBare(head, tail))) return { bare: true, candidates: sites.length };
     if (sites.length === 1) return { head, locations: [sites[0].location] };
     // A shared prefix is common before a job ID. Static text later in the
     // template can narrow the candidates without ever printing interpolations.
@@ -96,6 +107,8 @@ export function indexStderrSources() {
       .map(({ location }) => location);
     return { head, locations };
   };
+  find.variableFirst = variableFirst;
+  return find;
 }
 
 /** Only names checked in with PortOS are safe to repeat in a shared report. */
