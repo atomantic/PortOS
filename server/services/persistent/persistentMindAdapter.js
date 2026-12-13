@@ -23,6 +23,7 @@ import {
 import { PERSISTENT_MIND_ID } from '../../lib/persistent/persistentMindTrajectory.js';
 import {
   persistentMindJournalDigest,
+  persistentMindJournalOperationsSchema,
   renderPersistentMindEventLines,
 } from '../../lib/persistent/persistentMindJournal.js';
 import { COS_TOOL_CALL_LIMITS, persistentMindToolCallSchema } from '../../lib/cos/cosToolContracts.js';
@@ -128,12 +129,16 @@ export const persistentMindResponseSchema = z.object({
   callRequest: persistentMindCallRequestSchema.nullable().optional().default(null),
 }).strict();
 
-// Export the existing input contract for the local decoder. PortOS still
-// validates the parsed response and checks every action's actual authority.
-const MIND_SPLASH_RESPONSE_FORMAT = Object.freeze({
+// Export the existing input contracts for structured-output decoders. PortOS
+// still validates the parsed response and checks every action's actual authority.
+const structuredResponseFormat = (name, schema) => Object.freeze({
   type: 'json_schema',
-  json_schema: { name: 'portos_mind_turn', schema: z.toJSONSchema(persistentMindResponseSchema, { io: 'input' }) },
+  json_schema: { name, schema: z.toJSONSchema(schema, { io: 'input' }) },
 });
+const STRUCTURED_RESPONSE_FORMATS = new Map([
+  [persistentMindResponseSchema, structuredResponseFormat('portos_mind_turn', persistentMindResponseSchema)],
+  [persistentMindJournalOperationsSchema, structuredResponseFormat('portos_mind_journal', persistentMindJournalOperationsSchema)],
+]);
 
 const boundedToolResult = (result, toolName) => {
   // Delegated artifacts need their full source; the context-window fitting
@@ -503,11 +508,11 @@ async function runPinnedPrompt({ provider, model, effort, allowSandboxedProvider
   // vendor’s tool-disable or read-only recipe on the final argv.
   const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (toolFreeRefusal) throw new Error(toolFreeRefusal);
-  if (provider?.type === 'cli' && isClaudeCommand(provider.command)
-    && responseSchema === persistentMindResponseSchema && screenshots.length === 0) {
+  const responseFormat = STRUCTURED_RESPONSE_FORMATS.get(responseSchema) ?? null;
+  if (responseFormat && provider?.type === 'cli' && isClaudeCommand(provider.command) && screenshots.length === 0) {
     provider = {
       ...provider,
-      args: claudeStructuredTextArgs(provider.args ?? [], MIND_SPLASH_RESPONSE_FORMAT.json_schema.schema),
+      args: claudeStructuredTextArgs(provider.args ?? [], responseFormat.json_schema.schema),
     };
   }
   const readOnlyCli = provider?.type === 'cli' && !isToolFreeOneShotProvider(provider);
@@ -563,8 +568,7 @@ async function runPinnedPrompt({ provider, model, effort, allowSandboxedProvider
     toolFree: true,
     screenshots,
     responseSchema,
-    ...(responseSchema === persistentMindResponseSchema && isSplashApiPreset(provider)
-      ? { apiResponseFormat: MIND_SPLASH_RESPONSE_FORMAT } : {}),
+    ...(responseFormat && isSplashApiPreset(provider) ? { apiResponseFormat: responseFormat } : {}),
     beforeExecute: () => {
       if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     },
@@ -632,7 +636,7 @@ export function createPersistentMindTurnAdapter() {
         playbookPhase,
         memories,
         memoryRecall,
-        ...(promptBudget ? { contextMaxChars: promptBudget.contextMaxChars } : {}),
+        ...(promptBudget ? { contextMaxChars: promptBudget.contextMaxChars, maxPromptChars: promptBudget.maxPromptChars } : {}),
       };
     },
 
@@ -660,6 +664,7 @@ export function createPersistentMindTurnAdapter() {
     async extractJournal({ prompt, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning, reportShell }) => runPinnedPrompt({
         provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, reportShell, prompt,
+        responseSchema: persistentMindJournalOperationsSchema,
       }));
       return result.text.trim();
     },
