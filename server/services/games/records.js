@@ -16,6 +16,7 @@ import {
   gameRecordDir,
   isValidGameId,
   listRaw,
+  notifyGameChanged,
   queueGameWrite,
   readRaw,
   writeRaw,
@@ -142,6 +143,7 @@ export async function createGame({ appId, name }) {
     updatedAt: now,
   });
   await writeRaw(game.id, game);
+  notifyGameChanged(game.id, 'created');
   return game;
 }
 
@@ -156,6 +158,7 @@ export function mutateGame(id, mutator) {
     const next = sanitizeGame({ ...changed, id, updatedAt: new Date().toISOString() });
     if (!next) throw new ServerError('Invalid Game record', { status: 400, code: 'VALIDATION_ERROR' });
     await writeRaw(id, next);
+    notifyGameChanged(id, 'updated');
     return next;
   });
 }
@@ -176,6 +179,7 @@ export async function deleteGame(id) {
   return queueGameWrite(id, async () => {
     await requireGameRaw(id);
     await deleteRaw(id);
+    notifyGameChanged(id, 'deleted');
     // Only this Game's own compiled manifests go, resolved from its validated
     // id. Bound sprites, tracks and artwork belong to their own libraries and
     // are never touched. The record is already gone, so the delete has

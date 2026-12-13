@@ -19,7 +19,7 @@ import { canonicalStringify } from '../../lib/objects.js';
 import { getAppById } from '../apps.js';
 import { GAME_HISTORY_LIMIT, sanitizeGame } from './records.js';
 import { resolveGameAssets } from './integrity.js';
-import { gameRecordDir, isValidGameId, queueGameWrite, readRaw, writeRaw } from './store.js';
+import { gameRecordDir, isValidGameId, notifyGameChanged, queueGameWrite, readRaw, writeRaw } from './store.js';
 
 const manifestPathFor = (version) => `manifests/game-assets-v${version}.json`;
 
@@ -94,6 +94,7 @@ export async function compileGameAssets(id) {
       updatedAt: builtAt,
     });
     await writeRaw(id, next);
+    notifyGameChanged(id, 'updated');
     result = { ...pointer, created: true };
   }));
   return result;

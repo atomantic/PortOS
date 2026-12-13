@@ -14,6 +14,7 @@ import TabPills from '../components/ui/TabPills.jsx';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import useFieldDraft from '../hooks/useFieldDraft.js';
 import useListResource from '../hooks/useListResource.js';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import {
   bindGameArtwork,
   bindGameMusic,
@@ -41,6 +42,7 @@ import { listTracks } from '../services/apiTracks.js';
 import { timeAgo } from '../lib/formatters.js';
 
 const silent = { silent: true };
+const GAMES_CHANGED = 'games:changed';
 const DETAIL_TABS = [
   { id: 'bundle', label: 'Bundle', icon: Boxes },
   {
@@ -86,8 +88,23 @@ export default function Game() {
   // Id of the Game whose delete is awaiting inline confirmation.
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
+  // Only the newest list read may write `games`: a slow event-driven re-read
+  // must not replace a newer read or an own mutation's response.
+  const listGeneration = useRef(0);
+  const gamesRef = useRef(games);
+  gamesRef.current = games;
+  // An event arriving while the initial read is in flight re-reads once it lands.
+  const loadingRef = useRef(true);
+  const refreshAfterLoad = useRef(false);
+  // The Game this page is deleting itself, so the `deleted` event that races
+  // ahead of the DELETE response does not also announce an outside deletion.
+  const deletingId = useRef(null);
+  const refreshGamesRef = useRef(null);
+
   const load = useCallback(async () => {
     setLoading(true);
+    loadingRef.current = true;
+    listGeneration.current += 1;
     const result = await Promise.all([
       listGames(silent),
       getApps(silent),
@@ -103,7 +120,12 @@ export default function Game() {
       setSprites(Array.isArray(spriteRows) ? spriteRows : []);
       setTracks(Array.isArray(trackRows) ? trackRows : []);
     }
+    loadingRef.current = false;
     setLoading(false);
+    if (refreshAfterLoad.current) {
+      refreshAfterLoad.current = false;
+      refreshGamesRef.current?.();
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -132,6 +154,42 @@ export default function Game() {
   useEffect(() => {
     refreshIntegrity();
   }, [refreshIntegrity]);
+
+  const leaveDeletedGame = (gameId) => {
+    if (routeGameId.current !== gameId || deletingId.current === gameId) return;
+    routeGameId.current = undefined;
+    setGames((current) => current.filter((entry) => entry.id !== gameId));
+    toast.info('This Game was deleted elsewhere.');
+    navigate('/game');
+  };
+
+  // Quiet re-read for a pushed change: no skeleton, and the integrity verdict is
+  // re-checked only when the open Game's record actually moved, so the event
+  // echoing this page's own write changes nothing visible.
+  const refreshGames = useCallback(async () => {
+    if (loadingRef.current) {
+      refreshAfterLoad.current = true;
+      return;
+    }
+    const request = ++listGeneration.current;
+    const rows = await listGames(silent).catch(() => null);
+    if (request !== listGeneration.current || !Array.isArray(rows)) return;
+    const open = routeGameId.current;
+    const before = gamesRef.current.find((entry) => entry.id === open);
+    const after = rows.find((entry) => entry.id === open);
+    if (open && !after) {
+      leaveDeletedGame(open);
+      return;
+    }
+    setGames(rows);
+    if (after && before?.updatedAt !== after.updatedAt) refreshIntegrity();
+  }, [refreshIntegrity]);
+  refreshGamesRef.current = refreshGames;
+
+  useSocketEvent(GAMES_CHANGED, (payload) => {
+    if (payload?.change === 'deleted') leaveDeletedGame(payload.id);
+    refreshGames();
+  }, { reconcile: refreshGames });
 
   // Only a result carrying THIS game's id counts. Anything else — another
   // game's verdict, or nothing fetched yet — reads as "still loading", which
@@ -171,11 +229,14 @@ export default function Game() {
   const removeGame = async () => {
     const target = game.id;
     setBusy('delete');
+    deletingId.current = target;
     let message = '';
     const result = await deleteGame(target, silent)
       .catch((error) => { message = error?.message || 'Delete failed'; return null; });
     setBusy('');
     setConfirmDeleteId(null);
+    deletingId.current = null;
+    listGeneration.current += 1;
     if (!result) {
       toast.error(`Could not delete the Game: ${message}`);
       return;
@@ -203,10 +264,13 @@ export default function Game() {
   } = useListResource(loadArtworkGallery);
 
   const app = apps.find((entry) => entry.id === game?.appId);
-  const replaceGame = (updated) => setGames((current) =>
-    current.some((entry) => entry.id === updated.id)
-      ? current.map((entry) => (entry.id === updated.id ? updated : entry))
-      : [updated, ...current]);
+  const replaceGame = (updated) => {
+    listGeneration.current += 1;
+    setGames((current) =>
+      current.some((entry) => entry.id === updated.id)
+        ? current.map((entry) => (entry.id === updated.id ? updated : entry))
+        : [updated, ...current]);
+  };
 
   const create = async (event) => {
     event.preventDefault();

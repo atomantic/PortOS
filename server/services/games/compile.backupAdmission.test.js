@@ -11,7 +11,7 @@ const f = await vi.hoisted(async () => {
 const queue = createFileWriteQueue();
 vi.mock('./store.js', () => ({
   gameRecordDir: () => f.root, isValidGameId: () => true,
-  queueGameWrite: (_id, fn) => queue(fn), readRaw: async () => f.row,
+  notifyGameChanged: () => {}, queueGameWrite: (_id, fn) => queue(fn), readRaw: async () => f.row,
   writeRaw: async (_id, next) => { await f.beforeRow?.(); f.row = next; },
 }));
 vi.mock('./records.js', () => ({ GAME_HISTORY_LIMIT: 20, sanitizeGame: game => game }));

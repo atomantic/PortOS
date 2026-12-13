@@ -11,6 +11,7 @@ import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createCollectionStore } from '../../lib/collectionStore.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { emitToOperators } from '../socketIo.js';
 import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 
 const TYPE_SCHEMA_VERSION = 1;
@@ -92,6 +93,9 @@ export const deleteRaw = async (id) => {
   assertId(id);
   return (await facade.getBackend()).deleteRaw(id);
 };
+
+/** Announce a committed Game write so every open Games page reconciles (#23072). */
+export const notifyGameChanged = (id, change) => emitToOperators('games:changed', { id, change });
 
 export const queueGameWrite = (id, fn) => queueRecordWrite(id, fn);
 
