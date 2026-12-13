@@ -32,8 +32,32 @@ const TIMEOUT_MS = 30_000;
 // A failed step in one of these means the runner or registry broke, not a test.
 const INFRA_STEP = /^(set up job|initialize containers|complete job|pull |build container|post )/i;
 const TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/;
-// `FAIL  [project] path > suite > test`, with an optional `|project|` or `[project]` prefix.
-const FAIL_LINE = /^FAIL\s+(?:(?:\|[^|]*\||\[[^\]]*\])\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.*))?$/;
+// Vitest's terminal `FAIL  <project> <path> > suite > test` (hosted CI colours the project, which
+// prints as a bare word once control characters are stripped; `|project|` and `[project]` also
+// occur), the file-level `FAIL  <path> [ <path> ]`, and run-ci-tests' structured `FAIL <abs path> > name`.
+const FAIL_LINE = /^FAIL\s+(?:(?:\|[^|]*\||\[[^\]]*\]|[A-Za-z][\w-]*)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.*)|\s+\[.*\])?$/;
+const CHECKOUT_PREFIX = /^(?:[A-Za-z]:)?\/(?:home\/runner\/work|a|__w)\/[^/]+\/[^/]+\//;
+
+/**
+ * The workspace Vitest runs from, per CI job, because it prints workspace-relative paths. Rows
+ * are tested against the job names in ci.yml (ci-nightly-report.test.js), so a renamed or new job
+ * fails there instead of silently dropping its flakes. `null`: no Vitest run, or a job that runs
+ * more than one workspace, so a relative path cannot be placed.
+ */
+export const JOB_WORKSPACES = [
+  [/^Server tests \(/, 'server'],
+  [/^Client tests \(/, 'client'],
+  [/^DB tests$/, 'server'],
+  [/^Browser suites \(/, 'server'],
+  [/^Node minimum compatibility$/, 'server'],
+  [/^Linux worker containment$/, 'server'],
+  [/^Docker containment live$/, 'server'],
+  [/^macOS native release-agent supervision$/, 'server'],
+  [/^SuperCollider native /, 'server'],
+  [/^Windows native contracts$/, null],
+  [/^(Plan test impact|Build client|Lint client|CI Gate|Full CI Gate|Publish merged test memo \()/, null],
+];
+export const workspaceForJob = (jobName) => JOB_WORKSPACES.find(([pattern]) => pattern.test(String(jobName)))?.[1] ?? null;
 const SAFE_PATH = /^[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]+)*$/;
 const ABSOLUTE_PATH = /(?:[A-Za-z]:)?[\\/](?:home|Users|a|__w|runner|opt)[\\/]\S*/g;
 const TOKEN_LIKE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{20,}|Bearer\s+\S+)/g;
@@ -45,19 +69,21 @@ const onlyInfraSteps = (job) => {
   return failed.length > 0 && failed.every((step) => INFRA_STEP.test(String(step?.name || '')));
 };
 
-/** A repo-relative test path, or null when the printed path is not a plain relative one. */
+/**
+ * A repo-relative test path, or null when it cannot be placed: unsafe characters, an escape from
+ * the repo, or a workspace-relative path printed by a job whose workspace is unknown.
+ */
 export function repoRelativeTestPath(printed, jobName) {
   let path = String(printed || '').replace(/\\/g, '/');
-  const anchored = /\/(server|client)\/(.+)$/.exec(path);
-  if (anchored) path = `${anchored[1]}/${anchored[2]}`;
-  // `../scripts/x.test.js` printed from the server workspace is already repo-relative once the climb is dropped.
+  const absolute = CHECKOUT_PREFIX.test(path);
+  path = path.replace(CHECKOUT_PREFIX, '');
+  // `../scripts/x.test.js` printed from the server workspace is repo-relative once the climb is dropped.
   const climbed = path.startsWith('../');
   path = path.replace(/^(?:\.\.\/|\.\/)/, '');
   if (path.startsWith('/') || path.split('/').includes('..') || !SAFE_PATH.test(path)) return null;
-  if (/^(server|client)\//.test(path) || (climbed && /^(scripts|lib|autofixer|browser|docs)\//.test(path))) return path;
-  // Vitest prints paths relative to its workspace; the job name says which one ran.
-  const workspace = /client/i.test(jobName) ? 'client' : /server/i.test(jobName) ? 'server' : null;
-  return workspace ? `${workspace}/${path}` : path;
+  if (absolute || /^(server|client)\//.test(path) || (climbed && /^(scripts|lib|autofixer|browser|docs)\//.test(path))) return path;
+  const workspace = workspaceForJob(jobName);
+  return workspace ? `${workspace}/${path}` : null;
 }
 
 /** Strip control characters, runner paths and token-like strings, collapse to one line and cap. */
@@ -74,19 +100,27 @@ export function sanitizeLogText(value, limit) {
 /** Untrusted text as an inline code span: no mention, link, HTML or closing keyword is live inside one. */
 const codeSpan = (text) => `\`${String(text).replace(/`/g, "'")}\``;
 
+/** The comparison form of a test name: the terminal `a > b > c` and the structured `a b c` agree. */
+const nameKey = (name) => name.replace(/\s*>\s*/g, ' ').replace(/\s+/g, ' ');
+
 /**
- * The failing tests in one job's log, grouped by file.
- * @returns {Map<string, Array<{name: string, message: string}>>}
+ * The failing tests in one job's log, grouped by file; `unplaced` is true when a failing file's
+ * path could not be made repo-relative.
+ * @returns {{files: Map<string, Array<{name: string, message: string}>>, unplaced: boolean}}
  */
 export function extractFailingTests(log, jobName) {
   const found = new Map();
+  let unplaced = false;
   const lines = String(log || '').split('\n', MAX_LOG_LINES);
   for (let index = 0; index < lines.length; index += 1) {
     const text = stripVTControlCharacters(lines[index]).replace(TIMESTAMP_PREFIX, '').trim();
     const match = FAIL_LINE.exec(text);
     if (!match) continue;
     const file = repoRelativeTestPath(match[1], jobName);
-    if (!file) continue;
+    if (!file) {
+      unplaced = true;
+      continue;
+    }
     const name = sanitizeLogText(match[2], MAX_NAME_CHARS);
     let message = '';
     for (let next = index + 1; next < Math.min(lines.length, index + 12); next += 1) {
@@ -98,10 +132,13 @@ export function extractFailingTests(log, jobName) {
       }
     }
     const entries = found.get(file) || [];
-    if (!entries.some((entry) => entry.name === name)) entries.push({ name, message });
+    const twin = entries.find((entry) => nameKey(entry.name) === nameKey(name));
+    // Keep the terminal `a > b` spelling of a test the structured block also listed.
+    if (!twin) entries.push({ name, message });
+    else if (name.includes(' > ') && !twin.name.includes(' > ')) Object.assign(twin, { name, message: message || twin.message });
     found.set(file, entries);
   }
-  return found;
+  return { files: found, unplaced };
 }
 
 function renderTests(tests) {
@@ -166,6 +203,7 @@ async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
   const body = await githubJson(fetchImpl, `${target.repoPath}/actions/runs/${runId}/attempts/1/jobs?per_page=${PAGE_SIZE}`, target.token, { timeoutMs: TIMEOUT_MS, logger });
   if (!Array.isArray(body?.jobs)) return null;
   const files = new Map();
+  const unplacedJobs = [];
   for (const job of body.jobs) {
     if (!isFailingJob(job) || onlyInfraSteps(job) || !Number.isSafeInteger(job.id)) continue;
     let log;
@@ -177,13 +215,15 @@ async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
       logger.error?.(`⚠️ Flaky-test recorder could not read a job log: ${error?.message || 'network request failed'}`);
       return null;
     }
-    for (const [file, tests] of extractFailingTests(log, String(job.name || ''))) {
+    const extracted = extractFailingTests(log, String(job.name || ''));
+    if (extracted.unplaced) unplacedJobs.push(sanitizeLogText(job.name, 80));
+    for (const [file, tests] of extracted.files) {
       const merged = files.get(file) || [];
-      for (const test of tests) if (!merged.some((entry) => entry.name === test.name)) merged.push(test);
+      for (const test of tests) if (!merged.some((entry) => nameKey(entry.name) === nameKey(test.name))) merged.push(test);
       files.set(file, merged);
     }
   }
-  return files;
+  return { files, unplacedJobs };
 }
 
 /**
@@ -194,11 +234,16 @@ async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
  */
 export async function recordFlakyTests({ fetchImpl, target, runId, runAttempt, runUrl, logger = console }) {
   const result = { ok: true, created: [], commented: [], unfiled: [], summary: '' };
-  const failures = await readFirstAttemptFailures(fetchImpl, target, runId, logger);
-  if (failures === null) {
+  const read = await readFirstAttemptFailures(fetchImpl, target, runId, logger);
+  if (read === null) {
     logger.error?.('⚠️ Flaky-test recorder could not read the first attempt logs.');
     return { ...result, ok: false, summary: 'Flaky tests were not recorded: the first attempt logs could not be read.' };
   }
+  const { files: failures, unplacedJobs } = read;
+  const skippedNote = unplacedJobs.length
+    ? `Flaky test failures in ${unplacedJobs.map(codeSpan).join(', ')} were not filed: the job prints workspace-relative paths and its workspace is unknown, so the file cannot be placed.`
+    : '';
+  result.summary = skippedNote;
   if (!failures.size) {
     logger.log('⏭️ Flaky-test recorder: no test failures in the first attempt (capacity, registry or container-start failures are not recorded).');
     return result;
@@ -233,7 +278,7 @@ export async function recordFlakyTests({ fetchImpl, target, runId, runAttempt, r
     else result.ok = false;
   }
   const dropped = failures.size - MAX_FILES_PER_RUN;
-  if (dropped > 0) result.summary = `${dropped} more failing file(s) beyond the ${MAX_FILES_PER_RUN}-file cap were not examined.`;
+  if (dropped > 0) result.summary = `${result.summary ? `${result.summary}\n\n` : ''}${dropped} more failing file(s) beyond the ${MAX_FILES_PER_RUN}-file cap were not examined.`;
   if (result.unfiled.length) {
     const list = result.unfiled.map((file) => `- ${codeSpan(file)}`).join('\n');
     result.summary = `${result.summary ? `${result.summary}\n\n` : ''}Flaky files not filed (per-run cap of ${MAX_CREATED_PER_RUN} new issues):\n${list}`;

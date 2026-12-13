@@ -3,8 +3,11 @@
  * tests pin the three outcomes a reader must never confuse: a real range, an
  * empty range, and a range that could not be read.
  */
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 
+import { JOB_WORKSPACES, workspaceForJob } from './lib/flakyTestRecorder.js';
 import { buildMainRedIssueBody, buildNightlyReport, mergedPullRequests, reportMainHealth } from './ci-nightly-report.js';
 
 const HEAD = 'a'.repeat(40);
@@ -635,6 +638,45 @@ describe('reportMainHealth', () => {
       expect(body.body).not.toContain('x'.repeat(301));
       expect(body.body).not.toContain('/home/runner');
       expect(body.body).not.toMatch(/passwd/);
+    });
+
+    it('reads the shapes hosted CI prints: coloured project word, file-level line, structured twin', async () => {
+      const log = logOf(
+        ' FAIL   parallel  services/gamma.test.js > gamma suite > does a thing',
+        'AssertionError: expected 1 to be 2',
+        ' FAIL   parallel  ../scripts/delta.test.js [ ../scripts/delta.test.js ]',
+        'Error: failed to load',
+        'FAIL /home/runner/work/repo/repo/server/services/gamma.test.js > gamma suite does a thing',
+        'AssertionError: expected 1 to be 2',
+        'FAIL /home/runner/work/repo/repo/scripts/delta.test.js',
+      );
+      const { writes } = await record(flakyRoutes({ jobs: [failJob(9001, 'DB tests')], logs: { 9001: log } }));
+      expect(writes().map(({ body }) => body.title)).toEqual([
+        'Flaky on main: scripts/delta.test.js',
+        'Flaky on main: server/services/gamma.test.js',
+      ]);
+      const gamma = writes()[1].body.body;
+      expect(gamma.match(/does a thing/g)).toHaveLength(1);
+      expect(gamma).toContain('`gamma suite > does a thing`');
+    });
+
+    it('never files a workspace-relative path from a job with an unknown workspace', async () => {
+      const log = logOf(' FAIL   parallel  services/gamma.test.js > s > t', 'Error: boom');
+      const { writes, summaries, result } = await record(flakyRoutes({ jobs: [failJob(9001, 'Mystery job')], logs: { 9001: log } }));
+      expect(writes()).toEqual([]);
+      expect(result.syncFailed).toBe(false);
+      expect(summaries.join('\n')).toContain('`Mystery job`');
+      expect(summaries.join('\n')).toContain('workspace is unknown');
+    });
+
+    it('maps every CI job name in ci.yml to a workspace row, so a renamed or new job fails here', () => {
+      const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+      const names = [...workflow.matchAll(/^ {4}name: (.+)$/gm)].map(([, name]) => name.replace(/\$\{\{[^}]*\}\}/g, '1').trim());
+      expect(names.length).toBeGreaterThan(10);
+      for (const name of names) expect(JOB_WORKSPACES.some(([pattern]) => pattern.test(name)), name).toBe(true);
+      expect(workspaceForJob('DB tests')).toBe('server');
+      expect(workspaceForJob('Client tests (1/2)')).toBe('client');
+      expect(workspaceForJob('Windows native contracts')).toBeNull();
     });
 
     it('reports a sync failure when the first attempt log cannot be read', async () => {
