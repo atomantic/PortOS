@@ -57,7 +57,18 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     const draft = await queueDraft(source(), config);
     await claimNightlyDraft('2026-01-04');
     expect(await markExpiredDrafts('2026-01-05')).toBe(1);
-    expect(await readDraft(draft.id)).toMatchObject({ status: 'failed' });
+    expect(await readDraft(draft.id)).toMatchObject({ status: 'failed', failure_reason: 'The draft did not finish before its night window ended.' });
     expect(await claimNightlyDraft('2026-01-05')).toBeNull();
+  });
+
+  it('stores the failure reason with a failed settle and clears it on a later ready settle', async () => {
+    const failed = await queueDraft(source(), config);
+    await claimNightlyDraft('2026-02-01');
+    await settleDraft(failed.id, 'failed', null, 'Draft input is about 20000 tokens (80000 characters), over the 16000-token Workbench limit.');
+    expect(await readDraft(failed.id)).toMatchObject({ status: 'failed', output: null, failure_reason: expect.stringContaining('over the 16000-token Workbench limit') });
+    const ok = await queueDraft(source(), config);
+    await claimNightlyDraft('2026-02-02');
+    await settleDraft(ok.id, 'ready', 'a draft');
+    expect((await readDraft(ok.id)).failure_reason).toBeNull();
   });
 });

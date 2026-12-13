@@ -6,6 +6,7 @@ import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import SentPromptPanel from './SentPromptPanel';
+import { shortenedLabels } from './shortenedFields';
 
 export default function PromptEnhancer({
   kind = 'image', // 'image' | 'video'
@@ -59,7 +60,8 @@ export default function PromptEnhancer({
         }
         // Say so when the model overshot a cap and the server had to cut the
         // tail — otherwise the trim reads as the AI losing detail.
-        const shortened = result.truncatedFields ?? (result.truncated ? ['prompt'] : []);
+        const applied = setNegativePrompt && result.negativePrompt != null ? ['prompt', 'negativePrompt'] : ['prompt'];
+        const shortened = shortenedLabels(result.truncatedFields ?? (result.truncated ? ['prompt'] : []), applied);
         if (shortened.length) {
           const limit = result.promptLimit ?? maxPromptLength;
           toast.warning(`Prompt enhanced, then shortened: ${shortened.join(', ')}${shortened.includes('prompt') ? ` (prompt limit ${limit} characters)` : ''}`);

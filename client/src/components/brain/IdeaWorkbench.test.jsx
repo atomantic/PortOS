@@ -53,6 +53,16 @@ describe('Idea Workbench', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('about 20000 tokens (80000 characters), over the 16000-token Workbench limit');
   });
 
+  it('offers parking, not a revision, when the draft itself is over the limit', async () => {
+    api.getIdeaWorkbenchDraft.mockResolvedValue({ ...draft, status: 'failed', output: null, revisable: false,
+      failure_reason: 'Draft input is about 20000 tokens (80000 characters), over the 16000-token Workbench limit. Park this draft, shorten the idea\'s notes or direction, then develop the idea again.' });
+    render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Park this draft');
+    expect(screen.queryByRole('button', { name: 'Queue revision' })).toBeNull();
+    expect(screen.queryByLabelText('Revision feedback')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Park' })).toBeInTheDocument();
+  });
+
   it('opens the exact result from the Review Hub link and queues a separate revision', async () => {
     render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
     expect(await screen.findByText('Take a seat.')).toBeInTheDocument();

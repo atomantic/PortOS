@@ -21,7 +21,7 @@ vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: f.run }));
 vi.mock('../reviewEvents.js', () => ({ reviewEvents: { emit: f.emit } }));
 vi.mock('../reviewQueueSnapshots.js', () => ({ invalidateQueueSnapshots: () => {} }));
 
-import { buildIdeaDraftPrompt, checkIdeaWorkbench, queueBrainIdeaDraft } from './ideaWorkbench.js';
+import { assertRevisionFits, buildIdeaDraftPrompt, checkIdeaWorkbench, queueBrainIdeaDraft, withRevisability } from './ideaWorkbench.js';
 
 const idea = { id: 'idea-1', title: 'Quiet room', oneLiner: 'Only the clocks disagree.', notes: 'A single chair.' };
 const input = { providerId: 'local', model: 'fixture', kind: 'story', direction: 'Hold the opening shot.' };
@@ -103,6 +103,21 @@ describe('nightly idea draft execution', () => {
     expect(error).not.toHaveBeenCalled();
     log.mockRestore();
     error.mockRestore();
+  });
+
+  it('refuses a revision of an over-limit request now, naming size, limit and the steps that work', async () => {
+    const huge = { ...draft, id: 'draft-9', output: null, request: { ...draft.request, direction: 'Quiet and slow. '.repeat(5000) } };
+    f.read.mockResolvedValue(huge);
+    await expect(assertRevisionFits('draft-9', 'Quieter.')).rejects.toMatchObject({
+      status: 422, code: 'IDEA_DRAFT_OVER_LIMIT', message: expect.stringMatching(/about \d+ tokens.*16000-token.*Park this draft.*develop the idea again/),
+    });
+    expect(withRevisability(huge).revisable).toBe(false);
+  });
+
+  it('allows a revision that fits', async () => {
+    f.read.mockResolvedValue({ ...draft, output: 'short' });
+    await expect(assertRevisionFits('draft-1', 'Quieter.')).resolves.toBeUndefined();
+    expect(withRevisability({ ...draft, output: 'short' }).revisable).toBe(true);
   });
 
   it('stores a generic reason, never the provider error text, for an unrecognized failure', async () => {

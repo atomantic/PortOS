@@ -3,9 +3,10 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), decide: vi.fn(), list: vi.fn(), read: vi.fn(), signal: vi.fn(), session: vi.fn() }));
+const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), decide: vi.fn(), list: vi.fn(), read: vi.fn(), signal: vi.fn(), session: vi.fn(), fits: vi.fn() }));
 vi.mock('../services/brain/ideaWorkbench.js', () => ({
   queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders, signalIdeaDraftReview: f.signal,
+  assertRevisionFits: f.fits, withRevisability: draft => ({ ...draft, revisable: true }),
 }));
 vi.mock('../services/brain/ideaWorkbenchStore.js', () => ({ decideDraft: f.decide, listDrafts: f.list, readDraft: f.read }));
 
@@ -35,6 +36,15 @@ describe('Brain idea Workbench API', () => {
     expect(f.queue).toHaveBeenCalledExactlyOnceWith('idea-1', { ...input, direction: '' });
     expect((await request(app).post('/api/brain/workbench/ideas/idea-1').send({ ...input, tools: ['media.render'] })).status).toBe(400);
     expect(f.queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a revision that would fail again, before touching the draft', async () => {
+    f.session.mockResolvedValue({ kind: 'session', label: null });
+    f.fits.mockRejectedValueOnce(Object.assign(new Error('Draft input is about 20000 tokens (80000 characters), over the 16000-token Workbench limit.'), { status: 422, code: 'IDEA_DRAFT_OVER_LIMIT' }));
+    const res = await request(app).post('/api/brain/workbench/drafts/00000000-0000-4000-8000-000000000001/decision').send({ action: 'revise', feedback: 'Quieter.' });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('IDEA_DRAFT_OVER_LIMIT');
+    expect(f.decide).not.toHaveBeenCalled();
   });
 
   it('rejects the delegated agent principal for both reads and future sends', async () => {

@@ -449,6 +449,19 @@ ${JSON.stringify({ prompt: 'painted owl portrait', negativePrompt: 'blurry', rat
     expect(result.changes).toHaveLength(8);
   });
 
+  it('trims before clamping: blank fields come back empty and edge whitespace is not shortened', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'openai', type: 'api', enabled: true, defaultModel: 'gpt-test' });
+    const exact = 'a'.repeat(800);
+    mockRunnerSuccess(runner.executeApiRun, JSON.stringify({ prompt: `${exact}\n`, negativePrompt: '   ', rationale: ' \n ', changes: ['  ', 'Calmer  '] }));
+    const result = await refineMediaPrompt({ kind: 'image', prompt: 'a harbor', providerId: 'openai', maxPromptLength: 800 });
+    expect(result.prompt).toBe(exact);
+    expect(result.negativePrompt).toBe('');
+    expect(result.rationale).toBe('');
+    expect(result.changes).toEqual(['Calmer']);
+    expect(result.truncatedFields).toEqual([]);
+    expect(result.truncated).toBe(false);
+  });
+
   it('reports no shortened fields for an answer inside every ceiling', async () => {
     providers.getProviderById.mockResolvedValue({ id: 'openai', type: 'api', enabled: true, defaultModel: 'gpt-test' });
     mockRunnerSuccess(runner.executeApiRun, JSON.stringify({ prompt: 'a calm harbor', negativePrompt: 'crowds', rationale: 'Calmer.', changes: ['Calmer'] }));
