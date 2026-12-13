@@ -36,6 +36,7 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { resetExecutionHistory } from './taskScheduleStore.js';
+import { cosEvents } from './cos/cosEvents.js';
 import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
 
 it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
@@ -50,6 +51,25 @@ it('binds an explicit PR author list to the live origin and can clear it without
   expect((await updateApp('app-1', { prReviewerAuthors: [] })).prReviewerAuthorPolicy).toBeNull();
   getOriginInfoMock.mockResolvedValueOnce(null);
   await expect(updateApp('app-1', { prReviewerAuthors: ['octocat'] })).rejects.toMatchObject({ code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+});
+
+it('wakes the improvement scheduler only after saving an app cadence override', async () => {
+  invalidateCache();
+  const appId = 'app-1';
+  readJSONFile.mockResolvedValue({
+    apps: { [appId]: { name: 'Project', taskTypeOverrides: { 'claim-issue': { enabled: true, interval: '30 1,7,13,19 * * *' } } } },
+  });
+  const rearm = vi.fn(() => {
+    const saved = atomicWrite.mock.calls.at(-1)[1];
+    expect(saved.apps[appId].taskTypeOverrides['claim-issue']).toEqual({ enabled: true, interval: '*/10 * * * *' });
+  });
+  cosEvents.on('schedule:changed', rearm);
+  try {
+    await updateAppTaskTypeOverride(appId, 'claim-issue', { interval: '*/10 * * * *' });
+    expect(rearm).toHaveBeenCalledExactlyOnceWith({ source: 'app-task-types' });
+  } finally {
+    cosEvents.off('schedule:changed', rearm);
+  }
 });
 
 describe('pr-watcher cooldown reset', () => {
