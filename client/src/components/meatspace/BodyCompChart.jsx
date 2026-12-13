@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from '../../lib/router/index.js';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from '../ui/charts';
@@ -57,7 +58,8 @@ export default function BodyCompChart() {
     return (
       <div className="bg-port-card border border-port-border rounded-xl p-6">
         <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-2">Body Composition</h3>
-        <p className="text-gray-500 text-sm">No body composition data. Import your health spreadsheet to see trends.</p>
+        <p className="text-gray-500 text-sm mb-3">No body composition data yet.</p>
+        <Link to="/meatspace/settings" className="inline-block border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11">Import health data</Link>
       </div>
     );
   }

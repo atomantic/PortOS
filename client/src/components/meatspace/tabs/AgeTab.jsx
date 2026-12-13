@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { Dna, Calendar, Pencil, Check, X, Trash2 } from '../../icons';
 import {
   setMeatspaceBirthDate,
@@ -266,7 +267,8 @@ export default function AgeTab() {
         </div>
       ) : (
         <div className="bg-port-card border border-port-border rounded-xl p-6">
-          <p className="text-gray-500 text-sm">No epigenetic age data. Import your health data to see results.</p>
+          <p className="text-gray-500 text-sm mb-3">No epigenetic age data.</p>
+          <Link to="/meatspace/settings" className="inline-block border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11">Import health data</Link>
         </div>
       )}
     </div>

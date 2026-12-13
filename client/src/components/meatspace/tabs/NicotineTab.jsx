@@ -118,7 +118,7 @@ export default function NicotineTab() {
             type="button"
             aria-expanded={managingButtons}
             onClick={() => setManagingButtons(!managingButtons)}
-            className={`flex items-center gap-1 px-2 py-1 text-xs rounded-lg transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 text-xs rounded-lg transition-colors pointer-coarse:min-h-11 ${
               managingButtons ? 'bg-port-accent/20 text-port-accent' : 'text-gray-500 hover:text-gray-300'
             }`}
             title="Manage product buttons"
@@ -215,7 +215,7 @@ export default function NicotineTab() {
                   key={idx}
                   onClick={() => handleQuickAdd(btn, date)}
                   disabled={logging}
-                  className="flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs bg-port-border/50 text-gray-300 rounded-lg hover:bg-port-accent/10 hover:text-port-accent transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1 px-3 py-2 min-h-[40px] pointer-coarse:min-h-11 text-xs bg-port-border/50 text-gray-300 rounded-lg hover:bg-port-accent/10 hover:text-port-accent transition-colors disabled:opacity-50"
                 >
                   <Plus size={12} />
                   {btn.name}
@@ -265,7 +265,7 @@ export default function NicotineTab() {
                 <button
                   type="button"
                   onClick={() => setDate(today)}
-                  className="text-xs text-port-accent hover:underline py-1.5"
+                  className="px-2.5 py-1.5 min-h-[40px] border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11"
                 >
                   Reset
                 </button>
@@ -273,7 +273,7 @@ export default function NicotineTab() {
               <button
                 type="submit"
                 disabled={logging || !mgPerUnit}
-                className="flex items-center gap-1 px-3 py-1.5 min-h-[32px] bg-port-accent text-white rounded-lg text-xs font-medium hover:bg-port-accent/80 disabled:opacity-50"
+                className="flex items-center gap-1 px-3 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg text-xs font-medium hover:bg-port-accent/80 disabled:opacity-50"
               >
                 {logging ? <BrailleSpinner /> : <Plus size={12} />}
                 Log
