@@ -306,37 +306,38 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
         </div>
       </label>
 
-      {cfg.llm.proactive?.enabled === true && (
-        <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 pl-7">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={cfg.llm.proactive?.quietHours?.enabled === true}
-              onChange={(e) => patch('llm.proactive.quietHours.enabled', e.target.checked)}
-              className="w-4 h-4 shrink-0"
-            />
-            <span className="text-sm text-white">Quiet hours</span>
-          </label>
-          <FormField label="Start (HH:MM)" hint="Local time">
-            <input
-              type="time"
-              value={cfg.llm.proactive?.quietHours?.start || '22:00'}
-              onChange={(e) => patch('llm.proactive.quietHours.start', e.target.value)}
-              disabled={!cfg.llm.proactive?.quietHours?.enabled}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm disabled:opacity-50"
-            />
-          </FormField>
-          <FormField label="End (HH:MM)" hint="Local time">
-            <input
-              type="time"
-              value={cfg.llm.proactive?.quietHours?.end || '07:00'}
-              onChange={(e) => patch('llm.proactive.quietHours.end', e.target.value)}
-              disabled={!cfg.llm.proactive?.quietHours?.enabled}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm disabled:opacity-50"
-            />
-          </FormField>
-        </div>
-      )}
+      <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 pl-7">
+        <p className="col-span-full text-xs text-gray-500">
+          Applies to proactive speech, coding-agent announcements, and FaceTime and Persistent Mind calls.
+        </p>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={cfg.llm.proactive?.quietHours?.enabled === true}
+            onChange={(e) => patch('llm.proactive.quietHours.enabled', e.target.checked)}
+            className="w-4 h-4 shrink-0"
+          />
+          <span className="text-sm text-white">Quiet hours</span>
+        </label>
+        <FormField label="Start (HH:MM)" hint="Local time">
+          <input
+            type="time"
+            value={cfg.llm.proactive?.quietHours?.start || '22:00'}
+            onChange={(e) => patch('llm.proactive.quietHours.start', e.target.value)}
+            disabled={!cfg.llm.proactive?.quietHours?.enabled}
+            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm disabled:opacity-50"
+          />
+        </FormField>
+        <FormField label="End (HH:MM)" hint="Local time">
+          <input
+            type="time"
+            value={cfg.llm.proactive?.quietHours?.end || '07:00'}
+            onChange={(e) => patch('llm.proactive.quietHours.end', e.target.value)}
+            disabled={!cfg.llm.proactive?.quietHours?.enabled}
+            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm disabled:opacity-50"
+          />
+        </FormField>
+      </div>
       </>}
     </>
   );
