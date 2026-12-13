@@ -747,6 +747,20 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it('shows and saves quiet hours while proactive speech is disabled', async () => {
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const quietHours = await screen.findByLabelText('Quiet hours');
+    expect(voiceApi.getVoiceConfig).toHaveBeenCalled();
+    expect(screen.getByLabelText(/Allow proactive speech/)).not.toBeChecked();
+    fireEvent.click(quietHours);
+    fireEvent.change(screen.getByLabelText(/Start \(HH:MM\)/), { target: { value: '23:15' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ llm: expect.objectContaining({ proactive: { enabled: false, quietHours: expect.objectContaining({ enabled: true, start: '23:15' }) } }) }),
+      expect.anything(),
+    ));
+  });
+
   it.each([
     ['whisper', 'auto', 'auto'],
     ['web-speech', 'es', 'es'],
