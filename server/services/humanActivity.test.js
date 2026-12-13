@@ -20,6 +20,7 @@ import {
   calendarActivityCandidates,
   newlyLearnedAliases,
   stripParticipantsForAccount,
+  decodeEventCursor,
 } from './humanActivity.js';
 
 describe('shortSummary', () => {
@@ -304,5 +305,27 @@ describe('stripParticipantsForAccount guards (#2855)', () => {
   it('no-ops when the account or source scope is missing', async () => {
     expect(await stripParticipantsForAccount(null, 'gmail', ['a@x.io'], { client: noDbClient })).toBe(0);
     expect(await stripParticipantsForAccount('acct-1', '', ['a@x.io'], { client: noDbClient })).toBe(0);
+  });
+});
+
+describe('decodeEventCursor', () => {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+  it('accepts the exact timestamp text Postgres emits', () => {
+    expect(decodeEventCursor(encode({ at: '2026-07-04 15:00:00.123456+00', id: 'evt-1' })))
+      .toEqual({ at: '2026-07-04 15:00:00.123456+00', id: 'evt-1' });
+  });
+
+  it.each([
+    ['a timestamp Date.parse accepts but Postgres refuses', { at: '1', id: 'evt-1' }],
+    ['a non-string timestamp', { at: 5, id: 'evt-1' }],
+    ['an empty id', { at: '2026-07-04 15:00:00+00', id: '' }],
+    ['an id containing a NUL character', { at: '2026-07-04 15:00:00+00', id: `evt${String.fromCharCode(0)}1` }],
+  ])('refuses %s with a 400', (_label, value) => {
+    expect(() => decodeEventCursor(encode(value))).toThrow(expect.objectContaining({ status: 400 }));
+  });
+
+  it('refuses a cursor that is not encoded JSON', () => {
+    expect(() => decodeEventCursor('not-a-cursor')).toThrow(expect.objectContaining({ status: 400 }));
   });
 });
