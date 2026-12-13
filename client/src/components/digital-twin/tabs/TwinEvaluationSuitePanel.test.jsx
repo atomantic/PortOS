@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('../../ui/Toast');
 
-import TwinEvaluationSuitePanel from './TwinEvaluationSuitePanel';
+import TwinEvaluationSuitePanel, { SuiteModelResponses } from './TwinEvaluationSuitePanel';
 
 // #2385 — a suite load FAILURE (server/network) must render a distinct
 // load-error state with Retry, never collapse into the genuinely-empty
@@ -49,9 +49,7 @@ describe('TwinEvaluationSuitePanel load states', () => {
     const getTests = vi.fn().mockRejectedValue(new Error('boom'));
     renderPanel(makeSuite({ getTests }));
 
-    await waitFor(() =>
-      expect(screen.getByText(/could not load the suite/i)).toBeInTheDocument()
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load the suite/i);
     // The empty-suite copy must NOT appear — failure and empty are distinct.
     expect(screen.queryByText(/no values-alignment suite found/i)).not.toBeInTheDocument();
 
@@ -94,5 +92,27 @@ describe('TwinEvaluationSuitePanel results table', () => {
     expect(screen.getByRole('columnheader', { name: 'm1' })).toHaveAttribute('scope', 'col');
     expect(screen.getByRole('rowheader', { name: /trolley/i })).toHaveAttribute('scope', 'row');
     expect(screen.getByRole('rowheader', { name: 'Alignment Score' })).toHaveAttribute('scope', 'row');
+  });
+});
+
+describe('SuiteModelResponses status text (#22890)', () => {
+  it('renders the visible result label beside a decorative icon in the expanded heading', async () => {
+    const statusMap = { misaligned: { label: 'Misaligned', color: 'bg-x text-red-400' } };
+    const runTests = vi.fn().mockResolvedValue(
+      { score: 0, aligned: 0, total: 1, results: [{ testId: 1, result: 'misaligned', response: 'r' }] }
+    );
+    render(
+      <TwinEvaluationSuitePanel
+        suite={makeSuite({ statusMap, runTests, getTests: vi.fn().mockResolvedValue([{ testId: 1, testName: 'Dilemma one' }]) })}
+        renderDetail={(item, ctx) => <SuiteModelResponses item={item} label="Response" {...ctx} />}
+        selectedProviders={[{ providerId: 'p1', model: 'm1' }]}
+      />
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /run dilemmas/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /1\. Dilemma one/ }));
+
+    const heading = await screen.findByRole('heading', { name: /m1 Response/ });
+    expect(heading).toHaveTextContent('m1 Response Misaligned');
+    expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 });

@@ -74,6 +74,11 @@ export default function LegacyExportTab() {
   const presentSections = sections.filter(([, m]) => m.present);
   const selectedPresent = selected.filter(k => preview?.sections?.[k]?.present);
   const canGenerate = !generating && selectedPresent.length > 0;
+  const phaseLabel = progress?.phase === 'gathered'
+    ? 'Gathering sections…'
+    : progress?.phase === 'pdf'
+      ? `Rendering PDF portrait…${progress.pageCount ? ` (${progress.pageCount} pages)` : ''}`
+      : 'Generating…';
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -179,8 +184,8 @@ export default function LegacyExportTab() {
         {/* Large-bundle warning — the server flags an estimate over its soft cap
             (it never truncates; the zip itself is compressed and smaller). */}
         {preview?.sizeWarning && (
-          <div className="mt-3 flex items-start gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-2.5 text-xs text-port-warning">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+          <div role="status" className="mt-3 flex items-start gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-2.5 text-xs text-port-warning">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               Large bundle — about {formatBytes(preview.sizeWarning.estimatedBytes)} of identity data
               {preview.sizeWarning.largestSection && `, mostly from “${preview.sizeWarning.largestSection}”`}.
@@ -206,7 +211,12 @@ export default function LegacyExportTab() {
         <span className="text-sm text-white">Include PDF portrait (legacy-portrait.pdf)</span>
       </label>
 
-      {/* Generate */}
+      {/* Generate — the button's own text changes while disabled, which screen
+          readers don't announce, so a persistent polite live region mirrors
+          each build phase (it must stay mounted to announce its first change). */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {generating ? phaseLabel : ''}
+      </p>
       <button
         onClick={handleGenerate}
         disabled={!canGenerate}
@@ -215,11 +225,7 @@ export default function LegacyExportTab() {
         {generating ? (
           <>
             <BrailleSpinner />
-            {progress?.phase === 'gathered'
-              ? 'Gathering sections…'
-              : progress?.phase === 'pdf'
-                ? `Rendering PDF portrait…${progress.pageCount ? ` (${progress.pageCount} pages)` : ''}`
-                : 'Generating…'}
+            {phaseLabel}
           </>
         ) : (
           <>

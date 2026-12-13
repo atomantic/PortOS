@@ -21,7 +21,7 @@ import { useTwinEvaluationSuite } from './useTwinEvaluationSuite';
  * default body is the single-response + reasoning layout (Values / Adversarial);
  * Multi-Turn passes a custom `renderBody` that lays out the full transcript.
  */
-export function SuiteModelResponses({ item, results, resultIcon, label, renderBody }) {
+export function SuiteModelResponses({ item, results, resultIcon, resultLabel, label, renderBody }) {
   const body = renderBody || (tr => (
     <div className="bg-port-card p-3 rounded">
       <p className="text-white whitespace-pre-wrap">{tr.response}</p>
@@ -40,6 +40,7 @@ export function SuiteModelResponses({ item, results, resultIcon, label, renderBo
       <div key={`${r.providerId}-${r.model}-resp`}>
         <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
           {r.model} {label} {resultIcon(tr.result)}
+          <span>{resultLabel(tr.result)}</span>
         </h3>
         {body(tr)}
       </div>
@@ -56,7 +57,7 @@ export function SuiteModelResponses({ item, results, resultIcon, label, renderBo
  * the one section that genuinely differs (the expanded per-test detail).
  *
  * @param {object}   suite                 Suite descriptor (see the panel wrappers).
- * @param {Function} renderDetail          `(item, { results, resultIcon }) => ReactNode`.
+ * @param {Function} renderDetail          `(item, { results, resultIcon, resultLabel }) => ReactNode`.
  * @param {Array}    selectedProviders     `[{ providerId, model }]` from TestTab.
  * @param {string}   personaId             Selected persona id ('' = base twin).
  * @param {Function} onPersonaNotFound     Parent clears its picker on a stale persona.
@@ -113,12 +114,15 @@ export default function TwinEvaluationSuitePanel({
     successToast
   });
 
+  // Icons are decorative: every place that renders one also renders
+  // resultLabel's text, so status is never conveyed by icon color alone.
   const resultIcon = (result) => {
-    if (result === passResult) return <CheckCircle className="w-5 h-5 text-port-success" />;
-    if (result === failResult) return <XCircle className="w-5 h-5 text-port-error" />;
-    if (result === 'partial') return <AlertCircle className="w-5 h-5 text-port-warning" />;
-    return <Clock className="w-5 h-5 text-gray-400" />;
+    if (result === passResult) return <CheckCircle className="w-5 h-5 text-port-success" aria-hidden="true" />;
+    if (result === failResult) return <XCircle className="w-5 h-5 text-port-error" aria-hidden="true" />;
+    if (result === 'partial') return <AlertCircle className="w-5 h-5 text-port-warning" aria-hidden="true" />;
+    return <Clock className="w-5 h-5 text-gray-400" aria-hidden="true" />;
   };
+  const resultLabel = (result) => statusMap[result]?.label || result || 'Pending';
 
   if (loading) {
     return (
@@ -158,8 +162,8 @@ export default function TwinEvaluationSuitePanel({
       </div>
 
       {loadError ? (
-        <div className="p-6 flex flex-col items-center gap-3 text-center">
-          <AlertCircle className="w-6 h-6 text-port-error" />
+        <div role="alert" className="p-6 flex flex-col items-center gap-3 text-center">
+          <AlertCircle className="w-6 h-6 text-port-error" aria-hidden="true" />
           <p className="text-sm text-port-error">{loadError}</p>
           <button
             onClick={reload}
@@ -211,7 +215,7 @@ export default function TwinEvaluationSuitePanel({
                               <div className="flex items-center gap-2">
                                 {resultIcon(tr.result)}
                                 <span className={`text-sm ${statusMap[tr.result]?.color?.split(' ')[1]}`}>
-                                  {statusMap[tr.result]?.label}
+                                  {resultLabel(tr.result)}
                                 </span>
                               </div>
                             ) : (
@@ -254,7 +258,7 @@ export default function TwinEvaluationSuitePanel({
               {(() => {
                 const item = items.find(i => i.testId === expanded);
                 if (!item) return null;
-                return renderDetail(item, { results, resultIcon });
+                return renderDetail(item, { results, resultIcon, resultLabel });
               })()}
             </div>
           )}

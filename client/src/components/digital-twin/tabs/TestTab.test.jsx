@@ -197,3 +197,18 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(await screen.findByRole('option', { name: 'Alice Example' })).toBeInTheDocument();
   });
 });
+
+describe('TestTab expanded model response status (#22890)', () => {
+  it('labels the expanded response heading with visible status text and hides the decorative icon', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
+
+    const heading = await screen.findByRole('heading', { name: /alpha Response/ });
+    expect(heading).toHaveTextContent('alpha Response Failed');
+    expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+});
