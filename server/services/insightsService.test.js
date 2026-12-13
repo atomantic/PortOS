@@ -31,12 +31,20 @@ vi.mock('./provider/providers.js', () => ({
 vi.mock('./taste-questionnaire.js', () => ({ getTasteProfile: vi.fn() }));
 vi.mock('./genome.js', () => ({ getGenomeSummary: vi.fn().mockResolvedValue(null) }));
 vi.mock('./meatspace/meatspaceHealth.js', () => ({ getBloodTests: vi.fn().mockResolvedValue([]) }));
-vi.mock('./appleHealthQuery.js', () => ({ getCorrelationData: vi.fn().mockResolvedValue(null) }));
+// Real shape: the query always resolves an object, truthy even with no data.
+// Keep the real hasAppleHealthData predicate; stub only the disk-reading query.
+vi.mock('./appleHealthQuery.js', async () => {
+  const { hasAppleHealthData } = await vi.importActual('./appleHealthQuery.js');
+  return { hasAppleHealthData, getCorrelationData: vi.fn().mockResolvedValue({ dailyData: [], bloodTests: [] }) };
+});
 
 import { callProviderAISimple } from './aiProvider.js';
 import { atomicWrite, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { getActiveProvider } from './provider/providers.js';
 import { getTasteProfile } from './taste-questionnaire.js';
+import { getCorrelationData } from './appleHealthQuery.js';
+import { getGenomeSummary } from './genome.js';
+import * as localBudget from './promptRunner/localBudget.js';
 import {
   getThemeAnalysis,
   getCrossDomainNarrative,
@@ -50,6 +58,77 @@ import {
 // disk-only and NEVER reach an AI provider. Only the user-triggered *refresh*
 // endpoints may generate. If a future edit makes a read path warm the cache via
 // the LLM, this fails.
+describe('refreshCrossDomainNarrative context', () => {
+  const EMPTY = { dailyData: [], bloodTests: [] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getActiveProvider.mockResolvedValue({
+      id: 'provider-1', name: 'Example Provider', type: 'api',
+      endpoint: 'https://api.example.com/v1', defaultModel: 'model-1',
+    });
+    getTasteProfile.mockResolvedValue(null);
+    readJSONFile.mockResolvedValue(null);
+    getGenomeSummary.mockResolvedValue(null);
+    getCorrelationData.mockResolvedValue(EMPTY);
+    callProviderAISimple.mockResolvedValue({ text: 'Narrative.' });
+  });
+
+  it('returns no_data for empty Apple Health, no genome and no themes', async () => {
+    getCorrelationData.mockResolvedValue({ dailyData: [{ date: '2026-01-01', hrv: null, steps: null }], bloodTests: [] });
+
+    await expect(refreshCrossDomainNarrative()).resolves.toEqual({ available: false, reason: 'no_data' });
+    expect(callProviderAISimple).not.toHaveBeenCalled();
+  });
+
+  it('puts Apple Health numbers in the prompt', async () => {
+    getCorrelationData.mockResolvedValue({
+      dailyData: [
+        { date: '2026-01-01', hrv: 40, restingHr: 60, steps: 4000, alcoholGrams: null },
+        { date: '2026-01-02', hrv: 50, restingHr: 62, steps: 6000, alcoholGrams: 14 },
+      ],
+      bloodTests: [],
+    });
+
+    await refreshCrossDomainNarrative();
+
+    const prompt = callProviderAISimple.mock.calls[0][2];
+    expect(prompt).toContain('Days with data: 2');
+    expect(prompt).toContain('Mean daily steps: 5000');
+    expect(prompt).toContain('Mean resting heart rate: 61 bpm');
+    expect(prompt).toContain('Mean HRV (SDNN): 45 ms');
+    expect(prompt).toContain('Mean alcohol on logged days: 14 g');
+  });
+
+  it('sends every marker category with status, genotype and blood values', async () => {
+    const savedMarkers = {};
+    const categories = ['cardiovascular', 'iron', 'methylation', 'sleep', 'nutrition', 'longevity', 'caffeine', 'immune'];
+    categories.forEach((category, i) => {
+      savedMarkers[`rs${i}`] = { rsid: `rs${i}`, gene: `GENE${i}`, name: `Marker ${i}`, category, genotype: 'AG', status: 'risk' };
+    });
+    getGenomeSummary.mockResolvedValue({ uploaded: true, savedMarkers });
+
+    await refreshCrossDomainNarrative();
+
+    const prompt = callProviderAISimple.mock.calls[0][2];
+    categories.forEach((_, i) => expect(prompt).toContain(`Marker ${i} (AG, risk)`));
+  });
+
+  it('refuses an over-window prompt with the count and never calls the provider', async () => {
+    getCorrelationData.mockResolvedValue({ dailyData: [{ date: '2026-01-01', steps: 100 }], bloodTests: [] });
+    const refusal = Object.assign(new Error('Example Provider (model-1): needs 99999 tokens, window is 10'), {
+      errorAnalysis: { category: 'context-length' },
+    });
+    const fits = vi.spyOn(localBudget, 'assertRequestFitsContext').mockRejectedValueOnce(refusal);
+
+    await expect(refreshCrossDomainNarrative()).resolves.toEqual({ available: false, reason: refusal.message });
+    expect(fits).toHaveBeenCalledWith(expect.objectContaining({ id: 'provider-1' }), 'model-1',
+      { requiredContextTokens: expect.any(Number) });
+    expect(callProviderAISimple).not.toHaveBeenCalled();
+    fits.mockRestore();
+  });
+});
+
 describe('insightsService read paths — disk-only, no provider call', () => {
   let fetchSpy;
 
