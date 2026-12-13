@@ -60,14 +60,36 @@ describe('FaceTime Audio control protocol', () => {
     const sourceDir = join(import.meta.dirname, '..', '..', 'native', 'facetime-ax');
     const tempDir = mkdtempSync(join(process.env.PORTOS_TEST_TMPDIR || tmpdir(), 'portos-facetime-ax-'));
     const helper = join(tempDir, 'facetime-ax');
+    const runner = join(tempDir, 'main.swift');
     try {
-      const compiled = spawnSync('swiftc', ['-warnings-as-errors', join(sourceDir, 'identityMatcher.swift'), join(sourceDir, 'main.swift'), '-o', helper], { encoding: 'utf8' });
+      // Stop at the authorization boundary regardless of the Mac's AX grants.
+      const source = readFileSync(join(sourceDir, 'main.swift'), 'utf8');
+      writeFileSync(runner, `${source}\nfunc AXIsProcessTrusted() -> Bool { false }\n`);
+      const compiled = spawnSync('swiftc', ['-warnings-as-errors', join(sourceDir, 'identityMatcher.swift'), runner, '-o', helper], { encoding: 'utf8' });
       expect(compiled.status, compiled.stderr).toBe(0);
 
-      const probe = spawnSync(helper, ['probe', '+15551234567', 'Example Caller'], { encoding: 'utf8' });
-      const parsed = JSON.parse(probe.stdout);
-      expect(Object.hasOwn(parsed, 'errorCode')).toBe(true);
-      expect(facetimeControlResultSchema.safeParse(parsed).success).toBe(true);
+      const target = { handle: '+15551234567', identity: 'Example Caller' };
+      for (const command of FACETIME_COMMANDS) {
+        const result = spawnSync(helper, [command], { encoding: 'utf8', input: JSON.stringify(target) });
+        expect(result.status, result.stderr).toBe(1);
+        expect(facetimeControlResultSchema.parse(JSON.parse(result.stdout)))
+          .toMatchObject({ ok: false, command, authorized: false, errorCode: 'accessibility-denied' });
+      }
+
+      for (const [args, input] of [
+        [['probe'], ''],
+        [['probe'], '{'],
+        [['probe'], JSON.stringify({ handle: target.handle })],
+        [['probe'], JSON.stringify({ ...target, identity: 123 })],
+        [['probe', target.handle, target.identity], JSON.stringify(target)],
+      ]) {
+        const result = spawnSync(helper, args, { encoding: 'utf8', input });
+        expect(result.status, result.stderr).toBe(2);
+        expect(facetimeControlResultSchema.parse(JSON.parse(result.stdout)))
+          .toMatchObject({ ok: false, command: 'probe', errorCode: 'invalid-arguments' });
+        expect(result.stdout).not.toContain(target.handle);
+        expect(result.stdout).not.toContain(target.identity);
+      }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -355,22 +377,23 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       action: 'probe', message: 'ready', errorCode: null,
     };
 
-    async function withReadyHelper(helperResult, body) {
+    async function withReadyHelper(helperResult, body, helperName = 'facetime-ax-v2') {
       const tempDir = mkdtempSync(join(process.env.PORTOS_TEST_TMPDIR || tmpdir(), 'portos-facetime-run-'));
-      const helperName = process.platform === 'win32' ? 'facetime-ax.exe' : 'facetime-ax';
-      writeFileSync(join(tempDir, helperName), '');
+      const helperPath = join(tempDir, helperName);
+      writeFileSync(helperPath, '');
       helperRun.voiceHome = tempDir;
       helperRun.facetimeEnabled = true;
-      helperRun.spawnImpl = async (cmd) => (
+      const spawn = vi.fn(async (cmd) => (
         cmd === 'system_profiler'
           ? { success: true, code: 0, signal: null, stdout: audioProbe, stderr: '', timedOut: false }
           : helperResult
-      );
+      ));
+      helperRun.spawnImpl = spawn;
       // FaceTime setup refuses every non-macOS host before it reads helper
       // stdout. Pin darwin so the 502 contract is what this test actually hits.
       const restorePlatform = pinPlatform('darwin');
       try {
-        return await body();
+        return await body(spawn, helperPath);
       } finally {
         helperRun.voiceHome = null;
         helperRun.facetimeEnabled = null;
@@ -380,13 +403,27 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       }
     }
 
-    it('returns the parsed helper result when stdout matches the contract', async () => {
+    it.each(FACETIME_COMMANDS)('passes contact data to %s only through stdin and returns the parsed result', async (command) => {
+      const result = { ...validResult, command };
       await withReadyHelper(
-        { success: true, code: 0, signal: null, stdout: JSON.stringify(validResult), stderr: '', timedOut: false },
-        async () => {
-          await expect(run('probe', readyConfig)).resolves.toEqual(validResult);
+        { success: true, code: 0, signal: null, stdout: JSON.stringify(result), stderr: '', timedOut: false },
+        async (spawn, helperPath) => {
+          await expect(run(command, readyConfig)).resolves.toEqual(result);
+          expect(spawn).toHaveBeenLastCalledWith(helperPath, [command], expect.objectContaining({
+            stdin: JSON.stringify({ handle: readyConfig.facetime.targetHandle, identity: readyConfig.facetime.targetName }),
+          }));
         },
       );
+    });
+
+    it('reports the helper as missing when only the argv-based version is installed', async () => {
+      await withReadyHelper(null, async (spawn) => {
+        await expect(checkLocalSetup(readyConfig)).resolves.toMatchObject({
+          helper: { ok: 'missing', message: expect.stringContaining('npm run setup:facetime') },
+        });
+        await expect(run('probe', readyConfig)).rejects.toMatchObject({ status: 409, code: 'helper' });
+        expect(spawn.mock.calls.map(([cmd]) => cmd)).toEqual(['system_profiler']);
+      }, 'facetime-ax');
     });
 
     it('reports non-JSON helper stdout as invalid-helper-result instead of a syntax failure', async () => {

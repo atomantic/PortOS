@@ -10,7 +10,8 @@ import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 export const FACETIME_COMMANDS = ['probe', 'call', 'answer', 'hangup'];
-const HELPER_NAME = process.platform === 'win32' ? 'facetime-ax.exe' : 'facetime-ax';
+// Keep the stdin protocol on a distinct path from the installed argv helper.
+const HELPER_NAME = 'facetime-ax-v2';
 const FACETIME_TIMEOUT_MS = 40_000;
 
 export const facetimeControlResultSchema = z.object({
@@ -87,7 +88,7 @@ const fact = (ok, message) => ({ ok: ok ? 'ok' : 'missing', message });
 export async function checkLocalSetup(config) {
   const voiceConfig = config || await getVoiceConfig();
   return {
-    helper: fact(existsSync(facetimeHelperPath()), 'Run npm run setup:facetime to compile the FaceTime helper.'),
+    helper: fact(existsSync(facetimeHelperPath()), 'Run npm run setup:facetime to install the current FaceTime helper.'),
     identity: fact(identityReady(voiceConfig), 'Set a target name and E.164 phone number or email address.'),
   };
 }
@@ -100,7 +101,7 @@ export async function checkSetup(config) {
     platform: fact(process.platform === 'darwin', 'FaceTime Audio control requires macOS.'),
     helper,
     identity,
-    accessibility: fact(false, 'Grant Accessibility access to facetime-ax in System Settings > Privacy & Security > Accessibility.'),
+    accessibility: fact(false, `Grant Accessibility access to ${HELPER_NAME} in System Settings > Privacy & Security > Accessibility.`),
     blackHole2ch: checkAudioDevice(devices, facetime.blackHole2chLabel || 'BlackHole 2ch', 2),
     blackHole16ch: checkAudioDevice(devices, facetime.blackHole16chLabel || 'BlackHole 16ch', 16),
   };
@@ -128,7 +129,11 @@ export async function run(command, config) {
   const report = await checkSetup(voiceConfig);
   const missing = blockingSetupFailure(report);
   if (missing) throw new ServerError(`FaceTime setup incomplete: ${missing}`, { status: 409, code: missing });
-  const result = await bufferedSpawn(facetimeHelperPath(), [command, voiceConfig.facetime.targetHandle, voiceConfig.facetime.targetName], { timeoutMs: FACETIME_TIMEOUT_MS });
+  const { targetHandle: handle, targetName: identity } = voiceConfig.facetime;
+  const result = await bufferedSpawn(facetimeHelperPath(), [command], {
+    stdin: JSON.stringify({ handle, identity }),
+    timeoutMs: FACETIME_TIMEOUT_MS,
+  });
   if (result.timedOut) throw new ServerError('FaceTime helper timed out', { status: 504, code: 'timeout' });
   // A helper crash prints a stack or dyld line, not the JSON protocol. That
   // must stay the 502 invalid-helper-result contract; a bare JSON.parse
