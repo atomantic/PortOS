@@ -389,6 +389,45 @@ describe('findUnansweredTribeOutreach — paging and skipped sources', () => {
     expect(skippedScopes[0].reason).toMatch(/more than/);
   });
 
+  it('does not cache a pass with a failed read, so recovery shows on the next call', async () => {
+    let failing = true;
+    listEvents.mockImplementation(async ({ source }) => {
+      if (failing && source === 'imessage') throw new Error('db unavailable');
+      return [];
+    });
+    expect((await findUnansweredTribeOutreach()).skippedScopes).toHaveLength(1);
+    failing = false;
+    expect((await findUnansweredTribeOutreach()).skippedScopes).toEqual([]);
+  });
+
+  it('merges per-account email skips into one line per source', async () => {
+    const RECENT = new Date(NOW - 3600000).toISOString();
+    listAccounts.mockResolvedValue([
+      { id: 'a1', type: 'gmail', email: 'a@example.com', enabled: true, syncConfig: {}, sentIngestedAt: RECENT },
+      { id: 'a2', type: 'gmail', email: 'b@example.com', enabled: true, syncConfig: {}, sentIngestedAt: RECENT },
+    ]);
+    listEvents.mockImplementation(async ({ source }) => {
+      if (source === 'gmail') throw new Error('gmail down');
+      return [];
+    });
+    const { skippedScopes } = await findUnansweredTribeOutreach();
+    expect(skippedScopes).toHaveLength(1);
+    expect(skippedScopes[0]).toMatchObject({ source: 'gmail' });
+    expect(skippedScopes[0].reason).toMatch(/2 accounts/);
+  });
+
+  it('reports the email scan as skipped when the account list cannot be read', async () => {
+    listAccounts.mockRejectedValue(new Error('accounts unreadable'));
+    listEvents.mockResolvedValue([]);
+    const { skippedScopes } = await findUnansweredTribeOutreach();
+    expect(skippedScopes).toEqual([{ source: 'email', reason: 'account list read failed: accounts unreadable' }]);
+  });
+
+  it('rejects when the Tribe context cannot be read instead of reporting nothing waiting', async () => {
+    loadResolverContext.mockRejectedValue(new Error('tribe unreadable'));
+    await expect(findUnansweredTribeOutreach()).rejects.toThrow('tribe unreadable');
+  });
+
   it('names a source whose timeline read failed in skippedScopes, with the failure message', async () => {
     listEvents.mockImplementation(async ({ source }) => {
       if (source === 'imessage') throw new Error('db unavailable');

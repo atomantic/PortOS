@@ -30,12 +30,18 @@ const agoLabel = (days) => (days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${
 export default function OutreachQueue() {
   // Sources the server could not scan ({ source, reason }) — shown so a busy or failing
   // source is never mistaken for "nothing is unanswered".
-  const [skippedScopes, setSkippedScopes] = useState([]);
-  const fetchOutreachThreads = useCallback(() => getTribeOutreach({ silent: true }).then((result) => {
-    setSkippedScopes(result?.skippedScopes || []);
-    return result?.threads || [];
-  }), []);
-  const { items: threads, state: threadsState, error: threadsError, retry: retryThreads, setItems: setThreads } = useListResource(fetchOutreachThreads, { retainOnRetry: true });
+  // Threads and scopes come from one request, so they live in ONE resource value and
+  // a superseded response cannot update one without the other.
+  const fetchOutreachThreads = useCallback(() => getTribeOutreach({ silent: true }).then((result) => (
+    [{ threads: result?.threads || [], skippedScopes: result?.skippedScopes || [] }]
+  )), []);
+  const { items: resourceItems, state: threadsState, error: threadsError, retry: retryThreads, setItems: setResource } = useListResource(fetchOutreachThreads, { retainOnRetry: true });
+  const threads = resourceItems[0]?.threads || [];
+  const skippedScopes = resourceItems[0]?.skippedScopes || [];
+  const setThreads = useCallback((update) => setResource((prev) => {
+    const current = prev[0] || { threads: [], skippedScopes: [] };
+    return [{ ...current, threads: typeof update === 'function' ? update(current.threads) : update }];
+  }), [setResource]);
   // Syncs and replies change which threads are unanswered; keep the list while re-reading.
   useSocketEvent('tribe:changed', retryThreads, { reconcile: retryThreads });
   // A same-day reply is a new activity row without a new touchpoint, yet it answers the thread.
@@ -91,7 +97,7 @@ export default function OutreachQueue() {
         toast.success(`Looks like you already replied to ${thread.personName}`);
       } else if (err?.code === 'STALE_INBOUND') {
         getTribeOutreach({ silent: true })
-          .then((r) => { setSkippedScopes(r?.skippedScopes || []); setThreads(r?.threads || []); })
+          .then((r) => setResource([{ threads: r?.threads || [], skippedScopes: r?.skippedScopes || [] }]))
           .catch(() => {});
         toast(`${thread.personName} sent a newer message — refreshed`);
       } else {
