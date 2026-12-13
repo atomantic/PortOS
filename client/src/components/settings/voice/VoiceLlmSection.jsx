@@ -8,6 +8,15 @@ import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useVoiceLlmProviders from '../../../hooks/useVoiceLlmProviders';
 import VoiceLlmFields from '../../voice/VoiceLlmFields';
+import { VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from '../../../../../server/lib/voiceChannels.js';
+
+// Mirrors the server default (server/services/voice/config.js) for display only.
+const DEFAULT_TOOL_ROUNDS = 3;
+
+const isValidToolRounds = (text) => {
+  const n = Number(text);
+  return text.trim() !== '' && Number.isInteger(n) && n >= VOICE_TOOL_ROUNDS_MIN && n <= VOICE_TOOL_ROUNDS_MAX;
+};
 
 const parseTraits = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -21,6 +30,16 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
     apiProviders, codeProviders, error: providersError, reload: loadProviders,
     refreshing: refreshingModels, refreshModels: handleRefreshModels,
   } = useVoiceLlmProviders();
+
+  // Raw text of the tool-rounds input while it has uncommitted edits. A value
+  // outside the server's bounds is refused inline and never patched.
+  const [roundsText, setRoundsText] = useState(null);
+  const roundsValid = roundsText === null || isValidToolRounds(roundsText);
+  const roundsError = roundsValid ? null : `Enter a whole number from ${VOICE_TOOL_ROUNDS_MIN} to ${VOICE_TOOL_ROUNDS_MAX}.`;
+  const changeRounds = (text) => {
+    setRoundsText(text);
+    if (isValidToolRounds(text)) patch('llm.tools.maxIterations', Number(text));
+  };
 
   useEffect(() => {
     if (!traitsSyncRef) return undefined;
@@ -212,6 +231,27 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
           </span>
         </div>
       </label>
+
+      <div>
+      <FormField
+        label="Tool rounds per turn"
+        hint="How many tool calls the voice model may chain before it must answer."
+      >
+        <input
+          type="number"
+          min={VOICE_TOOL_ROUNDS_MIN}
+          max={VOICE_TOOL_ROUNDS_MAX}
+          step="1"
+          value={roundsText ?? cfg.llm.tools?.maxIterations ?? DEFAULT_TOOL_ROUNDS}
+          onChange={(e) => changeRounds(e.target.value)}
+          onBlur={() => setRoundsText(null)}
+          disabled={cfg.llm.tools?.enabled !== true}
+          aria-invalid={roundsError ? true : undefined}
+          className={`${inputCls} disabled:opacity-50`}
+        />
+      </FormField>
+      {roundsError && <p role="alert" className="mt-1 text-xs text-port-error">{roundsError}</p>}
+      </div>
 
       {cfg.llm.tools?.enabled === true && (
         <label className="flex items-start gap-3 cursor-pointer md:col-span-2">
