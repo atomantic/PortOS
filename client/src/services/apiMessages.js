@@ -80,10 +80,11 @@ export const getImessageConversations = ({ q, limit, silent } = {}) => {
   const qs = params.toString();
   return request(`/imessage/conversations${qs ? `?${qs}` : ''}`, { silent });
 };
-export const getImessageConversationEvents = (chatKey, { limit, before, silent } = {}) => {
+export const getImessageConversationEvents = (chatKey, { limit, before, cursor, silent } = {}) => {
   const params = new URLSearchParams();
   if (limit) params.set('limit', String(limit));
   if (before) params.set('before', before);
+  if (cursor) params.set('cursor', cursor);
   const qs = params.toString();
   return request(`/imessage/conversations/${encodeURIComponent(chatKey)}/events${qs ? `?${qs}` : ''}`, { silent });
 };

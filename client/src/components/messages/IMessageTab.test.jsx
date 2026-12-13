@@ -260,19 +260,49 @@ describe('IMessageTab — conversation switch during destructive confirm/purge',
 describe('IMessageTab — conversation events paging and read failures', () => {
   const ev = (id, at) => ({ id, happenedAt: at, kind: 'message.received', summary: `Event ${id}` });
 
-  it('loads older events before the oldest loaded one and appends them', async () => {
+  it('pages older events by the server cursor, appends without repeats, and hides the control when the server reports no more', async () => {
     api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 3 }] });
+    // e2 and e1 share one timestamp: only the cursor, not a timestamp, can split them.
     api.getImessageConversationEvents
-      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], identity: null })
-      .mockResolvedValueOnce({ events: [ev('e1', '2026-01-01T00:00:00Z')], identity: null });
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], nextCursor: 'cursor-1', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e2', '2026-01-02T00:00:00Z'), ev('e1', '2026-01-02T00:00:00Z')], nextCursor: null, identity: null });
     renderTab('/messages/imessage/chat-1');
 
-    expect(await screen.findByText('Showing 2 of 3')).toBeTruthy();
+    expect(await screen.findByText(/Showing 2/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
 
     expect(await screen.findByText('Event e1')).toBeTruthy();
-    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, before: '2026-01-02T00:00:00Z', silent: true });
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, cursor: 'cursor-1', silent: true });
+    expect(screen.getAllByText('Event e2')).toHaveLength(1);
     expect(screen.getByText('Event e3')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
+  });
+
+  it('shows no Load older control when the first page is complete, even if the conversation count claims more', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 9 }] });
+    api.getImessageConversationEvents.mockResolvedValue({ events: [ev('e1', '2026-01-01T00:00:00Z')], nextCursor: null, identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    expect(await screen.findByText('Event e1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
+  });
+
+  it('re-reads the newest page after a sync, merging new events without dropping loaded older pages', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 3 }] });
+    api.getImessageConversationEvents
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z')], nextCursor: 'cursor-1', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e2', '2026-01-02T00:00:00Z')], nextCursor: null, identity: null })
+      .mockResolvedValueOnce({ events: [ev('e4', '2026-01-04T00:00:00Z'), ev('e3', '2026-01-03T00:00:00Z')], nextCursor: 'cursor-new', identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('Event e2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText('Event e4')).toBeTruthy();
+    expect(screen.getByText('Event e2')).toBeTruthy();
+    expect(screen.getAllByText('Event e3')).toHaveLength(1);
+    // The loaded older pages already reached the end; the newest page's cursor must not reopen them.
     expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
   });
 

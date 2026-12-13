@@ -240,6 +240,20 @@ describe('contactsSync cache security and erasure (#18130)', () => {
     expect(secondClear).toEqual({ ok: true, cleared: true, cacheRemoved: false, stateRemoved: false });
   });
 
+  it('applies a clear requested mid-sync after the sync, so the late sync write cannot resurrect the cache', async () => {
+    createFakeAddressBookDb(join(abRoot, 'AddressBook-v22.abcddb'), [
+      { pk: 1, uniqueId: 'u-1', firstName: 'Alex', lastName: 'Example', phones: ['+15555550100'], emails: ['alex@example.com'] },
+    ]);
+    const syncing = runSync();
+    const clearing = clearContactCache();
+    const [synced, cleared] = await Promise.all([syncing, clearing]);
+    expect(synced.ok).toBe(true);
+    expect(cleared.cacheRemoved).toBe(true);
+    expect(existsSync(join(tempDataRoot, 'contacts-cache.json'))).toBe(false);
+    expect((await readContactCache()).contacts).toEqual([]);
+    expect((await readSyncState()).lastRunAt).toBeNull();
+  });
+
   it('scrubs the home directory from fallback contact IDs when ZUNIQUEID is absent', async () => {
     const dbPath = join(abRoot, 'AddressBook-v22.abcddb');
     createFakeAddressBookDb(dbPath, [

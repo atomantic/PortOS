@@ -91,7 +91,8 @@ it('clears the cached contacts after an inline confirm and reloads the status', 
 
   await waitFor(() => expect(clearContactsCache).toHaveBeenCalledWith({ silent: true }));
   await waitFor(() => expect(getContactsStatus).toHaveBeenCalledTimes(2));
-  expect(await screen.findByRole('button', { name: 'Clear cached contacts' })).toBeDisabled();
+  expect(await screen.findByText(/conversation titles resolve at read time/)).toBeInTheDocument();
+  expect(screen.getByText('Contacts').nextElementSibling).toHaveTextContent('0');
 });
 
 it('says "No suggestions" after a successful empty load but not after a failed one', async () => {
@@ -104,4 +105,34 @@ it('says "No suggestions" after a successful empty load but not after a failed o
 
   fireEvent.click(screen.getByRole('button', { name: 'Load suggestions' }));
   await waitFor(() => expect(screen.queryByText('No suggestions')).not.toBeInTheDocument());
+});
+
+it('treats a fetched empty cache (0 contacts) differently from a failed status read', async () => {
+  getContactsStatus.mockResolvedValueOnce({ cache: { contactCount: 0, sourceCount: 0, syncedAt: null }, state: {} });
+  const { unmount } = render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+
+  // Fetched-and-empty: a real 0, an actionable hint, and Clear stays available.
+  expect(await screen.findByText(/conversation titles resolve at read time/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Clear cached contacts' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Preview matches' })).toBeDisabled();
+  unmount();
+
+  getContactsStatus.mockRejectedValueOnce(new Error('Status unavailable'));
+  render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+  expect(await screen.findByText(/Could not load Contacts status/)).toBeInTheDocument();
+  expect(screen.queryByText(/conversation titles resolve at read time/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Clear cached contacts' })).toBeDisabled();
+});
+
+it('disables sync while a clear is in flight', async () => {
+  getContactsStatus.mockResolvedValue({ cache: { contactCount: 5 }, state: {} });
+  let finish;
+  clearContactsCache.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  render(<MemoryRouter><ContactsTab /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear cached contacts' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clear' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /Sync Contacts now/ })).toBeDisabled());
+  finish({ ok: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Sync Contacts now/ })).toBeEnabled());
 });

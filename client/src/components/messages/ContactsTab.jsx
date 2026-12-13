@@ -147,6 +147,12 @@ export default function ContactsTab() {
 
   const cache = status?.cache;
   const last = status?.state?.lastResult;
+  // A failed or absent status read is `null` (unknown); only a successful read yields a real count, so 0 means fetched-and-empty.
+  const statusReady = Boolean(status) && !statusError;
+  const contactCount = statusReady ? (cache?.contactCount ?? 0) : null;
+  const hasContacts = contactCount !== null && contactCount > 0;
+  // The server takes turns between a sync and a clear; the UI refuses to start the other while one runs.
+  const cacheBusy = syncing || clearing;
 
   return (
     <div className="space-y-6">
@@ -178,7 +184,7 @@ export default function ContactsTab() {
           <button
             type="button"
             onClick={handleSync}
-            disabled={syncing}
+            disabled={cacheBusy}
             className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40"
           >
             {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
@@ -217,7 +223,7 @@ export default function ContactsTab() {
         <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
           <div>
             <dt className="text-gray-500 text-xs uppercase">Contacts</dt>
-            <dd className="text-gray-200">{formatCount(cache?.contactCount ?? (status && !statusError ? 0 : null))}</dd>
+            <dd className="text-gray-200">{formatCount(contactCount)}</dd>
           </div>
           <div>
             <dt className="text-gray-500 text-xs uppercase">Sources (last sync)</dt>
@@ -244,7 +250,7 @@ export default function ContactsTab() {
             <button
               type="button"
               onClick={handleClearCache}
-              disabled={clearing}
+              disabled={cacheBusy}
               className="rounded bg-port-error/20 px-3 py-1.5 text-xs font-medium text-port-error hover:bg-port-error/30 disabled:opacity-40"
             >
               {clearing ? 'Clearing…' : 'Confirm clear'}
@@ -254,13 +260,13 @@ export default function ContactsTab() {
           <button
             type="button"
             onClick={() => setConfirmingClear(true)}
-            disabled={!status || Boolean(statusError) || !cache}
+            disabled={!statusReady || cacheBusy}
             className="mt-3 inline-flex items-center min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-error text-gray-200 rounded-lg text-sm disabled:opacity-40"
           >
             Clear cached contacts
           </button>
         )}
-        {status && !statusError && (cache?.contactCount || 0) === 0 && (
+        {contactCount === 0 && (
           <p className="mt-3 text-xs text-gray-500">
             Run <strong className="text-gray-400">Sync Contacts now</strong>, then open Comms → iMessage —
             conversation titles resolve at read time (no iMessage re-sync required).
@@ -282,7 +288,7 @@ export default function ContactsTab() {
           <button
             type="button"
             onClick={() => handleEnrich({ dryRun: true })}
-            disabled={enriching || !(cache?.contactCount)}
+            disabled={enriching || !hasContacts}
             className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm disabled:opacity-40"
           >
             Preview matches
@@ -290,7 +296,7 @@ export default function ContactsTab() {
           <button
             type="button"
             onClick={() => handleEnrich({ dryRun: false })}
-            disabled={enriching || !(cache?.contactCount)}
+            disabled={enriching || !hasContacts}
             className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm disabled:opacity-40"
           >
             {enriching ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}

@@ -26,7 +26,7 @@ afterAll(cleanupTempDataRoots);
 import * as humanActivity from './humanActivity.js';
 import * as tribe from './tribe.js';
 import { imessageActivityCandidate } from './imessageSync.js';
-import { addToBlocklist, readBlocklist } from './imessageManage.js';
+import { addToBlocklist, listConversationEvents, encodeChatKey, readBlocklist } from './imessageManage.js';
 
 let dbReady = false;
 let skipReason = '';
@@ -48,12 +48,13 @@ const OTHER = `other-${nonce}@example.com`;
 const SOLO = `solo;${nonce}`; // 1:1 chat with the blocked handle
 const GROUP = `group;${nonce}`; // blocked handle + another participant
 const UNRELATED = `unrelated;${nonce}`;
+const PAGED = `paged;${nonce}`;
 const DAY = '2026-07-04';
 const personIds = [];
 
 afterAll(async () => {
   if (dbReady) {
-    await query(`DELETE FROM human_activity_events WHERE source = 'imessage' AND metadata->>'chatGuid' = ANY($1::text[])`, [[SOLO, GROUP, UNRELATED]]).catch(() => {});
+    await query(`DELETE FROM human_activity_events WHERE source = 'imessage' AND metadata->>'chatGuid' = ANY($1::text[])`, [[SOLO, GROUP, UNRELATED, PAGED]]).catch(() => {});
     if (personIds.length) {
       await query('DELETE FROM tribe_people WHERE id = ANY($1::uuid[])', [personIds]).catch(() => {});
       await query(`DELETE FROM record_audit WHERE table_name = 'tribe_touchpoints' AND row_snapshot->>'person_id' = ANY($1::text[])`, [personIds]).catch(() => {});
@@ -107,5 +108,35 @@ describe.skipIf(!runDb)('addToBlocklist purgeExisting (#15171)', () => {
     expect(result.purged).toBeGreaterThan(0);
     expect(await chatEvents(SOLO)).toBe(0);
     expect(await chatTouchpoints(SOLO)).toBe(0);
+  });
+});
+
+describe.skipIf(!runDb)('listConversationEvents keyset paging', () => {
+  it('visits events sharing one timestamp exactly once and reports more only while rows remain', async () => {
+    const at = new Date('2026-07-05T10:00:00Z');
+    await humanActivity.recordEvents(['a', 'b', 'c', 'd', 'e'].map((n) => imessageActivityCandidate({
+      guid: `${nonce}-p-${n}`, at, text: 'Example text', service: 'iMessage', chatGuid: PAGED, chatName: 'Example chat', isFromMe: false, handle: OTHER, participants: [OTHER],
+    })));
+    const key = encodeChatKey(PAGED);
+    const seen = [];
+    let cursor;
+    let pages = 0;
+    do {
+      const page = await listConversationEvents(key, { limit: 2, cursor });
+      seen.push(...page.events.map((e) => e.id));
+      cursor = page.nextCursor || undefined;
+      pages += 1;
+    } while (cursor && pages < 10);
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(5);
+    expect(new Set(seen).size).toBe(5);
+
+    const exact = await listConversationEvents(key, { limit: 5 });
+    expect(exact.events).toHaveLength(5);
+    expect(exact.nextCursor).toBeNull();
+  });
+
+  it('refuses a malformed cursor', async () => {
+    await expect(listConversationEvents(encodeChatKey(PAGED), { cursor: 'not-a-cursor' })).rejects.toMatchObject({ status: 400 });
   });
 });
