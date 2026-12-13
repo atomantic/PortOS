@@ -161,3 +161,30 @@ describe('EnrichTab writing style save', () => {
     expect(updateDigitalTwinDocument).toHaveBeenCalledWith('d1', { content: '# Style' }, { silent: true });
   });
 });
+
+describe('EnrichTab category cards', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({
+      completedCount: 1,
+      totalCategories: 10,
+      categories: { core_memories: { completed: true, answered: 3, percentage: 100 } }
+    });
+  });
+
+  it('keeps the heading and progressbar outside the card button and states completion in text', async () => {
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    const button = await screen.findByRole('button', { name: 'Core Memories' });
+    const heading = screen.getByRole('heading', { name: 'Core Memories' });
+    expect(heading.contains(button)).toBe(true);
+
+    const card = heading.parentElement;
+    expect(button.querySelector('h3, [role="progressbar"]')).toBeNull();
+    expect(card.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(card.textContent).toContain('Complete');
+
+    const incompleteCard = screen.getByRole('heading', { name: /^Communication/ }).parentElement;
+    expect(incompleteCard.textContent).not.toContain('Complete');
+  });
+});

@@ -466,7 +466,10 @@ export default function PersonalityTab() {
         )}
 
         <button
+          type="button"
           onClick={() => setShowOptions((v) => !v)}
+          aria-expanded={showOptions}
+          aria-controls={showOptions ? 'personality-options-panel' : undefined}
           className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm text-gray-400 border border-port-border rounded-lg hover:text-white hover:border-gray-500"
         >
           <Settings size={16} />
@@ -476,7 +479,7 @@ export default function PersonalityTab() {
 
       {/* Options */}
       {showOptions && (
-        <div className="bg-port-card rounded-lg border border-port-border p-4 space-y-4">
+        <div id="personality-options-panel" className="bg-port-card rounded-lg border border-port-border p-4 space-y-4">
           <h2 className="font-semibold text-white">Options</h2>
           {settingsError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={loadData} />}
           {providersResource.state === 'error' && (
@@ -645,7 +648,10 @@ export default function PersonalityTab() {
                     className="w-5 h-5 rounded border-port-border bg-port-card text-port-accent focus:ring-port-accent"
                   />
                   <button
+                    type="button"
                     onClick={() => setExpandedRunId(expandedRunId === run.runId ? null : run.runId)}
+                    aria-expanded={expandedRunId === run.runId}
+                    aria-controls={expandedRunId === run.runId ? `personality-run-${run.runId}` : undefined}
                     className="flex-1 min-w-0 flex items-center gap-2 text-left min-h-[40px]"
                   >
                     {expandedRunId === run.runId ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
@@ -678,7 +684,7 @@ export default function PersonalityTab() {
                   />
                 )}
                 {expandedRunId === run.runId && (
-                  <div className="p-3 pt-0 border-t border-port-border">
+                  <div id={`personality-run-${run.runId}`} className="p-3 pt-0 border-t border-port-border">
                     <RunDetail run={run} />
                   </div>
                 )}

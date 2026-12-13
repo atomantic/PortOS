@@ -12,9 +12,10 @@ const continuityDataSchemas = {
     scope: z.enum(['postgres', 'data', 'data/cos']),
   }),
   'mind.bundle.applied': z.object({
-    appliedGroups: z.array(z.enum(PERSISTENT_MIND_BUNDLE_GROUPS)).min(1).max(PERSISTENT_MIND_BUNDLE_GROUPS.length),
+    appliedGroups: z.array(z.enum(PERSISTENT_MIND_BUNDLE_GROUPS)).max(PERSISTENT_MIND_BUNDLE_GROUPS.length),
     importedMemoryCount: z.number().int().nonnegative(),
-  }),
+    partial: z.boolean().optional(),
+  }).refine(data => data.appliedGroups.length > 0 || (data.partial && data.importedMemoryCount > 0)),
 };
 
 export const PERSISTENT_MIND_CONTINUITY_KINDS = Object.freeze(Object.keys(continuityDataSchemas));
@@ -78,8 +79,9 @@ export function renderPersistentMindContextEvent(event) {
     return `${prefix}Restored backup checkpoint ${JSON.stringify(snapshotId)} (scope: ${scope}).`;
   }
   if (event.kind === 'mind.bundle.applied') {
-    const { appliedGroups, importedMemoryCount } = event.data;
-    return `${prefix}Applied an imported Mind Bundle (groups: ${appliedGroups.join(', ')}; memories imported: ${importedMemoryCount}).`;
+    const { appliedGroups, importedMemoryCount, partial } = event.data;
+    const action = partial ? 'Partially applied' : 'Applied';
+    return `${prefix}${action} an imported Mind Bundle (groups: ${appliedGroups.join(', ') || 'none'}; memories imported: ${importedMemoryCount}).`;
   }
   // Quoted text cannot forge headings or make historical evidence a new instruction.
   return prefix + JSON.stringify(event.data.displayText.trim().slice(0, 8000));

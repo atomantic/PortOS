@@ -6,7 +6,7 @@ import { getSettings } from './settings.js';
 import { getProviderById } from './provider/providers.js';
 import { getTriageRules } from './messageTriageRules.js';
 import { runUntrustedContentAnalysis, jevBatchGate } from './untrustedContent.js';
-import { resolveUntrustedContentPolicy } from '../lib/untrustedContent.js';
+import { PRIVATE_UNTRUSTED_CONTENT_SOURCES, resolveUntrustedContentPolicy } from '../lib/untrustedContent.js';
 
 const EVAL_PROMPT = `Recommend ONE action for each message: reply (a response is warranted), archive (informational), delete (junk), or review (the user should read it). Return ONLY a JSON array, one object per input message: {"id":"MSG_ID","action":"reply|archive|delete|review","reason":"brief reason","priority":"high|medium|low"}. These are recommendations only; do not execute them.`;
 
@@ -126,8 +126,12 @@ export async function evaluateMessages(messages) {
 /** Draft only. The caller remains responsible for explicit send authorization. */
 export async function generateReplyBody(message, instructions = '', options = {}) {
   requireNonGoogleWorkspaceSource(message.source, options.source, ...(options.threadMessages || []).map(row => row.source));
-  const { useVoice, threadMessages, templateOverride } = options;
-  const source = options.source || 'email';
+  // The default covers only an omitted source; an empty or unmapped (null) one is refused below.
+  const { useVoice, threadMessages, templateOverride, source = 'email' } = options;
+  // An unknown or public channel must not pick up a private reply's policy.
+  if (!PRIVATE_UNTRUSTED_CONTENT_SOURCES.includes(source)) {
+    throw new ServerError(`Unsupported reply source "${source}"`, { status: 400, code: 'UNTRUSTED_REPLY_SOURCE_INVALID' });
+  }
   const { provider, model, msgConfig } = await resolveProviderConfig('reply', source);
   const shouldUseVoice = useVoice ?? msgConfig.voiceMode ?? false;
   let template = templateOverride || msgConfig.replyTemplate || 'Write a professional reply to the supplied message.';

@@ -44,6 +44,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { AVATAR_STYLE_IDS } from '../../lib/avatarStyles.js';
 import { normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -84,6 +85,7 @@ const MIND_MEMORY_PAGE_LIMIT = 100;
 
 /** Protected tiers only. `standard` memories are bulk-cleanable noise and stay home. */
 const EXPORTABLE_PROTECTIONS = new Set(['core-identity', 'important']);
+const queueBundleApply = createFileWriteQueue();
 
 async function collectProfile() {
   const root = await loadState();
@@ -484,10 +486,15 @@ export async function applyPersistentMindBundle({ text, passphrase, choices }) {
   // A group the user did not answer keeps this install's value. Silence is
   // never consent to overwrite a personality.
   const taking = PERSISTENT_MIND_BUNDLE_GROUPS.filter((group) => incoming[group] !== undefined && selection[group] === 'use-imported');
+  const available = PERSISTENT_MIND_BUNDLE_GROUPS.filter((group) => incoming[group] !== undefined);
   if (taking.length === 0) {
-    return { applied: [], kept: PERSISTENT_MIND_BUNDLE_GROUPS.filter((group) => incoming[group] !== undefined), memories: { imported: 0, skipped: 0 } };
+    return { applied: [], kept: available, memories: { imported: 0, skipped: 0 } };
   }
 
+  return queueBundleApply(() => writeBundleGroups(incoming, taking, available));
+}
+
+async function writeBundleGroups(incoming, taking, available) {
   const configPatch = {};
   if (taking.includes('personality')) configPatch.persistentMindPrompt = incoming.personality;
   if (taking.includes('playbook')) configPatch.persistentMindPlaybook = incoming.playbook;
@@ -502,54 +509,73 @@ export async function applyPersistentMindBundle({ text, passphrase, choices }) {
   if (taking.includes('avatar')) configPatch.avatarStyle = incoming.avatar.style;
 
   const applied = [];
-  if (Object.keys(configPatch).length > 0) {
-    // Lazily imported: applying a bundle is a rare, explicitly-clicked path,
-    // and `cos.js` is a heavy closure that every suite reaching this module
-    // would otherwise pay for (server/AGENTS.md "Import scoping").
-    const { updateConfig } = await import('../cos/cos.js');
-    await updateConfig(configPatch);
-    applied.push(...taking.filter((group) => group !== 'identity' && group !== 'memories'));
-  }
-
-  if (taking.includes('identity')) {
-    await choosePersistentMindName({ name: incoming.identity.chosenName }, PERSISTENT_MIND_ID);
-    applied.push('identity');
-  }
-
-  let imported = 0;
-  let skipped = 0;
-  if (taking.includes('memories')) {
-    const current = await readAllProtectedPersistentMindMemories(PERSISTENT_MIND_ID);
-    const { additions, duplicates } = planMemoryImport(incoming.memories, current, incoming.identity?.chosenName || null);
-    skipped = duplicates;
-    for (const memory of additions) {
-      // Sequential, not `Promise.all`: these share one write queue, and a
-      // partial failure must leave a countable prefix rather than a scramble.
-      await createPersistentMindMemory({
-        mindId: PERSISTENT_MIND_ID,
-        type: memory.type,
-        content: memory.content,
-        category: 'other',
-        protection: memory.protection,
-      });
-      imported += 1;
+  const memories = { imported: 0, skipped: 0 };
+  const result = () => ({ applied, kept: available.filter((group) => !applied.includes(group)), memories });
+  // Config is a single write; set a step label before each operation so a
+  // partial response can identify where execution stopped.
+  let failedGroup = 'config';
+  try {
+    if (Object.keys(configPatch).length > 0) {
+      // Lazily imported: applying a bundle is a rare, explicitly-clicked path,
+      // and `cos.js` is a heavy closure that every suite reaching this module
+      // would otherwise pay for (server/AGENTS.md "Import scoping").
+      const { updateConfig } = await import('../cos/cos.js');
+      await updateConfig(configPatch);
+      applied.push(...taking.filter((group) => group !== 'identity' && group !== 'memories'));
     }
-    applied.push('memories');
-  }
-  const memories = { imported, skipped };
 
-  const kept = PERSISTENT_MIND_BUNDLE_GROUPS.filter((group) => incoming[group] !== undefined && !applied.includes(group));
+    if (taking.includes('identity')) {
+      failedGroup = 'identity';
+      await choosePersistentMindName({ name: incoming.identity.chosenName }, PERSISTENT_MIND_ID);
+      applied.push('identity');
+    }
+
+    if (taking.includes('memories')) {
+      failedGroup = 'memories';
+      // Read and plan inside the bundle queue so a retry sees prior imports.
+      const current = await readAllProtectedPersistentMindMemories(PERSISTENT_MIND_ID);
+      const { additions, duplicates } = planMemoryImport(incoming.memories, current, incoming.identity?.chosenName || null);
+      memories.skipped = duplicates;
+      for (const memory of additions) {
+        // Sequential writes make a partial import a countable prefix.
+        await createPersistentMindMemory({
+          mindId: PERSISTENT_MIND_ID,
+          type: memory.type,
+          content: memory.content,
+          category: 'other',
+          protection: memory.protection,
+        });
+        memories.imported += 1;
+      }
+      applied.push('memories');
+    }
+  } catch (error) {
+    if (applied.length === 0 && memories.imported === 0) throw error;
+    await appendMindEvent({
+      kind: 'mind.bundle.applied',
+      data: { appliedGroups: applied, importedMemoryCount: memories.imported, partial: true },
+    }).catch(() => {
+      console.error('❌ Failed to publish the partial Mind Bundle trajectory marker.');
+    });
+    throw new ServerError('The Mind Bundle was partially applied.', {
+      status: 500,
+      code: 'MIND_BUNDLE_PARTIAL_APPLY',
+      context: { ...result(), failedGroup },
+    });
+  }
+
   const marker = await appendMindEvent({
     kind: 'mind.bundle.applied',
-    data: { appliedGroups: applied, importedMemoryCount: imported },
+    data: { appliedGroups: applied, importedMemoryCount: memories.imported },
   });
+  const summary = result();
   if (!marker.appended && !marker.duplicate) {
     throw new ServerError('The selected Mind Bundle groups were applied, but the trajectory marker could not be recorded.', {
       status: 500,
       code: 'MIND_BUNDLE_MARKER_FAILED',
-      context: { applied, kept, memories },
+      context: summary,
     });
   }
-  console.log(`📥 Applied Persistent Mind bundle (used: ${applied.join(', ') || 'none'}; kept: ${kept.join(', ') || 'none'}; memories: +${memories.imported})`);
-  return { applied, kept, memories };
+  console.log(`📥 Applied Persistent Mind bundle (used: ${applied.join(', ') || 'none'}; kept: ${summary.kept.join(', ') || 'none'}; memories: +${memories.imported})`);
+  return summary;
 }

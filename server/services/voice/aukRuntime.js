@@ -14,6 +14,8 @@ import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { PATHS } from '../../lib/paths.js';
 import { chunkRawText } from '../../lib/catalog/catalogChunking.js';
 import { isAppleSilicon } from '../../lib/platform.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 
 import { trackedRenderMap } from '../renderActivity.js';
 const AUK_REVISION = '6943a1e967409e8c73139a7a345f2a611cfb3dd6';
@@ -31,6 +33,9 @@ const python = join(root, '.venv', 'bin', 'python');
 const incompleteSetup = join(root, '.setup-incomplete');
 const setupJobs = trackedRenderMap('voice-auk-setup', { noun: 'AuK voice setup', link: () => '/voices' });
 const supported = () => isAppleSilicon();
+const assertHostRunning = () => {
+  if (isHostShuttingDown()) throw new ServerError('PortOS is shutting down.', { status: 503 });
+};
 let worker = null;
 let pending = null;
 let idleTimer = null;
@@ -176,6 +181,16 @@ export function unloadAuk() {
   worker = null;
 }
 
+/** Host shutdown: unlike `unloadAuk`, stops a busy worker too and fails unfinished inference. */
+export function stopAukForShutdown() {
+  clearTimeout(idleTimer);
+  const child = worker;
+  worker = null;
+  // Reject first so the kill's 'close' handler cannot replace the verdict.
+  pending?.reject(new ServerError('PortOS is shutting down.', { status: 503 }));
+  child?.kill('SIGKILL');
+}
+
 function ensureWorker() {
   if (worker) return worker;
   const child = spawn(python, [join(PATHS.root, 'scripts', 'ml', 'auk_voice_worker.py'), root],
@@ -209,11 +224,13 @@ function ensureWorker() {
 }
 
 export async function synthesizeAuk(text, opts = {}, signal) {
+  assertHostRunning();
   if (pending || setupRunning()) throw new ServerError('AuK is busy. Wait for the current operation.', { status: 409 });
   if (!(await getAukStatus()).ready) throw new ServerError('Set up AuK in Voice Studio before generating speech.', { status: 503 });
   if (signal?.aborted) throw new ServerError('Voice render canceled.', { status: 409 });
   // Reserve after the asynchronous readiness check as well.
   if (pending || setupRunning()) throw new ServerError('AuK is busy.', { status: 409 });
+  assertHostRunning();
   const rate = opts.rate || 1;
   const duration = value => Math.max(2, Math.max(value.trim().split(/\s+/).length,
     (value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length / 2) / (2.5 * rate));
@@ -244,15 +261,22 @@ export async function synthesizeAuk(text, opts = {}, signal) {
       child.kill('SIGKILL');
     });
   });
-  return result.then(async meta => ({ ...meta, wav: await readFile(output), engine: 'auk',
+  // Disarm as soon as inference settles: a late abort or timeout must not kill
+  // the warm worker while its finished WAV is still being read.
+  return result.finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }).then(async meta => ({ ...meta, wav: await readFile(output), engine: 'auk',
     modelRevision: 'tencent/AuK-Flash:mlx-8bit',
     effectiveControls: { rate: opts.rate || 1, pitchSemitones: opts.pitchSemitones || 0, seed: opts.seed ?? 42 },
   })).finally(async () => {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
     pending = null;
     idleTimer = setTimeout(() => { if (!pending) unloadAuk(); }, 10 * 60_000);
     idleTimer.unref?.();
-    await Promise.all([output, `${output}.source.wav`, `${output}.reference.wav`].map(file => rm(file, { force: true })));
+    // Cleanup never replaces the render's result or error.
+    await Promise.all([output, `${output}.source.wav`, `${output}.reference.wav`].map(file => rm(file, { force: true })
+      .catch(error => console.log(`⚠️ AuK temporary audio cleanup failed: ${error.code || 'unknown error'}`))));
   });
 }
+
+registerShutdownHook('aukRuntime:stop', stopAukForShutdown);
