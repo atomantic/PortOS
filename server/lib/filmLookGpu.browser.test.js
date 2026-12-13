@@ -193,9 +193,20 @@ describe.skipIf(!canRun).each([
         document.getElementById('fx').innerHTML = `<defs>${filter}</defs>`;
         document.documentElement.style.filter = css;
       }, { filter, css });
-      await gpu.evaluate(({ look, w, h }) => globalThis.primaryRenderer.render(document.getElementById('v'), look, { frame: 0, width: w, height: h }), { look, w, h });
+      // The software compositor re-runs this root filter on every frame it
+      // draws, without sharing results that later primitives read again, so
+      // Neon rain's 43 primitives cost about 3,550 evaluations (~6 CPU-seconds
+      // in Chrome's GPU process). The capture forces a redraw of its own; with
+      // the frame that first shows the filter still drawing, the screenshot's
+      // deadline paid for two. Viz acks a frame only after drawing it, so the
+      // second animation frame waits for that draw. The WebGL render, whose
+      // SwiftShader work keeps running in the same process after evaluate
+      // returns, starts only after the reference is captured.
+      await _withTestPreviewLoadDiagnostics(svg, () => svg.waitForFunction(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))), { phase: 'film-look-reference-presentation' });
       const reference = await sharp(await _withTestPreviewLoadDiagnostics(svg, () => svg.screenshot(),
         { phase: 'film-look-reference-screenshot' })).removeAlpha().raw().toBuffer();
+      await gpu.evaluate(({ look, w, h }) => globalThis.primaryRenderer.render(document.getElementById('v'), look, { frame: 0, width: w, height: h }), { look, w, h });
       const finished = await sharp(await gpu.screenshot()).removeAlpha().raw().toBuffer();
       expect(psnr(reference, finished)).toBeGreaterThanOrEqual(40);
     } finally {
