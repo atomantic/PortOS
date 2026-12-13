@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { expandHome } from '../../lib/fileUtils.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { PATHS } from '../../lib/paths.js';
@@ -18,6 +19,8 @@ export const SIDECAR_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'sophon', 'porto
 export const REALTIME_SIZES = Object.freeze({ '32B': 'models', '4B': 'models-4b' });
 const START_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 5_000;
+// The SIGKILL escalation above plus time for the killed child to close.
+const DRAIN_TIMEOUT_MS = STOP_TIMEOUT_MS + 1_000;
 const IDLE_STOP_MS = 10 * 60_000;
 
 const realtimeError = (message, status = 409) => new ServerError(message, { status, code: 'VOICE_REALTIME' });
@@ -102,6 +105,8 @@ export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', timez
     if (current && current.key !== key) await stopCurrent('config-changed');
     else if (pendingStop) await pendingStop;
   }
+  // A caller that was still waiting when the host began stopping must not spawn a sidecar nothing will reap.
+  if (isHostShuttingDown()) throw realtimeError('Realtime voice is shutting down.', 503);
   if (!current) {
     const token = randomBytes(18).toString('hex');
     const port = PORTS.VOICE_REALTIME;
@@ -179,4 +184,14 @@ export const realtimeStatus = (realtime = {}) => {
   };
 };
 
-registerShutdownHook('realtimeSidecar:stop', stopRealtimeSidecar);
+/** Wait, boundedly, for a sidecar that is already stopping to exit. */
+export const drainRealtimeSidecarStops = (timeoutMs = DRAIN_TIMEOUT_MS) => {
+  if (!pendingStop) return Promise.resolve();
+  let timer;
+  const deadline = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+  return Promise.race([pendingStop, deadline]).finally(() => clearTimeout(timer));
+};
+
+// `stop` only signals, so the exit grace never delays HTTP and database teardown; `drain` waits for it before exit.
+registerShutdownHook('realtimeSidecar:stop', () => { stopRealtimeSidecar(); });
+registerShutdownHook('realtimeSidecar:drain', drainRealtimeSidecarStops);

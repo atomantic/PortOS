@@ -384,6 +384,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
       runShutdownHook('jev:drain'),
       runShutdownHook('layaWorker:drain'),
       runShutdownHook('guardCandidateWorker:drain'),
+      runShutdownHook('realtimeSidecar:drain'),
       runShutdownHook('mediaCapture:drain'),
     ]);
     clearTimeout(forceExitTimer);
