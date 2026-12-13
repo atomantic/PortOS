@@ -43,9 +43,6 @@ export const LIST_COLLAPSE = new RegExp(
  * They are not ratcheted down: the count is the number of intentional matches.
  */
 const EXEMPT = Object.freeze({
-  // Epic-name typeahead: a failed search shows no suggestions, the typed key is
-  // validated separately (`epicValidation`), and nothing says "no epics exist".
-  'src/components/apps/JiraConfigPanel.jsx': 1,
   // `canDelete: true` on a failed usage read lets the server's own
   // SYSTEM_STAGE_PROTECTED guard answer. The empty `usedBy`/`referencedBy` feed
   // a delete-confirm prompt, not a library listing, so no "you have none" copy.
