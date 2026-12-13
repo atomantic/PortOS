@@ -91,7 +91,7 @@ describe('rapid reader shelf store', () => {
       const entry = await library.fetchRapidReaderEntry({ url: 'https://example.com/a' });
 
       expect(entry).toMatchObject({ title: 'Example Article', sourceType: 'fetch', sourceUrl: 'https://example.com/a', author: null, text: 'alpha bravo' });
-      expect(fetchPublicText).toHaveBeenCalledWith('https://example.com/a', { blockPrivate: true, maxBytes: library.MAX_RAPID_READER_TEXT_BYTES, timeoutMs: 20_000 });
+      expect(fetchPublicText).toHaveBeenCalledWith('https://example.com/a', { blockPrivate: true, maxBytes: 8 * 1024 * 1024, timeoutMs: 20_000, onOversize: expect.any(Function) });
     });
 
     it('prefers a caller title, then falls back to the hostname when the page has none', async () => {
