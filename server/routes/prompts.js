@@ -57,15 +57,6 @@ export function createPortOSPromptsRoutes(aiToolkit) {
     res.json({ variables });
   }));
 
-  // GET /api/prompts/variables/:key - Get a variable
-  router.get('/variables/:key', asyncHandler(async (req, res) => {
-    const variable = promptsService.getVariable(req.params.key);
-    if (!variable) {
-      throw new ServerError('Variable not found', { status: 404, code: 'NOT_FOUND' });
-    }
-    res.json({ key: req.params.key, ...variable });
-  }));
-
   // POST /api/prompts/variables - Create a variable
   router.post('/variables', asyncHandler(async (req, res) => {
     const { key, name, category, content } = validateRequest(promptVariableCreateBodySchema, req.body);

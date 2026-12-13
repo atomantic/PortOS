@@ -88,12 +88,6 @@ router.post('/people', asyncHandler(async (req, res) => {
   res.status(201).json(person);
 }));
 
-router.get('/people/:id', asyncHandler(async (req, res) => {
-  const person = await tribe.getPerson(req.params.id);
-  if (!person) throw new ServerError('Person not found', { status: 404 });
-  res.json(person);
-}));
-
 router.put('/people/:id', asyncHandler(async (req, res) => {
   const data = validateRequest(personUpdateSchema, req.body);
   const person = await tribe.updatePerson(req.params.id, data);

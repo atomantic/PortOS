@@ -14,12 +14,6 @@ import {
 
 const router = Router();
 
-// GET /api/cos/templates - Get all task templates
-router.get('/templates', asyncHandler(async (req, res) => {
-  const templates = await taskTemplates.getAllTemplates();
-  res.json({ templates });
-}));
-
 // GET /api/cos/templates/popular - Get popular templates
 router.get('/templates/popular', asyncHandler(async (req, res) => {
   const { limit } = parsePagination(validateRequest(limitQuerySchema, req.query), { defaultLimit: 5, maxLimit: 500 });

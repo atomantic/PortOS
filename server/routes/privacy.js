@@ -59,7 +59,6 @@ import {
 } from '../lib/websiteLoginValidation.js';
 import {
   listSubjects,
-  getSubject,
   createSubject,
   updateSubject,
   deleteSubject,
@@ -71,7 +70,6 @@ import {
 import {
   createVaultRecord,
   listVaultRecords,
-  getVaultRecord,
   updateVaultRecord,
   deleteVaultRecord,
   revealValue,
@@ -138,13 +136,6 @@ router.post('/subjects', asyncHandler(async (req, res) => {
   res.status(201).json(await createSubject(data));
 }));
 
-router.get('/subjects/:id', asyncHandler(async (req, res) => {
-  const { id } = validateRequest(privacySubjectIdParamsSchema, req.params);
-  const subject = await getSubject(id);
-  if (!subject) throw new ServerError('Privacy subject not found', { status: 404, code: 'SUBJECT_NOT_FOUND' });
-  res.json(subject);
-}));
-
 router.put('/subjects/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(privacySubjectIdParamsSchema, req.params);
   const patch = validateRequest(privacySubjectUpdateSchema, req.body);
@@ -207,13 +198,6 @@ router.post('/vault', asyncHandler(async (req, res) => {
   res.status(201).json(await createVaultRecord(data));
 }));
 
-router.get('/vault/:id', asyncHandler(async (req, res) => {
-  const { id } = validateRequest(privacyVaultIdParamsSchema, req.params);
-  const record = await getVaultRecord(id);
-  if (!record) throw new ServerError('Vault record not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(record);
-}));
-
 router.put('/vault/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(privacyVaultIdParamsSchema, req.params);
   const patch = validateRequest(privacyVaultUpdateSchema, req.body);
@@ -274,13 +258,6 @@ router.post('/orgs', asyncHandler(async (req, res) => {
 router.get('/social-account-links', asyncHandler(async (req, res) => {
   const { subjectId } = validateRequest(privacySubjectScopeQuerySchema, req.query);
   res.json(await getOrgsBySocialAccounts({ subjectId }));
-}));
-
-router.get('/orgs/:id', asyncHandler(async (req, res) => {
-  const { id } = validateRequest(privacyOrgIdParamsSchema, req.params);
-  const org = await getOrg(id);
-  if (!org) throw new ServerError('Organization not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(org);
 }));
 
 router.put('/orgs/:id', asyncHandler(async (req, res) => {

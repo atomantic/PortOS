@@ -4,7 +4,6 @@
  *   GET    /api/artists        → Artist[]   (live, sorted by name; `?limit`/`?offset`
  *                                            switches to the bounded envelope)
  *   POST   /api/artists        → Artist
- *   GET    /api/artists/:id     → Artist
  *   PATCH  /api/artists/:id     → Artist
  *   DELETE /api/artists/:id     → { id }     (soft delete)
  *   GET    /api/artists/:id/submission-profile → { profile, missing, markdown }
@@ -38,12 +37,6 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createSchema, req.body ?? {});
   res.status(201).json(await artists.createArtist(body));
-}));
-
-router.get('/:id', asyncHandler(async (req, res) => {
-  const artist = await artists.getArtist(req.params.id);
-  if (!artist) throw new ServerError('Artist not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(artist);
 }));
 
 router.get('/:id/submission-profile', asyncHandler(async (req, res) => {

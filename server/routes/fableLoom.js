@@ -78,7 +78,6 @@ import {
   listActiveFalVideoAutomations,
   getEpisodeProductionBatch,
   getLatestEpisodeProductionBatch,
-  getHostedSession,
   getLoom,
   listLoomSummaries,
   planEpisodeProduction,
@@ -442,12 +441,6 @@ router.post('/:id/episodes/:episodeId/sessions/host', asyncHandler(async (req, r
     ? { ...input, ownerSessionId: req.portosAuthContext.sessionId }
     : input;
   res.status(201).json(await createHostedSession(req.params.id, req.params.episodeId, options));
-}));
-
-router.get('/sessions/:sessionId', asyncHandler(async (req, res) => {
-  const session = getHostedSession(req.params.sessionId);
-  if (!session) throw new ServerError('Session not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(session);
 }));
 
 router.patch('/sessions/:sessionId', asyncHandler(async (req, res) => {

@@ -18,14 +18,6 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json(tools);
 }));
 
-// GET /api/tools/:id - Get single tool
-router.get('/:id', asyncHandler(async (req, res) => {
-  const id = validateRequest(toolIdSchema, req.params.id);
-  const tool = await toolsService.getTool(id);
-  if (!tool) throw new ServerError('Tool not found', { status: 404 });
-  res.json(tool);
-}));
-
 // POST /api/tools - Register a new tool
 router.post('/', asyncHandler(async (req, res) => {
   const data = validateRequest(registerToolSchema, req.body);

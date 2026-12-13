@@ -86,15 +86,6 @@ describe('albums routes', () => {
     expect(r.status).toBe(400);
   });
 
-  it('GET /:id 404s when absent; returns the album when found', async () => {
-    albums.getAlbum.mockResolvedValueOnce(null);
-    expect((await request(app).get('/api/albums/album-x')).status).toBe(404);
-    albums.getAlbum.mockResolvedValueOnce({ id: 'album-1', title: 'Debut' });
-    const r = await request(app).get('/api/albums/album-1');
-    expect(r.status).toBe(200);
-    expect(r.body.title).toBe('Debut');
-  });
-
   it('PATCH /:id rejects an empty patch; updates otherwise', async () => {
     expect((await request(app).patch('/api/albums/album-1').send({})).status).toBe(400);
     const r = await request(app).patch('/api/albums/album-1').send({ trackIds: ['track-2', 'track-1'] });

@@ -1,5 +1,5 @@
 import { Router } from '../lib/http/index.js';
-import { getRunningAgents, killProcess, getProcessInfo } from '../services/agent/agents.js';
+import { getRunningAgents, killProcess } from '../services/agent/agents.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 
 const router = Router();
@@ -20,16 +20,6 @@ function parsePositivePid(raw) {
   }
   return pid;
 }
-
-// GET /api/agents/:pid - Get specific process info
-router.get('/:pid', asyncHandler(async (req, res) => {
-  const pid = parsePositivePid(req.params.pid);
-  const info = await getProcessInfo(pid);
-  if (!info) {
-    throw new ServerError('Process not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(info);
-}));
 
 // DELETE /api/agents/:pid - Kill a process
 router.delete('/:pid', asyncHandler(async (req, res) => {

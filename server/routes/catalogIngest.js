@@ -13,7 +13,6 @@ import {
   catalogUrlIngestSchema, catalogFileIngestSchema, catalogVoiceIngestSchema,
   catalogBrainIngestSchema, REF_KINDS,
 } from '../lib/catalog/catalogValidation.js';
-import { paginationQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import { parseBulkPayload, bundleToMarkdown, toYamlString } from '../lib/catalog/catalogBulkParsers.js';
 import { embedBatch, ingredientEmbedSeed } from '../services/embeddings.js';
 import { extractIngredientsForScrap } from '../services/catalog/catalogExtraction.js';
@@ -22,11 +21,6 @@ import { migrateBibleToCatalog } from '../scripts/migrateBibleToCatalog.js';
 import { previewCatalogCastImport, commitCatalogCastImport } from '../services/musicVideo/catalogCast.js';
 
 const router = Router();
-
-router.get('/scraps', asyncHandler(async (req, res) => {
-  const { limit, offset } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 50, maxLimit: 200 });
-  res.json(await catalogDB.listScraps({ limit, offset }));
-}));
 
 router.post('/scraps', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogScrapCreateSchema, req.body);

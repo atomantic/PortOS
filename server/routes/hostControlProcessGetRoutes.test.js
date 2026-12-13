@@ -194,7 +194,6 @@ const routes = [
   ['/api/apps/app-001/logs', effects.getLogs],
   ['/api/update/software/homebrew?fresh=1', effects.getHomebrewStatus],
   ['/api/git/submodules/status', effects.getSubmoduleOverview],
-  ['/api/git/app-001', effects.getGitInfo],
   ['/api/media/devices', effects.listDevices],
   ['/api/rigging/readiness', effects.getRiggingReadiness],
   ['/api/rigging/readiness?refresh=1', effects.getRiggingReadiness],

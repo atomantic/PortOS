@@ -7,7 +7,7 @@ import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { request } from '../lib/testHelper.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
-import { getProcessInfo, getRunningAgents } from './agent/agents.js';
+import { getRunningAgents } from './agent/agents.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-authgate-' });
 
@@ -34,7 +34,6 @@ vi.mock('../../lib/portosAuthCore.js', async () => {
 // Keep the real agents router and stop at the host process boundary.
 vi.mock('./agent/agents.js', () => ({
   getRunningAgents: vi.fn(),
-  getProcessInfo: vi.fn(),
   killProcess: vi.fn(),
 }));
 
@@ -1058,12 +1057,11 @@ describe('host control by default on /api writes (#16018)', () => {
     const listing = await request(app).get('/api/scaffold/directories');
     expect(listing.status).toBe(403);
     expect(listing.body.code).toBe('HOST_CONTROL_FORBIDDEN');
-    for (const path of ['/api/agents', '/api/agents/4242']) {
+    for (const path of ['/api/agents']) {
       const response = await request(app).get(path);
       expect([response.status, response.body.code], path).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
     }
     expect(getRunningAgents).not.toHaveBeenCalled();
-    expect(getProcessInfo).not.toHaveBeenCalled();
     expect(runner.createRun).not.toHaveBeenCalled();
     expect(runner.executeCliRun).not.toHaveBeenCalled();
     expect(sink).not.toHaveBeenCalled();

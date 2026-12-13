@@ -70,38 +70,11 @@ const FACETIME_ACTIONS = ['call', 'hangup', 'probe'];
  * (#23002) and that nothing calls: no client wrapper, script, agent prompt, documented external API or peer. Each
  * sat unseen beside a live wrapper on the same path. They are handlers to remove, not callers to justify, and
  * removing one is a breaking change under docs/FEATURE_REMOVAL.md, so this list is a backlog and not an allowlist.
- * The removal step is handed to #23075 and #23076, which each delete their own contiguous block below.
+ * The removal step is handed to #23076, which deletes the block below.
  * The uncalled, un-allowlisted set must equal it EXACTLY: a new dead route fails the suite, and a route that gains a
  * caller or is removed must leave the list.
  */
 const UNCALLED_ROUTE_BACKLOG = [
-  // GET entries: tracked in #23075 (allowlist the ones agents or peers use, remove the rest).
-  'GET /api/agents/:pid',
-  'GET /api/albums/:id',
-  'GET /api/artists/:id',
-  'GET /api/authors/:id',
-  'GET /api/brain/ideas/idealoom/lists/:id',
-  'GET /api/brain/youtube/ingests/:videoId',
-  'GET /api/calendar/accounts/:id/subcalendars',
-  'GET /api/catalog/ingredients/:id/relations',
-  'GET /api/catalog/scraps',
-  'GET /api/cos/schedule/task/:taskType',
-  'GET /api/cos/templates',
-  'GET /api/fableloom/sessions/:sessionId',
-  'GET /api/git/:appId',
-  'GET /api/music-video/:id/dev-artifacts',
-  'GET /api/music-video/:id/dev-artifacts/:artifactId',
-  'GET /api/pipeline/series/:id/seasons',
-  'GET /api/privacy/orgs/:id',
-  'GET /api/privacy/subjects/:id',
-  'GET /api/privacy/vault/:id',
-  'GET /api/prompts/variables/:key',
-  'GET /api/providers/services/:slug',
-  'GET /api/stacker-news/accounts/:id',
-  'GET /api/tools/:id',
-  'GET /api/tribe/people/:id',
-  'GET /api/writers-room/works/:id/versions/:draftId',
-  'GET /api/x/accounts/:id',
   // Mutating entries: tracked in #23076 (wire the missing controls, remove the redundant handlers).
   'PUT /api/cos/templates/:id',
   'PUT /api/digital-twin/identity/chronotype',

@@ -279,35 +279,11 @@ describe('Tribe Routes', () => {
     expect(tribe.updatePerson).not.toHaveBeenCalled();
   });
 
-  it('rejects a non-UUID person id path param with 400', async () => {
-    const response = await request(app).get('/api/tribe/people/not-a-uuid');
-
-    expect(response.status).toBe(400);
-    expect(tribe.getPerson).not.toHaveBeenCalled();
-  });
-
   it('rejects an out-of-enum ring query param with 400', async () => {
     const response = await request(app).get('/api/tribe/people?ring=outer-space');
 
     expect(response.status).toBe(400);
     expect(tribe.listPeople).not.toHaveBeenCalled();
-  });
-
-  it('returns 404 when getting a missing person', async () => {
-    tribe.getPerson.mockResolvedValue(null);
-
-    const response = await request(app).get(`/api/tribe/people/${PERSON_ID}`);
-
-    expect(response.status).toBe(404);
-  });
-
-  it('returns the person read model', async () => {
-    tribe.getPerson.mockResolvedValue({ id: PERSON_ID, name: 'Ada' });
-
-    const response = await request(app).get(`/api/tribe/people/${PERSON_ID}`);
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ id: PERSON_ID, name: 'Ada' });
   });
 
   it('returns 404 when updating a missing person', async () => {

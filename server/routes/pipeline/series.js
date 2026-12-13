@@ -217,12 +217,6 @@ router.post('/series/:id/issues', asyncHandler(async (req, res) => {
 // doesn't have to re-PATCH the entire series record.
 // =====================
 
-router.get('/series/:id/seasons', asyncHandler(async (req, res) => {
-  const seasons = await seasonsSvc.listSeasons(req.params.id)
-    .catch((err) => { throw mapServiceError(err); });
-  res.json(seasons);
-}));
-
 router.post('/series/:id/seasons', asyncHandler(async (req, res) => {
   await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
   const body = validateRequest(seasonCreateSchema, req.body ?? {});

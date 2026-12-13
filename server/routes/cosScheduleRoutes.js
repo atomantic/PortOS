@@ -217,14 +217,6 @@ router.get('/upcoming', asyncHandler(async (req, res) => {
   res.json(upcoming);
 }));
 
-// GET /api/cos/schedule/task/:taskType - Get interval for a task type (unified)
-router.get('/schedule/task/:taskType', asyncHandler(async (req, res) => {
-  const { taskType } = req.params;
-  const interval = await taskSchedule.getTaskInterval(taskType);
-  const shouldRun = await taskSchedule.shouldRunTask(taskType);
-  res.json({ taskType, interval, shouldRun });
-}));
-
 // PUT /api/cos/schedule/task/:taskType - Update interval for a task type (unified)
 router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
   const { taskType } = req.params;

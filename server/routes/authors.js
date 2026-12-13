@@ -4,13 +4,12 @@
  *   GET    /api/authors        → Author[]   (live, sorted by name; `?limit`/`?offset`
  *                                            switches to the bounded envelope)
  *   POST   /api/authors        → Author
- *   GET    /api/authors/:id     → Author
  *   PATCH  /api/authors/:id     → Author
  *   DELETE /api/authors/:id     → { id }     (soft delete)
  */
 
 import { Router } from '../lib/http/index.js';
-import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import * as authors from '../services/authors/index.js';
@@ -31,12 +30,6 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createSchema, req.body ?? {});
   res.status(201).json(await authors.createAuthor(body));
-}));
-
-router.get('/:id', asyncHandler(async (req, res) => {
-  const author = await authors.getAuthor(req.params.id);
-  if (!author) throw new ServerError('Author not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(author);
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {

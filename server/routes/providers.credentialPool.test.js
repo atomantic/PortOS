@@ -184,8 +184,8 @@ describe('credential pool routes', () => {
 
   it('keeps a pool-only row "without credentials" for readiness', async () => {
     nimRow().credentials = { credentialPool: { strategy: 'fill_first', entries: [{ id: 'key-1', source: 'stored', apiKey: EXTRA, origin: 'https://integrate.api.nvidia.com', enabled: true }] } };
-    const res = await request(app()).get('/api/providers/services/nvidia-nim');
-    expect(res.body.service.hasCredentials).toBe(false);
+    const res = await request(app()).get('/api/providers/services');
+    expect(res.body.services.find((service) => service.slug === 'nvidia-nim').hasCredentials).toBe(false);
     expect(res.text).not.toContain(EXTRA);
   });
 });

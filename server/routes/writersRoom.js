@@ -21,7 +21,7 @@ import {
 import {
   listFolders, createFolder, deleteFolder,
   listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, setActiveDraft, getDraftBody,
+  saveDraftBody, snapshotDraft, setActiveDraft, 
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
 import {
@@ -152,11 +152,6 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
   await setActiveDraft(req.params.id, req.params.draftId);
   const { manifest, body } = await getWorkWithBody(req.params.id);
   res.json({ ...manifest, activeDraftBody: body });
-}));
-
-router.get('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
-  const body = await getDraftBody(req.params.id, req.params.draftId);
-  res.json({ id: req.params.draftId, body });
 }));
 
 // ---------- exercises ----------

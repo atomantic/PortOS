@@ -3492,7 +3492,7 @@ describe('rebuilding a catalog stage guide (#15086)', () => {
     const refused = await rebuild(project.id);
     expect(refused.status).toBe(409);
     expect(refused.body.code || refused.body.error?.code).toBe('CAST_SETS_CATALOG_UNRESOLVED');
-    const after = (await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}`)).body;
+    const after = (await current(project.id)).devArtifacts.find((entry) => entry.id === artifact.id);
     expect(after.version).toBe(1);
 
     const legacy = await seed();
