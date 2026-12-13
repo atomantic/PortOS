@@ -69,13 +69,12 @@ function buildFallbackSourceContext(sectionLines, sourceDocuments) {
   ))];
   let remaining = MAX_FALLBACK_SOURCE_CHARS;
   const sourceBlocks = [];
-  let totalChars = 0;
+  let sentTotal = 0;
   let truncated = false;
 
   for (const filename of filenames) {
     const source = sourceDocuments[filename]?.trim();
     if (!source) continue;
-    totalChars += source.length;
     if (remaining <= 0) { truncated = true; continue; }
     const { text: content, sentChars } = trimContextWithUsage(source, remaining);
     if (sentChars < source.length) truncated = true;
@@ -85,10 +84,11 @@ function buildFallbackSourceContext(sectionLines, sourceDocuments) {
     // silently no-oping through every remaining filename.
     if (!content) { remaining = 0; continue; }
     remaining -= content.length;
+    sentTotal += content.length;
     sourceBlocks.push(`### ${filename}\n${content}`);
   }
 
-  if (!sourceBlocks.length) return { ...NO_FALLBACK_CONTEXT, truncated, chars: totalChars };
+  if (!sourceBlocks.length) return { ...NO_FALLBACK_CONTEXT, truncated, chars: sentTotal };
 
   const sectionTitles = missingSections.map(key => AVATAR_BIO_SECTION_TITLES[key]).join(', ');
   const text = [
@@ -99,7 +99,7 @@ function buildFallbackSourceContext(sectionLines, sourceDocuments) {
     sourceBlocks.join('\n\n'),
     '--- END RAW SOURCE MARKDOWN ---',
   ].join('\n');
-  return { text, truncated, chars: totalChars, limit: MAX_FALLBACK_SOURCE_CHARS };
+  return { text, truncated, chars: sentTotal, limit: MAX_FALLBACK_SOURCE_CHARS };
 }
 
 /**

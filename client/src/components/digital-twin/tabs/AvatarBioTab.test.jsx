@@ -76,12 +76,12 @@ describe('AvatarBioTab draft load failure', () => {
     polishAvatarBio.mockResolvedValueOnce({
       content: '## Who I Am\nMe',
       tokenEstimate: 10,
-      context: { truncated: true, chars: 15000, limit: 12000 },
+      context: { truncated: true, chars: 11980, limit: 12000 },
     });
     const { unmount } = renderTab();
     fireEvent.click(await screen.findByRole('button', { name: /Refine with AI/i }));
     await screen.findByText('Refined bio');
-    expect(screen.getByTestId('twin-context-chip')).toHaveTextContent('15,000 of the 12,000-character limit');
+    expect(screen.getByTestId('twin-context-chip')).toHaveTextContent('11,980 of the 12,000-character limit');
     unmount();
 
     polishAvatarBio.mockResolvedValueOnce({

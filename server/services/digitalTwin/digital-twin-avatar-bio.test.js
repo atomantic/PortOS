@@ -283,7 +283,8 @@ describe('polishAvatarBio', () => {
     const res = await polishAvatarBio({ providerId: 'x', model: 'm' });
 
     expect(res.context).toEqual({ truncated: true, chars: expect.any(Number), limit: 12000 });
-    expect(res.context.chars).toBeGreaterThan(12000);
+    expect(res.context.chars).toBeGreaterThan(0);
+    expect(res.context.chars).toBeLessThanOrEqual(12000);
   });
 
   it('reports context.truncated false when sources fit the budget', async () => {
