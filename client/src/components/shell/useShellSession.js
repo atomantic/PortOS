@@ -201,7 +201,7 @@ export function useShellSession({ isFullscreen } = {}) {
     // not to whichever one happens to be active by the time the bytes are ready.
     const sessionId = sessionIdRef.current;
     const data = await readFileAsBase64(file).catch((err) => {
-      toast.error(`Failed to read ${file.name}: ${err.message}`);
+      toast.error(err?.message || `Failed to read ${file.name}`);
       return null;
     });
     if (!data) return false;
