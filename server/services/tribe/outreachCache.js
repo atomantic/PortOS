@@ -1,8 +1,8 @@
 /**
  * The cached unanswered-thread detection pass of Tribe outreach, a leaf with no imports so a write path can drop it without loading the detector.
  *
- * The scan reads up to MAX_EVENT_PAGES pages of EVENT_PAGE_SIZE rows per scope and direction
- * across the timeline's largest table, and its verdict changes only when new
+ * The scan (`tribeOutreach.js`) reads up to MAX_EVENT_PAGES pages of EVENT_PAGE_SIZE
+ * rows per scope and direction across the timeline's largest table, and its verdict changes only when new
  * messages land — but the dashboard alert widget polls every 120s and the Tribe
  * page hits the same detection on mount, so back-to-back callers used to each pay
  * for a full re-scan (#6025). One entry (keyed by detection window, holding the
