@@ -27,22 +27,22 @@ export default function LocalMessageSyncSettings({
 
   const handleCheck = async () => {
     setChecking(true);
-    const report = await checkSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
+    const report = await checkSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message, toasted: Boolean(err.toasted) }));
     setChecking(false);
     setSetup(report);
     if (report?.ok) toast.success(checkSuccessMessage(report));
-    else toast.error(checkErrorMessage(report));
+    else if (!report?.toasted) toast.error(checkErrorMessage(report));
   };
 
   const handleSyncNow = async () => {
     setSyncing(true);
-    const result = await syncNow({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
+    const result = await syncNow({ silent: true }).catch((err) => ({ ok: false, error: err.message, toasted: Boolean(err.toasted) }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(syncSuccessMessage(result));
       setStatus((prev) => ({ ...(prev || {}), state: { ...(prev?.state || {}), cursorRowid: result.cursorRowid, lastResult: result, lastRunAt: new Date().toISOString() } }));
     } else {
-      toast.error(syncErrorMessage(result));
+      if (!result?.toasted) toast.error(syncErrorMessage(result));
       setSetup(result);
     }
   };

@@ -54,22 +54,22 @@ export default function ContactsTab() {
 
   const handleCheck = async () => {
     setChecking(true);
-    const report = await checkContactsSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
+    const report = await checkContactsSetup({ silent: true }).catch((err) => ({ ok: false, error: err.message, toasted: Boolean(err.toasted) }));
     setChecking(false);
     setSetup(report);
     if (report?.ok) toast.success(`Apple Contacts OK — ${pluralize(report.sourceCount ?? 0, 'source')}, ${pluralize(report.rawContactRows ?? 0, 'contact record')}`);
-    else toast.error(report?.fullDiskAccessRequired ? 'Full Disk Access required' : (report?.error || 'Contacts not reachable'));
+    else if (!report?.toasted) toast.error(report?.fullDiskAccessRequired ? 'Full Disk Access required' : (report?.error || 'Contacts not reachable'));
   };
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncContacts({ silent: true }).catch((err) => ({ ok: false, error: err.message }));
+    const result = await syncContacts({ silent: true }).catch((err) => ({ ok: false, error: err.message, toasted: Boolean(err.toasted) }));
     setSyncing(false);
     if (result?.ok) {
       toast.success(`Synced ${pluralize(result.contactCount, 'contact')} from ${pluralize(result.sourceCount, 'source')}`);
       await reload();
     } else {
-      toast.error(result?.fullDiskAccessRequired ? 'Full Disk Access required' : (result?.error || 'Sync failed'));
+      if (!result?.toasted) toast.error(result?.fullDiskAccessRequired ? 'Full Disk Access required' : (result?.error || 'Sync failed'));
       setSetup(result);
     }
   };
