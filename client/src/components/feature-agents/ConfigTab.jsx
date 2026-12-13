@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Save } from '../icons';
 import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
 import toast from '../ui/Toast';
@@ -8,6 +8,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import AgentJobProviderFields from '../cos/AgentJobProviderFields';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { DEFAULT_CRON, findCronExpressionError } from '../../lib/cronHelpers';
+import ReviewerPolicySection from '../cos/tabs/schedule/ReviewerPolicySection';
 
 const DEFAULT_SCHEDULE = { mode: 'cron', cronExpression: DEFAULT_CRON };
 const LEGACY_SCHEDULE = { mode: 'continuous', intervalMs: 3600000, pauseBetweenRunsMs: 60000 };
@@ -56,6 +57,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     providerId: '',
     model: '',
     effort: '',
+    review: {},
     autonomyLevel: 'assistant',
     priority: 'MEDIUM'
   });
@@ -80,6 +82,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
         providerId: agent.providerId || '',
         model: agent.model || '',
         effort: agent.effort || '',
+        review: agent.review || {},
         autonomyLevel: agent.autonomyLevel || 'assistant',
         priority: agent.priority || 'MEDIUM'
       });
@@ -97,6 +100,14 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
 
   const setAiProvider = useCallback((patch) => {
     setForm(prev => ({ ...prev, ...patch }));
+  }, []);
+
+  // The shared reviewer controls edit a task's `taskMetadata`. Feature Agent
+  // runs always open a PR when their app does, so `openPR` is fixed here and
+  // never stored; everything else is the agent's own `review` override.
+  const reviewConfig = useMemo(() => ({ taskMetadata: { ...form.review, openPR: true } }), [form.review]);
+  const setReview = useCallback(({ taskMetadata: { openPR: _openPR, ...review } }) => {
+    setForm(prev => ({ ...prev, review }));
   }, []);
 
   const handleSubmit = async (e) => {
@@ -233,6 +244,12 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
           onChange={setAiProvider}
         />
         <p className="text-xs text-gray-500">Leave the provider at the active default unless this agent should always use a specific coding provider, model, or reasoning effort.</p>
+      </div>
+
+      <div className="bg-port-card border border-port-border rounded-xl p-5">
+        <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Code Review</h2>
+        <p className="text-xs text-gray-500 mt-1">Choose "Merge on green CI" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
+        <ReviewerPolicySection taskType="feature-agent" config={reviewConfig} updating={saving} runUpdate={setReview} />
       </div>
 
       {isCreate && form.autonomyLevel !== 'standby' && (

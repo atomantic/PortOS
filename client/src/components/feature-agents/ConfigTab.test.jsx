@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   createFeatureAgent: vi.fn(),
@@ -21,6 +21,12 @@ const providerHook = vi.hoisted(() => ({
 vi.mock('../../services/apiAgents.js', () => ({ createFeatureAgent: api.createFeatureAgent, updateFeatureAgent: api.updateFeatureAgent }));
 vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: api.getToolUseModels }));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => providerHook }));
+vi.mock('../../hooks/useCodeReviewDefaults', () => ({
+  useCodeReviewDefaults: () => ({ reviewers: ['codex', 'antigravity'], usernames: [], optionalReviewers: [], reviewerMaxRounds: {}, stopMode: 'all', reviewerApplies: false }),
+}));
+vi.mock('../../hooks/useReviewerModelOptions', () => ({
+  default: () => ({ optionsByReviewer: {}, freeText: {}, unavailable: {}, loaded: true }),
+}));
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toastMock }));
 
@@ -30,6 +36,31 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getToolUseModels.mockResolvedValue({ models: [] });
   api.createFeatureAgent.mockResolvedValue({ id: 'fa-example' });
+});
+
+describe('Feature agent code review controls', () => {
+  it('saves the PR policy and reviewer choice with the shared Code Review controls, and resets to defaults', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'cron', cronExpression: '0 9 * * *' }, review: { reviewers: ['codex'] },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    await act(async () => {});
+
+    fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'review-then-merge' } });
+    fireEvent.click(screen.getByText('Use system Code Review Defaults'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
+      review: { prCompletion: 'review-then-merge' },
+    })));
+
+    fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'merge-on-green' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
+      review: { prCompletion: 'merge-on-green' },
+    })));
+    expect(screen.queryByLabelText('Remove Antigravity')).not.toBeInTheDocument();
+  });
 });
 
 describe('Feature agent AI provider controls', () => {
