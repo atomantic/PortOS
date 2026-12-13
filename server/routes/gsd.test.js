@@ -297,4 +297,42 @@ describe('GSD routes', () => {
       metadata: { gsdPhase: '2', gsdAction: action },
     }, 'internal');
   });
+
+  it('reports a repeated concern task as a duplicate, not as created', async () => {
+    const high = { description: 'High concern', priority: 'HIGH', metadata: { gsdConcern: 'c-high' } };
+    mocks.generateConcernTasks.mockResolvedValue([high]);
+    mocks.addTask.mockResolvedValue({ ...high, id: 'task-existing', status: 'pending', duplicate: true });
+
+    const response = await request(app)
+      .post('/api/cos/gsd/projects/app-1/concerns/tasks')
+      .send({ concernIds: ['c-high'] });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ created: 0, duplicates: 1, tasks: [] });
+  });
+
+  it('answers 404 when no given concern id matches', async () => {
+    const high = { description: 'High concern', priority: 'HIGH', metadata: { gsdConcern: 'c-high' } };
+    mocks.generateConcernTasks.mockResolvedValue([high]);
+
+    const response = await request(app)
+      .post('/api/cos/gsd/projects/app-1/concerns/tasks')
+      .send({ concernIds: ['c-missing'] });
+
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('CONCERN_NOT_FOUND');
+    expect(mocks.addTask).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 DUPLICATE_TASK for a repeated phase action', async () => {
+    mocks.getGsdProject.mockResolvedValue({ phases: [{ id: '2' }] });
+    mocks.addTask.mockResolvedValue({ id: 'task-existing', status: 'pending', duplicate: true });
+
+    const response = await request(app)
+      .post('/api/cos/gsd/projects/app-1/phases/2/action')
+      .send({ action: 'plan' });
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('DUPLICATE_TASK');
+  });
 });

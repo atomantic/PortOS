@@ -6,6 +6,9 @@ const api = vi.hoisted(() => ({
   saveGsdDocument: vi.fn(),
 }));
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: toastMock }));
+
 vi.mock('../../services/apiGSD.js', () => ({
   getGsdDocument: api.getGsdDocument,
   saveGsdDocument: api.saveGsdDocument,
@@ -78,5 +81,35 @@ describe('GsdDocumentsPanel document loading', () => {
     renderPanel('ROADMAP.md');
     expect(await screen.findByRole('button', { name: /edit/i })).toBeInTheDocument();
     expect(screen.getByText('Document is empty')).toBeInTheDocument();
+  });
+
+  it('shows a load error with Retry, and no Create, when the read fails with a non-404', async () => {
+    api.getGsdDocument.mockRejectedValueOnce(Object.assign(new Error('disk exploded'), { status: 500 }));
+    renderPanel('ROADMAP.md');
+    expect(await screen.findByRole('alert')).toHaveTextContent('disk exploded');
+    expect(screen.queryByRole('button', { name: /create/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
+
+    api.getGsdDocument.mockResolvedValueOnce({ content: 'Roadmap body' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Roadmap body')).toBeInTheDocument();
+  });
+
+  it('still offers Create when the read fails with a 404', async () => {
+    api.getGsdDocument.mockRejectedValueOnce(Object.assign(new Error('Document not found'), { status: 404 }));
+    renderPanel('ROADMAP.md');
+    expect(await screen.findByRole('button', { name: /create/i })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('toasts the server message once when a save fails', async () => {
+    api.getGsdDocument.mockResolvedValueOnce({ content: 'Body' });
+    api.saveGsdDocument.mockRejectedValueOnce(new Error('git commit refused'));
+    renderPanel('ROADMAP.md');
+    fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save/i })); });
+    expect(api.saveGsdDocument).toHaveBeenCalledWith('example-app', 'ROADMAP.md', 'Body', undefined, { silent: true });
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith('git commit refused');
   });
 });

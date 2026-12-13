@@ -115,6 +115,9 @@ describe('GSD planning workflow', () => {
     expect(response.body.phases.map(p => [p.id, p.completedTasks, p.totalTasks])).toEqual([
       ['1', 0, 0], ['2', 1, 2], ['3', 1, 1], ['4', 1, 1], ['10', 1, 1],
     ]);
+    expect(response.body.phases.map(p => [p.id, p.status])).toEqual([
+      ['1', 'unplanned'], ['2', 'planned'], ['3', 'executed'], ['4', 'executed'], ['10', 'completed'],
+    ]);
     expect(response.body.pendingActions.map(a => [a.phaseId, a.nextAction])).toEqual([
       ['1', 'plan'], ['2', 'execute'], ['3', 'verify'], ['4', 'verify'],
     ]);

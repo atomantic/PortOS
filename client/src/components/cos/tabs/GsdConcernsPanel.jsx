@@ -31,7 +31,8 @@ export default function GsdConcernsPanel({ appId, concerns, onTaskCreated }) {
     });
     setCreating(null);
     if (result) {
-      toast.success('Task created from concern');
+      if (result.created > 0) toast.success('Task created from concern');
+      else toast('Task for this concern is already queued');
       onTaskCreated?.();
     }
   };
@@ -44,7 +45,9 @@ export default function GsdConcernsPanel({ appId, concerns, onTaskCreated }) {
     });
     setCreating(null);
     if (result) {
-      toast.success(`Created ${pluralize(result.created || 0, 'task')} from concerns`);
+      const queued = result.duplicates > 0 ? ` (${result.duplicates} already queued)` : '';
+      if (result.created > 0) toast.success(`Created ${pluralize(result.created, 'task')} from concerns${queued}`);
+      else toast(`All concern tasks are already queued${queued}`);
       onTaskCreated?.();
     }
   };
