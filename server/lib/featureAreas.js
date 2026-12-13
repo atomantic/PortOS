@@ -415,6 +415,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/tribe*',
       'server/lib/db/schema/tribe.js',
       'server/services/tribe*',
+      'server/services/tribe/**',
       'client/src/pages/Tribe*',
       'client/src/components/tribe/**',
       'client/src/lib/tribe*',

@@ -75,6 +75,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `taskLearning/` | Task outcome correlation, duration metrics, and learning insights. |
 | `taskPromptDefaults/` | Shipped task prompt defaults and integrity data. |
 | `threejsModels/` | Three.js model prompts, product sheets, and records. |
+| `tribe/` | Tribe leaf modules that write paths import without loading a Tribe service, such as the unanswered-thread detection cache. |
 | `tuiPromptRunner/` | TUI prompt invocation, session lifecycle, response capture, and provider recovery. |
 | `videoInspection/` | Cached, timestamped listening samples for downloaded-video analysis. |
 
