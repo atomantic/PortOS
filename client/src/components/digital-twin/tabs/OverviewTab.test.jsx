@@ -157,11 +157,12 @@ describe('OverviewTab announcements (#22890)', () => {
 
   it('shows contradiction severity as visible text, not color alone', async () => {
     detectSoulContradictions.mockResolvedValue({
-      summary: 'Found 3',
+      summary: 'Found 4',
       issues: [
         { severity: 'high', docs: ['A.md', 'B.md'], explanation: 'x' },
         { severity: 'medium', docs: ['C.md'], explanation: 'y' },
         { severity: 'low', docs: ['D.md'], explanation: 'z' },
+        { severity: 'constructor', docs: ['E.md'], explanation: 'w' },
       ],
     });
     renderTab();
@@ -170,7 +171,8 @@ describe('OverviewTab announcements (#22890)', () => {
     expect(await screen.findByText('A.md & B.md')).toBeInTheDocument();
     expect(screen.getByText('High')).toHaveTextContent('High severity');
     expect(screen.getByText('Medium')).toBeInTheDocument();
-    expect(screen.getByText('Low')).toBeInTheDocument();
+    // An unrecognized (or inherited-key) severity falls back to a labelled Low.
+    expect(screen.getAllByText('Low')).toHaveLength(2);
   });
 });
 

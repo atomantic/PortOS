@@ -513,7 +513,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <div className="space-y-3">
                 <div className="text-sm text-gray-400">{contradictions.summary}</div>
                 {contradictions.issues?.map((issue, i) => {
-                  const severity = CONTRADICTION_SEVERITY[issue.severity] || CONTRADICTION_SEVERITY.low;
+                  // issue.severity is model output: own keys only, so 'constructor' etc. fall back.
+                  const severity = Object.hasOwn(CONTRADICTION_SEVERITY, issue.severity)
+                    ? CONTRADICTION_SEVERITY[issue.severity]
+                    : CONTRADICTION_SEVERITY.low;
                   return (
                     <div
                       key={i}
