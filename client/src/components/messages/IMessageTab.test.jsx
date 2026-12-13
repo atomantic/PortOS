@@ -298,6 +298,25 @@ describe('IMessageTab — conversation events paging and read failures', () => {
     expect(screen.getAllByText('Event e3')).toHaveLength(1);
   });
 
+  it('replaces the list on a dead cursor when the newest page shares no rows and more exist beyond it', async () => {
+    api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 9 }] });
+    api.getImessageConversationEvents
+      .mockResolvedValueOnce({ events: [ev('e3', '2026-01-03T00:00:00Z'), ev('e2', '2026-01-02T00:00:00Z')], nextCursor: 'stale-cursor', identity: null })
+      .mockRejectedValueOnce(Object.assign(new Error('Invalid cursor'), { code: 'INVALID_CURSOR', status: 400 }))
+      .mockResolvedValueOnce({ events: [ev('e9', '2026-01-09T00:00:00Z'), ev('e8', '2026-01-08T00:00:00Z')], nextCursor: 'fresh-cursor', identity: null })
+      .mockResolvedValueOnce({ events: [ev('e7', '2026-01-07T00:00:00Z')], nextCursor: null, identity: null });
+    renderTab('/messages/imessage/chat-1');
+
+    expect(await screen.findByText(/Showing 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('Event e9')).toBeTruthy();
+    expect(screen.queryByText('Event e3')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+
+    expect(await screen.findByText('Event e7')).toBeTruthy();
+    expect(api.getImessageConversationEvents).toHaveBeenLastCalledWith('chat-1', { limit: 200, cursor: 'fresh-cursor', silent: true });
+  });
+
   it('shows no Load older control when the first page is complete, even if the conversation count claims more', async () => {
     api.getImessageConversations.mockResolvedValue({ conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 9 }] });
     api.getImessageConversationEvents.mockResolvedValue({ events: [ev('e1', '2026-01-01T00:00:00Z')], nextCursor: null, identity: null });
