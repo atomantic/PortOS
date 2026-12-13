@@ -736,6 +736,35 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await act(async () => {});
   });
 
+  it('saves tool rounds per turn and refuses out-of-range or blank values inline', async () => {
+    voiceApi.getVoiceConfig.mockResolvedValue({
+      ...structuredClone(config),
+      llm: { ...config.llm, tools: { enabled: true, maxIterations: 3 } },
+    });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const rounds = await screen.findByLabelText('Tool rounds per turn');
+    expect(rounds).toHaveValue(3);
+    fireEvent.change(rounds, { target: { value: '11' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 10.');
+    fireEvent.change(rounds, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    // The refused values were never patched: a save still carries the saved 3.
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledTimes(1));
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].llm.tools.maxIterations).toBe(3);
+    fireEvent.change(rounds, { target: { value: '6' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(voiceApi.updateVoiceConfig).toHaveBeenCalledTimes(2));
+    expect(voiceApi.updateVoiceConfig.mock.calls[1][0].llm.tools.maxIterations).toBe(6);
+    await act(async () => {});
+  });
+
+  it('disables tool rounds while tools are off', async () => {
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    expect(await screen.findByLabelText('Tool rounds per turn')).toBeDisabled();
+  });
+
   it('keeps the form dirty and reports the error when a save fails', async () => {
     voiceApi.updateVoiceConfig.mockRejectedValueOnce(new Error('disk full'));
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);

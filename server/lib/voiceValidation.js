@@ -10,7 +10,7 @@ import { MAX_AVATAR_WAV_BYTES } from './uploadLimits.js';
 import { HHMM_RE } from './timezone.js';
 import { TTS_ENGINE_IDS } from './voiceEngines.js';
 import { VOICE_TEXT_MAX_CHARS } from './apiContractSchemas.js';
-import { AVATAR_CHANNEL_COUNT, AVATAR_CHANNEL_LABEL_MAX, CHANNEL_AGENT_LIMITS } from './voiceChannels.js';
+import { AVATAR_CHANNEL_COUNT, AVATAR_CHANNEL_LABEL_MAX, CHANNEL_AGENT_LIMITS, VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from './voiceChannels.js';
 
 export const voicePiperFetchBodySchema = z.object({ voice: nonEmptyString });
 
@@ -143,7 +143,7 @@ export const voiceConfigPatchSchema = z.object({
     }).partial().optional(),
     tools: z.object({
       enabled: z.boolean().optional(),
-      maxIterations: z.number().int().min(1).max(10).optional(),
+      maxIterations: z.number().int().min(VOICE_TOOL_ROUNDS_MIN).max(VOICE_TOOL_ROUNDS_MAX).optional(),
       trimByIntent: z.boolean().optional(),
     }).partial().optional(),
     codeAgent: z.object({

@@ -13,6 +13,10 @@ export const VOICE_CHANNELS_SETTINGS_KEY = 'voiceAvatarChannels';
 export const AVATAR_CHANNEL_COUNT = 6;
 export const AVATAR_CHANNEL_LABEL_MAX = 24;
 
+/** Bounds for `voice.llm.tools.maxIterations`; the config schema and the settings field share them. */
+export const VOICE_TOOL_ROUNDS_MIN = 1;
+export const VOICE_TOOL_ROUNDS_MAX = 10;
+
 /** Per-field limits; they match the global `voice.llm` config schema. */
 export const CHANNEL_AGENT_LIMITS = Object.freeze({
   voiceId: 160,
