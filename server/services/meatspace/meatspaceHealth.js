@@ -87,12 +87,6 @@ async function readNormalizedRowUnion(file, arrayKey) {
   return withoutTombstones(data);
 }
 
-const stampNewRow = (row) => ({
-  ...row,
-  id: row.id || randomUUID(),
-  createdAt: row.createdAt || new Date().toISOString(),
-});
-
 const flattenBloodRow = ({ id, markers, ...rest }) => ({
   ...rest,
   ...(markers || {}),
@@ -117,8 +111,8 @@ async function removeLocalRow(file, arrayKey, id) {
 
 // === Blood Tests ===
 // Shape reconciliation: MortalLoom nests markers under `markers`; PortOS's
-// BloodTestCard iterates top-level numeric fields, so we flatten on read
-// and re-nest on write. The id stays on the read model so a delete can address
+// BloodTestCard iterates top-level numeric fields, so we flatten on read.
+// The id stays on the read model so a delete can address
 // the iCloud row.
 
 export async function getBloodTests() {
@@ -131,31 +125,6 @@ export async function getBloodTests() {
     };
   }
   return readNormalizedRowUnion(BLOOD_TESTS_FILE, 'tests');
-}
-
-export async function addBloodTest(test) {
-  if (await isMortalLoomEnabled()) {
-    const { date, id, markers, createdAt, updatedAt: _updatedAt, aliasIds: _aliasIds, ...flat } = test;
-    // MortalLoom stores markers as numbers; null represents an absent measurement.
-    const stored = await mlPush('bloodTests', {
-      ...(id ? { id } : {}),
-      createdAt: createdAt || new Date().toISOString(),
-      date,
-      markers: { ...(isPlainObject(markers) ? markers : {}), ...Object.fromEntries(Object.entries(flat).filter(([, value]) => value !== null)) },
-    });
-    console.log(`🩸 Blood test added for ${stored.date}`);
-    return flattenBloodRow(stored);
-  }
-  const stored = stampNewRow(test);
-  await queueHealthWrite(async () => {
-    const data = await loadLocalRowUnionQueued(BLOOD_TESTS_FILE, 'tests');
-    if (!Array.isArray(data.tests)) throw new Error('Blood tests malformed');
-    data.tests.push(stored);
-    data.tests.sort(byDate);
-    await writeLocal(BLOOD_TESTS_FILE, data);
-  });
-  console.log(`🩸 Blood test added for ${stored.date}`);
-  return stored;
 }
 
 export async function removeBloodTest(id) {
@@ -260,27 +229,6 @@ export async function getEpigeneticTests() {
   const ml = await mlArrayIfEnabled('epigeneticTests');
   if (ml) return { tests: [...ml].sort(byDate) };
   return readNormalizedRowUnion(EPIGENETIC_TESTS_FILE, 'tests');
-}
-
-export async function addEpigeneticTest(test) {
-  if (await isMortalLoomEnabled()) {
-    const stored = await mlPush('epigeneticTests', {
-      ...test,
-      createdAt: test.createdAt || new Date().toISOString(),
-    });
-    console.log(`🧬 Epigenetic test added for ${stored.date} (MortalLoom)`);
-    return stored;
-  }
-  const stored = stampNewRow(test);
-  await queueHealthWrite(async () => {
-    const data = await loadLocalRowUnionQueued(EPIGENETIC_TESTS_FILE, 'tests');
-    if (!Array.isArray(data.tests)) throw new Error('Epigenetic tests malformed');
-    data.tests.push(stored);
-    data.tests.sort(byDate);
-    await writeLocal(EPIGENETIC_TESTS_FILE, data);
-  });
-  console.log(`🧬 Epigenetic test added for ${stored.date}`);
-  return stored;
 }
 
 export async function removeEpigeneticTest(id) {

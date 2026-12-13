@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { presetProviderIdSchema, providerRefFieldSchema, providerRefSchema } from './zodCompat.js';
-import { createCosTaskSchema, createTaskTemplateSchema, updateTaskTemplateSchema } from './cos/cosValidation.js';
+import { createCosTaskSchema, createTaskTemplateSchema } from './cos/cosValidation.js';
 import { providerActiveSchema, providerCreateSchema, providerSchema, runSchema as toolkitRunSchema } from './aiToolkit/validation.js';
 import { appUpdateSchema } from './appValidation.js';
 import { credentialBootstrapsSettingsSchema, harnessSettingsSchema } from './providerValidation.js';
@@ -39,7 +39,6 @@ describe('selection validators take either grammar', () => {
   it.each(ACCEPTED)('%s is a valid selection everywhere a provider is picked', (id) => {
     expect(createCosTaskSchema.safeParse({ description: 'Ship the thing', provider: id }).success).toBe(true);
     expect(createTaskTemplateSchema.safeParse({ name: 'Template', description: 'Ship', provider: id }).success).toBe(true);
-    expect(updateTaskTemplateSchema.safeParse({ provider: id }).success).toBe(true);
     expect(featureProviderConfigSchema.safeParse({ providerId: id }).success).toBe(true);
     expect(llmSchema.safeParse({ provider: id }).success).toBe(true);
     expect(runSchema.safeParse({ type: 'ai', providerId: id, workspaceId: 'ws' }).success).toBe(true);

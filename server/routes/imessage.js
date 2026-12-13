@@ -85,16 +85,6 @@ router.get('/blocklist', asyncHandler(async (req, res) => {
   res.json(list);
 }));
 
-const blocklistPutSchema = z.object({
-  handles: z.array(z.string().min(1).max(200)).max(5000),
-});
-
-router.put('/blocklist', asyncHandler(async (req, res) => {
-  const body = validateRequest(blocklistPutSchema, req.body);
-  const saved = await imessageManage.setBlocklist(body.handles);
-  res.json(saved);
-}));
-
 const blocklistAddSchema = z.object({
   handles: z.union([z.string().min(1).max(200), z.array(z.string().min(1).max(200)).min(1).max(100)]),
   purgeExisting: z.boolean().optional().default(false),

@@ -141,31 +141,6 @@ export const customNicotineProductSchema = z.object({
 export const customNicotineProductUpdateSchema = customNicotineProductSchema.partial();
 
 // =============================================================================
-// BLOOD TESTS
-// =============================================================================
-
-const reservedBloodFields = ['id', 'createdAt', 'updatedAt', 'aliasIds', 'markers'];
-export const bloodTestSchema = z.object({ date: calendarDateSchema })
-  .catchall(z.number().finite().nullable())
-  .refine(row => Object.keys(row).some(key => key !== 'date'), 'Provide at least one analyte')
-  .refine(row => !reservedBloodFields.some(key => Object.hasOwn(row, key)), 'Reserved blood test field');
-
-// =============================================================================
-// BODY COMPOSITION
-// =============================================================================
-
-export const bodyEntrySchema = z.object({
-  date: calendarDateSchema.optional(),
-  weightLbs: z.number().min(50).max(1000).optional(),
-  weightKg: z.number().min(20).max(500).optional(),
-  musclePct: z.number().min(0).max(100).nullable().optional(),
-  fatPct: z.number().min(0).max(100).nullable().optional(),
-  boneMass: z.number().nullable().optional(),
-  temperature: z.number().nullable().optional()
-}).refine(({ date: _date, ...measurements }) => Object.values(measurements).some(value => value !== undefined),
-  'Provide at least one body composition measurement');
-
-// =============================================================================
 // BLOOD PRESSURE
 // =============================================================================
 
@@ -173,30 +148,6 @@ export const bloodPressureSchema = z.object({
   date: calendarDateSchema.optional(),
   systolic: z.number().min(40).max(300),
   diastolic: z.number().min(20).max(200)
-});
-
-// =============================================================================
-// WORKOUTS
-// =============================================================================
-
-export const workoutSchema = z.object({
-  date: calendarDateSchema.optional(),
-  type: z.string().min(1).max(100),
-  durationMinutes: z.number().min(0).max(1440).nullable().optional(),
-  intensity: z.string().max(50).nullable().optional(),
-  notes: z.string().max(1000).nullable().optional()
-});
-
-// =============================================================================
-// EPIGENETIC TESTS
-// =============================================================================
-
-export const epigeneticTestSchema = z.object({
-  date: calendarDateSchema,
-  chronologicalAge: z.number().min(0).max(150).optional(),
-  biologicalAge: z.number().min(0).max(150).optional(),
-  paceOfAging: z.number().min(0).max(5).optional(),
-  organScores: z.record(z.number().nullable()).optional()
 });
 
 // =============================================================================

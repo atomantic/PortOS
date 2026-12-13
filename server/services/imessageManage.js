@@ -54,14 +54,6 @@ async function saveBlocklist(handles) {
   return saved;
 }
 
-/** Replace the whole list. Refuses (UNREADABLE_STORE) to overwrite a store it cannot read. */
-export function setBlocklist(handles) {
-  return withImessagePrivacyLock(async () => {
-    await readBlocklist();
-    return saveBlocklist(handles);
-  });
-}
-
 /**
  * Erase PortOS-side data for blocked handles, mirroring what the sync filter
  * would have skipped: received events whose stored counterpart handle normalizes

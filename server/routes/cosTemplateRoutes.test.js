@@ -36,7 +36,7 @@ describe('CoS template routes', () => {
     },
   );
 
-  it('creates a user template that lists with the built-ins, then updates, records usage on and deletes it', async () => {
+  it('creates a user template that lists with the built-ins, then records usage on and deletes it', async () => {
     const builtinCount = (await listed()).filter((t) => t.isBuiltin).length;
     expect(builtinCount).toBeGreaterThan(0);
 
@@ -45,11 +45,6 @@ describe('CoS template routes', () => {
     const { id } = created.body.template;
     expect(created.body.template).toMatchObject({ name: 'Fix Bug', isBuiltin: false, category: 'bugs' });
     expect(await listed()).toContainEqual(expect.objectContaining({ id, name: 'Fix Bug', useCount: 0 }));
-
-    const updated = await api('put', `/${id}`, { name: 'Fix Bugs' });
-    expect(updated.status).toBe(200);
-    // An absent field leaves the stored value alone.
-    expect((await userTemplates()).find((t) => t.id === id)).toMatchObject({ name: 'Fix Bugs', description: 'Fix a bug in the app', category: 'bugs' });
 
     expect((await api('post', `/${id}/use`)).body.useCount).toBe(1);
     expect((await api('post', `/${id}/use`)).body.useCount).toBe(2);
@@ -83,20 +78,12 @@ describe('CoS template routes', () => {
     expect(await userTemplates()).toEqual(before);
   });
 
-  it('answers 404 when updating or deleting an unknown template and 403 when updating or deleting a built-in', async () => {
-    const missingPut = await api('put', '/user-missing', { name: 'Fail' });
-    expect(missingPut.status).toBe(404);
-    expect(missingPut.body.code).toBe('NOT_FOUND');
-
+  it('answers 404 when deleting an unknown template and 403 when deleting a built-in', async () => {
     const missingDelete = await api('delete', '/user-missing');
     expect(missingDelete.status).toBe(404);
     expect(missingDelete.body.code).toBe('NOT_FOUND');
 
     const builtin = (await listed()).find((t) => t.isBuiltin);
-    const builtinPut = await api('put', `/${builtin.id}`, { name: 'Mutated' });
-    expect(builtinPut.status).toBe(403);
-    expect(builtinPut.body.code).toBe('BUILTIN_IMMUTABLE');
-
     const builtinDelete = await api('delete', `/${builtin.id}`);
     expect(builtinDelete.status).toBe(403);
     expect(builtinDelete.body.code).toBe('BUILTIN_IMMUTABLE');

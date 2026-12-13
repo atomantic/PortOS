@@ -674,9 +674,6 @@ export const createTaskTemplateSchema = z.object({
   settings: taskTemplateSettingsSchema.optional(),
 }).strict();
 
-// PUT accepts any subset — the route only forwards the keys actually present.
-export const updateTaskTemplateSchema = createTaskTemplateSchema.partial();
-
 // CLI outcome reports carry only a bounded projection, never raw output or
 // provider headers. A successful process exit alone is not a review verdict.
 const cliReviewerIdentitySchema = z.string().max(40).refine(value => isReviewer(value) && isCliReviewer(value));

@@ -61,7 +61,7 @@ vi.mock('./tribe.js', () => ({
 }));
 
 import { runSync, checkSetup, getStatus } from './imessageSync.js';
-import { setBlocklist } from './imessageManage.js';
+import { addToBlocklist } from './imessageManage.js';
 
 const APPLE_EPOCH_OFFSET_MS = 978307200000;
 const FIXTURE_DB = join(dataRoot, 'fixture-chat.db');
@@ -208,7 +208,7 @@ describe('privacy lock and blocklist fail-closed contract (#15171)', () => {
 
     const sync = runSync();
     await persisting;
-    const save = setBlocklist(['+15551234567']).then(() => order.push('blocklist-saved'));
+    const save = addToBlocklist(['+15551234567']).then(() => order.push('blocklist-saved'));
     release();
     await Promise.all([sync, save]);
     expect(order).toEqual(['sync-persisted', 'blocklist-saved']);

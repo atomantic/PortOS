@@ -50,7 +50,6 @@ const apply = (name, doc) => dataSync.applyRemote('meatspace', { [name]: doc });
 const FAMILIES = {
   'blood-tests.json': {
     arrayKey: 'tests',
-    addLocal: (row) => health.addBloodTest(row),
     sameDateA: { date: '2026-03-01', glucose: 90 },
     sameDateB: { date: '2026-03-01', ldl: 110 },
     sameDateRemote: { date: '2026-03-01', hdl: 55 },
@@ -58,7 +57,6 @@ const FAMILIES = {
   },
   'epigenetic-tests.json': {
     arrayKey: 'tests',
-    addLocal: (row) => health.addEpigeneticTest(row),
     sameDateA: { date: '2026-03-01', biologicalAge: 40.1 },
     sameDateB: { date: '2026-03-01', biologicalAge: 40.9 },
     sameDateRemote: { date: '2026-03-01', biologicalAge: 41.5 },
@@ -280,7 +278,8 @@ describe('applyRemote meatspace write queues', () => {
     expect(result.applied).toBe(true);
   });
 
-  it.each(Object.keys(FAMILIES))('does not lose a local add that races a snapshot apply of %s', async (filename) => {
+  // Blood and epigenetic rows have no local add path; they arrive through imports.
+  it.each(Object.keys(FAMILIES).filter((name) => FAMILIES[name].addLocal))('does not lose a local add that races a snapshot apply of %s', async (filename) => {
     const fx = FAMILIES[filename];
     await persist(filename, { [fx.arrayKey]: [fx.sameDateA] });
 
@@ -314,14 +313,15 @@ describe('health erasure survives a peer that still holds the row (#14155)', () 
   });
 
   it('keeps a minted blood panel and an epigenetic result deleted', async () => {
-    const blood = await health.addBloodTest({ date: '2026-05-01', glucose: 90 });
-    expect(blood.createdAt).toEqual(expect.any(String));
+    const minted = { id: 'minted-row', createdAt: '2026-05-01T09:00:00.000Z', date: '2026-05-01' };
+    const blood = { ...minted, glucose: 90 };
+    await persist('blood-tests.json', { tests: [blood] });
     await health.removeBloodTest(blood.id);
     expect((await apply('blood-tests.json', { tests: [blood] })).applied).toBe(false);
     expect((await readDoc('blood-tests.json')).tests).toEqual([]);
 
-    const epi = await health.addEpigeneticTest({ date: '2026-05-01', biologicalAge: 40 });
-    expect(epi.createdAt).toEqual(expect.any(String));
+    const epi = { ...minted, biologicalAge: 40 };
+    await persist('epigenetic-tests.json', { tests: [epi] });
     await health.removeEpigeneticTest(epi.id);
     expect((await apply('epigenetic-tests.json', { tests: [epi] })).applied).toBe(false);
     expect((await readDoc('epigenetic-tests.json')).tests).toEqual([]);

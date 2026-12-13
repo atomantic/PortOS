@@ -15,7 +15,7 @@ vi.mock('../mortalLoomStore.js', () => ({
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { updateLifestyle } from './meatspace.js';
 import { addActivity } from './meatspaceCalendar.js';
-import { addBloodTest } from './meatspaceHealth.js';
+import { addEyeExam } from './meatspaceHealth.js';
 import { writeDayFile } from '../appleHealthIngest.js';
 import { meatspaceEvents } from './meatspaceEvents.js';
 
@@ -32,7 +32,7 @@ afterEach(() => meatspaceEvents.off('changed', changed));
 it.each([
   ['lifestyle', () => updateLifestyle({ sleepHoursPerNight: 8 }), ['overview', 'alcohol', 'calendar']],
   ['calendar', () => addActivity({ name: 'Example Activity', cadence: 'week', frequency: 1 }), ['calendar']],
-  ['local health CRUD', () => addBloodTest({ date: '2026-01-01' }), ['blood']],
+  ['local health CRUD', () => addEyeExam({ date: '2026-01-01' }), ['eyes']],
   ['Apple Health import', () => writeDayFile('2026-01-01', { metrics: { body_mass: [] } }), ['healthBody']],
 ])('%s invalidates after persistence and never on rejected persistence', async (_name, write, resources) => {
   let persist;
