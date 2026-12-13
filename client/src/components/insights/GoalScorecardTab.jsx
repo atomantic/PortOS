@@ -144,10 +144,20 @@ const shiftWeek = (isoDate, days) => {
   return dt.toISOString().slice(0, 10);
 };
 
-const localToday = () => {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// Today's calendar date in the scorecard's timezone (the server buckets weeks in
+// the user's configured zone); an unknown zone falls back to the browser's.
+const todayIn = (timeZone) => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
+};
+
+// Start of the week containing `isoDate` (weekStartsOn: 1 = Monday ... 7 = Sunday).
+const weekStartOf = (isoDate, weekStartsOn) => {
+  const dow = new Date(`${isoDate}T00:00:00Z`).getUTCDay() || 7;
+  return shiftWeek(isoDate, -((dow - weekStartsOn + 7) % 7));
 };
 
 const isIsoDate = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
@@ -274,6 +284,10 @@ export default function GoalScorecardTab() {
   const nextWeek = isIsoDate(data.weekStart) ? shiftWeek(data.weekStart, 7) : null;
   const weekEnd = isIsoDate(data.weekStart) ? shiftWeek(data.weekStart, 6) : '';
   const weekStartsOn = Number.isInteger(settings?.weekStartsOn) ? settings.weekStartsOn : 1;
+  const today = todayIn(data.timezone);
+  const currentWeek = weekStartOf(today, weekStartsOn);
+  const isCurrentWeek = data.weekStart === currentWeek;
+  const busy = computing || generating;
   const selectedProvider = providers.find((p) => p.id === settings?.provider) ?? null;
   const topGoalHours = goals.find((g) => g.alignedSeconds > 0)?.alignedHours ?? 0;
 
@@ -284,7 +298,7 @@ export default function GoalScorecardTab() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => handleCompute(prevWeek)}
-            disabled={computing || !prevWeek}
+            disabled={busy || !prevWeek}
             aria-label="Previous week"
             title="Compute the previous week"
             className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
@@ -294,13 +308,22 @@ export default function GoalScorecardTab() {
           <span className="text-sm text-white font-semibold">Week of {data.weekStart} – {weekEnd}</span>
           <button
             onClick={() => handleCompute(nextWeek)}
-            disabled={computing || !nextWeek || nextWeek > localToday()}
+            disabled={busy || !nextWeek || nextWeek > today}
             aria-label="Next week"
             title="Compute the next week"
             className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
           >
             <ChevronRight size={14} />
           </button>
+          {!isCurrentWeek && (
+            <button
+              onClick={() => handleCompute()}
+              disabled={busy}
+              className="px-3 py-1.5 bg-port-card border border-port-border rounded-lg text-sm text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
+            >
+              This week
+            </button>
+          )}
           {data.generatedAt && <span className="text-xs text-gray-500">computed {timeAgo(data.generatedAt)}</span>}
         </div>
         <div className="flex items-center gap-2">
@@ -313,7 +336,7 @@ export default function GoalScorecardTab() {
           </button>
           <button
             onClick={() => handleCompute(data.weekStart)}
-            disabled={computing}
+            disabled={busy}
             className="flex items-center gap-2 px-3 py-1.5 bg-port-card border border-port-border rounded-lg text-sm text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
           >
             <RefreshCw size={14} className={computing ? 'animate-spin' : ''} />
@@ -437,17 +460,19 @@ export default function GoalScorecardTab() {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2"><Sparkles size={14} className="text-port-accent" /> Narrative</h3>
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer" htmlFor="scorecard-narrative-enabled">
-              <input
-                id="scorecard-narrative-enabled"
-                type="checkbox"
-                checked={narrativeEnabled}
-                disabled={savingSettings || settings === null}
-                onChange={(e) => saveSettings({ enabled: e.target.checked })}
-                className="accent-port-accent"
-              />
-              AI narrative
-            </label>
+            {settings !== null && (
+              <label className="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer" htmlFor="scorecard-narrative-enabled">
+                <input
+                  id="scorecard-narrative-enabled"
+                  type="checkbox"
+                  checked={narrativeEnabled}
+                  disabled={savingSettings}
+                  onChange={(e) => saveSettings({ enabled: e.target.checked })}
+                  className="accent-port-accent"
+                />
+                AI narrative
+              </label>
+            )}
             {narrativeEnabled && providersError && (
               <ListLoadError what="the AI provider list" error={providersError} onRetry={loadProviders} />
             )}
@@ -470,7 +495,7 @@ export default function GoalScorecardTab() {
             )}
             <button
               onClick={handleNarrative}
-              disabled={generating || !narrativeEnabled || settings === null || totals?.totalSeconds === 0}
+              disabled={generating || !isCurrentWeek || !narrativeEnabled || settings === null || totals?.totalSeconds === 0}
               title={narrativeEnabled ? '' : 'Enable AI narrative to generate a summary'}
               className="flex items-center gap-2 px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
             >
@@ -490,7 +515,9 @@ export default function GoalScorecardTab() {
           </div>
         ) : (
           <p className="text-xs text-gray-500">
-            {settings === null
+            {!isCurrentWeek
+              ? 'The narrative is written for the current week. Return to this week to generate it.'
+              : settings === null
               ? 'Narrative settings could not be read. Retry above to enable or generate a narrative.'
               : narrativeEnabled
               ? 'Generate an optional plain-language summary of this week’s goal alignment. The numeric scorecard above is always AI-free.'

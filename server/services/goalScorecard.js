@@ -450,7 +450,7 @@ export async function getScorecard() {
  * into the week-anchor day's Brain daily-log.
  *
  * @param {object} [opts]
- * @param {string} [opts.weekStart] — YYYY-MM-DD; defaults to the current week.
+ * @param {string} [opts.weekStart] — YYYY-MM-DD; defaults to the current week. A non-current week is returned but not persisted.
  * @returns {Promise<object>} the scorecard artifact (with available: true).
  */
 export async function computeWeeklyScorecard({ weekStart } = {}) {
@@ -503,6 +503,15 @@ export async function computeWeeklyScorecard({ weekStart } = {}) {
     timezone,
     trend,
   });
+
+  // Only the current week is stored (the narrative and the reopened tab work on
+  // the stored artifact). An earlier week requested for browsing is returned
+  // without replacing it and never writes the Brain daily-log line.
+  const isCurrentWeek = targetWeek === isoWeekStart(today, weekStartsOn);
+  if (!isCurrentWeek) {
+    console.log(`🎯 Goal scorecard computed for earlier week ${targetWeek} (not stored): ${scorecard.totals.alignedHours}h aligned / ${scorecard.totals.unalignedHours}h unaligned in ${Date.now() - started}ms`);
+    return { ...scorecard, available: true };
+  }
 
   await ensureDir(INSIGHTS_DIR);
   await atomicWrite(SCORECARD_FILE, scorecard);

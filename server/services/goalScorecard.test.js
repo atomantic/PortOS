@@ -29,6 +29,10 @@ vi.mock('./humanActivity.js', async (importOriginal) => ({
   forEachEventPage: async (_range, onPage) => { await onPage(stub.events); },
 }));
 
+const journalSpy = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./brain/brainJournal.js', () => ({ upsertAutoSection: journalSpy }));
+
+import { todayInTimezone } from '../lib/timezone.js';
 import {
   computeWeeklyScorecard,
   shiftIsoDate,
@@ -476,5 +480,22 @@ describe('computeWeeklyScorecard week-start setting', () => {
     expect(prior.totals.eventCount).toBe(1);
     const current = await computeWeeklyScorecard({ weekStart: '2026-07-06' });
     expect(current.totals.eventCount).toBe(0);
+  });
+
+  it('stores only the current week and writes its Brain line; an earlier week is returned but not persisted', async () => {
+    await updateSettings({ enabled: true, feedBrainDigest: true, weekStartsOn: 1 });
+    const currentWeek = isoWeekStart(todayInTimezone('UTC'), 1);
+    journalSpy.mockClear();
+
+    const past = await computeWeeklyScorecard({ weekStart: shiftIsoDate(currentWeek, -14) });
+    expect(past.weekStart).toBe(shiftIsoDate(currentWeek, -14));
+    expect(past.available).toBe(true);
+    expect(await getScorecard()).toEqual({ available: false, reason: 'not_computed' });
+    expect(journalSpy).not.toHaveBeenCalled();
+
+    const current = await computeWeeklyScorecard();
+    expect(current.weekStart).toBe(currentWeek);
+    expect((await getScorecard()).weekStart).toBe(currentWeek);
+    expect(journalSpy).toHaveBeenCalledTimes(1);
   });
 });
