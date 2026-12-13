@@ -13,7 +13,7 @@ import {
   QUEUEABLE_IMAGE_MODES,
   configuredSdUrl,
 } from './generationModes.js';
-import { normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
+import { RENDER_TARGET, normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
 
 /** Hosted backends require opt-in. External uses the configured SD API endpoint. */
 export function isModeUsable(settings, mode) {
@@ -71,16 +71,22 @@ export function renderTargetDefaults(settings, target) {
 
 /**
  * The image-mode candidate order for every "auto-resolve a backend" caller, declared ONCE so a new rung can't drift between the server resolver and a UI's display of it (#6815):
- *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`resolveDefaultImageMode`, #23018).
+ *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`resolveDefaultImageMode`, #23018; the saved mode only, for a hosted-first target).
  * `record` is optional. Usability gating (`pickUsableMode`/`isModeUsable`) happens when the caller resolves the list, not here; the caller's explicit per-request override isn't part of this list: `pickUsableMode(settings, [explicitMode, ...imageModeCandidates(...)])`.
  */
 export function imageModeCandidates(settings, target, record = null) {
   return [
     recordRenderPin(record).mode,
     renderTargetDefaults(settings, target).imageMode,
-    resolveDefaultImageMode(settings),
+    HOSTED_FIRST_TARGETS.includes(target) ? settings?.imageGen?.mode : resolveDefaultImageMode(settings),
   ];
 }
+
+// Comic pages render far better on a hosted backend than on local diffusion, so with no SAVED
+// install mode the pipeline-visual surface lets `pickUsableMode`'s hosted → local tail choose
+// instead of the derived install default (`services/pipeline/visualStageHelpers.js` rule 5,
+// mirrored by `readPipelineImageSettings`' codex-first default). Kept deliberately in #23018.
+const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
 
 /** Pure pin projection shared by browser previews and server dispatch: a mode-only pin inherits models from lower pins on the SAME usable backend; keeps all candidates so local catalog/hardware validation can skip stale pins. */
 export function resolveRenderPins(sources, { mode = null, usable = () => true } = {}) {
