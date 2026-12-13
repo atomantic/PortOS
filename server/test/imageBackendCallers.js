@@ -66,9 +66,11 @@ function outcome(settings, mode, { inputs = false, refusesExternal = false } = {
 const pins = (c, settings, target, opts) => c.resolveRenderTargetPins(settings, target, opts).mode;
 
 // Cover art and the YouTube thumbnail: artworkImageRequest.request asks defaultImageRoute once
-// the request (and so its reference image) is built; null refuses with "not set up".
-async function artwork(c, settings, inputs) {
-  const route = await c.defaultImageRoute(settings, { needsInputImages: inputs });
+// the request (and so its reference image) is built and the project's style references are
+// counted; null refuses with "not set up". Style references are dropped on a backend that takes
+// none, so a style-referenced cover is routed for images but never refused for them (`inputs`).
+async function artwork(c, settings, inputs, { styleReferences = false } = {}) {
+  const route = await c.defaultImageRoute(settings, { needsInputImages: inputs || styleReferences });
   return route ? outcome(settings, route.mode, { inputs }) : 'refuse: not set up';
 }
 
@@ -87,9 +89,11 @@ const commission = (c, settings, inputs) => outcome(settings, c.commissionImageM
   prompt: 'example', ...(inputs ? { referenceImagePaths: [REFERENCE] } : {}),
 }, DISABLED_PIN_PROJECT), { inputs });
 
-// A music-video scene frame in an auto-review run (frameRoute), with or without cast references.
+// A music-video scene frame in an auto-review run (frameRoute). Every frame route is resolved for
+// input images (dispatchFrame may add panel cast and project style references); `inputs` labels
+// whether this frame carries scene conditioning, which fails on a backend that takes none.
 const autoReviewFrame = (c, settings, inputs) => outcome(settings, c.resolveRenderTargetConfig(settings,
-  RENDER_TARGET.MUSIC_VIDEO, c.autoReviewFrameOptions({}, { needsInputImages: inputs })).mode, { inputs });
+  RENDER_TARGET.MUSIC_VIDEO, c.autoReviewFrameOptions({}, { needsInputImages: true })).mode, { inputs });
 
 // Cast & Sets: every image carries references; an External route starts the stage and each
 // image then fails at dispatch.
@@ -141,6 +145,7 @@ export const FAMILIES = {
   },
   'music-video cast and sets': { inputs: true, run: castAndSets },
   'cover art': { inputs: false, run: (c, s) => artwork(c, s, false) },
+  'cover art with project style references': { inputs: false, run: (c, s) => artwork(c, s, false, { styleReferences: true }) },
   'cover art or thumbnail with a reference image': { inputs: true, run: (c, s) => artwork(c, s, true) },
   'music-video auto-review frame, no cast references': { inputs: false, run: (c, s) => autoReviewFrame(c, s, false) },
   'music-video auto-review frame with cast references': { inputs: true, run: (c, s) => autoReviewFrame(c, s, true) },

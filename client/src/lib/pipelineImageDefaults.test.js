@@ -80,7 +80,7 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
   const SD_URL = 'http://192.0.2.10:7860';
   const TARGET = RENDER_TARGET.MUSIC_VIDEO;
   // These rows are text-only renders; image-input requests are tabled per caller in
-  // server/lib/renderModeLadder.callers.test.js.
+  // server/test/imageBackendCallers.test.js.
   const text = { needsInputImages: false };
   const RESOLVERS = {
     resolveDefaultImageMode: (settings) => resolveDefaultImageMode(settings),
@@ -117,7 +117,7 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
   });
 
   // Nothing configured is unchanged from main for every resolver (the per-caller table in
-  // server/lib/renderModeLadder.callers.test.js pins each surface): the install default and the
+  // server/test/imageBackendCallers.test.js pins each surface): the install default and the
   // tagged route say External (an immediate "No SD API URL configured" refusal), while this
   // preview, the candidate ladder and the queue resolver end on local as before.
   it('nothing configured: each resolver keeps its pre-#23018 answer', () => {

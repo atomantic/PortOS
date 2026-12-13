@@ -4,6 +4,12 @@ import { promptAddition } from '../../lib/modelInput.js';
 import { musicVideoStyleImages, musicVideoStylePrompt, musicVideoStyleReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 
+/** The project's usable style reference images, before any backend's capacity trims them: what a route must be able to take (#23018). */
+export function musicVideoStyleReferencePaths(project) {
+  return musicVideoStyleImages(project, [], Infinity)
+    .map((id) => resolveGalleryImage(id, { mustExist: false })).filter(Boolean);
+}
+
 /** Resolve style capacity on the actual route, preserving every explicit identity input. */
 export async function withMusicVideoStyle(project, params, mode, model, settings) {
   if (!project?.styleReferences?.length) return params;

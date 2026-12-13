@@ -62,6 +62,7 @@ import { promptAddition } from '../../lib/modelInput.js';
 import { QUICK_EDIT_PREFIX, QUICK_EDIT_PREFIX_WITH_REFERENCES } from '../../lib/quickEditPrompt.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
 import { reviewedReferenceDigest } from './reviewedReference.js';
+import { reconcileInputImageRoute } from './inputImageRoute.js';
 
 // The job tags that name the record owning a render, each mapped to the record
 // loader and the render target whose `renderDefaults` pin backs it. A generate
@@ -367,6 +368,7 @@ async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
   // inheriting its model. Adding a surface is one row here, matching the
   // "one entry + one resolve call" contract in lib/renderTargets.js.
   let localModelCandidates = [];
+  let pinned = Boolean(data.mode);
   const source = data.mode ? null : RECORD_PIN_SOURCES.find((s) => data[s.tag]?.[s.idKey]);
   if (source) {
     const record = await source.load(data[source.tag][source.idKey]).catch(error => {
@@ -375,6 +377,7 @@ async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
     });
     if (source.tag === 'musicVideo') musicVideoProject = record ?? null;
     const pin = recordRenderPin(record || {});
+    pinned = Boolean(pin.mode);
     const resolved = resolveRenderTargetConfig(settings, source.target, {
       model: data.cloudModel || null,
       recordMode: pin.mode,
@@ -395,7 +398,7 @@ async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
       data.cloudModelIsShippedDefault = resolved.cloud.modelIsShippedDefault === true;
     }
   }
-  return { mode, localModelCandidates, musicVideoProject };
+  return { mode, pinned, localModelCandidates, musicVideoProject };
 }
 
 async function prepareMusicVideoScene(data, { mode, localModel, cloudModel, musicVideoProject, namedReferenceFiles, referenceUploads, initInputCount }) {
@@ -559,9 +562,11 @@ function collectReferenceUploads(data, files, referenceImageFields, namedReferen
 }
 
 /** Prepare validated generation inputs and transfer ownership of staged copies to the caller. */
-export async function prepareGenerateParams({ data, files, referenceImageFields, preview = false }) {
+export async function prepareGenerateParams({ data, files, referenceImageFields, preview = false, forceInputImages = false }) {
   // Track only copies owned by this request. Resolved gallery images belong to the user.
   const stagedRefPaths = [];
+  // The request as sent, for a re-resolution once its final inputs are known (#23018).
+  const requestData = { ...data };
   try {
     data = await applyRequestProfile(data);
     const initUpload = files?.initImage;
@@ -575,9 +580,10 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
     // A music-video scene fills its cast/set references, a continuity shot its continuity
     // references, after the backend is chosen, and a FableLoom render is canon-conditioned, so
     // they declare input images up front alongside the request's own (#23018).
-    const { mode, localModelCandidates, musicVideoProject } = await resolveRecordRenderPin(data, settings, {
-      needsInputImages: Boolean(initUpload || data.initImageFile || namedReferenceFiles.length || referenceUploads.length
-        || data.musicVideo?.sceneId || data.continuityShot || data.creativeDirector?.sceneId || data.fableLoom),
+    const routeNeedsInputImages = forceInputImages || Boolean(initUpload || data.initImageFile || namedReferenceFiles.length
+      || referenceUploads.length || data.musicVideo?.sceneId || data.continuityShot || data.creativeDirector?.sceneId || data.fableLoom);
+    const { mode, pinned, localModelCandidates, musicVideoProject } = await resolveRecordRenderPin(data, settings, {
+      needsInputImages: routeNeedsInputImages,
     });
     const localModel = !data.mediaProviderPeerId && mode === IMAGE_GEN_MODE.LOCAL
       ? selectLocalImageModelFromSettings(settings, data.modelId, getImageModels(), localModelCandidates) : null;
@@ -598,6 +604,14 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
       }
     }
     const referenceImageCount = namedReferenceFiles.length + referenceUploads.length;
+    // Every input is attached now: a text-only route for a request that gained images is re-resolved.
+    const reresolved = await reconcileInputImageRoute({
+      caller: 'image generate',
+      route: { mode, needsInputImages: routeNeedsInputImages, pinned },
+      carriesInputImages: Boolean(initInputCount || referenceImageCount),
+      reresolve: () => prepareGenerateParams({ data: requestData, files, referenceImageFields, preview, forceInputImages: true }),
+    });
+    if (reresolved) return reresolved;
     if (data.guidance == null && data.cfgScale != null) data.guidance = data.cfgScale;
     // FableLoom validates its effective scene dimensions after loading the loom.
     const localInputs = {

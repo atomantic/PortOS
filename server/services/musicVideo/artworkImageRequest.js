@@ -2,6 +2,7 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
+import { reconcileInputImageRoute } from '../imageGen/inputImageRoute.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { getSettings } from '../settings.js';
 import { musicVideoEvents } from './events.js';
@@ -73,10 +74,12 @@ export function createArtworkImageRequest({
     const notSetUp = () => new ServerError('Image generation is not set up. Choose an image generator in Settings and try again', {
       status: 409, code: errors.routeCode,
     });
-    // The request is built first (pure) so the route knows whether a reference image rides
-    // along and needs a backend that takes one (#23018).
+    // The request is built first (pure) so the route knows whether a reference image, or the
+    // project's style references attached below, ride along and need a backend that takes them (#23018).
     const { common, reservation } = prepare();
-    const route = await deps.defaultRoute(settings, { needsInputImages: requestTakesInputImages(common) });
+    const styleImages = deps.styleReferencePaths ? (await deps.styleReferencePaths(project)).length : 0;
+    const needsInputImages = requestTakesInputImages(common) || styleImages > 0;
+    let route = await deps.defaultRoute(settings, { needsInputImages });
     if (!route) throw notSetUp();
     const requestId = randomUUID();
     // Reserve before enqueue so even an immediate completion finds its request.
@@ -88,11 +91,25 @@ export function createArtworkImageRequest({
         lastError: null,
       };
     });
-    const sent = await deps.imageParams(settings, route, {
+    const build = (on) => deps.imageParams(settings, on, {
       ...common,
       // The other Music Video image hooks only listen for their own tags.
       musicVideo: { projectId, [key]: { requestId } },
-    }).then((params) => deps.withStyle ? deps.withStyle(project, params, route.mode, route.model, settings) : params)
+    }).then((params) => deps.withStyle ? deps.withStyle(project, params, on.mode, on.model, settings) : params);
+    const sent = await build(route)
+      .then(async (params) => {
+        // The final request: a text-only route that gained images is re-resolved once.
+        const reresolved = await reconcileInputImageRoute({
+          caller: `music-video ${logName}`,
+          route: { mode: route.mode, needsInputImages, pinned: false },
+          carriesInputImages: requestTakesInputImages(params),
+          reresolve: async () => (await deps.defaultRoute(settings, { needsInputImages: true })) || { mode: null },
+        });
+        if (!reresolved) return params;
+        if (!reresolved.mode) throw notSetUp();
+        route = reresolved;
+        return build(route);
+      })
       .then((params) => deps.enqueue({ kind: 'image', params, owner: `${owner}:${projectId}` }))
       .catch(async (err) => {
         const failed = await write(projectId, (artwork) => (artwork.pending?.requestId === requestId
@@ -103,7 +120,7 @@ export function createArtworkImageRequest({
     const jobId = typeof sent?.jobId === 'string' ? sent.jobId : null;
     // A terminal event may have already cleared the reservation.
     const out = await write(projectId, (artwork) => (artwork.pending?.requestId === requestId && jobId
-      ? { pending: { ...artwork.pending, jobId } } : {}));
+      ? { pending: { ...artwork.pending, jobId, mode: route.mode } } : {}));
     console.log(`🖼️ ${logPrefix(projectId)}: ${action} queued on ${route.mode}`);
     publishArtwork(projectId, out.project);
     return { project: out.project };

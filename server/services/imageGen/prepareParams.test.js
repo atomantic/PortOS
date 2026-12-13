@@ -35,6 +35,12 @@ vi.mock('../universeBuilder/crud.js', () => ({ getUniverseRenderPin: (...a) => g
 const getStoryboard = vi.fn(async () => null);
 vi.mock('../storyboards/index.js', () => ({ getStoryboard: (...a) => getStoryboard(...a) }));
 
+// The late input-image check runs for real; a test can drive one call through it (#23018).
+vi.mock('./inputImageRoute.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, reconcileInputImageRoute: vi.fn(actual.reconcileInputImageRoute) };
+});
+
 const { prepareGenerateParams, selectLocalImageModel, selectLocalImageModelFromSettings } = await import('./prepareParams.js');
 const { AGY_IMAGEGEN_DEFAULT_MODEL } = await import('./modes.js');
 
@@ -322,6 +328,82 @@ describe('universe render-target resolution', () => {
     getUniverseRenderPin.mockRejectedValue(new Error('gone'));
     const { mode } = await run({ prompt: 'p', universeRun: { ...tag, universeId: 'uni-x' } });
     expect(mode).toBe('local');
+  });
+});
+
+// #23018: every input a generate request will carry is known before it is staged. A route resolved
+// for a text-only request whose final inputs carry images is re-resolved once, unless it was pinned.
+describe('late input-image check', () => {
+  const tag = { universeId: 'uni-1', universeName: 'Example Universe', category: 'characters' };
+  const SD_URL = { external: { sdapiUrl: 'http://192.0.2.10:7860' } };
+  const inProduction = async (fn) => {
+    const env = { NODE_ENV: process.env.NODE_ENV, VITEST: process.env.VITEST };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.env.NODE_ENV = 'production';
+    delete process.env.VITEST;
+    try { return await fn(log); } finally {
+      process.env.NODE_ENV = env.NODE_ENV;
+      process.env.VITEST = env.VITEST;
+      log.mockRestore();
+    }
+  };
+  // Simulates a request that gained an image after routing: the check sees a final input.
+  const gainImage = async () => {
+    const { reconcileInputImageRoute } = await import('./inputImageRoute.js');
+    const actual = (await vi.importActual('./inputImageRoute.js')).reconcileInputImageRoute;
+    reconcileInputImageRoute.mockImplementationOnce((check) => actual({ ...check, carriesInputImages: true }));
+    return reconcileInputImageRoute;
+  };
+
+  it('re-resolves an unpinned text-only route onto a backend that takes input images', async () => {
+    getSettings.mockResolvedValue({ imageGen: { ...SD_URL, ...CODEX_ON } });
+    getUniverseRenderPin.mockResolvedValue({ id: 'uni-1' });
+    expect((await run({ prompt: 'p', universeRun: tag })).mode).toBe('external');
+    const check = await gainImage();
+    const { mode } = await inProduction(async (log) => {
+      const out = await run({ prompt: 'p', universeRun: tag });
+      expect(log.mock.calls.flat().filter((line) => String(line).includes('gained input images'))).toEqual([
+        '🖼️ image generate: the request gained input images after routing; external → codex',
+      ]);
+      return out;
+    });
+    expect(mode).toBe('codex');
+    expect(check.mock.calls[0][0].route).toEqual({ mode: 'external', needsInputImages: false, pinned: false });
+  });
+
+  it('fails loudly under a test runner instead of re-resolving', async () => {
+    getSettings.mockResolvedValue({ imageGen: { ...SD_URL, ...CODEX_ON } });
+    getUniverseRenderPin.mockResolvedValue({ id: 'uni-1' });
+    await gainImage();
+    await expect(run({ prompt: 'p', universeRun: tag })).rejects.toThrow(/image generate: the image backend was resolved for a text-only request/);
+  });
+
+  it('leaves a pinned route alone: a request pin and a record pin both win', async () => {
+    getSettings.mockResolvedValue({ imageGen: { ...SD_URL, ...CODEX_ON } });
+    getUniverseRenderPin.mockResolvedValue({ id: 'uni-1', imageMode: 'external' });
+    for (const data of [{ prompt: 'p', mode: 'external' }, { prompt: 'p', universeRun: tag }]) {
+      const check = await gainImage();
+      const { mode } = await run(data);
+      expect(mode).toBe('external');
+      expect(check.mock.calls.at(-1)[0].route).toMatchObject({ mode: 'external', pinned: true });
+    }
+  });
+
+  // The re-resolution is the resolver's own image-input answer, so it reaches a metered provider
+  // only where an image-input request reaches it from the start (main's answer, per the caller table).
+  it('re-resolves to exactly the backend an image-input request reaches from the start', async () => {
+    const { resolveRenderTargetConfig } = await import('./cloudProviderConfig.js');
+    const { RENDER_TARGET } = await import('../../lib/renderTargets.js');
+    const { resolveDefaultImageMode } = await import('../../lib/imageGenCapabilities.js');
+    const settings = { imageGen: { ...SD_URL, fal: { enabled: true, apiKey: 'example-key' } } };
+    getSettings.mockResolvedValue(settings);
+    getUniverseRenderPin.mockResolvedValue({ id: 'uni-1' });
+    await gainImage();
+    const { mode } = await inProduction(() => run({ prompt: 'p', universeRun: tag }));
+    const fromTheStart = resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_BIBLE, {
+      fallbackMode: resolveDefaultImageMode(settings), usableInstallFallback: true, needsInputImages: true,
+    }).mode;
+    expect(mode).toBe(fromTheStart);
   });
 });
 

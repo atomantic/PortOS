@@ -45,6 +45,7 @@ const defaults = {
   ...artworkImageDefaults,
   defaultRoute: defaultImageRoute,
   withStyle: async (...args) => (await import('./styleReferences.js')).withMusicVideoStyle(...args),
+  styleReferencePaths: async (project) => (await import('./styleReferences.js')).musicVideoStyleReferencePaths(project),
   runner: async () => import('../promptRunner.js'),
   fonts: listCoverFonts,
   registerFonts: registerCoverFonts,
