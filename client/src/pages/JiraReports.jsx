@@ -137,7 +137,7 @@ export default function JiraReports() {
   const [apps, setApps] = useState([]);
   const [appsLoaded, setAppsLoaded] = useState(false);
 
-  const filterAppId = searchParams.get('app') || '';
+  const requestedAppId = searchParams.get('app') || '';
   // The open report lives in the URL (`?reportApp=&reportDate=`) so it's
   // deep-linkable and reload-safe. appId + date is the report's stable id.
   const reportApp = searchParams.get('reportApp') || '';
@@ -215,6 +215,8 @@ export default function JiraReports() {
 
   // appsLoaded keeps the button enabled until the app list resolves, so a slow fetch is not mistaken for "no JIRA apps".
   const noJiraApps = appsLoaded && apps.length === 0;
+  // A stale ?app= (archived, deleted or no longer JIRA-enabled) must not scope Generate to an app the dropdown cannot show.
+  const filterAppId = appsLoaded && requestedAppId && !apps.some(a => a.id === requestedAppId) ? '' : requestedAppId;
 
   const filteredReports = filterAppId
     ? reports.filter(r => r.appId === filterAppId)

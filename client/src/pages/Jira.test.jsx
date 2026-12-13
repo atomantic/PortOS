@@ -162,4 +162,28 @@ describe('Jira instance management', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
     expect(screen.queryByText('bad cert')).not.toBeInTheDocument();
   });
+
+  it('edits an instance whose id is "new" in update mode', async () => {
+    api.get.mockResolvedValue({ instances: { new: { id: 'new', name: 'Odd', baseUrl: 'https://acme.example.com', email: 'me@example.com', hasApiToken: true } } });
+    api.post.mockResolvedValue({ id: 'new', name: 'Odd', hasApiToken: true });
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    expect(api.post).toHaveBeenCalledWith('/jira/instances', expect.objectContaining({ id: 'new', mode: 'update' }), { silent: true });
+  });
+
+  it('reports a collision on a typed instance id at the id field', async () => {
+    api.get.mockResolvedValue({ instances: {} });
+    api.post.mockRejectedValue(Object.assign(new Error('JIRA instance taken already exists'), { code: 'INSTANCE_EXISTS' }));
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '+ Add JIRA Instance' })));
+    fireEvent.change(screen.getByLabelText('Instance ID'), { target: { value: 'taken' } });
+    fireEvent.change(screen.getByLabelText('Display Name'), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://acme.example.com' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText(/API Token/), { target: { value: 'secret' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    expect(screen.getByLabelText('Instance ID')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Display Name')).not.toHaveAttribute('aria-invalid');
+  });
 });
