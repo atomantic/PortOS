@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useInsightGeneration } from './useInsightGeneration.js';
 import { useInsightRead } from './useInsightRead.js';
+import InsightModelPicker, { useInsightModelChoice } from './InsightModelPicker.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import { RefreshCw, ChevronDown, ChevronRight } from '../icons';
 import { getInsightThemes, refreshInsightThemes } from '../../services/apiSystem.js';
@@ -81,10 +82,12 @@ function ThemeCard({ theme }) {
 export default function TasteIdentityTab() {
   const { data, setData, error, loading, reload } = useInsightRead(getInsightThemes);
 
+  const choice = useInsightModelChoice();
   const [handleRefresh, refreshing] = useInsightGeneration(
     refreshInsightThemes,
     setData,
-    'Failed to generate identity themes'
+    'Failed to generate identity themes',
+    choice
   );
 
   if (loading) {
@@ -124,6 +127,9 @@ export default function TasteIdentityTab() {
         <p className="text-gray-500 text-xs max-w-sm mb-6">
           Generating themes uses your completed taste profile to identify cross-domain patterns — aesthetics, media, food, and values — and produce analytical theme cards.
         </p>
+        <div className="mb-4">
+          <InsightModelPicker choice={choice} disabled={refreshing} />
+        </div>
         <button
           onClick={handleRefresh}
           disabled={refreshing}
@@ -153,14 +159,17 @@ export default function TasteIdentityTab() {
             <span className="text-xs text-gray-700 bg-gray-800 px-2 py-0.5 rounded">{data.model}</span>
           )}
         </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="flex items-center gap-2 px-3 py-1.5 bg-port-card border border-port-border rounded-lg text-sm text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
-        >
-          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-          {refreshing ? 'Refreshing...' : 'Refresh'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <InsightModelPicker choice={choice} disabled={refreshing} />
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="flex items-center gap-2 px-3 py-1.5 bg-port-card border border-port-border rounded-lg text-sm text-gray-400 hover:text-white hover:border-port-accent/50 disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
       {/* Theme cards grid */}

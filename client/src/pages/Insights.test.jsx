@@ -28,6 +28,7 @@ vi.mock('../services/apiProviders.js', () => ({
 }));
 
 import toast from '../components/ui/Toast';
+import { getProviders } from '../services/apiProviders.js';
 import TasteIdentityTab from '../components/insights/TasteIdentityTab';
 import CrossDomainTab from '../components/insights/CrossDomainTab';
 import GoalScorecardTab from '../components/insights/GoalScorecardTab';
@@ -253,5 +254,47 @@ describe('Insights generation results', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('The AI provider did not generate a scorecard narrative.'));
     expect(screen.getByText('The previous weekly summary.')).toBeTruthy();
+  });
+});
+
+describe('Insights generation provider and model choice', () => {
+  const providerList = {
+    activeProvider: 'example-provider',
+    providers: [
+      { id: 'example-provider', name: 'Example Provider', enabled: true, type: 'api', models: ['model-a', 'model-b'], defaultModel: 'model-a' },
+      { id: 'other-provider', name: 'Other Provider', enabled: true, type: 'api', models: ['model-c'], defaultModel: 'model-c' },
+    ],
+  };
+  const result = { available: true, themes: [{ title: 'A taste theme', strength: 'strong' }], generatedAt: '2026-11-24T00:00:00.000Z', model: 'model-c' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue(providerList);
+    getGenomeHealthCorrelations.mockResolvedValue({ available: false });
+    getInsightThemes.mockResolvedValue({ available: false, reason: 'not_generated' });
+    getInsightNarrative.mockResolvedValue({ available: false, reason: 'not_generated' });
+  });
+
+  it('sends the chosen provider and model with the generate request', async () => {
+    refreshInsightThemes.mockResolvedValue(result);
+    render(<MemoryRouter><TasteIdentityTab /></MemoryRouter>);
+
+    const provider = await screen.findByLabelText('AI provider');
+    await waitFor(() => expect(within(provider).getByRole('option', { name: 'Other Provider' })).toBeTruthy());
+    fireEvent.change(provider, { target: { value: 'other-provider' } });
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'model-c' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Themes' }));
+
+    await waitFor(() => expect(refreshInsightThemes).toHaveBeenCalledExactlyOnceWith('other-provider', 'model-c', { silent: true }));
+  });
+
+  it('leaves the provider and model to the server default when nothing is chosen', async () => {
+    refreshInsightNarrative.mockResolvedValue({ available: false, reason: 'no_data' });
+    renderOverview();
+
+    await screen.findByLabelText('Cross-Domain Patterns provider');
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze now' }));
+
+    await waitFor(() => expect(refreshInsightNarrative).toHaveBeenCalledExactlyOnceWith(undefined, undefined, { silent: true }));
   });
 });

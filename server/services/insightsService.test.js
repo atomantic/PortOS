@@ -140,6 +140,7 @@ describe('insightsService read paths — disk-only, no provider call', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     readJSONFile.mockResolvedValue(null);
+    getTasteProfile.mockResolvedValue({ sections: [{ id: 'music', label: 'Music', summary: 'Example summary' }] });
     // The export-level spy below only catches a read path that reaches a provider
     // through `callProviderAISimple`. The contract is broader than one export —
     // "no outbound provider call by ANY transport" — so pin it at the wire too,
@@ -158,6 +159,21 @@ describe('insightsService read paths — disk-only, no provider call', () => {
     expect(callProviderAISimple).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(result).toEqual({ available: false, reason: 'not_generated' });
+  });
+
+  it('getThemeAnalysis returns no_taste_data, without a provider call, when nothing is cached and no taste section is completed', async () => {
+    getTasteProfile.mockResolvedValue({ sections: [{ id: 'music', label: 'Music', summary: null }] });
+    await expect(getThemeAnalysis()).resolves.toEqual({ available: false, reason: 'no_taste_data' });
+    expect(callProviderAISimple).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('getThemeAnalysis serves cached themes even when the taste profile has since been emptied', async () => {
+    getTasteProfile.mockResolvedValue({ sections: [] });
+    readJSONFile.mockResolvedValue({ themes: [{ title: 'Cached theme', strength: 'strong' }] });
+    const result = await getThemeAnalysis();
+    expect(result.available).toBe(true);
+    expect(result.themes.map(theme => theme.title)).toEqual(['Cached theme']);
   });
 
   it('treats a legacy wrapped cache as not generated', async () => {

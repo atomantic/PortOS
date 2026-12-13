@@ -63,7 +63,7 @@ function genotypeStyleFor(status, polarity) {
   return GENOTYPE_COLOR_BY_STATUS[status] ?? NEUTRAL_GENOTYPE_STYLE;
 }
 
-function CategorySection({ category }) {
+function CategorySection({ category, bloodTestsStatus }) {
   const [expanded, setExpanded] = useState(true);
   const Icon = ICON_MAP[category.icon] ?? Dna;
 
@@ -91,7 +91,7 @@ function CategorySection({ category }) {
       {expanded && (
         <div className="p-4 grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 bg-port-bg/50">
           {category.markers.map((marker) => (
-            <MarkerCard key={marker.rsid} marker={marker} />
+            <MarkerCard key={marker.rsid} marker={marker} bloodTestsStatus={bloodTestsStatus} />
           ))}
         </div>
       )}
@@ -99,7 +99,30 @@ function CategorySection({ category }) {
   );
 }
 
-function MarkerCard({ marker }) {
+// What a marker card says when it has no blood values to show. Each reason is
+// distinct: an unmapped category, an unreadable store, an empty store, or
+// blood tests that simply lack this category's analytes.
+function NoBloodValues({ marker, bloodTestsStatus }) {
+  if (!marker.bloodLinked) {
+    return <p className="text-xs text-gray-600">No blood marker linked to this category.</p>;
+  }
+  if (bloodTestsStatus === 'failed') {
+    return <p className="text-xs text-port-warning">Blood tests could not be read, so matching values are unavailable.</p>;
+  }
+  if (bloodTestsStatus === 'none') {
+    return (
+      <p className="text-xs text-gray-600">
+        No blood test on record.{' '}
+        <Link to="/meatspace/blood" className="text-port-accent hover:underline">
+          Add blood test
+        </Link>
+      </p>
+    );
+  }
+  return <p className="text-xs text-gray-600">Your blood tests have no values for this category's markers.</p>;
+}
+
+function MarkerCard({ marker, bloodTestsStatus }) {
   const level = STATUS_TO_LEVEL[marker.status] ?? 'unknown';
   // `implications` can arrive as either a per-status map (legacy) or a pre-resolved string.
   const implications = typeof marker.implications === 'string'
@@ -170,12 +193,7 @@ function MarkerCard({ marker }) {
             ))}
           </div>
         ) : (
-          <p className="text-xs text-gray-600">
-            No blood test on record.{' '}
-            <Link to="/meatspace/blood" className="text-port-accent hover:underline">
-              Add blood test
-            </Link>
-          </p>
+          <NoBloodValues marker={marker} bloodTestsStatus={bloodTestsStatus} />
         )}
       </div>
 
@@ -217,7 +235,7 @@ export default function GenomeHealthTab() {
   if (!data?.available) {
     return (
       <EmptyState
-        message="Add your birth date and upload a raw genome file (23andMe or similar) to unlock longevity estimates and health correlations."
+        message="Once you upload a raw genome file (23andMe or similar), this tab lists your markers and lines them up with your blood tests."
         actionTo="/meatspace/genome"
         actionLabel="Upload Genome"
       />
@@ -234,7 +252,7 @@ export default function GenomeHealthTab() {
         </div>
         <div className="flex items-center gap-2 bg-port-card border border-port-border rounded-lg px-4 py-2">
           <Activity size={16} className="text-port-success" />
-          <span className="text-gray-400">{data.matchedMarkers} matched with blood data</span>
+          <span className="text-gray-400">{data.foundMarkers} markers found</span>
         </div>
         {data.sources && data.sources.length > 0 && (
           <div className="flex items-center gap-2 bg-port-card border border-port-border rounded-lg px-4 py-2">
@@ -249,7 +267,7 @@ export default function GenomeHealthTab() {
       {/* Category sections */}
       <div className="space-y-3">
         {data.categories.map((cat) => (
-          <CategorySection key={cat.category} category={cat} />
+          <CategorySection key={cat.category} category={cat} bloodTestsStatus={data.bloodTestsStatus} />
         ))}
       </div>
     </div>

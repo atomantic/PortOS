@@ -10,6 +10,7 @@ import {
   refreshInsightNarrative,
 } from '../services/apiSystem.js';
 import { useInsightGeneration } from '../components/insights/useInsightGeneration.js';
+import InsightModelPicker, { useInsightModelChoice } from '../components/insights/InsightModelPicker.jsx';
 import GenomeHealthTab from '../components/insights/GenomeHealthTab';
 import TasteIdentityTab from '../components/insights/TasteIdentityTab';
 import CrossDomainTab from '../components/insights/CrossDomainTab';
@@ -47,15 +48,19 @@ export function OverviewTab() {
 
   // Empty cards carry the action that produces their content, so the user never
   // has to go hunting for a control the copy names (#3787).
+  const themesChoice = useInsightModelChoice();
+  const narrativeChoice = useInsightModelChoice();
   const [generateThemes, generatingThemes] = useInsightGeneration(
     refreshInsightThemes,
     setThemesData,
-    'Failed to generate identity themes'
+    'Failed to generate identity themes',
+    themesChoice
   );
   const [analyzePatterns, analyzing] = useInsightGeneration(
     refreshInsightNarrative,
     setNarrativeData,
-    'Failed to analyze cross-domain patterns'
+    'Failed to analyze cross-domain patterns',
+    narrativeChoice
   );
 
   const load = useCallback(() => {
@@ -161,7 +166,8 @@ export function OverviewTab() {
           : {
             label: generatingThemes ? 'Generating…' : 'Generate themes',
             onClick: generateThemes,
-            disabled: generatingThemes
+            disabled: generatingThemes,
+            choice: themesChoice
           }
     },
     {
@@ -182,7 +188,8 @@ export function OverviewTab() {
         : {
           label: analyzing ? 'Analyzing…' : 'Analyze now',
           onClick: analyzePatterns,
-          disabled: analyzing
+          disabled: analyzing,
+          choice: narrativeChoice
         }
     }
   ];
@@ -235,6 +242,12 @@ export function OverviewTab() {
                 </div>
               )}
             </div>
+
+            {action?.choice && (
+              <div className="mt-3">
+                <InsightModelPicker choice={action.choice} disabled={action.disabled} label={`${label} provider`} />
+              </div>
+            )}
 
             {action && (
               <button
