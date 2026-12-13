@@ -95,6 +95,16 @@ describe('HOST_CONTROL_GET_ROUTES', () => {
     expect(HOST_CONTROL_GET_ROUTES.filter((route) => !reached.has(route))).toEqual([]);
   });
 
+  it('gates voice profile and fine-tune reads, which carry consented transcripts (#22848)', () => {
+    expect([
+      ['GET', '/api/voice/profiles'],
+      ['GET', '/api/voice/profiles/example-voice'],
+      ['GET', '/api/voice/studio/profiles'],
+      ['GET', '/api/voice/profiles/example-voice/fine-tune'],
+      ['GET', '/api/voice/profiles/example-voice/fine-tune/example-job'],
+    ].filter(([method, path]) => !isHostControlRoute(method, path))).toEqual([]);
+  });
+
   it('lists each gated read once', () => {
     expect(HOST_CONTROL_GET_ROUTES.filter((route, index) => HOST_CONTROL_GET_ROUTES.indexOf(route) !== index)).toEqual([]);
   });

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { expectAuthorizedWorkflows, expectRemoteRefusal } from '../test/helpers/hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -41,7 +41,7 @@ vi.mock('../services/voice/tts.js', () => ({
   listVoiceEngines: vi.fn(),
   VALID_ENGINES: new Set(['piper', 'qwen3-tts']),
 }));
-vi.mock('../services/voice/profiles.js', () => ({
+const profiles = vi.hoisted(() => ({
   listVoiceProfiles: vi.fn(),
   listStudioProfiles: vi.fn(),
   getVoiceProfileRequired: vi.fn(),
@@ -52,6 +52,7 @@ vi.mock('../services/voice/profiles.js', () => ({
   promoteVoiceProfile: vi.fn(),
   deleteVoiceProfile: vi.fn(),
 }));
+vi.mock('../services/voice/profiles.js', () => profiles);
 vi.mock('../services/voice/profileBenchmarks.js', () => ({
   renderProfileBenchmark: vi.fn(),
   benchmarkProfileInteractive: vi.fn(),
@@ -66,13 +67,14 @@ const qwen3Install = vi.hoisted(() => ({
   cancelQwen3Install: vi.fn(async () => ({ busy: false, phase: 'canceled' })),
 }));
 vi.mock('../services/voice/qwen3TtsInstall.js', () => qwen3Install);
-vi.mock('../services/voice/fineTuning.js', () => ({
+const fineTuning = vi.hoisted(() => ({
   startFineTuningJob: vi.fn(),
   listFineTuningJobs: vi.fn(),
   getFineTuningJobStatus: vi.fn(),
   cancelFineTuningJob: vi.fn(),
   promoteCheckpoint: vi.fn(),
 }));
+vi.mock('../services/voice/fineTuning.js', () => fineTuning);
 vi.mock('../services/voice/piper-voices.js', () => ({ findPiperVoice: vi.fn() }));
 vi.mock('../services/voice/proactiveSpeech.js', () => ({
   speakProactive: vi.fn(),
@@ -162,5 +164,47 @@ describe('Qwen3-TTS installation behind the host-control gate', () => {
   ])('gates %s %s for both local and delegated operators', async (...workflow) => {
     await expectRemoteRefusal(mounts, workflow);
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [workflow] });
+  });
+});
+
+describe('voice profiles and fine-tune runs behind the host-control gate (#22848)', () => {
+  const PROFILE_ID = 'example-voice';
+  const JOB_ID = '11111111-2222-4333-8444-555555555555';
+  const fineTunedProfile = {
+    id: PROFILE_ID,
+    kind: 'fine-tuned',
+    sourceAssets: [{ filename: 'example.wav', transcript: 'Example consented line.' }],
+    inference: { seed: 42, checkpointPath: '/example-root/voice-profiles/example-voice/checkpoint-step-20' },
+  };
+
+  beforeEach(() => {
+    profiles.listVoiceProfiles.mockResolvedValue([fineTunedProfile]);
+    profiles.getVoiceProfileRequired.mockResolvedValue(fineTunedProfile);
+    profiles.listStudioProfiles.mockResolvedValue({ profiles: [], nextCursor: null, total: 0 });
+    fineTuning.listFineTuningJobs.mockResolvedValue([]);
+    fineTuning.getFineTuningJobStatus.mockResolvedValue({ id: JOB_ID, profileId: PROFILE_ID, status: 'completed', checkpoints: [] });
+  });
+
+  it.each([
+    ['get', '/api/voice/profiles', undefined, profiles.listVoiceProfiles, 200],
+    ['get', `/api/voice/profiles/${PROFILE_ID}`, undefined, profiles.getVoiceProfileRequired, 200],
+    ['get', '/api/voice/studio/profiles', undefined, profiles.listStudioProfiles, 200],
+    ['get', `/api/voice/profiles/${PROFILE_ID}/fine-tune`, undefined, fineTuning.listFineTuningJobs, 200],
+    ['get', `/api/voice/profiles/${PROFILE_ID}/fine-tune/${JOB_ID}`, undefined, fineTuning.getFineTuningJobStatus, 200],
+  ])('gates %s %s for both local and delegated operators', async (...workflow) => {
+    await expectRemoteRefusal(mounts, workflow);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [workflow] });
+  });
+
+  it('omits the fine-tuned checkpoint host path from profile responses', async () => {
+    const app = await hostControlApp('127.0.0.1', mounts);
+    const list = await callRoute(app, ['get', '/api/voice/profiles']);
+    const one = await callRoute(app, ['get', `/api/voice/profiles/${PROFILE_ID}`]);
+    for (const profile of [list.body.profiles[0], one.body.profile]) {
+      expect(profile.inference).toEqual({ seed: 42 });
+      expect(profile.sourceAssets).toEqual(fineTunedProfile.sourceAssets);
+    }
+    // The stored record keeps the path that synthesis reads.
+    expect(fineTunedProfile.inference.checkpointPath).toMatch(/checkpoint-step-20$/);
   });
 });
