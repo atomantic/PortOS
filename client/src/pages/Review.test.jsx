@@ -608,6 +608,7 @@ describe('Actions commitments workspace (#7739)', () => {
       sourceRef: 'example',
       title: 'Example commitment',
       summary: 'Original notes',
+      meta: { description: 'Original notes' },
       operations: [],
     };
     const fields = ['Title', 'Notes', ...extraFields];
@@ -654,6 +655,24 @@ describe('Actions commitments workspace (#7739)', () => {
     expect(drawer.getByLabelText('Notes')).toHaveValue('Saved notes');
     for (const field of fields) expect(drawer.getByLabelText(field)).toBeEnabled();
     expect(drawer.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('opens a todo that has no description with empty Notes and saves without writing the title', async () => {
+    const item = {
+      id: 'todo:bare', source: 'todo', sourceRef: 'bare', title: 'Bare commitment',
+      summary: 'Bare commitment', meta: { description: '' }, operations: [],
+    };
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [item] });
+    routerState.actionId = item.id;
+    updateReviewItem.mockResolvedValueOnce({ title: item.title, description: '' });
+
+    render(<Review />);
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByLabelText('Notes')).toHaveValue('');
+    fireEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateReviewItem).toHaveBeenLastCalledWith(
+      'bare', { title: item.title, description: '' }, { silent: true },
+    ));
   });
 
   it('keeps stored-item filters and bulk actions out of the canonical queue header', async () => {

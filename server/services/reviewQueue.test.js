@@ -678,6 +678,7 @@ describe('reviewQueue.buildQueue', () => {
       source: 'todo',
       actionKind: 'review.todo',
       operations: [{ id: 'complete', label: 'Complete', available: true }],
+      meta: { description: '' },
     });
     expect(queue.items.find((item) => item.id === 'threads:thread-local').meta)
       .not.toHaveProperty('externalState');

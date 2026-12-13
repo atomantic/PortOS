@@ -44,7 +44,7 @@ export default function ActionDetailDrawer({
   const [record, setRecord] = useState(item);
   const [draft, setDraft] = useState(() => (isThread ? threadDraft(item) : {
     title: item?.title || '',
-    description: item?.summary || '',
+    description: item?.meta?.description ?? '',
   }));
 
   const [threadLoadState, setThreadLoadState] = useState(() => {
