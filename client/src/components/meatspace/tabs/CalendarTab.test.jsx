@@ -5,17 +5,19 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getLifeCalendar: vi.fn(),
   removeActivity: vi.fn(),
+  updateActivity: vi.fn(),
   addActivity: vi.fn(),
   addLifeEvent: vi.fn(),
   updateLifeEvent: vi.fn(),
   removeLifeEvent: vi.fn(),
 }));
-// Chart-like panels need layout and are not part of the delete path.
+// Chart-like panels need layout and are not part of the activity paths.
 vi.mock('./calendar/LifeGrid', () => ({ default: () => null }));
 vi.mock('./calendar/TimeStats', () => ({ default: () => null }));
-vi.mock('./calendar/AddActivityForm', () => ({ default: () => null }));
+vi.mock('../../ui/Toast');
 
-import { getLifeCalendar, removeActivity, removeLifeEvent } from '../../../services/apiMeatspace.js';
+import { getLifeCalendar, removeActivity, removeLifeEvent, updateActivity } from '../../../services/apiMeatspace.js';
+import toast from '../../ui/Toast';
 import CalendarTab from './CalendarTab';
 
 const renderTab = () => render(<MemoryRouter><CalendarTab /></MemoryRouter>);
@@ -196,6 +198,53 @@ describe('CalendarTab activity removal', () => {
     await removeActivityAt(1);
     expect(removeActivity).toHaveBeenCalledWith(1, { name: 'Showers' }, { silent: true });
     expect(screen.queryByText('Showers')).toBeNull();
+  });
+});
+
+describe('CalendarTab activity edit', () => {
+  const editShowers = async () => {
+    await act(async () => { renderTab(); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Showers' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Baths' } });
+    fireEvent.change(screen.getByLabelText('Frequency'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Cadence'), { target: { value: 'week' } });
+  };
+  // A click, not a direct submit event, so a form the browser's constraint validation refuses fails here too.
+  const save = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); }); };
+
+  it('saves the edited activity by id and reloads the budgets', async () => {
+    updateActivity.mockResolvedValue([{ id: 'a-showers', name: 'Baths' }]);
+    await editShowers();
+    getLifeCalendar.mockResolvedValue({
+      ...structuredClone(CALENDAR),
+      budgets: CALENDAR.budgets.map(b => (b.id === 'a-showers' ? { ...b, name: 'Baths', cadence: 'week', frequency: 3 } : b)),
+    });
+    await save();
+
+    expect(updateActivity).toHaveBeenCalledWith(1, { id: 'a-showers' }, { name: 'Baths', cadence: 'week', frequency: 3, icon: 'droplets' }, { silent: true });
+    expect(await screen.findByText('Baths')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(getLifeCalendar).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the typed values and shows the server message when the save is refused', async () => {
+    updateActivity.mockRejectedValue(Object.assign(new Error('Validation failed: frequency: Too big'), { code: 'VALIDATION_ERROR' }));
+    await editShowers();
+    await save();
+
+    expect(toast.error).toHaveBeenCalledWith('Validation failed: frequency: Too big');
+    expect(screen.getByLabelText('Name')).toHaveValue('Baths');
+    expect(screen.getByLabelText('Frequency')).toHaveValue(3);
+    expect(getLifeCalendar).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels without saving', async () => {
+    await editShowers();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(updateActivity).not.toHaveBeenCalled();
+    expect(screen.getByText('Showers')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).toBeNull();
   });
 });
 

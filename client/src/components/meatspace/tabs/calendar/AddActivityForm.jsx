@@ -3,18 +3,24 @@ import { Plus } from '../../../icons';
 import { ICON_MAP, IconForName } from './icons';
 import { FormField } from '../../../ui/FormField';
 
-export default function AddActivityForm({ onAdd }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [cadence, setCadence] = useState('day');
-  const [frequency, setFrequency] = useState('1');
-  const [icon, setIcon] = useState('circle');
+// With `initial` the form edits that activity: it opens at once, `onCancel` closes it,
+// and an `onAdd` that resolves to false (a refused save) keeps the typed values.
+export default function AddActivityForm({ onAdd, initial, onCancel, submitLabel = 'Add' }) {
+  const [open, setOpen] = useState(Boolean(initial));
+  const [name, setName] = useState(initial?.name ?? '');
+  const [cadence, setCadence] = useState(initial?.cadence ?? 'day');
+  const [frequency, setFrequency] = useState(String(initial?.frequency ?? 1));
+  const [icon, setIcon] = useState(initial?.icon ?? 'circle');
   const iconLabelId = useId();
 
-  const handleSubmit = (e) => {
+  const close = () => (onCancel ? onCancel() : setOpen(false));
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onAdd({ name: name.trim(), cadence, frequency: parseFloat(frequency) || 1, icon });
+    const saved = await onAdd({ name: name.trim(), cadence, frequency: parseFloat(frequency) || 1, icon });
+    if (saved === false) return;
+    if (initial) return;
     setName('');
     setFrequency('1');
     setIcon('circle');
@@ -75,7 +81,10 @@ export default function AddActivityForm({ onAdd }) {
             value={frequency}
             onChange={(e) => setFrequency(e.target.value)}
             min="0.01"
-            step="0.5"
+            max="1000"
+            // With min 0.01 a 0.5 step made whole counts (1, 2, 3) fail constraint
+            // validation, so the browser refused to submit the form.
+            step="any"
             className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
           />
         </FormField>
@@ -94,9 +103,9 @@ export default function AddActivityForm({ onAdd }) {
       </div>
       <div className="flex gap-2">
         <button type="submit" className="px-3 py-1.5 bg-port-accent text-white text-sm rounded hover:bg-port-accent/80 transition-colors">
-          Add
+          {submitLabel}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="px-3 py-1.5 text-gray-400 text-sm hover:text-white transition-colors">
+        <button type="button" onClick={close} className="px-3 py-1.5 text-gray-400 text-sm hover:text-white transition-colors">
           Cancel
         </button>
       </div>
