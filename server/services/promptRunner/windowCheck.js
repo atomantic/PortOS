@@ -8,6 +8,8 @@ import {
   manuscriptContentBudgetChars,
 } from '../../lib/contextBudget.js';
 import { effectiveContextWindow } from '../stageRunner.js';
+import { withOllamaRuntimeContextWindow } from '../../lib/ollamaContext.js';
+import { knownContextWindow } from '../../lib/aiToolkit/providerStatus.js';
 import { withObservedContextWindowsLazy } from './localBudget.js';
 
 async function observedWindow(provider, model) {
@@ -35,11 +37,13 @@ export async function assertTextFitsWindow(provider, model, text, label, { overh
 }
 
 /**
- * Like {@link assertTextFitsWindow}, but a model whose window is not declared or observed is
- * not refused against the 8K fallback: its limit is unknown, so the text is sent as written.
+ * Like {@link assertTextFitsWindow}, but a model whose window is not KNOWN (declared, catalogued,
+ * observed or runtime-ceilinged, the rule `assertRequestFitsContext` uses) is never refused: neither
+ * the 8K fallback nor the 128k planning default is a limit anyone declared, so the text is sent as written.
  * `text` is the whole prompt, so no instruction overhead is reserved on top of it.
  */
 export async function assertTextFitsKnownWindow(provider, model, text, label) {
-  const contextWindow = await observedWindow(provider, model);
+  const observed = withOllamaRuntimeContextWindow(await withObservedContextWindowsLazy(provider).catch(() => provider));
+  const contextWindow = knownContextWindow(observed, model);
   return contextWindow > 0 ? fitToWindow(provider, model, text, label, contextWindow, 0) : text;
 }
