@@ -551,7 +551,7 @@ export async function syncJiraXP() {
       const project = projects[i];
       let tickets;
       try {
-        tickets = await jiraService.getMyCurrentSprintTickets(instanceId, project.key);
+        tickets = await jiraService.fetchMyCurrentSprintTickets(instanceId, project.key);
       } catch (err) {
         console.log(`🎫 Could not fetch tickets for ${project.key}: ${err.message}`);
         failedProjects.push({ project: project.key, reason: err.message });

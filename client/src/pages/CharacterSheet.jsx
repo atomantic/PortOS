@@ -282,10 +282,14 @@ export default function CharacterSheet() {
       return;
     }
     const noun = type === 'jira' ? 'tickets' : 'tasks';
-    toast.success(`Synced ${result.synced} ${noun} (+${result.xpGained} XP)`);
     const failed = result.failedProjects || [];
-    if (failed.length) {
-      toast.warning(`${failed.length} JIRA project${failed.length === 1 ? '' : 's'} failed to sync: ${failed[0].reason}`);
+    const plural = failed.length === 1 ? '' : 's';
+    if (failed.length && result.synced === 0) {
+      toast.warning(`JIRA sync checked nothing new: ${failed.length} project${plural} failed (${failed[0].reason})`);
+    } else if (failed.length) {
+      toast.warning(`Synced ${result.synced} ${noun} (+${result.xpGained} XP); ${failed.length} project${plural} failed (${failed[0].reason})`);
+    } else {
+      toast.success(`Synced ${result.synced} ${noun} (+${result.xpGained} XP)`);
     }
   };
 
