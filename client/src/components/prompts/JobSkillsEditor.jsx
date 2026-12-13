@@ -1,12 +1,13 @@
-// The Prompt Manager's Job Skills tab: the versioned prompt templates that
-// recurring autonomous jobs execute.
+// The Prompt Manager's Job Skills tab: older markdown overrides that replace a
+// job's own prompt at run time. Job prompts are normally edited on the job; an
+// override can be reverted here so the job runs its own prompt again.
 import { useEffect, useRef, useState } from 'react';
-import { Eye, Save } from '../icons';
+import { Eye, RotateCcw, Save } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import {
-  getJobSkills, getJobSkill, saveJobSkill as apiSaveJobSkill, previewJobSkill as apiPreviewJobSkill,
+  getJobSkills, getJobSkill, saveJobSkill as apiSaveJobSkill, deleteJobSkill as apiDeleteJobSkill, previewJobSkill as apiPreviewJobSkill,
 } from '../../services/apiPrompts';
 import CatalogueNotice from './CatalogueNotice';
 import PromptWorkspace from './PromptWorkspace';
@@ -25,6 +26,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
   const jobSkills = catalogue.data;
   const [chooserOpen, setChooserOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmingRevert, setConfirmingRevert] = useState(false);
   const [meta, setMeta] = useState({});
   const [preview, setPreview] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -43,6 +45,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
       setPreviewLoading(false);
       previewSeqRef.current++;
       setMeta({});
+      setConfirmingRevert(false);
     },
     noun: 'job skill',
     onSwitch: (name) => switchJobSkill(name),
@@ -81,6 +84,22 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
     setSelectedJobSkill(name);
   };
 
+  const revertToJobPrompt = async () => {
+    if (!editor.ready || saving) return;
+    const revertFor = selectedJobSkill;
+    setSaving(true);
+    const ok = await apiDeleteJobSkill(revertFor, { silent: true })
+      .then(() => true)
+      .catch((err) => { toast.error(`Failed to revert: ${err.message || 'Unknown error'}`); return false; });
+    setSaving(false);
+    setConfirmingRevert(false);
+    if (!ok) return;
+    toast.success(`${openLabel} now runs its own prompt`);
+    editor.reset();
+    setSelectedJobSkill(null);
+    catalogue.reload();
+  };
+
   const previewJobSkill = async () => {
     if (!editor.ready || saving) return;
     const previewFor = selectedJobSkill;
@@ -101,7 +120,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
     <>
       <div className="mb-3">
         <h2 className="text-sm font-medium text-gray-400">Autonomous Job Skills</h2>
-        <p className="text-xs text-gray-500 mt-1">Versioned prompt templates for recurring jobs</p>
+        <p className="text-xs text-gray-500 mt-1">Older markdown overrides that replace a job's own prompt</p>
       </div>
       {catalogue.failed && (
         <CatalogueNotice label="Job skills" stale={catalogue.loaded} onRetry={catalogue.reload} />
@@ -148,7 +167,9 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
           )
         ))}
         {jobSkills.length === 0 && !catalogue.failed && (
-          <div className="text-sm text-gray-500 px-3 py-2">No job skill templates found</div>
+          <div className="text-sm text-gray-500 px-3 py-2">
+            Job prompts are edited on each job (Chief of Staff → System Tasks). This tab lists older markdown overrides.
+          </div>
         )}
       </div>
     </>
@@ -176,6 +197,13 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
               <Eye size={14} /> Preview
             </button>
             <button
+              onClick={() => setConfirmingRevert(true)}
+              disabled={!editor.ready || saving || confirmingRevert}
+              className="flex items-center gap-1 px-3 py-1 text-sm bg-port-border hover:bg-port-border/80 text-white rounded disabled:opacity-50"
+            >
+              <RotateCcw size={14} /> Revert to job prompt
+            </button>
+            <button
               onClick={saveJobSkill}
               disabled={!editor.ready || saving}
               className="flex items-center gap-1 px-3 py-1 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded disabled:opacity-50"
@@ -185,6 +213,18 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
           </div>
         </div>
 
+        {confirmingRevert && (
+          <InlineConfirmRow
+            className="mb-4"
+            autoFocus
+            question={`Delete this override? "${openLabel}" will run the prompt saved on the job instead.`}
+            confirmText="Revert"
+            cancelText="Keep override"
+            aria-label={`Confirm reverting ${openLabel} to its job prompt`}
+            onConfirm={revertToJobPrompt}
+            onCancel={() => setConfirmingRevert(false)}
+          />
+        )}
         {!editor.ready && (
           <div role={editor.readFailed ? 'alert' : 'status'} className="mb-4 text-sm text-gray-400">
             {editor.readFailed ? (
@@ -219,7 +259,7 @@ export default function JobSkillsEditor({ splitPane, reloadKey, onDirtyChange })
   ) : (
     <div className="bg-port-card border border-port-border rounded-xl p-12 text-center text-gray-500">
       <p>Select a job skill to edit its prompt template</p>
-      <p className="text-xs mt-2">These templates define how recurring autonomous jobs execute</p>
+      <p className="text-xs mt-2">An active override runs instead of the prompt saved on its job</p>
     </div>
   );
 

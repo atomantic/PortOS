@@ -12,7 +12,8 @@ vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: vi.fn(), reviveBloc
 vi.mock('../services/cos/cos.js', () => ({ forceSpawnTask: vi.fn() }));
 vi.mock('../services/autonomousJobs.js', async () => {
   const crud = await import('../services/autonomousJobs/crud.js');
-  return { ...crud, getJob: async (id) => (id === 'job-1' ? { id } : crud.getJob(id)) };
+  const { getJobPromptOverride } = await import('../services/autonomousJobs/skillTemplates.js');
+  return { ...crud, getJobPromptOverride, getJob: async (id) => (id === 'job-1' ? { id } : crud.getJob(id)) };
 });
 vi.mock('../services/autonomousJobs/incidents.js', () => ({ listJobIncidents: async () => [] }));
 vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));

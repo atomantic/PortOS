@@ -48,8 +48,10 @@ import { getNextDueJob } from './autonomousJobs/scheduler.js'
 import {
   loadJobSkillTemplate,
   saveJobSkillTemplate,
+  deleteJobSkillTemplate,
   listJobSkillTemplates,
   getJobEffectivePrompt,
+  getJobPromptOverride,
   generateTaskFromJob
 } from './autonomousJobs/skillTemplates.js'
 import {
@@ -80,8 +82,10 @@ export {
   INTERVAL_OPTIONS,
   loadJobSkillTemplate,
   saveJobSkillTemplate,
+  deleteJobSkillTemplate,
   listJobSkillTemplates,
   getJobEffectivePrompt,
+  getJobPromptOverride,
   LEGACY_JOB_SKILL_OVERRIDES,
   isScriptJob,
   executeScriptJob,

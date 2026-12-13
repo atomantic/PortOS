@@ -19,6 +19,9 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
   tryReadFile: fsCalls.read,
 }));
 
+const rmCalls = vi.hoisted(() => ({ rm: vi.fn(async () => {}) }));
+vi.mock('fs/promises', async (importOriginal) => ({ ...await importOriginal(), rm: rmCalls.rm }));
+
 vi.mock('../services/autonomousJobs.js', async () => {
   const templates = await vi.importActual('../services/autonomousJobs/skillTemplates.js');
   const { LEGACY_JOB_SKILL_OVERRIDES } = await vi.importActual('../services/autonomousJobs/constants.js');
@@ -26,16 +29,19 @@ vi.mock('../services/autonomousJobs.js', async () => {
     listJobSkillTemplates: vi.fn(async () => []),
     loadJobSkillTemplate: templates.loadJobSkillTemplate,
     saveJobSkillTemplate: templates.saveJobSkillTemplate,
+    deleteJobSkillTemplate: templates.deleteJobSkillTemplate,
     getJobEffectivePrompt: vi.fn(async () => ''),
     getJob: vi.fn(async () => null),
     LEGACY_JOB_SKILL_OVERRIDES,
   };
 });
 
+import { getJobEffectivePrompt } from '../services/autonomousJobs/skillTemplates.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { LEGACY_JOB_SKILL_OVERRIDES } from '../services/autonomousJobs/constants.js';
 import { createPortOSPromptsRoutes } from './prompts.js';
 
+const VALID = '## Prompt Template\nDo the thing';
 const SKILL = Object.values(LEGACY_JOB_SKILL_OVERRIDES)[0];
 
 const buildApp = (remoteAddress) => {
@@ -72,9 +78,51 @@ describe('job skill template routes (#8762)', () => {
     expect(remote.body.code).toBe('HOST_CONTROL_FORBIDDEN');
     expect(fsCalls.write).not.toHaveBeenCalled();
 
-    const local = await request(buildApp('127.0.0.1')).put(`/api/prompts/skills/jobs/${SKILL}`).send({ content: 'x' });
+    const local = await request(buildApp('127.0.0.1')).put(`/api/prompts/skills/jobs/${SKILL}`).send({ content: VALID });
     expect(local.status).toBe(200);
     expect(fsCalls.write).toHaveBeenCalledTimes(1);
     expect(fsCalls.write.mock.calls[0][0]).toMatch(new RegExp(`${SKILL}\\.md$`));
+  });
+
+  it('refuses an override with no Prompt Template section and writes nothing', async () => {
+    const res = await request(buildApp('127.0.0.1')).put(`/api/prompts/skills/jobs/${SKILL}`).send({ content: '## Steps\nfree-form text' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Prompt Template/);
+    expect(fsCalls.write).not.toHaveBeenCalled();
+  });
+
+  describe('DELETE', () => {
+    const JOB_ID = Object.keys(LEGACY_JOB_SKILL_OVERRIDES)[0];
+    const job = { id: JOB_ID, name: 'Example', promptTemplate: 'the job own prompt' };
+
+    it('removes the override so the job runs its own prompt again', async () => {
+      let installed = '## Prompt Template\noverride prompt';
+      fsCalls.read.mockImplementation(async () => installed);
+      rmCalls.rm.mockImplementation(async () => { installed = null; });
+      expect(await getJobEffectivePrompt(job)).toContain('override prompt');
+
+      const res = await request(buildApp('127.0.0.1')).delete(`/api/prompts/skills/jobs/${SKILL}`);
+      expect(res.status).toBe(200);
+      expect(rmCalls.rm.mock.calls[0][0]).toMatch(new RegExp(`${SKILL}\\.md$`));
+      expect(await getJobEffectivePrompt(job)).toBe('the job own prompt');
+      fsCalls.read.mockImplementation(async () => 'template body');
+    });
+
+    it('404s when no override is installed', async () => {
+      fsCalls.read.mockResolvedValueOnce(null);
+      const res = await request(buildApp('127.0.0.1')).delete(`/api/prompts/skills/jobs/${SKILL}`);
+      expect(res.status).toBe(404);
+      expect(rmCalls.rm).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown or traversal name and refuses a remote caller', async () => {
+      for (const name of ['..%2F..%2Fx', 'not-a-known-skill']) {
+        const res = await request(buildApp('127.0.0.1')).delete(`/api/prompts/skills/jobs/${name}`);
+        expect(res.status).toBe(400);
+      }
+      const remote = await request(buildApp('192.0.2.10')).delete(`/api/prompts/skills/jobs/${SKILL}`);
+      expect(remote.status).toBe(403);
+      expect(rmCalls.rm).not.toHaveBeenCalled();
+    });
   });
 });

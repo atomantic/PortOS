@@ -32,6 +32,7 @@ export const api = {
   getJobSkills: vi.fn(() => Promise.resolve({ skills: [] })),
   getJobSkill: vi.fn(() => Promise.resolve({})),
   saveJobSkill: vi.fn(),
+  deleteJobSkill: vi.fn(),
   previewJobSkill: vi.fn(),
   getSkills: vi.fn(() => Promise.resolve({ skills: [], archived: [], quarantined: [] })),
   viewSkill: vi.fn(() => Promise.resolve({ content: '' })),
@@ -46,7 +47,7 @@ export const api = {
 vi.mock('../services/apiPrompts', () => Object.fromEntries(
   ['getPrompts', 'getPrompt', 'createPrompt', 'savePrompt', 'deletePrompt', 'previewPrompt', 'getPromptUsage',
     'getPromptVariables', 'createPromptVariable', 'savePromptVariable', 'deletePromptVariable',
-    'getJobSkills', 'getJobSkill', 'saveJobSkill', 'previewJobSkill']
+    'getJobSkills', 'getJobSkill', 'saveJobSkill', 'deleteJobSkill', 'previewJobSkill']
     .map((name) => [name, (...args) => api[name](...args)]),
 ));
 vi.mock('../services/apiSkills', () => Object.fromEntries(

@@ -10,14 +10,18 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
  */
 
 import { join } from 'path'
+import { rm } from 'fs/promises'
 import { ensureDir, PATHS, sha256Text, tryReadFile, writeFileGuarded } from '../../lib/fileUtils.js'
 import { JOBS_SKILLS_DIR, LEGACY_JOB_SKILL_OVERRIDES } from './constants.js'
 import { getAppById } from '../apps.js'
+import { cosEvents } from '../cos/cosEvents.js'
 import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.js'
 import { appendJobFormValues } from '../../lib/jobFormFields.js'
 import { FILE_ISSUES_DELIVERY_SETTINGS, isExplicitFileIssuesRequest } from '../../lib/auditCatalog.js'
 import { ServerError } from '../../lib/errorHandler.js'
 import { PR_COMPLETION_VALUES } from '../../lib/prDisposition.js'
+
+const PROMPT_SECTION_RE = /^## Prompt Template/m
 
 const KNOWN_SKILL_NAMES = new Set(Object.values(LEGACY_JOB_SKILL_OVERRIDES))
 
@@ -57,16 +61,43 @@ async function loadJobSkillTemplate(skillName) {
   return content
 }
 
+// The Jobs views render promptOverride/effectivePrompt, so they must refetch
+// when an override appears or goes away.
+function announceOverrideChange(skillName) {
+  const jobId = Object.keys(LEGACY_JOB_SKILL_OVERRIDES).find(id => LEGACY_JOB_SKILL_OVERRIDES[id] === skillName)
+  if (jobId) cosEvents.emit('jobs:updated', { id: jobId, updates: {} })
+}
+
 /**
  * Save a job skill template to disk
  * @param {string} skillName - The skill template name
  * @param {string} content - The template content
  */
 async function saveJobSkillTemplate(skillName, content) {
+  // The parser keeps only text under the known headings, so a file without a
+  // Prompt Template section would run as an empty prompt.
+  if (!PROMPT_SECTION_RE.test(content)) {
+    throw new ServerError('A job skill override needs a "## Prompt Template" section; without it the job would run an empty prompt', { status: 400, code: 'VALIDATION_ERROR' })
+  }
   await ensureDir(JOBS_SKILLS_DIR)
   const filePath = jobSkillTemplatePath(skillName)
   await writeFileGuarded(filePath, content)
   console.log(`💾 Saved job skill template: ${skillName}`)
+  announceOverrideChange(skillName)
+}
+
+/**
+ * Remove a job skill override so the job runs its own promptTemplate again.
+ * @param {string} skillName - The skill template name
+ * @returns {Promise<boolean>} true when a file was removed, false when none existed
+ */
+async function deleteJobSkillTemplate(skillName) {
+  const filePath = jobSkillTemplatePath(skillName)
+  if (!(await tryReadFile(filePath))) return false
+  await rm(filePath, { force: true })
+  console.log(`🗑️ Removed job skill override: ${skillName}`)
+  announceOverrideChange(skillName)
+  return true
 }
 
 /**
@@ -137,7 +168,24 @@ async function getJobEffectivePrompt(job) {
 
   const template = await loadJobSkillTemplate(skillName)
   if (!template) return enrichJobPrompt(job, job.promptTemplate)
+  return buildOverridePrompt(job, template)
+}
 
+/**
+ * Report the markdown override that replaces a job's own promptTemplate, with
+ * the prompt that will actually run. Null when the job has no active override.
+ * @param {Object} job - The job object
+ * @returns {Promise<{skill: string, prompt: string}|null>}
+ */
+async function getJobPromptOverride(job) {
+  const skillName = LEGACY_JOB_SKILL_OVERRIDES[job.id]
+  if (!skillName) return null
+  const template = await loadJobSkillTemplate(skillName)
+  if (!template) return null
+  return { skill: skillName, prompt: buildOverridePrompt(job, template) }
+}
+
+function buildOverridePrompt(job, template) {
   // Extract structured sections from the skill template and build a prompt
   // The skill template has: Prompt Template header, Steps, Expected Outputs, Success Criteria
   const lines = template.split('\n')
@@ -258,10 +306,12 @@ async function generateTaskFromJob(job) {
 export {
   loadJobSkillTemplate,
   saveJobSkillTemplate,
+  deleteJobSkillTemplate,
   listJobSkillTemplates,
   buildBriefingConfigInstructions,
   appendBriefingConfig,
   enrichJobPrompt,
   getJobEffectivePrompt,
+  getJobPromptOverride,
   generateTaskFromJob
 }

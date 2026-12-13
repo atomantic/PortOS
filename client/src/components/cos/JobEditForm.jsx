@@ -6,6 +6,7 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
+import JobPromptOverrideBanner from './JobPromptOverrideBanner';
 import { ScheduleFields } from './JobScheduleFields';
 import AgentJobProviderFields from './AgentJobProviderFields';
 import { AGENT_OPTIONS, agentOptionButtonClass } from './constants';
@@ -255,13 +256,16 @@ export default function JobEditForm({
           <pre className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-gray-400 text-sm font-mono whitespace-pre-wrap break-all">{editData.command || 'No command'}</pre>
         </div>
       ) : (
-        <textarea
-          aria-label="Prompt template"
-          value={editData.promptTemplate}
-          onChange={e => setEditData(d => ({ ...d, promptTemplate: e.target.value }))}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm font-mono h-40"
-          placeholder="Prompt template for the agent *"
-        />
+        <>
+          <JobPromptOverrideBanner job={job} />
+          <textarea
+            aria-label="Prompt template"
+            value={editData.promptTemplate}
+            onChange={e => setEditData(d => ({ ...d, promptTemplate: e.target.value }))}
+            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm font-mono h-40"
+            placeholder="Prompt template for the agent *"
+          />
+        </>
       )}
       <div className="flex justify-end gap-2">
         <button

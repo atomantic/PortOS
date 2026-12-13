@@ -19,6 +19,7 @@ vi.mock('../services/cos/cos.js', () => ({
 vi.mock('../services/autonomousJobs.js', () => ({
   getAllJobs: vi.fn(),
   getJobStats: vi.fn(),
+  getJobPromptOverride: vi.fn(async () => null),
   getJob: vi.fn(),
   createJob: vi.fn(),
   updateJob: vi.fn(),
@@ -90,6 +91,26 @@ describe('CoS Job Routes', () => {
       expect(response.body.jobs[0].hasGate).toBe(false);
       expect(response.body.stats).toHaveProperty('total');
       expect(response.body.dataInputCatalog.map(({ id }) => id)).toContain('project-goals');
+    });
+
+    it('flags only the job whose markdown override is active and exposes the prompt that runs', async () => {
+      autonomousJobs.getAllJobs.mockResolvedValue([
+        { id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' },
+        { id: 'j2', name: 'Plain', promptTemplate: 'own prompt' },
+      ]);
+      autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
+      autonomousJobs.getJobPromptOverride.mockImplementation(async job => (
+        job.id === 'j1' ? { skill: 'daily-briefing', prompt: 'override prompt' } : null
+      ));
+      hasGate.mockReturnValue(false);
+      getRegisteredGates.mockReturnValue([]);
+
+      const { body } = await request(app).get('/api/cos/jobs');
+
+      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideSkill: 'daily-briefing', effectivePrompt: 'override prompt' });
+      expect(body.jobs[1].promptOverride).toBe(false);
+      expect(body.jobs[1]).not.toHaveProperty('effectivePrompt');
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
     });
 
     it('projects the next run for rich recurrence jobs', async () => {

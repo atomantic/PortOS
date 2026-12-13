@@ -13,6 +13,7 @@ import {
   listJobSkillTemplates,
   loadJobSkillTemplate,
   saveJobSkillTemplate,
+  deleteJobSkillTemplate,
   getJobEffectivePrompt,
   getJob,
   LEGACY_JOB_SKILL_OVERRIDES
@@ -127,6 +128,15 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   router.put('/skills/jobs/:name', asyncHandler(async (req, res) => {
     const { content } = validateRequest(promptJobSkillBodySchema, req.body);
     await saveJobSkillTemplate(req.params.name, content);
+    res.json({ success: true });
+  }));
+
+  // DELETE /api/prompts/skills/jobs/:name - Remove an override; the job runs its own prompt again
+  router.delete('/skills/jobs/:name', asyncHandler(async (req, res) => {
+    const removed = await deleteJobSkillTemplate(req.params.name);
+    if (!removed) {
+      throw new ServerError('Job skill template not found', { status: 404, code: 'NOT_FOUND' });
+    }
     res.json({ success: true });
   }));
 
