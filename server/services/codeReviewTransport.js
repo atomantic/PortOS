@@ -138,6 +138,33 @@ export async function getProviderReviewCapability() {
   }
 }
 
+export const LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS = 1_500
+
+/**
+ * Whether each named local-LLM reviewer's backend answers right now, asked of
+ * the same live endpoint `runReviewerCompletion` sends the review to.
+ *
+ * `true` when the daemon answered its model listing, `false` when nothing is
+ * listening (connection refused, DNS failure), and `null` when the probe could
+ * not decide — an endpoint that could not be resolved, or a timeout (a wedged
+ * or slow host is not proof the backend is down). Not memoized: callers batch.
+ *
+ * @param {string[]} reviewers - reviewer tokens; non-local ones are ignored
+ * @returns {Promise<Record<string, boolean|null>>}
+ */
+export async function getLocalReviewerReachability(reviewers = LOCAL_LLM_REVIEWERS, { timeoutMs = LOCAL_REVIEWER_REACHABILITY_TIMEOUT_MS } = {}) {
+  const backends = [...new Set(Array.isArray(reviewers) ? reviewers : [])].filter(isLocalLlmReviewer)
+  const entries = await Promise.all(backends.map(async (backend) => {
+    const baseUrl = normalizeOpenAiBaseUrl(String(await BACKEND_BASE_URLS[backend]().catch(() => '') || ''))
+    if (!baseUrl) return [backend, null]
+    const probe = await probeOpenAiModels(baseUrl, { timeoutMs }).catch(() => null)
+    if (!probe) return [backend, null]
+    if (probe.reachable) return [backend, true]
+    return [backend, probe.error === 'timed out' ? null : false]
+  }))
+  return Object.fromEntries(entries)
+}
+
 // Ollama translates the OpenAI-compatible `reasoning_effort` field into its
 // own `thinking` parameter, and a model that never implements thinking 400s
 // on the whole request rather than ignoring the field. Ollama's `/api/show`
