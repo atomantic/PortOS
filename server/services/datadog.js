@@ -19,7 +19,7 @@ const VALID_HOSTNAME_RE = /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]
 
 function validateSite(site) {
   if (!site || !VALID_HOSTNAME_RE.test(site)) {
-    throw new Error(`Invalid DataDog site hostname: "${site}". Must be a valid hostname (e.g., api.datadoghq.com)`);
+    throw new ServerError(`Invalid DataDog site hostname: "${site}". Must be a valid hostname (e.g., api.datadoghq.com)`, { status: 400, code: 'VALIDATION_ERROR' });
   }
 }
 

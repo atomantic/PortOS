@@ -51,6 +51,15 @@ describe('POST /instances mode', () => {
   });
 });
 
+describe('POST /instances site validation', () => {
+  it('answers 400 for a site that is not a bare hostname', async () => {
+    const response = await request(makeApp()).post('/api/datadog/instances').send({ ...details, site: 'https://evil.example.com/path' });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect((await datadogService.getInstances()).instances).toEqual({});
+  });
+});
+
 describe('DataDog failures', () => {
   it('answers 404 for an unknown instance', async () => {
     const search = await request(makeApp()).post('/api/datadog/instances/missing/search-errors').send({ serviceName: 'svc' });

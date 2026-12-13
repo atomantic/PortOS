@@ -149,6 +149,16 @@ describe('generateAllReports', () => {
   });
 });
 
+describe('generateAllReports with only deleted instances', () => {
+  it('answers 404 JIRA_INSTANCE_NOT_FOUND without logging an error', async () => {
+    getActiveApps.mockResolvedValue([{ ...app('one'), jira: { enabled: true, instanceId: 'gone', projectKey: 'EX' } }]);
+    await expect(generateAllReports()).rejects.toMatchObject({
+      status: 404, code: 'JIRA_INSTANCE_NOT_FOUND', message: expect.stringContaining('App one')
+    });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
 describe('stored reports', () => {
   it('does not match another app whose id extends the requested one', async () => {
     storeReport('site', '2026-03-01');
