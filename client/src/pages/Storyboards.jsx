@@ -16,7 +16,6 @@ import EmptyState from '../components/EmptyState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import ListLoadError from '../components/ui/ListLoadError';
-import toast from '../components/ui/Toast';
 import useListResource from '../hooks/useListResource';
 import { createStoryboard, deleteStoryboard, listStoryboards } from '../services/apiStoryboards.js';
 import { formatCount, formatTimecode, timeAgo } from '../lib/formatters';
