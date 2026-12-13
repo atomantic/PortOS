@@ -137,6 +137,20 @@ describe('RunnerPage list resources (#12171)', () => {
     expect(api.stopRun).toHaveBeenCalledWith('run-1', { silent: true });
   });
 
+  it('keeps Stop available when stopping fails for a reason other than 404', async () => {
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+    api.createRun.mockResolvedValueOnce({ runId: 'run-2' });
+    api.stopRun.mockRejectedValueOnce(Object.assign(new Error('Stop failed'), { status: 500 }));
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    await screen.findByLabelText('Workspace');
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Go' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Stop/ }));
+    expect(await screen.findByText(/Stop failed/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
+  });
+
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
     api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
     api.getAllowedCommands.mockResolvedValue([]);

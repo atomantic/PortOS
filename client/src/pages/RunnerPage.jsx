@@ -27,6 +27,11 @@ export function RunnerPage() {
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState(null);
   const [commandId, setCommandId] = useState(null);
+  // Latest ids, so a Stop response can tell whether the page already moved to a newer job.
+  const runIdRef = useRef(null);
+  const commandIdRef = useRef(null);
+  runIdRef.current = runId;
+  commandIdRef.current = commandId;
   const [timeoutMinutes, setTimeoutMinutes] = useState(30);
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
@@ -227,18 +232,25 @@ ${prompt.trim()}`;
   };
 
   const handleStop = async () => {
-    // A 404 means the run is no longer active (e.g. the server restarted mid-run),
-    // so no completion event will ever arrive: always return the page to idle.
-    const stop = runId ? stopRun(runId, { silent: true }) : commandId ? stopCommand(commandId, { silent: true }) : null;
-    if (!stop) return;
-    const failure = await stop.then(() => null, err => err);
+    // A 404 means the run is no longer active (e.g. the server restarted mid-run), so
+    // no completion event will ever arrive: return the page to idle. Any other failure
+    // leaves the job running, so keep Stop available and show the server's message.
+    const stoppingRunId = runId;
+    const stoppingCommandId = stoppingRunId ? null : commandId;
+    if (!stoppingRunId && !stoppingCommandId) return;
+    const failure = await (stoppingRunId ? stopRun(stoppingRunId, { silent: true }) : stopCommand(stoppingCommandId, { silent: true }))
+      .then(() => null, err => err);
+    // The page may have moved on to a newer job while the request was in flight.
+    if (runIdRef.current !== stoppingRunId || commandIdRef.current !== stoppingCommandId) return;
+    const gone = failure?.status === 404;
+    if (failure && !gone) {
+      setOutput(prev => (prev ? `${prev}\n${failure.message}` : failure.message));
+      return;
+    }
     setRunning(false);
     setRunId(null);
     setCommandId(null);
-    if (failure) {
-      const notice = failure.status === 404 ? 'Run was no longer active' : failure.message;
-      setOutput(prev => (prev ? `${prev}\n${notice}` : notice));
-    }
+    if (gone) setOutput(prev => (prev ? `${prev}\nRun was no longer active` : 'Run was no longer active'));
   };
 
   const handleFileSelect = async (e) => {

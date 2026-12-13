@@ -112,7 +112,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
   }, [selectFile]);
 
   const send = useCallback(async () => {
-    if (!picked || sending || isTextOverLimit(message.trim(), SHELL_IMAGE_MESSAGE_MAX)) return;
+    if (!picked || sending || isTextOverLimit(message, SHELL_IMAGE_MESSAGE_MAX)) return;
     const gen = draftGenRef.current;
     setSending(true);
     const ok = await onSend(picked.file, message.trim());
@@ -227,7 +227,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
           <div className="flex items-center gap-2">
             <button
               onClick={send}
-              disabled={!picked || sending || isTextOverLimit(message.trim(), SHELL_IMAGE_MESSAGE_MAX)}
+              disabled={!picked || sending || isTextOverLimit(message, SHELL_IMAGE_MESSAGE_MAX)}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded text-xs transition-colors min-h-[40px]"
             >
               <Send size={14} />
