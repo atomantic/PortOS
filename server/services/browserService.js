@@ -289,11 +289,12 @@ export async function getProcessStatus() {
 
 export async function getRecentLogs(lines = 50) {
   if (!usesInstallSidecars()) return { stdout: '', stderr: '', reason: ISOLATED_SIDECARS_REASON };
-  const { stdout, stderr } = await execPm2(['logs', 'portos-browser', '--nostream', '--lines', String(lines)], {
+  const result = await execPm2(['logs', 'portos-browser', '--nostream', '--lines', String(lines)], {
     timeout: LOGS_TIMEOUT_MS
-  }).catch(() => ({ stdout: '', stderr: '' }));
-
-  return { stdout: stdout || '', stderr: stderr || '' };
+  }).catch(err => ({ failure: err?.message || 'pm2 logs failed' }));
+  // A failed read must not look like an empty log.
+  if (result.failure) return { stdout: '', stderr: '', reason: `Could not read browser logs: ${result.failure}` };
+  return { stdout: result.stdout || '', stderr: result.stderr || '' };
 }
 
 // ---------- CDP shared helpers ----------

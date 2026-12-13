@@ -56,14 +56,16 @@ export default function BrowserPage() {
       setLogsError(err);
       return null;
     });
-    if (data) {
+    if (data?.reason) {
+      // The server answered but could not read the logs (isolated server or a failed pm2 call).
+      setLogsError(new Error(data.reason));
+    } else if (data) {
       const combined = [data.stdout, data.stderr].filter(Boolean).join('\n');
       setLogs(combined || '(no logs)');
     }
   }, []);
 
   const loadConfig = useCallback(async () => {
-    setConfigError(null);
     const c = await getBrowserConfig({ silent: true }).catch(err => {
       setConfigError(err);
       return null;
@@ -191,6 +193,7 @@ export default function BrowserPage() {
     setActionLoading(null);
   }, [navUrl, fetchStatus, setStatus]);
 
+  const isolated = status?.process?.status === 'isolated';
   const isRunning = status?.process?.status === 'online';
   const isConnected = status?.connected;
   const awaitingStatus = loading && !status;
@@ -243,14 +246,14 @@ export default function BrowserPage() {
       )}
 
       {showConfig && configError && (
-        <ListLoadError what="browser config" error={configError} onRetry={loadConfig} className="mb-6" />
+        <ListLoadError what="browser config" error={configError} onRetry={() => setConfigError(null)} className="mb-6" />
       )}
       {showConfig && configDraft && (
         <BrowserConfigPanel
           configDraft={configDraft}
           setConfigDraft={setConfigDraft}
           status={status}
-          isolated={status?.process?.status === 'isolated'}
+          isolated={isolated}
           handleChromePathChange={handleChromePathChange}
           handleSaveConfig={handleSaveConfig}
         />
@@ -270,7 +273,7 @@ export default function BrowserPage() {
             </button>
           </div>
           {logsError ? (
-            <ListLoadError what="browser logs" error={logsError} onRetry={fetchLogs} className="m-3" />
+            <ListLoadError what="browser logs" error={logsError} onRetry={isolated ? undefined : fetchLogs} className="m-3" />
           ) : (
             <pre className="p-3 text-xs text-gray-400 font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
               {logs ?? <BrailleSpinner text="Loading logs" />}

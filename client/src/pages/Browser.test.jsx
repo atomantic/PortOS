@@ -214,6 +214,38 @@ describe('Browser recovery', () => {
     expect(await screen.findByRole('checkbox', { name: 'Headless mode' })).toBeInTheDocument();
   });
 
+  it('retries a failed config read exactly once', async () => {
+    const user = userEvent.setup();
+    api.getBrowserConfig.mockRejectedValueOnce(new Error('Config unreadable'));
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Edit configuration' }));
+    await screen.findByText(/Config unreadable/);
+    expect(api.getBrowserConfig).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('checkbox', { name: 'Headless mode' })).toBeInTheDocument();
+    expect(api.getBrowserConfig).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Config unreadable/)).not.toBeInTheDocument();
+  });
+
+  it('shows the reason a logs read answered with, retryable unless the server is isolated', async () => {
+    const user = userEvent.setup();
+    api.getBrowserLogs.mockResolvedValueOnce({ stdout: '', stderr: '', reason: 'Could not read browser logs: pm2 down' });
+    const view = render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: 'Show logs' }));
+    expect(await screen.findByText(/pm2 down/)).toBeInTheDocument();
+    expect(screen.queryByText('(no logs)')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Chrome binary not found')).toBeInTheDocument();
+    view.unmount();
+
+    api.getBrowserStatus.mockResolvedValue({ ...disconnected, process: { status: 'isolated' } });
+    api.getBrowserLogs.mockResolvedValueOnce({ stdout: '', stderr: '', reason: 'No sidecars on an isolated server' });
+    render(<BrowserPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Logs' }));
+    expect(await screen.findByText(/No sidecars on an isolated server/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('opens a quick link through the same path as the URL form', async () => {
     api.getBrowserStatus.mockResolvedValue({ ...disconnected, connected: true });
     api.navigateBrowser.mockResolvedValue({ id: 'tab-1', url: 'https://outlook.office.com/mail/', title: 'Mail' });
