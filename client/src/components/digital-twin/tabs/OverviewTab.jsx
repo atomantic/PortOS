@@ -379,11 +379,12 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           <button
             type="button"
             onClick={() => setShowValidation(!showValidation)}
+            disabled={loadingCompleteness || !completeness}
             aria-expanded={validationPanelOpen}
             aria-controls={validationPanelOpen ? 'completeness-missing-sections' : undefined}
-            className="text-sm text-port-accent hover:text-white transition-colors"
+            className="text-sm text-port-accent hover:text-white transition-colors disabled:opacity-50 disabled:hover:text-port-accent"
           >
-            {showValidation ? 'Hide Details' : 'Show Details'}
+            {validationPanelOpen ? 'Hide Details' : 'Show Details'}
           </button>
         </div>
 

@@ -528,7 +528,7 @@ export default function TestTab({ onRefresh }) {
                   return (
                   <Fragment key={test.testId}>
                   <tr className="border-b border-port-border hover:bg-port-border/30">
-                    <th scope="row" className="px-4 py-3 text-left font-normal">
+                    <th scope="row" id={`${detailId}-header`} className="px-4 py-3 text-left font-normal">
                       <button
                         type="button"
                         onClick={() => setExpandedTest(isExpanded ? null : test.testId)}
@@ -564,7 +564,7 @@ export default function TestTab({ onRefresh }) {
                   </tr>
                   {isExpanded && (
                     <tr id={detailId} className="border-b border-port-border bg-port-bg">
-                      <td colSpan={results.length + 1} className="p-4 wrap-anywhere">
+                      <td colSpan={results.length + 1} headers={`${detailId}-header`} className="p-4 wrap-anywhere">
                         <div className="space-y-4">
                           <div>
                             <h3 className="text-sm font-medium text-gray-400 mb-1">Prompt</h3>

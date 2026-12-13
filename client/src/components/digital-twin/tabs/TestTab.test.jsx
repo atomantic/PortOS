@@ -227,6 +227,8 @@ describe('TestTab result-row disclosure (#22889)', () => {
     expect(toggle.closest('tr').nextElementSibling).toBe(detail);
     expect(detail.nextElementSibling).toBe(screen.getByRole('button', { name: /2\. Humor/ }).closest('tr'));
     expect(detail.querySelector('td')).toHaveAttribute('colspan', '2');
+    // The spanning cell is tied back to its test's row header for table navigation.
+    expect(document.getElementById(detail.querySelector('td').getAttribute('headers'))).toBe(toggle.closest('th'));
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
