@@ -157,4 +157,77 @@ describe('Game page realtime reconcile', () => {
     await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
     expect(games.getGameIntegrity.mock.calls).toHaveLength(integrityCalls);
   });
+
+  const withMusic = (id, name, destinationPath, updatedAt) => ({
+    ...makeGame(id, name, updatedAt),
+    musicBindings: [{ id: 'music-1', trackId: 'track-example', destinationPath, boundAt: updatedAt }],
+  });
+
+  it('keeps a binding destination typed in this tab when another tab changes it, and adopts it on a clean row', async () => {
+    live.rows = [withMusic('game-alpha', 'Alpha', 'game/a.ogg', '2026-07-28T12:00:00.000Z')];
+    renderAt('/game/game-alpha?gameTab=assets');
+    const input = await screen.findByDisplayValue('game/a.ogg');
+    fireEvent.change(input, { target: { value: 'game/typed.ogg' } });
+    live.rows = [withMusic('game-alpha', 'Alpha', 'game/elsewhere.ogg', '2026-07-28T13:00:00.000Z')];
+    await push({ id: 'game-alpha', change: 'updated' });
+    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    expect(document.getElementById('music-dest-music-1')).toHaveValue('game/typed.ogg');
+
+    // A clean row adopts the value another tab saved.
+    fireEvent.change(document.getElementById('music-dest-music-1'), { target: { value: 'game/elsewhere.ogg' } });
+    live.rows = [withMusic('game-alpha', 'Alpha', 'game/third.ogg', '2026-07-28T14:00:00.000Z')];
+    await push({ id: 'game-alpha', change: 'updated' });
+    await waitFor(() => expect(document.getElementById('music-dest-music-1')).toHaveValue('game/third.ogg'));
+  });
+
+  it('runs one integrity check for the page\'s own compile and its echo event', async () => {
+    live.rows = [makeGame('game-alpha', 'Alpha')];
+    games.getGameIntegrity.mockResolvedValue({
+      readyToCompile: true, canLaunch: false, bundle: { status: 'missing' }, issues: [],
+      counts: { spriteReady: 0, spriteTotal: 0, musicReady: 0, musicTotal: 0, artworkReady: 0, artworkTotal: 0, verifiedFiles: 0 },
+      assets: { sprites: [], music: [], artwork: [] },
+    });
+    const built = makeGame('game-alpha', 'Alpha', '2026-07-28T13:00:00.000Z');
+    let finish;
+    games.compileGameAssets.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    games.getGame.mockResolvedValue(built);
+    renderAt('/game/game-alpha');
+    const build = await screen.findByRole('button', { name: /build & verify/i });
+    const before = games.getGameIntegrity.mock.calls.length;
+    fireEvent.click(build);
+    live.rows = [built];
+    await push({ id: 'game-alpha', change: 'updated' });
+    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await act(async () => { finish({ created: true, version: 1 }); });
+    await waitFor(() => expect(games.getGame).toHaveBeenCalled());
+    await act(async () => {});
+    expect(games.getGameIntegrity.mock.calls.length - before).toBe(1);
+  });
+
+  it('shows no error toast for a request that fails after the game was deleted elsewhere', async () => {
+    const error = vi.spyOn(toast, 'error');
+    const info = vi.spyOn(toast, 'info');
+    live.rows = [withMusic('game-alpha', 'Alpha', 'game/a.ogg', '2026-07-28T12:00:00.000Z')];
+    let fail;
+    games.unbindGameMusic.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    renderAt('/game/game-alpha?gameTab=assets');
+    fireEvent.click(await screen.findByRole('button', { name: /^Unbind/ }));
+    await waitFor(() => expect(games.unbindGameMusic).toHaveBeenCalled());
+    expect(games.unbindGameMusic.mock.calls[0].at(-1)).toEqual({ silent: true });
+    live.rows = [];
+    await push({ id: 'game-alpha', change: 'deleted' });
+    expect(await screen.findByText('Create a Game workspace')).toBeInTheDocument();
+    await act(async () => { fail(Object.assign(new Error('Game not found'), { status: 404 })); });
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('still reports a failed write with the server message while the game is open', async () => {
+    const error = vi.spyOn(toast, 'error');
+    live.rows = [withMusic('game-alpha', 'Alpha', 'game/a.ogg', '2026-07-28T12:00:00.000Z')];
+    games.unbindGameMusic.mockRejectedValueOnce(new Error('Binding is locked'));
+    renderAt('/game/game-alpha?gameTab=assets');
+    fireEvent.click(await screen.findByRole('button', { name: /^Unbind/ }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Binding is locked'));
+  });
 });

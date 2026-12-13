@@ -100,6 +100,9 @@ export default function Game() {
   // ahead of the DELETE response does not also announce an outside deletion.
   const deletingId = useRef(null);
   const refreshGamesRef = useRef(null);
+  // Mirror of `busy`: while this page runs a write it re-checks integrity itself,
+  // so the write's own echo event must not start a second hash of every asset.
+  const busyRef = useRef('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -155,6 +158,8 @@ export default function Game() {
     refreshIntegrity();
   }, [refreshIntegrity]);
 
+  busyRef.current = busy;
+
   const leaveDeletedGame = (gameId) => {
     if (routeGameId.current !== gameId || deletingId.current === gameId) return;
     routeGameId.current = undefined;
@@ -182,7 +187,7 @@ export default function Game() {
       return;
     }
     setGames(rows);
-    if (after && before?.updatedAt !== after.updatedAt) refreshIntegrity();
+    if (after && !busyRef.current && before?.updatedAt !== after.updatedAt) refreshIntegrity();
   }, [refreshIntegrity]);
   refreshGamesRef.current = refreshGames;
 
@@ -209,6 +214,12 @@ export default function Game() {
   const setCompileError = (message) => setCompileErrorFor(message ? { gameId: game?.id, message } : null);
   const compileError = compileErrorFor && compileErrorFor.gameId === id ? compileErrorFor.message : '';
 
+  // A request still in flight for a Game the page already left (deleted elsewhere)
+  // fails with a 404 that the "deleted elsewhere" notice has already explained.
+  const reportFailure = (target, text) => {
+    if (routeGameId.current === target) toast.error(text);
+  };
+
   const renameGame = async (value) => {
     const next = value.trim();
     if (!game || !next || next === game.name) return;
@@ -219,7 +230,7 @@ export default function Game() {
       .catch((error) => { message = error?.message || 'Rename failed'; return null; });
     setBusy('');
     if (updated) replaceGame(updated);
-    else toast.error(`Could not rename the Game: ${message}`);
+    else reportFailure(target, `Could not rename the Game: ${message}`);
   };
   const nameDraft = useFieldDraft(game?.name, renameGame);
   const resetNameDraft = nameDraft.reset;
@@ -285,9 +296,12 @@ export default function Game() {
   };
 
   const mutate = async (key, action, successMessage) => {
+    const target = game?.id;
+    let message = '';
     setBusy(key);
-    const updated = await action().catch(() => null);
+    const updated = await action().catch((error) => { message = error?.message || 'The change failed'; return null; });
     setBusy('');
+    if (!updated) reportFailure(target, message);
     if (!updated) return false;
     replaceGame(updated);
     setCompileError('');
@@ -337,9 +351,15 @@ export default function Game() {
 
   const feedback = async (payload) => {
     setBusy('feedback');
-    const result = await requestGameFeedback(game.id, payload).catch(() => null);
+    const target = game.id;
+    let message = '';
+    const result = await requestGameFeedback(target, payload, silent)
+      .catch((error) => { message = error?.message || 'Feedback request failed'; return null; });
     setBusy('');
-    if (!result?.game) return false;
+    if (!result?.game) {
+      if (!result) reportFailure(target, message);
+      return false;
+    }
     replaceGame(result.game);
     toast.success('Feedback added');
     return true;
@@ -347,9 +367,15 @@ export default function Game() {
 
   const publishArtwork = async (bindingId) => {
     setBusy(`artwork-publish-${bindingId}`);
-    const result = await publishGameArtwork(game.id, bindingId, {}).catch(() => null);
+    const target = game.id;
+    let message = '';
+    const result = await publishGameArtwork(target, bindingId, {}, silent)
+      .catch((error) => { message = error?.message || 'Artwork publish failed'; return null; });
     setBusy('');
-    if (!result?.game) return false;
+    if (!result?.game) {
+      if (!result) reportFailure(target, message);
+      return false;
+    }
     replaceGame(result.game);
     setCompileError('');
     await refreshIntegrity();
@@ -643,32 +669,32 @@ export default function Game() {
                 onRetryGallery={retryGallery}
                 integrity={integrity}
                 busy={bindingBusy}
-                onBindSprite={(spriteId) => mutate('bind-sprite', () => bindGameSprite(game.id, spriteId), 'Sprite bound')}
-                onUnbindSprite={(spriteId) => mutate('unbind-sprite', () => unbindGameSprite(game.id, spriteId), 'Sprite unbound')}
-                onBindMusic={(trackId) => mutate('bind-music', () => bindGameMusic(game.id, trackId), 'Music bound')}
+                onBindSprite={(spriteId) => mutate('bind-sprite', () => bindGameSprite(game.id, spriteId, silent), 'Sprite bound')}
+                onUnbindSprite={(spriteId) => mutate('unbind-sprite', () => unbindGameSprite(game.id, spriteId, silent), 'Sprite unbound')}
+                onBindMusic={(trackId) => mutate('bind-music', () => bindGameMusic(game.id, trackId, silent), 'Music bound')}
                 onUpdateMusic={(bindingId, patch) => mutate(
                   `music-update-${bindingId}`,
-                  () => updateGameMusic(game.id, bindingId, patch),
+                  () => updateGameMusic(game.id, bindingId, patch, silent),
                   'Music destination saved',
                 )}
                 onPublishMusic={publishMusic}
                 musicOverwriteFor={musicOverwrite}
                 onDismissMusicOverwrite={() => setMusicOverwrite(null)}
-                onUnbindMusic={(bindingId) => mutate('unbind-music', () => unbindGameMusic(game.id, bindingId), 'Music unbound')}
+                onUnbindMusic={(bindingId) => mutate('unbind-music', () => unbindGameMusic(game.id, bindingId, silent), 'Music unbound')}
                 onBindArtwork={(binding) => mutate(
                   'bind-artwork',
-                  () => bindGameArtwork(game.id, binding),
+                  () => bindGameArtwork(game.id, binding, silent),
                   'Artwork bound',
                 )}
                 onUpdateArtwork={(bindingId, patch) => mutate(
                   `artwork-update-${bindingId}`,
-                  () => updateGameArtwork(game.id, bindingId, patch),
+                  () => updateGameArtwork(game.id, bindingId, patch, silent),
                   'Artwork details saved',
                 )}
                 onPublishArtwork={publishArtwork}
                 onUnbindArtwork={(bindingId) => mutate(
                   'unbind-artwork',
-                  () => unbindGameArtwork(game.id, bindingId),
+                  () => unbindGameArtwork(game.id, bindingId, silent),
                   'Artwork unbound',
                 )}
               />

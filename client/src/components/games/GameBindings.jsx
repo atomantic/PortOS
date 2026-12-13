@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import {
   AlertTriangle,
@@ -141,6 +141,29 @@ function BindingRow({
   );
 }
 
+// Draft of one persisted field. A re-read adopts the new persisted value only
+// while the draft is still clean (equals the last persisted value, or is the
+// persisted value just saved); typed text survives an edit made elsewhere.
+// A different binding (`resetKey`) always starts fresh.
+function usePersistedDraft(persisted, resetKey) {
+  const [draft, setDraft] = useState(persisted);
+  const last = useRef(persisted);
+  const key = useRef(resetKey);
+  useEffect(() => {
+    if (key.current !== resetKey) {
+      key.current = resetKey;
+      last.current = persisted;
+      setDraft(persisted);
+      return;
+    }
+    if (last.current === persisted) return;
+    const previous = last.current;
+    last.current = persisted;
+    setDraft((current) => (current === previous || current.trim() === persisted ? persisted : current));
+  }, [resetKey, persisted]);
+  return [draft, setDraft];
+}
+
 // Music rows mirror the artwork publish UX (editable repo destination, publish
 // behind saved details, published/pending pill) in the compact row layout the
 // music list uses. A destination-less binding (created before the publish lane
@@ -158,14 +181,9 @@ function MusicBindingRow({
   onUnbind,
   onDismissOverwrite,
 }) {
-  const [destinationPath, setDestinationPath] = useState(binding.destinationPath || '');
-  // Key on the persisted VALUE, not the binding object: every mutation on this
-  // page mints a fresh `game` (and so a fresh `binding`), so depending on the
-  // object reset this input on unrelated saves — silently discarding a
-  // destination the user was mid-way through typing.
-  useEffect(() => {
-    setDestinationPath(binding.destinationPath || '');
-  }, [binding.id, binding.destinationPath]);
+  // Keyed on the persisted VALUE, not the binding object: every mutation on
+  // this page mints a fresh `binding`, and a pushed re-read can change it too.
+  const [destinationPath, setDestinationPath] = usePersistedDraft(binding.destinationPath || '', binding.id);
   const dirty = destinationPath.trim() !== (binding.destinationPath || '');
   const publicationCurrent = health?.publicationStatus === 'current';
   const { Icon, className } = healthTone(health);
@@ -338,15 +356,10 @@ function ArtworkCard({
   onPublish,
   onUnbind,
 }) {
-  const [label, setLabel] = useState(binding.label || '');
-  const [role, setRole] = useState(binding.role || '');
-  const [destinationPath, setDestinationPath] = useState(binding.destinationPath || '');
-  // Persisted values, not the object — same trap as the music row above.
-  useEffect(() => {
-    setLabel(binding.label || '');
-    setRole(binding.role || '');
-    setDestinationPath(binding.destinationPath || '');
-  }, [binding.id, binding.label, binding.role, binding.destinationPath]);
+  // Per field, so a change made elsewhere to one field leaves edits to the others alone.
+  const [label, setLabel] = usePersistedDraft(binding.label || '', binding.id);
+  const [role, setRole] = usePersistedDraft(binding.role || '', binding.id);
+  const [destinationPath, setDestinationPath] = usePersistedDraft(binding.destinationPath || '', binding.id);
   const dirty = (label || '').trim() !== (binding.label || '')
     || role !== binding.role
     || (destinationPath || '').trim() !== (binding.destinationPath || '');
