@@ -100,6 +100,8 @@ function normalizeAnalyteName(name) {
   const abbreviationMap = {
     'ldl cholesterol': 'ldl',
     'hdl cholesterol': 'hdl',
+    // MeatSpace's blood-test form stores total cholesterol under the bare key `cholesterol`.
+    'cholesterol': 'total_cholesterol',
     'total cholesterol': 'total_cholesterol',
     'cholesterol total': 'total_cholesterol',
     'triglycerides': 'triglycerides',
@@ -210,13 +212,19 @@ export async function getGenomeHealthCorrelations() {
   // Filter out not_found markers
   const activeMarkers = Object.values(savedMarkers).filter(m => m.status !== 'not_found');
 
-  // Fetch blood test data in parallel (fail gracefully)
+  // A failed blood-test read is reported as `failed`, never folded into `none`:
+  // the tab must not tell a user with blood tests that none are on record.
   let bloodValues = new Map();
-  let hasBloodData = false;
-  const bloodData = await getBloodTests().catch(() => null);
-  if (bloodData?.tests?.length) {
-    bloodValues = getLatestBloodValues(bloodData.tests);
-    hasBloodData = true;
+  let bloodTestsStatus = 'none';
+  try {
+    const bloodData = await getBloodTests();
+    if (bloodData?.tests?.length) {
+      bloodValues = getLatestBloodValues(bloodData.tests);
+      bloodTestsStatus = 'ok';
+    }
+  } catch (err) {
+    bloodTestsStatus = 'failed';
+    console.warn(`⚠️ Insights could not read blood tests: ${err.message}`);
   }
 
   // Group markers by category
@@ -271,6 +279,7 @@ export async function getGenomeHealthCorrelations() {
         description: marker.description,
         implications: marker.implications,
         confidence,
+        bloodLinked: mappedAnalytes.length > 0,
         matchedBloodValues,
         references: marker.references ?? []
       };
@@ -288,7 +297,7 @@ export async function getGenomeHealthCorrelations() {
 
   // Determine sources
   const sources = ['23andMe'];
-  if (hasBloodData) sources.push('Blood Tests');
+  if (bloodTestsStatus === 'ok') sources.push('Blood Tests');
 
   // Check for Apple Health data availability
   const today = await userLocalToday();
@@ -296,13 +305,13 @@ export async function getGenomeHealthCorrelations() {
   if (hasAppleHealthData(appleHealthData?.dailyData)) sources.push('Apple Health');
 
   const totalMarkers = Object.values(savedMarkers).length;
-  const matchedMarkers = activeMarkers.length;
 
   return {
     available: true,
     categories,
     totalMarkers,
-    matchedMarkers,
+    foundMarkers: activeMarkers.length,
+    bloodTestsStatus,
     sources
   };
 }
@@ -315,18 +324,27 @@ function normalizeThemes(entries) {
   });
 }
 
+/** Taste sections with a generated summary: the only input theme generation reads. */
+async function getCompletedTasteSections() {
+  const tasteProfile = await getTasteProfile();
+  return (tasteProfile?.sections ?? []).filter(s => s.summary);
+}
+
 /**
- * INS-02: Return cached taste-identity themes (no generation).
- * Returns { available: false, reason: 'not_generated' } if no usable cache exists.
+ * INS-02: Return cached taste-identity themes (no generation, disk-only).
+ * Returns { available: false, reason: 'no_taste_data' } when nothing is cached and
+ * no taste section is completed, else { reason: 'not_generated' } when only the
+ * generation is missing.
  */
 export async function getThemeAnalysis() {
   // Cache: explicit generation replaces themes entirely from authoritative source records.
   const cached = await readJSONFile(THEMES_FILE, null);
   const themes = normalizeThemes(cached?.themes);
-  if (!themes.length) {
-    return { available: false, reason: 'not_generated' };
+  if (themes.length) return { ...cached, themes, available: true };
+  if (!(await getCompletedTasteSections()).length) {
+    return { available: false, reason: 'no_taste_data' };
   }
-  return { ...cached, themes, available: true };
+  return { available: false, reason: 'not_generated' };
 }
 
 /**
@@ -341,9 +359,7 @@ export async function getThemeAnalysis() {
  * @param {string} [model] - Optional model override
  */
 export async function generateThemeAnalysis(providerId, model) {
-  const tasteProfile = await getTasteProfile();
-
-  const completedSections = (tasteProfile?.sections ?? []).filter(s => s.summary);
+  const completedSections = await getCompletedTasteSections();
   if (!completedSections.length) {
     return { available: false, reason: 'no_taste_data' };
   }

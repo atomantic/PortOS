@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useInsightGeneration } from './useInsightGeneration.js';
 import { useInsightRead } from './useInsightRead.js';
+import InsightModelPicker, { useInsightModelChoice } from './InsightModelPicker.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import { RefreshCw, GitCompare } from '../icons';
 import { getInsightNarrative, refreshInsightNarrative } from '../../services/apiSystem.js';
@@ -11,13 +12,15 @@ export default function CrossDomainTab() {
   const { data, setData, error, loading, reload } = useInsightRead(getInsightNarrative);
   const [showDiff, setShowDiff] = useState(false);
 
+  const choice = useInsightModelChoice();
   const [handleRefresh, refreshing] = useInsightGeneration(
     refreshInsightNarrative,
     (result) => {
       setData(result);
       setShowDiff(false);
     },
-    'Failed to analyze cross-domain patterns'
+    'Failed to analyze cross-domain patterns',
+    choice
   );
 
   if (loading) {
@@ -44,6 +47,9 @@ export default function CrossDomainTab() {
         <p className="text-gray-500 text-xs max-w-sm mb-6">
           Generating one reads across all your data — genome health correlations, taste identity themes, and biometric trends — and synthesizes a unified personal narrative.
         </p>
+        <div className="mb-4">
+          <InsightModelPicker choice={choice} disabled={refreshing} />
+        </div>
         <button
           onClick={handleRefresh}
           disabled={refreshing}
@@ -72,7 +78,8 @@ export default function CrossDomainTab() {
             <span className="text-xs text-gray-700 bg-gray-800 px-2 py-0.5 rounded">{data.model}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <InsightModelPicker choice={choice} disabled={refreshing} />
           {hasPrevious && !refreshing && (
             <button
               onClick={() => setShowDiff(prev => !prev)}

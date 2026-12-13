@@ -13,9 +13,13 @@ function generationFailureMessage(reason) {
   }
 }
 
-export function useInsightGeneration(generate, onSuccess, errorMessage) {
+/**
+ * `choice` is the `useInsightModelChoice()` result for this control; omitted, the
+ * server uses the active provider's default model.
+ */
+export function useInsightGeneration(generate, onSuccess, errorMessage, choice) {
   return useAsyncAction(async () => {
-    const result = await generate(undefined, undefined, { silent: true });
+    const result = await generate(choice?.providerId, choice?.model, { silent: true });
     if (result?.available !== true) {
       throw new Error(generationFailureMessage(result?.reason) || errorMessage);
     }
