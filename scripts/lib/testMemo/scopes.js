@@ -10,7 +10,6 @@ import {
   ARRAY_ITERATORS, ARRAY_MATCHERS, ARRAY_READS, BEFORE_FUNCTION_EXPRESSION, BLOCK_KEYWORDS, COMPARING_MATCHERS,
   ELEMENT_CALLBACKS, ELEMENT_PRESERVING, FS_MODULES, OPERAND_KEYWORDS, READDIR_CALLEES,
 } from './constants.js';
-import { evaluate, importedConstant } from './evaluator.js';
 import {
   DB_MIGRATION_LISTED, LISTED, LISTED_NAME, MIGRATION_LISTED, isGuardModule, isListedDomain, isVariableText, normalizeRel, variableCombinations,
 } from './pathValues.js';
@@ -29,10 +28,11 @@ import { OPENERS, assignsAt, boundNames, enclosingOpen, expressionEnd, groupsAt,
  * `for…of` over one. Anything else is null, and a path built from it has no
  * bound (`UNBOUNDED`).
  */
-export function createScopes(ctx) {
+export function createScopes(ctx, ops) {
   const arrays = tokenArrays(ctx.tokens, ctx.match);
   const s = {
     ctx,
+    ops,
     arrays,
     binders: new Map(), // name -> Binder[]
     declared: new Map(), // name -> source offsets of const/let/var/function/class declarations
@@ -72,7 +72,11 @@ export function createScopes(ctx) {
 }
 
 /** The file's scope analysis, built on first use and shared by every copy of its evaluation context. */
-export const scopesOf = (ctx) => (ctx.shared.scopes ??= createScopes(ctx.shared.root));
+export const scopesOf = (ctx, ops) => {
+  const scopes = (ctx.shared.scopes ??= createScopes(ctx.shared.root, ops));
+  if (ops) scopes.ops = ops;
+  return scopes;
+};
 
 // ---------------------------------------------------------------------------
 // Binders: parameters, loop variables and declarations.
@@ -518,7 +522,7 @@ function literalElements(s, arr, m, open) {
   for (const [a, b] of listRanges(arr, m, open)) {
     // `['f0', , 'f1']`: the empty slot is `undefined` to whatever iterates the array.
     if (a === b) return null;
-    const { value, end } = evaluate(arr, m, a, s.ctx);
+    const { value, end } = s.ops.evaluate(arr, m, a, s.ctx);
     if (value.k !== 'str' || end !== b) return null;
     domain.push(value.v);
   }
@@ -596,7 +600,7 @@ function arrayBinding(s, token, depth) {
   if (binderAt(s, name, token.i) !== null) return null;
   // A frozen array another module exports (`literalExports`): nothing can add to it.
   if (start === undefined) {
-    const imported = importedConstant(name, ctx, (other) => shadowed(s, other));
+    const imported = s.ops.importedConstant(name, ctx, (other) => shadowed(s, other));
     return imported?.k === 'array' ? imported.values : null;
   }
   // One declaration of the name in the whole file: an inner `const { NAMES } = row` would be another array.
@@ -711,13 +715,13 @@ function argumentDomain(s, arr, m, open, index) {
   const range = argumentRange(arr, m, open, index);
   if (range === null) return null;
   const [from, to] = range;
-  const { value, end } = evaluate(arr, m, from, s.ctx);
+  const { value, end } = s.ops.evaluate(arr, m, from, s.ctx);
   if (end !== to) return null;
   if (value.k === 'str') return [value.v];
   // A listed name passed on unchanged.
   if (value === LISTED_NAME) return LISTED;
   // Text built from other resolved variables (`read(\`${stem}.json\`)`): one value per combination of theirs.
-  const texts = isVariableText(value) ? variableCombinations(value.vars)?.map((chosen) => evaluate(arr, m, from, { ...s.ctx, overrides: chosen, bindingValues: new Map(), resolving: new Set() }).value) : null;
+  const texts = isVariableText(value) ? variableCombinations(value.vars)?.map((chosen) => s.ops.evaluate(arr, m, from, { ...s.ctx, overrides: chosen, bindingValues: new Map(), resolving: new Set() }).value) : null;
   return texts?.every((text) => text.k === 'str') ? texts.map((text) => text.v) : null;
 }
 
@@ -773,7 +777,7 @@ function callSitePath(s, nameToken, index, prop = null, fallback = null) {
     let value = fallback !== null && omitsArgument(arr, m, at + 1, index, prop, range) ? fallback : null;
     if (value === null) {
       if (expr === null) return null;
-      const evaluated = evaluate(arr, m, expr[0], s.ctx);
+      const evaluated = s.ops.evaluate(arr, m, expr[0], s.ctx);
       if (evaluated.end !== expr[1] || evaluated.value.k !== 'path' || evaluated.value.partial) return null;
       value = evaluated.value;
     }
@@ -832,7 +836,7 @@ function pathOf(s, binder) {
   if (!settled(s, binder)) return null;
   let fallback = null;
   if (binder.defaultExpr !== undefined) {
-    const { value, end } = evaluate(binder.defaultExpr.arr, binder.defaultExpr.m, binder.defaultExpr.from, s.ctx);
+    const { value, end } = s.ops.evaluate(binder.defaultExpr.arr, binder.defaultExpr.m, binder.defaultExpr.from, s.ctx);
     if (end === binder.defaultExpr.to && value.k === 'path' && !value.partial && !value.unfollowed) fallback = value;
   }
   binder.fallback = fallback;
