@@ -143,7 +143,7 @@ describe('LearningTab — Requires Approval controls', () => {
     await user.click(screen.getByRole('button', { name: 'Reset and resolve all' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-    expect(toast.success.mock.calls[0][0]).toMatch(/Marked 1 task type resolved.*\(1 failed\)/);
+    expect(toast.success.mock.calls[0][0]).toMatch(/Marked 1 task type resolved.*\(1 failed: Example reset failed\)/);
     expect(toast.error).not.toHaveBeenCalled();
   });
 

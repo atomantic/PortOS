@@ -297,6 +297,15 @@ describe('RunsTab ?run= deep link', () => {
     expect(screen.getByRole('link', { name: 'View task' })).toHaveAttribute('href', '/cos/tasks?task=sys-task-1&source=internal');
   });
 
+  it('shows the top-level suggested fix stored on a failed cos-agent run', async () => {
+    api.getRuns.mockResolvedValue({ runs: [
+      { ...RUNS[0], id: 'agent-failed', source: 'cos-agent', success: false, error: 'Agent run failed', suggestedFix: 'Check the agent provider configuration.', exitCode: 1 },
+    ] });
+    renderTab('/cos/runs');
+
+    expect(await screen.findByRole('note')).toHaveTextContent(/Check the agent provider configuration/);
+  });
+
   it('shows each execution state and complete failure guidance before optional diagnostics', async () => {
     const error = 'The provider could not start after checking the configured connection and model.\nChoose an available model for this service.';
     const suggestedFix = 'Open AI Services and reconnect the provider before resuming.';

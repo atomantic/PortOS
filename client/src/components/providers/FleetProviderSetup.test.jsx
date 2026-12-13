@@ -214,6 +214,20 @@ describe('FleetProviderSetup', () => {
     expect(screen.queryByText(/Could not read this machine's model host status/)).not.toBeInTheDocument();
   });
 
+  it('drops the status-read error once an endpoint is typed by hand', async () => {
+    api.getFleetLlmHost.mockRejectedValueOnce(new Error('status read failed'));
+
+    render(
+      <MemoryRouter initialEntries={['/ai/fleet?fleetStep=client&selfHost=1']}>
+        <FleetProviderSetup onClose={() => {}} onCreate={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    await screen.findByText(/Could not read this machine's model host status/);
+    fireEvent.change(screen.getByLabelText('GPU host endpoint'), { target: { value: 'http://192.0.2.10:18022/v1' } });
+    expect(screen.queryByText(/Could not read this machine's model host status/)).not.toBeInTheDocument();
+  });
+
   it('updates an existing provider in place instead of creating a new one when repointing', async () => {
     const onUpdate = vi.fn().mockResolvedValue({});
     const onCreate = vi.fn();

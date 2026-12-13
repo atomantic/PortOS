@@ -98,6 +98,35 @@ beforeEach(() => {
 });
 
 describe('MemoryTab graph filters', () => {
+  it('rereads the approval queue when a row is approved while Load more is in flight', async () => {
+    const records = Array.from({ length: 73 }, (_, index) => ({
+      ...pending, id: `synthetic-pending-${index}`, summary: `Pending ${index + 1}`,
+    }));
+    let live = records;
+    const page = deferred();
+    let held = false;
+    getMemories.mockImplementation(async ({ status, offset = 0, limit }) => {
+      if (!status) return pageOf([]);
+      if (offset > 0 && !held) {
+        held = true;
+        await page.promise;
+      }
+      return { memories: live.slice(offset, offset + limit), total: live.length };
+    });
+    approveMemory.mockResolvedValue({ ...pending, status: 'active' });
+
+    renderTab();
+    await screen.findByText('Pending Approval (73)');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more pending (showing 50 of 73)' }));
+    live = records.slice(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve memory: Pending 1' }));
+    await waitFor(() => expect(approveMemory).toHaveBeenCalled());
+    await act(async () => page.resolve());
+
+    expect(await screen.findByText('Pending Approval (72)')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Load more pending (showing 50 of 72)' })).toBeInTheDocument();
+  });
+
   it('shows the true pending total and loads the rest of the approval queue', async () => {
     const records = Array.from({ length: 73 }, (_, index) => ({
       ...pending, id: `synthetic-pending-${index}`, summary: `Pending ${index + 1}`,
