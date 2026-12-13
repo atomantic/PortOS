@@ -725,6 +725,16 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate agent aggregates after deletion or cleanup.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'cos:briefing:changed': {
+    direction: 'server-to-client',
+    summary: 'A daily briefing was saved for a date; reload the Briefing tab.',
+    payloadSchema: {
+      type: 'object',
+      properties: { date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
+      required: ['date'],
+      additionalProperties: false,
+    },
+  },
   'cos:learning:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate learning aggregates and upcoming estimates after persistence.',

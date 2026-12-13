@@ -138,6 +138,8 @@ export function setupCosBridge(subscribers) {
     });
   }
 
+  cosEvents.on('briefing:saved', (data) => broadcastToCos('cos:briefing:changed', { date: data?.date }));
+
   cosEvents.on('jobs:incidents-changed', (data) => broadcastToCos('cos:jobs:incidents-changed', { jobId: data?.jobId }));
 
   // Agent events carry a whole agent RECORD, and every consumer — the CoS

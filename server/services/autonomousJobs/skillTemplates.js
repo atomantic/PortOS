@@ -99,7 +99,7 @@ function buildBriefingConfigInstructions(config) {
   }
   if (config.dailyImage) {
     parts.push(
-      '- Generate a "Daily Image" to accompany the briefing by calling POST /api/image-gen/generate with a creative prompt related to today\'s theme or focus areas. Use a cyberpunk or futuristic aesthetic. Include the resulting image path in the briefing. If the image gen API is unavailable (GET /api/image-gen/status returns connected: false), skip this section silently.'
+      '- Generate a "Daily Image" to accompany the briefing by calling POST /api/image-gen/generate with a creative prompt related to today\'s theme or focus areas. Use a cyberpunk or futuristic aesthetic. Include the image in the briefing as a markdown image line, `![Daily Image](<path>)`, using the exact path the generate call returned. If the image gen API is unavailable (GET /api/image-gen/status returns connected: false), skip this section silently.'
     )
   }
 

@@ -24,6 +24,8 @@ vi.mock('../services/cos/cosState.js', async (importOriginal) => ({
 }));
 
 const { default: router } = await import('./cosReportRoutes.js');
+const { cosEvents } = await import('../services/cos/cosEvents.js');
+const { getTodaysBriefing } = await import('../services/cos/cosReports.js');
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -57,5 +59,29 @@ describe('PUT /api/cos/briefings/:date', () => {
     const res = await request(app).put('/api/cos/briefings/2026-12-14').send(body);
     expect(res.status).toBe(400);
     expect(readdirSync(reportsDir)).not.toContain('2026-12-14-briefing.md');
+  });
+
+  it('announces a save so an open Briefing tab reloads, and not a refused one', async () => {
+    const saved = vi.fn();
+    cosEvents.on('briefing:saved', saved);
+    await request(app).put('/api/cos/briefings/2026-12-15').send({ content: '' });
+    expect(saved).not.toHaveBeenCalled();
+    await request(app).put('/api/cos/briefings/2026-12-15').send({ content: '# Ok' });
+    expect(saved).toHaveBeenCalledWith({ date: '2026-12-15' });
+    cosEvents.off('briefing:saved', saved);
+  });
+});
+
+describe('getTodaysBriefing across local midnight', () => {
+  it('finds a briefing saved under the day the run started, then the day it finished', async () => {
+    await request(app).put('/api/cos/briefings/2031-03-10').send({ content: '# Started the day before' });
+    const started = new Date('2031-03-10T12:00:00Z');
+    const finished = new Date('2031-03-11T12:00:00Z');
+    expect((await getTodaysBriefing({ startedAt: started.getTime(), now: finished }))?.date).toBe('2031-03-10');
+    expect(await getTodaysBriefing({ now: finished })).toBeNull();
+
+    await request(app).put('/api/cos/briefings/2031-03-11').send({ content: '# Finish day' });
+    expect((await getTodaysBriefing({ startedAt: started.toISOString(), now: finished }))?.date).toBe('2031-03-10');
+    expect((await getTodaysBriefing({ now: finished }))?.date).toBe('2031-03-11');
   });
 });

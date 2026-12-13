@@ -928,7 +928,7 @@ export async function init() {
     if (agent?.metadata?.jobId === 'job-daily-briefing' && agent?.result?.success) {
       import('./cosReports.js')
         .then(async ({ getTodaysBriefing, getBriefingImageAttachments }) => {
-          const briefing = await getTodaysBriefing();
+          const briefing = await getTodaysBriefing({ startedAt: agent.startedAt });
           if (!briefing) {
             console.log(`📋 Daily briefing run ${agent.id} finished without a saved briefing, so no ready notification`);
             return null;

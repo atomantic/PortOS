@@ -8,6 +8,7 @@
 import { readFile, readdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { atomicWrite } from '../../lib/fileCore.js';
+import { cosEvents } from './cosEvents.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { join } from 'path';
 import { loadState, ensureDirectories, REPORTS_DIR, isDaemonRunning } from './cosState.js';
@@ -110,6 +111,7 @@ const withBriefingWriteLock = createMutex();
 export async function saveBriefing(date, content) {
   await ensureDirectories();
   await withBriefingWriteLock(() => atomicWrite(join(REPORTS_DIR, `${date}-briefing.md`), content));
+  cosEvents.emit('briefing:saved', { date });
   return { date, content };
 }
 
@@ -125,12 +127,20 @@ export async function getBriefing(date) {
 }
 
 /**
- * Today's briefing in the user's timezone, or null when none with content was saved.
+ * The briefing a Daily Briefing run saved, in the user's timezone, or null when none with content
+ * exists. The agent saves under the day it read when the run STARTED, so a run that crosses local
+ * midnight is checked under the start day first, then the finish day. Pass the run's start time.
  * The one check "briefing ready" and the job's incident record both depend on.
  */
-export async function getTodaysBriefing() {
-  const briefing = await getBriefing(todayInTimezone(await getUserTimezone()));
-  return briefing?.content?.trim() ? briefing : null;
+export async function getTodaysBriefing({ startedAt = null, now = new Date() } = {}) {
+  const timezone = await getUserTimezone();
+  const started = startedAt ? new Date(startedAt) : null;
+  const days = [started && !Number.isNaN(started.getTime()) ? todayInTimezone(timezone, started) : null, todayInTimezone(timezone, now)];
+  for (const day of new Set(days.filter(Boolean))) {
+    const briefing = await getBriefing(day);
+    if (briefing?.content?.trim()) return briefing;
+  }
+  return null;
 }
 
 /**
