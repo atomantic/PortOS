@@ -1615,6 +1615,32 @@ describe('transcripts last written before the run window are not read (#17368)',
   });
 });
 
+describe('workspace-less Antigravity transcripts (#22882)', () => {
+  const agy = { workspacePath: WORKSPACE, ...RUN_WINDOW, family: 'agy' };
+  const writeUnlogged = async (conversationId, content) => {
+    const dir = join(home, '.gemini', 'antigravity-cli', 'brain', conversationId, '.system_generated', 'logs');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'transcript.jsonl'), agyStepLine({ index: 0, type: 'USER_INPUT', createdAt: '2026-07-01T10:10:00.000Z', content }));
+  };
+
+  it('never parses a transcript that does not name the workspace, and bills one that does', async () => {
+    await writeUnlogged('conv-unrelated', 'unrelated-transcript-marker');
+    await writeUnlogged('conv-matching', `read ${WORKSPACE}/README.md`);
+    const parse = vi.spyOn(JSON, 'parse');
+    const measured = await readMeasuredUsage({ ...agy, home });
+    const parsedTexts = parse.mock.calls.map(([text]) => String(text));
+    parse.mockRestore();
+    expect(measured).toMatchObject({ sessions: 1, source: 'estimate' });
+    expect(parsedTexts.some((text) => text.includes('unrelated-transcript-marker'))).toBe(false);
+  });
+
+  it('bills overlapping reads of one transcript once', async () => {
+    await writeUnlogged('conv-matching', `read ${WORKSPACE}/README.md`);
+    const results = await Promise.all([readMeasuredUsage({ ...agy, home }), readMeasuredUsage({ ...agy, home })]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
 describe('resolveFamilyProvider', () => {
   it('prefers a cli record over a tui one and never an api one', () => {
     const providers = [

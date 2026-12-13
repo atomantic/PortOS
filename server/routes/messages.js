@@ -263,6 +263,9 @@ router.post('/drafts/generate', asyncHandler(async (req, res) => {
   if (!account) throw new ServerError('Account not found', { status: 404 });
 
   requireNonGoogleWorkspaceSource(account.type);
+  if (account.canSend === false) {
+    throw new ServerError("Sending from this account isn't supported yet, so no reply draft was generated", { status: 501, code: 'SEND_NOT_SUPPORTED' });
+  }
   // Fetch the required original message to build the AI reply.
   let to = [];
   let subject = '';
@@ -284,6 +287,7 @@ router.post('/drafts/generate', asyncHandler(async (req, res) => {
     threadMessages = await messageSync.getThread(data.accountId, data.threadId).catch(() => null);
   }
   const aiResult = await generateReplyBody(originalMsg, data.instructions, {
+    source: MESSAGE_ACCOUNT_TRANSPORT[account.type]?.abuseGuardSource ?? null,
     useVoice: data.useVoice,
     threadMessages
   });

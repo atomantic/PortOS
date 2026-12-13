@@ -25,17 +25,40 @@ export const codexSpeedRepairId = (sessionId, day = null) => (
 
 const LEGACY_ROLLOUT_ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/i;
 
+const CODEX_SESSION_CLAIM_PREFIX = codexSessionClaimKey('');
+
+/**
+ * Index the legacy (raw-path or rollout-UUID) keys of high-water entries, so a
+ * pass over many sessions hashes each legacy UUID once. Canonical claim keys are
+ * skipped. Pass `index` to add entries merged into the map after it was built.
+ */
+export function indexLegacyCodexKeys(entries, index = { keys: new Set(), byId: new Map(), hashes: new Map() }) {
+  for (const [key] of entries) {
+    if (key.startsWith(CODEX_SESSION_CLAIM_PREFIX) || index.keys.has(key)) continue;
+    index.keys.add(key);
+    const legacyId = LEGACY_ROLLOUT_ID_RE.exec(key)?.[1];
+    if (!legacyId) continue;
+    let id = index.hashes.get(legacyId);
+    if (!id) index.hashes.set(legacyId, id = codexIdentityHash(legacyId));
+    const aliases = index.byId.get(id);
+    if (aliases) aliases.push(key);
+    else index.byId.set(id, [key]);
+  }
+  return index;
+}
+
 /**
  * Resolve a session's merged high-water boundary across its canonical claim key
- * and any legacy raw-path or rollout-UUID alias entries.
+ * and any legacy raw-path or rollout-UUID alias entries. `legacyIndex` must cover
+ * every non-canonical key in `highWater`.
  */
-export function resolveCodexBoundary(session, highWater, previous = highWater.get(codexSessionClaimKey(session.id))) {
+export function resolveCodexBoundary(session, highWater, previous = highWater.get(codexSessionClaimKey(session.id)), legacyIndex = indexLegacyCodexKeys(highWater)) {
   let billed = previous ?? null;
-  for (const [key, counts] of highWater) {
-    const legacyId = LEGACY_ROLLOUT_ID_RE.exec(key)?.[1];
-    if (session.paths?.includes(key) || (legacyId && codexIdentityHash(legacyId) === session.id)) {
-      billed = mergeCodexBoundary(billed, counts);
-    }
+  if (legacyIndex.keys.size === 0) return billed;
+  const paths = session.paths?.filter((path) => legacyIndex.keys.has(path)) ?? [];
+  // The boundary merge is a per-field maximum: order and repeats do not matter.
+  for (const key of [...paths, ...(legacyIndex.byId.get(session.id) ?? [])]) {
+    billed = mergeCodexBoundary(billed, highWater.get(key));
   }
   return billed;
 }

@@ -8,16 +8,15 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isAppleSilicon } from '../../lib/platform.js';
-import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import {
   DEFAULT_CLONE_MODEL,
   DEFAULT_DESIGN_MODEL,
   QWEN3_TTS_RUNNER_SCRIPT,
   QWEN3_TTS_MODELS_DIR,
   resolveQwen3Python,
+  runQwen3Child,
 } from './qwen3TtsRuntime.js';
 
 const QWEN3_DEFAULT_PRESETS = Object.freeze([
@@ -43,7 +42,9 @@ const QWEN3_DEFAULT_PRESETS = Object.freeze([
  * @returns {Promise<{ wav: Buffer, latencyMs: number, firstAudioMs: number, engine: 'qwen3-tts', modelRevision: string, effectiveControls: object }>}
  */
 export async function synthesizeQwen3(text, opts = {}, signal) {
+  signal?.throwIfAborted();
   const python = await resolveQwen3Python();
+  signal?.throwIfAborted();
   if (!python) {
     throw new ServerError('Qwen3-TTS runtime Python environment is not available', {
       status: 503,
@@ -101,33 +102,21 @@ export async function synthesizeQwen3(text, opts = {}, signal) {
   const tempOut = join(tempDir, 'speech.wav');
   try {
     args.push('--output-wav', tempOut);
-    const { stdout } = await new Promise((resolve, reject) => {
-      const child = spawn(python, args, safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), timeout: 5 * 60 * 1000, signal }));
-      let out = '';
-      let err = '';
-      let inputFailed = false;
-
-      child.stdout.on('data', (d) => { out = (out + d.toString()).slice(-8192); });
-      child.stderr.on('data', (d) => { err = (err + d.toString()).slice(-8192); });
-
-      child.on('close', (code) => {
-        if (code === 0 && !inputFailed) resolve({ stdout: out, stderr: err });
-        else {
-          let failure;
-          try { failure = JSON.parse(err.trim().split(/\r?\n/).at(-1)); } catch { /* Process failure without structured output. */ }
-          const unavailable = failure?.code === 'QWEN3_RUNTIME_UNAVAILABLE';
-          reject(new ServerError(unavailable ? 'Qwen3-TTS operation is unavailable for this runtime, model or control' : 'Qwen3-TTS model inference failed', {
-            status: unavailable ? 503 : 502,
-            code: unavailable ? 'QWEN3_RUNTIME_UNAVAILABLE' : 'QWEN3_SYNTHESIS_FAILED',
-          }));
-        }
-      });
-      child.on('error', reject);
-      // A runner that exits early can close the pipe before the write finishes.
-      // Let the close handler read any structured failure already in stderr.
-      child.stdin.on('error', () => { inputFailed = true; });
-      child.stdin.end(input);
+    const { code, stdout, stderr, inputFailed, timedOut } = await runQwen3Child(python, args, {
+      timeoutMs: 5 * 60 * 1000, signal, input, stdoutLimit: 8192,
     });
+    if (timedOut) {
+      throw new ServerError('Qwen3-TTS model inference timed out', { status: 504, code: 'QWEN3_SYNTHESIS_TIMEOUT' });
+    }
+    if (code !== 0 || inputFailed) {
+      let failure;
+      try { failure = JSON.parse(stderr.trim().split(/\r?\n/).at(-1)); } catch { /* Process failure without structured output. */ }
+      const unavailable = failure?.code === 'QWEN3_RUNTIME_UNAVAILABLE';
+      throw new ServerError(unavailable ? 'Qwen3-TTS operation is unavailable for this runtime, model or control' : 'Qwen3-TTS model inference failed', {
+        status: unavailable ? 503 : 502,
+        code: unavailable ? 'QWEN3_RUNTIME_UNAVAILABLE' : 'QWEN3_SYNTHESIS_FAILED',
+      });
+    }
 
     let result;
     try { result = JSON.parse(stdout.trim()); } catch { /* Invalid adapter output is never successful speech. */ }

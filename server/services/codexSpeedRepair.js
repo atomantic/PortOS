@@ -21,7 +21,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { mergeCodexBoundary, SPEED_LEDGER_FIELDS } from '../lib/usageFields.js';
 import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import { parseCodexRollout } from '../lib/provider/providerTranscriptUsage.js';
-import { codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
+import { codexSpeedRepairId, indexLegacyCodexKeys, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage } from './usage/usage.js';
 
 const INDEXING_PASSES = 20;
@@ -106,6 +106,7 @@ async function planCodexSpeedRepair({
   }
   const additions = [];
   const notes = [];
+  const legacyIndex = indexLegacyCodexKeys(highWater);
   if (inventory?.coverage?.issues?.indexing_pending) {
     notes.push('Codex speed repair read only part of the session archive. Unread sessions were left for the next reconcile.');
   }
@@ -117,7 +118,7 @@ async function planCodexSpeedRepair({
   for (const session of inventory?.sessions || []) {
     // A first full bill records this id once it has priced the whole session.
     if (known.has(codexSpeedRepairId(session.id))) continue;
-    const billed = resolveCodexBoundary(session, highWater);
+    const billed = resolveCodexBoundary(session, highWater, undefined, legacyIndex);
     // No high-water means the base tokens are not in the ledger.
     if (!billed) continue;
     let records = null;

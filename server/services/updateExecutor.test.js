@@ -31,7 +31,16 @@ import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';
 import { readFile, unlink } from 'fs/promises';
 import { getCurrentVersion, recordUpdateResult } from './updateChecker.js';
 import { createMaintenanceAdmission, maintenance } from '../lib/maintenanceAdmission.js';
-import { executeUpdate, launchUpdate } from './updateExecutor.js';
+import { launchUpdate } from './updateExecutor.js';
+
+// Awaits the whole update. onLaunched fires once after a successful spawn, never
+// for a refusal or a rejected spawn.
+async function executeUpdate(tag, emit, { onLaunched, ...options } = {}) {
+  const launch = await launchUpdate(tag, emit, options);
+  if (!launch.started) return launch.result;
+  onLaunched?.();
+  return launch.completion;
+}
 
 // The spawnDetached handle deliberately has NO unref (its launcher already
 // unref'd), so executeUpdate must never call one.

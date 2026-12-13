@@ -29,6 +29,9 @@ export async function omlxRelease({ platform = process.platform, arch = process.
   return RELEASES[major === 27 ? 26 : major] ?? null;
 }
 
+export const OMLX_UNSUPPORTED_REASON = 'Managed oMLX requires Apple Silicon and macOS 15, 26, or 27.';
+export const supportsOmlx = async (host) => Boolean(await omlxRelease(host));
+
 export const omlxRoot = () => join(PATHS.data, 'cache', 'runtimes', 'omlx');
 export const omlxData = (root = omlxRoot()) => join(root, 'state');
 const activeFile = (root) => join(root, 'active-version');

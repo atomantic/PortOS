@@ -93,6 +93,14 @@ describe('assemblePersistentMindContext', () => {
     expect(context.chars).toBeLessThanOrEqual(1_000);
   });
 
+  it('labels a partial bundle import even when no group finished', () => {
+    const events = [
+      event({ eventId: 'partial', sequence: 1, kind: 'mind.bundle.applied', data: { appliedGroups: [], importedMemoryCount: 1, partial: true } }),
+    ];
+    const context = assemblePersistentMindContext({ events });
+    expect(context.text).toContain('mind.bundle.applied: Partially applied an imported Mind Bundle (groups: none; memories imported: 1).');
+  });
+
   const history = [
     event({ eventId: 'e1', sequence: 1, kind: 'mind.message.accepted', text: 'First message' }),
     event({ eventId: 'e2', sequence: 2, kind: 'mind.message.accepted', turnId: 'turn-1', text: 'Earlier question' }),

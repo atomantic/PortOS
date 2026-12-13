@@ -67,6 +67,7 @@ export {
   REMOTE_CODE_REVIEW_TIMEOUT_CEILING_MS,
   REMOTE_CODE_REVIEW_TIMEOUT_DEFAULT_MS,
   getLocalCodeReviewTimeoutMs,
+  getLocalReviewerReachability,
   getProviderReviewCapability,
   getRemoteCodeReviewTimeoutMs,
   isLocalLlmReviewer,
