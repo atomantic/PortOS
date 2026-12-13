@@ -621,8 +621,14 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
     || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType) === 'do-release';
   // The same holds for every pull-request delivery: a claim or worktree-branch
   // run's local commit may never have been pushed, so retry on its resume pointer.
-  // Server-provisioned claim runs carry claim bindings instead of a worktreeBranch.
-  const pullRequestDelivery = Boolean(agentMetadata?.worktreeBranch) || hasClaimCheckoutBindings(agentMetadata);
+  // Server-provisioned claim runs carry claim registration instead of a
+  // worktreeBranch; a pinned claim has only claimBranch/claimSelectionPending
+  // until its branch binds.
+  const pullRequestDelivery = Boolean(agentMetadata?.worktreeBranch)
+    || (agentMetadata?.isWorktree !== true && (hasClaimCheckoutBindings(agentMetadata)
+      || Boolean(agentMetadata?.claimBranch)
+      || isTruthyMeta(agentMetadata?.claimSelectionPending)
+      || isTruthyMeta(agentMetadata?.configClaimFlow)));
   if (!releaseTask && !pullRequestDelivery && !providerStopped && await completeIfCommitted(ctx)) return;
 
   const decision = decideOrphanRetry({ task, wasInterrupted, now: Date.now() });
