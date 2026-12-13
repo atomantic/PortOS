@@ -744,7 +744,7 @@ describe('StoryBuilder — detail stepper', () => {
     expect(next.getAttribute('title')).toBe('Go to the next step.');
 
     await act(async () => { fireEvent.click(next); });
-    await waitFor(() => expect(api.setStoryCurrentStep).toHaveBeenCalledWith('stb-1', 'universeAesthetic', expect.anything()));
+    await waitFor(() => expect(api.setStoryCurrentStep).toHaveBeenCalledWith('stb-1', 'universeAesthetic'));
   });
 
   it('shows "Generate reader map" when empty and "Re-generate" once content exists', async () => {
@@ -879,12 +879,12 @@ describe('StoryBuilder — detail stepper', () => {
     const callsBefore = api.getStorySession.mock.calls.length;
 
     fireEvent.click(screen.getByRole('tab', { name: /Plot Arc/i }));
-    await waitFor(() => expect(api.setStoryCurrentStep).toHaveBeenCalledWith('stb-1', 'plotArc', expect.anything()));
-    // Rejection → the catch path toasts + resyncs (reload refetches the session),
-    // and the URL never advances, so the heading stays on Idea instead of
-    // stranding ahead of currentStep. The specific toast pins the rejection branch.
-    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Could not switch step'));
-    expect(api.getStorySession.mock.calls.length).toBeGreaterThan(callsBefore);
+    await waitFor(() => expect(api.setStoryCurrentStep).toHaveBeenCalledWith('stb-1', 'plotArc'));
+    // Rejection → the catch path resyncs (reload refetches the session) and the URL
+    // never advances, so the heading stays on Idea instead of stranding ahead of
+    // currentStep. request() toasts the server's reason, so no fixed guess is added.
+    await waitFor(() => expect(api.getStorySession.mock.calls.length).toBeGreaterThan(callsBefore));
+    expect(toastMock.error).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Idea' })).toBeTruthy();
   });
 
