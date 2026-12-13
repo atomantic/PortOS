@@ -43,11 +43,11 @@ router.get('/instances', asyncHandler(async (req, res) => {
  * Create or update DataDog instance
  */
 router.post('/instances', asyncHandler(async (req, res) => {
-  const { id, name, site, apiKey, appKey } = validateRequest(datadogInstanceRequestSchema, req.body);
+  const { id, mode, name, site, apiKey, appKey } = validateRequest(datadogInstanceRequestSchema, req.body);
 
   // For new instances, both keys are required
   const config = await datadogService.getInstances();
-  const isNew = !config.instances[id];
+  const isNew = !Object.hasOwn(config.instances ?? {}, id);
   if (isNew && (!apiKey || !appKey)) {
     throw new ServerError('API Key and Application Key are required for new instances', {
       status: 400,
@@ -60,7 +60,7 @@ router.post('/instances', asyncHandler(async (req, res) => {
     site,
     ...(apiKey && { apiKey }),
     ...(appKey && { appKey })
-  });
+  }, { mode });
 
   res.json(sanitizeInstance(instance));
 }));

@@ -62,7 +62,38 @@ describe('POST /instances token updates', () => {
     jiraService.upsertInstance.mockResolvedValue({ ...details, hasApiToken: true, tokenUpdatedAt: '2026-01-01T00:00:00.000Z' });
     const response = await request(makeApp()).post('/api/jira/instances').send(details);
     expect(response.status).toBe(200);
-    expect(jiraService.upsertInstance).toHaveBeenCalledWith('example', expect.objectContaining({ apiToken: undefined }));
+    expect(jiraService.upsertInstance).toHaveBeenCalledWith('example', expect.objectContaining({ apiToken: undefined }), { mode: 'update' });
+  });
+
+  it('passes the optional epic, story-point and certificate settings through and returns them without the token', async () => {
+    jiraService.getInstances.mockResolvedValue({ instances: { example: { apiToken: 'stored-secret' } } });
+    jiraService.upsertInstance.mockResolvedValue({
+      ...details, apiToken: 'stored-secret', customFields: { epic: 'customfield_10201' }, allowSelfSigned: true
+    });
+    const response = await request(makeApp()).post('/api/jira/instances').send({
+      ...details, customFields: { epic: 'customfield_10201', storyPoints: '' }, allowSelfSigned: true
+    });
+    expect(response.status).toBe(200);
+    expect(jiraService.upsertInstance).toHaveBeenCalledWith('example', expect.objectContaining({
+      customFields: { epic: 'customfield_10201', storyPoints: '' }, allowSelfSigned: true
+    }), { mode: 'update' });
+    expect(response.body).toMatchObject({ customFields: { epic: 'customfield_10201', storyPoints: '' }, allowSelfSigned: true });
+    expect(JSON.stringify(response.body)).not.toContain('stored-secret');
+  });
+
+  it('rejects a malformed custom field id', async () => {
+    const response = await request(makeApp()).post('/api/jira/instances')
+      .send({ ...details, apiToken: 't', customFields: { epic: 'epic link' } });
+    expect(response.status).toBe(400);
+    expect(jiraService.upsertInstance).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 INSTANCE_EXISTS when create names an id that is taken', async () => {
+    jiraService.upsertInstance.mockRejectedValue(new ServerError('JIRA instance example already exists', { status: 409, code: 'INSTANCE_EXISTS' }));
+    const response = await request(makeApp()).post('/api/jira/instances').send({ ...details, apiToken: 't', mode: 'create' });
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('INSTANCE_EXISTS');
+    expect(jiraService.upsertInstance).toHaveBeenCalledWith('example', expect.anything(), { mode: 'create' });
   });
 });
 
@@ -94,12 +125,13 @@ describe('POST /reports/generate', () => {
   });
 
   it('accepts empty appId to generate all reports', async () => {
-    jiraReports.generateAllReports.mockResolvedValue([{ appId: 'app1' }, { appId: 'app2' }]);
+    jiraReports.generateAllReports.mockResolvedValue({ reports: [{ appId: 'app1' }, { appId: 'app2' }], skipped: [{ appId: 'app3', appName: 'App 3', reason: 'JIRA 503' }] });
 
     const response = await request(makeApp()).post('/api/jira/reports/generate').send({});
 
     expect(response.status).toBe(200);
     expect(jiraReports.generateAllReports).toHaveBeenCalled();
+    expect(response.body.skipped).toEqual([{ appId: 'app3', appName: 'App 3', reason: 'JIRA 503' }]);
   });
 
   it('rejects non-string appId values', async () => {

@@ -181,6 +181,9 @@ export default function JiraConfigPanel({ app, onSaved }) {
   const [epicResults, setEpicResults] = useState([]);
   const [epicDropdownOpen, setEpicDropdownOpen] = useState(false);
   const [epicValidation, setEpicValidation] = useState({ state: 'idle' });
+  // null = no failed search; a failed search is not "no matching epics".
+  const [epicSearchError, setEpicSearchError] = useState(null);
+  const [epicSearchAttempt, setEpicSearchAttempt] = useState(0);
 
   // Validate the configured epic key still resolves as an Epic on this instance.
   useEffect(() => {
@@ -198,7 +201,11 @@ export default function JiraConfigPanel({ app, onSaved }) {
           const isEpic = (issue.issueType || '').toLowerCase() === 'epic';
           setEpicValidation({ state: isEpic ? 'ok' : 'wrongtype', issue });
         })
-        .catch(() => { if (!cancelled) setEpicValidation({ state: 'stale' }); });
+        .catch(err => {
+          if (cancelled) return;
+          // Only a 404 means the key does not exist; anything else says why the check failed.
+          setEpicValidation(err.status === 404 ? { state: 'stale' } : { state: 'error', message: err.message });
+        });
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
   }, [form.instanceId, form.epicKey]);
@@ -206,6 +213,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
   // When the epic field holds free text (not a key), search epics by name to pick one.
   useEffect(() => {
     const q = form.epicKey.trim();
+    setEpicSearchError(null);
     if (!form.instanceId || !form.projectKey || q.length < 2 || EPIC_KEY_RE.test(q)) {
       setEpicResults([]);
       return;
@@ -214,10 +222,14 @@ export default function JiraConfigPanel({ app, onSaved }) {
     const t = setTimeout(() => {
       searchJiraEpics(form.instanceId, form.projectKey, q, { silent: true })
         .then(results => { if (!cancelled) setEpicResults(results || []); })
-        .catch(() => { if (!cancelled) setEpicResults([]); });
+        .catch(err => {
+          if (cancelled) return;
+          setEpicResults([]);
+          setEpicSearchError(err);
+        });
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [form.instanceId, form.projectKey, form.epicKey]);
+  }, [form.instanceId, form.projectKey, form.epicKey, epicSearchAttempt]);
 
   // Project-key combobox options: filter by the search box, sort by key, cap at
   // 100. Derived once so the predicate isn't duplicated between the option list
@@ -598,6 +610,14 @@ export default function JiraConfigPanel({ app, onSaved }) {
                   className={INPUT_CLASS}
                   placeholder="e.g. PROJ-100, or type a name to search"
                 />
+                {epicSearchError && (
+                  <ListLoadError
+                    what="epic search results"
+                    error={epicSearchError}
+                    onRetry={() => setEpicSearchAttempt(n => n + 1)}
+                    className="mt-1"
+                  />
+                )}
                 {epicCombo.listOpen && (
                   <div
                     ref={epicCombo.listboxRef}
@@ -648,6 +668,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                   {epicValidation.state === 'ok' && `✓ ${epicValidation.issue.key} · ${epicValidation.issue.summary}`}
                   {epicValidation.state === 'wrongtype' && `⚠ ${epicValidation.issue.key} is a ${epicValidation.issue.issueType}, not an Epic`}
                   {epicValidation.state === 'stale' && `⚠ ${form.epicKey} doesn't resolve on this instance`}
+                  {epicValidation.state === 'error' && `⚠ Could not check ${form.epicKey}: ${epicValidation.message}`}
                 </p>
               )}
             </div>

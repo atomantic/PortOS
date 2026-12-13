@@ -116,4 +116,50 @@ describe('Jira instance management', () => {
     await act(async () => fireEvent.click(save));
     expect(api.post).toHaveBeenCalledWith('/jira/instances', expect.objectContaining({ id: 'inst-1', name: 'Renamed JIRA', apiToken: undefined }), { silent: true });
   });
+
+  it('sends create mode for a new instance and shows a name conflict next to the name field', async () => {
+    api.get.mockResolvedValue({ instances: {} });
+    api.post.mockRejectedValue(Object.assign(new Error('JIRA instance acme already exists'), { code: 'INSTANCE_EXISTS' }));
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '+ Add JIRA Instance' })));
+    fireEvent.change(screen.getByLabelText('Display Name'), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://acme.example.com' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText(/API Token/), { target: { value: 'secret' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+
+    expect(api.post).toHaveBeenCalledWith('/jira/instances', expect.objectContaining({ id: 'acme', mode: 'create' }), { silent: true });
+    expect(screen.getByLabelText('Display Name')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('already exists');
+  });
+
+  it('shows the stored epic, story-point and certificate settings and sends them back on an edit', async () => {
+    api.get.mockResolvedValue(instance({ customFields: { epic: 'customfield_10201' }, allowSelfSigned: true }));
+    api.post.mockResolvedValue({ id: 'inst-1', name: 'Acme JIRA', hasApiToken: true });
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
+
+    expect(screen.getByLabelText('Epic link field')).toHaveValue('customfield_10201');
+    expect(screen.getByLabelText('Story points field')).toHaveValue('');
+    expect(screen.getByLabelText(/Allow self-signed certificate/)).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Story points field'), { target: { value: 'customfield_10300' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+
+    expect(api.post).toHaveBeenCalledWith('/jira/instances', expect.objectContaining({
+      id: 'inst-1', mode: 'update', allowSelfSigned: true,
+      customFields: { epic: 'customfield_10201', storyPoints: 'customfield_10300' }
+    }), { silent: true });
+  });
+
+  it('clears a stale test result once the instance is saved', async () => {
+    api.get.mockResolvedValue(instance());
+    api.post.mockResolvedValueOnce({ success: false, error: 'bad cert' })
+      .mockResolvedValueOnce({ id: 'inst-1', name: 'Acme JIRA', hasApiToken: true });
+    await renderPage();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Test' })));
+    expect(screen.getByText('bad cert')).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    expect(screen.queryByText('bad cert')).not.toBeInTheDocument();
+  });
 });

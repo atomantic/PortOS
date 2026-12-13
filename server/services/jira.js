@@ -84,13 +84,28 @@ export async function saveInstances(config) {
 /**
  * Add or update JIRA instance
  */
-export async function upsertInstance(instanceId, instanceData) {
+export async function upsertInstance(instanceId, instanceData, { mode = 'update' } = {}) {
   return queueInstanceWrite(async () => {
   const config = await getInstances();
 
-  const existing = config.instances[instanceId];
+  const existing = Object.hasOwn(config.instances, instanceId) ? config.instances[instanceId] : undefined;
+  // Checked inside the write queue so two racing creates cannot both succeed.
+  if (mode === 'create' && existing) {
+    throw new ServerError(`JIRA instance ${instanceId} already exists`, { status: 409, code: 'INSTANCE_EXISTS' });
+  }
 
-  config.instances[instanceId] = {
+  // Settings the form does not submit (undefined) keep their stored value.
+  // An empty custom-field id resets that field to its built-in default.
+  const customFields = { ...existing?.customFields };
+  for (const [key, value] of Object.entries(instanceData.customFields ?? {})) {
+    if (value === undefined) continue;
+    if (value === '') delete customFields[key];
+    else customFields[key] = value;
+  }
+
+  const record = {
+    ...existing,
+    ...(instanceData.allowSelfSigned !== undefined && { allowSelfSigned: instanceData.allowSelfSigned }),
     id: instanceId,
     name: instanceData.name,
     baseUrl: instanceData.baseUrl,
@@ -102,12 +117,15 @@ export async function upsertInstance(instanceId, instanceData) {
     createdAt: existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
+  if (Object.keys(customFields).length > 0) record.customFields = customFields;
+  else delete record.customFields;
+  config.instances[instanceId] = record;
 
   await saveInstances(config);
   // A changed token can authenticate as a different account.
   clearCloudAssigneeCache(instanceId);
   clearCurrentUserCache(instanceId);
-  return config.instances[instanceId];
+  return record;
   });
 }
 

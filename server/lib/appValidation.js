@@ -86,6 +86,9 @@ export const datadogInstanceRequestSchema = z.object({
   // outside the current preferred length/whitespace convention, and changing
   // the lookup key here would make those instances impossible to edit.
   id: z.string().min(1),
+  // 'create' refuses an id that already exists (409); 'update' (the default, so
+  // existing API callers keep upsert behaviour) edits or creates it.
+  mode: z.enum(['create', 'update']).default('update'),
   // Existing installs may have stored names longer than the current preferred
   // display length, and updates should not make those records uneditable.
   name: z.string().trim().min(1),

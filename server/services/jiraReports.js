@@ -200,9 +200,9 @@ export async function generateReport(appId, app) {
 
   const config = await getInstances();
   const instance = config.instances[jiraConfig.instanceId];
-  if (!instance) {
-    console.error(`❌ JIRA instance ${jiraConfig.instanceId} not found for app ${appId}`);
-    return null;
+  if (!Object.hasOwn(config.instances, jiraConfig.instanceId) || !instance) {
+    console.log(`📊 JIRA instance ${jiraConfig.instanceId} not found for app ${appId}; skipping report`);
+    throw new ServerError(`JIRA instance ${jiraConfig.instanceId} not found. Choose another instance in this app's JIRA settings.`, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
   }
 
   const [sprintTickets, recentlyCompleted] = await Promise.all([
@@ -264,7 +264,9 @@ export async function generateReport(appId, app) {
 }
 
 /**
- * Generate status reports for all JIRA-enabled apps
+ * Generate status reports for all JIRA-enabled active apps.
+ * Returns the reports plus every app that was left out and why, so the caller
+ * can name it instead of guessing from a count.
  */
 export async function generateAllReports() {
   const apps = await getActiveApps();
@@ -272,27 +274,30 @@ export async function generateAllReports() {
 
   if (jiraApps.length === 0) {
     console.log(`📊 No JIRA-enabled apps found for status report generation`);
-    return [];
+    return { reports: [], skipped: [] };
   }
 
   const results = await Promise.allSettled(
     jiraApps.map(app => generateReport(app.id, app))
   );
-  const reports = results
-    .filter(r => r.status === 'fulfilled' && r.value)
-    .map(r => r.value);
-  let firstFailure = null;
+  const reports = [];
+  const skipped = [];
   results.forEach((result, index) => {
-    if (result.status !== 'rejected') return;
-    firstFailure ??= result.reason;
-    console.error(`❌ JIRA status report failed for ${jiraApps[index].name}: ${result.reason?.message || result.reason}`);
+    const app = jiraApps[index];
+    if (result.status === 'fulfilled') {
+      if (result.value) reports.push(result.value);
+      return;
+    }
+    const reason = result.reason?.message || String(result.reason);
+    if (result.reason?.code !== 'JIRA_INSTANCE_NOT_FOUND') console.error(`❌ JIRA status report failed for ${app.name}: ${reason}`);
+    skipped.push({ appId: app.id, appName: app.name, reason });
   });
-  if (reports.length === 0 && firstFailure) {
-    throw new ServerError(`No JIRA report could be generated: ${firstFailure?.message || firstFailure}`, { status: 502, code: 'JIRA_REPORTS_FAILED' });
+  if (reports.length === 0 && skipped.length > 0) {
+    throw new ServerError(`No JIRA report could be generated: ${skipped.map(s => `${s.appName}: ${s.reason}`).join('; ')}`, { status: 502, code: 'JIRA_REPORTS_FAILED' });
   }
 
   console.log(`📊 Generated ${reports.length} JIRA status reports`);
-  return reports;
+  return { reports, skipped };
 }
 
 /** Split `<appId>-<YYYY-MM-DD>.json`; an app id may itself contain dashes. */
