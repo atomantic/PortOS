@@ -283,17 +283,11 @@ const SETUP_ROWS = Object.freeze({
     // The manager resolves with data rather than a `{ success }` verdict, and throws on failure.
     async install(ctx) {
       const { installOmlxRuntime } = await import('./omlxServerManager.js');
-      return runManagedStep(async (options) => {
-        await installOmlxRuntime(options);
-        return { success: true };
-      }, ctx);
+      return runManagedStep((options) => installOmlxRuntime(options).then(() => ({ success: true })), ctx);
     },
     async start(ctx) {
       const { startOmlxServer } = await import('./omlxServerManager.js');
-      return runManagedStep(async () => {
-        await startOmlxServer();
-        return { success: true };
-      }, ctx);
+      return runManagedStep(() => startOmlxServer().then(() => ({ success: true })), ctx);
     },
   }),
 
