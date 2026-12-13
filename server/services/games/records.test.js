@@ -3,7 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ root: '', records: new Map() }));
+const state = vi.hoisted(() => ({ root: '', records: new Map(), rmError: null }));
+
+vi.mock('fs/promises', async (importActual) => {
+  const actual = await importActual();
+  return {
+    ...actual,
+    rm: vi.fn(async (...args) => {
+      if (state.rmError) throw state.rmError;
+      return actual.rm(...args);
+    }),
+  };
+});
 
 vi.mock('./store.js', () => ({
   gameRecordDir: (id) => join(state.root, id),
@@ -25,6 +36,7 @@ const record = (id, name) => ({ id, appId: 'app-1', name });
 
 describe('Game rename and delete', () => {
   beforeEach(async () => {
+    state.rmError = null;
     state.root = await mkdtemp(join(tmpdir(), 'games-records-'));
     state.records = new Map([
       ['game-a', record('game-a', 'Alpha')],
@@ -65,6 +77,17 @@ describe('Game rename and delete', () => {
       expect(await readdir(state.root)).toHaveLength(2);
     },
   );
+
+  it('still succeeds when manifest cleanup fails after the record is gone', async () => {
+    state.rmError = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await expect(deleteGame('game-a')).resolves.toEqual({ id: 'game-a' });
+    expect(state.records.has('game-a')).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('game-a');
+    expect(warn.mock.calls[0][0]).toContain('operation not permitted');
+    warn.mockRestore();
+  });
 
   it('refuses an unknown Game', async () => {
     await expect(deleteGame('game-zzz')).rejects.toMatchObject({ status: 404 });

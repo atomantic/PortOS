@@ -178,13 +178,18 @@ export async function deleteGame(id) {
     await deleteRaw(id);
     // Only this Game's own compiled manifests go, resolved from its validated
     // id. Bound sprites, tracks and artwork belong to their own libraries and
-    // are never touched. The record is already gone, so a failed cleanup
-    // leaves harmless orphan files rather than a half-deleted Game.
+    // are never touched. The record is already gone, so the delete has
+    // succeeded: a failed cleanup leaves harmless orphan files and is logged,
+    // not surfaced as a failed delete (a retry would only say "not found").
     const dir = gameRecordDir(id);
-    await rm(join(dir, 'manifests'), { recursive: true, force: true });
-    await rmdir(dir).catch((err) => {
-      if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY') throw err;
-    });
+    try {
+      await rm(join(dir, 'manifests'), { recursive: true, force: true });
+      await rmdir(dir).catch((err) => {
+        if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY') throw err;
+      });
+    } catch (err) {
+      console.warn(`⚠️ Game ${id} deleted but manifest cleanup failed: ${err.message}`);
+    }
     return { id };
   });
 }
