@@ -134,6 +134,7 @@ router.post('/analyses/:id/feedback', asyncHandler(async (req, res) => {
   const { feedback } = validateRequest(feedbackSchema, req.body);
   const analysis = await stackerNews.setAnalysisFeedback(req.params.id, feedback);
   if (!analysis) throw new ServerError('Stacker News analysis not found', { status: 404 });
+  emitChanged(req, analysis.accountId);
   res.json(analysis);
 }));
 

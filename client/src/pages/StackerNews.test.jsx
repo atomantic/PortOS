@@ -539,6 +539,21 @@ describe('StackerNews', () => {
     expect(await screen.findByText(/Saved feedback: Updated note/)).toBeInTheDocument();
   });
 
+  it('reads feedback from the list so a change saved elsewhere replaces this tab\'s own earlier save', async () => {
+    const user = userEvent.setup();
+    const listed = (moderatorFeedback) => ({ items: [{ id: 'i1', kind: 'post', title: 'Scheduled item', latestAnalysis: { id: 'an1', stage: 'policy', result: { decision: 'review', reasons: [] }, moderatorFeedback } }] });
+    api.getStackerNewsItems.mockResolvedValue(listed('Earlier note'));
+    api.addStackerNewsAnalysisFeedback.mockResolvedValue({ id: 'an1', moderatorFeedback: 'Mine' });
+    renderPage('/stacker-news/a1/review');
+    await typeSettled(user, await screen.findByLabelText('Feedback for Scheduled item'), 'Mine');
+    await user.click(screen.getByRole('button', { name: 'Save feedback' }));
+    expect(await screen.findByText(/Saved feedback: Mine/)).toBeInTheDocument();
+    api.getStackerNewsItems.mockResolvedValue(listed('Edited in another tab'));
+    const [, onChanged] = socket.on.mock.calls.find(([name]) => name === 'stacker-news:changed');
+    await act(async () => onChanged({ accountId: 'a1' }));
+    expect(await screen.findByText(/Saved feedback: Edited in another tab/)).toBeInTheDocument();
+  });
+
   it('hides executable actions immediately when account selection changes', async () => {
     const user = userEvent.setup();
     const nextActions = deferred();

@@ -150,9 +150,10 @@ export default function StackerNews() {
   const [accountFormError, setAccountFormError] = useState('');
   const [analysisResults, setAnalysisResults] = useState({});
   const [feedbackDrafts, setFeedbackDrafts] = useState({});
-  // Saved feedback by analysis id, from the feedback route's own response, so a
-  // save shows at once without waiting for an items re-read.
-  const [savedFeedback, setSavedFeedback] = useState({});
+  // Feedback saved against an analysis that is not (yet) the stored latest one
+  // in the loaded list, e.g. a run from this session. A stored latest analysis
+  // always reads from the list, so another tab's later edit is never shadowed.
+  const [sessionFeedback, setSessionFeedback] = useState({});
   const [confirmRemoveAccount, setConfirmRemoveAccount] = useState(false);
   const selectedLoadRef = useRef({});
   const accountsLoadRef = useRef(0);
@@ -395,14 +396,18 @@ export default function StackerNews() {
   // hand this session or by a scheduled sync.
   const feedbackAnalysisId = (item) => analysisResults[item.id]?.analysisId
     || (item.latestAnalysis?.stage === 'policy' ? item.latestAnalysis.id : null);
-  const feedbackFor = (item, analysisId) => savedFeedback[analysisId]
-    ?? (item.latestAnalysis?.id === analysisId ? item.latestAnalysis.moderatorFeedback : '');
+  const feedbackFor = (item, analysisId) => (item.latestAnalysis?.id === analysisId
+    ? item.latestAnalysis.moderatorFeedback
+    : sessionFeedback[analysisId] || '');
   const saveFeedback = (item) => {
     const analysisId = feedbackAnalysisId(item);
     const feedback = feedbackDrafts[item.id]?.trim();
     if (!analysisId || !feedback) return;
     finish(`feedback-${item.id}`, addStackerNewsAnalysisFeedback(analysisId, feedback, { silent: true }), (result) => {
-      setSavedFeedback((previous) => ({ ...previous, [analysisId]: result.moderatorFeedback }));
+      setItems((previous) => previous.map((candidate) => candidate.latestAnalysis?.id === analysisId
+        ? { ...candidate, latestAnalysis: { ...candidate.latestAnalysis, moderatorFeedback: result.moderatorFeedback } }
+        : candidate));
+      setSessionFeedback((previous) => ({ ...previous, [analysisId]: result.moderatorFeedback }));
       setFeedbackDrafts((previous) => ({ ...previous, [item.id]: '' })); setNotice('Moderator feedback recorded with the policy version.');
     });
   };
