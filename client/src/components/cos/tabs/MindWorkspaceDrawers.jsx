@@ -1,25 +1,33 @@
+import { Suspense } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
+import { MIND_CONTEXT_VIEWS } from '../mindContextViews.js';
 import { overMindLimit } from '../MindInputCount.jsx';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
-import PersistentMindContextPanel, { MIND_CONTEXT_VIEWS } from '../PersistentMindContextPanel';
-import PersistentMindCuratedMemories from '../PersistentMindCuratedMemories';
-import PersistentMindJournalPanel from '../PersistentMindJournalPanel';
-import PersistentMindMaintenancePanel from '../PersistentMindMaintenancePanel';
-import PersistentMindPortabilityPanel from '../PersistentMindPortabilityPanel';
-import PersistentMindProfileControls from '../PersistentMindProfileControls';
-import PersistentMindRuntimePanel from '../PersistentMindRuntimePanel';
-import PersistentMindSessions from '../PersistentMindSessions';
-import PersistentMindThinkingRequests from '../PersistentMindThinkingRequests';
-import PersistentMindThinkingPresets from '../PersistentMindThinkingPresets';
-import PersistentMindVisibilityPanel from '../PersistentMindVisibilityPanel';
-import PersistentMindToolsPanel from '../PersistentMindToolsPanel';
-import PersistentMindWakeSignalsPanel from '../PersistentMindWakeSignalsPanel';
+import BrailleSpinner from '../../BrailleSpinner';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
 import { formatDateTime } from '../../../lib/formatters';
 import { ActionButton, eventLabel, eventText, MIND_PANEL_TABS, MessageImages, safeMessageImages } from './MindPanelParts.jsx';
+
+// Drawer panels load on first open; the drawer is closed on ordinary page visits.
+const PersistentMindContextPanel = lazyWithReload(() => import('../PersistentMindContextPanel'));
+const PersistentMindCuratedMemories = lazyWithReload(() => import('../PersistentMindCuratedMemories'));
+const PersistentMindJournalPanel = lazyWithReload(() => import('../PersistentMindJournalPanel'));
+const PersistentMindMaintenancePanel = lazyWithReload(() => import('../PersistentMindMaintenancePanel'));
+const PersistentMindPortabilityPanel = lazyWithReload(() => import('../PersistentMindPortabilityPanel'));
+const PersistentMindProfileControls = lazyWithReload(() => import('../PersistentMindProfileControls'));
+const PersistentMindRuntimePanel = lazyWithReload(() => import('../PersistentMindRuntimePanel'));
+const PersistentMindSessions = lazyWithReload(() => import('../PersistentMindSessions'));
+const PersistentMindThinkingRequests = lazyWithReload(() => import('../PersistentMindThinkingRequests'));
+const PersistentMindThinkingPresets = lazyWithReload(() => import('../PersistentMindThinkingPresets'));
+const PersistentMindVisibilityPanel = lazyWithReload(() => import('../PersistentMindVisibilityPanel'));
+const PersistentMindToolsPanel = lazyWithReload(() => import('../PersistentMindToolsPanel'));
+const PersistentMindWakeSignalsPanel = lazyWithReload(() => import('../PersistentMindWakeSignalsPanel'));
+
+const PanelFallback = () => <BrailleSpinner text="Loading…" />;
 
 const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];
 
@@ -99,6 +107,7 @@ export default function MindWorkspaceDrawers({
         activeTab={activePanel || 'context'}
         onTabChange={openPanel}
       >
+        <Suspense fallback={<PanelFallback />}>
         {activePanel === 'context' && (
           <PersistentMindContextPanel
             context={context}
@@ -177,6 +186,7 @@ export default function MindWorkspaceDrawers({
             </div>
           )}
         </section>}
+        </Suspense>
       </Drawer>
 
       <Drawer

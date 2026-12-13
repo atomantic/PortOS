@@ -1,6 +1,7 @@
 import { overMindLimit } from './MindInputCount.jsx';
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
+import { MIND_CONTEXT_VIEWS } from './mindContextViews.js';
 import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
   updateCosConfig,
@@ -102,12 +103,6 @@ function MindResponsibilities({ catalog, selected, saving, onChange, inheritsDef
 const harnessTone = (recommendation) => recommendation === 'recommended'
   ? 'success'
   : recommendation === 'unavailable' ? 'error' : 'info';
-
-export const MIND_CONTEXT_VIEWS = [
-  { id: 'role', label: 'Role & playbook' },
-  { id: 'identity', label: 'Identity' },
-  { id: 'inspect', label: 'Inspect context' },
-];
 
 export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onOpenProfile, runtimeDetails }) {
   const { data, loading, error, refetch, updateData } = context;

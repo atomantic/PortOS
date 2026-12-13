@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { overMindLimit } from '../MindInputCount.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
@@ -9,8 +11,10 @@ import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
 import MindTurnActivity from './MindTurnActivity.jsx';
-import MindLiveShell from './MindLiveShell.jsx';
 import { activeMindShellSessionId } from '../../../lib/mindTurnProgress.js';
+
+// Defers @xterm/xterm until a live TUI shell session is attached.
+const MindLiveShell = lazyWithReload(() => import('./MindLiveShell.jsx'));
 
 export default function MindConversationPanel({
   limits,
@@ -83,7 +87,11 @@ export default function MindConversationPanel({
         )}
       </div>
 
-      {liveShellSessionId && <MindLiveShell key={liveShellSessionId} sessionId={liveShellSessionId} />}
+      {liveShellSessionId && (
+        <Suspense fallback={<BrailleSpinner text="Loading shell…" />}>
+          <MindLiveShell key={liveShellSessionId} sessionId={liveShellSessionId} />
+        </Suspense>
+      )}
 
       <form onSubmit={submitMessage} className="shrink-0 border-t border-port-border bg-port-card/95 px-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4">
         {submitError && <p role="alert" className="mt-2 text-sm text-port-error">{submitError} — Retry uses the same id, so it will not duplicate the input.</p>}
