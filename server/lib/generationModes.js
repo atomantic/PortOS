@@ -13,12 +13,12 @@ const EXTERNAL = 'external';
 // One row per backend, ordered so each lane and the shared labels retain their
 // published order. Local and external participate only in the mode alphabets.
 const GENERATION_BACKENDS = Object.freeze([
-  { id: LOCAL, label: 'Local', hosted: false },
+  { id: LOCAL, label: 'Local', hosted: false, mindDirectDraftKinds: Object.freeze(['image', 'video']), mindDefaultRule: 'allow' },
   { id: 'codex', label: 'Codex', image: true },
-  { id: 'grok', label: 'Grok', image: true, video: true, enabledSetting: 'imageGen.grok.enabled' },
+  { id: 'grok', label: 'Grok', image: true, video: true, enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
   { id: 'agy', label: 'Agy', image: true },
   { id: EXTERNAL, label: 'External', hosted: false },
-  { id: 'fal', label: 'fal.ai', image: true, video: true, credentialId: 'fal', metered: true },
+  { id: 'fal', label: 'fal.ai', image: true, video: true, credentialId: 'fal', metered: true, mindDirectDraftKinds: Object.freeze(['image', 'video']) },
   { id: 'reactor', label: 'Reactor.inc', video: true, credentialId: 'reactor', metered: true },
   { id: 'runway', label: 'Runway', image: true, video: true, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
@@ -34,6 +34,10 @@ export const MEDIA_BACKEND_BILLING = Object.freeze(GENERATION_BACKENDS.map(({ id
   label,
   metered: metered === true,
 })));
+
+// Direct Mind dispatch is opt-in at the adapter and instance levels. Other text
+// renderers can only hand a prompt to the owner; registration never grants execution.
+export const mediaBackendDefinition = id => GENERATION_BACKENDS.find(entry => entry.id === id);
 
 export const HOSTED_MEDIA_BACKENDS = Object.freeze(GENERATION_BACKENDS.filter(({ hosted }) => hosted !== false));
 

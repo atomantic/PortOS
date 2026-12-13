@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { request } from '../../services/apiCore.js';
 import toast from '../ui/Toast';
+import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 
 /** Resolve an opaque Review Hub link into editable text; never selects or starts a provider. */
 export function useMindRenderProposal({
@@ -22,8 +23,9 @@ export function useMindRenderProposal({
           if (next.get('mindRenderProposal') === id) next.delete('mindRenderProposal');
           return next;
         }, { replace: true });
-        toast.success(draft.backend === 'grok'
-          ? 'Prompt loaded. Review it, then choose Grok or another provider.'
+        const provider = Object.hasOwn(GENERATION_MODE_LABELS, draft.backend) ? GENERATION_MODE_LABELS[draft.backend] : null;
+        toast.success(provider
+          ? `Prompt loaded. Review it, then choose ${provider} or another provider.`
           : 'Prompt loaded. Review it, choose a provider, then render.');
       })
       .catch((error) => {

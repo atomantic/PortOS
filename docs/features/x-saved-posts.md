@@ -53,7 +53,7 @@ A style study stays **In progress** until its CoS task settles, and a post runs 
 
 **Chief of Staff → Mind → Wake inputs → Render providers** controls which text-only backends may make research drafts. Image and video permissions are separate. Existing account opt-ins keep working for local drafts; hosted drafts additionally require the X account's **Also allow approved hosted draft providers** setting. Drafts unrelated to X use the separate **Allow drafts outside saved X** switch, off by default.
 
-Local and the direct fal.ai API are available initially. fal.ai is paid and off by default. Other Media Gen backends, including Grok, stay unavailable to unattended Mind until their adapters are qualified. The Grok weekly quota preview does not grant a render. PortOS checks rules again at dispatch and does not switch providers or fall back to a paid API. The draft result goes to Research and Review Hub, not to a publishing destination.
+Mind settings list image and video providers from the Media Gen catalog. **Review first** routes draft requests to Review Hub; **Explicit proposals only** requires an explicit review request, and **Off** disables both. Grok defaults to Review first. Only Local and the direct fal.ai API are qualified for unattended drafts. fal.ai is paid and unattended use is opt-in. The Grok weekly quota preview does not grant a render. PortOS checks rules again at dispatch and does not switch providers or fall back to a paid API. The draft result goes to Research and Review Hub, not to a publishing destination.
 
 ## API
 

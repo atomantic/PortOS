@@ -11,7 +11,7 @@
  * where it is labelled untrusted.
  */
 
-import { describeMindMediaBackends } from '../../lib/persistent/mindMediaPolicy.js';
+import { describeMindMediaBackends, mindMediaRule } from '../../lib/persistent/mindMediaPolicy.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { PERSISTENT_MIND_WAKE_SIGNAL_IDS, normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
 import { limitWindowExpired, normalizeResetAt } from '../../lib/quotaReset.js';
@@ -121,10 +121,14 @@ export async function readPersistentMindWakeSignalsPrompt(root) {
     readPersistentMindQuotaPrompt(root).catch(() => '# Provider usage observations\nThe local usage snapshot is unavailable. Do not infer permission from it.'),
   ]);
   const { mediaPolicy } = normalizePersistentMindWakeSignals(root?.config?.persistentMindWakeSignals);
-  const hosted = describeMindMediaBackends().filter(({ kind, backend, available }) =>
-    available && backend !== 'local' && mediaPolicy[kind]?.[backend] === 'allow');
-  const media = mediaPolicy.standalone || hosted.length
-    ? `# Research drafts\nStandalone drafts: ${mediaPolicy.standalone ? 'enabled' : 'off'}. Operator-approved hosted routes: ${hosted.map(row => `${row.backend} (${row.kind})`).join(', ') || 'none'}. Use review=true to propose a prompt for owner approval without spending credits or quota. Grok always proposes rather than rendering. A saved X post must use x-saved.render and its account must also allow unattended hosted drafts before spending. Use original prompts, not private source material. Never assume approval for a different backend.`
+  const rows = describeMindMediaBackends().map(row => ({ ...row, rule: mindMediaRule(mediaPolicy, row.kind, row.backend) }));
+  const describe = choices => choices.map(({ backend, kind }) => `${backend} (${kind})`).join(', ') || 'none';
+  const hosted = rows.filter(({ backend, available, rule }) => available && backend !== 'local' && rule === 'allow');
+  const review = rows.filter(({ rule }) => rule === 'review');
+  const off = rows.filter(({ rule }) => rule === 'off');
+  const media = mediaPolicy.standalone || hosted.length || review.length
+    ? `# Research drafts
+Standalone drafts: ${mediaPolicy.standalone ? 'enabled' : 'off'}. Operator-approved hosted routes: ${describe(hosted)}. Review-first routes: ${describe(review)}. Disabled routes: ${describe(off)}. Use review=true for an explicit proposal on a non-disabled route without spending credits or quota. A saved X post must use x-saved.render and its account must also allow unattended hosted drafts before spending. Use original prompts, not private source material. Never assume approval for a different backend.`
     : '';
   return [buildPersistentMindWakeSignalsPrompt(signals), media, usage].filter(Boolean).join('\n\n');
 }

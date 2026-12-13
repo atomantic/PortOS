@@ -67,18 +67,27 @@ describe('PersistentMindWakeSignalsPanel', () => {
       mediaBackends: [
         { kind: 'image', backend: 'fal', label: 'fal.ai', metered: true, available: true },
         { kind: 'video', backend: 'fal', label: 'fal.ai', metered: true, available: true },
-        { kind: 'video', backend: 'grok', label: 'Grok', metered: false, available: false },
+        { kind: 'video', backend: 'grok', label: 'Grok', metered: false, available: false, defaultRule: 'review' },
+        { kind: 'video', backend: 'runway', label: 'Runway', metered: true, available: false, defaultRule: 'suggest' },
       ],
     });
     renderPanel();
     const input = await screen.findByRole('combobox', { name: 'fal.ai video rule' });
-    expect(input).toHaveValue('off');
-    expect(screen.queryByRole('combobox', { name: 'Grok video rule' })).not.toBeInTheDocument();
+    expect(input).toHaveValue('suggest');
+    const grok = screen.getByRole('combobox', { name: 'Grok video rule' });
+    expect(grok).toHaveValue('review');
+    expect(grok.querySelector('option[value="allow"]')).toBeNull();
     await user.selectOptions(input, 'allow');
     expect(api.updateCosConfig).toHaveBeenCalledWith({
       persistentMindWakeSignals: { mediaPolicy: { video: { fal: 'allow' } } },
     }, { silent: true });
-    expect(screen.getByRole('combobox', { name: 'fal.ai image rule' })).toHaveValue('off');
+    expect(screen.getByRole('combobox', { name: 'fal.ai image rule' })).toHaveValue('suggest');
+    const runway = screen.getByRole('combobox', { name: 'Runway video rule' });
+    expect(runway).toHaveValue('suggest');
+    await user.selectOptions(runway, 'review');
+    expect(api.updateCosConfig).toHaveBeenLastCalledWith({
+      persistentMindWakeSignals: { mediaPolicy: { video: { runway: 'review' } } },
+    }, { silent: true });
   });
 
   it('checks a saved Grok rule without granting or scheduling a render', async () => {
