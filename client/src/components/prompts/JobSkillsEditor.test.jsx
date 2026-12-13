@@ -4,7 +4,7 @@ import {
   api, renderPage, currentSearch, currentPathname, promptTab, describeDetailAdmission, withNarrowLayout, chooser, toast, STAGES, SYSTEM_STAGES,
 } from '../../test/promptManagerPageMocks.jsx';
 
-const { getPrompts, getJobSkills, getJobSkill, saveJobSkill, previewJobSkill } = api;
+const { getPrompts, getJobSkills, getJobSkill, saveJobSkill, deleteJobSkill, previewJobSkill } = api;
 
 // Job skill selection lives in `?skill=` so the open editor is deep-linkable and
 // survives a reload or a tab round-trip (#3936).
@@ -403,15 +403,15 @@ describe('JobSkillsEditor unavailable catalogue (#11143)', () => {
   it('shows the genuine empty state for a successful empty skills read', async () => {
     getJobSkills.mockReset().mockResolvedValue({ skills: [] });
     await renderPage('/prompts/job-skills');
-    await screen.findByText('No job skill templates found');
+    await screen.findByText(/Job prompts are edited on each job/);
     expect(screen.queryByText(/Job skills are unavailable/)).toBeNull();
   });
 
-  it('names a failed skills read instead of "No job skill templates found"', async () => {
+  it('names a failed skills read instead of the empty state', async () => {
     getJobSkills.mockReset().mockImplementation(down);
     await renderPage('/prompts/job-skills');
     await screen.findByText(/Job skills are unavailable/);
-    expect(screen.queryByText('No job skill templates found')).toBeNull();
+    expect(screen.queryByText(/Job prompts are edited on each job/)).toBeNull();
   });
 });
 
@@ -438,5 +438,54 @@ describe('JobSkillsEditor narrow layout (#11142)', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByText('doc-writer'));
     await screen.findByDisplayValue('# doc-writer template');
     expect(currentSearch()).toContain('skill=doc-writer');
+  });
+});
+
+describe('JobSkillsEditor revert to job prompt', () => {
+  beforeEach(() => {
+    getPrompts.mockReset().mockResolvedValue({ stages: STAGES, systemStages: SYSTEM_STAGES });
+    getJobSkills.mockReset().mockResolvedValue({ skills: [{ name: 'code-fixer', jobId: 'job-code-fixer', hasTemplate: true }] });
+    getJobSkill.mockReset().mockResolvedValue({ content: '## Prompt Template\nx', jobName: 'Job code-fixer', jobId: 'job-code-fixer' });
+    deleteJobSkill.mockReset().mockResolvedValue({ success: true });
+    toast.error.mockReset();
+    toast.success.mockReset();
+  });
+
+  it('deletes the override only after the inline confirm, then closes the editor and reloads the list', async () => {
+    await renderPage('/prompts/job-skills?skill=code-fixer');
+    await screen.findByText('Job code-fixer');
+
+    fireEvent.click(screen.getByRole('button', { name: /Revert to job prompt/ }));
+    expect(deleteJobSkill).not.toHaveBeenCalled();
+    getJobSkills.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+
+    await waitFor(() => expect(deleteJobSkill).toHaveBeenCalledWith('code-fixer', { silent: true }));
+    await waitFor(() => expect(currentSearch()).not.toContain('skill='));
+    await waitFor(() => expect(getJobSkills).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('keeps the override when the confirm is cancelled', async () => {
+    await renderPage('/prompts/job-skills?skill=code-fixer');
+    await screen.findByText('Job code-fixer');
+
+    fireEvent.click(screen.getByRole('button', { name: /Revert to job prompt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep override' }));
+
+    expect(deleteJobSkill).not.toHaveBeenCalled();
+    expect(currentSearch()).toContain('skill=code-fixer');
+  });
+
+  it('shows the server message and keeps the editor when the delete fails', async () => {
+    deleteJobSkill.mockRejectedValue(new Error('disk is read-only'));
+    await renderPage('/prompts/job-skills?skill=code-fixer');
+    await screen.findByText('Job code-fixer');
+
+    fireEvent.click(screen.getByRole('button', { name: /Revert to job prompt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to revert: disk is read-only'));
+    expect(currentSearch()).toContain('skill=code-fixer');
   });
 });

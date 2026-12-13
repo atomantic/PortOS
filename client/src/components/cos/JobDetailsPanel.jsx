@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Terminal, Trash2 } from '../icons';
 import { formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import JobPromptOverrideBanner from './JobPromptOverrideBanner';
 import JobNotepad from './JobNotepad';
 import { BRIEFING_CONFIG_OPTIONS, isAgentJobType } from './jobCardConfig';
 
@@ -41,8 +42,11 @@ export default function JobDetailsPanel({ job, recordLabel, providers, onDelete,
       )}
       {isAgentJobType(job.type) && (
         <details className="group">
-          <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">View prompt template</summary>
-          <pre className="mt-2 p-3 bg-port-bg border border-port-border rounded-lg text-xs text-gray-400 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{job.promptTemplate}</pre>
+          <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">
+            {job.promptOverride ? 'View prompt (markdown override)' : 'View prompt template'}
+          </summary>
+          <div className="mt-2"><JobPromptOverrideBanner job={job} /></div>
+          <pre className="mt-2 p-3 bg-port-bg border border-port-border rounded-lg text-xs text-gray-400 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{job.promptOverride ? job.effectivePrompt : job.promptTemplate}</pre>
         </details>
       )}
       <JobNotepad jobId={job.id} jobName={job.name} />

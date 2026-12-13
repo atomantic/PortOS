@@ -60,4 +60,8 @@ export const saveJobSkill = (name, content, options = {}) => request(`/prompts/s
   body: JSON.stringify({ content }),
   ...options,
 });
+export const deleteJobSkill = (name, options = {}) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}`, {
+  method: 'DELETE',
+  ...options,
+});
 export const previewJobSkill = (name, options) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}/preview`, options);

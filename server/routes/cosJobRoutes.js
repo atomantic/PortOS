@@ -50,6 +50,15 @@ function validateRecurrenceRule(rule) {
   }
 }
 
+// A markdown job-skill override replaces job.promptTemplate at run time, so the
+// UI needs to know when it is active and which prompt actually runs.
+async function promptOverrideFields(job) {
+  const override = await autonomousJobs.getJobPromptOverride(job);
+  return override
+    ? { promptOverride: true, promptOverrideSkill: override.skill, effectivePrompt: override.prompt }
+    : { promptOverride: false };
+}
+
 // GET /api/cos/jobs - Get all autonomous jobs
 router.get('/jobs', asyncHandler(async (req, res) => {
   const jobs = await autonomousJobs.getAllJobs();
@@ -63,19 +72,20 @@ router.get('/jobs', asyncHandler(async (req, res) => {
   }
   // nextRunAt is the server's own next-fire projection (user timezone, DST,
   // weekdaysOnly), so the UI renders it instead of re-deriving it in the browser.
-  const jobsWithGates = jobs.map(j => {
+  const jobsWithGates = await Promise.all(jobs.map(async j => {
     const nextRun = j.cronSchedule && !isValidRecurrence(j.cronSchedule)
       ? null
       : computeNextJobRun(j, timezone);
     const incident = openIncidentByJob.get(j.id);
     return {
       ...j,
+      ...await promptOverrideFields(j),
       builtIn: isBuiltInJob(j.id),
       hasGate: hasGate(j.id),
       openIncident: incident ? { ...incident, investigation: buildScheduledJobIncidentInvestigation(incident) } : null,
       nextRunAt: Number.isFinite(nextRun) ? new Date(nextRun).toISOString() : null
     };
-  });
+  }));
   res.json({ jobs: jobsWithGates, stats, registeredGates: getRegisteredGates(), dataInputCatalog: getTaskDataInputCatalog() });
 }));
 
@@ -93,7 +103,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
   }
-  res.json({ ...job, builtIn: isBuiltInJob(job.id) });
+  res.json({ ...job, ...await promptOverrideFields(job), builtIn: isBuiltInJob(job.id) });
 }));
 
 // POST /api/cos/jobs - Create a new autonomous job
