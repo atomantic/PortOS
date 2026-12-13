@@ -2,10 +2,12 @@ import { copyFile, mkdtemp, readdir, rm, stat } from 'fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { createRevisionCache, fileRevision, sqliteRevision } from '../lib/fileRevisionCache.js';
+import { createReadStream } from 'fs';
+import { createInterface } from 'readline';
+import { createRevisionCache, revisionFromStat, sqliteStatAndRevision } from '../lib/fileRevisionCache.js';
 import { decodeMessage } from '../lib/protobufWire.js';
-import { PATHS, tryReadFile } from '../lib/fileUtils.js';
-import { UNKNOWN_MODEL, codexServiceTier, readGrokTurnsFromFile, billGrokTurnsByDay, parseJsonLines, decodeGrokSessionDir, totalTranscriptTokens } from '../lib/provider/providerTranscriptUsage.js';
+import { PATHS } from '../lib/fileUtils.js';
+import { UNKNOWN_MODEL, codexServiceTier, readGrokTurnsFromFile, billGrokTurnsByDay, decodeGrokSessionDir, totalTranscriptTokens } from '../lib/provider/providerTranscriptUsage.js';
 import { claudeNativeUsageStore } from './claudeCodeTranscriptUsage.js';
 import { readCodexAccountingSources } from './codexUsageSources.js';
 import { createNativeUsageStore } from './nativeUsageDayStore.js';
@@ -236,7 +238,7 @@ async function scanGrok({ from, home = homedir() }) {
       const path = join(root, dirName, sessionId, 'updates.jsonl');
       const info = await stat(path).catch(() => null);
       if (!info || (floor != null && info.mtimeMs < floor)) continue;
-      const revision = `${from ?? ''}|${await fileRevision(path)}`;
+      const revision = `${from ?? ''}|${revisionFromStat(info)}`;
       let fileDays = grokFileCache.get(path, revision);
       if (!fileDays) {
         const read = await readGrokTurnsFromFile(path);
@@ -293,10 +295,33 @@ async function readAgySteps(path, scratch) {
   return steps;
 }
 
-/** Latest mtime of a SQLite file and its WAL, or null when the file is gone. */
-async function databaseMtime(path) {
-  const [main, wal] = await Promise.all([path, `${path}-wal`].map((file) => stat(file).then((info) => info.mtimeMs, () => null)));
-  return main == null ? null : Math.max(main, wal ?? main);
+/**
+ * Dated usage of a transcript's `PLANNER_RESPONSE` steps, one per step index.
+ * Streamed, parsing only the lines that can be one, so prompt and tool text is
+ * never held or decoded. Null when the file is unreadable.
+ */
+async function readAgyTranscriptSteps(path) {
+  const steps = [];
+  const seen = new Set();
+  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+  let index = 0;
+  try {
+    for await (const line of lines) {
+      if (!line.includes('"PLANNER_RESPONSE"')) continue;
+      index += 1;
+      let step;
+      // A truncated mid-write line is expected; skip it.
+      try { step = JSON.parse(line); } catch { continue; }
+      if (step?.type !== 'PLANNER_RESPONSE' || (typeof step.input_tokens !== 'number' && typeof step.output_tokens !== 'number')) continue;
+      const key = Number.isFinite(step.step_index) ? step.step_index : `#${index}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      steps.push({ ms: Date.parse(step.created_at), usage: { input: step.input_tokens, output: step.output_tokens, cacheRead: step.cache_read_tokens } });
+    }
+  } catch {
+    return null;
+  }
+  return steps;
 }
 
 /**
@@ -327,12 +352,12 @@ async function scanAgy({ from, home = homedir() }) {
     for (const name of names) {
       const path = join(databases, name);
       const conversation = name.slice(0, -3);
-      const mtime = await databaseMtime(path);
-      if (mtime == null) continue;
-      if (floor != null && mtime < floor) { fromDatabase.add(conversation); continue; }
+      const current = await sqliteStatAndRevision(path);
+      if (!current) continue;
+      if (floor != null && current.mtimeMs < floor) { fromDatabase.add(conversation); continue; }
       // Unchanged DB + WAL: reuse the decoded steps, no copy, open or decode.
-      const revision = await sqliteRevision(path);
-      let steps = revision == null ? undefined : agyFileCache.get(path, revision);
+      const { revision } = current;
+      let steps = agyFileCache.get(path, revision);
       if (!steps) {
         scratch ??= await mkdtemp(join(tmpdir(), 'portos-agy-usage-'));
         // A copy torn by a live write fails to open or decode; that conversation
@@ -342,7 +367,7 @@ async function scanAgy({ from, home = homedir() }) {
           return null;
         });
         if (!steps) continue;
-        if (revision != null) agyFileCache.set(path, revision, steps);
+        agyFileCache.set(path, revision, steps);
       }
       fromDatabase.add(conversation);
       filesScanned += 1;
@@ -358,19 +383,17 @@ async function scanAgy({ from, home = homedir() }) {
     if (fromDatabase.has(conversation)) continue;
     const path = join(brain, conversation, '.system_generated', 'logs', 'transcript.jsonl');
     const info = await stat(path).catch(() => null);
-    if (!info || (floor != null && info.mtimeMs < floor)) continue;
-    const text = await tryReadFile(path);
-    if (!text) continue;
-    filesScanned += 1;
-    const seen = new Set();
-    for (const [index, step] of parseJsonLines(text).entries()) {
-      if (step?.type !== 'PLANNER_RESPONSE' || (typeof step.input_tokens !== 'number' && typeof step.output_tokens !== 'number')) continue;
-      const key = Number.isFinite(step.step_index) ? step.step_index : `#${index}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      add(Date.parse(step.created_at), { input: step.input_tokens, output: step.output_tokens, cacheRead: step.cache_read_tokens });
+    if (!info || !info.size || (floor != null && info.mtimeMs < floor)) continue;
+    const revision = revisionFromStat(info);
+    let steps = agyFileCache.get(path, revision);
+    if (!steps) {
+      steps = await readAgyTranscriptSteps(path);
+      if (!steps) continue;
+      agyFileCache.set(path, revision, steps);
+      await yieldToEventLoop();
     }
-    await yieldToEventLoop();
+    filesScanned += 1;
+    for (const { ms, usage } of steps) add(ms, usage);
   }
   return { days, filesScanned };
 }
