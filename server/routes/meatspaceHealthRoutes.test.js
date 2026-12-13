@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../lib/mockPathsDataRoot.js';
@@ -18,6 +19,7 @@ vi.mock('../services/mortalLoomStore.js', () => ({
 
 import { PATHS } from '../lib/fileUtils.js';
 import healthRoutes from './meatspaceHealthRoutes.js';
+import * as healthService from '../services/meatspace/meatspaceHealth.js';
 
 const app = express();
 app.use(express.json());
@@ -38,33 +40,46 @@ afterAll(async () => {
 
 const date = '2024-06-01';
 const badRowId = 'x'.repeat(201);
+const postRecord = (resource) => async (input) => {
+  const created = await request(app).post(`/api/meatspace/${resource}`).send(input);
+  expect(created.status).toBe(201);
+  return created.body;
+};
+// Blood and epigenetic records arrive through imports and body/workout entries through
+// voice, so these suites seed the store directly and exercise the HTTP read and delete.
+const storeRows = (file) => async (input) => {
+  const row = { id: 'example-row', createdAt: '2024-06-01T09:00:00.000Z', ...input };
+  await mkdir(PATHS.meatspace, { recursive: true });
+  await writeFile(join(PATHS.meatspace, file), JSON.stringify({ tests: [row] }));
+  return row;
+};
 
 describe.each([
   {
     resource: 'blood', listKey: 'tests', deleteBy: 'id', malformed: badRowId,
-    fields: { glucose: 91, ldl: 110, optionalMarker: null }, invalid: { glucose: 'high' },
+    fields: { glucose: 91, ldl: 110 }, store: storeRows('blood-tests.json'),
   },
   {
     resource: 'body', deleteBy: 'date', malformed: badRowId,
-    fields: { weightLbs: 150 }, invalid: { weightLbs: 0 },
+    fields: { weightLbs: 150 }, store: (input) => healthService.addBodyEntry(input),
   },
   {
     resource: 'blood-pressure', listKey: 'readings', deleteBy: 'date', malformed: 'yesterday',
-    fields: { systolic: 110, diastolic: 75 }, invalid: { diastolic: 0 },
+    fields: { systolic: 110, diastolic: 75 }, invalid: { diastolic: 0 }, store: postRecord('blood-pressure'),
   },
   {
     resource: 'workouts', listKey: 'workouts', deleteBy: 'id', malformed: badRowId,
-    fields: { type: 'walk', durationMinutes: 20 }, invalid: { durationMinutes: -1 },
+    fields: { type: 'walk', durationMinutes: 20 }, store: (input) => healthService.addWorkout(input),
   },
   {
     resource: 'epigenetic', listKey: 'tests', deleteBy: 'id', malformed: badRowId,
-    fields: { biologicalAge: 30 }, invalid: { biologicalAge: 151 },
+    fields: { biologicalAge: 30 }, store: storeRows('epigenetic-tests.json'),
   },
   {
     resource: 'eyes', listKey: 'exams', deleteBy: 'id',
-    fields: { rightSphere: -1 }, invalid: { rightSphere: 'invalid' },
+    fields: { rightSphere: -1 }, invalid: { rightSphere: 'invalid' }, store: postRecord('eyes'),
   },
-])('/api/meatspace/$resource', ({ resource, listKey, deleteBy, malformed, fields, invalid }) => {
+])('/api/meatspace/$resource', ({ resource, listKey, deleteBy, malformed, fields, invalid, store }) => {
   const path = `/api/meatspace/${resource}`;
   const input = { date, ...fields };
   const list = async () => {
@@ -73,14 +88,13 @@ describe.each([
     return listKey ? res.body[listKey] : res.body;
   };
 
-  it('creates, reads and removes a record, then returns a JSON 404 for the deleted record', async () => {
-    const created = await request(app).post(path).send(input);
-    expect(created.status).toBe(201);
-    expect(created.body).toMatchObject(input);
-    expect(created.body[deleteBy]).toEqual(expect.any(String));
+  it('reads and removes a record, then returns a JSON 404 for the deleted record', async () => {
+    const created = await store(input);
+    expect(created).toMatchObject(input);
+    expect(created[deleteBy]).toEqual(expect.any(String));
     expect(await list()).toEqual([expect.objectContaining(input)]);
 
-    const target = `${path}/${created.body[deleteBy]}`;
+    const target = `${path}/${created[deleteBy]}`;
     const removed = await request(app).delete(target);
     expect(removed.status).toBe(200);
     expect(removed.body).toMatchObject(input);
@@ -91,12 +105,14 @@ describe.each([
     });
   });
 
-  it('refuses an invalid creation payload without writing a record', async () => {
-    expect(await request(app).post(path).send({ ...input, ...invalid })).toMatchObject({
-      status: 400, body: { code: 'VALIDATION_ERROR' },
+  if (invalid) {
+    it('refuses an invalid creation payload without writing a record', async () => {
+      expect(await request(app).post(path).send({ ...input, ...invalid })).toMatchObject({
+        status: 400, body: { code: 'VALIDATION_ERROR' },
+      });
+      expect(await list()).toEqual([]);
     });
-    expect(await list()).toEqual([]);
-  });
+  }
 
   // Eye exams accept opaque IDs and legacy array indices through their own resolver.
   if (malformed) {
@@ -106,31 +122,6 @@ describe.each([
       });
     });
   }
-});
-
-it('refuses empty, reserved and nested blood test fields without writing', async () => {
-  const path = '/api/meatspace/blood';
-  for (const body of [
-    { date },
-    ...['id', 'createdAt', 'updatedAt', 'aliasIds', 'markers'].map(key => ({ date, glucose: 90, [key]: 1 })),
-    { date, lipids: { ldl: 110 } },
-  ]) {
-    expect(await request(app).post(path).send(body)).toMatchObject({ status: 400, body: { code: 'VALIDATION_ERROR' } });
-  }
-  expect(await request(app).get(path)).toMatchObject({ status: 200, body: { tests: [] } });
-});
-
-it('refuses empty, date-only and unparsed body composition submissions without writing', async () => {
-  const path = '/api/meatspace/body';
-  for (const submission of [
-    request(app).post(path).send({}),
-    request(app).post(path).send({ date }),
-    request(app).post(path),
-    request(app).post(path).set('Content-Type', 'text/plain').send('no measurement'),
-  ]) {
-    expect(await submission).toMatchObject({ status: 400, body: { code: 'VALIDATION_ERROR' } });
-  }
-  expect(await request(app).get(path)).toMatchObject({ status: 200, body: [] });
 });
 
 describe('/api/meatspace/eyes updates', () => {

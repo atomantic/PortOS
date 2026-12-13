@@ -31,7 +31,7 @@ vi.mock('../settings.js', async () => {
 
 import { PATHS } from '../../lib/fileUtils.js';
 import { importToPortOS } from '../mortalLoomStore.js';
-import { addBloodTest, addBloodPressureReading, addEpigeneticTest, addEyeExam, addWorkout, commitClinicalBloodImport, getBloodTests, getEpigeneticTests, getEyeExams, getBloodPressureHistory, getWorkouts } from './meatspaceHealth.js';
+import { addBloodPressureReading, addEyeExam, addWorkout, commitClinicalBloodImport, removeBloodTest, removeEpigeneticTest, getBloodTests, getEpigeneticTests, getEyeExams, getBloodPressureHistory, getWorkouts } from './meatspaceHealth.js';
 
 const localPath = (name) => join(PATHS.meatspace, name);
 async function seed(path, value) {
@@ -94,14 +94,14 @@ it('deduplicates within a batch and on retry without replacing local edits or re
 
 it('merges against a local health write committed after import preflight', async () => {
   await source({ bloodTests: [{ id: 'imported', date: '2026-01-03', markers: {} }] });
-  await seed(localPath('blood-tests.json'), { tests: [{ id: 'retained', date: '2026-01-01' }] });
+  await seed(localPath('blood-tests.json'), { tests: [{ id: 'retained', date: '2026-01-01' }, { id: 'concurrent', date: '2026-01-02' }] });
   hooks.afterRead = async (path) => {
     if (path !== localPath('blood-tests.json')) return;
     hooks.afterRead = null;
-    await addBloodTest({ id: 'concurrent', date: '2026-01-02' });
+    await removeBloodTest('concurrent');
   };
   await importToPortOS();
-  expect((await getBloodTests()).tests.map(row => row.id)).toEqual(['retained', 'concurrent', 'imported']);
+  expect((await getBloodTests()).tests.map(row => row.id)).toEqual(['retained', 'imported']);
 });
 
 it('retains all concurrently submitted local blood-pressure readings', async () => {
@@ -134,12 +134,12 @@ it.each([
 });
 
 it.each([
-  ['blood-tests.json', () => addBloodTest({ date: '2026-01-02', glucose: 90 })],
-  ['epigenetic-tests.json', () => addEpigeneticTest({ date: '2026-01-02', biologicalAge: 30 })],
+  ['blood-tests.json', () => removeBloodTest('kept')],
+  ['epigenetic-tests.json', () => removeEpigeneticTest('kept')],
   ['eyes.json', () => addEyeExam({ date: '2026-01-02', leftSphere: -1 })],
   ['health-metrics.json', () => addBloodPressureReading({ date: '2026-01-02', systolic: 120, diastolic: 80 })],
   ['workouts.json', () => addWorkout({ date: '2026-01-02', type: 'Example exercise' })],
-])('refuses to add a record over an unreadable %s', async (name, add) => {
+])('refuses to write a record over an unreadable %s', async (name, add) => {
   const damaged = '{"exams":[{"id":"kept","date":"2026-01-01"';
   await mkdir(PATHS.meatspace, { recursive: true });
   await writeFile(localPath(name), damaged);

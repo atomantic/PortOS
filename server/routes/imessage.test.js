@@ -21,7 +21,6 @@ vi.mock('../services/imessageManage.js', () => ({
   )),
   deleteEvent: vi.fn(async () => ({ deleted: 1 })),
   readBlocklist: vi.fn(async () => ({ handles: ['+15551234567'], updatedAt: null })),
-  setBlocklist: vi.fn(async (handles) => ({ handles, updatedAt: '2026-01-01T00:00:00.000Z' })),
   addToBlocklist: vi.fn(async (handles, opts) => ({
     handles: ['+15551234567'],
     added: Array.isArray(handles) ? handles : [handles],

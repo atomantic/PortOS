@@ -39,7 +39,7 @@ vi.mock('./messageAccounts.js', () => ({
 vi.mock('./messageBridges/bridgeManager.js', () => ({ syncBridgeAccount: mocks.syncBridgeAccount }));
 vi.mock('./imessageSync.js', () => ({ getStatus: vi.fn() }));
 
-import { setBlocklist, addToBlocklist, removeFromBlocklist, readBlocklist, purgeConversation, deleteEvent, encodeChatKey } from './imessageManage.js';
+import { addToBlocklist, removeFromBlocklist, readBlocklist, purgeConversation, deleteEvent, encodeChatKey } from './imessageManage.js';
 import { deleteCache, getMessage, ingestLiveMessages, syncAccount } from './messageSync.js';
 import { withImessagePrivacyLock } from './imessagePrivacy.js';
 
@@ -72,7 +72,6 @@ describe('unreadable blocklist fails closed on every read and mutation', () => {
       writeFileSync(file(), bytes);
       const refused = { code: 'UNREADABLE_STORE' };
       await expect(readBlocklist()).rejects.toMatchObject(refused);
-      await expect(setBlocklist(['spam@example.com'])).rejects.toMatchObject(refused);
       await expect(addToBlocklist(['spam@example.com'], { purgeExisting: true })).rejects.toMatchObject(refused);
       await expect(removeFromBlocklist('spam@example.com')).rejects.toMatchObject(refused);
       expect(readFileSync(file(), 'utf8')).toBe(bytes);
@@ -90,8 +89,8 @@ describe('unreadable blocklist fails closed on every read and mutation', () => {
 });
 
 describe('privacy mutations serialize', () => {
-  it('concurrent add/remove/set calls do not drop each other\'s updates', async () => {
-    await setBlocklist(['gone@example.com']);
+  it('concurrent add/remove calls do not drop each other\'s updates', async () => {
+    await addToBlocklist(['gone@example.com']);
     await Promise.all([
       addToBlocklist(['a@example.com']),
       addToBlocklist(['+1 555 123 4567']),
@@ -105,7 +104,6 @@ describe('privacy mutations serialize', () => {
     await readBlocklist();
     expect(mocks.lockEntries).toEqual([]);
     const mutations = [
-      () => setBlocklist(['a@example.com']),
       () => addToBlocklist(['b@example.com']),
       () => removeFromBlocklist('b@example.com'),
       () => purgeConversation(encodeChatKey('chat-1')),
@@ -133,7 +131,7 @@ describe('privacy mutations serialize', () => {
 });
 
 it.skipIf(process.platform === 'win32')('writes the iMessage blocklist with owner-only permissions, including upgrades', async () => {
-  await setBlocklist(['blocked@example.com']);
+  await addToBlocklist(['blocked@example.com']);
   expect(statSync(file()).mode & 0o777).toBe(0o600);
   chmodSync(file(), 0o644);
   await addToBlocklist(['other@example.com']);
