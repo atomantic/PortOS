@@ -105,6 +105,20 @@ describe('rapid reader shelf routes', () => {
     expect(await shelfIds()).toEqual(before);
   });
 
+  it('says the page is too large, not that the fetch failed, when the raw cap is hit', async () => {
+    const before = await shelfIds();
+    fetchPublicText.mockImplementationOnce(async (_url, options) => { options.onOversize(); return null; });
+    const big = await request(app).post(`${SHELF}/fetch`).send({ url: 'https://example.com/huge' });
+    expect(fetchPublicText).toHaveBeenLastCalledWith('https://example.com/huge', expect.objectContaining({ maxBytes: 8 * 1024 * 1024 }));
+    expect(big.status).toBe(400);
+    expect(big.body.error).toMatch(/larger than 8 MiB/);
+
+    fetchPublicText.mockResolvedValueOnce(null);
+    const failed = await request(app).post(`${SHELF}/fetch`).send({ url: 'https://example.com/down' });
+    expect(failed.status).toBe(502);
+    expect(await shelfIds()).toEqual(before);
+  });
+
   it('invalidates the prepared book when its shelf entry is deleted', async () => {
     const { upsertAccelerandoShelfEntry } = await import('../services/rapidReaderLibrary.js');
     await upsertAccelerandoShelfEntry(BOOK);

@@ -223,7 +223,7 @@ export default function VoiceStudio() {
             <option value="">Choose a character</option>{(universe.data?.characters || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
       </div>
-      {(universes.error || universe.error) && <p role="alert" className="text-port-error">Unable to load character choices. Reload this page to retry.</p>}
+      {(universes.error || universe.error) && <p role="alert" className="text-port-error">Unable to load character choices. <button type="button" className="underline" onClick={() => { if (universes.error) universes.refetch(); if (universe.error) universe.refetch(); }}>Retry</button></p>}
       {universeId && !universe.loading && characterId && !character && <p role="alert">This character is no longer available. Choose another character.</p>}
       {universeId && <Link className="inline-flex items-center gap-1 text-sm text-port-accent" to={`/universes/${encodeURIComponent(universeId)}?tab=cast`}><ArrowLeft size={14} /> Back to universe cast</Link>}
     </section>
