@@ -13,6 +13,7 @@ const chrome = resolveTestChrome();
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const startPath = '/apps';
 const editPath = '/settings/general';
+const stylesheetPath = '/src/index.css';
 
 const fixtureModule = `
   import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -57,6 +58,11 @@ const fixtureModule = `
     const [ready, setReady] = useState(!delayed);
     useEffect(() => {
       if (!delayed) return;
+      if (window.holdFixtureList) {
+        const finish = () => setReady(true);
+        window.addEventListener('finish-fixture-list', finish, { once: true });
+        return () => window.removeEventListener('finish-fixture-list', finish);
+      }
       const timer = setTimeout(() => setReady(true), 500);
       return () => clearTimeout(timer);
     }, [delayed]);
@@ -143,7 +149,7 @@ const fixtureModule = `
   ] }];
   async function realPageRoutes() {
     const [, { default: ChiefOfStaff }, { default: Settings }, { default: Models }] = await Promise.all([
-      import('/src/index.css'),
+      import('${stylesheetPath}'),
       import('/src/pages/ChiefOfStaff.jsx'),
       import('/src/pages/Settings.jsx'),
       import('/src/pages/Models.jsx'),
@@ -168,7 +174,7 @@ const fixtureModule = `
   if (window.showVersionGuide) {
     window.navigationFixtureStage = 'stylesheet-import';
     const stylesheetStarted = performance.now();
-    await import('/src/index.css');
+    await import('${stylesheetPath}');
     window.navigationFixtureStylesheetMs = performance.now() - stylesheetStarted;
   }
   const Shell = window.showFixtureLayout ? (await import('/src/components/Layout.jsx')).default : Outlet;
@@ -265,12 +271,24 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
   let fixture;
 
   beforeAll(async () => {
+    let warmupOperation;
     fixture = await startBrowserFixture({
       name: 'navigation-chrome',
       createServer,
       chromium,
       launchOptions: { executablePath: chrome },
-      warmup: (page, origin) => loadFixture(page, origin, { showLayout: true, showVersionGuide: true }),
+      warmup: async (page, origin) => {
+        warmupOperation = 'stylesheet preparation';
+        // Use the CSS module's import URL so Vite caches the transform used by the browser.
+        const response = await page.request.get(new URL(`${stylesheetPath}?import`, origin).href);
+        const contentType = response.headers()['content-type'];
+        await response.dispose();
+        if (!response.ok() || !contentType?.includes('javascript')) {
+          throw new Error(`Expected a stylesheet module, got HTTP ${response.status()} (${contentType})`);
+        }
+        warmupOperation = 'page readiness';
+        await loadFixture(page, origin, { showLayout: true, showVersionGuide: true });
+      },
       viteConfig: temp => ({
         root,
         configFile: false,
@@ -304,6 +322,9 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
         }],
         server: { host: '127.0.0.1', port: 0, fs: { allow: CLIENT_FS_ALLOW } },
       }),
+    }).catch(error => {
+      if (!warmupOperation) throw error;
+      throw new Error(`Navigation warmup failed during ${warmupOperation}: ${error.message}`, { cause: error });
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
@@ -496,11 +517,18 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await scrollToAndRecord(scroller, 600);
       await page.getByRole('link', { name: 'Detail' }).click();
       await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      // Keep the list short until the real wheel input has canceled the pending restore.
+      await page.evaluate(() => { window.holdFixtureList = true; });
       await page.goBack();
       await page.getByText('Loading', { exact: true }).waitFor();
+      expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
       await scroller.hover();
       await page.mouse.wheel(0, -100);
       await expectScroll(page, listBody, 0);
+      await page.evaluate(() => {
+        window.holdFixtureList = false;
+        window.dispatchEvent(new Event('finish-fixture-list'));
+      });
       await ready.waitFor();
       const top = await scroller.evaluate(element => new Promise(resolve => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)));
