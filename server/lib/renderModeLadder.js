@@ -1,8 +1,8 @@
 /**
  * Image-gen mode resolution ladder: the pure "which backend actually renders" resolver shared by every server surface AND the client (#6815).
  *
- * Dependency-free leaf (imports only `generationModes.js` and `renderTargets.js`, as `client/src/lib/imageGenModes.js` does) so the browser can import it; `VisualGenSettings.jsx` once hand-copied the ladder for its "Auto → …" label and drifted
- * (#3231 added a per-record pin and a per-render-target pin the copy never got). `services/imageGen/cloudProviderConfig.js` re-exports `isModeUsable` / `pickUsableMode` / `renderTargetDefaults`; this is where they're defined, along with the install default (`resolveDefaultImageMode`) and the queue resolver (`resolveQueueImageMode`) every unpinned surface starts from (#23018; table test in `client/src/lib/pipelineImageDefaults.test.js`).
+ * Dependency-free leaf (imports only the dependency-free `generationModes.js`, `imageGenCapabilities.js` and `renderTargets.js`, as `client/src/lib/imageGenModes.js` does) so the browser can import it; `VisualGenSettings.jsx` once hand-copied the ladder for its "Auto → …" label and drifted
+ * (#3231 added a per-record pin and a per-render-target pin the copy never got). `services/imageGen/cloudProviderConfig.js` re-exports `isModeUsable` / `pickUsableMode` / `renderTargetDefaults`; this is where they're defined, along with the per-target install rung and the queue resolver (`resolveQueueImageMode`) built on the install default (`resolveDefaultImageMode`, re-exported here) (#23018; table test in `client/src/lib/pipelineImageDefaults.test.js`).
  * Fall-through semantics: every candidate is a PREFERENCE, not a guarantee; a pin naming a backend that is disabled, removed or never enabled falls through to the next candidate rather than failing the render (see `pickUsableMode`).
  * NOT a preference: a caller's own explicit per-request mode (an API body's `mode`, or a non-"auto" `genConfig.imageMode`), which callers prepend ahead of `imageModeCandidates`' output since "usable or reject" there is their contract.
  */
@@ -13,7 +13,10 @@ import {
   QUEUEABLE_IMAGE_MODES,
   configuredSdUrl,
 } from './generationModes.js';
-import { RENDER_TARGET, normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
+import { isEditCapableMode, resolveDefaultImageMode } from './imageGenCapabilities.js';
+import {
+  IMAGE_INPUT_RENDER_TARGETS, RENDER_TARGET, normalizeRenderPinValue, recordRenderPin,
+} from './renderTargets.js';
 
 /** Hosted backends require opt-in. External uses the configured SD API endpoint. */
 export function isModeUsable(settings, mode) {
@@ -26,20 +29,27 @@ export function isModeUsable(settings, mode) {
   return settings?.imageGen?.[mode]?.enabled === true;
 }
 
-// Cloud CLI backends in the order an unset install prefers them (#21639).
-const UNSET_MODE_CLI_PREFERENCE = Object.freeze([IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.AGY]);
+export { resolveDefaultImageMode };
+
+// Comic pages render far better on a hosted backend than on local diffusion, so with no SAVED
+// install mode the pipeline-visual surface lets `pickUsableMode`'s hosted → local tail choose
+// instead of the derived install default (`services/pipeline/visualStageHelpers.js` rule 5,
+// mirrored by `readPipelineImageSettings`' codex-first default). Kept deliberately in #23018.
+const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
 
 /**
- * THE install default image backend (#21639, #23018): every unpinned resolver (the ladder below, the queue resolver, the browser previews) starts from it, so one settings blob names one backend.
- * Reads stored settings only (no process/network probe) so server and client agree: stored mode, else external when an SD API URL is stored, else local when a python runtime is configured,
- * else the first enabled of codex/grok/agy, else external (the Image Gen page then shows its "No SD API URL configured" guidance; queueing resolvers fall through to a runnable backend).
+ * The install rung for one render target (#23018): the SAVED mode always; otherwise the derived
+ * `resolveDefaultImageMode`, except where that derived backend cannot serve the target. A
+ * hosted-first target skips the derived default, and a target whose renders carry input images
+ * skips a derived backend that takes none (`isEditCapableMode`: an SD URL alone must not turn
+ * character sheets or sprite derives from local renders into External refusals). Null = no rung.
  */
-export function resolveDefaultImageMode(settings) {
-  const ig = settings?.imageGen || {};
-  if (ig.mode) return ig.mode;
-  if (configuredSdUrl(settings)) return IMAGE_GEN_MODE.EXTERNAL;
-  if (ig.local?.pythonPath) return IMAGE_GEN_MODE.LOCAL;
-  return UNSET_MODE_CLI_PREFERENCE.find((m) => ig[m]?.enabled === true) || IMAGE_GEN_MODE.EXTERNAL;
+function installImageMode(settings, target) {
+  const saved = settings?.imageGen?.mode;
+  if (saved) return saved;
+  if (HOSTED_FIRST_TARGETS.includes(target)) return null;
+  const derived = resolveDefaultImageMode(settings);
+  return IMAGE_INPUT_RENDER_TARGETS.includes(target) && !isEditCapableMode(derived) ? null : derived;
 }
 
 /** First usable mode from an ordered candidate list, falling back to the cloud providers (`CLOUD_IMAGE_GEN_MODES` order) then local. A pin to a DISABLED backend falls through (the enforceRenderBackendPin contract); LOCAL is always usable, so the tail resolves. */
@@ -78,15 +88,9 @@ export function imageModeCandidates(settings, target, record = null) {
   return [
     recordRenderPin(record).mode,
     renderTargetDefaults(settings, target).imageMode,
-    HOSTED_FIRST_TARGETS.includes(target) ? settings?.imageGen?.mode : resolveDefaultImageMode(settings),
+    installImageMode(settings, target),
   ];
 }
-
-// Comic pages render far better on a hosted backend than on local diffusion, so with no SAVED
-// install mode the pipeline-visual surface lets `pickUsableMode`'s hosted → local tail choose
-// instead of the derived install default (`services/pipeline/visualStageHelpers.js` rule 5,
-// mirrored by `readPipelineImageSettings`' codex-first default). Kept deliberately in #23018.
-const HOSTED_FIRST_TARGETS = Object.freeze([RENDER_TARGET.PIPELINE_VISUAL]);
 
 /** Pure pin projection shared by browser previews and server dispatch: a mode-only pin inherits models from lower pins on the SAME usable backend; keeps all candidates so local catalog/hardware validation can skip stale pins. */
 export function resolveRenderPins(sources, { mode = null, usable = () => true } = {}) {
@@ -110,15 +114,15 @@ export function resolveRenderTargetPins(settings, target, {
   // Dispatch can then report the missing endpoint before sending the prompt.
   const usable = (candidate) => candidate === IMAGE_GEN_MODE.EXTERNAL || isModeUsable(settings, candidate);
   const pin = resolveRenderPins(sources, { usable });
-  const installMode = resolveDefaultImageMode(settings);
-  // A DERIVED default that cannot run (External with no endpoint: nothing is
-  // configured) falls through the usable ladder like `pickUsableMode`. A
-  // SAVED cloud mode may outlive its enable toggle: opt-in callers fall
-  // through, batch callers keep it exact so they can skip the disabled backend;
-  // a saved External stays exact so dispatch reports the missing endpoint.
-  const derivedUnusable = !settings?.imageGen?.mode && !isModeUsable(settings, installMode);
+  const installMode = installImageMode(settings, target);
+  // No install rung for this target: the usable ladder picks, as `pickUsableMode` does. A
+  // derived External with no endpoint (nothing configured) stays External on purpose: dispatch
+  // refuses at once with "No SD API URL configured" instead of queueing a local job the
+  // runtime may not have. A SAVED cloud mode may outlive its enable toggle: opt-in callers fall
+  // through, batch callers keep it exact so they can skip the disabled backend; a saved
+  // External stays exact so dispatch reports the missing endpoint.
   const savedCloudDisabled = CLOUD_IMAGE_GEN_MODES.includes(installMode) && !usable(installMode);
-  const installFallback = derivedUnusable || (usableInstallFallback && savedCloudDisabled)
+  const installFallback = !installMode || (usableInstallFallback && savedCloudDisabled)
     ? pickUsableMode(settings) : installMode;
   const finalMode = mode || pin.mode || installFallback;
   const resolved = resolveRenderPins(sources, { mode: finalMode, usable });

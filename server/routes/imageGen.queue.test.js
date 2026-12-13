@@ -75,6 +75,18 @@ describe('Image Gen queue lifecycle', () => {
     expect(result.body.mode).toBe('local');
   });
 
+  it('refuses an unpinned tagged request at once on an unconfigured install and queues nothing (#23018)', async () => {
+    const { getProject } = await import('../services/musicVideo/projects.js');
+    getProject.mockResolvedValue({ mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] });
+    const { getSettings } = await import('../services/settings.js');
+    getSettings.mockResolvedValue({ imageGen: {} });
+    const before = mediaJobQueue.listJobs({ kind: 'image' }).length;
+    const result = await api.post(`${base}/generate`).send({ prompt: 'A synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 's1' } });
+    expect(result.status, JSON.stringify(result.body)).toBe(400);
+    expect(result.body.code).toBe('IMAGE_GEN_NOT_CONFIGURED');
+    expect(mediaJobQueue.listJobs({ kind: 'image' })).toHaveLength(before);
+  });
+
   it('binds the saved Music Video External pin and refuses unsupported LoRAs before dispatch', async () => {
     const { getProject } = await import('../services/musicVideo/projects.js');
     const project = { imageMode: 'external', mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] };

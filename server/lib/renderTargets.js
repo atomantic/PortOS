@@ -22,6 +22,14 @@ export const RENDER_TARGET = Object.freeze({
 
 export const RENDER_TARGETS = Object.freeze(Object.values(RENDER_TARGET));
 
+// Targets whose renders carry input images or a multi-zone layout (character sheets and the
+// catalog refinement that shares their target; sprite reference derives). The install ladder
+// never DERIVES a default backend that takes no input image (`isEditCapableMode`) for these,
+// so an SD URL alone cannot turn their local renders into External refusals (#23018).
+export const IMAGE_INPUT_RENDER_TARGETS = Object.freeze([
+  RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, RENDER_TARGET.SPRITE_REFERENCE,
+]);
+
 // The Media Gen Settings → Defaults rows (re-exported by `client/src/lib/imageGenModes.js`): the surfaces whose default backend + model are pinnable via settings.renderDefaults. Only targets whose resolver is LIVE are listed — a pin nobody's resolver reads would be a control that silently does nothing.
 // `renderTargets.test.js` fails a target that is neither listed nor in RENDER_TARGETS_WITHOUT_SETTINGS_ROW. Labels are the Settings-UI display names. `video: true` marks the targets whose VIDEO lane also consults `renderDefaults[target].videoMode` (#3231 Phase 4): music-video (scene clips + new-project backend seeding) and creative-agent (commission video steps). Video pins are backend-only — grok video has no model knob and local video models are picked on the surface itself, so no video-model control is offered anywhere.
 export const RENDER_TARGET_OPTIONS = Object.freeze([

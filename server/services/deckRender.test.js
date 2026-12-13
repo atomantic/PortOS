@@ -54,6 +54,15 @@ describe('renderDeckCards', () => {
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('refuses an unpinned render on an unconfigured install through the real resolver, queueing nothing (#23018)', async () => {
+    const actual = await vi.importActual('./imageGen/cloudProviderConfig.js');
+    resolveRenderTargetConfig.mockImplementation(actual.resolveRenderTargetConfig);
+    getSettings.mockResolvedValue({ imageGen: {} });
+    await expect(renderDeckCards('d1', {})).rejects.toMatchObject({ code: 'IMAGE_GEN_NOT_CONFIGURED', status: 400 });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(markCardsRenderQueued).not.toHaveBeenCalled();
+  });
+
   it('queues External text renders with the destination tag and endpoint binding', async () => {
     resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
     getSettings.mockResolvedValue({ imageGen: { external: { sdapiUrl: 'https://example.test' } } });

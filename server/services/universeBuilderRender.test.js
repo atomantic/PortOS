@@ -79,6 +79,13 @@ describe('renderUniverseJobs local model selection', () => {
     expect(mocks.enqueueJob.mock.calls[0][0].params.modelId).toBe('dev');
   });
 
+  it('refuses at once on an unconfigured install with no saved mode, queueing nothing (#23018)', async () => {
+    mocks.getSettings.mockResolvedValue({ imageGen: {} });
+    await expect(renderUniverseJobs('universe-1', {}, (err) => err))
+      .rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_NOT_CONFIGURED' });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('keeps the existing unknown-model 400 when the request names an unregistered model', async () => {
     await expect(renderUniverseJobs('universe-1', { modelId: 'missing-model' }, (err) => err))
       .rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL' });
