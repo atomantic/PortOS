@@ -28,6 +28,26 @@ describe('ollamaNativeChat', () => {
     expect(body.messages).toEqual([{ role: 'user', content: 'describe', images: ['AAAA'] }]);
     expect(body.options).toEqual({ num_ctx: 8192 });
     expect('think' in body).toBe(false);
+    expect(body).not.toHaveProperty('format');
+  });
+
+  const schema = { type: 'object', properties: { answer: { type: 'string' } } };
+  it.each([
+    { responseFormat: { type: 'json_object' }, format: 'json' },
+    { responseFormat: { type: 'json_schema', json_schema: { name: 'answer', schema } }, format: schema },
+  ])('maps $responseFormat.type to native format', ({ responseFormat, format }) => {
+    expect(buildOllamaNativeChatBody({ model: 'example', messageContent: 'hi', provider: { numCtx: 8192 }, responseFormat }))
+      .toHaveProperty('format', format);
+  });
+
+  it.each([
+    { type: 'text' },
+    { type: 'json_schema' },
+    { type: 'json_schema', json_schema: { schema: null } },
+    { type: 'json_schema', json_schema: { schema: [] } },
+  ])('omits format for unsupported or malformed response format %j', (responseFormat) => {
+    expect(buildOllamaNativeChatBody({ model: 'example', messageContent: 'hi', provider: { numCtx: 8192 }, responseFormat }))
+      .not.toHaveProperty('format');
   });
 });
 
