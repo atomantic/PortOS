@@ -1,6 +1,6 @@
 /**
  * A suite's `test-memo: git-fixture` line is a claim that every git process
- * it starts runs in a repository the suite created (docs/TEST_MEMO.md, "Git
+ * it starts runs in a repository the suite created (docs/internal/TEST_MEMO.md, "Git
  * fixtures"). When the file's own text contradicts the claim the memo falls
  * back to refusing the suite, which is safe and invisible: the suite quietly
  * returns to running on every plan, which is how the class this marker

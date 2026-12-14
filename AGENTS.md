@@ -6,13 +6,13 @@ Fix and verify bounded findings, including warnings and nits, or file them in th
 
 macOS is the primary browser target, Windows secondary. Linux browser-only findings need supported-target reproduction or shared-code, server, security or data impact.
 
-Check [the audit ledger](docs/AUDIT_LEDGER.md) before proposing structural changes and log rejections there. Document false positives and justify rule retirement. Retained lint rules are errors. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, owner and tracked next step. Reject speculative durability or concurrency findings on regenerable state. Add no receipt ledgers or quarantine archives.
+Check [the audit ledger](docs/internal/AUDIT_LEDGER.md) before proposing structural changes and log rejections there. Document false positives and justify rule retirement. Retained lint rules are errors. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, owner and tracked next step. Reject speculative durability or concurrency findings on regenerable state. Add no receipt ledgers or quarantine archives.
 
 ## Commands
 
-Run `npm run install:all` to install and initialize submodules. `npm test` runs server then client with CI's worker cap. Use `npm test --prefix server` or `--prefix client` for scoped Vitest runs. Vitest sets `NODE_ENV=test`. Set `PORTOS_TEST_MEMO=off` to bypass [test reuse](docs/TEST_MEMO.md). Distinguish focused runs from full suites.
+Run `npm run install:all` to install and initialize submodules. `npm test` runs server then client with CI's worker cap. Use `npm test --prefix server` or `--prefix client` for scoped Vitest runs. Vitest sets `NODE_ENV=test`. Set `PORTOS_TEST_MEMO=off` to bypass [test reuse](docs/internal/TEST_MEMO.md). Distinguish focused runs from full suites.
 
-**Run `npm run pregate` before every push and again after rebasing.** Run a focused public-boundary regression and require hosted CI. See [pregate](docs/PREGATE.md) for Windows, full mode and suite coverage. `npm run audit:health` audits source, docs and bundles.
+**Run `npm run pregate` before every push and again after rebasing.** Run a focused public-boundary regression and require hosted CI. See [pregate](docs/internal/PREGATE.md) for Windows, full mode and suite coverage. `npm run audit:health` audits source, docs and bundles.
 
 Test at the highest practical public boundary. Use unit tests for behavior that is costly to cover there ([test strategy](CONTRIBUTING.md#test-strategy-value-over-assertion-count)).
 

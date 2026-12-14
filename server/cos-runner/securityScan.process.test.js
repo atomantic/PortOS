@@ -1,4 +1,4 @@
-// test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/TEST_MEMO.md#git-fixtures).
+// test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/internal/TEST_MEMO.md#git-fixtures).
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { mkdtemp, mkdir, readFile, writeFile } from 'fs/promises';

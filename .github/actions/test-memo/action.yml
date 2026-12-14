@@ -1,6 +1,6 @@
 name: Restore the test memo
 description: >-
-  Restore the trusted test memo (docs/TEST_MEMO.md) for one
+  Restore the trusted test memo (docs/internal/TEST_MEMO.md) for one
   job partition. The job saves it afterwards with actions/cache/save, passing
   the same runner-temp `portos-test-memo` path and this action's `key`
   output, and only from a trusted green run.

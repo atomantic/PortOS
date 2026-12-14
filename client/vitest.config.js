@@ -52,7 +52,7 @@ const config = defineConfig({
     // happy-dom, not jsdom (#6144): building the DOM was the client suite's
     // largest CI phase, and happy-dom cuts it by roughly two thirds for the same
     // 10k assertions. Files that need no DOM at all still opt out entirely with a
-    // `// @vitest-environment node` pragma — see docs/GITHUB_ACTIONS.md.
+    // `// @vitest-environment node` pragma — see docs/internal/GITHUB_ACTIONS.md.
     environment: 'happy-dom',
     // Vitest 5 clears mock call history before every test by default
     // (`clearMocks`); see the longer note in server/vitest.config.js. Accepted

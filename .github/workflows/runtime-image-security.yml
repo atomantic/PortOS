@@ -6,7 +6,7 @@ name: Runtime image security
 # change a scanned recipe. Every finding is listed in the job summary; the run
 # fails only on scanner errors, an empty SBOM, or a High/Critical finding that
 # the newest digest of the pinned tag already fixes (#16425). Digest bumps arrive
-# as Dependabot docker updates. Contract and coverage gaps: docs/GITHUB_ACTIONS.md
+# as Dependabot docker updates. Contract and coverage gaps: docs/internal/GITHUB_ACTIONS.md
 # ("Runtime image security").
 
 on:
