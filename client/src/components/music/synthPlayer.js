@@ -39,13 +39,25 @@ class PortosSongSynthProcessor extends AudioWorkletProcessor {
     super();
     this.engine = null;
     this.quanta = 0;
+    this.ramp = Math.ceil(sampleRate * 0.012);
+    this.level = this.ramp;
+    this.hold = false;
     this.port.onmessage = (event) => {
       const msg = event.data || {};
-      if (msg.type === 'load') {
+      if (msg.type === 'fade') {
+        this.hold = true;
+        this.request = msg.id;
+        this.silence = Math.max(2048, Math.ceil(sampleRate * 0.05));
+      } else if (msg.type === 'wake') {
+        this.hold = false;
+      } else if (msg.type === 'load') {
         if (this.engine) this.engine.setScore(msg.score);
         else this.engine = createSongSynthEngine(msg.score, sampleRate, { intensity: msg.intensity });
         this.engine.setLoop(...(msg.range || []));
-        if (typeof msg.position === 'number') this.engine.seek(msg.position);
+        if (typeof msg.position === 'number') {
+          this.hold = false;
+          this.engine.seek(msg.position);
+        }
         for (const [name, level] of msg.levels || []) this.engine.setTrackLevel(name, level);
       } else if (!this.engine) return;
       else if (msg.type === 'range') this.engine.setLoop(...(msg.range || []));
@@ -58,7 +70,28 @@ class PortosSongSynthProcessor extends AudioWorkletProcessor {
   process(_inputs, outputs) {
     const out = outputs[0];
     if (!this.engine || !out || out.length < 2) return true;
-    this.engine.process(out[0], out[1], out[0].length);
+    // Fade on the sample clock, then drain silent buffers before the host
+    // suspends output. Silence must not advance notes, delay lines or loops.
+    const size = out[0].length;
+    const count = this.hold ? Math.min(this.level, size) : size;
+    if (count) this.engine.process(out[0], out[1], count);
+    if (this.hold || this.level < this.ramp) {
+      for (let i = 0; i < count; ++i) {
+        this.level = Math.min(this.ramp, this.level + (this.hold ? -1 : 1));
+        const scale = this.level / this.ramp;
+        out[0][i] *= scale;
+        out[1][i] *= scale;
+      }
+    }
+    if (this.hold) {
+      // AudioWorklet supplies zeroed output for the unrendered frames.
+      this.silence -= size - count;
+      if (this.request && this.silence <= 0) {
+        this.port.postMessage({ quiet: this.request, position: this.engine.position() });
+        this.request = 0;
+      }
+      return true;
+    }
     this.quanta += 1;
     if (this.quanta >= ${STATUS_QUANTA}) {
       this.quanta = 0;
@@ -150,6 +183,29 @@ export function createSynthSession({
   let silent = new Set();
   const monitorLevels = () => [...levels, ...Array.from(silent, (name) => [name, 0])];
 
+  let serial = 0;
+  let fading = null;
+  const cancelFade = () => {
+    serial++;
+    fading?.finish(null);
+  };
+  const quietPosition = (ctx) => {
+    if (ctx.state !== 'running') return Promise.resolve(position());
+    const id = ++serial;
+    return new Promise((resolve) => {
+      // An interrupted device can stop calling process before acknowledgement.
+      const timeout = setTimeout(() => finish(position()), 400);
+      function finish(at) {
+        clearTimeout(timeout);
+        const target = fading.seek;
+        fading = null;
+        resolve(target ?? at);
+      }
+      fading = { id, finish };
+      node.port.postMessage({ type: 'fade', id });
+    });
+  };
+
   const ensureNode = async () => {
     if (!AudioContextCtor || !WorkletNodeCtor) throw new Error('This browser cannot run the PortOS Synth engine (no AudioWorklet).');
     if (!context || context.state === 'closed') {
@@ -168,6 +224,11 @@ export function createSynthSession({
       node = new WorkletNodeCtor(ctx, 'portos-song-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
       node.port.onmessage = (event) => {
         const msg = event.data || {};
+        if (event.target && event.target !== node?.port) return;
+        if (msg.quiet) {
+          if (msg.quiet === fading?.id) fading.finish(msg.position);
+          return;
+        }
         if (typeof msg.position !== 'number') return;
         reported = { position: msg.position, at: msg.at };
         loopCount = msg.loops;
@@ -193,6 +254,7 @@ export function createSynthSession({
   const send = (message) => node?.port.postMessage(message);
 
   const play = async (validated, from = heldAt) => {
+    cancelFade();
     loaded = validated;
     const startAt = Number.isFinite(from) ? Math.max(0, from) : 0;
     const { ctx, active } = await ensureNode();
@@ -219,14 +281,20 @@ export function createSynthSession({
   };
 
   const pause = async () => {
-    if (!context || !playing) return;
-    heldAt = position();
+    if (!context || !playing || fading) return;
+    const waiting = quietPosition(context);
+    const request = serial;
+    const at = await waiting;
+    if (request !== serial || at === null || !context || !playing) return;
+    heldAt = at;
     playing = false;
     paused = true;
     await context.suspend();
   };
 
   const resume = async () => {
+    cancelFade();
+    send({ type: 'wake' });
     if (!context || playing) return;
     reported = { position: heldAt, at: context.currentTime };
     await context.resume();
@@ -238,10 +306,12 @@ export function createSynthSession({
     const next = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
     heldAt = next;
     if (context) reported = { position: next, at: context.currentTime };
+    if (fading) fading.seek = next;
     send({ type: 'seek', seconds: next });
   };
 
   const stop = () => {
+    cancelFade();
     heldAt = position();
     playing = false;
     paused = false;

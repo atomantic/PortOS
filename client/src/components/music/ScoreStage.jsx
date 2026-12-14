@@ -73,8 +73,9 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       stop: () => stopRef.current(),
       pause: async () => {
         try {
-          await sessionRef.current?.pause();
-          if (mountedRef.current) {
+          const session = sessionRef.current;
+          await session?.pause();
+          if (mountedRef.current && session === sessionRef.current && session?.isPaused()) {
             setPlaying(false);
             setPaused(true);
           }
