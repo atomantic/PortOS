@@ -597,7 +597,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{gettingStarted,setupRecipeObservations,automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
       'client/src/components/{SetupBanner,backupSnapshotStatus,UpdateBanners,useUpdateChecker}*',
       'client/src/pages/{Settings,Login,Capability}*',
-      'client/src/components/settings/!(DockerContainment*|Rigging*|MortalLoom*|voice)',
+      'client/src/components/settings/!(DockerContainment*|dockerContainmentForm.js|Rigging*|MortalLoom*|voice)',
       'client/src/components/settings/{assessments,library}/**',
     ],
   }),
