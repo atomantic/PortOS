@@ -435,7 +435,7 @@ export async function runEndpointLlmTest({
     const canceled = clientSignal?.aborted === true && !timedOut;
     const error = canceled
       ? 'Local LLM test canceled by client'
-      : err?.name === 'AbortError' ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed';
+      : timedOut ? `Timed out after ${timeoutMs}ms` : err?.message || 'Local LLM test failed';
     const partialText = typeof err?.partialOutput === 'string' ? err.partialOutput : '';
     return {
       backend: runtime,
