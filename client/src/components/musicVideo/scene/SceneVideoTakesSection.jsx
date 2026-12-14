@@ -53,6 +53,7 @@ function SceneClipMediaPreview({
   const { performance, repairPlan, renderSettings } = renderPlan;
   const instruction = scene.takes?.find((take) => take.kind === 'video' && take.assetId === scene.videoHistoryId)?.shotInstruction;
   const downloadDisabled = shotSaves > 0 || shotMoves > 0 || failedDownloadFields.size > 0 || takes.busy || media.settingsSaving || !!media.generatingVideo;
+  const downloadBasis = shotDownloadBasis(project, scene);
 
   return (
     <>
@@ -69,8 +70,8 @@ function SceneClipMediaPreview({
         takeBusy={takes.busy} generatingVideo={media.generatingVideo} settingsBusy={downloadDisabled} />
       {project?.id && clipId && layer === 'footage' && !isPreMusicShot(scene) && (
         <ShotDownload
-          key={JSON.stringify([project.id, project.trackId, project.uploadedAudioFilename, project.audioRevision, project.scenes, scene, project.treatment?.brief?.aspectRatio, shotSaves > 0, shotMoves > 0, failedDownloadFields.size > 0, takes.busy, media.settingsSaving, !!media.generatingVideo])}
-          projectId={project.id} sceneId={scene.sceneId} basis={shotDownloadBasis(project, scene)}
+          key={`${project.id}:${scene.sceneId}:${downloadBasis}:${downloadDisabled ? 1 : 0}:${failedDownloadFields.size > 0 ? 1 : 0}`}
+          projectId={project.id} sceneId={scene.sceneId} basis={downloadBasis}
           startSec={scene.startSec} endSec={scene.endSec} saveFailed={failedDownloadFields.size > 0} disabled={downloadDisabled} />
       )}
       {/* One take cut across shots needs a source clip longer than this shot's span, and may need another model. */}
