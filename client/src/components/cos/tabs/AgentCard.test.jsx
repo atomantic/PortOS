@@ -621,6 +621,32 @@ describe('AgentCard finish action', () => {
     );
   });
 
+  it('shows the BTW and finish controls for a durable-runner Claude TUI card', async () => {
+    const user = userEvent.setup();
+    const runningAgent = {
+      ...agent,
+      status: 'running',
+      completedAt: null,
+      metadata: { ...agent.metadata, executionMode: 'runner-tui', tuiKind: 'claude', tuiSessionId: 'sess-runner-1' },
+    };
+    sendCosAgentBtw.mockResolvedValue({ success: true });
+
+    render(
+      <MemoryRouter>
+        <AgentCard agent={runningAgent} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Additional context for the agent' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Finish work and write sentinel' }));
+
+    expect(sendCosAgentBtw).toHaveBeenCalledWith(
+      runningAgent.id,
+      'Finish work and write sentinel.',
+      { silent: true }
+    );
+  });
+
   it('does not show the finish action for inactive cards', () => {
     render(
       <MemoryRouter>
