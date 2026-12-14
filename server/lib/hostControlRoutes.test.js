@@ -80,6 +80,8 @@ describe('isHostControlRoute (#16018)', () => {
 
   it('opens reads except the listed sensitive GETs, which HEAD follows', () => {
     expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/apps/example')).toBe(true);
+    expect(isHostControlRoute('HEAD', '/api/apps/QUALITY-FEDERATION/')).toBe(false);
     expect(isHostControlRoute('OPTIONS', '/api/apps')).toBe(false);
     expect(isHostControlRoute('GET', '/api/scaffold/templates')).toBe(false);
     expect(isHostControlRoute('GET', '/api/scaffold/directories')).toBe(true);

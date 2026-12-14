@@ -138,6 +138,13 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Tailcat serve capabilities (the remote ingress and its bearer address) and device trust.
   'GET /api/instances/peers/tailcat/serve',
   'GET /api/instances/peers/tailcat/devices',
+  // Managed app detail probes and private operator files and run output.
+  'GET /api/apps/:id',
+  'GET /api/uploads',
+  'GET /api/uploads/:filename',
+  'GET /api/attachments/:filename',
+  'GET /api/screenshots/:filename',
+  'GET /api/feature-agents/:id/output',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
@@ -426,6 +433,9 @@ export const hostControlGetRouteFor = (method, path) => {
   if (typeof method !== 'string' || typeof path !== 'string') return null;
   const verb = method.toUpperCase();
   if (verb !== 'GET' && verb !== 'HEAD') return null;
+  // This literal federation route precedes the managed-app detail handler and
+  // checks the paired peer's grants itself.
+  if (/^\/api\/apps\/quality-federation\/?$/i.test(path)) return null;
   return COMPILED_GET_ROUTES.find((entry) => entry.pattern.test(path))?.route ?? null;
 };
 

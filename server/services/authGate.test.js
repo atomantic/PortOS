@@ -823,6 +823,8 @@ describe('host-control authority', () => {
     expect(await handshake('::1', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '127.0.0.1' })).toBe(true);
     expect(await handshake('::1', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '192.0.2.10' })).toBe(false);
     expect(await handshake('192.0.2.10', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '127.0.0.1' })).toBe(false);
+    expect(await handshake('127.0.0.1', { authorization: 'Bearer mu1_example' })).toBe(false);
+    expect(await handshake('127.0.0.1', { authorization: 'Bearer mv1_example' })).toBe(false);
     expect(socketHasHostControl({ handshake: { address: '127.0.0.1' } })).toBe(false);
   });
 
@@ -1399,6 +1401,19 @@ describe('paired peer credential (#8356)', () => {
     expect(warn.mock.calls[0][0]).not.toContain('Example Peer');
   });
 
+  it.each([false, true])('preserves the paired app-quality read (auth enabled: %s)', async (enabled) => {
+    if (enabled) {
+      const auth = await import('./auth.js');
+      await auth.setPassword({ newPassword: 'example-password' });
+    }
+    writePeers([pairedPeer()]);
+    const router = Router();
+    router.get('/api/apps/quality-federation', (req, res) => res.json({ method: req.portosAuthContext.method }));
+    const app = await hostControlApp('192.0.2.10', [['/', router]]);
+    const response = await callRoute(app, ['get', '/api/apps/quality-federation'], await peerHeaders());
+    expect([response.status, response.body.method]).toEqual([200, 'peer']);
+  });
+
   it('admits a paired peer relay handshake on the socket gate', async () => {
     const auth = await import('./auth.js');
     await auth.setPassword({ newPassword: 'example-password' });
@@ -1412,9 +1427,11 @@ describe('paired peer credential (#8356)', () => {
     expect((await handshake({ ...headers, 'x-portos-peer-auth': 'f'.repeat(64) }))?.data).toEqual({ code: 'AUTH_REQUIRED' });
   });
 
-  it('binds the verified peer identity to the socket and refuses a rotated secret (#17905)', async () => {
-    const auth = await import('./auth.js');
-    await auth.setPassword({ newPassword: 'example-password' });
+  it.each([false, true])('binds the verified peer identity and refuses a rotated secret (auth enabled: %s)', async (enabled) => {
+    if (enabled) {
+      const auth = await import('./auth.js');
+      await auth.setPassword({ newPassword: 'example-password' });
+    }
     const peer = pairedPeer();
     writePeers([peer]);
     const { socketAuthGate, verifyPeerToken } = await import('./authGate.js');
@@ -1813,7 +1830,7 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
   });
 });
 
-describe('host-control on private-data and host-probing reads (#23134, #23135, #23136)', () => {
+describe('host-control on private-data and host-probing reads (#23134, #23135, #23136, #23138)', () => {
   const paths = [
     '/api/messages/thread/example-account/example-thread',
     '/api/imessage/conversations/example-chat/events',
@@ -1870,6 +1887,12 @@ describe('host-control on private-data and host-probing reads (#23134, #23135, #
     '/api/music-video/pdf-export/availability',
     '/api/music-video/example/dev-artifacts/example/pdf',
     '/api/html-pages/runs/example/pages/0/file',
+    '/api/apps/example',
+    '/api/uploads',
+    '/api/uploads/example.txt',
+    '/api/attachments/example.txt',
+    '/api/screenshots/example.png',
+    '/api/feature-agents/example/output',
   ];
 
   const buildApp = async (address) => {

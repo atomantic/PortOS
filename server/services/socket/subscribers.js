@@ -109,8 +109,8 @@ function bindSubscriber(socket, namespace, registry, targetName, onSubscribe) {
  */
 export function registerDefaultSubscribers(socket, registry, isPeerSocket) {
   registry.trackDisconnect(socket);
-  // Peer sockets that send `cos:subscribe` stay apart from the operator set so
-  // a paired peer receives only the agent stream peerSocketRelay consumes.
+  // The event gate grants operator authority or admits a scoped relay. Keep
+  // relay subscribers separate so they receive only the peer agent stream.
   bindSubscriber(socket, 'cos', registry, (s) => (isPeerSocket(s) ? 'peerCos' : 'cos'), (s, options) => {
     if (['invalidate', 'full'].includes(options?.taskLists)) s.cosTaskLists = options.taskLists;
   });

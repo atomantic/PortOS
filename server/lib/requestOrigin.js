@@ -35,7 +35,7 @@ export const isRemoteRequest = (req) => remoteRequests.has(req);
 // nor the machine-local warning acknowledgement can grant authority.
 export const hasHostControl = (auth, localConnection) =>
   (auth?.enabled === true && auth.authenticated === true && auth.method === 'session')
-  || (auth?.enabled === false && localConnection === true);
+  || (auth?.enabled === false && auth.method !== 'peer' && auth.method !== 'basic' && localConnection === true);
 
 // A request the Tailcat ingress accepted arrives from a loopback socket, so
 // the address alone would read as local; the listener's remote mark wins.
