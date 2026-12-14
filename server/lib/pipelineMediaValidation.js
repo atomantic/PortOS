@@ -579,9 +579,12 @@ export const lineEditSchema = z.object({
 
 export const lineRenderSchema = z.object({ voiceId: z.string().trim().max(200).optional() });
 
-export const musicAttachSchema = z.object({
-  trackFilename: z.string().trim().min(1).max(500),
+export const musicUploadSchema = z.object({
   label: z.string().trim().max(200).nullable().optional(),
+});
+
+export const musicAttachSchema = musicUploadSchema.extend({
+  trackFilename: z.string().trim().min(1).max(500),
 });
 
 // Bind to the service registry at the router so validation shares its engine limits.

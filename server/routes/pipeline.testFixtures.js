@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { beforeEach, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -39,7 +40,7 @@ vi.mock('../services/instances.js', () => mockNoPeers());
 vi.mock('../services/instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 
-const pipelineState = { uuidCounter: 0, lastImportedName: null };
+const pipelineState = { uuidCounter: 0, lastImportedName: null, stagedMusicUploadPath: undefined };
 vi.mock('crypto', async () => {
   const actual = await vi.importActual('crypto');
   return { ...actual, randomUUID: () => `uuid-${++pipelineState.uuidCounter}` };
@@ -333,7 +334,8 @@ vi.mock('../services/pipeline/musicLibrary.js', () => ({
   MUSIC_SOURCE: { UPLOAD: 'upload', LIBRARY: 'library', GEN: 'gen' },
   isSupportedMusicUpload: vi.fn(() => true),
   listMusicLibrary: vi.fn(async () => Array.from(musicLibraryStore.values())),
-  importUploadedTrack: vi.fn(async (_tmpPath, originalName) => {
+  importUploadedTrack: vi.fn(async (tmpPath, originalName) => {
+    await unlink(tmpPath);
     pipelineState.lastImportedName = originalName;
     const filename = `music-uuid-${++pipelineState.uuidCounter}.mp3`;
     musicLibraryStore.set(filename, { filename, label: originalName.replace(/\.[^.]+$/, ''), sizeBytes: 11, updatedAt: new Date().toISOString() });
@@ -401,15 +403,17 @@ vi.mock('../services/pipeline/audioCues.js', async () => {
   return { ...actual, deriveAudioCues: (...a) => pipelineSpies.deriveAudioCuesSpy(...a) };
 });
 
-vi.mock('../lib/multipart.js', () => ({
-  uploadSingle: () => (req, _res, next) => {
-    req.file = req.body?._mockFile || null;
-    delete req.body?._mockFile;
-    next();
-  },
-  optionalUpload: () => (_req, _res, next) => next(),
-  uploadFields: () => (_req, _res, next) => next(),
-}));
+vi.mock('../lib/multipart.js', async (importOriginal) => {
+  const { uploadSingle } = await importOriginal();
+  return {
+    uploadSingle: (...args) => (req, res, next) => uploadSingle(...args)(req, res, (error) => {
+      pipelineState.stagedMusicUploadPath = req.file?.path;
+      next(error);
+    }),
+    optionalUpload: () => (_req, _res, next) => next(),
+    uploadFields: () => (_req, _res, next) => next(),
+  };
+});
 
 // Controllable mergeSeries for series merge route contract tests.
 const mergeSeriesMock = vi.fn();

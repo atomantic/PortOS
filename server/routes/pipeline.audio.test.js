@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   pipelineState,
@@ -10,6 +11,7 @@ import {
   makeApp,
 } from './pipeline.testFixtures.js';
 import { request } from '../lib/testHelper.js';
+import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 import { compareSpeech } from '../lib/speechMatch.js';
 
 describe('pipeline audio and music routes', () => {
@@ -581,12 +583,23 @@ describe('pipeline audio and music routes', () => {
     beforeEach(() => {
       musicLibraryStore.clear();
       pipelineState.lastImportedName = null;
+      pipelineState.stagedMusicUploadPath = undefined;
     });
 
     async function seedIssue(app) {
       const ser = await request(app).post('/api/pipeline/series').send({ name: 'S', universeId: 'u-test' });
       const iss = await request(app).post(`/api/pipeline/series/${ser.body.id}/issues`).send({ title: 'I' });
       return iss.body;
+    }
+
+    async function uploadMusic(app, issueUrl, labels = [], { includeTrack = true } = {}) {
+      const form = new FormData();
+      if (includeTrack) form.append('track', new Blob(['example audio'], { type: 'audio/mpeg' }), 'My Theme.mp3');
+      labels.forEach((label) => form.append('label', label));
+      const encoded = new Response(form);
+      return request(app).post(`${issueUrl}/stages/audio/music/upload`)
+        .set('Content-Type', encoded.headers.get('content-type'))
+        .send(Buffer.from(await encoded.arrayBuffer()));
     }
 
     it('GET /audio/music-library returns the current track list', async () => {
@@ -598,17 +611,16 @@ describe('pipeline audio and music routes', () => {
       expect(r.body.tracks[0].filename).toBe('music-1.mp3');
     });
 
-    it('POST /audio/music/upload imports the file and attaches it to the issue', async () => {
+    it.each([
+      { labels: [], expectedLabel: null },
+      { labels: ['  My label  '], expectedLabel: 'My label' },
+    ])('imports and attaches uploaded music with label $expectedLabel', async ({ labels, expectedLabel }) => {
       const app = makeApp();
       const iss = await seedIssue(app);
-      const r = await request(app)
-        .post(`/api/pipeline/issues/${iss.id}/stages/audio/music/upload`)
-        // The mock multipart parser pulls req.file out of req.body._mockFile so
-        // this test can sidestep the real streaming parser without losing the
-        // route's req.file contract.
-        .send({ _mockFile: { path: '/tmp/uploaded.mp3', originalname: 'My Theme.mp3', mimetype: 'audio/mpeg', size: 11 } });
+      const r = await uploadMusic(app, `/api/pipeline/issues/${iss.id}`, labels);
       expect(r.status).toBe(200);
       expect(r.body.music.source).toBe('upload');
+      expect(r.body.music.label).toBe(expectedLabel);
       expect(r.body.music.trackFilename).toMatch(/^music-uuid-/);
       // Uploading a single track flips the episode to 'uploaded-track'.
       expect(r.body.stage.audioMode).toBe('uploaded-track');
@@ -622,10 +634,80 @@ describe('pipeline audio and music routes', () => {
     it('POST /audio/music/upload 400s when no file is uploaded', async () => {
       const app = makeApp();
       const iss = await seedIssue(app);
-      const r = await request(app)
-        .post(`/api/pipeline/issues/${iss.id}/stages/audio/music/upload`)
-        .send({});
+      const r = await uploadMusic(app, `/api/pipeline/issues/${iss.id}`, [], { includeTrack: false });
       expect(r.status).toBe(400);
+      expect(r.body.code).toBe('PIPELINE_MUSIC_NO_FILE');
+    });
+
+    it.each([
+      ['overlong', ['x'.repeat(201)]],
+      ['repeated', ['First', 'Second']],
+    ])('rejects %s upload labels and removes the staged file', async (_name, labels) => {
+      const app = makeApp();
+      const iss = await seedIssue(app);
+      const issueUrl = `/api/pipeline/issues/${iss.id}`;
+      const response = await uploadMusic(app, issueUrl, labels);
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(pipelineState.stagedMusicUploadPath).toBeDefined();
+      await expect(access(pipelineState.stagedMusicUploadPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(musicLibraryStore.size).toBe(0);
+      const after = await request(app).get(issueUrl);
+      expect(after.body.stages.audio).toEqual(iss.stages.audio);
+    });
+
+    it.each(['upload', 'attach', 'delete'])('rejects a music %s on a locked audio stage', async (action) => {
+      const app = makeApp();
+      const iss = await seedIssue(app);
+      const issueUrl = `/api/pipeline/issues/${iss.id}`;
+      const musicUrl = `${issueUrl}/stages/audio/music`;
+      musicLibraryStore.set('shared.mp3', { filename: 'shared.mp3', label: 'shared' });
+      const locked = await request(app).patch(issueUrl).send({
+        stages: { audio: { locked: true, music: { source: 'gen', trackFilename: 'original.wav', label: 'Original' } } },
+      });
+      expect(locked.status).toBe(200);
+
+      let response;
+      if (action === 'upload') {
+        response = await uploadMusic(app, issueUrl);
+        expect(pipelineState.stagedMusicUploadPath).toBeDefined();
+        await expect(access(pipelineState.stagedMusicUploadPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      } else if (action === 'attach') {
+        response = await request(app).post(`${musicUrl}/attach`).send({ trackFilename: 'shared.mp3' });
+      } else {
+        response = await request(app).delete(musicUrl);
+      }
+
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('PIPELINE_STAGE_LOCKED');
+      expect([...musicLibraryStore.keys()]).toEqual(['shared.mp3']);
+      const after = await request(app).get(issueUrl);
+      expect(after.body.stages.audio).toEqual(locked.body.stages.audio);
+    });
+
+    it('checks the latest audio stage when a lock lands while an upload waits to publish', async () => {
+      const app = makeApp();
+      const iss = await seedIssue(app);
+      const issueUrl = `/api/pipeline/issues/${iss.id}`;
+      const release = await acquireBackupSnapshotCut();
+      const upload = uploadMusic(app, issueUrl);
+      try {
+        await vi.waitFor(() => expect(pipelineState.stagedMusicUploadPath).toBeDefined());
+        const locked = await request(app).patch(issueUrl).send({ stages: { audio: { locked: true } } });
+        expect(locked.status).toBe(200);
+      } finally {
+        release();
+        await upload;
+      }
+
+      const response = await upload;
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('PIPELINE_STAGE_LOCKED');
+      await expect(access(pipelineState.stagedMusicUploadPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(musicLibraryStore.size).toBe(0);
+      const after = await request(app).get(issueUrl);
+      expect(after.body.stages.audio).toMatchObject({ locked: true, music: null });
     });
 
     it('POST /audio/music/attach attaches an existing library track', async () => {

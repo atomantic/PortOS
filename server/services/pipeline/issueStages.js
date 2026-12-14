@@ -16,7 +16,7 @@ import { withLiveIssueWrite } from './issueCrud.js';
 import {
   store, queueSeriesIssuesWrite, saveIssueNow, saveIssuesNow,
   sanitizeIssue, sanitizeTextStage, sanitizeVisualStage, sanitizeAudioStage,
-  snapshotRunHistory,
+  snapshotRunHistory, assertStageUnlocked,
   ERR_NOT_FOUND, ERR_VALIDATION,
   STAGE_IDS, TEXT_STAGE_IDS, VISUAL_STAGE_IDS, AUDIO_STAGE_IDS,
 } from './issuesShared.js';
@@ -157,15 +157,17 @@ export function restoreStageFromHistory(issueId, stageId, runId) {
  *
  * `computeFn(currentStage) → patch or Promise<patch>` — called with the freshest stage record
  * inside the queue; its return value is shallow-merged over the stage exactly
- * as `updateStage` merges a static patch.
+ * as `updateStage` merges a static patch. With `requireUnlocked`, reject a
+ * locked stage before computing the patch or publishing any assets.
  */
-export function updateStageWithLatest(issueId, stageId, computeFn, { snapshotPrior = false } = {}) {
+export function updateStageWithLatest(issueId, stageId, computeFn, { snapshotPrior = false, requireUnlocked = false } = {}) {
   if (!STAGE_IDS.includes(stageId)) {
     // Validate before queueing so the caller gets an immediate rejection
     // rather than waiting in line for an error it already knows about.
     return Promise.reject(codedError(`Unknown stage: ${stageId}`, ERR_VALIDATION));
   }
   const work = async (cur) => {
+    if (requireUnlocked) assertStageUnlocked(cur, stageId, { status: 409 });
     const currentStage = cur.stages[stageId];
     const patch = await computeFn(currentStage);
     // Empty-patch fast path: a computeFn that returns `{}` is a "decided not
