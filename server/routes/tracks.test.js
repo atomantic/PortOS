@@ -3,6 +3,7 @@ import express from '../lib/http/index.js';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { findFfmpeg } from '../lib/ffmpeg.js';
 import { request } from '../lib/testHelper.js';
 
 // Code-engine takes land in the shared music library; point it at a temp dir
@@ -566,7 +567,8 @@ describe('tracks routes', () => {
       expect(tracks.appendActiveTake.mock.calls[0][1].codeProvenance).toBeUndefined();
     });
 
-    it('stores song provenance on a code take and pins the runtime version', async () => {
+    it('stores Synth source and pins the runtime even when FFmpeg lacks libvorbis', async () => {
+      vi.mocked(findFfmpeg).mockRejectedValueOnce(Object.assign(new Error('missing libvorbis'), { code: 'FFMPEG_CODEC_MISSING' }));
       tracks.getTrack.mockResolvedValue({ id: 'track-1', prompt: 'saved prompt', renders: [] });
       const source = 'export default song({ bpm: 120, bars: 4 }, { kick });';
       const r = await post(multipart(wav, {
@@ -580,6 +582,7 @@ describe('tracks routes', () => {
       expect(r.status).toBe(200);
       expect(r.body.durationSec).toBe(2);
       const take = tracks.appendActiveTake.mock.calls.at(-1)[1];
+      expect(take.audioFilename).toMatch(/\.wav$/);
       expect(take.engine).toBe('code');
       expect(take.codeProvenance).toMatchObject({
         language: 'synth',
@@ -591,6 +594,9 @@ describe('tracks routes', () => {
       expect(take.codeProvenance.sourceHash).toMatch(/^[0-9a-f]{64}$/);
       // The server names the version of a runtime it ships, not the browser.
       expect(take.codeProvenance.runtimeVersion).not.toBe('9.9.9');
+      tracks.listTracks.mockResolvedValueOnce([{ id: 'track-1', renders: [{ ...take, id: 'render-1' }] }]);
+      const library = await request(app).get('/api/tracks/code-songs?language=synth');
+      expect(library.body.items).toMatchObject([{ trackId: 'track-1', renderId: 'render-1', tempoBpm: 120 }]);
     });
 
     it('rejects an upload that is not a PCM WAV, or no upload at all', async () => {

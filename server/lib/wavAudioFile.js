@@ -25,7 +25,11 @@ export async function writeWavAudioFile(wav, dir, basename) {
   const wavPath = join(dir, `${basename}.wav`);
   const oggPath = join(dir, `${basename}.ogg`);
   await atomicWrite(wavPath, wav); // ensureDir + temp-rename
-  const bin = await findFfmpeg({ requiredEncoder: 'libvorbis' });
+  // Required-encoder discovery throws on confirmed absence. An inconclusive probe still needs attention.
+  const bin = await findFfmpeg({ requiredEncoder: 'libvorbis' }).catch((err) => {
+    if (err?.code === 'FFMPEG_CODEC_MISSING' || err?.code === 'FFMPEG_MISSING') return null;
+    throw err;
+  });
   if (!bin) {
     // WAV fallback: drop any stale <basename>.ogg from an earlier
     // ffmpeg-equipped write, or a consumer still referencing it would play the

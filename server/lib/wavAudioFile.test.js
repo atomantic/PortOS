@@ -100,6 +100,26 @@ describe('writeWavAudioFile OGG staging (#10894)', () => {
     error.mockRestore();
   });
 
+  it.each(['FFMPEG_CODEC_MISSING', 'FFMPEG_MISSING'])('keeps the original WAV and removes stale OGG on %s', async (code) => {
+    const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
+    tmpRoots.push(root);
+    const bytes = wav({ samples: stereoTone(480, 0.25) });
+    await writeFile(join(root, 'loop.ogg'), 'stale');
+    vi.mocked(findFfmpeg).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    expect(await writeWavAudioFile(bytes, root, 'loop')).toBe('loop.wav');
+    expect(await readFile(join(root, 'loop.wav'))).toEqual(bytes);
+    await expect(lstat(join(root, 'loop.ogg'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(runFfmpegProcess).not.toHaveBeenCalled();
+  });
+
+  it('propagates inconclusive encoder probes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
+    tmpRoots.push(root);
+    const failure = Object.assign(new Error('probe failed'), { code: 'FFMPEG_PROBE_FAILED' });
+    vi.mocked(findFfmpeg).mockRejectedValueOnce(failure);
+    await expect(writeWavAudioFile(wav({ samples: stereoTone(480, 0.25) }), root, 'loop')).rejects.toBe(failure);
+  });
+
   it('replaces a leaf symlink at the OGG destination instead of encoding through it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
     tmpRoots.push(root);
