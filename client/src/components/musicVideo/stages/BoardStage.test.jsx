@@ -111,22 +111,22 @@ describe('BoardStage scene filter', () => {
     expect(second.onToggleSceneExpand).toHaveBeenLastCalledWith('s1', true);
   });
 
-  it('the open card steps to the neighboring shots in song order, past the filter', () => {
+  it('the open card steps to the neighboring shots in song order, past the filter', async () => {
     // Listed out of song order, and shot 2 has its clip so ?scenes=missing hides it.
     const shuffled = [scene(3), scene(1), scene(2)];
     const b = board(shuffled, { activeSceneId: 's1', seekToScene: vi.fn() });
     renderBoard(b, '/?scenes=missing');
-    expect(screen.getByRole('button', { name: 'Previous shot' }).disabled).toBe(true);
+    expect((await screen.findByRole('button', { name: 'Previous shot' })).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
     expect(b.seekToScene).toHaveBeenLastCalledWith(expect.objectContaining({ sceneId: 's2' }));
     expect(b.onToggleSceneExpand).toHaveBeenLastCalledWith('s2', true);
   });
 
-  it('the shot header carries the only close button, and stepping and closing work while locked', () => {
+  it('the shot header carries the only close button, and stepping and closing work while locked', async () => {
     const b = board([scene(1), scene(2)], { activeSceneId: 's1', seekToScene: vi.fn(), locked: true });
     renderBoard(b);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getAllByRole('button', { name: 'Close shot' })).toHaveLength(1);
+    expect(await within(dialog).findAllByRole('button', { name: 'Close shot' })).toHaveLength(1);
     expect(within(dialog).getByRole('heading', { name: 'Shot 1 · Part 1' })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next shot' }));
     expect(b.onToggleSceneExpand).toHaveBeenLastCalledWith('s2', true);

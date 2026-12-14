@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
 import ContactSheetButton from '../ContactSheetButton.jsx';
 import PacingRecutPanel from '../PacingRecutPanel.jsx';
-import ShotCardHost, { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/ShotCardHost.jsx';
+import { lazyWithReload } from '../../../lib/lazyWithReload.js';
+import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
 import CatalogShotReferenceProblems from '../CatalogShotReferenceProblems.jsx';
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
 import useShotSheetMapFilter from '../../../hooks/useShotSheetMapFilter.js';
@@ -25,6 +26,8 @@ import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';
 import { parseSceneFilter, sceneAttention, sceneMatchesFilter, sceneMediaKind, SCENE_ATTENTION_LABELS, SCENE_MEDIA_LABELS } from '../../../lib/musicVideoSceneAttention.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { storyboardShotPanel } from '../../../../../server/lib/storyboardFit.js';
+
+const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 
 const FILTER_LABELS = [['all', 'All'], ['attention', 'Needs attention'], ['missing', 'Missing footage'], ['stale-frame', 'Frame out of date'], ['older-character', 'Older character reference'], ['bad-take', 'Selected take marked bad']];
 const MEDIA_ICONS = { clip: Film, image: ImageIcon, code: Code2, card: Type };
@@ -287,8 +290,10 @@ export default function BoardStage({ board }) {
             </fieldset>
           )}
           {activeScene && (
-            <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
-              onClose={() => toggleInspector(activeScene.sceneId, false)} onOpenShot={openShot} />
+            <Suspense fallback={null}>
+              <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
+                onClose={() => toggleInspector(activeScene.sceneId, false)} onOpenShot={openShot} />
+            </Suspense>
           )}
         </div>
       </Drawer>

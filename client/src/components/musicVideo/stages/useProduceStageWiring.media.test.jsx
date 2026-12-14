@@ -49,7 +49,7 @@ describe('MusicVideo project video renderer', () => {
     expect(await screen.findByLabelText('Draft clip backend')).toHaveProperty('value', '');
     closeSettings();
     await openStage('produce');
-    fireEvent.click(screen.getByRole('button', { name: /^Render$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Render$/ }));
     await waitFor(() => expect(generateVideo).toHaveBeenCalled());
     expect(generateVideo.mock.calls.at(-1)[0]).not.toHaveProperty('backend');
     expect(generateVideo.mock.calls.at(-1)[0]).not.toHaveProperty('modelId');

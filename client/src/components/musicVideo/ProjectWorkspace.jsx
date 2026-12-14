@@ -7,7 +7,6 @@ import useMusicVideoProductionReview from './hooks/useMusicVideoProductionReview
 import usePrevizJobs from '../../hooks/usePrevizJobs.js';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute.js';
-import MediaPreview from '../media/MediaPreview.jsx';
 import MusicVideoLayout from './MusicVideoLayout.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import useSetupStageWiring from './stages/useSetupStageWiring.js';
@@ -25,10 +24,12 @@ import useMusicVideoWorkspaceActions from './hooks/useMusicVideoWorkspaceActions
 import useMusicVideoWorkspaceNavigation from './hooks/useMusicVideoWorkspaceNavigation.js';
 import buildMusicVideoStageActions from './buildMusicVideoStageActions.js';
 import WorkspaceAttention from './WorkspaceAttention.jsx';
-import WorkspacePreviewDock from './WorkspacePreviewDock.jsx';
 
 import WorkspaceDrawers from './WorkspaceDrawers.jsx';
 import WorkspaceStageChecklist from './WorkspaceStageChecklist.jsx';
+
+const MediaPreview = lazyWithReload(() => import('../media/MediaPreview.jsx'));
+const WorkspacePreviewDock = lazyWithReload(() => import('./WorkspacePreviewDock.jsx'));
 
 function workspaceStatus(project, productionReview, options) {
   if (productionReview.readiness) return describeProjectStatus(project, options);
@@ -310,18 +311,24 @@ export default function ProjectWorkspace({
   const reviewStage = proofRequested ? 'proof' : approvalStageFor(activeStage, selected, productionReview.readiness, productionReview.proof.active);
   const ownDock = OWN_DOCK_STAGES.has(activeStage);
   const dock = NO_DOCK_STAGES.has(activeStage) ? null : (
-    <WorkspacePreviewDock selected={selected} stageProject={stageProject} finalVideo={finalVideo} activeStage={activeStage}
+    <Suspense fallback={null}>
+      <WorkspacePreviewDock selected={selected} stageProject={stageProject} finalVideo={finalVideo} activeStage={activeStage}
         setup={setup} seekRequest={seekRequest} dockCollapsed={dockCollapsed}
         setDockCollapsed={setDockCollapsed} dockExpanded={dockExpanded} setDockExpanded={setDockExpanded}
         playerFirst={playerFirst} editShot={editShot} replaceProject={replaceProject}
         songClockRef={songClockRef} blender={blenderMode ? blender : null} compact={ownDock} />
+    </Suspense>
   );
 
   return (
     <MakingOfCaptureContext.Provider value={makingOfContextValue}>
-      <MediaPreview preview={preview} setPreview={setPreview} items={previewItems}
-        pageActions={previewPageActions}
-        filmLookProject={{ look: selected.filmLook, name: selected.name, onSave: saveFilmLook }} />
+      {preview && (
+        <Suspense fallback={null}>
+          <MediaPreview preview={preview} setPreview={setPreview} items={previewItems}
+            pageActions={previewPageActions}
+            filmLookProject={{ look: selected.filmLook, name: selected.name, onSave: saveFilmLook }} />
+        </Suspense>
+      )}
       {makingOfCapture && (
         <Suspense fallback={null}>
           <MakingOfCaptureModal
