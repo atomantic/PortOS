@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
+import useSettingsSlice from '../../hooks/useSettingsSlice.js';
+import DockerContainmentSettings from './DockerContainmentSettings.jsx';
+import { readContainmentForm } from './dockerContainmentForm.js';
 import { getDockerContainmentStatus, pullDockerContainmentImage } from '../../services/apiDockerContainment.js';
 
 const ENGINE_STATE_LABELS = {
@@ -20,11 +23,21 @@ export function DockerContainmentCard() {
   const [error, setError] = useState(null);
   const [checking, setChecking] = useState(false);
   const [pulling, setPulling] = useState(null);
+  const statusRequest = useRef(0);
+  const form = useSettingsSlice({
+    initial: readContainmentForm({}),
+    read: readContainmentForm,
+    normalizeResult: (_, result) => readContainmentForm(result),
+    successMessage: 'Containment settings saved',
+    failureLabel: 'Could not save containment settings',
+  });
 
   const load = useCallback(async () => {
+    const request = ++statusRequest.current;
     setChecking(true);
     // Silent: shown inline on the card, not as a toast on every Settings visit.
     const result = await getDockerContainmentStatus({ silent: true }).catch((err) => err);
+    if (request !== statusRequest.current) return;
     if (result instanceof Error) setError(result);
     else {
       setError(null);
@@ -33,7 +46,10 @@ export function DockerContainmentCard() {
     setChecking(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return () => { statusRequest.current += 1; };
+  }, [load]);
 
   const handlePull = async (major) => {
     setPulling(major);
@@ -50,13 +66,27 @@ export function DockerContainmentCard() {
     });
   };
 
+  return (
+    <>
+      <DockerContainmentStatus
+        status={status} error={error} checking={checking} pulling={pulling}
+        busy={form.saving || pulling !== null} settingsDirty={form.isDirty}
+        onCheck={load} onPull={handlePull}
+      />
+      <DockerContainmentSettings form={form} pulling={pulling !== null} onImagesSaved={load} />
+    </>
+  );
+}
+
+function DockerContainmentStatus({ status, error, checking, pulling, busy, settingsDirty, onCheck, onPull }) {
   if (error) {
     return (
       <div className="mt-3 text-xs text-port-error">
         <p>{error.message || 'Could not read the Docker containment status'}</p>
         <button
           type="button"
-          onClick={load}
+          onClick={onCheck}
+          disabled={checking || busy}
           className="inline-flex items-center justify-center min-h-[44px] px-3 mt-2 text-sm bg-port-border hover:bg-port-border/70 text-white rounded transition-colors"
         >
           Retry
@@ -95,8 +125,8 @@ export function DockerContainmentCard() {
                 : (
                   <button
                     type="button"
-                    onClick={() => handlePull(image.major)}
-                    disabled={pulling !== null}
+                    onClick={() => onPull(image.major)}
+                    disabled={busy || checking || settingsDirty}
                     className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded transition-colors"
                   >
                     {pulling === image.major ? 'Pulling…' : 'Pull image'}
@@ -106,10 +136,13 @@ export function DockerContainmentCard() {
           ))}
         </ul>
       )}
+      {status.ready && settingsDirty && status.images.some((image) => !image.present) && (
+        <p>Save or revert your containment edits before pulling an image.</p>
+      )}
       <button
         type="button"
-        onClick={load}
-        disabled={checking}
+        onClick={onCheck}
+        disabled={checking || busy}
         className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 disabled:opacity-50 text-white rounded transition-colors"
       >
         {checking ? 'Rechecking…' : 'Recheck Docker'}

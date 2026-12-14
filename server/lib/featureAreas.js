@@ -179,7 +179,8 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'docker-containment', label: 'Docker containment', instanceFeatureId: 'docker-containment',
     codeGlobs: [
       'server/{lib,routes,services}/dockerContainment*',
-      'client/src/components/settings/DockerContainmentCard.jsx',
+      'server/lib/dockerContainment/**',
+      'client/src/components/settings/{DockerContainmentCard.jsx,DockerContainmentSettings.jsx,dockerContainmentForm.js}',
       'client/src/services/apiDockerContainment.js',
     ],
   }),
@@ -596,7 +597,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{gettingStarted,setupRecipeObservations,automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
       'client/src/components/{SetupBanner,backupSnapshotStatus,UpdateBanners,useUpdateChecker}*',
       'client/src/pages/{Settings,Login,Capability}*',
-      'client/src/components/settings/!(DockerContainment*|Rigging*|MortalLoom*|voice)',
+      'client/src/components/settings/!(DockerContainment*|dockerContainmentForm.js|Rigging*|MortalLoom*|voice)',
       'client/src/components/settings/{assessments,library}/**',
     ],
   }),
