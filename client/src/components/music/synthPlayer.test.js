@@ -157,3 +157,87 @@ it('exports a group with both members even when the monitor is muted', async () 
   for (const name of ['kick', 'lead']) expect(stem.equals(Buffer.from(await session.stem(name)))).toBe(false);
   expect(() => session.stem(['lead', 'missing'])).toThrow(/Select a lane/);
 });
+
+describe('Synth pause handoff', () => {
+  it('fades both channels to zero, drains silence with the score frozen, and ramps back up', async () => {
+    const audio = fakeAudio();
+    const session = createSynthSession(audio);
+    let moduleText;
+    const blob = vi.spyOn(globalThis, 'Blob').mockImplementation(function capture(parts) {
+      moduleText = parts.join('');
+      return {};
+    });
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    try {
+      await session.play(validateSynthScore(compiled()));
+    } finally {
+      blob.mockRestore();
+      url.mockRestore();
+    }
+    const [host] = audio.ports;
+    const processorPort = { postMessage: (data) => host.onmessage({ data }) };
+    let processor;
+    const install = new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', 'currentTime', moduleText);
+    install(function Worklet() { this.port = processorPort; }, (_, Processor) => { processor = new Processor(); }, 48000, 0);
+    host.postMessage.mockImplementation((data) => processorPort.onmessage({ data }));
+    let frames = 0;
+    processor.engine = {
+      process(left, right, n) {
+        left.fill(1, 0, n);
+        right.fill(-1, 0, n);
+        frames += n;
+      },
+      position: () => frames / 48000,
+    };
+    const block = () => {
+      const stereo = [new Float32Array(128), new Float32Array(128)];
+      processor.process([], [stereo]);
+      return stereo;
+    };
+    const pending = session.pause();
+    const fade = Array.from({ length: 5 }, block);
+    const [left, right] = [0, 1].map((ch) => fade.flatMap((pair) => [...pair[ch]]));
+    expect(left[0]).toBeGreaterThan(0.99);
+    expect(left.at(-1)).toBe(0);
+    expect(left.every((v, i) => v === -right[i] && (i === 0 || Math.abs(left[i - 1] - v) < 0.002))).toBe(true);
+    for (let i = 0; i < 18; ++i) expect(block().every((ch) => ch.every((v) => v === 0))).toBe(true);
+    await Promise.resolve();
+    expect(audio.context.suspend).not.toHaveBeenCalled();
+    block();
+    await pending;
+    expect(frames).toBe(576);
+    expect(session.position()).toBeCloseTo(0.012);
+    expect(audio.context.suspend).toHaveBeenCalledTimes(1);
+    await session.resume();
+    const [rise] = block();
+    expect(rise[0]).toBeGreaterThan(0);
+    expect(rise[0]).toBeLessThan(0.002);
+    expect(rise[127]).toBeGreaterThan(0.2);
+    session.stop();
+  });
+
+  it('ignores superseded fade reports across a rapid resume, seek and stop', async () => {
+    const audio = fakeAudio();
+    const session = createSynthSession(audio);
+    await session.play(validateSynthScore(compiled()));
+    const [host] = audio.ports;
+    const first = session.pause();
+    const { id } = host.postMessage.mock.lastCall[0];
+    await session.resume();
+    await first;
+    const second = session.pause();
+    const current = host.postMessage.mock.lastCall[0].id;
+    host.onmessage({ data: { quiet: id, position: 0.01 } });
+    await session.seek(1);
+    expect(audio.context.suspend).not.toHaveBeenCalled();
+    host.onmessage({ data: { quiet: current, position: 0.02 } });
+    await second;
+    expect(session.position()).toBe(1);
+    await session.resume();
+    const last = session.pause();
+    session.stop();
+    await last;
+    expect(audio.context.suspend).toHaveBeenCalledTimes(1);
+    expect(session.isPaused()).toBe(false);
+  });
+});
