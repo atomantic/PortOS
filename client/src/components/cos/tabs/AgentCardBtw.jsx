@@ -6,6 +6,10 @@ import toast from '../../ui/Toast';
 
 const FINISH_SENTINEL_MESSAGE = 'Finish work and write sentinel.';
 
+// Mirrors the server gate in cosAgentLifecycle.js (CLAUDE_TUI_EXECUTION_MODES):
+// durable-runner TUIs ('runner-tui') accept BTW/Finish like direct ones ('tui').
+const CLAUDE_TUI_EXECUTION_MODES = ['tui', 'runner-tui'];
+
 export default function AgentCardBtw({ agent, inactive, remote }) {
   const [btwInput, setBtwInput] = useState('');
   const [sendingBtw, setSendingBtw] = useState(false);
@@ -53,7 +57,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
         </div>
       )}
 
-      {!inactive && !remote && agent.metadata?.executionMode === 'tui' && agent.metadata?.tuiKind === 'claude' && (
+      {!inactive && !remote && CLAUDE_TUI_EXECUTION_MODES.includes(agent.metadata?.executionMode) && agent.metadata?.tuiKind === 'claude' && (
         <div className="mt-2 flex gap-2">
           <input
             type="text"
