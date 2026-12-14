@@ -3,6 +3,7 @@ import { compileSongSynth } from './songSynthLanguage.js';
 import { songSynthPreview, validateSongSynthScore } from './songSynthScore.js';
 import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from './songSynthDemo.js';
 import { SONG_SYNTH_EXAMPLE, SONG_SYNTH_REFERENCE } from './songSynthReference.js';
+import { validateStudioScore } from './songSynthStudio.js';
 import { renderSongSynth } from './songSynthEngine.js';
 
 const compiled = () => JSON.parse(JSON.stringify(compileSongSynth(`
@@ -67,7 +68,7 @@ describe('song synth score validation', () => {
 
 describe('shipped song synth sources', () => {
   it.each(SONG_SYNTH_DEMOS)('the demo song "$title" compiles, validates and plays without clipping', ({ title, song }) => {
-    const checked = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(song))));
+    const checked = validateStudioScore(JSON.parse(JSON.stringify(compileSongSynth(song))), song);
     expect(checked.ok).toBe(true);
     expect(checked.score.title).toBe(title);
     expect(checked.score.tracks.length).toBeGreaterThanOrEqual(8);
@@ -81,19 +82,17 @@ describe('shipped song synth sources', () => {
     expect(max).toBeLessThanOrEqual(0.999);
   });
 
-  it('every demo with an ending ends quieter than its loudest bar, so a full take does not stop dead', () => {
-    for (const { song } of SONG_SYNTH_DEMOS.filter((demo) => !demo.loops)) {
-      const { score } = validateSongSynthScore(compileSongSynth(song));
-      const { left } = renderSongSynth(score, { sampleRate: 8000 });
-      const bar = Math.round(score.barSeconds * 8000);
-      const energy = (index) => {
-        let sum = 0;
-        for (let i = index * bar; i < Math.min(left.length, (index + 1) * bar); i += 1) sum += left[i] * left[i];
-        return sum;
-      };
-      const loudest = Math.max(...Array.from({ length: score.bars }, (_, index) => energy(index)));
-      expect(energy(score.bars - 1)).toBeLessThan(loudest * 0.2);
-    }
+  it.each(SONG_SYNTH_DEMOS.filter((demo) => !demo.loops))('the ending of "$title" falls below the loudest bar', ({ song }) => {
+    const { score } = validateStudioScore(compileSongSynth(song), song);
+    const { left } = renderSongSynth(score, { sampleRate: 8000 });
+    const bar = Math.round(score.barSeconds * 8000);
+    const energy = (index) => {
+      let sum = 0;
+      for (let i = index * bar; i < Math.min(left.length, (index + 1) * bar); i += 1) sum += left[i] * left[i];
+      return sum;
+    };
+    const loudest = Math.max(...Array.from({ length: score.bars }, (_, index) => energy(index)));
+    expect(energy(score.bars - 1)).toBeLessThan(loudest * 0.2);
   });
 
   it('the new-track template compiles, validates and makes sound on every track', () => {

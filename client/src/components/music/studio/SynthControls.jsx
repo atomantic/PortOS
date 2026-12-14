@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_PRESETS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
+import { SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_PRESETS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { GROUP_CONTROLS, MOD_SOURCES, MOD_TARGETS } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -52,7 +52,7 @@ const families = [
   ['Filters & resonance', 'ftype lpf lpq hpf lpenv lpattack lpdecay cutoff2 filter2 resonance2 parallel resonate drive'],
   ['Phonemes', 'onset vowel vowelto voweltime coda consonant consonantgain throat', 'Choose the start and end consonants. Consonant length and vowel transition use seconds.'],
   ['Physical models', 'material strike hardness ringtime inharmonic breath bore', 'Choose modal for struck materials or reed for breath and bore. Strike position, hardness, ring time in seconds and inharmonicity apply at note start.'],
-  ['Three-band width and drive', 'lowcross highcross lowwidth midwidth highwidth lowdrive middrive highdrive bias sag wander', 'Crossovers use Hz. Width 0 folds to mono, 1 keeps stereo. Raise a drive to hear bias, sag and wander.'],
+  ['Three-band width and drive', 'lowcross highcross lowwidth midwidth highwidth lowtrim midtrim hightrim lowdrive middrive highdrive bias sag wander', 'Crossovers use Hz and trims use dB. Width 0 folds to mono, 1 keeps stereo. Raise a drive to hear bias, sag and wander.'],
   ['Vocoder', 'vocoder vocattack vocrelease vocair', 'Select a lane to shape this sound. Set its volume to zero to hear only the carrier. Adjust mix, attack and release in seconds, and air.'],
   ['Modulation', 'modrate modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
   ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
@@ -134,7 +134,7 @@ export function SoundRack({ draft, update, note, layer, score }) {
 export const grooveSpecs = { grid: { min: 1, max: 16 }, quantize: { min: 0, max: 1 }, swing: { min: 0, max: 0.8 },
   human: { min: 0, max: 0.1 }, accent: { min: 0, max: 1 }, crescendo: { min: -1, max: 1 } };
 
-export function MixerRack({ settings, score, draft, update, change }) {
+export function MixerRack({ settings, score, draft, update, change, children }) {
   const groups = settings.groups ?? [];
   const group = settings.patches?.find((p) => p.track === draft.track && p.group !== undefined)?.group;
   const roomSpecs = { size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 } };
@@ -157,6 +157,11 @@ export function MixerRack({ settings, score, draft, update, change }) {
     <label className="block py-2"><input type="checkbox" checked={master.truePeak ?? score.master.truePeak ?? false}
       onChange={(e) => change({ master: { ...master, truePeak: e.target.checked } })} /> True peak limiting · 4× detection</label>
     <Parameters prefix="Master " specs={{ gain: voice.gain, ceiling: { min: -24, max: 0 } }} inherited={score.master} values={master} onChange={(v) => change({ master: v })} />
+    <details><summary className="cursor-pointer py-2">Master tone and automation</summary>
+      <p>Includes the room and hall returns before compression. Trims use dB. Volume multiplies the master gain.</p>
+      <Parameters prefix="Master " specs={SONG_SYNTH_MASTER_CONTROLS} inherited={score.master} values={master} onChange={(v) => change({ master: v })} />
+      {children}
+    </details>
     <details><summary className="cursor-pointer py-2">Master compressor</summary>
       <Parameters prefix="Master compressor " specs={{ threshold: bus.threshold, ratio: bus.ratio, attack: { min: 0.0005, max: 0.5 }, release: bus.comprelease, knee: { min: 0, max: 24 }, makeup: bus.makeup }}
         inherited={score.master.compressor} values={master.compressor} onChange={(v) => change({ master: { ...master, compressor: Object.keys(v).length ? { ...score.master.compressor, ...v } : undefined } })} />

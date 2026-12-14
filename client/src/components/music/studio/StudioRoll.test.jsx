@@ -31,11 +31,16 @@ it('writes one layer back to source and reloads its note, sound and automation',
   set('throat', '-3');
   set('room predelay', '0');
   set('hall fade', '5.2');
+  set('Master lowtrim', '-3');
+  set('Master destination', 'highwidth');
+  set('Master highwidth point', '1.4');
   fireEvent.click(screen.getByLabelText(/True peak limiting/));
   set('0%', '0.4');
   fireEvent.click(screen.getByText('Apply to song'));
   const edited = load(onChange.mock.calls[0][0]);
   expect(edited.master.truePeak).toBe(true);
+  expect(edited.master.lowtrim).toBe(-3);
+  expect(edited.master.automation.highwidth.points[0][1]).toBe(1.4);
   expect(edited.room.predelay).toBe(0);
   expect(edited.hall.fade).toBe(5.2);
   expect(edited.tracks[0].layers[0].notes[0].p).toMatchObject({ scoop: -2, vowel: 'a', vowelto: 'e', throat: -3 });

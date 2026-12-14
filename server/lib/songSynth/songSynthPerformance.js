@@ -1,5 +1,5 @@
 /** Validate and apply expressive layer edits shared by the studio and prompt composer. */
-import { hashUnit, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
+import { hashUnit, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
 
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
 export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
@@ -46,6 +46,11 @@ function curves(data, specs, length) {
 
 export function applyPerformance(score, settings) {
   const { groups = [], hall } = settings;
+  const motion = settings.master?.automation;
+  if (motion !== undefined) {
+    if (!motion || typeof motion !== 'object' || Array.isArray(motion)) throw new Error('Expected master automation lanes.');
+    score.master.automation = curves(motion, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_LIMITS.bars);
+  }
   if (!Array.isArray(groups) || groups.length > 8) throw new Error('Choose up to eight groups.');
   if (groups.length) score.groups = groups.map((group) => {
     if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error('Invalid mix group.');

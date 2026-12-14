@@ -8,7 +8,7 @@
  */
 
 import {
-  SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_LIMITS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
+  masterTone, SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_LIMITS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
 } from './songSynthLanguage.js';
 
 const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
@@ -89,7 +89,7 @@ const COMPRESSOR_RANGES = {
 };
 
 function cleanMaster(raw) {
-  const master = { gain: within(raw?.gain, 0, 4) ? raw.gain : 1 };
+  const master = { ...masterTone(raw), gain: within(raw?.gain, 0, 4) ? raw.gain : 1 };
   if (raw?.truePeak === true) master.truePeak = true;
   if (within(raw?.ceiling, -24, 0)) master.ceiling = raw.ceiling;
   if (raw?.compressor && typeof raw.compressor === 'object') {

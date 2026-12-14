@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SONG_SYNTH_MASTER_CONTROLS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { AUTOMATION, EXPRESSION } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
 import { automationValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -11,8 +12,9 @@ export function playheadBar(score, controls) {
   return bar + (time - barTime(score, bar)) / (barTime(score, bar + 1) - barTime(score, bar));
 }
 
-export default function MotionEditor({ data = {}, onChange, score, playing, controls, expression = false }) {
-  const specs = expression ? EXPRESSION : AUTOMATION;
+export default function MotionEditor({ data = {}, onChange, score, playing, controls, expression = false, master = false }) {
+  const specs = master ? SONG_SYNTH_MASTER_CONTROLS : expression ? EXPRESSION : AUTOMATION;
+  const prefix = master ? 'Master ' : '';
   const [name, setName] = useState(expression ? 'bend' : 'volume');
   const [zoom, setZoom] = useState(1);
   const [start, setStart] = useState(0);
@@ -43,16 +45,16 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     const v = automationValue({ ...lane, repeat: 0, from: 0, to: length }, start + i * span / 160, initial);
     return [i / 1.6, height(v)].join(',');
   });
-  const number = (label, v, low, high, change) => <label key={label} className="min-w-0">{label}
+  const number = (label, v, low, high, change) => <label key={label} className="min-w-0">{prefix}{label}
     <input className={FIELD_CLASS} type="number" step="any" min={low} max={high} value={v}
       onChange={(e) => change(Math.max(low, Math.min(high, Number(e.target.value))))} /></label>;
   return <details className="space-y-2 rounded border border-port-border p-2">
-    <summary className="cursor-pointer">{expression ? 'Note expression · bend, pressure, brightness' : 'Timed automation · draw or record'} · {Object.keys(data).length}</summary>
+    <summary className="cursor-pointer">{master ? 'Master automation' : expression ? 'Note expression · bend, pressure, brightness' : 'Timed automation · draw or record'} · {Object.keys(data).length}</summary>
     <div className="grid grid-cols-2 gap-2">
-      <select aria-label={expression ? 'Expression' : 'Timed destination'} className={FIELD_CLASS} value={name} onChange={(e) => { setName(e.target.value); select(0); record(false); }}>
+      <select aria-label={master ? 'Master destination' : expression ? 'Expression' : 'Timed destination'} className={FIELD_CLASS} value={name} onChange={(e) => { setName(e.target.value); select(0); record(false); }}>
         {Object.keys(specs).map((key) => <option key={key} value={key}>{key}{data[key] ? ' •' : ''}</option>)}
       </select>
-      <select aria-label={name + ' shape'} className={FIELD_CLASS} value={lane.shape} onChange={(e) => update({ shape: e.target.value })}>
+      <select aria-label={prefix + name + ' shape'} className={FIELD_CLASS} value={lane.shape} onChange={(e) => update({ shape: e.target.value })}>
         {['linear', 'step', 'bezier', 'exp'].map((shape) => <option disabled={shape === 'exp' && points.some(([, v]) => v <= 0)} key={shape}>{shape}</option>)}
       </select>
     </div>
@@ -66,7 +68,7 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
       <div className="flex flex-wrap gap-1">{score.sections?.map((section) => <button type="button" className={GHOST_BTN} key={section.start}
         onClick={() => update({ from: section.start, to: section.start + section.to - section.from })}>{section.name}</button>)}</div>
     </>}
-    <svg className="h-32 w-full touch-none rounded bg-port-bg text-port-accent" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={name + ' point editor'}
+    <svg className="h-32 w-full touch-none rounded bg-port-bg text-port-accent" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={prefix + name + ' point editor'}
       onPointerDown={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
         if (!r.width || !r.height) return;
@@ -95,7 +97,7 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     </div>
     {!expression && <div>
       <label><input type="checkbox" checked={recording} onChange={(e) => record(e.target.checked)} /> Write fader during playback</label>
-      <input aria-label="Record automation" type="range" min={min} max={max} step="any" disabled={!playing || !recording} value={value} className="w-full"
+      <input aria-label={prefix + 'Record automation'} type="range" min={min} max={max} step="any" disabled={!playing || !recording} value={value} className="w-full"
         onChange={(e) => {
           const bar = playheadBar(score, controls);
           if (bar >= from && bar <= to) put(Number(((bar - from) % (repeat || length + 1)).toFixed(3)), Number(Number(e.target.value).toFixed(4)));
