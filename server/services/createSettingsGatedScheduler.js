@@ -5,6 +5,7 @@ import { getSettingsWithStatus, settingsEvents } from './settings.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 
 const CORRUPT_SETTINGS_RETRY_MS = 60_000;
+const RECONCILIATION_RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000];
 const CATCHUP_BOOT_DELAY_MS = 5 * 60_000;
 
 async function readStrictSettings() {
@@ -41,13 +42,13 @@ export function createSettingsGatedScheduler({
     retryTier = 0;
   }
 
-  function scheduleRetry(delay, failed) {
+  function scheduleRetry(delay, failed, retryAttempt = 0) {
     if (retryTimer) return false;
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined;
-      reconcile().catch(failed);
+    const pendingRetry = setTimeout(() => {
+      reconcile(undefined, { pendingRetry, retryAttempt }).catch(failed);
     }, delay);
-    retryTimer.unref?.();
+    retryTimer = pendingRetry;
+    pendingRetry.unref?.();
     return true;
   }
 
@@ -105,36 +106,51 @@ export function createSettingsGatedScheduler({
     return true;
   }
 
-  function reconcile(snapshot, { catchUpMissedSlot = false, inventory } = {}) {
+  function reconcile(snapshot, { catchUpMissedSlot = false, inventory, pendingRetry, retryAttempt = 0 } = {}) {
     const currentGeneration = generation;
     return queue(async () => {
       if (currentGeneration !== generation) return registered.size;
-      catchUpPending ||= catchUpMissedSlot;
-      const read = snapshot == null ? await readSettings() : { settings: snapshot };
-      if (currentGeneration !== generation) return registered.size;
-      if (read.corrupt) {
-        console.error(`❌ ${label}: settings unreadable — keeping current registration, will retry on next settings change`);
-        scheduleCorruptRetry();
-        return registered.size;
+      if (pendingRetry !== undefined) {
+        // A queued retry may have been superseded by a successful reconciliation.
+        if (pendingRetry !== retryTimer) return registered.size;
+        retryTimer = undefined;
       }
-      if (inventorySource && inventory == null) {
-        try {
-          inventory = await inventorySource.read();
-        } catch (err) {
-          if (currentGeneration !== generation) return registered.size;
-          const { onError, retryDelays } = inventorySource;
-          onError(err, registered.size);
-          if (scheduleRetry(retryDelays[retryTier], error =>
-            console.error(`❌ ${resyncLabel} reconciliation retry failed: ${error.message}`))) {
-            retryTier = Math.min(retryTier + 1, retryDelays.length - 1);
-          }
+      catchUpPending ||= catchUpMissedSlot;
+      let read;
+      let desired;
+      try {
+        read = snapshot == null ? await readSettings() : { settings: snapshot };
+        if (currentGeneration !== generation) return registered.size;
+        if (read.corrupt) {
+          console.error(`❌ ${label}: settings unreadable — keeping current registration and scheduling a retry`);
+          scheduleCorruptRetry();
           return registered.size;
         }
+        if (inventorySource && inventory == null) {
+          try {
+            inventory = await inventorySource.read();
+          } catch (err) {
+            if (currentGeneration !== generation) return registered.size;
+            const { onError, retryDelays } = inventorySource;
+            onError(err, registered.size);
+            if (scheduleRetry(retryDelays[retryTier], error =>
+              console.error(`❌ ${resyncLabel} reconciliation retry failed: ${error.message}`))) {
+              retryTier = Math.min(retryTier + 1, retryDelays.length - 1);
+            }
+            return registered.size;
+          }
+        }
+        if (currentGeneration !== generation) return registered.size;
+        desired = await toRegistration(read.settings, inventory);
+      } catch (err) {
+        if (currentGeneration !== generation) return registered.size;
+        const delay = RECONCILIATION_RETRY_DELAYS_MS[retryAttempt];
+        if (delay !== undefined) {
+          scheduleRetry(delay, error =>
+            console.error(`❌ ${resyncLabel} reconciliation retry failed: ${error.message}`), retryAttempt + 1);
+        }
+        throw err;
       }
-      if (currentGeneration !== generation) return registered.size;
-      clearRetry();
-
-      const desired = await toRegistration(read.settings, inventory);
       if (currentGeneration !== generation) return registered.size;
       const entries = id ? (desired ? [{ ...desired, id }] : []) : desired;
       const nextIds = new Set(entries.map(entry => entry.id));
@@ -158,7 +174,10 @@ export function createSettingsGatedScheduler({
       if (currentGeneration !== generation) return registered.size;
       if (changed) onChange?.(entries.length);
       if (desired) await maybeCatchUp(desired, read.settings, currentGeneration);
-      if (currentGeneration === generation) catchUpPending = false;
+      if (currentGeneration === generation) {
+        catchUpPending = false;
+        clearRetry();
+      }
       return registered.size;
     });
   }
@@ -204,7 +223,8 @@ export function createSyncScheduler({ id, label, icon, source, featureId, getCon
       }
       return { settings: await getConfig() };
     },
-    toRegistration: ({ enabled, intervalMinutes }) => enabled ? { intervalMs: intervalMinutes * 60_000 } : null,
+    toRegistration: ({ enabled, intervalMinutes }) =>
+      enabled && Number.isFinite(intervalMinutes) && intervalMinutes > 0 ? { intervalMs: intervalMinutes * 60_000 } : null,
     getLastRunAt: async () => {
       if (!getLastRunAt) return null;
       try {
@@ -217,7 +237,9 @@ export function createSyncScheduler({ id, label, icon, source, featureId, getCon
     onDisabled: (_, settings) => console.log(
       settings?.featureDisabled
         ? `${logLabel}: feature disabled on this instance — skipping`
-        : `${logLabel}: disabled in settings — skipping`,
+        : settings?.enabled
+          ? `${logLabel}: invalid sync interval — skipping`
+          : `${logLabel}: disabled in settings — skipping`,
     ),
     onRegistered: (_, { intervalMinutes }) => console.log(`${logLabel}: registered every ${intervalMinutes}min`),
     run: async () => {
