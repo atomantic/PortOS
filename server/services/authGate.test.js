@@ -5,6 +5,7 @@ import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { request } from '../lib/testHelper.js';
+import { callRoute, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
 import { getRunningAgents } from './agent/agents.js';
@@ -1809,6 +1810,88 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
     const res = await send(app, '/api/youtube/setup-check', { ...base, authorization: `Bearer ${token}` });
     expect(res.status).toBe(200);
     expect(checkSetup).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('host-control on integration and host-probing reads (#23136)', () => {
+  const paths = [
+    '/api/github/repos',
+    '/api/github/secrets',
+    '/api/github/status',
+    '/api/github/accounts',
+    '/api/github/accounts/example/status',
+    '/api/github/notifications',
+    '/api/github/notifications/example/123',
+    '/api/github/notifications/example/123/deployment',
+    '/api/github/automations',
+    '/api/github/automations/activity',
+    '/api/github/automations/rules',
+    '/api/github/audit-changes',
+    '/api/github/audit/example',
+    '/api/jira/instances',
+    '/api/jira/instances/example/projects',
+    '/api/jira/instances/example/tickets/DEMO-1',
+    '/api/jira/instances/example/tickets/DEMO-1/transitions',
+    '/api/jira/instances/example/my-sprint-tickets/DEMO',
+    '/api/jira/instances/example/board-columns/DEMO',
+    '/api/jira/instances/example/boards/1/sprints',
+    '/api/jira/instances/example/epics/DEMO-1/children',
+    '/api/jira/instances/example/projects/DEMO/boards',
+    '/api/jira/instances/example/issues/DEMO-1',
+    '/api/jira/instances/example/projects/DEMO/epics',
+    '/api/jira/reports',
+    '/api/jira/reports/example/2026-01-01',
+    '/api/openclaw/status',
+    '/api/openclaw/sessions',
+    '/api/openclaw/sessions/example/messages',
+    '/api/database/status',
+    '/api/database/maintenance/status',
+    '/api/data',
+    '/api/data/backups',
+    '/api/data/retired',
+    '/api/data/cos/storage',
+    '/api/data/example',
+    '/api/network-exposure/status',
+    '/api/music-video/pdf-export/availability',
+    '/api/music-video/example/dev-artifacts/example/pdf',
+    '/api/html-pages/runs/example/pages/0/file',
+  ];
+
+  const buildApp = async (address) => {
+    const router = Router();
+    // Stop at the middleware boundary without invoking upstream services or host tools.
+    for (const path of paths) router.get(path, (_req, res) => res.sendStatus(204));
+    return hostControlApp(address, [['/', router]]);
+  };
+
+  it.each([
+    ['a remote auth-off caller', '192.0.2.10', {}],
+    ['a local managed untrusted app', '127.0.0.1', { Authorization: 'Bearer mu1_example' }],
+    ['a local managed visitor app', '127.0.0.1', { Authorization: 'Bearer mv1_example' }],
+  ])('refuses GET and HEAD to %s', async (_caller, address, headers) => {
+    const app = await buildApp(address);
+    for (const path of paths) {
+      const get = await callRoute(app, ['get', path], headers);
+      expect([get.status, get.body.code], path).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+      const head = await callRoute(app, ['head', `${path.toUpperCase()}/`], headers);
+      expect(head.status, `HEAD ${path}`).toBe(403);
+    }
+  });
+
+  it('admits direct loopback without a password and verified operator and delegated sessions with a password', async () => {
+    const local = await buildApp('127.0.0.1');
+    for (const path of paths) {
+      expect((await request(local).get(path)).status, path).toBe(204);
+    }
+
+    const auth = await import('./auth.js');
+    const operator = await auth.setPassword({ newPassword: 'example-password' });
+    const agent = await auth.createSession({ label: 'agent' });
+    const remote = await buildApp('192.0.2.10');
+    for (const path of paths) {
+      expect((await request(remote).get(path).set('Cookie', `portos_auth=${operator.token}`)).status, path).toBe(204);
+      expect((await request(remote).get(path).set('Authorization', `Bearer ${agent.token}`)).status, path).toBe(204);
+    }
   });
 });
 

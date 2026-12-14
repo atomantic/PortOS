@@ -69,7 +69,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/gsd/projects/:appId/documents/:docName',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
-  'GET /api/github/accounts/:id/status',
   'GET /api/apps/:id/issues',
   'GET /api/apps/:id/pull-requests',
   'GET /api/apps/:id/work-items',
@@ -82,6 +81,46 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music/setup/runtime-install',
   'GET /api/music/suno/status',
   'GET /api/remote-desktop/status',
+  // Forge probes and private repository, account, inbox and audit data (#23136).
+  'GET /api/github/repos',
+  'GET /api/github/secrets',
+  'GET /api/github/status',
+  'GET /api/github/accounts',
+  'GET /api/github/accounts/:id/status',
+  'GET /api/github/notifications',
+  'GET /api/github/notifications/:accountId/:threadId',
+  'GET /api/github/notifications/:accountId/:threadId/deployment',
+  'GET /api/github/automations',
+  'GET /api/github/automations/activity',
+  'GET /api/github/automations/rules',
+  'GET /api/github/audit-changes',
+  'GET /api/github/audit/:accountId',
+  // Jira and OpenClaw use stored credentials and return private records.
+  'GET /api/jira/instances',
+  'GET /api/jira/instances/:id/projects',
+  'GET /api/jira/instances/:instanceId/tickets/:ticketId',
+  'GET /api/jira/instances/:instanceId/tickets/:ticketId/transitions',
+  'GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey',
+  'GET /api/jira/instances/:instanceId/board-columns/:projectKey',
+  'GET /api/jira/instances/:instanceId/boards/:boardId/sprints',
+  'GET /api/jira/instances/:instanceId/epics/:epicKey/children',
+  'GET /api/jira/instances/:instanceId/projects/:projectKey/boards',
+  'GET /api/jira/instances/:instanceId/issues/:issueKey',
+  'GET /api/jira/instances/:instanceId/projects/:projectKey/epics',
+  'GET /api/jira/reports',
+  'GET /api/jira/reports/:appId/:date',
+  'GET /api/openclaw/status',
+  'GET /api/openclaw/sessions',
+  'GET /api/openclaw/sessions/:id/messages',
+  // Host probes and private storage inventory. Match exact paths before categories.
+  'GET /api/database/status',
+  'GET /api/database/maintenance/status',
+  'GET /api/data',
+  'GET /api/data/backups',
+  'GET /api/data/retired',
+  'GET /api/data/cos/storage',
+  'GET /api/data/:category',
+  'GET /api/network-exposure/status',
   // Host version, iTerm and Python probes; image/video setup also return host paths (#20300).
   'GET /api/local-llm/llama-server/update-status',
   'GET /api/iterm/status',
@@ -110,7 +149,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Inspects host git repositories and enumerates live PTY shell sessions and host paths.
   'GET /api/workspace-contexts',
   'GET /api/workspace-contexts/:appId',
-  // Materializes generated HTML on demand and returns its host path.
+  // Both reads materialize generated HTML on demand.
+  'GET /api/html-pages/runs/:id/pages/:index/file',
   'GET /api/html-pages/runs/:id/pages/:index/path',
   // Raw backup archives export private records and credentials (#8772).
   'GET /api/backup/snapshots/:snapshotId/download',
@@ -149,6 +189,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/dcp/:jobId/events',
   'GET /api/music-video/:id/dcp/:artifactId/report',
   'GET /api/music-video/:id/dcp/:artifactId/location',
+  // PDF export probes or launches the browser and materializes files on disk.
+  'GET /api/music-video/pdf-export/availability',
+  'GET /api/music-video/:id/dev-artifacts/:artifactId/pdf',
   // Probes local editing media and serves a private package.
   'GET /api/music-video/:id/otio/preflight',
   'GET /api/music-video/:id/otio/:jobId/events',

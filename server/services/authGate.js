@@ -177,10 +177,9 @@ export const authGate = async (req, res, next) => {
     req.managedUntrustedAuth = await authenticateManagedUntrustedRequest(req);
     return next();
   }
-  // A caller presenting a managed untrusted-content credential identifies itself as
-  // that app. It reads attacker-controlled text, so it never borrows host control
-  // elsewhere, including through the password-free install's local posture.
-  if (/^Bearer mu1_/i.test(req.headers?.authorization ?? '') && isHostControlRoute(req.method, req.path)) {
+  // Managed app credentials identify the caller as that app. A loopback
+  // connection cannot lend a managed app host control on a password-free install.
+  if (/^Bearer (?:mu1_|mv1_)/i.test(req.headers?.authorization ?? '') && isHostControlRoute(req.method, req.path)) {
     sendErrorResponse(res, hostControlRefusal(req));
     return;
   }
