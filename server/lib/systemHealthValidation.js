@@ -18,3 +18,14 @@ export const systemHealthThresholdsBodySchema = z.object({
   diskWarn: z.coerce.number().finite(),
   diskCritical: z.coerce.number().finite(),
 });
+
+// The activity and processing routes share this row. The legacy trainer has no
+// tracked slot. Shell data is present when a render has a live Shell session.
+export const activeRenderSummarySchema = z.object({
+  id: z.string().uuid().optional(),
+  kind: z.string(),
+  noun: z.string(),
+  to: z.string().nullable(),
+  startedAt: z.string().nullable().optional(),
+  shell: z.object({ sessionId: z.string(), awaitingInput: z.boolean() }).optional(),
+});

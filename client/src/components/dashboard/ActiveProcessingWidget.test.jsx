@@ -56,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   __resetSystemActivityForTests();
+  vi.useRealTimers();
 });
 
 describe('ActiveProcessingWidget', () => {
@@ -88,6 +89,25 @@ describe('ActiveProcessingWidget', () => {
     expect(screen.queryByText('busy')).toBeNull();
   });
 
+  it('updates utilization when only a secondary GPU changes', async () => {
+    vi.useFakeTimers();
+    mockGetSystemActivity.mockResolvedValue({ ...idle, activity: { idle: false, activeCount: 1, queuedCount: 0 } });
+    const sample = (secondaryPercent) => ({
+      gpu: {
+        status: 'available',
+        laneBusy: true,
+        gpus: [{ utilizationPercent: 42 }, { utilizationPercent: secondaryPercent }],
+      },
+    });
+    mockGetGpuTelemetry.mockResolvedValueOnce(sample(10)).mockResolvedValueOnce(sample(85));
+    await act(async () => { renderWidget(); });
+    expect(screen.getByText('GPU 1 42% utilized · GPU 2 10% utilized')).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+
+    expect(screen.getByText('GPU 1 42% utilized · GPU 2 85% utilized')).toBeInTheDocument();
+  });
+
   it('does not interpret CUDA absence as absence of all GPUs', async () => {
     mockGetGpuTelemetry.mockResolvedValue({ gpu: { status: 'absent', gpus: [] } });
     renderWidget();
@@ -100,7 +120,6 @@ describe('ActiveProcessingWidget', () => {
     await act(async () => { renderWidget(); });
     expect(screen.getByText('Nothing is running')).toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
-    vi.useRealTimers();
   });
 
   it('summarizes active work and links each lane to its destination', async () => {
@@ -138,16 +157,18 @@ describe('ActiveProcessingWidget', () => {
     expect(screen.getByText('1 active · 2 queued')).toBeInTheDocument();
   });
 
-  it('shows a running app operation as activity', async () => {
+  it('opens the app for a running operation and falls back to the app list without an id', async () => {
     mockGetSystemActivity.mockResolvedValue({
-      jobs: [],
-      extras: {},
-      agents: {},
-      appOperations: [{ appId: 'example', appName: 'Example App', type: 'update' }],
-      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+      ...idle,
+      appOperations: [
+        { appId: 'Example App#1', appName: 'Example App', type: 'update' },
+        { appName: 'Other App', type: 'standardize' },
+      ],
+      activity: { idle: false, activeCount: 2, queuedCount: 0, blockers: [] },
     });
     renderWidget();
-    expect(await screen.findByRole('link', { name: /Example App · update/ })).toHaveAttribute('href', '/apps');
+    expect(await screen.findByRole('link', { name: 'Example App · update' })).toHaveAttribute('href', '/apps/Example%20App%231');
+    expect(screen.getByRole('link', { name: 'Other App · standardize' })).toHaveAttribute('href', '/apps');
   });
 
   it('shows a render running outside the media queue, linked to its project', async () => {
@@ -160,6 +181,29 @@ describe('ActiveProcessingWidget', () => {
     });
     renderWidget();
     expect(await screen.findByRole('link', { name: /Music video render/ })).toHaveAttribute('href', '/music-video/mv-example');
+  });
+
+  it('preserves focus on the remaining render when two slots share a destination', async () => {
+    const startedAt = new Date().toISOString();
+    const first = { id: 'first', kind: 'html-pages', noun: 'HTML pages run', to: '/html-pages', startedAt };
+    const second = { ...first, id: 'second' };
+    const snapshot = {
+      ...idle,
+      renders: [first, second],
+      activity: { idle: false, activeCount: 2, queuedCount: 0 },
+    };
+    mockGetSystemActivity.mockResolvedValueOnce(snapshot);
+    renderWidget();
+    const [, secondLink] = await screen.findAllByRole('link', { name: /HTML pages run/ });
+    secondLink.focus();
+
+    mockGetSystemActivity.mockResolvedValueOnce({
+      ...snapshot, renders: [second], activity: { ...snapshot.activity, activeCount: 1 },
+    });
+    act(() => handlers.get('system:activity')());
+
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /HTML pages run/ })).toEqual([secondLink]));
+    expect(secondLink).toHaveFocus();
   });
 
   it('links a harness-driven row to its Shell session and flags one waiting for input', async () => {
@@ -218,6 +262,42 @@ describe('ActiveProcessingWidget', () => {
     renderWidget();
     await user.click(await screen.findByRole('button', { name: 'Cancel Example image' }));
     expect(mockCancelMediaJob).toHaveBeenCalledWith('image-1');
+  });
+
+  it('locks duplicate cancel clicks synchronously and allows independent jobs to cancel', async () => {
+    const firstCancel = Promise.withResolvers();
+    const secondCancel = Promise.withResolvers();
+    mockCancelMediaJob.mockReturnValueOnce(firstCancel.promise).mockReturnValueOnce(secondCancel.promise);
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle,
+      jobs: [
+        { id: 'image-1', kind: 'image', status: 'queued', params: { prompt: 'First image' } },
+        { id: 'image-2', kind: 'image', status: 'queued', params: { prompt: 'Second image' } },
+      ],
+      activity: { idle: false, activeCount: 0, queuedCount: 2 },
+    });
+    renderWidget();
+    const first = await screen.findByRole('button', { name: 'Cancel First image' });
+    const second = screen.getByRole('button', { name: 'Cancel Second image' });
+
+    act(() => {
+      first.click();
+      // React has not committed the disabled attribute when the second event arrives.
+      expect(first).toBeEnabled();
+      first.click();
+    });
+    expect(mockCancelMediaJob.mock.calls).toEqual([['image-1']]);
+    expect(first).toBeDisabled();
+    expect(second).toBeEnabled();
+
+    act(() => second.click());
+    expect(mockCancelMediaJob.mock.calls).toEqual([['image-1'], ['image-2']]);
+    expect(second).toBeDisabled();
+    await act(async () => firstCancel.resolve({}));
+    expect(first).toBeEnabled();
+    expect(second).toBeDisabled();
+    await act(async () => secondCancel.resolve({}));
+    expect(second).toBeEnabled();
   });
 
   it('keeps Cancel usable for a retry when the cancel request fails', async () => {
