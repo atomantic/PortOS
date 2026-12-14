@@ -1360,3 +1360,21 @@ it('submits a style-only video retry with an empty authored prompt', async () =>
   await user.click(screen.getByRole('button', { name: /retry with changes/i }));
   expect(retryMediaJob).toHaveBeenCalledWith(job.id, null, { silent: true });
 });
+
+describe('MediaJobsQueue — video-erase jobs', () => {
+  it('lists erase jobs under an Object Erase queue, including completed rows', async () => {
+    const at = '2026-06-19T10:00:00Z';
+    listQueueMediaJobs.mockResolvedValue([
+      { id: 'erase-queued-1', kind: 'video-erase', status: 'queued', position: 1, queuedAt: at, params: {} },
+      { id: 'erase-running-1', kind: 'video-erase', status: 'running', progress: 0.4, statusMsg: 'Erasing object', queuedAt: at, startedAt: at, params: {} },
+      { id: 'erase-done-1', kind: 'video-erase', status: 'completed', queuedAt: at, startedAt: at, completedAt: at, params: {} },
+      { id: 'erase-failed-1', kind: 'video-erase', status: 'failed', error: 'fal rejected the clip', queuedAt: at, params: {} },
+    ]);
+    render(<MediaJobsQueue kind="video-erase" allowClearFailed />);
+    expect(await screen.findByText('Object Erase Render Queue')).toBeInTheDocument();
+    expect(listQueueMediaJobs).toHaveBeenCalledWith({ kind: 'video-erase', limit: 10 });
+    expect(screen.getByText('2 active • 1 failed • 1 completed')).toBeInTheDocument();
+    expect(screen.getByText(/Show completed \/ failed \/ canceled/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear failed / canceled' })).toBeInTheDocument();
+  });
+});

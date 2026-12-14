@@ -399,6 +399,7 @@ export default function VideoGen() {
 
       <MediaJobsQueue kind="video" />
       <MediaJobsQueue kind="video-upscale" allowClearFailed />
+      <MediaJobsQueue kind="video-erase" allowClearFailed />
 
       <VideoGenGallery
         {...history.gallery}
