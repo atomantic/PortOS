@@ -5,6 +5,7 @@ import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../..
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import ProviderModelSelector from '../ProviderModelSelector';
+import { uuidv4 } from '../../lib/uuid.js';
 
 /**
  * Fallbacks — ONE ordered list of provider presets tried in turn when a run
@@ -35,7 +36,7 @@ export default function ProviderFallbacks() {
         const all = provs.providers || [];
         setAllProviders(all);
         setProviders(all.filter((p) => p.enabled !== false));
-        setEntries((chain.entries || []).map((entry) => ({ ...entry, rowId: crypto.randomUUID() })));
+        setEntries((chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
       })
       .catch((err) => { if (active) setLoadError(err); });
     return () => { active = false; };
@@ -53,7 +54,7 @@ export default function ProviderFallbacks() {
   };
   const add = () => {
     if (!providers.length) return;
-    update([...entries, { rowId: crypto.randomUUID(), providerId: providers[0].id }]);
+    update([...entries, { rowId: uuidv4(), providerId: providers[0].id }]);
   };
 
   const save = async () => {
@@ -61,7 +62,7 @@ export default function ProviderFallbacks() {
     const result = await saveProviderFallbacks(entries.map(({ rowId, ...entry }) => entry)).catch(() => null);
     setSaving(false);
     if (!result) return;
-    setEntries((result.entries || []).map((entry) => ({ ...entry, rowId: crypto.randomUUID() })));
+    setEntries((result.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
     setDirty(false);
     toast.success('Fallback list saved');
   };
