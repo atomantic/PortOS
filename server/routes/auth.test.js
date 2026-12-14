@@ -1,13 +1,15 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-auth-routes-' });
+const agentKeyFile = join(tempRoot, 'agent-key.json');
+const agentKeyPath = '/api/auth/agent-key';
 
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
@@ -70,9 +72,13 @@ const buildApp = async ({ remoteAddress } = {}) => {
 };
 
 beforeEach(async () => {
+  vi.stubEnv('PORTOS_AGENT_KEY_FILE', agentKeyFile);
+  rmSync(agentKeyFile, { force: true });
   instanceRegistry.data = { self: null, peers: [] };
   await resetSettings();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 afterAll(() => {
   cleanup();
@@ -304,6 +310,49 @@ describe('auth routes', () => {
   });
 });
 
+describe('agent API key through production authorization gates', () => {
+  it('rejects a malformed toggle and rotation of an inactive key', async () => {
+    const app = await buildApp({ remoteAddress: '127.0.0.1' });
+    const invalid = await request(app).put(agentKeyPath).send({ enabled: 'true' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.code).toBe('VALIDATION_ERROR');
+    const inactive = await request(app).post(`${agentKeyPath}/rotate`);
+    expect(inactive.status).toBe(409);
+    expect(inactive.body.code).toBe('AGENT_KEY_INACTIVE');
+    expect(existsSync(agentKeyFile)).toBe(false);
+    const status = await request(app).get(agentKeyPath);
+    expect(status.status).toBe(200);
+    expect(status.body).toMatchObject({ enabled: false, active: false, expiresAt: null });
+  });
+
+  it('refuses remote non-operators and scoped peers from mutating the key', async () => {
+    const app = await buildApp({ remoteAddress: '192.0.2.10' });
+    const { setPassword } = await import('../services/auth.js');
+    await setPassword({ newPassword: 'example-password' });
+    const peer = { id: 'example-peer', instanceId: 'example-instance', enabled: true,
+      syncSecret: 'example-pair-secret-0123456789-abcdef' };
+    instanceRegistry.data.peers = [peer];
+    const { derivePeerAuthToken } = await import('../lib/peerHttpClient.js');
+    const settingsPath = join(tempRoot, 'settings.json');
+    const before = readFileSync(settingsPath, 'utf8');
+
+    for (const operation of [
+      () => request(app).put(agentKeyPath).send({ enabled: true }),
+      () => request(app).post(`${agentKeyPath}/rotate`),
+    ]) {
+      const basic = await operation().set('Authorization', 'Basic ' + Buffer.from(':example-password').toString('base64'));
+      expect(basic.status).toBe(403);
+      expect(basic.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+      const scoped = await operation().set('X-PortOS-Instance-Id', peer.instanceId)
+        .set('X-PortOS-Peer-Auth', derivePeerAuthToken(peer.syncSecret, peer.instanceId));
+      expect(scoped.status).toBe(403);
+      expect(scoped.body.code).toBe('PEER_SCOPE_FORBIDDEN');
+    }
+    expect(readFileSync(settingsPath, 'utf8')).toBe(before);
+    expect(existsSync(agentKeyFile)).toBe(false);
+  });
+});
+
 describe('security audit trail', () => {
   // Every line logSecurityEvent emits, whichever sink it chose.
   const captureTrail = () => {
@@ -333,6 +382,52 @@ describe('security audit trail', () => {
     expect(lines.find((l) => l.includes('login.failed'))).toMatch(/^⛔ .* ip=\S+/);
     expect(lines.find((l) => l.includes('login.ok'))).toMatch(/^🔐 .* session=[a-f0-9]+/);
     expect(lines.join('\n')).not.toMatch(/horse|wrong-guess/);
+  });
+
+  it('audits agent key changes and returns metadata without the on-disk token', async () => {
+    const app = await buildApp({ remoteAddress: '127.0.0.1' });
+    const { setPassword } = await import('../services/auth.js');
+    const { token } = await setPassword({ newPassword: 'example-password' });
+    const authorization = `Bearer ${token}`;
+    const trail = captureTrail();
+
+    const enabled = await request(app).put(agentKeyPath).set('Authorization', authorization).send({ enabled: true });
+    expect(enabled.status).toBe(200);
+    const first = JSON.parse(readFileSync(agentKeyFile, 'utf8')).token;
+    expect(first).toEqual(expect.any(String));
+    expect(enabled.body).toEqual({
+      enabled: true,
+      authEnabled: true,
+      path: expect.any(String),
+      url: expect.any(String),
+      active: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(enabled.text).not.toContain(first);
+
+    const rotated = await request(app).post(`${agentKeyPath}/rotate`).set('Authorization', authorization);
+    expect(rotated.status).toBe(200);
+    const second = JSON.parse(readFileSync(agentKeyFile, 'utf8')).token;
+    expect(second).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+    expect(rotated.body).toEqual({ ...enabled.body, expiresAt: expect.any(Number) });
+    expect(rotated.text).not.toContain(second);
+
+    const status = await request(app).get(agentKeyPath).set('Authorization', authorization);
+    expect(status.status).toBe(200);
+    expect(status.body).toEqual(rotated.body);
+    expect(status.text).not.toContain(second);
+
+    const disabled = await request(app).put(agentKeyPath).set('Authorization', authorization).send({ enabled: false });
+    expect(disabled.status).toBe(200);
+    expect(disabled.body).toEqual({ ...enabled.body, enabled: false, active: false, expiresAt: null });
+    expect(existsSync(agentKeyFile)).toBe(false);
+    const lines = trail();
+    expect(lines.map((line) => /Security \[([^\]]+)\]/.exec(line)[1])).toEqual([
+      'agent-key.enabled', 'agent-key.rotated', 'agent-key.disabled',
+    ]);
+    expect(lines.join('\n')).not.toContain(first);
+    expect(lines.join('\n')).not.toContain(second);
   });
 
   it('logs one throttle line when the failure window fills, not one per blocked request', async () => {

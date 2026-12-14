@@ -40,6 +40,12 @@ const mocks = vi.hoisted(() => ({
   cleanupPersistentMind: vi.fn(),
   readPersistentMindJournal: vi.fn(),
   correctPersistentMindJournalEvent: vi.fn(),
+  cancelPersistentMindThinkingRequest: vi.fn(),
+  readDevelopmentWatchdogSnapshot: vi.fn(),
+  runDevelopmentWatchdog: vi.fn(),
+  readPersistentMindWakeSignals: vi.fn(),
+  describePersistentMindWakeInputs: vi.fn(),
+  previewGrokVideoRule: vi.fn(),
 }));
 
 vi.mock('../services/agent/agentRunEventLog.js', async () => {
@@ -116,6 +122,22 @@ vi.mock('../services/persistent/persistentMindRuntime.js', () => ({
 }));
 vi.mock('../services/persistent/persistentMindVisibility.js', () => ({
   readPersistentMindVisibility: mocks.readPersistentMindVisibility,
+}));
+
+vi.mock('../services/persistent/persistentMindThinkingRequests.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  cancelPersistentMindThinkingRequest: mocks.cancelPersistentMindThinkingRequest,
+}));
+vi.mock('../services/developmentWatchdog.js', () => ({
+  readDevelopmentWatchdogSnapshot: mocks.readDevelopmentWatchdogSnapshot,
+  runDevelopmentWatchdog: mocks.runDevelopmentWatchdog,
+}));
+vi.mock('../services/persistent/persistentMindWakeSignals.js', () => ({
+  readPersistentMindWakeSignals: mocks.readPersistentMindWakeSignals,
+  describePersistentMindWakeInputs: mocks.describePersistentMindWakeInputs,
+}));
+vi.mock('../services/persistent/persistentMindGrokVideoRule.js', () => ({
+  previewGrokVideoRule: mocks.previewGrokVideoRule,
 }));
 
 import cosMindRoutes from './cosMindRoutes.js';
@@ -918,5 +940,79 @@ describe('persistent mind routes', () => {
 
     mocks.correctPersistentMindJournalEvent.mockResolvedValue({ success: false, error: 'Journal entry not found', status: 404, code: 'NOT_FOUND' });
     expect((await post('/mind/journal/missing/correct', { action: 'resolve' })).status).toBe(404);
+  });
+});
+
+describe('persistent mind operational routes', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('cancels the pending thinking request', async () => {
+    mocks.cancelPersistentMindThinkingRequest.mockResolvedValueOnce({ ok: true });
+    const res = await request(app()).delete('/api/cos/mind/thinking-request');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(mocks.cancelPersistentMindThinkingRequest).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('reads the latest watchdog snapshot without running the watchdog', async () => {
+    const snapshot = { source: 'manual', dryRun: true, actions: [] };
+    mocks.readDevelopmentWatchdogSnapshot.mockResolvedValueOnce(snapshot);
+    const res = await get('/mind/maintainer/watchdog');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(snapshot);
+    expect(mocks.runDevelopmentWatchdog).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ dryRun: true }, true], [{}, false]])('runs the watchdog manually for %j', async (body, dryRun) => {
+    const receipt = { source: 'manual', dryRun, actions: [] };
+    mocks.runDevelopmentWatchdog.mockResolvedValueOnce(receipt);
+    const res = await post('/mind/maintainer/watchdog', body);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(receipt);
+    expect(mocks.runDevelopmentWatchdog).toHaveBeenCalledExactlyOnceWith({ source: 'manual', dryRun, force: true });
+  });
+
+  it('rejects an invalid dry-run flag before invoking the watchdog', async () => {
+    const res = await post('/mind/maintainer/watchdog', { dryRun: 'true' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(mocks.runDevelopmentWatchdog).not.toHaveBeenCalled();
+  });
+
+  it('keeps signal item metadata visible and redacts internal prompt lines', async () => {
+    const root = { config: { persistentMindWakeSignals: { includeProviderUsage: true } } };
+    const items = [
+      { id: 'signal-1', label: 'Example work', promptLine: 'Internal instruction one' },
+      { id: 'signal-2', label: 'More work', promptLine: 'Internal instruction two' },
+    ];
+    const inputs = [{ id: 'provider-usage', enabled: true }];
+    mocks.loadState.mockResolvedValueOnce(root);
+    mocks.readPersistentMindWakeSignals.mockResolvedValueOnce([{ id: 'tasks', items }]);
+    mocks.describePersistentMindWakeInputs.mockReturnValueOnce(inputs);
+    const res = await get('/mind/signals');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      signals: [{ id: 'tasks', items: [{ id: 'signal-1', label: 'Example work' }, { id: 'signal-2', label: 'More work' }] }],
+      inputs,
+      includeProviderUsage: true,
+    });
+    expect(res.text).not.toMatch(/promptLine|Internal instruction/);
+    expect(mocks.readPersistentMindWakeSignals).toHaveBeenCalledExactlyOnceWith(root);
+  });
+
+  it('returns the Grok video rule preview', async () => {
+    const preview = { decision: 'hold', remaining: 10, resetsAt: '2026-01-03T00:00:00.000Z', checkedAt: '2026-01-01T00:00:00.000Z' };
+    mocks.previewGrokVideoRule.mockResolvedValueOnce(preview);
+    const res = await post('/mind/grok-video-rule/preview', {});
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(preview);
+    expect(mocks.previewGrokVideoRule).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('rejects a preview payload with unsupported options', async () => {
+    const res = await post('/mind/grok-video-rule/preview', { render: true });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(mocks.previewGrokVideoRule).not.toHaveBeenCalled();
   });
 });
