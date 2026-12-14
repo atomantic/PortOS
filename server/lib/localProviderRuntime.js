@@ -129,7 +129,8 @@ export const LOCAL_RUNTIMES = Object.freeze({
     modelsHint: 'Choose Start on the Splash card in {page} and wait for its model to load.',
     servesOneModel: true,
     standbyWhenStopped: true,
-    standbyDetail: 'Start Splash here or on {page} when you want to use its cached Inkling 2 Mini model.',
+    standbyDetail: 'Start Splash here or on {page} when you want to use the selected model.',
+    setupStateDetail: Object.freeze({ empty: 'The selected Splash model needs to be prepared before the server can start.' }),
   }),
   mkserve: Object.freeze({
     id: 'mkserve',

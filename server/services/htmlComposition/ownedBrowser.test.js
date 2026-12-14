@@ -596,6 +596,20 @@ it.skipIf(process.platform === 'win32')('waits for the retained group to stop be
   await expect(access(profile)).rejects.toThrow();
 });
 
+it.skipIf(process.platform === 'win32')('grants a full group drain budget after a close just inside the child deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  child.kill = vi.fn(() => true);
+  const owner = await launchCompositionBrowser();
+  const closing = owner.close();
+  await vi.advanceTimersByTimeAsync(4900);
+  expect(drainBrowserProcessGroup).not.toHaveBeenCalled();
+  child.emit('exit', 0, null);
+  child.emit('close', 0, null);
+  await closing;
+  expect(drainBrowserProcessGroup).toHaveBeenCalledExactlyOnceWith(child.pid, 9900, 1000, expect.objectContaining({ error: 'none' }));
+  await expect(access(profile)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 // #18434: a helper stuck in kernel exit made macOS refuse the group signal with
 // EPERM, close() reject at its deadline and the profile stay behind.
 it.skipIf(process.platform === 'win32')('removes the profile while helpers that can no longer be signaled finish exiting', async () => {
@@ -615,16 +629,34 @@ it.skipIf(process.platform === 'win32')('removes the profile while helpers that 
   expect(warning).not.toHaveBeenCalled();
 });
 
-it.skipIf(process.platform === 'win32')('preserves the profile when group quiescence cannot be established', async () => {
+it.skipIf(process.platform === 'win32').each([false, true])('reports an unavailable group observation and preserves its profile (temp removal fails: %s)', async tempRemovalFails => {
+  vi.stubEnv('PORTOS_TEST_TEMP_ROOT', undefined);
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.mocked(drainBrowserProcessGroup).mockRejectedValueOnce(
-    Object.assign(new Error('Composition browser group observation failed'), { code: 'EPERM' }));
+  const { drainBrowserProcessGroup: drain } = await vi.importActual('./browserProcessGroup.js');
+  vi.mocked(drainBrowserProcessGroup).mockImplementationOnce(drain);
+  launch.observeProcesses.mockReset().mockRejectedValue(new Error('/private/process-output'));
   const owner = await launchCompositionBrowser();
-  await expect(owner.close()).rejects.toThrow('Composition browser group observation failed');
-  expect(rm).not.toHaveBeenCalled();
-  await expect(access(profile)).resolves.toBeUndefined();
-  expect(log).toHaveBeenCalledExactlyOnceWith('❌ Composition browser profile cleanup failed (EPERM, phase=group-drain)');
-  await rm(profile, { recursive: true, force: true });
+  const temp = launch.spawn.mock.calls[0][2].env.TMPDIR;
+  try {
+    await expect(access(temp)).resolves.toBeUndefined();
+    if (tempRemovalFails) {
+      vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('/private/temp'), { code: 'EINVAL' }));
+    }
+    await expect(owner.close()).rejects.toMatchObject({ code: 'GROUP_OBSERVATION_FAILED' });
+    expect(rm).toHaveBeenCalledExactlyOnceWith(temp, { recursive: true, force: true });
+    await expect(access(profile)).resolves.toBeUndefined();
+    const diagnostics = [['❌ Composition browser profile cleanup failed (GROUP_OBSERVATION_FAILED, phase=group-drain, groupSignalError=none)']];
+    if (tempRemovalFails) {
+      await expect(access(temp)).resolves.toBeUndefined();
+      diagnostics.push(['❌ Composition browser profile cleanup failed (EINVAL, phase=temp-removal)']);
+    } else {
+      await expect(access(temp)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    expect(log.mock.calls).toEqual(diagnostics);
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
+  }
 });
 
 it('keeps Windows legacy ownership on the retained direct child', async () => {

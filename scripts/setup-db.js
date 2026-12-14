@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -33,7 +33,7 @@ const PG_PORT_DOCKER = settings.dockerPort;
 // Environment to pass to `db.sh` and other psql-wrapping subprocesses, so
 // values configured in .env (but not exported into the shell) reach the
 // child process. Without this, db.sh setup-native would provision the
-// default `portos`/`portos` while isPortOSDbReady() probes with the
+// default `portos`/`portos` while the readiness check probes with the
 // customized creds — leaving setup looping forever.
 //
 // Inherited libpq routing variables are dropped: PGHOSTADDR overrides the
@@ -112,11 +112,7 @@ function hasCompose() {
 // every `npm start`/`npm run dev`, which would otherwise reset the role's
 // password+SUPERUSER privileges on every invocation.
 //
-// `psql -tAc` exits 0 even when the SELECT returns no rows, so we capture
-// stdout and require the literal "1" — without this, an empty result (db
-// exists but schema not yet applied) would falsely report "ready" and the
-// app would boot against an unmigrated database. `-X` skips the user's
-// .psqlrc so a custom prompt or echo setting can't pollute stdout.
+// An empty result means the schema is missing even when psql exits 0.
 // Homebrew's postgresql@17 formula is keg-only on macOS, so its psql is not on
 // PATH unless the user exported it. Probed per call (not cached at load) so a
 // keg installed by `db.sh setup-native` is found by the verification step that
@@ -130,34 +126,43 @@ function resolvePsqlBinary() {
   return PSQL_KEG_PATHS.find((candidate) => existsSync(candidate)) ?? 'psql';
 }
 
-function isPortOSDbReady(port = PG_PORT_NATIVE) {
+function probePortOSDb(psql) {
   try {
     const output = execFileSync(
-      resolvePsqlBinary(),
+      psql,
       [
         '-X',
         '-h', PG_HOST,
-        '-p', String(port),
+        '-p', String(PG_PORT_NATIVE),
         '-U', PG_USER,
         '-d', PG_DATABASE,
         '-tAc',
         // The vector cast makes the server load the pgvector library: a
         // `brew upgrade` that drops the PostgreSQL 17 build leaves the schema
         // intact but every vector query failing, and must not pass as ready.
-        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'memories' AND '[1]'::vector IS NOT NULL LIMIT 1"
+        "SELECT current_setting('server_version_num') FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'memories' AND '[1]'::vector IS NOT NULL LIMIT 1"
       ],
       { ...PROBE_OPTIONS, env: PG_CHILD_ENV }
     ).toString();
-    return output.trim() === '1';
+    const version = output.trim();
+    return /^[1-9]\d*$/.test(version) ? Number(version) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// PostgreSQL's version as a server_version_num-style integer (17.12 → 170012).
-function pgVersionNum(text) {
-  const m = /(\d+)\.(\d+)/.exec(String(text ?? ''));
-  return m ? Number(m[1]) * 10000 + Number(m[2]) : null;
+function installedHomebrewVersion(prefix) {
+  try {
+    // The stable opt path points to a versioned Cellar directory. Homebrew
+    // appends _N for formula revisions without changing PostgreSQL's version.
+    const version = /\/Cellar\/postgresql@17\/(\d+)\.(\d+)(?:_\d+)?$/.exec(realpathSync(prefix));
+    if (version) return Number(version[1]) * 10000 + Number(version[2]);
+  } catch {
+    // Fall back to the installed binary when the directory cannot be resolved.
+  }
+  const output = execFileSync(join(prefix, 'bin', 'pg_config'), ['--version'], PROBE_OPTIONS).toString();
+  const version = /(\d+)\.(\d+)/.exec(output);
+  return version ? Number(version[1]) * 10000 + Number(version[2]) : null;
 }
 
 // A `brew upgrade` replaces the postgresql@17 keg's binaries and libraries but
@@ -166,17 +171,13 @@ function pgVersionNum(text) {
 // `$libdir/vector` missing), so the fast path must not report ready while the
 // running server is older than the installed Homebrew keg. Darwin + Homebrew
 // only; anything that cannot be read counts as current.
-function isRunningServerStale(port = PG_PORT_NATIVE) {
+function isRunningServerStale(psql, running) {
   if (process.platform !== 'darwin') return false;
   try {
-    const prefix = execFileSync('brew', ['--prefix', 'postgresql@17'], PROBE_OPTIONS).toString().trim();
-    const installed = pgVersionNum(execFileSync(join(prefix, 'bin', 'pg_config'), ['--version'], PROBE_OPTIONS).toString());
-    const kegPsql = join(prefix, 'bin', 'psql');
-    const running = Number(execFileSync(
-      existsSync(kegPsql) ? kegPsql : resolvePsqlBinary(),
-      ['-X', '-h', PG_HOST, '-p', String(port), '-U', PG_USER, '-d', PG_DATABASE, '-tAc', 'SHOW server_version_num'],
-      { ...PROBE_OPTIONS, env: PG_CHILD_ENV },
-    ).toString().trim());
+    const prefix = psql === 'psql'
+      ? execFileSync('brew', ['--prefix', 'postgresql@17'], PROBE_OPTIONS).toString().trim()
+      : dirname(dirname(psql));
+    const installed = installedHomebrewVersion(prefix);
     return Boolean(installed && running && Math.floor(running / 10000) === Math.floor(installed / 10000) && running !== installed);
   } catch {
     return false;
@@ -303,14 +304,14 @@ function setupNativePostgres() {
   try {
     console.log('🍺 Running native PostgreSQL setup...');
     // Pass resolved PG_* settings via env so db.sh provisions the same
-    // role/db/port that isPortOSDbReady() probes. db.sh itself doesn't
+    // role/db/port that the readiness check probes. db.sh itself doesn't
     // source .env — without this, customized creds in .env would mismatch.
     execFileSync(resolveBashBinary(), [dbScript, 'setup-native'], {
       ...SETUP_OPTIONS,
       cwd: rootDir,
       env: PG_CHILD_ENV
     });
-    if (isPortOSDbReady()) {
+    if (probePortOSDb(resolvePsqlBinary())) {
       console.log(`✅ PortOS database ready on port ${PG_PORT_NATIVE}`);
       return true;
     }
@@ -365,7 +366,9 @@ if (mode === 'native') {
   // Fast path: portos role can already authenticate to portos db and the
   // schema is in place. Skip setup-native to avoid re-ALTERing credentials
   // and the brew/psql startup-time hit on every `npm start`.
-  if (isPortOSDbReady() && !isRunningServerStale()) {
+  const psql = resolvePsqlBinary();
+  const running = probePortOSDb(psql);
+  if (running !== null && !isRunningServerStale(psql, running)) {
     console.log(`✅ PortOS database ready on port ${PG_PORT_NATIVE}`);
     process.exit(0);
   }

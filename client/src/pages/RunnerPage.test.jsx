@@ -17,7 +17,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings: api.getSettings }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider: api.getActiveProvider, getProviders: api.getProviders }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders: api.getProviders }));
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider: api.getActiveProvider }));
 vi.mock('../services/apiCommands.js', () => ({
   getAllowedCommands: api.getAllowedCommands,
   executeCommand: api.executeCommand,

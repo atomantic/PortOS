@@ -36,6 +36,7 @@ describe.skipIf(!chrome)('help above glass cards and clipped scrollers', () => {
             import InfoTooltip from '/src/components/ui/InfoTooltip.jsx';
             import { THEMES } from '/src/themes/portosThemes.js';
             import '/src/index.css';
+            import '/src/styles/themes/glass.css';
             document.documentElement.dataset.portTheme = 'lumen-glass';
             for (const [name, value] of Object.entries({ ...THEMES['lumen-glass'].colors, ...THEMES['lumen-glass'].tokens })) {
               document.documentElement.style.setProperty(name, value);

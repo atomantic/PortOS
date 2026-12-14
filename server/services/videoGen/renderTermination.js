@@ -4,7 +4,7 @@ import { spawn } from '../../lib/childProcess.js';
 import { normalizeVideoFailure } from '../../lib/videoFailure.js';
 import { recordVideoExecutionDiagnostics } from './executionRecorder.js';
 import { videoGenEvents } from './events.js';
-import { broadcastSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
+import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import {
   finalizeGeneratedVideo,
   isWatchdogSuccess,
@@ -169,11 +169,8 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
   const handleChildClose = async (code, signal) => {
     if (closeHandled) return;
     closeHandled = true;
-    // Flush any final unterminated line each stream buffered (the JSON result,
-    // a missing-module trace) BEFORE clearing the watchdogs, so a flush that
-    // captures the result JSON and re-arms the completion watchdog is then
-    // immediately cancelled by clearCompletionWatchdog() rather than firing a
-    // stray SIGKILL during teardown.
+    // Mark the child closed and drain any final unterminated result or
+    // diagnostic line before deciding whether the render succeeded.
     protocol.flush();
     // The relaunch window opens the instant the shared active process is cleared: until a
     // replacement child is tracked, cancel() has nothing to kill and silently
@@ -186,7 +183,7 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
     // the claim release and the temp-file cleanup below, because a relaunch
     // has to keep both: it renders the SAME job off the SAME staged inputs and
     // must not surrender the GPU lane between the two children.
-    if (await maybeRelaunchForMetalWatchdog({ code, signal, childKilled: proc.killed, cancelEpochAtClose, stderr: stderrTail.join('\n') })) return;
+    if (!protocol.error && await maybeRelaunchForMetalWatchdog({ code, signal, childKilled: proc.killed, cancelEpochAtClose, stderr: stderrTail.join('\n') })) return;
     // The child has exited, so its accelerator allocation is gone. Release
     // before emitting the terminal completion event: an extend chain starts its
     // next child from that event and must be able to acquire the machine claim.
@@ -209,12 +206,12 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
       // uploads, and direct-call audio through the same ownership-aware helper.
       await cleanupTempFiles({ includeUploads: true, includeUntrackedAudio: true });
       if (childError) throw childError;
+      if (protocol.error) throw protocol.error;
 
       // A PortOS-fired completion-watchdog SIGKILL is a SUCCESS when the
       // output file is already on disk and non-empty: the render wrote its
       // result, but the child hung during teardown. A kill with no output on
       // disk still fails loudly below.
-      if (protocol.batchError) throw protocol.batchError;
       const { succeeded, watchdogSuccess, teardownRecovered } = await assessChildExit(
         { code, signal, childKilled: proc.killed }, options, protocol, expectedOutputPaths,
       );
@@ -264,8 +261,9 @@ export function wireSpawnedChild(proc, takeEarlyExit, options, lifecycle) {
       // error state and emit the terminal event the client is waiting on.
       job.status = 'error';
       await persistTermination(code, signal, preparation?.wasCanceled() || videoJobState.cancelEpoch !== cancelEpochAtStart ? 'canceled' : 'failed');
-      broadcastSse(job, { type: 'error', error: `Generation failed: ${err.message}` });
-      videoGenEvents.emit('failed', { generationId: jobId, error: err.message, failure: normalizeVideoFailure(err, { prompts: [meta?.prompt, meta?.negativePrompt] }), ...(batch ? { results: batchResults } : {}) });
+      dispatchTerminalEvent(jobId,
+        () => broadcastSse(job, { type: 'error', error: `Generation failed: ${err.message}` }),
+        () => videoGenEvents.emit('failed', { generationId: jobId, error: err.message, failure: normalizeVideoFailure(err, { prompts: [meta?.prompt, meta?.negativePrompt] }), ...(batch ? { results: batchResults } : {}) }));
     } finally {
       // A prompt-encode relaunch returns before this finalizer, deliberately
       // leaving the display asleep while its replacement owns the GPU.

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { claimItemRender, settleItemRender, updateItem } from './logic.js';
 
 const store = {
   getBoard: vi.fn(),
@@ -18,6 +19,7 @@ const { renderBoardItem, __setDepsForTests } = await import('./renderItem.js');
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
 const hook = await import('../moodBoardItemRenderHook.js');
 
+const queuedAt = '2026-01-01T00:00:00.000Z';
 const note = { id: 'n1', type: 'text', text: 'Palette: violet and cyan' };
 const board = {
   id: 'mb-1',
@@ -44,8 +46,8 @@ describe('renderBoardItem', () => {
     vi.clearAllMocks();
     __setDepsForTests({ getSettings: async () => ({}), isJobLive: async () => false, enqueue, emit, imageParams });
     store.getBoard.mockResolvedValue(board);
-    store.claimBoardItemRender.mockImplementation(async () => ({ ...note, render: { status: 'queued', jobId: null } }));
-    store.settleBoardItemRender.mockImplementation(async (_b, _i, { jobId, status }) => ({ ...note, render: { status, jobId } }));
+    store.claimBoardItemRender.mockImplementation(async () => ({ ...note, render: { status: 'queued', jobId: null, queuedAt } }));
+    store.settleBoardItemRender.mockImplementation(async (_b, _i, { jobId, status }) => ({ item: { ...note, render: { status, jobId } }, changed: true }));
   });
 
   it('queues the note words plus the board look, tagged for the completion hook', async () => {
@@ -56,15 +58,50 @@ describe('renderBoardItem', () => {
     expect(params.prompt).toContain('Palette: violet and cyan');
     expect(params.prompt).toContain('neon chiaroscuro');
     expect(params).toMatchObject({ negativePrompt: 'text, logos', mode: 'codex', moodBoardRender: { boardId: 'mb-1', itemId: 'n1' } });
-    expect(store.settleBoardItemRender).toHaveBeenCalledWith('mb-1', 'n1', { jobId: 'job-1', status: 'queued' });
+    expect(store.settleBoardItemRender).toHaveBeenCalledWith('mb-1', 'n1', { jobId: 'job-1', status: 'queued', queuedAt });
     expect(out).toMatchObject({ jobId: 'job-1', item: { render: { status: 'queued', jobId: 'job-1' } } });
     expect(emit).toHaveBeenCalledWith({ boardId: 'mb-1', itemId: 'n1', status: 'queued' });
+  });
+
+  it.each([
+    ['failed', 'out of memory', 'out of memory'],
+    ['canceled', null, 'The render was canceled'],
+  ])('returns the terminal note when the job is %s before enqueue returns', async (status, error, reason) => {
+    let saved = board;
+    store.claimBoardItemRender.mockImplementationOnce(async (_boardId, itemId, options) => {
+      const result = claimItemRender(saved, itemId, options);
+      saved = result.board;
+      return result.item;
+    });
+    store.settleBoardItemRender.mockImplementation(async (_boardId, itemId, patch) => {
+      const result = settleItemRender(saved, itemId, patch);
+      saved = result.board;
+      return result;
+    });
+    enqueue.mockImplementationOnce(async ({ kind, params }) => {
+      mediaJobEvents.emit(status, { id: 'early-job', kind, params, error });
+      await vi.waitFor(() => expect(saved.items[0].render.status).toBe('failed'));
+      saved = updateItem(saved, note.id, { text: 'Edited while enqueue was pending' }).board;
+      return { jobId: 'early-job' };
+    });
+    hook.initMoodBoardItemRenderHook();
+    try {
+      const result = await renderBoardItem(board.id, note.id);
+      expect(result).toMatchObject({
+        jobId: 'early-job',
+        item: { text: 'Edited while enqueue was pending', render: { status: 'failed', jobId: 'early-job', error: reason } },
+      });
+      expect(saved.items[0]).toEqual(result.item);
+      expect(emit).toHaveBeenCalledExactlyOnceWith({ boardId: board.id, itemId: note.id, status: 'failed', error: reason });
+    } finally {
+      hook.__testing.reset();
+    }
   });
 
   // Uniquely catches the board look reaching the model unlisted, or a long note cut (#11317).
   it('sends a long note whole and lists the blocks PortOS adds', async () => {
     const long = 'x'.repeat(9000);
-    store.claimBoardItemRender.mockImplementationOnce(async () => ({ ...note, text: long, render: { status: 'queued', jobId: null } }));
+    store.claimBoardItemRender.mockImplementationOnce(async () => ({ ...note, text: long, render: { status: 'queued', jobId: null, queuedAt } }));
     enqueue.mockResolvedValueOnce({ jobId: 'job-2' });
     await renderBoardItem('mb-1', 'n1');
     const { params } = enqueue.mock.calls[0][0];
@@ -118,7 +155,7 @@ describe('moodBoardItemRenderHook', () => {
   });
 
   it('returns the note to text with the reason when the job fails or is canceled', async () => {
-    store.settleBoardItemRender.mockResolvedValue({ id: 'n1' });
+    store.settleBoardItemRender.mockResolvedValue({ item: { id: 'n1' }, changed: true });
     mediaJobEvents.emit('failed', job({ moodBoardRender: tag }, { error: 'out of memory' }));
     mediaJobEvents.emit('canceled', job({ moodBoardRender: tag }, { id: 'job-2' }));
     await waitFor(() => store.settleBoardItemRender.mock.calls.length === 2);

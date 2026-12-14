@@ -35,6 +35,10 @@ vi.mock('./cosTaskStore.js', () => ({
   getTaskView: vi.fn(async () => ({ user: { tasks: [...recoveryTasks.values()] }, cos: { tasks: [] } })),
 }));
 
+// The BTW paste target: a live PTY session. Only the two calls sendBtwToAgent makes.
+const shellMock = vi.hoisted(() => ({ getSession: vi.fn(), pasteToSession: vi.fn() }));
+vi.mock('../shell.js', () => shellMock);
+
 vi.mock('../domainUsage.js', () => ({
   recordDomainUsage: vi.fn(async () => {})
 }));
@@ -99,7 +103,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
   dataRoot: () => lazyTempDataRoot('portos-cos-lifecycle-'),
 }));
 
-import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
+import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES, sendBtwToAgent } from './cosAgentLifecycle.js';
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
@@ -1430,5 +1434,46 @@ describe('agent maintenance reservations on terminal transitions (#12737)', () =
     await deleteAgent('agent-live');
     expect(reserved('agent-purged')).toBe(false);
     expect(reserved('agent-live')).toBe(true);
+  });
+});
+
+describe('sendBtwToAgent executionMode gate', () => {
+  const runningClaude = (executionMode, extra = {}) => ({
+    id: 'agent-btw',
+    status: 'running',
+    metadata: { executionMode, tuiKind: 'claude', tuiSessionId: 'sess-btw-1', ...extra },
+    btwMessages: [],
+  });
+
+  beforeEach(() => {
+    shellMock.getSession.mockReset().mockReturnValue({ sessionId: 'sess-btw-1' });
+    shellMock.pasteToSession.mockReset();
+  });
+
+  it.each(['tui', 'runner-tui'])('pastes the BTW message into a running Claude %s agent', async (executionMode) => {
+    mockCosState.state = { agents: { 'agent-btw': runningClaude(executionMode) } };
+
+    const result = await sendBtwToAgent('agent-btw', 'more context');
+
+    expect(result).toMatchObject({ success: true, delivered: 'tui-paste', tuiSessionId: 'sess-btw-1' });
+    expect(shellMock.pasteToSession).toHaveBeenCalledWith('sess-btw-1', 'more context', expect.any(Object));
+  });
+
+  it.each([
+    ['a direct (non-TUI) agent', 'direct'],
+    ['a runner (non-TUI) agent', 'runner'],
+    ['an unset execution mode', undefined],
+  ])('refuses BTW for %s without touching the PTY', async (_label, executionMode) => {
+    mockCosState.state = { agents: { 'agent-btw': runningClaude(executionMode) } };
+
+    await expect(sendBtwToAgent('agent-btw', 'hi')).rejects.toMatchObject({ status: 400, code: 'INVALID_STATE' });
+    expect(shellMock.pasteToSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['tui', 'runner-tui'])('refuses BTW for a non-Claude %s agent', async (executionMode) => {
+    mockCosState.state = { agents: { 'agent-btw': runningClaude(executionMode, { tuiKind: 'codex' }) } };
+
+    await expect(sendBtwToAgent('agent-btw', 'hi')).rejects.toMatchObject({ status: 400, code: 'INVALID_STATE' });
+    expect(shellMock.pasteToSession).not.toHaveBeenCalled();
   });
 });

@@ -41,7 +41,7 @@ const scheduler = createSettingsGatedScheduler({
     const recheck = settings.privacy?.recheck;
     return recheck?.enabled === true ? {
       cron: recheck.cronExpression || DEFAULT_CRON,
-      timezone: await getUserTimezone(),
+      timezone: await getUserTimezone().catch(() => 'UTC'),
     } : null;
   },
   run: (_, reason) => runIfEnabled(reason),
@@ -57,6 +57,7 @@ const scheduler = createSettingsGatedScheduler({
     },
   },
   onDisabled: () => console.log('🛡️ Privacy recheck scheduler: disabled in settings — skipping'),
+  onRegistrationError: () => console.error('❌ Privacy recheck scheduler: could not register cron — recheck is unscheduled'),
   onRegistered: ({ cron }) => console.log(`🛡️ Privacy recheck scheduler: registered at cron "${cron}"`),
 });
 
@@ -124,11 +125,14 @@ export async function getPrivacyRecheckStatus() {
   const recheck = settings.privacy?.recheck || {};
   const enabled = recheck.enabled === true;
   const cronExpression = recheck.cronExpression || DEFAULT_CRON;
-  const timezone = await getUserTimezone();
   let nextRun = null;
   if (enabled) {
-    // parseCronToNextRun returns null on an unparseable expression — never throw.
-    nextRun = parseCronToNextRun(cronExpression, new Date(), timezone)?.toISOString?.() ?? null;
+    const timezone = await getUserTimezone().catch(() => 'UTC');
+    try {
+      nextRun = parseCronToNextRun(cronExpression, new Date(), timezone)?.toISOString() ?? null;
+    } catch {
+      // An unparseable stored cron has no next run.
+    }
   }
   return {
     enabled,

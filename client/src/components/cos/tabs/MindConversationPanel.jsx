@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { overMindLimit } from '../MindInputCount.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
@@ -9,8 +11,10 @@ import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
 import MindTurnActivity from './MindTurnActivity.jsx';
-import MindLiveShell from './MindLiveShell.jsx';
 import { activeMindShellSessionId } from '../../../lib/mindTurnProgress.js';
+
+// Defers @xterm/xterm until a live TUI shell session is attached.
+const MindLiveShell = lazyWithReload(() => import('./MindLiveShell.jsx'));
 
 export default function MindConversationPanel({
   limits,
@@ -56,7 +60,7 @@ export default function MindConversationPanel({
         </label>
       </header>
 
-      <div ref={messageListRef} data-scroll-restore="off" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-5" aria-label="Persistent mind conversation">
+      <div ref={messageListRef} data-scroll-restore="off" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-5" role="log" aria-label="Persistent mind conversation" aria-live="polite" aria-relevant="additions">
         {loading && events === null ? (
           <div className="flex h-full items-center justify-center"><BrailleSpinner text="Loading mind history" /></div>
         ) : conversationItems.length === 0 && !loadError ? (
@@ -83,7 +87,11 @@ export default function MindConversationPanel({
         )}
       </div>
 
-      {liveShellSessionId && <MindLiveShell key={liveShellSessionId} sessionId={liveShellSessionId} />}
+      {liveShellSessionId && (
+        <Suspense fallback={<BrailleSpinner text="Loading shell…" />}>
+          <MindLiveShell key={liveShellSessionId} sessionId={liveShellSessionId} />
+        </Suspense>
+      )}
 
       <form onSubmit={submitMessage} className="shrink-0 border-t border-port-border bg-port-card/95 px-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-4">
         {submitError && <p role="alert" className="mt-2 text-sm text-port-error">{submitError} — Retry uses the same id, so it will not duplicate the input.</p>}
@@ -99,8 +107,10 @@ export default function MindConversationPanel({
             {messageImages.map((image) => (
               <li key={image.attachmentId} className="relative h-16 w-16 overflow-hidden rounded-lg border border-port-border bg-port-bg">
                 <MindImage image={image} className="h-full w-full object-cover" />
-                <button type="button" onClick={() => void removeMessageImage(image)} disabled={submitting || messageImagesUploading} aria-label={`Remove ${image.originalName}`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute right-1 top-1 rounded-full bg-port-bg/90 p-1 text-port-text shadow disabled:opacity-50">
-                  <X size={12} aria-hidden="true" />
+                <button type="button" onClick={() => void removeMessageImage(image)} disabled={submitting || messageImagesUploading} aria-label={`Remove ${image.originalName}`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute right-0 top-0 rounded-full disabled:opacity-50">
+                  <span className="port-media-overlay-strong inline-flex h-6 w-6 items-center justify-center rounded-full shadow">
+                    <X size={12} aria-hidden="true" />
+                  </span>
                 </button>
               </li>
             ))}
@@ -124,7 +134,7 @@ export default function MindConversationPanel({
             disabled={submitting || messageImagesUploading || imageAttachmentsUnavailable || messageImages.length >= MAX_MESSAGE_IMAGES}
             ariaLabel="Attach images"
             title={imageAttachmentsUnavailable ? 'Image attachments are unavailable for this profile' : 'Attach images'}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-port-text-muted hover:bg-port-border/50 hover:text-port-text"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-port-text-muted hover:bg-port-border/50 hover:text-port-text"
           >
             {messageImagesUploading ? <RefreshCw size={17} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={18} aria-hidden="true" />}
           </FilePickerButton>

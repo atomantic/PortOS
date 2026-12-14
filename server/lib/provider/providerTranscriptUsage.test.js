@@ -826,6 +826,18 @@ describe('parseAgyTranscript', () => {
     expect(parsed.countedKeys).toEqual(['step-0', 'step-1', 'step-2']);
   });
 
+  it.each([{}, 42, true, 'malformed', [{ args: null }]])('ignores malformed tool calls and null arguments (%j)', (toolCalls) => {
+    const text = [
+      agyStep({ index: 0, type: 'PLANNER_RESPONSE', content: 'plan', thinking: 'idea', toolCalls }),
+      agyStep({ index: 1, type: 'PLANNER_RESPONSE', content: 'done', toolCalls: [{ args: { limit: 1 } }] })
+    ].join('\n');
+    expect(parseAgyTranscript(text)).toMatchObject({
+      charsOut: 12 + JSON.stringify({ limit: 1 }).length,
+      contextChars: 8,
+      messages: 2
+    });
+  });
+
   it('prices each model call\'s replayed context, including steps before the window', () => {
     const text = [
       agyStep({ index: 0, type: 'USER_INPUT', createdAt: '2026-07-01T09:00:00Z', content: 'u'.repeat(100) }),

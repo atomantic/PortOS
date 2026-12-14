@@ -1,0 +1,121 @@
+/** Slice Vitest inventories by hash and pinned heavy suite owners. */
+
+import { createHash } from 'node:crypto';
+import * as nodePath from 'node:path';
+import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
+import { isClientBrowserSuite } from './importReach.js';
+import { workspaceOf } from './workspaceTests.js';
+
+/** Vitest's `BaseSequencer.calculateShardRange`: the [start, end) slice of `count` hash-sorted files for shard `index` of `total`. */
+export function vitestShardRange(count, index, total) {
+  const base = Math.floor(count / total);
+  const remainder = count % total;
+  if (remainder >= index) {
+    const size = base + 1;
+    return [size * (index - 1), size * index];
+  }
+  const start = remainder * (base + 1) + (index - remainder - 1) * base;
+  return [start, start + base];
+}
+
+/**
+ * The string Vitest hashes for a test file when sharding (`BaseSequencer.shard`
+ * in vitest/dist/chunks/index.*.js): `resolve(slash(root), slash(moduleId))`
+ * with pathe's forward-slash `resolve`, sliced at `root.length` (the
+ * unslashed root has the same length). So on every platform an in-workspace
+ * file hashes as `/lib/x.test.js` and a file outside the workspace hashes the
+ * forward-slashed tail of its absolute path. `path` is injectable so a
+ * Windows-shaped root is pinned in the tests.
+ */
+export function vitestShardHashInput(rel, { repoRoot, scope, path = nodePath }) {
+  const slash = (value) => value.replace(/\\/g, '/');
+  const root = path.resolve(repoRoot, workspaceOf(scope));
+  return slash(path.resolve(repoRoot, ...rel.split('/'))).slice(root.length);
+}
+
+/**
+ * The files shard `index` of `count` runs, mirroring Vitest's
+ * `BaseSequencer.shard`: sort by the sha1 of `vitestShardHashInput`, then
+ * take `vitestShardRange`. Pinned against a real `vitest run --shard` in
+ * the tests.
+ */
+export function vitestShardSlice(files, { repoRoot, scope, index, count, path = nodePath }) {
+  const hashed = files.map((rel) => ({
+    rel,
+    hash: createHash('sha1').update(vitestShardHashInput(rel, { repoRoot, scope, path })).digest('hex'),
+  })).sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0));
+  const [start, end] = vitestShardRange(hashed.length, index, count);
+  return hashed.slice(start, end).map(({ rel }) => rel);
+}
+
+// Balance heavy suites, always-run guards and the serial tail against the
+// four hashed slices using hosted cold and memoized timings (#19771).
+// Shard 1 has extra headroom for the Smoke-boot step.
+export const SERVER_HEAVY_SHARD_OWNERS = {
+  'scripts/runCiTestsClientFixture.test.js': 1,
+  'scripts/workspaceCaches.test.js': 1,
+  'server/routes/musicVideoBlender.test.js': 1,
+  'server/services/agent/agentTuiSpawning.test.js': 1,
+  'server/services/backup.authority.test.js': 1,
+  'server/services/creativeDirector/videoAssembly.test.js': 1,
+  'server/services/musicVideo/cast/castAndSetsService.test.js': 1,
+  'server/services/musicVideo/sharingCopy.test.js': 1,
+  'server/services/repoRepairCompletion.test.js': 1,
+  'server/test/guards/repo.guard.test.js': 1,
+  'scripts/lib/testMemoRunner.test.js': 2,
+  'scripts/ml/generate_ltx2.test.js': 2,
+  'scripts/pregate.test.js': 2,
+  'scripts/setup-voice.ps1.test.js': 2,
+  'scripts/vitestCiPool.test.js': 2,
+  'scripts/vitestSiblingSweep.test.js': 2,
+  'scripts/vitestTempRoot.test.js': 2,
+  'server/lib/workTracker.trackerInstructions.test.js': 2,
+  'server/scripts/run-local-code-review.test.js': 2,
+  'server/services/git.sharedRecovery.test.js': 2,
+  'server/services/updateExecutor.deferred.test.js': 2,
+  'server/test/guards/runtime.guard.test.js': 2,
+  'scripts/ci-test-plan.test.js': 3,
+  'scripts/run-ci-tests.test.js': 3,
+  'server/lib/databaseMaintenanceWorker.test.js': 3,
+  'server/services/databaseMaintenanceCutover.test.js': 3,
+  'server/services/eidoverse/eidoverseWorld.runtime.test.js': 3,
+  'server/services/musicVideo/autonomousService.test.js': 3,
+  'server/services/musicVideo/documentGeneration.test.js': 3,
+  'server/test/guards/modules.guard.test.js': 3,
+  'scripts/db-lifecycle-dispatch.test.js': 4,
+  'scripts/lib/testMemo.test.js': 4,
+  'scripts/setup-image-video.test.js': 4,
+  'scripts/update-headless-recovery.test.js': 4,
+  'server/routes/cosAgentRoutes.ownershipResponse.test.js': 4,
+  'server/routes/musicVideoDcp.test.js': 4,
+  'server/services/claimBranchCleanup.integration.test.js': 4,
+  'server/services/musicVideo/audioAnalysis.test.js': 4,
+  'server/services/musicVideo/publishKit.test.js': 4,
+  'server/services/peer/peerUsage.test.js': 4,
+};
+
+/**
+ * Shard `index` of `count`. Full-width server matrices pin costly suites onto
+ * their configured owners; multi-shard client matrices spread real-Chromium
+ * browser suites deterministically round-robin in sorted order so new suites
+ * balance automatically without maintaining a hardcoded map. Remaining files
+ * keep their `vitestShardSlice` owner.
+ */
+export function serverShardSlice(files, options) {
+  const { index, count, scope } = options;
+  if (scope === 'client' && count > 1) {
+    const browser = files.filter(isClientBrowserSuite).sort();
+    if (browser.length === 0) return vitestShardSlice(files, options);
+    const browserSet = new Set(browser);
+    const hashed = vitestShardSlice(files, options).filter((file) => !browserSet.has(file));
+    const owned = browser.filter((_, pos) => (pos % count) + 1 === index);
+    return [...hashed, ...owned];
+  }
+  const owners = scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null;
+  if (!owners) return vitestShardSlice(files, options);
+  const pinned = new Set(files.filter((file) => Number.isInteger(owners[file])));
+  if (pinned.size === 0) return vitestShardSlice(files, options);
+  const hashed = vitestShardSlice(files, options).filter((file) => !pinned.has(file));
+  const owned = files.filter((file) => owners[file] === index).sort();
+  return [...hashed, ...owned];
+}

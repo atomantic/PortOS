@@ -381,6 +381,92 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     expect(applyFilmLookFinish).toHaveBeenCalledTimes(4);
   }, 60000);
 
+  describe('film look failures across workers', () => {
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+    const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const shotOf = (opts) => opts.label.replace('Music-video film look shot ', '');
+    // A look pass that never finishes by itself: it ends when its signal aborts.
+    const hangUntilAborted = (opts, onAbort) => new Promise((_, reject) => {
+      opts.signal.addEventListener('abort', () => { onAbort?.(); reject(new Error('aborted')); }, { once: true });
+    });
+
+    it('aborts the sibling shots in flight when one fails for good, and reports that failure', async () => {
+      const plan = await planShotSegments(project({ id: 'mv-segments-failfast-test', filmLook: { preset: 'vhs', grain: 0.71 } }));
+      const [a, b] = plan.segments;
+      let aAborted = false;
+      let aStarted;
+      const aInFlight = new Promise((r) => { aStarted = r; });
+      // b fails only once a's look pass is in flight, so the terminal failure
+      // always has a running sibling to stop (a's ffmpeg base render can be slow).
+      applyFilmLookFinish.mockClear().mockImplementation((opts) => {
+        if (shotOf(opts) === a.sceneId.slice(0, 8)) {
+          aStarted();
+          return hangUntilAborted(opts, () => { aAborted = true; });
+        }
+        return aInFlight.then(() => { throw new Error('stalled'); });
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const outcome = renderMissingSegments(plan, { concurrency: 2, segments: [a, b] }).then(() => null, (err) => err);
+      let err = null;
+      // Bounded by wall time (Date.now is not faked): the real ffmpeg base render is slow on a loaded host.
+      const deadline = Date.now() + 45000;
+      while (!err && Date.now() < deadline) {
+        await tick();
+        await vi.advanceTimersByTimeAsync(1000);
+        err = await Promise.race([outcome, tick().then(() => null)]);
+      }
+      expect(err?.message).toMatch(/stalled/);
+      expect(err.name).not.toBe('AbortError');
+      expect(aAborted).toBe(true);
+      // The aborted sibling is not retried; the failing one got its two attempts.
+      expect(applyFilmLookFinish.mock.calls.filter(([o]) => shotOf(o) === a.sceneId.slice(0, 8))).toHaveLength(1);
+      expect(applyFilmLookFinish.mock.calls.filter(([o]) => shotOf(o) === b.sceneId.slice(0, 8))).toHaveLength(2);
+    }, 60000);
+
+    it('still reports a caller cancellation as a cancellation', async () => {
+      const plan = await planShotSegments(project({ id: 'mv-segments-cancel-test', filmLook: { preset: 'vhs', grain: 0.72 } }));
+      const caller = new AbortController();
+      applyFilmLookFinish.mockClear().mockImplementation((opts) => hangUntilAborted(opts));
+      const outcome = renderMissingSegments(plan, { concurrency: 2, signal: caller.signal, segments: plan.segments.slice(0, 2) });
+      const settled = outcome.then(() => null, (e) => e);
+      await vi.waitFor(() => expect(applyFilmLookFinish).toHaveBeenCalledTimes(2));
+      caller.abort();
+      const err = await settled;
+      expect(err?.code).toBe('CANCELED');
+    }, 60000);
+
+    it('logs a handled retry to stdout and waits an abortable backoff when the shot is last in the queue', async () => {
+      const plan = await planShotSegments(project({ id: 'mv-segments-backoff-test', filmLook: { preset: 'vhs', grain: 0.73 } }));
+      const only = plan.segments.slice(0, 1);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let calls = 0;
+      let secondStarted;
+      const second = new Promise((r) => { secondStarted = r; });
+      applyFilmLookFinish.mockClear().mockImplementation(async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('render seek timed out');
+        secondStarted();
+        return true;
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const rendered = renderMissingSegments(plan, { concurrency: 1, segments: only });
+      // Wait on wall time, not timers: vi.waitFor would advance the faked backoff timer.
+      const retryLogged = () => log.mock.calls.some(([line]) => String(line).startsWith('🔁 '));
+      const deadline = Date.now() + 45000;
+      while (!retryLogged() && Date.now() < deadline) await tick();
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🔁 .*render seek timed out; trying it again/));
+      expect(warn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(999);
+      await tick();
+      expect(calls).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await second;
+      await rendered;
+      expect(calls).toBe(2);
+    }, 60000);
+  });
+
   it('lists a look rendered only shot by shot, and drops an un-pinned shot\'s old look', async () => {
     const id = 'mv-segments-shot-test';
     const lookA = { preset: 'vhs', grain: 0.1 };

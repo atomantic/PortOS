@@ -5,7 +5,7 @@
  */
 
 import { createElement, useEffect } from 'react';
-import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../../server/lib/navManifest.js';
+import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navShell.js';
 import MaintenanceRunStatus, { maintenanceRunProgress } from './cos/tabs/schedule/MaintenanceRunStatus';
 import toast from './ui/Toast';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';

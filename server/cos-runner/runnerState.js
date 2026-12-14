@@ -2,14 +2,13 @@
  * CoS Runner — State persistence layer
  *
  * Owns the on-disk runner-state.json: atomic writes, serialized saves, and
- * loads. Kept self-contained (only fs + the shared fileUtils helpers) so the
- * isolated `portos-cos` PM2 process stays standalone.
+ * loads for the isolated `portos-cos` PM2 process.
  */
 
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
+import { isPlainObject } from '../lib/objects.js';
 
 export const STATE_FILE = join(PATHS.cos, 'runner-state.json');
 
@@ -25,12 +24,20 @@ let stateLock = Promise.resolve();
  * Load runner state from disk
  */
 export async function loadState() {
-  if (!existsSync(STATE_FILE)) return freshState();
+  const content = await readFile(STATE_FILE, 'utf-8').catch(err => {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  });
+  if (!content.trim()) return freshState();
 
-  const content = await readFile(STATE_FILE, 'utf-8');
-  if (!content || !content.trim()) return freshState();
-
-  return JSON.parse(content);
+  try {
+    const state = JSON.parse(content);
+    if (isPlainObject(state) && isPlainObject(state.agents) && isPlainObject(state.stats)) return state;
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+  }
+  console.warn('⚠️ CoS runner-state.json is corrupt. Using fresh runner state.');
+  return freshState();
 }
 
 /**

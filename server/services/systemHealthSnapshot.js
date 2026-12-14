@@ -4,7 +4,7 @@ import { listProcessesStrict } from './pm2.js';
 import { getAppStatusSummary, annotateExpectedExit } from './appProcessStatus.js';
 import { getAgents } from './cos/cosAgentLifecycle.js';
 import { getPendingTaskIds } from './cos/cosTaskStore.js';
-import { getStatus } from './cos/cos.js';
+import { getStatus } from './cos/cosStatusRead.js';
 import { getSelf } from './instanceIdentity.js';
 import { checkHealth } from '../lib/db.js';
 import { getCurrentVersion } from './updateChecker.js';

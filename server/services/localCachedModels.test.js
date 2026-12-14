@@ -1,11 +1,17 @@
 /** Provider-refresh cache discovery must not load MTPLX lifecycle policy. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createProviderService } from '../lib/aiToolkit/providers.js';
 
 const mocks = vi.hoisted(() => ({
   findCommand: vi.fn(),
   runtime: vi.fn(),
   cache: vi.fn(),
   slotstream: vi.fn(),
+  splashVersion: vi.fn(),
+  splashPrepared: vi.fn(),
 }));
 
 // Fail even on a dynamic import: static import-closure checks cannot see this
@@ -20,6 +26,10 @@ vi.mock('../lib/mtplxModels.js', async (importOriginal) => ({
   listMtplxCachedModels: mocks.cache,
 }));
 vi.mock('./slotstreamServerManager.js', () => ({ slotstreamCachedModelIds: mocks.slotstream }));
+vi.mock('./splashManagedRuntime.js', () => ({
+  readInstalledSplashVersion: mocks.splashVersion,
+  readPreparedSplashModels: mocks.splashPrepared,
+}));
 
 import { localCachedModelIds } from './localCachedModels.js';
 
@@ -72,6 +82,48 @@ describe('localCachedModelIds', () => {
     expect(await localCachedModelIds(local)).toBeNull();
     mocks.cache.mockResolvedValueOnce({ models: [], error: null });
     expect(await localCachedModelIds(local)).toEqual([]);
+  });
+
+  it('retains both prepared Splash models in the provider catalog after switching the served model', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'portos-splash-refresh-'));
+    const endpoint = 'http://127.0.0.1:8001/v1';
+    const prepared = ['inkling2-mini', 'qwen4-35b-a3b'];
+    const providers = createProviderService({ dataDir, providersFile: 'providers.json', cachedModelIds: localCachedModelIds });
+    try {
+      const { id } = await providers.createProvider({ name: 'Splash', type: 'api', splashBacked: true, endpoint, models: prepared });
+      mocks.splashVersion.mockResolvedValue('1.7.2');
+      mocks.splashPrepared.mockResolvedValue(prepared);
+      for (const served of prepared) {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+          ok: true, json: async () => ({ data: [{ id: served }] }),
+        })));
+        expect(await providers.refreshProviderModelsBatch([id])).toEqual([
+          expect.objectContaining({ status: 'updated' }),
+        ]);
+        const provider = await providers.getProviderById(id);
+        expect(provider.models.toSorted()).toEqual(prepared);
+      }
+      expect(mocks.splashPrepared).toHaveBeenCalledWith('1.7.2');
+    } finally {
+      vi.unstubAllGlobals();
+      mocks.splashVersion.mockReset();
+      mocks.splashPrepared.mockReset();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves a remote Splash provider out of the local cache lookup', async () => {
+    const provider = { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://192.0.2.10:8001/v1' };
+    expect(await localCachedModelIds(provider)).toBeNull();
+    expect(mocks.splashVersion).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes an unreadable Splash catalog from an installed runtime with no prepared models', async () => {
+    const provider = { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1' };
+    mocks.splashVersion.mockResolvedValueOnce('1.7.2').mockResolvedValueOnce('1.7.2');
+    mocks.splashPrepared.mockRejectedValueOnce(new Error('permission denied')).mockResolvedValueOnce([]);
+    expect(await localCachedModelIds(provider)).toBeNull();
+    expect(await localCachedModelIds(provider)).toEqual([]);
   });
 
   it('preserves the Slotstream manager adapter and its refusal result', async () => {

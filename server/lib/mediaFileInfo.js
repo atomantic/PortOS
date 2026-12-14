@@ -4,11 +4,25 @@
  * `withMediaFileSize(kind, record)` / `withMediaFileSizes(items, kind?)` add current original-file
  * byte sizes to bounded image/video pages; missing or unreadable files have no size.
  */
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS } from './paths.js';
 import { isTopLevelEntryName } from './pathSafety.js';
 import { mapWithConcurrency } from './mapWithConcurrency.js';
+
+/** Snapshot local regular filenames, including symlinks whose targets are files. */
+export async function localMediaFilenames(directory) {
+  const entries = await readdir(directory, { withFileTypes: true }).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name);
+  const links = await mapWithConcurrency(entries.filter(entry => entry.isSymbolicLink()), 4, async entry => {
+    const info = await stat(join(directory, entry.name)).catch(() => null);
+    return info?.isFile() ? entry.name : null;
+  });
+  return new Set([...files, ...links.filter(Boolean)]);
+}
 
 export async function withMediaFileSize(kind, record) {
   if (!record) return record;

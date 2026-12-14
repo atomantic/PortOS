@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import MediaLightbox from './MediaLightbox';
+import Modal from '../ui/Modal';
 
 const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async original => ({
@@ -13,13 +14,19 @@ vi.mock('../../services/apiImageVideo.js', async original => ({
 const usageIndex = vi.hoisted(() => ({ value: {} }));
 vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => usageIndex.value, refreshMediaUsages: () => Promise.resolve() }));
 
-// The footer's AddToCollectionMenu and prompt modals pull the whole API surface
-// (and useProviderModels) into the import graph. Keep the mocks inert except
-// for PromptRefineModal's open state, which lets the Escape regression assert
-// that it closes without pulling its provider hooks into the test.
+// Keep the real dialog boundary while isolating the prompt provider and API hooks.
+function PromptDialog({ open, onClose, name }) {
+  return (
+    <Modal open={open} onClose={onClose} ariaLabel={name}>
+      <input aria-label="Draft prompt" />
+      <button type="button">Prompt action</button>
+    </Modal>
+  );
+}
+
 vi.mock('./AddToCollectionMenu', () => ({ default: () => null }));
 vi.mock('./PromptRefineModal', () => ({
-  default: ({ open }) => open ? <div data-testid="refine-modal" /> : null,
+  default: (props) => <PromptDialog {...props} name="Refine draft" />,
 }));
 vi.mock('./FilmLookPane.jsx', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -27,7 +34,7 @@ vi.mock('./FilmLookPane.jsx', async (importOriginal) => ({
 }));
 vi.mock('./PromptFromMedia', () => ({
   default: () => null,
-  PromptFromMediaModal: ({ open }) => open ? <div data-testid="prompt-from-modal" /> : null,
+  PromptFromMediaModal: (props) => <PromptDialog {...props} name="Prompt from media draft" />,
 }));
 
 const videoItem = {
@@ -285,32 +292,69 @@ describe('MediaLightbox Escape cascade', () => {
     expect(screen.getByRole('button', { name: 'Full screen' })).toBeTruthy();
   });
 
-  it('closes the refine modal without closing the lightbox', () => {
+  it.each([
+    ['Refine Prompt', 'Refine draft'],
+    ['Prompt from this', 'Prompt from media draft'],
+  ])('isolates shortcuts while %s is open and closes only the top dialog', (triggerName, dialogName) => {
     const onClose = vi.fn();
-    render(<MediaLightbox item={imageItem} onClose={onClose} />);
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    const onAnnotationChange = vi.fn();
+    render(<MediaLightbox item={imageItem} onClose={onClose}
+      hasPrevious onPrevious={onPrevious} hasNext onNext={onNext}
+      onAnnotationChange={onAnnotationChange} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
-    const refineModal = screen.getByTestId('refine-modal');
+    const trigger = screen.getByRole('button', { name: triggerName });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: dialogName })).toBeTruthy();
+    const draft = screen.getByRole('textbox', { name: 'Draft prompt' });
+    fireEvent.change(draft, { target: { value: 'unsaved draft' } });
+    const action = screen.getByRole('button', { name: 'Prompt action' });
+    action.focus();
 
-    fireEvent.keyDown(refineModal, { key: 'Escape' });
+    for (const key of ['ArrowLeft', 'ArrowRight', 'F', 'S']) {
+      fireEvent.keyDown(action, { key });
+      fireEvent.keyDown(trigger, { key });
+    }
 
-    expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('refine-modal')).toBeNull();
+    expect(onPrevious).not.toHaveBeenCalled();
+    expect(onNext).not.toHaveBeenCalled();
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+    expect(draft).toHaveValue('unsaved draft');
+
+    fireEvent.keyDown(action, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: dialogName })).toBeNull();
     expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('closes the prompt-from-media modal without closing the lightbox', () => {
+  it('respects consumed keys and limits viewer shortcuts to the overlay', () => {
     const onClose = vi.fn();
-    render(<MediaLightbox item={imageItem} onClose={onClose} />);
+    const onNext = vi.fn();
+    render(<>
+      <button type="button">Outside</button>
+      <MediaLightbox item={imageItem} onClose={onClose} hasNext onNext={onNext}
+        pageActions={<button type="button" onKeyDown={(event) => event.preventDefault()}>Consumes keys</button>} />
+    </>);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Prompt from this' }));
-    const promptFromModal = screen.getByTestId('prompt-from-modal');
-
-    fireEvent.keyDown(promptFromModal, { key: 'Escape' });
-
+    const inside = screen.getByRole('button', { name: 'Consumes keys' });
+    fireEvent.keyDown(inside, { key: 'Escape' });
+    fireEvent.keyDown(inside, { key: 'ArrowRight' });
+    const outside = screen.getByText('Outside', { selector: 'button' });
+    expect(outside.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.keyDown(outside, { key: 'ArrowRight' });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('prompt-from-modal')).toBeNull();
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onNext).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+    expect(onNext).toHaveBeenCalledTimes(1);
   });
 
   it('swaps the side pane to film look in place and steps back to details without closing', () => {

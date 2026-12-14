@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
-import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import TabPills from './ui/TabPills';
 import { useEscLayer } from './ui/Modal';
 
@@ -75,7 +75,8 @@ export default function Drawer({
   // Trap keyboard focus inside the panel while open and restore it to the
   // trigger on close (WCAG 2.4.3 / 2.1.2).
   const panelRef = useRef(null);
-  useFocusTrap(open, panelRef);
+  useFocusTrap(open, panelRef, { isolateBackground: true });
+  const backdropRef = useFocusTrapPortalRef(panelRef);
 
   const tabList = Array.isArray(tabs) ? tabs.filter(Boolean) : null;
   const hasTabs = !!(tabList && tabList.length);
@@ -104,6 +105,7 @@ export default function Drawer({
   const overlay = (
     <>
       <div
+        ref={backdropRef}
         className="fixed inset-0 z-40 bg-black/60"
         onClick={closeOnBackdrop ? onClose : undefined}
         aria-hidden="true"

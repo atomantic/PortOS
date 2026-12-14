@@ -33,7 +33,7 @@ vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings: vi.fn().mockResolvedValue({}),
 }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'p1', name: 'Example provider' }),
 }));

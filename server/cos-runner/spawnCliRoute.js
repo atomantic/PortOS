@@ -10,6 +10,9 @@ import { prepareCliPrompt as defaultPrepareCliPrompt } from '../lib/cliProviderA
 import { createCliAgentOutputParser as defaultCreateCliAgentOutputParser } from '../lib/cliAgentOutputParser.js';
 import { bodyErrorMessage, spawnBodySchema } from './requestSchemas.js';
 
+const CLI_OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
+const CLI_OUTPUT_TRUNCATED = '[Earlier CLI output truncated]\n';
+
 export function registerSpawnCliRoute(app, {
   activeAgents, lifecycle, securityScans, emitToServer,
   persistCompletion, armForceKill, rootDir, assertDatabaseAdmission,
@@ -138,15 +141,28 @@ export function registerSpawnCliRoute(app, {
     };
     activeAgents.set(agentId, agent);
 
+    let outputBytes = 0;
+    const appendOutput = (text) => {
+      outputBytes += Buffer.byteLength(text);
+      agent.outputBuffer += text;
+      if (outputBytes > CLI_OUTPUT_CAP_BYTES) {
+        // Leave headroom so sustained output does not copy the entire tail on every chunk.
+        const bytes = Buffer.from(agent.outputBuffer);
+        let start = bytes.length - CLI_OUTPUT_CAP_BYTES / 2;
+        while ((bytes[start] & 0xc0) === 0x80) start++;
+        agent.outputBuffer = CLI_OUTPUT_TRUNCATED + bytes.toString('utf8', start);
+        outputBytes = CLI_OUTPUT_TRUNCATED.length + bytes.length - start;
+      }
+    };
+
+    const emitOutput = (text) => {
+      appendOutput(text);
+      emitToServer('agent:output', { agentId, text });
+    };
+
     const emitParsed = ({ lines, text }) => {
-      for (const line of lines) {
-        agent.outputBuffer += line + '\n';
-        emitToServer('agent:output', { agentId, text: line + '\n' });
-      }
-      if (text) {
-        agent.outputBuffer += text;
-        emitToServer('agent:output', { agentId, text });
-      }
+      for (const line of lines) emitOutput(line + '\n');
+      if (text) emitOutput(text);
     };
 
     // Stop the provider on its first usage-limit / auth signal, as the direct spawner does. Skipped for a run
@@ -215,7 +231,11 @@ export function registerSpawnCliRoute(app, {
         // Flush the parsers' unterminated tails, then prefer the parsed final result as the transcript.
         const flushed = agent.parser.flush();
         emitParsed({ lines: flushed.lines, text: '' });
-        if (flushed.finalResult) agent.outputBuffer = flushed.finalResult;
+        if (flushed.finalResult) {
+          agent.outputBuffer = '';
+          outputBytes = 0;
+          appendOutput(flushed.finalResult);
+        }
 
         const output = agent?.outputBuffer || '';
         const paused = agent?.paused === true;

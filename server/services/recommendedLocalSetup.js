@@ -45,7 +45,7 @@ import {
   setActiveProvider,
   updateProvider,
 } from './provider/providers.js';
-import { supportsManagedSplash } from './splashManagedRuntime.js';
+import { readPreparedSplashModels, supportsManagedSplash } from './splashManagedRuntime.js';
 
 // A confirmation applies only to the record the operator inspected.
 const revisionKey = randomBytes(32);
@@ -133,11 +133,24 @@ async function probeRuntimeAndModel(recommendation, deps) {
 
   let weights = 'unknown';
   let modelPresent = Boolean(matchedServed);
+  let modelBlockedReason = null;
 
   if (kind === 'splash') {
-    // Splash bundles the verified Inkling 2 Mini GGUF + DFlash2 drafter inside its managed install.
-    modelPresent = Boolean(matchedServed) || installed;
-    weights = installed ? 'ready' : 'empty';
+    const readSelectedModel = deps.configuredSplashModel
+      || (async () => (await import('./splashServerManager.js')).configuredSplashModel({ forStart: true }));
+    const readPreparedModels = deps.readPreparedSplashModels || readPreparedSplashModels;
+    const [selectedModel, preparedModels] = await Promise.all([
+      readSelectedModel(),
+      installation ? readPreparedModels(installation) : [],
+    ]);
+    const prepared = preparedModels.includes(recommendation.model.servedId);
+    weights = prepared ? 'ready' : 'empty';
+    modelPresent ||= prepared;
+    if (selectedModel !== recommendation.model.servedId) {
+      modelBlockedReason = `Select ${recommendation.model.label} on the Splash card in Runtimes.`;
+    } else if (installation && !prepared) {
+      modelBlockedReason = `Use Prepare ${recommendation.model.label} on the Splash card in Runtimes.`;
+    }
   } else if (kind === 'mtplx') {
     if (installed && !running) {
       weights = await readWeights('mtplx').catch(() => 'unknown');
@@ -167,7 +180,7 @@ async function probeRuntimeAndModel(recommendation, deps) {
   const runtimeDef = LOCAL_RUNTIMES[kind];
   const blockedReason = running || !runtimeDef
     ? null
-    : await checkBlocked({ ...runtimeDef, kind, endpoint });
+    : await checkBlocked({ ...runtimeDef, kind, endpoint }) || modelBlockedReason;
   const setup = describeRuntimeSetup(kind, { installed, running, weights, blockedReason });
 
   return {

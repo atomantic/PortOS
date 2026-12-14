@@ -213,15 +213,19 @@ export const store = () => {
     // Same allowlist `sanitizeCollection` enforces, so the store and the
     // sanitizer agree on which ids are representable (no drift).
     idPattern: COLLECTION_ID_PATTERN,
-    // Runs on every loadOne/loadAll. Tombstones (deleted:true) survive
-    // sanitization so the mutators and merge path can see them.
+    // Tombstones survive sanitization so mutators and the merge path can see them.
     sanitizeRecord: sanitizeCollection,
+    cacheBulkReads: true,
   });
   return _store;
 };
 
 // Exposed for the boot-time verifier in server/index.js.
 export const mediaCollectionStore = () => store();
+
+export function invalidateMediaCollectionCache() {
+  _store?.invalidateBulkReadCache();
+}
 
 export async function listCollections({ includeDeleted = false, requireComplete = false } = {}) {
   const { records: all, failedIds } = await store().loadAllResult();

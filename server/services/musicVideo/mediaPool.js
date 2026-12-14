@@ -12,9 +12,14 @@
  * still after the shot that held both is gone.
  */
 
+import { stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { PATHS } from '../../lib/paths.js';
 import { KIND_OF_SLOT, usedKeys } from './mediaPoolWriteGuard.js';
 
 export { KIND_OF_SLOT, usedKeys };
@@ -318,13 +323,15 @@ function buildMediaPool(project, collectionItems = [], history = new Map()) {
 /**
  * File assets into the project's collection, and record each clip's shot and
  * still on its video history entry. Best-effort bookkeeping: a failure is
- * logged, never thrown into the render or edit that triggered it.
+ * logged, never thrown into the render or edit that triggered it. Returns
+ * the latest collection reached, if any.
  */
-export async function fileMusicVideoMedia(project, assets) {
+export async function fileMusicVideoMedia(project, assets, clipsNeedingStamp) {
   if (!project?.id || !assets?.length) return;
+  let collection;
   try {
     const { findOrCreateMusicVideoCollection, bulkUpdateCollectionItems } = await import('../mediaCollections.js');
-    const collection = await findOrCreateMusicVideoCollection({ projectId: project.id, projectName: project.name });
+    collection = await findOrCreateMusicVideoCollection({ projectId: project.id, projectName: project.name });
     const present = new Set(collection.items.map((item) => `${item.kind}:${item.ref}`));
     const add = [];
     for (const { kind, ref } of assets) {
@@ -333,13 +340,17 @@ export async function fileMusicVideoMedia(project, assets) {
       present.add(key);
       add.push({ kind, ref });
     }
-    if (add.length) await bulkUpdateCollectionItems(collection.id, { add });
-    const clips = new Map(assets.filter((asset) => asset.kind === 'video')
-      .map((asset) => [asset.ref, { projectId: project.id, sceneId: asset.sceneId || null, sourceImageId: takeSourceImageId(asset.take) }]));
+    if (add.length) ({ collection } = await bulkUpdateCollectionItems(collection.id, { add }));
+    const clips = new Map();
+    for (const { kind, ref, sceneId, take } of assets) {
+      if (kind !== 'video' || (clipsNeedingStamp && !clipsNeedingStamp.has(ref))) continue;
+      clips.set(ref, { projectId: project.id, sceneId: sceneId || null, sourceImageId: takeSourceImageId(take) });
+    }
     if (clips.size) await stampClipProvenance(clips);
   } catch (err) {
     console.error(`❌ music-video media pool: filing for ${project.id} failed: ${err.message}`);
   }
+  return collection;
 }
 
 /** File takes that just landed on shots (`{ sceneId, take }`) into the project's collection. */
@@ -368,21 +379,52 @@ async function stampClipProvenance(clips) {
  * gallery or history) is left out rather than shown as a broken tile.
  */
 export async function getMusicVideoMediaPool(project) {
-  const [{ getCollection, musicVideoCollectionId }, { readHistorySnapshot }, { resolveGalleryImage }] = await Promise.all([
-    import('../mediaCollections.js'), import('../videoGen/history.js'), import('../../lib/pathSafety.js'),
+  const { collectionId, items } = await readMediaPool(project);
+  return { collectionId, items };
+}
+
+async function readMediaPool(project) {
+  const [entries, images] = await Promise.all([
+    import('../videoGen/history.js').then(({ readHistorySnapshot }) => readHistorySnapshot()),
+    localMediaFilenames(PATHS.images),
   ]);
-  const history = new Map((await readHistorySnapshot()).filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
+  const history = new Map();
+  const clipsNeedingStamp = new Set();
+  for (const entry of entries) {
+    if (!entry?.id) continue;
+    history.set(entry.id, entry);
+    if (entry.musicVideo?.projectId !== project.id) clipsNeedingStamp.add(entry.id);
+  }
   // A clip stamped with this video (a trim or upscale of one of its clips copies the stamp) belongs here too.
   const stamped = [...history.values()].filter((entry) => entry.musicVideo?.projectId === project.id)
     .map((entry) => ({ kind: 'video', ref: entry.id }));
-  await fileMusicVideoMedia(project, [...projectTakeAssets(project), ...stamped]);
-  const collection = await getCollection(musicVideoCollectionId(project.id)).catch(() => null);
-  const items = buildMediaPool(project, collection?.items || [], history)
-    .filter((item) => (item.kind === 'video' ? history.has(item.assetId) : Boolean(resolveGalleryImage(item.assetId))))
+  let collection = await fileMusicVideoMedia(project, [...projectTakeAssets(project), ...stamped], clipsNeedingStamp);
+  if (!collection) {
+    const { getCollection, musicVideoCollectionId } = await import('../mediaCollections.js');
+    collection = await getCollection(musicVideoCollectionId(project.id)).catch(() => null);
+  }
+  const pool = buildMediaPool(project, collection?.items || [], history);
+  await includeGalleryAliases(images, pool);
+  const hasImage = ref => typeof ref === 'string' && images.has(basename(ref));
+  const items = pool
+    .filter((item) => (item.kind === 'video' ? history.has(item.assetId) : hasImage(item.assetId)))
     // A partner that is gone is not offered, so "Use … + its still|clip" always works.
     .map((item) => (item.clipIds ? { ...item, clipIds: item.clipIds.filter((id) => history.has(id)) }
-      : item.sourceImageId && !resolveGalleryImage(item.sourceImageId) ? { ...item, sourceImageId: null } : item));
-  return { collectionId: collection?.id || null, items };
+      : item.sourceImageId && !hasImage(item.sourceImageId) ? { ...item, sourceImageId: null } : item));
+  return { collectionId: collection?.id || null, items, history };
+}
+
+async function includeGalleryAliases(images, pool) {
+  const names = new Set(pool.map(item => item.kind === 'image' ? item.assetId : item.sourceImageId)
+    .filter(ref => typeof ref === 'string').map(ref => basename(ref)).filter(name => name && !images.has(name)));
+  if (!names.size) return;
+  // A persisted reference can differ in case or normalization on a filesystem that permits it.
+  const fold = name => name.normalize('NFC').toLowerCase();
+  const folded = new Set([...images].map(fold));
+  await mapWithConcurrency([...names].filter(name => folded.has(fold(name))), 4, async name => {
+    const info = await stat(join(PATHS.images, name)).catch(() => null);
+    if (info?.isFile()) images.add(name);
+  });
 }
 
 /**
@@ -418,9 +460,7 @@ const LIBRARY_MATCH_MAX = 300;
 export async function searchMediaLibraryForPool(project, query) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { items: [], more: false };
-  const [{ items: pool }, { readHistorySnapshot }] = await Promise.all([
-    getMusicVideoMediaPool(project), import('../videoGen/history.js'),
-  ]);
+  const { items: pool, history } = await readMediaPool(project);
   const imagesInPool = new Set(pool.filter(item => item.kind === 'image').map(item => item.assetId));
   const videosInPool = new Set(pool.filter(item => item.kind === 'video').map(item => item.assetId));
   const matches = (prompt) => {
@@ -435,7 +475,7 @@ export async function searchMediaLibraryForPool(project, query) {
     : await (await import('../mediaAssetIndex/db.js')).searchImagePrompts(words, LIBRARY_MATCH_MAX + 1, [...imagesInPool]);
   const found = [
     ...images.map(image => ({ kind: 'image', assetId: image.ref, prompt: image.prompt, createdAt: image.createdAt || null })),
-    ...(await readHistorySnapshot()).filter((entry) => entry?.id && matches(entry.prompt) && !videosInPool.has(entry.id))
+    ...[...history.values()].filter((entry) => matches(entry.prompt) && !videosInPool.has(entry.id))
       .map((entry) => ({ kind: 'video', assetId: entry.id, prompt: entry.prompt, createdAt: entry.createdAt || null })),
   ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
     || compareLibraryMatches(a, b));
@@ -477,14 +517,27 @@ export async function addLibraryMediaToPool(project, items) {
 export async function searchMusicVideoMediaPool(project, query) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  const [{ items }, { loadHistory }, { readImageSidecar }] = await Promise.all([
-    getMusicVideoMediaPool(project), import('../videoGen/history.js'), import('../imageGen/local.js'),
-  ]);
-  const history = new Map((await loadHistory()).filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
-  const sidecarPrompt = (assetId) => readImageSidecar(assetId)
-    .then(({ metadata }) => (typeof metadata?.prompt === 'string' ? metadata.prompt : '')).catch(() => '');
-  const texts = await Promise.all(items.map(async (item) => [item.prompt || '',
-    item.kind === 'video' ? history.get(item.assetId)?.prompt || '' : await sidecarPrompt(item.assetId)].join('\n').toLowerCase()));
-  return items.filter((_, index) => words.every((word) => texts[index].includes(word)))
+  const { items, history } = await readMediaPool(project);
+  const stills = [...new Set(items.filter(item => item.kind === 'image').map(item => basename(item.assetId)))];
+  const prompts = stills.length ? await readPoolImagePrompts(stills) : new Map();
+  return items.filter(item => {
+    const mediaPrompt = item.kind === 'video' ? history.get(item.assetId)?.prompt : prompts.get(basename(item.assetId));
+    const text = [item.prompt || '', mediaPrompt || ''].join('\n').toLowerCase();
+    return words.every(word => text.includes(word));
+  })
     .map(({ kind, assetId }) => ({ kind, assetId }));
+}
+
+async function readPoolImagePrompts(stills) {
+  const prompts = isFileBackend() ? new Map() : await (await import('../mediaAssetIndex/db.js')).listImagePrompts(stills);
+  // Newly copied files can be visible in the directory before the index catches up.
+  const unindexed = stills.filter(ref => !prompts.has(ref));
+  if (unindexed.length) {
+    const { readImageSidecar } = await import('../imageGen/sidecarStore.js');
+    await mapWithConcurrency(unindexed, 16, async ref => {
+      const metadata = (await readImageSidecar(ref).catch(() => null))?.metadata;
+      if (typeof metadata?.prompt === 'string') prompts.set(ref, metadata.prompt);
+    });
+  }
+  return prompts;
 }

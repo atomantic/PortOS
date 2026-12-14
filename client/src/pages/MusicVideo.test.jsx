@@ -451,7 +451,16 @@ describe('MusicVideo open project synchronization', () => {
 
   it.each(['production event', 'rename reply'])('keeps a newer %s when an older reload resolves', async (source) => {
     const phase = createTestPhaseDiagnostics(onTestFailed);
-    await openProject(initial, 'produce', phase);
+    listMusicVideoProjects.mockResolvedValue([initial]);
+    getMusicVideoProject.mockResolvedValue(initial);
+    await phase('open-shots-project', async () => {
+      // Rename starts in the workspace. Production events can arrive while the shot dialog is open.
+      const shots = `/music-video/${initial.id}/produce`;
+      renderMV(source === 'production event' ? `${shots}/scene/${initial.scenes[0].sceneId}` : shots);
+      await screen.findByText(initial.name, { selector: 'h2' });
+      const steps = screen.getByRole('tablist', { name: 'Music video steps', hidden: true });
+      expect(within(steps).getByRole('tab', { selected: true, hidden: true })).toHaveTextContent(/^Shots/);
+    });
     const resolveReload = await phase('register-project-reload', startReload);
     if (source === 'production event') {
       await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));
@@ -461,14 +470,14 @@ describe('MusicVideo open project synchronization', () => {
       fireEvent.change(screen.getByLabelText('Project title'), { target: { value: newer.name } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     }
-    await phase('show-newer-project', () => screen.findByRole('heading', { level: 2, name: newer.name }));
+    await phase('show-newer-project', () => screen.findByText(newer.name, { selector: 'h2' }));
     getMusicVideoProject.mockResolvedValue(newer);
     const calls = getMusicVideoProject.mock.calls.length;
 
     await phase('settle-stale-reload', () => act(async () => resolveReload({ ...initial, updatedAt: '2026-10-04T00:00:01Z' })));
 
     expect(getMusicVideoProject).toHaveBeenCalledTimes(calls + 1);
-    expect(screen.getByRole('heading', { level: 2, name: newer.name })).toBeInTheDocument();
+    expect(screen.getByText(newer.name, { selector: 'h2' })).toBeInTheDocument();
   });
 
   it('warns about a remote shot edit when another project update is queued in the same batch', async () => {
@@ -494,7 +503,7 @@ describe('MusicVideo open project synchronization', () => {
     try {
       onSpend({ projectId: initial.id, renderSpend: { spentUsd: 1 } });
       resolveReload({ ...newer, scenes: [{ ...initial.scenes[0], prompt: 'Remote edit' }] });
-      await screen.findByRole('heading', { level: 2, name: newer.name });
+      await screen.findByText(newer.name, { selector: 'h2' });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -676,7 +685,7 @@ describe('MusicVideo version title', () => {
     updateMusicVideoProject.mockImplementationOnce(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
     fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Title Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByRole('heading', { level: 2, name: 'Title Renamed' });
+    await screen.findByText('Title Renamed', { selector: 'h2' });
   });
 });
 
@@ -689,7 +698,8 @@ describe('MusicVideo needs-attention banner (#9940)', () => {
   it('keeps a stranded revision\'s Resume and Cancel in the header on every stage after a reload', async () => {
     resumeMusicVideoRevision.mockResolvedValue({ project: stranded, revision: stranded.revisions[0], needsGeneration: [], generating: [] });
     cancelMusicVideoRevision.mockResolvedValue({ project: { ...stranded, revisions: [{ ...stranded.revisions[0], status: 'canceled' }] }, canceledJobIds: [] });
-    await openProject(stranded, 'produce');
+    await openProject(stranded);
+    await openStage('produce', false);
     const banner = await screen.findByRole('region', { name: 'Needs attention' });
     expect(banner).toHaveTextContent('A section revision is open');
     await openStage('review');
@@ -871,7 +881,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     </MemoryRouter>,
   );
 
-  const selectedTab = () => screen.getByRole('tab', { selected: true });
+  const selectedTab = () => within(screen.getByRole('tablist', { name: 'Music video steps' })).getByRole('tab', { selected: true });
 
   // Uniquely catches Edit shot losing its route (Shots) or the shot's card not opening in the side panel.
   it('opens the shot playing in the preview on Shots in the side panel', async () => {
@@ -882,11 +892,11 @@ describe('MusicVideo stage tabs (#9243)', () => {
     const dock = screen.getByRole('complementary', { name: 'Preview' });
     fireEvent.click(within(dock).getByRole('button', { name: 'Edit shot' }));
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-1/produce/scene/s1'));
-    expect(selectedTab()).toHaveAccessibleName(STAGE_TABS.produce);
     const panel = await screen.findByRole('dialog');
     expect(panel.querySelector('#scene-s1')).not.toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: 'Close shot' }));
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/produce$/));
+    expect(selectedTab()).toHaveAccessibleName(STAGE_TABS.produce);
   });
 
   // Uniquely catches the player coming back on Plan, which is checked by reading; watching is on Shots.
@@ -895,7 +905,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     renderAt('/music-video/mv-1/board');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
     expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
-    await openStage('produce');
+    await openStage('produce', false);
     expect(screen.getByRole('complementary', { name: 'Preview' })).toBeInTheDocument();
   });
 
@@ -916,10 +926,10 @@ describe('MusicVideo stage tabs (#9243)', () => {
 
     const approvals = { 'cast-sets': 'Art direction', produce: 'Lyric-timed storyboard' };
     for (const stage of ['board', 'produce', 'cast-sets']) {
-      await openStage(stage);
-      const panel = screen.getByRole('tabpanel');
+      await openStage(stage, false);
       // The selected tab also reads its state (", Done") to screen readers; the panel is labelled by the step's heading.
       const title = selectedTab().textContent.split(',')[0];
+      const panel = screen.getByRole('tabpanel', { name: title });
       expect(within(panel).getByRole('heading', { level: 3, name: title })).toBeInTheDocument();
       expect(panel).toHaveAccessibleName(title);
       // Plan has no approval: the storyboard is reviewed on Shots.
@@ -1012,7 +1022,6 @@ describe('MusicVideo stage tabs (#9243)', () => {
       board: { 'Start the storyboard': (root) => root.queryByText('Start the storyboard') },
       // Shots: the scene board, its timing tools, the footage, then the composition over it.
       produce: { 'Add scene': (root) => root.queryByRole('button', { name: /Add scene/ }), 'AI Plan': (root) => root.queryByRole('button', { name: /AI Plan/ }),
-        'Clip prompt': (root) => root.queryByLabelText('Clip prompt'),
         Footage: () => document.getElementById('mv-generation'), Typography: (root) => root.queryByText(/^Typography —/) },
       review: { 'Render final': (root) => root.queryByRole('button', { name: /^Render final$/ }), 'Render excerpt': (root) => root.queryByRole('button', { name: /Render excerpt/ }) },
     };
@@ -1034,7 +1043,15 @@ describe('MusicVideo stage tabs (#9243)', () => {
     const importFile = (root) => root.queryByLabelText('Import development file');
     await openProject(project);
     for (const [stage, own] of Object.entries(steps)) {
-      await openStage(stage);
+      await openStage(stage, false);
+      if (stage === 'produce') {
+        fireEvent.click(within(screen.getByLabelText('Storyboard thumbnails')).getAllByRole('button')[0]);
+        const shot = await screen.findByRole('dialog');
+        expect(within(shot).getByRole('textbox', { name: 'Clip prompt' })).toBeInTheDocument();
+        fireEvent.click(within(shot).getByRole('button', { name: 'Close shot' }));
+      } else {
+        expect(screen.queryByRole('textbox', { name: 'Clip prompt' })).toBeNull();
+      }
       for (const [name, find] of Object.entries(own)) expect(find(screen), `${name} on ${stage}`).toBeTruthy();
       for (const [other, theirs] of [...Object.entries(steps), ...Object.entries(settings)]) {
         if (other === stage) continue;
@@ -1096,7 +1113,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
       };
       const project = { ...PROJECT_ANALYZED, productionRuns: [run] };
       stopMusicVideoProduction.mockResolvedValue({ project, run });
-      await openProject(project, 'produce');
+      await openProject(project);
+      await openStage('produce', false);
       expect(screen.getByText('$4.50 / $20.00')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Stop production' }));
       await waitFor(() => expect(stopMusicVideoProduction).toHaveBeenCalledWith('mv-3', 'run-1', { silent: true }));
@@ -1107,7 +1125,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
         id: 'run-2', status: 'needs-human', interrupted: false, directive: '', stopReason: 'Example stop reason', error: null, pool: [],
         limits: { maxGenerations: 12, maxReviewAttempts: 3, spendCapUsd: 20 }, usage: { generations: 3, spentUsd: 4.5 }, steps: [],
       };
-      await openProject({ ...PROJECT_ANALYZED, productionRuns: [run] }, 'produce');
+      await openProject({ ...PROJECT_ANALYZED, productionRuns: [run] });
+      await openStage('produce', false);
       // "needs-human" has no Resume and the header's Autopilot button stays plain, so the row is the only signal.
       const banner = screen.getByRole('region', { name: 'Needs attention' });
       expect(within(banner).getByText('Production needs you')).toBeTruthy();
@@ -1138,7 +1157,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
     });
 
     it('takes a finished project on to its release (#9281)', async () => {
-      await openProject({ ...PROJECT_WITH_CLIP, audioAnalysis: PROJECT_ANALYZED.audioAnalysis, renderHistoryId: 'rh-9' }, 'produce');
+      await openProject({ ...PROJECT_WITH_CLIP, audioAnalysis: PROJECT_ANALYZED.audioAnalysis, renderHistoryId: 'rh-9' });
+      await openStage('produce', false);
       fireEvent.click(screen.getByRole('button', { name: 'Build the publishing kit' }));
       await waitFor(() => expect(selectedTab()).toHaveTextContent(/^Publish/));
       expect(screen.getByRole('region', { name: 'Release assets' })).toBeTruthy();
@@ -1166,12 +1186,12 @@ describe('MusicVideo stage tabs (#9243)', () => {
       await openProject(docProject, 'setup');
       expect(await screen.findByTitle('Composition document preview')).toBeTruthy();
 
-      await openStage('produce');
+      await openStage('produce', false);
       expect(screen.getByTitle('Composition document preview')).toBeTruthy();
       await waitFor(() => expect(screen.getByText('0.00s / 60.0s')).toBeTruthy());
       fireEvent.click(screen.getByRole('button', { name: 'Open Shot 2' }));
       await waitFor(() => expect(screen.getByText('4.00s / 60.0s')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Open Shot 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Previous shot' }));
       await waitFor(() => expect(screen.getByText('0.00s / 60.0s')).toBeTruthy());
     });
 
@@ -1245,7 +1265,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
     });
 
     it('keeps the dock with an empty state when there is nothing to play yet', async () => {
-      await openProject({ ...PROJECT_WITH_CLIP, trackId: null, uploadedAudioFilename: null }, 'produce');
+      await openProject({ ...PROJECT_WITH_CLIP, trackId: null, uploadedAudioFilename: null });
+      await openStage('produce', false);
       const dock = screen.getByRole('complementary', { name: 'Preview' });
       expect(dock).toHaveTextContent('Nothing to play yet');
       expect(within(dock).queryByLabelText('Preview source')).toBeNull();
@@ -1254,7 +1275,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
     });
 
     it('plays the storyboard animatic when the project has a track and shots but no document or finished excerpt', async () => {
-      await openProject(PROJECT_WITH_CLIP, 'produce');
+      await openProject(PROJECT_WITH_CLIP);
+      await openStage('produce', false);
       const dock = screen.getByRole('complementary', { name: 'Preview' });
       expect(dock).toHaveTextContent('Storyboard animatic');
       expect(dock).not.toHaveTextContent('Nothing to play yet');

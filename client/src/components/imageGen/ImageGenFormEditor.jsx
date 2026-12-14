@@ -182,7 +182,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
 
 function ImageGenActionBar({ form, generation, styleComparison }) {
   const { fields, derived, images } = form;
-  const { generating, canCancel, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
+  const { generating, submitPending, canCancel, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
   return (
     <div
       className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
@@ -190,7 +190,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
     >
       <button
         type="submit"
-        disabled={derived.submitBlock.disabled}
+        disabled={derived.submitBlock.disabled || submitPending}
         title={derived.submitBlock.reason}
         aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
         className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, ExternalLink, Sparkles, Check, RefreshCw, Wand2, Search } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import { formatCount } from '../../lib/formatters';
 import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';
@@ -8,7 +9,7 @@ import { searchCivitaiLoras } from '../../services/apiImageVideo.js';
 import VideoSuggestionsSection from './VideoLoraSuggestions';
 import { RUNNER_BADGE_CLASS, RUNNER_LABEL, cardKey, suggestionKey } from './loraDisplay';
 
-export default function SuggestionsPanel({ suggestions, loading, mediaFilter = 'all', installedFilenames, installedHfKeys, installingSuggestionKey, installingVideoKey, installingVideoProgress, videoInstallBusy, onRefresh, onInstall, onInstallVideo }) {
+export default function SuggestionsPanel({ suggestions, loading, error, mediaFilter = 'all', installedFilenames, installedHfKeys, installingSuggestionKey, installingVideoKey, installingVideoProgress, videoInstallBusy, onRefresh, onInstall, onInstallVideo }) {
   const curated = suggestions?.curated || [];
   const runners = suggestions?.runners || {};
   const video = suggestions?.video || [];
@@ -35,21 +36,24 @@ export default function SuggestionsPanel({ suggestions, loading, mediaFilter = '
           <Wand2 size={18} className="text-port-accent" />
           Suggested LoRAs
         </h2>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="text-xs text-gray-400 hover:text-gray-200 flex items-center gap-1 disabled:opacity-50"
-          title="Re-fetch from Civitai (busts the 1-hour cache)"
-        >
-          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-          Refresh
-        </button>
+        {!error && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="text-xs text-gray-400 hover:text-gray-200 flex items-center gap-1 disabled:opacity-50"
+            title="Re-fetch from Civitai (busts the 1-hour cache)"
+          >
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+        )}
       </div>
       {loading && !suggestions && (
         <div className="text-sm text-gray-500">Loading suggestions…</div>
       )}
-      {showImage && sections.map((section) => (
+      {error && <ListLoadError what="LoRA suggestions" error={error} onRetry={onRefresh} />}
+      {suggestions && showImage && sections.map((section) => (
         <SuggestionsSection
           key={section.key}
           label={section.label}
@@ -65,7 +69,7 @@ export default function SuggestionsPanel({ suggestions, loading, mediaFilter = '
           onInstall={onInstall}
         />
       ))}
-      {showVideo && (
+      {suggestions && showVideo && (
         <VideoSuggestionsSection
           cards={video}
           installedHfKeys={installedHfKeys}

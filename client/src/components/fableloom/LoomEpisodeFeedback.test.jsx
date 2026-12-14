@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../services/apiFableLoom.js', () => ({
   feedbackLoomEpisode: vi.fn(),
 }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'codex', name: 'Codex' }),
 }));
@@ -13,7 +13,7 @@ vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
 
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
 import LoomEpisodeFeedback from './LoomEpisodeFeedback';
 

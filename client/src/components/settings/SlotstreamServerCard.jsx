@@ -20,7 +20,7 @@ import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
  * memory-cap override is saved onto the launch line an on-demand start replays.
  */
 
-const btnClass = 'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50';
+const btnClass = 'flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 text-xs font-medium rounded-lg transition-colors disabled:opacity-50';
 
 /**
  * A download reports byte counters as soon as the first shard moves; the
@@ -208,18 +208,20 @@ export default function SlotstreamServerCard({
                 <label htmlFor="slotstream-port" className="block text-xs text-gray-400">Port</label>
                 <input
                   id="slotstream-port"
+                  aria-describedby="slotstream-port-help"
                   type="number"
                   value={port}
                   placeholder={String(status?.port ?? PORTS.SLOTSTREAM)}
                   onChange={(e) => setPort(e.target.value)}
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 />
-                <p className="text-[11px] text-gray-500">Dedicated loopback port. Never 11434.</p>
+                <p id="slotstream-port-help" className="text-[11px] text-gray-500">Dedicated loopback port. Never 11434.</p>
               </div>
               <div className="space-y-1">
                 <label htmlFor="slotstream-memory" className="block text-xs text-gray-400">Memory cap (GB)</label>
                 <input
                   id="slotstream-memory"
+                  aria-describedby="slotstream-memory-help"
                   type="number"
                   min="6"
                   value={memoryGb}
@@ -227,7 +229,7 @@ export default function SlotstreamServerCard({
                   onChange={(e) => setMemoryGb(e.target.value)}
                   className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
                 />
-                <p className="text-[11px] text-gray-500">Empty = auto-size from this Mac&apos;s RAM.</p>
+                <p id="slotstream-memory-help" className="text-[11px] text-gray-500">Empty = auto-size from this Mac&apos;s RAM.</p>
               </div>
             </div>
           )}
@@ -237,26 +239,30 @@ export default function SlotstreamServerCard({
           <p className="text-[11px] text-gray-500">
             Slotstream starts on demand when a request needs it. You can also start it now with a cached checkpoint; its idle window (set under Local Runtime Servers) stops it again. Neither path downloads weights.
           </p>
-          {!emptyCache && onStart && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!emptyCache && onStart && (
+              <button
+                type="button"
+                onClick={() => onStart(launchPayload())}
+                disabled={busy}
+                className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
+                title="Start Slotstream with the cached checkpoint; no weights are downloaded"
+              >
+                {actionInProgress === 'runtime-start-slotstream' ? <BrailleSpinner /> : <Terminal size={13} />}
+                Start Slotstream
+              </button>
+            )}
             <button
-              onClick={() => onStart(launchPayload())}
-              disabled={busy}
-              className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
-              title="Start Slotstream with the cached checkpoint; no weights are downloaded"
+              type="button"
+              onClick={() => onSaveLaunch(launchPayload())}
+              disabled={busy || emptyCache}
+              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              title={emptyCache ? 'Add a checkpoint first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >
-              {actionInProgress === 'runtime-start-slotstream' ? <BrailleSpinner /> : <Terminal size={13} />}
-              Start Slotstream
+              {actionInProgress === 'runtime-save-slotstream-launch' ? <BrailleSpinner /> : <Save size={13} />}
+              Save configuration
             </button>
-          )}
-          <button
-            onClick={() => onSaveLaunch(launchPayload())}
-            disabled={busy || emptyCache}
-            className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
-            title={emptyCache ? 'Add a checkpoint first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
-          >
-            {actionInProgress === 'runtime-save-slotstream-launch' ? <BrailleSpinner /> : <Save size={13} />}
-            Save configuration
-          </button>
+          </div>
         </div>
       )}
 

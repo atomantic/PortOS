@@ -208,8 +208,14 @@ const sanitizeSettingsForResponse = (settings) => {
 // GET /api/settings
 router.get('/', asyncHandler(async (req, res) => {
   const safe = sanitizeSettingsForResponse(await getSettings());
-  if (safe.voice != null && !requestHasHostControl(req)) {
-    safe.voice = projectVoiceClientConfig(safe.voice);
+  if (!requestHasHostControl(req)) {
+    const { destPath, ...backup } = safe.backup;
+    safe.backup = backup;
+    if (safe.imageGen.local) {
+      const { pythonPath, ...local } = safe.imageGen.local;
+      safe.imageGen.local = local;
+    }
+    if (safe.voice != null) safe.voice = projectVoiceClientConfig(safe.voice);
   }
   res.set('Cache-Control', 'private, no-store').json(safe);
 }));

@@ -70,7 +70,7 @@ export default function MindHeader({
       />
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1" role="group" aria-label="Persistent mind lifecycle">
         {!state?.started && mind && <MindIconAction label="Start" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || !profileReady} describedBy={readinessDescription} onClick={() => runLifecycle('start')} />}
-        <MindIconAction label="Wake now" icon={BellRing} pending={lifecyclePending === 'wake'} disabled={loading || setupSaving || !profileReady || Boolean(lifecyclePending) || Boolean(state?.activeTurn)} describedBy={readinessDescription} onClick={() => runLifecycle('wake')} />
+        <MindIconAction label="Wake now" icon={BellRing} pending={lifecyclePending === 'wake'} disabled={loading || setupSaving || !profileReady || Boolean(lifecyclePending) || Boolean(state?.activeTurnId)} describedBy={readinessDescription} onClick={() => runLifecycle('wake')} />
         {state?.started && !isPaused && <MindIconAction label="Pause" icon={CirclePause} pending={lifecyclePending === 'pause'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('pause')} />}
         {state?.started && isPaused && <MindIconAction label="Resume" icon={Play} pending={lifecyclePending === 'resume'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('resume')} />}
         {state?.started && <MindIconAction label="Stop" icon={Square} pending={lifecyclePending === 'stop'} disabled={Boolean(lifecyclePending)} onClick={() => runLifecycle('stop')} />}

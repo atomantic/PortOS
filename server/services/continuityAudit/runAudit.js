@@ -28,9 +28,16 @@ export function cancel(jobId) {
 
 async function containedFile(root, filename) {
   const path = safeUnder(root, filename);
-  if (!path) throw new Error('Invalid continuity asset');
-  if (!(await lstat(path)).isFile() || dirname(await realpath(path)) !== await realpath(root)) {
-    throw new Error('Continuity asset must be a regular file under its media directory');
+  if (!path) throw new ServerError('Invalid continuity asset', { status: 400, code: 'VALIDATION_ERROR' });
+  let fileStat;
+  try {
+    fileStat = await lstat(path);
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw new ServerError('Continuity asset not found', { status: 404, code: 'NOT_FOUND' });
+    throw error;
+  }
+  if (!fileStat.isFile() || dirname(await realpath(path)) !== await realpath(root)) {
+    throw new ServerError('Continuity asset must be a regular file under its media directory', { status: 400, code: 'VALIDATION_ERROR' });
   }
   return path;
 }

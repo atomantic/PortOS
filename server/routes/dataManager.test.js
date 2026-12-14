@@ -134,6 +134,13 @@ describe('DELETE /api/data/backups/:filename', () => {
     expect(purgeCategory).not.toHaveBeenCalled();
   });
 
+  it('returns structured not found for a missing backup archive', async () => {
+    deleteBackup.mockRejectedValue(new ServerError('Backup archive not found', { status: 404, code: 'NOT_FOUND' }));
+    const res = await request(makeApp()).delete('/api/data/backups/missing-backup.tar.gz');
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+  });
+
   it('surfaces an invalid filename refusal without dispatching a category purge', async () => {
     deleteBackup.mockRejectedValue(new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' }));
     const res = await request(makeApp()).delete('/api/data/backups/example.txt');

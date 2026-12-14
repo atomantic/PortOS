@@ -35,17 +35,20 @@ export const isRemoteRequest = (req) => remoteRequests.has(req);
 // nor the machine-local warning acknowledgement can grant authority.
 export const hasHostControl = (auth, localConnection) =>
   (auth?.enabled === true && auth.authenticated === true && auth.method === 'session')
-  || (auth?.enabled === false && localConnection === true);
+  || (auth?.enabled === false && auth.method !== 'peer' && auth.method !== 'basic' && localConnection === true);
 
 // A request the Tailcat ingress accepted arrives from a loopback socket, so
 // the address alone would read as local; the listener's remote mark wins.
 const requestIsLocalConnection = (req) => !isRemoteRequest(req)
   && isLocalConnection(req.socket?.remoteAddress, req.headers);
 
+export const hasManagedAppCredential = (req) => /^Bearer (?:mu1_|mv1_)/i.test(req.headers?.authorization ?? '');
+
 // Server-derived HTTP authority; never read caller-provided body fields.
 // A cross-site no-Origin browser request (an <img> load or navigation another
 // page started) is never the operator, even over a loopback socket or a Lax cookie.
 export const requestHasHostControl = (req) => !isOriginlessCrossSiteBrowserRequest(req)
+  && !hasManagedAppCredential(req)
   && hasHostControl(req.portosAuthContext, requestIsLocalConnection(req));
 
 // Labeled sessions belong to delegated principals, including local CoS agents.

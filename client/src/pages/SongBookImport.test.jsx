@@ -94,8 +94,9 @@ describe('SongBookImport', () => {
     clipboard.readClipboard.mockResolvedValue('C   G   Am');
     await renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-    await screen.findByLabelText('Pasted tab content');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save song' })));
+    const save = screen.getByRole('button', { name: 'Save song' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await act(async () => fireEvent.click(save));
     const title = screen.getByLabelText('Title');
     expect(title).toHaveAttribute('aria-invalid', 'true');
     expect(title).toHaveFocus();

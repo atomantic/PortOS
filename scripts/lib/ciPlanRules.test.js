@@ -117,7 +117,7 @@ describe('CI test impact planner', () => {
   it('skips all expensive jobs for documentation-only changes, keeping the always-run guards', () => {
     const plan = buildCiTestPlan([
       '.changelog/NEXT.md',
-      'docs/GITHUB_ACTIONS.md',
+      'docs/internal/GITHUB_ACTIONS.md',
     ], { trackedFiles: TRACKED });
 
     expect(plan).toMatchObject({
@@ -153,7 +153,7 @@ describe('CI test impact planner', () => {
   });
 
   it('keeps the always-run guards when the quality snapshot rides with other changes', () => {
-    const docs = buildCiTestPlan(['.quality.json', 'docs/GITHUB_ACTIONS.md'], { trackedFiles: [...TRACKED, '.quality.json'] });
+    const docs = buildCiTestPlan(['.quality.json', 'docs/internal/GITHUB_ACTIONS.md'], { trackedFiles: [...TRACKED, '.quality.json'] });
     expect(docs).toMatchObject({ reason: 'documentation-only change', server: { mode: 'files' } });
     expect(docs.server.files).toContain('server/services/taskPromptDefaults.test.js');
 
@@ -168,7 +168,7 @@ describe('CI test impact planner', () => {
   it('runs the prompt-integrity guard under every impact scope', () => {
     const scopes = [
       [],                                                   // no changed files
-      ['docs/GITHUB_ACTIONS.md'],                           // documentation-only
+      ['docs/internal/GITHUB_ACTIONS.md'],                           // documentation-only
       ['client/src/components/catalog/CatalogCard.jsx'],    // client-only (server would skip)
       ['server/services/auth.js'],                          // server related-mode
       ['server/services/sprites/atlas.js'],                 // server files-mode
@@ -205,7 +205,7 @@ describe('CI test impact planner', () => {
   // docs-only plan is the one scope where the complete list has to survive.
   it('carries every tracked always-run guard on a docs-only plan', () => {
     const tracked = [...TRACKED, ...getAlwaysRunTests()];
-    const plan = buildCiTestPlan(['docs/GITHUB_ACTIONS.md'], { trackedFiles: tracked });
+    const plan = buildCiTestPlan(['docs/internal/GITHUB_ACTIONS.md'], { trackedFiles: tracked });
     const { server, client } = splitByRunner(getAlwaysRunTests());
 
     expect(plan.server.mode).toBe('files');
@@ -235,7 +235,7 @@ describe('CI test impact planner', () => {
   });
 
   it('omits an untracked always-run guard rather than handing Vitest a missing selector', () => {
-    const plan = buildCiTestPlan(['docs/GITHUB_ACTIONS.md'], {
+    const plan = buildCiTestPlan(['docs/internal/GITHUB_ACTIONS.md'], {
       trackedFiles: TRACKED.filter((path) => path !== 'server/services/taskPromptDefaults.test.js'),
     });
 
@@ -1443,7 +1443,7 @@ describe('CI test impact planner', () => {
     });
 
     it('never requests the submodule for a documentation-only change', () => {
-      const plan = buildCiTestPlan(['docs/GITHUB_ACTIONS.md'], { trackedFiles: TRACKED });
+      const plan = buildCiTestPlan(['docs/internal/GITHUB_ACTIONS.md'], { trackedFiles: TRACKED });
 
       expect(plan.slashdo).toBe(false);
     });

@@ -14,7 +14,7 @@
     "code-reviewer-review": "5fcc9aaadd5471f1f2b54923e865158b",
     "code-simplification": "25808aba8a4de844dbdffd6ed7d92f78",
     "data-integrity-safety": "d9c363d05c466eee9d4a6fca1dba5367",
-    "dependency-updates": "ab106cae036562516769957d0f0e4fa6",
+    "dependency-updates": "ad9593a72436732376a8846979d65913",
     "design-usability": "41d417c6ddbb39ece01b4948281c90f0",
     "do-release": "0e190c0025b5941edf034317056f9ae8",
     "do-replan": "f5bd75574ab221554ea75fcbb5dab396",
@@ -63,7 +63,7 @@
     "code-reviewer-b": 1,
     "code-simplification": 2,
     "data-integrity-safety": 2,
-    "dependency-updates": 13,
+    "dependency-updates": 14,
     "design-usability": 2,
     "do-release": 32,
     "do-replan": 3,
@@ -412,7 +412,8 @@
       "8ce4e7e33c5c7554b89af7d35a471c31",
       "f6fdcd359c66bc49485ba057ba243f57",
       "9fd54b2e77fc90ca17e166ed1bd908ac",
-      "506e50b0dbbb5a39d729ee20a8b2fc40"
+      "506e50b0dbbb5a39d729ee20a8b2fc40",
+      "ab106cae036562516769957d0f0e4fa6"
     ],
     "design-usability": [
       "118ab916feb90ff079f6e6449f60e7fe",

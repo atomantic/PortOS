@@ -8,7 +8,7 @@ const { mockGetActiveProvider, mockRefine, mockPreview } = vi.hoisted(() => ({
   mockPreview: vi.fn(),
 }));
 
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => mockGetActiveProvider(...args),
 }));

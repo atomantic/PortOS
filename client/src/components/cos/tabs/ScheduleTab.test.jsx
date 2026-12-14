@@ -399,6 +399,7 @@ describe('Schedule labels', () => {
     await user.type(labels, 'backend');
     await user.tab();
     await waitFor(() => expect(api.updateCosTaskInterval).toHaveBeenCalledWith('security', { labels: ['backend'] }, { silent: true }));
+    await user.keyboard('{Escape}');
     expect(await screen.findByRole('option', { name: 'backend (1)' })).toBeTruthy();
   });
 });

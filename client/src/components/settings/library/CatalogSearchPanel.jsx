@@ -28,8 +28,10 @@ export default function CatalogSearchPanel({ backend, state, placeholder, loadin
       </div>
 
       {catalogCategories.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pointer-coarse:gap-2">
+        <div role="group" aria-label="Model category" className="flex flex-wrap gap-1.5 pointer-coarse:gap-2">
           <button
+            type="button"
+            aria-pressed={activeCategory === 'all'}
             onClick={() => setActiveCategory('all')}
             className={`px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded transition-colors ${activeCategory === 'all' ? 'bg-port-accent/20 text-port-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
           >
@@ -38,6 +40,8 @@ export default function CatalogSearchPanel({ backend, state, placeholder, loadin
           {catalogCategories.map((category) => (
             <button
               key={category.id}
+              type="button"
+              aria-pressed={activeCategory === category.id}
               onClick={() => setActiveCategory(category.id)}
               className={`px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded transition-colors ${activeCategory === category.id ? 'bg-port-accent/20 text-port-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
             >

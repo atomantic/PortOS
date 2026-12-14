@@ -24,8 +24,23 @@ import { randomUUID } from 'crypto';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient, closeJobAfterDelay } from '../../lib/sseUtils.js';
+import { musicVideoEvents } from './events.js';
 
 const TERMINAL = Symbol('project-job-terminal');
+
+// One 'project-deleted' listener for every runner (a listener per runner would pass the emitter's
+// default cap): each runner registers a handler that cancels its own jobs for the deleted project.
+const deletedProjectHandlers = new Set();
+let listeningForDeletedProjects = false;
+const listenForDeletedProjects = () => {
+  if (listeningForDeletedProjects) return;
+  listeningForDeletedProjects = true;
+  musicVideoEvents.on('project-deleted', ({ projectId }) => {
+    for (const handler of deletedProjectHandlers) {
+      try { handler(projectId); } catch (err) { console.error(`❌ canceling jobs of a deleted project failed: ${err?.message || err}`); }
+    }
+  });
+};
 
 /**
  * What `work` returns when it needs control of the terminal frame: the frame
@@ -52,6 +67,10 @@ const defaultBusy = (label) => ({ jobId }) => new ServerError(`A ${label} is alr
  * @param {Map} [options.active]  the project -> job id slot map; pass a tracked render map when
  *   the job must count toward system activity.
  * @param {(projectId: string) => void} [options.release]  frees a slot (default `active.delete`)
+ * @param {(job: object) => (true|symbol|false)} [options.cancelJob]  how a cancel stops a running job
+ *   (default: abort its signal). A job that also owns a child process passes its module's cancel,
+ *   which kills the process. Answers `true` once the cancel was accepted. Used by `cancel` and by the
+ *   cancel of a deleted project's jobs.
  * @param {(err: Error, job: object) => void} [options.onError]  logs a failed job (default: one stderr line)
  * @param {object} [options.canceledFrame]  extra fields on the `canceled` frame
  * @param {boolean} [options.errorCode]  put the error's `code` on the `error` frame (default true; a module
@@ -61,6 +80,7 @@ const defaultBusy = (label) => ({ jobId }) => new ServerError(`A ${label} is alr
 export function createProjectJobRunner({
   label, onBusy = 'refuse', busyError = defaultBusy(label), active = new Map(),
   release = (projectId) => active.delete(projectId), onError = null,
+  cancelJob = (job) => { job.controller.abort(); return true; },
   canceledFrame = {}, errorCode = true, endClients = false,
 }) {
   if (onBusy !== 'reuse' && onBusy !== 'refuse') throw new Error(`onBusy must be 'reuse' or 'refuse', got ${onBusy}`);
@@ -186,9 +206,19 @@ export function createProjectJobRunner({
     const job = jobs.get(jobId);
     if (!job) return false;
     if (job.settled || job.committing) return CANCEL_ALREADY_TERMINAL;
-    job.controller.abort();
-    return true;
+    return cancelJob(job);
   };
+
+  // A deleted project has nothing to render or save into: stop its running jobs now rather than
+  // letting them finish and fail their settling write. A job already committing is left to settle
+  // (its write meets the missing project and ends quietly).
+  deletedProjectHandlers.add((projectId) => {
+    for (const job of jobs.values()) {
+      if (job.projectId !== projectId || job.settled || job.committing) continue;
+      if (cancelJob(job) === true) console.log(`🛑 ${label} [${tag(job.id)}] project ${String(projectId).slice(0, 8)} deleted, canceling`);
+    }
+  });
+  listenForDeletedProjects();
 
   const attachClient = (jobId, res) => attachSseClient(jobs, jobId, res);
 

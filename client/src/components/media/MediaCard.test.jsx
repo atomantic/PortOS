@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import MediaCard from './MediaCard';
+import MediaGalleryTile from './MediaGalleryTile';
 import { normalizeImage, normalizeVideo } from './normalize';
 
 const socketHandlers = new Map();
@@ -33,6 +34,32 @@ const imageItem = {
 
 beforeEach(() => {
   socketHandlers.clear();
+});
+
+it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('exposes selection and order on a media %s', (_name, Tile) => {
+  const onClick = vi.fn();
+  const onPreview = vi.fn();
+  const view = (props) => <Tile item={imageItem} showCollectionMenu={false} showMoodBoardMenu={false} {...props} />;
+  const { rerender } = render(view({ onClick, selected: false }));
+  const tile = screen.getByRole('button', { name: imageItem.prompt, pressed: false });
+  expect(tile).toHaveAttribute('type', 'button');
+
+  fireEvent.click(tile);
+  expect(onClick).toHaveBeenCalledExactlyOnceWith(imageItem);
+  rerender(view({ onClick, selected: true, selectionLabel: 2 }));
+  expect(screen.getByRole('button', { name: imageItem.prompt, pressed: true })).toBe(tile);
+  expect(tile).toHaveAccessibleDescription('Selection order 2');
+
+  rerender(view({ onPreview }));
+  expect(tile).not.toHaveAttribute('aria-pressed');
+  expect(tile).not.toHaveAttribute('aria-describedby');
+  fireEvent.click(tile);
+  expect(onPreview).toHaveBeenCalledExactlyOnceWith(imageItem);
+});
+
+it('keeps one-shot media picker actions as plain buttons', () => {
+  render(<MediaCard item={imageItem} onClick={vi.fn()} hideActions />);
+  expect(screen.getByRole('button', { name: imageItem.prompt })).not.toHaveAttribute('aria-pressed');
 });
 
 describe('MediaCard', () => {
@@ -76,6 +103,12 @@ describe('MediaCard', () => {
       />
     );
     expect(promptReads).toBe(2);
+  });
+
+  it('exposes the rating and note as named badges', () => {
+    render(<MediaCard item={imageItem} rating="good" hasNote />);
+    expect(screen.getByRole('img', { name: 'Rated good' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Has note' })).toBeInTheDocument();
   });
 
   it('uses MediaImage for grid thumbnails so peer-synced assets show and recover from the syncing placeholder', () => {

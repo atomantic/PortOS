@@ -21,12 +21,10 @@
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { mergePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
-import { getActiveProvider } from '../provider/providers.js';
-import { unclaimedTaskIds, runningAgentsByTaskId, spawningAgentForTask, spawnClaimAgeMs } from '../../lib/cos/cosSpawnWindow.js';
+import { runningAgentsByTaskId, spawningAgentForTask, spawnClaimAgeMs } from '../../lib/cos/cosSpawnWindow.js';
 import { clearStaleActiveAgents } from '../appActivity.js';
 import { logCosScheduleUpdate } from '../userActionScheduleLog.js';
-import { schedule as scheduleEvent, cancel as cancelEvent, getEvent } from '../eventScheduler.js';
-import { COMPLETION_RECOVERY_BATCH_SIZE } from '../agent/agentDeliveryActivity.js';
+import { schedule as scheduleEvent, cancel as cancelEvent } from '../eventScheduler.js';
 import { recordJobExecution } from '../autonomousJobs.js';
 import { sleep } from '../../lib/fileUtils.js';
 import { addNotification, NOTIFICATION_TYPES } from '../notifications.js';
@@ -52,7 +50,7 @@ import { runHealthCheck } from './cosHealthMonitor.js';
 // Task store: CRUD + queue persistence (the `cos_tasks` queues). Callers import
 // these from the declaring modules, not from here. The store
 // emits `tasks:changed`; init() turns that into a request to the dequeue scheduler.
-import { getPendingTaskIds as readPendingTaskIds, getCosTasks, getAllTasks, getTaskById, updateTask, sweepResolvedFailureTasks } from './cosTaskStore.js';
+import { getCosTasks, getAllTasks, getTaskById, updateTask, sweepResolvedFailureTasks } from './cosTaskStore.js';
 import { isLeaseLive } from './cosTaskClaim.js';
 import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
 import { reconcileCompletedReviewInvestigation } from '../reviewInfrastructureFailure.js';
@@ -77,7 +75,6 @@ const POST_STARTUP_QUEUE_DELAY_MS = 30_000;
 let daemonStartPromise = null;
 
 // Internal imports for functions used in this module
-import { loadAgentIndex } from './cosAgentIndex.js';
 import { archiveStaleAgents as _archiveStaleAgents } from './cosAgentArchive.js';
 import { initializeAgentFeedback } from './cosAgentFeedback.js';
 import { resolveAgentProviderAndModel } from '../agent/agentProviderResolution.js';
@@ -123,47 +120,7 @@ import { agentScheduledType, perpetualRefillPlan, refillPerpetualForCompletedAge
 export { dequeueNextTask, perpetualRefillPlan, resetOrphanedTasks };
 export { isPerpetualRefillCandidate } from './cosPerpetualRefill.js';
 
-/**
- * Get current CoS status
- */
-export async function getStatus() {
-  const state = await loadState();
-  const provider = await getActiveProvider();
-  const idx = await loadAgentIndex();
-
-  // Count active agents from state
-  const activeAgents = Object.values(state.agents).filter(a => a.status === 'running').length;
-  const pausedAgents = Object.values(state.agents).filter(a => a.status === 'paused').length;
-
-  // Derive tasksCompleted from union of index (disk) + state completed agents,
-  // since state.stats.tasksCompleted can drift after state resets
-  const stateCompletedIds = Object.keys(state.agents).filter(id => state.agents[id].status === 'completed');
-  const stateOnlyCompleted = stateCompletedIds.filter(id => !idx.has(id)).length;
-  const tasksCompleted = Math.max(state.stats.tasksCompleted, idx.size + stateOnlyCompleted);
-  const recoveryEvent = getEvent('cos-pending-merge-sweep');
-  const recoveryBlocked = !isDaemonRunning() ? 'CoS is stopped' : state.paused ? 'CoS is paused'
-    : getDomainMode(state.config, 'cos') !== 'execute' ? 'CoS auto-run must be in Execute mode'
-      : !recoveryEvent?.active ? 'Completion recovery is not scheduled' : null;
-
-  return {
-    running: isDaemonRunning(),
-    paused: state.paused || false,
-    pausedAt: state.pausedAt,
-    pauseReason: state.pauseReason,
-    config: state.config,
-    stats: { ...state.stats, tasksCompleted },
-    activeAgents,
-    pendingTasks: unclaimedTaskIds(await readPendingTaskIds(), runningAgentsByTaskId(Object.values(state.agents))).length,
-    pausedAgents,
-    completionRecovery: {
-      blockedReason: recoveryBlocked,
-      nextRunAt: recoveryBlocked ? null : recoveryEvent.nextRunAt,
-      intervalMs: recoveryEvent?.intervalMs || null,
-      batchSize: COMPLETION_RECOVERY_BATCH_SIZE,
-    },
-    provider: provider ? { id: provider.id, name: provider.name } : null
-  };
-}
+export { getStatus } from './cosStatusRead.js';
 
 /**
  * Update configuration

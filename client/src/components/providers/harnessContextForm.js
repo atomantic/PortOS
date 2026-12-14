@@ -3,7 +3,7 @@ import {
   parseOpencodeConfigContent,
 } from '../../../../server/lib/provider/providerModels.js';
 import { isGatewayNamespace } from '../../../../server/lib/provider/providerGateways.js';
-import { SPLASH_CONTEXT, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
+import { SPLASH_CONTEXT, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { CLAUDE_CONTEXT_ENV_KEY, followsSplashContext, splashHarnessTarget } from '../../../../server/lib/provider/splashHarnessContext.js';
 
 const CLAUDE_WINDOW = CLAUDE_CONTEXT_ENV_KEY;
@@ -46,7 +46,7 @@ function opencodeContextTarget(provider) {
     : model.slice(slash + 1);
   if (!id || /(^|\/)auto$/.test(id)) return null;
   const limit = object(base?.provider?.[namespace]?.models?.[id]?.limit);
-  const splash = namespace === 'splash' && id === SPLASH_MODEL;
+  const splash = namespace === 'splash' && splashModelById(id) !== null;
   return {
     key: JSON.stringify(['opencode', namespace, id]), kind: 'opencode', model, id, namespace,
     value: provider.harnessContext?.model && provider.harnessContext.model === model ? provider.harnessContext.tokens : '',

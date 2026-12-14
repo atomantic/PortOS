@@ -93,108 +93,121 @@ const splitFlags = (args) => {
   return { flags, positional };
 };
 
-/**
- * argv (after `node script`) → `{ method, path, body }`, where `body` is a JSON
- * string, `{ file }`, `{ stdin: true }`, or null. Throws on anything it cannot
- * read.
- */
-export const parseArgs = (argv) => {
-  const [command, ...args] = argv;
-  if (!command || command === '--help' || command === '-h' || command === 'help') return { help: true };
-  const { flags, positional: rest } = splitFlags(args);
-  const timeout = {};
-  if (flags.timeout !== undefined) {
-    const seconds = Number(flags.timeout);
-    if (!Number.isFinite(seconds) || seconds <= 0 || seconds * 1000 > 2 ** 31 - 1) throw new Error('--timeout must be positive seconds within the timer limit');
-    timeout.timeoutMs = seconds * 1000;
+const parseFableLoomExportOptions = (flags) => {
+  const booleanOptions = {
+    player: 'includePlayer',
+    characters: 'includeCharacters',
+    voice: 'includeVoice',
+    'allow-draft': 'allowDraft',
+    webm: 'includeWebm',
+  };
+  const options = {};
+  for (const [flag, key] of Object.entries(booleanOptions)) {
+    if (flags[flag] === undefined) continue;
+    if (!['true', 'false'].includes(flags[flag])) throw new Error(`--${flag} must be true or false`);
+    options[key] = flags[flag] === 'true';
   }
-  if (command === 'fableloom-export') {
-    const [action, loomId, jobId] = rest;
-    if (!['preflight', 'start', 'status', 'watch', 'download'].includes(action) || !loomId) throw new Error('fableloom-export needs an action and loom ID');
-    const allowed = new Set(['timeout', 'episodes', 'player', 'characters', 'voice', 'allow-draft', 'profile', 'webm', 'output']);
-    if (Object.keys(flags).some(key => !allowed.has(key))) throw new Error('Unknown fableloom-export flag');
-    const options = {};
-    for (const [flag, key] of Object.entries({ player: 'includePlayer', characters: 'includeCharacters', voice: 'includeVoice', 'allow-draft': 'allowDraft', webm: 'includeWebm' })) {
-      if (flags[flag] === undefined) continue;
-      if (!['true', 'false'].includes(flags[flag])) throw new Error(`--${flag} must be true or false`);
-      options[key] = flags[flag] === 'true';
-    }
-    if (options.includeVoice && !options.includeCharacters) throw new Error('--voice true needs --characters true');
-    if (flags.episodes !== undefined) options.episodeIds = flags.episodes.split(',');
-    if (flags.profile !== undefined) {
-      if (!['source', 'web-720p', 'web-1080p'].includes(flags.profile)) throw new Error('--profile must be source, web-720p or web-1080p');
-      options.mediaProfile = flags.profile;
-    }
-    const starts = ['preflight', 'start'].includes(action);
-    if (rest.length !== (starts ? 2 : 3)) throw new Error('Unexpected fableloom-export arguments');
-    if (flags.output && action !== 'download') throw new Error('--output must be used with download');
-    if (!starts && !jobId) throw new Error(`${action} needs a job ID`);
-    if (action === 'download' && !flags.output) throw new Error('download needs --output file.zip');
-    if (!starts && Object.keys(options).length) throw new Error('Export options must be supplied to preflight or start');
-    const path = `/api/fableloom/${encodeURIComponent(loomId)}/export`;
-    return { method: starts ? 'POST' : 'GET', path: starts ? `${path}${action === 'preflight' ? '/preflight' : ''}`
-      : `${path}/${encodeURIComponent(jobId)}${action === 'download' ? '/download' : ''}`,
-      body: starts ? JSON.stringify(options) : null, ...(action === 'download' ? { output: flags.output } : {}),
-      ...(action === 'watch' ? { watch: true } : {}), ...timeout };
+  if (options.includeVoice && !options.includeCharacters) throw new Error('--voice true needs --characters true');
+  if (flags.episodes !== undefined) options.episodeIds = flags.episodes.split(',');
+  if (flags.profile !== undefined) {
+    if (!['source', 'web-720p', 'web-1080p'].includes(flags.profile)) throw new Error('--profile must be source, web-720p or web-1080p');
+    options.mediaProfile = flags.profile;
   }
-  if (command === 'notepad') {
-    const [action, jobId, key, value, ...extra] = rest;
-    const needsKey = ['get', 'set', 'delete'].includes(action);
-    if (!['list', 'get', 'set', 'delete', 'clear'].includes(action) || !jobId) throw new Error('notepad needs an action (list, get, set, delete, clear) and a job ID');
-    if (needsKey && !key) throw new Error(`notepad ${action} needs a key`);
-    if (action === 'set' && value === undefined) throw new Error('notepad set needs a value (text, @file or -)');
-    if (extra.length || (!needsKey && key !== undefined) || (action !== 'set' && value !== undefined)) throw new Error('Unexpected notepad arguments');
-    const base = `/api/cos/jobs/${encodeURIComponent(jobId)}/notepad`;
-    const path = needsKey ? `${base}/${encodeURIComponent(key)}` : base;
-    const method = action === 'set' ? 'PUT' : action === 'delete' || action === 'clear' ? 'DELETE' : 'GET';
-    // The value is raw text (not JSON); resolveBody wraps it as { value }.
-    const body = action !== 'set' ? null : value === '-' ? { stdin: true, asValue: true }
-      : value.startsWith('@') ? { file: value.slice(1), asValue: true } : { text: value, asValue: true };
-    return { method, path, body, ...timeout };
+  return options;
+};
+
+const parseFableLoomExportArgs = ({ flags, rest }) => {
+  const [action, loomId, jobId] = rest;
+  if (!['preflight', 'start', 'status', 'watch', 'download'].includes(action) || !loomId) throw new Error('fableloom-export needs an action and loom ID');
+  const allowed = new Set(['timeout', 'episodes', 'player', 'characters', 'voice', 'allow-draft', 'profile', 'webm', 'output']);
+  if (Object.keys(flags).some(key => !allowed.has(key))) throw new Error('Unknown fableloom-export flag');
+  const options = parseFableLoomExportOptions(flags);
+  const starts = ['preflight', 'start'].includes(action);
+  if (rest.length !== (starts ? 2 : 3)) throw new Error('Unexpected fableloom-export arguments');
+  if (flags.output && action !== 'download') throw new Error('--output must be used with download');
+  if (!starts && !jobId) throw new Error(`${action} needs a job ID`);
+  if (action === 'download' && !flags.output) throw new Error('download needs --output file.zip');
+  if (!starts && Object.keys(options).length) throw new Error('Export options must be supplied to preflight or start');
+  const base = `/api/fableloom/${encodeURIComponent(loomId)}/export`;
+  const path = starts
+    ? `${base}${action === 'preflight' ? '/preflight' : ''}`
+    : `${base}/${encodeURIComponent(jobId)}${action === 'download' ? '/download' : ''}`;
+  return {
+    method: starts ? 'POST' : 'GET',
+    path,
+    body: starts ? JSON.stringify(options) : null,
+    ...(action === 'download' ? { output: flags.output } : {}),
+    ...(action === 'watch' ? { watch: true } : {}),
+  };
+};
+
+const parseNotepadArgs = ({ rest }) => {
+  const [action, jobId, key, value, ...extra] = rest;
+  const needsKey = ['get', 'set', 'delete'].includes(action);
+  if (!['list', 'get', 'set', 'delete', 'clear'].includes(action) || !jobId) throw new Error('notepad needs an action (list, get, set, delete, clear) and a job ID');
+  if (needsKey && !key) throw new Error(`notepad ${action} needs a key`);
+  if (action === 'set' && value === undefined) throw new Error('notepad set needs a value (text, @file or -)');
+  if (extra.length || (!needsKey && key !== undefined) || (action !== 'set' && value !== undefined)) throw new Error('Unexpected notepad arguments');
+  const base = `/api/cos/jobs/${encodeURIComponent(jobId)}/notepad`;
+  const path = needsKey ? `${base}/${encodeURIComponent(key)}` : base;
+  const method = action === 'set' ? 'PUT' : action === 'delete' || action === 'clear' ? 'DELETE' : 'GET';
+  // resolveBody reads the input as text and wraps it as { value }.
+  let body = null;
+  if (action === 'set') {
+    if (value === '-') body = { stdin: true, asValue: true };
+    else if (value.startsWith('@')) body = { file: value.slice(1), asValue: true };
+    else body = { text: value, asValue: true };
   }
-  if (command === 'whoami') return { method: 'GET', path: '/api/auth/whoami', body: null, ...timeout };
-  if (command === 'decide') {
-    const allowed = new Set(['timeout', 'question', 'option', 'decision', 'premise-file', 'profile', 'min-margin', 'untrusted']);
-    if (rest.length || Object.keys(flags).some(key => !allowed.has(key))) throw new Error('decide needs only its own flags; the text comes from --premise-file or stdin');
-    // `--option` repeats and the flag map keeps only the last one. With no positionals, argv is flag/value pairs.
-    const options = [];
-    for (let i = 0; i < args.length; i += 2) if (args[i] === '--option') options.push(args[i + 1]);
-    const registered = flags.decision !== undefined;
-    if (registered && (flags.question !== undefined || options.length || flags.profile !== undefined)) throw new Error('decide --decision brings its own question, options and profile');
-    if (!registered && !flags.question) throw new Error('decide needs --question, or --decision for a registered decision');
-    if (!registered && options.length < 2) throw new Error('decide needs at least two --option values');
-    // Screen by default: text an agent brings is usually text it read from outside.
-    const decide = { ...(registered ? { decisionId: flags.decision } : { question: flags.question, options }), untrusted: true };
-    if (flags.untrusted !== undefined) {
-      if (!['true', 'false'].includes(flags.untrusted)) throw new Error('--untrusted must be true or false');
-      decide.untrusted = flags.untrusted === 'true';
-    }
-    if (flags.profile !== undefined) {
-      if (!['accurate', 'fast'].includes(flags.profile)) throw new Error('--profile must be accurate or fast');
-      decide.profile = flags.profile;
-    }
-    if (flags['min-margin'] !== undefined) {
-      const minMargin = Number(flags['min-margin']);
-      if (flags['min-margin'].trim() === '' || !(minMargin >= 0 && minMargin <= 1)) throw new Error('--min-margin must be a number from 0 to 1');
-      decide.minMargin = minMargin;
-    }
-    // The text is read from a file or stdin so it never appears in argv or the process list.
-    const source = flags['premise-file'] ? { file: flags['premise-file'] } : { stdin: true };
-    return { method: 'POST', path: '/api/local-llm/decide', body: { ...source, decide }, ...timeout };
+  return { method, path, body };
+};
+
+const parseDecideArgs = ({ args, flags, rest }) => {
+  const allowed = new Set(['timeout', 'question', 'option', 'decision', 'premise-file', 'profile', 'min-margin', 'untrusted']);
+  if (rest.length || Object.keys(flags).some(key => !allowed.has(key))) throw new Error('decide needs only its own flags; the text comes from --premise-file or stdin');
+  // `--option` repeats and the flag map keeps only the last one. With no positionals, argv is flag/value pairs.
+  const options = [];
+  for (let i = 0; i < args.length; i += 2) {
+    if (args[i] === '--option') options.push(args[i + 1]);
   }
-  if (command === 'task') {
-    const description = rest.join(' ').trim();
-    if (!description) throw new Error('task needs a description');
-    const task = { description };
-    if (flags.app) task.app = flags.app;
-    if (flags.context) task.context = flags.context;
-    if (flags.priority) {
-      const priority = flags.priority.toUpperCase();
-      if (!PRIORITIES.has(priority)) throw new Error(`--priority must be one of ${[...PRIORITIES].join(', ')}`);
-      task.priority = priority;
-    }
-    return { method: 'POST', path: '/api/cos/tasks', body: JSON.stringify(task), ...timeout };
+  const registered = flags.decision !== undefined;
+  if (registered && (flags.question !== undefined || options.length || flags.profile !== undefined)) throw new Error('decide --decision brings its own question, options and profile');
+  if (!registered && !flags.question) throw new Error('decide needs --question, or --decision for a registered decision');
+  if (!registered && options.length < 2) throw new Error('decide needs at least two --option values');
+  // Screen by default: text an agent brings is usually text it read from outside.
+  const decide = { ...(registered ? { decisionId: flags.decision } : { question: flags.question, options }), untrusted: true };
+  if (flags.untrusted !== undefined) {
+    if (!['true', 'false'].includes(flags.untrusted)) throw new Error('--untrusted must be true or false');
+    decide.untrusted = flags.untrusted === 'true';
   }
+  if (flags.profile !== undefined) {
+    if (!['accurate', 'fast'].includes(flags.profile)) throw new Error('--profile must be accurate or fast');
+    decide.profile = flags.profile;
+  }
+  if (flags['min-margin'] !== undefined) {
+    const minMargin = Number(flags['min-margin']);
+    if (flags['min-margin'].trim() === '' || !(minMargin >= 0 && minMargin <= 1)) throw new Error('--min-margin must be a number from 0 to 1');
+    decide.minMargin = minMargin;
+  }
+  // The text is read from a file or stdin so it never appears in argv or the process list.
+  const source = flags['premise-file'] ? { file: flags['premise-file'] } : { stdin: true };
+  return { method: 'POST', path: '/api/local-llm/decide', body: { ...source, decide } };
+};
+
+const parseTaskArgs = ({ flags, rest }) => {
+  const description = rest.join(' ').trim();
+  if (!description) throw new Error('task needs a description');
+  const task = { description };
+  if (flags.app) task.app = flags.app;
+  if (flags.context) task.context = flags.context;
+  if (flags.priority) {
+    const priority = flags.priority.toUpperCase();
+    if (!PRIORITIES.has(priority)) throw new Error(`--priority must be one of ${[...PRIORITIES].join(', ')}`);
+    task.priority = priority;
+  }
+  return { method: 'POST', path: '/api/cos/tasks', body: JSON.stringify(task) };
+};
+
+const parseHttpArgs = ({ command, rest }) => {
   if (!METHODS.has(command.toLowerCase())) throw new Error(`Unknown command: ${command}`);
   const [path, payload] = rest;
   if (!path) throw new Error(`${command} needs a path`);
@@ -202,7 +215,32 @@ export const parseArgs = (argv) => {
   if (payload === '-') body = { stdin: true };
   else if (payload?.startsWith('@')) body = { file: payload.slice(1) };
   else if (payload !== undefined) body = payload;
-  return { method: command.toUpperCase(), path: normalizePath(path), body, ...timeout };
+  return { method: command.toUpperCase(), path: normalizePath(path), body };
+};
+
+const parseTimeout = (value) => {
+  if (value === undefined) return {};
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds * 1000 > 2 ** 31 - 1) throw new Error('--timeout must be positive seconds within the timer limit');
+  return { timeoutMs: seconds * 1000 };
+};
+
+const SUBCOMMAND_PARSERS = new Map([
+  ['fableloom-export', parseFableLoomExportArgs],
+  ['notepad', parseNotepadArgs],
+  ['whoami', () => ({ method: 'GET', path: '/api/auth/whoami', body: null })],
+  ['decide', parseDecideArgs],
+  ['task', parseTaskArgs],
+]);
+
+/** Convert CLI arguments into a request descriptor or a help result. */
+export const parseArgs = (argv) => {
+  const [command, ...args] = argv;
+  if (!command || command === '--help' || command === '-h' || command === 'help') return { help: true };
+  const { flags, positional: rest } = splitFlags(args);
+  const timeout = parseTimeout(flags.timeout);
+  const parse = SUBCOMMAND_PARSERS.get(command) ?? parseHttpArgs;
+  return { ...parse({ command, args, flags, rest }), ...timeout };
 };
 
 /** `{ url, token }` from the environment and the key file (see header). */
@@ -238,11 +276,22 @@ const resolveBody = async (body) => {
   return text;
 };
 
+const isLoopback = ({ hostname }) => ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+
+export const validateRequestTransport = (target, headers) => {
+  if (!['http:', 'https:'].includes(target.protocol)) throw new Error('PORTOS_URL must use HTTP or HTTPS');
+  if (target.protocol === 'http:' && !isLoopback(target)
+    && Object.entries(headers ?? {}).some(([name, value]) => name.toLowerCase() === 'authorization'
+      && /^Bearer\s/i.test(String(value).trimStart()))) {
+    throw new Error('Refusing to send a Bearer credential over remote HTTP. Use https:// in PORTOS_URL for remote Tailscale or network hosts.');
+  }
+};
+
 // Builtin HTTP has no hidden five-minute headers limit. One deadline covers
 // connection, headers and body, and destroying the request also closes its socket.
 export const requestApi = (url, { method, headers, body, timeoutMs }) => {
   const target = new URL(url);
-  if (!['http:', 'https:'].includes(target.protocol)) throw new Error('PORTOS_URL must use HTTP or HTTPS');
+  validateRequestTransport(target, headers);
   let timer;
   return new Promise((resolve, reject) => {
     const request = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, { method, headers }, (response) => {
@@ -278,7 +327,7 @@ export const main = async (argv = process.argv.slice(2), env = process.env) => {
     .catch((error) => {
       const target = new URL(url);
       if (error.code === 'ECONNRESET' && target.protocol === 'http:'
-        && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+        && isLoopback(target)) {
         const local = localConnection(env);
         if (local.tls && Number(target.port || 80) === local.apiPort) {
           throw new Error(`Connection reset: this local API port is configured for HTTPS. Use PORTOS_URL=http://127.0.0.1:${local.mirrorPort} for its HTTP mirror.`, { cause: error });

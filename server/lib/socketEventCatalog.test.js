@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSocketEventCatalog } from './socketEventCatalog.js';
-import { SOCKET_EVENT_CONTRACTS, socketEventContractDirections } from './socketEventContracts.js';
+import { SOCKET_EVENT_ROOMS } from './socketContracts/rooms.js';
+import { SOCKET_EVENT_CONTRACTS, socketEventContract, socketEventContractDirections } from './socketEventContracts.js';
 
 const FORBIDDEN_FALSE_POSITIVE_EVENTS = [
   'literal', 'close', 'end', 'timeout', 'error', 'connect', 'connect_error', 'disconnect',
@@ -51,6 +52,14 @@ describe('socket event catalog', () => {
 
     expect(dropped).toEqual([]);
     expect(mismatches).toEqual([]);
+  });
+
+  it('matches the room assignments shared with the client guard', () => {
+    const publishedRooms = Object.fromEntries(Object.keys(SOCKET_EVENT_CONTRACTS).flatMap(event => {
+      const room = socketEventContract(event, 'server-to-client')?.room;
+      return room ? [[event, room]] : [];
+    }));
+    expect(publishedRooms).toEqual(SOCKET_EVENT_ROOMS);
   });
 
   it('excludes comment, raw net.Socket, and transport lifecycle false positives', async () => {

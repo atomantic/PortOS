@@ -252,7 +252,9 @@ describe('gate-tooling tests in a related plan', () => {
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
     expect(TOOLING_TESTS).toContain('scripts/ci-test-plan.test.js');
-    expect(TOOLING_TESTS).toHaveLength(9);
+    expect(TOOLING_TESTS).toHaveLength(15);
+    const pregateSuites = inputs.trackedFiles.filter(path => /^scripts\/(?:lib\/)?pregate\w*\.test\.js$/.test(path));
+    expect(TOOLING_TESTS).toEqual(expect.arrayContaining(pregateSuites));
     for (const test of TOOLING_TESTS) {
       expect(existsSync(join(REPO_ROOT, test)), test).toBe(true);
       expect(TOOLING_OWNER_RE.test(test), test).toBe(true);
@@ -1066,7 +1068,7 @@ describe('path-gated single-purpose jobs', () => {
     ]) expect(buildCiTestPlan([file]).macosNative, file).toBe(true);
     for (const file of [
       'server/lib/windowsAgentSupervisor.ps1', 'server/lib/linuxAgentSupervisor.py', 'server/lib/bufferedSpawn.js',
-      'server/services/releasePreflight.js', 'client/src/App.jsx', 'docs/GITHUB_ACTIONS.md',
+      'server/services/releasePreflight.js', 'client/src/App.jsx', 'docs/internal/GITHUB_ACTIONS.md',
       '.github/workflows/release.yml', 'package-lock.json', 'client/.npmrc', '.github/actions/setup-client/action.yml',
     ]) expect(buildCiTestPlan([file]).macosNative, file).toBe(false);
     expect(buildCiTestPlan(['docs/README.md'], { forceFull: true }).macosNative).toBe(true);

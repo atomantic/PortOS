@@ -6,6 +6,7 @@ import { signalDetachedGroups } from '../../lib/credentialBootstrap.js';
 import { createHttpDrain } from '../../lib/httpDrain.js';
 import { createEventLoopLagProbe } from '../../lib/eventLoopLagProbe.js';
 import { hasShutdownHook, runShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
+import { isSmokeBoot, SMOKE_SHUTDOWN_MESSAGE } from '../../lib/runtimeEnv.js';
 import { quiesce as quiesceScheduledEvents, drain as drainScheduledEvents } from '../eventScheduler.js';
 import { flushPendingUsageWrites } from '../usage/usage.js';
 import { activeAgents, dispatchingAgentIds } from '../agent/agentState.js';
@@ -92,8 +93,8 @@ const describeSlowShutdown = (summary, settledMs) => {
 };
 
 /**
- * Wire SIGTERM/SIGINT to the graceful-shutdown state machine. Idempotent per
- * signal: once shutdown starts, later signals are ignored.
+ * Wire process signals and smoke IPC to the graceful-shutdown state machine.
+ * Once shutdown starts, later requests are ignored.
  */
 export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
   hostProcess = process,
@@ -406,4 +407,9 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
   };
   hostProcess.on('SIGTERM', () => shutdown('SIGTERM'));
   hostProcess.on('SIGINT', () => shutdown('SIGINT'));
+  if (isSmokeBoot()) {
+    hostProcess.on('message', (message) => {
+      if (message?.type === SMOKE_SHUTDOWN_MESSAGE) return shutdown('IPC');
+    });
+  }
 };

@@ -15,7 +15,7 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings,
 }));
-vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider,
 }));

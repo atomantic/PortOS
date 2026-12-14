@@ -2,6 +2,7 @@ import './lib/consoleFilters';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import { createBrowserRouter, RouterProvider } from './lib/router/index.js';
 import { Toaster } from './components/ui/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -93,7 +94,7 @@ const router = createBrowserRouter([
           <span className="port-fx-sweep" />
           <span className="port-fx-grain" />
         </div>
-        <Toaster
+        {createPortal(<Toaster
           position="bottom-right"
           toastOptions={{
             style: {
@@ -105,7 +106,7 @@ const router = createBrowserRouter([
               boxShadow: 'var(--port-shadow-elevated)'
             }
           }}
-        />
+        />, document.body)}
       </>
     ),
   },

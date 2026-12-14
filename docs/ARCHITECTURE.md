@@ -94,7 +94,7 @@ Mount the route in `server/index.js`. Use reusable `server/lib/schema/` schemas 
 `validateRequest` and send errors through the centralized handler. Register
 operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in
-`server/lib/socketEventContracts.js`. See the
+`server/lib/socketContracts/`. See the
 [API tool contract](API_TOOL_CONTRACT.md).
 
 ### Adding a Service or Shared Helper

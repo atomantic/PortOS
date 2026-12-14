@@ -338,7 +338,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     await isolateFixturePage(page, fixture.origin);
     try {
       await page.goto(`${fixture.origin}shot-editor-test?width=1000&frames=1`);
-      await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Frames' }).click();
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
       const start = page.getByRole('textbox', { name: 'Start frame prompt' });
       const end = page.getByRole('textbox', { name: 'End frame prompt' });
       const fit = async (locator) => {
@@ -370,14 +370,14 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.waitForFunction(([el, oldHeight]) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1,
         [await start.elementHandle(), middleHeight], { timeout: 5000 });
       expect(await start.evaluate(el => el.clientWidth)).toBeLessThan(middleWidth);
-      await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Clip' }).click();
-      await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Frames' }).click();
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Clip' }).click();
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
       await fit(start);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(await page.evaluate(() => window.frameLayoutErrors)).toEqual([]);
 
       await page.goto(`${fixture.origin}shot-editor-test?width=1000`);
-      await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Still' }).click();
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Still' }).click();
       expect(await fit(page.getByRole('textbox', { name: 'Frame prompt' }))).toBeGreaterThan(320);
       const still = page.getByRole('region', { name: 'Still' });
       const frameService = still.getByLabel('Render on');
@@ -400,7 +400,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
         { referenceImageId: null, imageTarget: { mode: 'codex', cloudModel: 'one-take-model' } },
         { referenceImageId: null, imageTarget: { mode: 'grok' } },
       ]);
-      await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Clip' }).click();
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Clip' }).click();
       expect(await page.getByRole('region', { name: 'Render' }).getByLabel('Render on').inputValue()).toBe('');
       expect(pageErrors).toEqual([]);
     } finally {

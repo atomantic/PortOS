@@ -12,6 +12,8 @@ function fixture({ hardware = mac, providers = [], installed = null, probeError 
     getAllProviders: async () => ({ providers }),
     getProviderRuntimeStatuses: async () => Object.fromEntries(['claude', 'pi', 'opencode'].map(id => [id, { id, installed: true }])),
     detectRuntimeInstallation: async () => installed,
+    configuredSplashModel: async () => 'inkling2-mini',
+    readPreparedSplashModels: async () => [],
     probeOpenAiModels: async () => ({ reachable: false, models: null, error: probeError }),
     runtimeSetupBlockedReason: async () => null, fileExists: async () => false,
     getFleetLlmHostStatus: () => { throw new Error('Unexpected fleet access'); },

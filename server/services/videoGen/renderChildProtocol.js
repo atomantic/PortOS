@@ -4,6 +4,7 @@ import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createVideoDiagnosticTail } from '../../lib/videoFailure.js';
 import { createLineReader } from '../../lib/streamLines.js';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, PYTHON_NOISE_RE } from '../../lib/sseUtils.js';
 import { makeVideoGenLineHandler, finalizeGeneratedVideo } from './generateVideoHelpers.js';
@@ -23,6 +24,7 @@ const MUXING_DONE_RE = /\[Decoding video \+ audio \+ muxing\]\s+done in/i;
 export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
   expectedOutputPaths, publications, collectMemoryEvidence,
 }) {
+  let closed = false;
   // Panel-side completion watchdog. Armed once we see the render's completion
   // marker on stdout; SIGKILLs the child if it hasn't exited after the grace
   // window. clearCompletionWatchdog() runs in every terminal path ('close',
@@ -46,7 +48,7 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
     }
   };
   const armCompletionWatchdog = () => {
-    if (completionWatchdog) return;
+    if (closed || completionWatchdog) return;
     completionWatchdog = setTimeout(() => {
       // Runs outside the Express request lifecycle — an uncaught throw here
       // would crash the Node process, so guard the whole body.
@@ -86,20 +88,30 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
   const handleLine = makeVideoGenLineHandler({ job, jobId, pythonNoiseRe: PYTHON_NOISE_RE });
   const batchResults = [];
   let outputTail = Promise.resolve();
-  let batchError = null;
+  let protocolError = null;
+  let failureEscalation;
   let receivedOutputs = 0;
-  const stopFailedBatch = (err) => {
-    batchError ||= err;
-    try { proc.kill('SIGTERM'); } catch (killError) {
-      console.error(`❌ Video batch could not stop [${jobId.slice(0, 8)}]: ${killError.message}`);
+  const failProtocol = (err) => {
+    if (protocolError) return;
+    protocolError = err instanceof Error ? err : new Error('Video render output handling failed', { cause: err });
+    clearCompletionWatchdog();
+    if (closed || proc.exitCode !== null || proc.signalCode !== null) return;
+    try {
+      failureEscalation = killWithEscalation(proc, { label: 'failed video render child', stillRunning: () => !closed });
+    } catch (killError) {
+      console.error(`❌ Failed video render child could not stop [${jobId.slice(0, 8)}]: ${killError.message}`);
     }
+  };
+  const guardOutput = (read) => {
+    if (protocolError) return;
+    try { read(); } catch (err) { failProtocol(err); }
   };
   const acceptBatchOutput = (parsed) => {
     const item = batch[receivedOutputs];
     const itemFilename = item?.filename;
     const itemPath = itemFilename && join(PATHS.videos, itemFilename);
     if (!item || parsed.batch_index !== item.index || parsed.seed !== item.seed || parsed.video_path !== itemPath) {
-      stopFailedBatch(new Error('Video batch returned an unexpected output or seed.'));
+      failProtocol(new Error('Video batch returned an unexpected output or seed.'));
       return;
     }
     receivedOutputs += 1;
@@ -118,7 +130,7 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
       const message = `Saved ${batchResults.length}/${batch.length} videos`;
       broadcastSse(job, { type: 'status', message });
       videoGenEvents.emit('status', { generationId: jobId, message });
-    }).catch(stopFailedBatch);
+    }).catch(failProtocol);
     if (receivedOutputs === batch.length) armCompletionWatchdog();
   };
 
@@ -127,12 +139,14 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
   // char) split across a pipe chunk can't tear an event — and the final
   // unterminated line is emitted on 'close' via flush().
   const stdoutReader = createLineReader((raw) => {
+    if (protocolError) return;
     const line = raw.trim();
     if (!line) return;
     // mlx_video emits one JSON line on stdout when finished — capture it
     // for the result metadata; otherwise raw-log so we can debug failures.
-    try {
-      const parsed = JSON.parse(line);
+    let parsed;
+    try { parsed = JSON.parse(line); } catch { /* plain-text output */ }
+    if (parsed != null) {
       if (parsed.video_path && batch) {
         acceptBatchOutput(parsed);
         return;
@@ -148,13 +162,14 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
         armCompletionWatchdog();
       }
       return;
-    } catch { /* not JSON */ }
+    }
     // Some runtimes don't print the result JSON but do log the final
     // decode+mux line right before they should exit — treat it the same way.
     if (!batch && MUXING_DONE_RE.test(line)) armCompletionWatchdog();
     console.log(`🐍-out [${jobId.slice(0, 8)}] ${line}`);
   });
   const stderrReader = createLineReader((raw) => {
+    if (protocolError) return;
     if (collectMemoryEvidence(raw)) return;
     recordStderrTail(raw);
     // Record the root-cause module only — downstream imports in the same
@@ -166,26 +181,28 @@ export function attachRenderChildProtocol(proc, { job, jobId, batch, meta }, {
     if (!handleLine(raw)) console.log(`🐍 [${jobId.slice(0, 8)}] ${raw.trim()}`);
   }, { splitRe: /[\n\r]+/ });
 
-  proc.stdout.on('data', (chunk) => {
+  proc.stdout.on('data', (chunk) => guardOutput(() => {
     diagnostics.push('stdout', chunk);
     stdoutReader.push(chunk);
-  });
+  }));
 
-  proc.stderr.on('data', (chunk) => {
+  proc.stderr.on('data', (chunk) => guardOutput(() => {
     diagnostics.push('stderr', chunk);
     stderrReader.push(chunk);
-  });
+  }));
 
   return {
     batchResults, completedOutputs, diagnostics, stderrTail,
     get missingPyModule() { return missingPyModule; },
     get completionWatchdogFired() { return completionWatchdogFired; },
-    get batchError() { return batchError; },
+    get error() { return protocolError; },
     get outputTail() { return outputTail; },
     clearCompletionWatchdog,
     flush() {
-      stdoutReader.flush();
-      stderrReader.flush();
+      closed = true;
+      clearTimeout(failureEscalation);
+      guardOutput(stdoutReader.flush);
+      guardOutput(stderrReader.flush);
       clearCompletionWatchdog();
     },
   };

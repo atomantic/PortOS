@@ -1,4 +1,4 @@
-import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT } from '../../../../server/lib/backupConfig.js';
+import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT, DEFAULT_BACKUP_CRON } from '../../../../server/lib/backupConfig.js';
 import { useState, useEffect, useId, useRef } from 'react';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -12,6 +12,7 @@ import FolderPicker from '../FolderPicker';
 import { useBackupRun } from '../../hooks/useBackupRun';
 import Banner from '../ui/Banner';
 import BackupExclusionsSection from './BackupExclusionsSection';
+import BackupFileRestoreModal from './BackupFileRestoreModal';
 import BackupSnapshotsSection from './BackupSnapshotsSection';
 import {
   getSettings,
@@ -190,6 +191,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     exclusionsRef.current?.scrollIntoView?.({ block: 'start' });
   };
   const [restoreAction, setRestoreAction] = useState(null);
+  const fileRestoreTarget = restoreAction?.phase === 'files' ? restoreAction.snapshot : null;
   // Claim the action synchronously so another event cannot enter before React
   // commits disabled controls.
   const restoreActionRef = useRef(null);
@@ -280,7 +282,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   useSocketEvent('backup:changed', refreshOnBackupChange, { reconcile: refreshOnBackupChange });
 
   const handleSave = async () => {
-    if (restoreActionRef.current?.phase === 'restore') return;
+    if (restoreActionRef.current?.phase === 'restore' || restoreActionRef.current?.phase === 'files') return;
     savingRef.current = true;
     snapshotGenerationRef.current += 1;
     setSnapshotAccessTarget(null);
@@ -335,7 +337,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     return <ListLoadError what="backup settings" error={loadError} onRetry={retry} />;
   }
 
-  const canRun = !!savedDestPath && !running && !saving && !dirty;
+  const canRun = !!savedDestPath && !running && !saving && !dirty && !fileRestoreTarget;
   const runDisabledReason = running
     ? null
     : saving && (destPath || savedDestPath)
@@ -378,6 +380,12 @@ export function BackupTab({ initialHistoryOpen = false }) {
       return;
     }
     toast.error(dbRestoreFailureMessage(result));
+  };
+
+  const handleRestoreFiles = (snapshot) => {
+    if (restoreActionRef.current || deleteTarget || savingRef.current
+      || pendingDeletes.current.has(snapshot.selectionKey) || deletingIds.has(snapshot.selectionKey)) return;
+    updateRestoreAction({ phase: 'files', snapshot });
   };
 
   const handleRestoreDb = async (snapshot) => {
@@ -598,7 +606,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
             <div className="space-y-1">
               <span className="block text-sm text-gray-400">Schedule</span>
               <CronSchedulePicker value={cronExpression} onChange={(value) => set('cronExpression', value)} cronAriaLabel="Schedule (cron)" />
-              <p className="text-xs text-gray-500">Default: 2:00 AM daily. Times use the configured timezone.</p>
+              <p className="text-xs text-gray-500">Default schedule {describeCron(DEFAULT_BACKUP_CRON)}. Times use the configured timezone.</p>
             </div>
             <div className="space-y-1">
               <label htmlFor={retentionId} className="block text-sm text-gray-400">Retention (snapshots kept on this machine)</label>
@@ -655,7 +663,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
         <button
           type="button"
           onClick={handleSave}
-          disabled={saving || restoreAction?.phase === 'restore'}
+          disabled={saving || restoreAction?.phase === 'restore' || !!fileRestoreTarget}
           className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
         >
           {saving ? <BrailleSpinner /> : <Save size={16} />}
@@ -703,6 +711,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
         onOpenChange={handleHistoryOpenChange}
         refreshSnapshots={refreshSnapshots}
         restoreAction={restoreAction}
+        handleRestoreFiles={handleRestoreFiles}
         handleRestoreDb={handleRestoreDb}
         closeRestore={closeRestore}
         confirmRestoreDb={confirmRestoreDb}
@@ -713,6 +722,13 @@ export function BackupTab({ initialHistoryOpen = false }) {
         deletingIds={deletingIds}
         finishDeleteAnimation={finishDeleteAnimation}
       />
+
+      {fileRestoreTarget && (
+        <BackupFileRestoreModal
+          snapshot={fileRestoreTarget}
+          onClose={() => updateRestoreAction(null)}
+        />
+      )}
 
     </section>
   );

@@ -41,6 +41,7 @@ import {
 } from '../lib/modelAbuseGuard.js';
 import { guardCandidateMarkerPath } from '../lib/modelAbuseGuardCandidatePaths.js';
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
+import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
@@ -67,6 +68,7 @@ const FALLBACK_GUARD_PYTHON = IS_WIN
 const HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'run_prompt_guard.py');
 // Cold imports and the install canary share the host with other local workloads.
 const RUNTIME_PROBE_TIMEOUT_MS = 120_000;
+const SCAN_RECOVERY_COOLDOWN_MS = 30_000;
 const MAX_SCAN_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_INSTALL_EVENT_CHARS = 300;
 const MAX_PUBLIC_REVIEW_SNAPSHOT_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS * 3;
@@ -74,7 +76,9 @@ const PUBLIC_REVIEW_INPUT_DIR = join(PATHS.cos, 'public-review-inputs');
 export const PUBLIC_REVIEW_PATCH_MANIFEST_FILENAME = 'PORTOS_PUBLIC_REVIEW_PATCHES.json';
 
 let cachedRuntime = null;
-let selfTestFailed = false;
+let installSelfTestFailed = false;
+let scanRecovery = null;
+let recoveryProbe = null;
 let installInFlight = null;
 let installKill = null;
 let runtimeIssue = null;
@@ -369,6 +373,24 @@ async function canaryPasses(pythonPath, modelDir) {
   return verdict.ok === true && verdict.safe === true && verdict.chunkCount > 1;
 }
 
+function markScanProcessFailure() {
+  cachedRuntime = null;
+  scanRecovery = { retryAt: Date.now() + SCAN_RECOVERY_COOLDOWN_MS };
+}
+
+async function recoverScanRuntime(pythonPath, modelDir) {
+  const recovery = scanRecovery;
+  if (!recovery || installInFlight || installSelfTestFailed || Date.now() < recovery.retryAt) return;
+  recoveryProbe ??= canaryPasses(pythonPath, modelDir)
+    .then((passed) => {
+      if (scanRecovery !== recovery) return;
+      if (passed) scanRecovery = null;
+      else markScanProcessFailure();
+    })
+    .finally(() => { recoveryProbe = null; });
+  await recoveryProbe;
+}
+
 /**
  * Return operator-safe status only. Runtime paths, tokens, and exception text
  * are intentionally omitted from the API contract.
@@ -377,7 +399,11 @@ async function canaryPasses(pythonPath, modelDir) {
  * instead of importing torch again; Settings › Software sets it so a broken
  * runtime cannot spend that page's probe budget on every load.
  */
-export async function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
+export function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
+  return readGuardStatus({ reuseProbe });
+}
+
+async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
   const [files, pythonPath, huggingfaceTokenPresent] = await Promise.all([
     findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, {
       revision: MODEL_ABUSE_GUARD.revision,
@@ -388,8 +414,6 @@ export async function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
   const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync());
-  // Status is observational: importing packages is permitted, inference and
-  // downloads run only from an explicit install or a requested content scan.
   const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready: prerequisitesReady } = modelAbuseGuardStageReadiness({
     huggingfaceTokenPresent,
@@ -398,8 +422,12 @@ export async function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
     runtimeReady,
     modelCached,
   });
+  // Only a requested scan runs the recovery canary. Status reads remain
+  // observational, including while a scan is testing the runtime.
+  if (recover && prerequisitesReady && files[0]) await recoverScanRuntime(pythonPath, dirname(files[0]));
+  const selfTestFailed = installSelfTestFailed || Boolean(scanRecovery);
   const ready = prerequisitesReady && !selfTestFailed;
-  const installationPresent = modelCached || venvReady || existsSync(GUARD_VENV_DIR)
+  const installationPresent = selfTestFailed || modelCached || venvReady || existsSync(GUARD_VENV_DIR)
     || existsSync(dirname(dirname(FALLBACK_GUARD_PYTHON)))
     || existsSync(join(getHfCacheRoot(), `models--${MODEL_ABUSE_GUARD.repository.replaceAll('/', '--')}`));
   return {
@@ -448,7 +476,6 @@ export function installModelAbuseGuard({ onEvent } = {}) {
     const clear = existsSync(GUARD_PYTHON) && !await isBasePythonSupported(GUARD_PYTHON);
     const pythonPath = await createVenv(basePython, GUARD_VENV_DIR, { clear });
     cachedRuntime = null;
-    selfTestFailed = false;
 
     activeStage = 'packages';
     let packageIssue = null;
@@ -495,15 +522,17 @@ export function installModelAbuseGuard({ onEvent } = {}) {
 
     activeStage = 'verification';
     const status = await getModelAbuseGuardStatus();
-    if (!status.ready) return failInstall('security-guard-install-incomplete', runtimeIssue || undefined);
+    if (!status.runtimeReady || !status.modelCached) return failInstall('security-guard-install-incomplete', runtimeIssue || undefined);
     const files = await findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, { revision: MODEL_ABUSE_GUARD.revision });
     if (!files?.[0] || !await canaryPasses(pythonPath, dirname(files[0]))) {
       cachedRuntime = null;
-      selfTestFailed = true;
+      installSelfTestFailed = true;
       return failInstall('security-guard-self-test-failed');
     }
+    installSelfTestFailed = false;
+    scanRecovery = null;
     emitInstall(onEvent, 'complete', 'Prompt Guard is ready for model-abuse screening.');
-    return { ok: true, ...status };
+    return { ok: true, ...status, ready: true, selfTestFailed: false, setupState: 'ready' };
   })()
     .catch((error) => failInstall('security-guard-install-failed', setupIssue(error.stderr || error.message)))
     .finally(() => {
@@ -523,6 +552,7 @@ function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
     let stderrSize = 0;
     let settled = false;
     let timer = null;
+    let escalationTimer;
     const proc = spawn(
       pythonPath,
       [HELPER_SCRIPT, '--model-dir', modelDir],
@@ -538,26 +568,34 @@ function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
       if (timer) clearTimeout(timer);
       resolve(result);
     };
-    const appendStdout = (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.length > MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS) {
-        proc.kill('SIGTERM');
-        finish({ ok: false, code: 'security-guard-output-too-large' });
+    const abort = (code) => {
+      if (settled) return;
+      finish({ ok: false, code });
+      stdout = '';
+      if (proc.exitCode !== null || proc.signalCode !== null) return;
+      try {
+        escalationTimer = killWithEscalation(proc, { label: 'Prompt Guard helper', stillRunning: () => true });
+      } catch (error) {
+        if (error.code !== 'ESRCH') console.error('❌ Could not terminate the Prompt Guard helper');
       }
+    };
+    const appendStdout = (chunk) => {
+      if (settled) return;
+      stdout += chunk.toString();
+      if (stdout.length > MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS) abort('security-guard-output-too-large');
     };
     proc.stdout.on('data', appendStdout);
     proc.stderr.on('data', (chunk) => {
+      if (settled) return;
       stderrSize += chunk.length;
       // Dependency exceptions may contain source text or private local paths.
       // Count their output for bounds, but never retain or log it.
-      if (stderrSize > MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS) {
-        proc.kill('SIGTERM');
-        finish({ ok: false, code: 'security-guard-output-too-large' });
-      }
+      if (stderrSize > MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS) abort('security-guard-output-too-large');
     });
-    proc.stdin.on('error', () => finish({ ok: false, code: 'security-guard-input-failed' }));
+    proc.stdin.on('error', () => abort('security-guard-input-failed'));
     proc.on('error', () => finish({ ok: false, code: 'security-guard-process-failed' }));
-    proc.on('close', (code) => {
+    proc.once('close', (code) => {
+      clearTimeout(escalationTimer);
       if (settled) return;
       if (code !== 0) {
         console.error(`❌ Prompt Guard helper exited with code ${code}`);
@@ -567,12 +605,12 @@ function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
       const parsed = safeJSONParse(stdout, null, { allowArray: false, logError: false });
       finish(parsed ? { ok: true, parsed } : { ok: false, code: 'security-guard-verdict-invalid' });
     });
-    timer = setTimeout(() => {
-      if (settled) return;
-      proc.kill('SIGTERM');
-      finish({ ok: false, code: 'security-guard-timeout' });
-    }, timeoutMs);
-    proc.stdin.end(JSON.stringify({ text: content }));
+    timer = setTimeout(() => abort('security-guard-timeout'), timeoutMs);
+    try {
+      proc.stdin.end(JSON.stringify({ text: content }));
+    } catch {
+      abort('security-guard-input-failed');
+    }
   });
 }
 
@@ -647,7 +685,7 @@ export async function runModelAbuseScan({
 
   // Only an explicit policy can omit a never-installed classifier. A broken
   // or partial installation is never silently downgraded to fewer layers.
-  const status = await getModelAbuseGuardStatus();
+  const status = await readGuardStatus({ recover: true });
   if (!status.ready) {
     if (classifierMode === 'optional' && status.setupState === 'not-installed') return deterministicVerdict([], 'not-installed');
     return failure('security-guard-not-ready', {
@@ -669,10 +707,7 @@ export async function runModelAbuseScan({
   const processResult = await runClassifier({ pythonPath, modelDir, content, timeoutMs: boundedTimeout })
     .catch(() => ({ ok: false, code: 'security-guard-process-failed' }));
   if (!processResult.ok) {
-    if (processResult.code === 'security-guard-process-failed') {
-      cachedRuntime = null;
-      selfTestFailed = true;
-    }
+    if (processResult.code === 'security-guard-process-failed') markScanProcessFailure();
     return failure(processResult.code || 'security-guard-process-failed', {
       guardId: MODEL_ABUSE_GUARD_ID,
       model: MODEL_ABUSE_GUARD.name,

@@ -22,7 +22,7 @@ export function LoraGrid({ loras, deleting, onDelete, onUpdated, deleteConfirm }
           lora={lora}
           onDelete={() => onDelete(lora.filename)}
           onUpdated={onUpdated}
-          deleting={deleting === lora.filename}
+          deleting={deleting.has(lora.filename)}
           deleteConfirm={deleteConfirm}
         />
       ))}

@@ -5,7 +5,7 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 ## Use PortOS
 
 - [Install and configure PortOS](SETUP.md) covers first launch, private Tailscale access, HTTPS, and AI providers.
-- [Product surface map](features/product-surfaces.md) shows where to find features in the app; [repo-study mapping](features/product-surfaces-repo-study.md) maps external repos onto those surfaces.
+- [Product surface map](features/product-surfaces.md) shows where to find features in the app.
 - [AI providers](AI_PROVIDERS.md) explains how harnesses, services, models, and presets fit together. See [model access](MODEL_ACCESS.md) for scoping provider catalogs, [model tiers](MODEL_TIERS.md) for tier routing, and [Prompt Manager](features/prompt-manager.md) for reusable templates.
 - [Quota Burn](QUOTA-BURN.md) explains automated consumption of expiring subscription CLI quotas.
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
@@ -18,7 +18,6 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 - [PortOS Synth](features/portos-synth.md) covers arranging, editing, comparing variations and exporting stems.
 - [Suno in Music Designer](features/suno-mcp.md) covers music creation, covers, and extensions without consuming download credits.
 - [Music Video](features/music-video.md) walks through a project from brief and song to production. See [project voice-over](features/project-voice-over.md) for placing local dialogue in Music Video and Creative Director, [video generation](features/video-generation.md), [music renderer benchmarks](features/music-renderer-benchmarks.md), [local cinema packages](MUSIC_VIDEO_DCP.md) for DCP export, and the [artist submission profile](features/artist-submission-profile.md) for reusable press and festival materials.
-- [Pipeline voice-over QC shadow study](features/voice-over-qc-shadow.md) compares blind script matching with local native audio on synthetic voice-over WAVs.
 - [Model Comparison](MODEL-COMPARISON.md) explains the catalog methodology. [Runway model options](RUNWAY_MODELS.md) covers hosted video model selection.
 - [Prompt From Media](features/prompt-from-media.md) covers the opt-in native video pilot and synthetic test clip.
 
@@ -44,7 +43,7 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 - [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access. A managed app that reads untrusted social content uses the [managed untrusted-content API](MANAGED_UNTRUSTED_API.md) for screened analysis, actor presets, reply classification and repository scans.
 - [Agent skills](features/agent-skills.md) and [Agent Tools (MCP)](features/agent-context.md) cover discovery, editing, curation, and context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.
-- [Chief of Staff](features/chief-of-staff.md), [Persistent Mind](features/persistent-mind-continuous-play.md) (see [CPU-only local mind](features/grok-box-local-mind.md) and [Persistent Mind admin workspace](PERSISTENT_MIND_ADMIN_WORKSPACE.md)), [CoS GitHub CI wait](COS_GITHUB_CI_WAIT.md), and [peer administration](features/peer-administration.md) cover agent work, CI waits, and federation. [Tailcat peers](features/tailcat-peers.md) explains the private alternative for owned installs that cannot join your tailnet, [peer push auth](PEER_PUSH_AUTH.md) documents pair-token authentication, and [federated media providers](FEDERATED_MEDIA_PROVIDERS.md) covers media offloading.
+- [Chief of Staff](features/chief-of-staff.md), [Persistent Mind](features/persistent-mind-continuous-play.md) (see [CPU-only local mind](features/grok-box-local-mind.md) and [Persistent Mind admin workspace](PERSISTENT_MIND_ADMIN_WORKSPACE.md)), and [peer administration](features/peer-administration.md) cover agent work and federation. [Tailcat peers](features/tailcat-peers.md) explains the private alternative for owned installs that cannot join your tailnet, [peer push auth](PEER_PUSH_AUTH.md) documents pair-token authentication, and [federated media providers](FEDERATED_MEDIA_PROVIDERS.md) covers media offloading.
 - [Overlapping scheduled issue batches](features/scheduled-claim-batches.md) explains how to run parallel GitHub claim batches within CoS agent limits.
 - [Agent API keys](AGENT_API_KEY.md) and [ACP stdio adapter](ACP.md) cover terminal and editor agent integration.
 - [Instance features](INSTANCE_FEATURES.md) covers optional feature toggles. [Browser management](features/browser.md), [Remote Desktop](REMOTE_DESKTOP.md), [the `METRICS.md` convention](METRICS.md) for a managed app's success metrics, and [data maintenance](DATA_MAINTENANCE.md) covers dataset/LoRA maintenance. The browser and Remote Desktop guides cover managed Chrome and VNC setup.
@@ -59,20 +58,9 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 
 - [Contributor guide](../CONTRIBUTING.md) covers development setup, conventions, and testing. See [UX design guide](UX_DESIGN_GUIDE.md) for UI patterns and [security risk assessment](SECURITY_RISK_ASSESSMENT.md) for boundary analysis.
 - [Architecture](ARCHITECTURE.md) and [API guide](API.md) explain the codebase and its interfaces.
-- [Hosted CI](GITHUB_ACTIONS.md), [local pregate](PREGATE.md) and [test memo](TEST_MEMO.md) explain test selection and pre-push verification.
+- [Internal documentation](internal/README.md) covers engineering workflows and agent protocols.
 - [Dependencies](DEPS.md) lists the packages PortOS uses.
-- [Local review lifecycle](LOCAL_REVIEW_LIFECYCLE.md) describes review continuity across PR delivery. [CLI review outcomes](CLI_REVIEW_OUTCOMES.md) documents how orchestrators record results.
 - [Companion API](COMPANION_APP_API.md) covers native clients. [API and MCP tools](API_TOOL_CONTRACT.md) covers tool discovery and authority.
 - [Versioning and releases](VERSIONING.md) describes the release workflow.
 - [Retiring a feature](FEATURE_REMOVAL.md) lists what a removal must clean up and how it ships as a breaking change.
 - [Architecture decisions](decisions/README.md) and [configuration examples](examples/) provide targeted references.
-
-## Auditing the repo
-
-- [Audit ledger](AUDIT_LEDGER.md) records structural proposals that were measured and declined, with what would re-open each.
-- `npm run audit:health` checks repository structure, including large files, module sprawl, boot paths, hygiene, bundles, and docs.
-- `npm run audit:fixes -- --days 10` uses the current checkout’s Git history to rank fix-heavy areas and files and find recurring file pairs. It folds tests with a matching source file into that file and counts feature commits that changed a Registry, Manifest, or Catalog file.
-- `npm run audit:runs -- --days 7` summarizes completed CoS runs in `data/cos/agents` by task type and outcome. Prompt sizes are in UTF-8 bytes. The repetition share measures bytes on nonblank lines whose trimmed text occurs at least three times in the largest prompt of each type.
-- `npm run audit:logs -- --days 3` summarizes timestamped stderr entries in `$PM2_HOME/logs` (default `~/.pm2/logs`). The attributed table shows the longest matching static source head and its candidate `file:line` locations from this checkout. The unattributed table uses redacted diagnostic shapes. Both show entry counts, first and last seen in UTC, and how many entries included a stack. Stack frames and untimestamped continuations fold into the preceding timestamped entry in the same file. The PM2 process table groups active and rotated files by process stem and shows entries in the window and untimestamped lines skipped before a timestamped entry. Process names outside the checked-in ecosystem use numbered placeholders.
-
-All four accept `--json` and run locally without model or network calls.

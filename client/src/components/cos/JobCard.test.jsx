@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../ui/Toast');
 vi.mock('../../services/apiAgents.js', () => ({
@@ -247,17 +247,31 @@ describe('JobCard on-demand cadence', () => {
     expect(screen.getByLabelText('Subject')).toHaveValue('Edited elsewhere');
   });
 
+  it('exposes the selected schedule mode as it changes', () => {
+    renderCard({ ...ON_DEMAND_JOB, interval: 'daily', intervalMs: 86400000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const modes = within(screen.getByRole('group', { name: 'Schedule mode' }));
+    const interval = modes.getByRole('button', { name: 'Interval', pressed: true });
+    const cron = modes.getByRole('button', { name: 'Cron', pressed: false });
+    expect(interval).toHaveAttribute('type', 'button');
+    expect(cron).toHaveAttribute('type', 'button');
+
+    fireEvent.click(cron);
+    expect(modes.getByRole('button', { name: 'Cron', pressed: true })).toBe(cron);
+    expect(modes.getByRole('button', { name: 'Interval', pressed: false })).toBe(interval);
+  });
+
   it('offers the cadence and hides the time input once it is selected', () => {
     renderCard({ ...ON_DEMAND_JOB, interval: 'daily', intervalMs: 86400000, scheduledTime: '09:00' });
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
     const select = screen.getByLabelText('Interval');
-    expect(screen.getByLabelText('Run at a specific time (leave empty for any time)')).toBeTruthy();
+    expect(screen.getByLabelText('Scheduled time')).toBeTruthy();
 
     fireEvent.change(select, { target: { value: 'on-demand' } });
 
     expect(select.value).toBe('on-demand');
-    expect(screen.queryByLabelText('Run at a specific time (leave empty for any time)')).toBeNull();
+    expect(screen.queryByLabelText('Scheduled time')).toBeNull();
     expect(screen.getByText('Runs only when you press Run now.')).toBeTruthy();
   });
 });

@@ -62,7 +62,7 @@ vi.mock('../services/apiSystem.js', async (importOriginal) => {
   };
 });
 // The system default: the page runs on the active provider.
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
 }));
@@ -105,7 +105,7 @@ vi.mock('../hooks/useProviderModels', () => ({
 }));
 
 import CodeAnimation from './CodeAnimation';
-import { getActiveProvider } from '../services/apiProviders.js';
+import { getActiveProvider } from '../services/apiDefaultModel.js';
 import {
   buildCodeAnimationPrompt,
   generateCodeAnimationBrief,

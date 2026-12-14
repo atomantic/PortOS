@@ -654,7 +654,8 @@ describe.each([
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: new RegExp(event.title) }));
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       expect(screen.getByRole('dialog', { name: event.title })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+      // Simulate browser chrome, which remains available while the dialog isolates the app.
+      fireEvent.click(screen.getByText('Browser Back', { selector: 'button' }));
       expect(within(screen.getByRole('dialog')).getByText('3 events')).toBeInTheDocument();
     }
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: new RegExp(events[2].title) }));

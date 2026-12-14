@@ -142,7 +142,7 @@ const RENDERED_BRIDGE = shellQuote(join('/portos', 'server/scripts/run-local-cod
 // The lifecycle guide and CLI use the same snapshot-only path normalization.
 const stable = (section) => section.split(RENDERED_BRIDGE).join(BRIDGE_IN_SNAPSHOTS)
   .split(CLI_REVIEW_OUTCOME_GUIDE).join('<portos-cli-review-outcome-guide>')
-  .split(LOCAL_REVIEW_LIFECYCLE_GUIDE).join('/portos/docs/LOCAL_REVIEW_LIFECYCLE.md')
+  .split(LOCAL_REVIEW_LIFECYCLE_GUIDE).join('/portos/docs/internal/LOCAL_REVIEW_LIFECYCLE.md')
   .split(shellQuote(LOCAL_REVIEW_LIFECYCLE_SCRIPT)).join('/portos/server/scripts/local-review-lifecycle.mjs');
 
 const render = ({ phase, forge, leaveOpen, verbose }) => stable(buildReviewLoopFollowUpSection(

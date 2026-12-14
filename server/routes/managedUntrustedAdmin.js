@@ -4,16 +4,17 @@ import { managedUntrustedCredentialSchema, managedUntrustedIdSchema } from '../l
 import { getManagedUntrustedCredentialStore } from '../services/managedUntrustedCredentials.js';
 import { isCrossOrigin } from '../../lib/portosAuthCore.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 
 // Owner provisioning for managed untrusted-content credentials, in its own
 // module so the route-graph scan credits these routes to this mount alone.
 export function createManagedUntrustedAdminRoutes(getStore = getManagedUntrustedCredentialStore) {
   const router = Router();
   router.use((req, _res, next) => {
-    // No app or peer credential acquires owner provisioning authority. Auth-off keeps
-    // PortOS's documented private-install owner API posture, with explicit CSRF protection.
+    // Peer credentials do not acquire local owner authority when auth is off.
     if (isCrossOrigin(req) || /^Bearer m[uv]1_/i.test(req.headers.authorization ?? '')
-      || req.portosAuthContext?.enabled && req.portosAuthContext.method !== 'session') {
+      || req.headers[PEER_AUTH_HEADER.toLowerCase()] !== undefined || !requestHasOperatorHostControl(req)) {
       return next(new ServerError('Managed credential management requires the owner interface.', { status: 403 }));
     }
     next();

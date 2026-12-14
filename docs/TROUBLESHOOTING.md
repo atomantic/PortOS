@@ -119,10 +119,10 @@ the PortOS process can find the same executable on its PATH.
 ### API Key Errors
 
 Confirm the run selected the intended provider under **Models → Providers**.
-Check its saved credentials under **Settings → Credentials**, and verify that
-the key is active and that the account can make requests. Claude Code CLI can
-use its own authenticated session. Configure `ANTHROPIC_API_KEY` only if you
-intend metered API-key billing.
+Check the provider's API key or credential pool under **Models → AI Services**
+(`/ai/services`). Verify that the key is active and the account can make
+requests. Claude Code CLI can use its own authenticated session. Configure
+`ANTHROPIC_API_KEY` only if you intend metered API-key billing.
 
 ### Model Not Found
 
@@ -383,7 +383,7 @@ Update macOS and the MLX runtime if the panic persists.
 
 If CI Gate says `no runner was acquired`, GitHub never started the listed
 jobs. Main health requests failed-job reruns for the first two attempts on
-`main`. PortOS can request one rerun per published head in a [claim CI wait](COS_GITHUB_CI_WAIT.md).
+`main`. PortOS can request one rerun per published head in a [claim CI wait](internal/COS_GITHUB_CI_WAIT.md).
 For other runs, use **Re-run failed jobs** on the existing Actions run. If the
 run was cancelled midway, inspect the job steps and check for a newer run
 before rerunning. A cancelled job can retain a failed step in its log.

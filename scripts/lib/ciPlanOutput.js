@@ -34,7 +34,7 @@ export const CLIENT_BROWSER_STEPPED_SHARDS = 2;
 // Parallel runners per test job on a full plan. Decided here rather than in
 // ci.yml because a job-level `if` cannot read the matrix context, so the
 // planner emits the matrix for scoped plans too. Sizing rationale:
-// docs/GITHUB_ACTIONS.md#full-suite-sharding.
+// docs/internal/GITHUB_ACTIONS.md#full-suite-sharding.
 export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
 
 /** Matrix values for one runner: every shard on a full run, one otherwise. */

@@ -14,7 +14,6 @@
  * Idempotent: with no `moltbook` entry present nothing is written. Touches only the install's own data.
  */
 
-import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
@@ -42,9 +41,7 @@ async function dropCredentialGrants(rootDir) {
     .map((credential) => (grantsRetired(credential) ? { ...credential, sources: credential.sources.filter((source) => source !== RETIRED_SOURCE) } : credential))
     .filter((credential) => !Array.isArray(credential?.sources) || credential.sources.length > 0);
   // The store holds token digests; keep it owner-only, as the live writer does.
-  const tmp = `${path}.tmp-${process.pid}`;
-  await writeFile(tmp, JSON.stringify({ ...document, credentials }), { mode: 0o600 });
-  await rename(tmp, path);
+  await writeJsonAtomic(path, { ...document, credentials }, { mode: 0o600 });
   return true;
 }
 

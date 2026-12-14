@@ -171,6 +171,7 @@ vi.mock('../ThemeContext', () => ({
 }));
 vi.mock('../micrographics', () => ({ MicroGlyph: () => null }));
 
+import * as voiceWidgetModule from './VoiceWidget';
 import VoiceWidgetGate, { useVoiceConsole } from './VoiceWidgetGate';
 import VoiceToggleButton from './VoiceToggleButton';
 import SidebarContext from '../SidebarContext';
@@ -206,7 +207,8 @@ beforeEach(() => {
   localStorage.clear();
   mocks.events.clear();
   mocks.socketHandlers.clear();
-  mocks.loadWidget.mockImplementation((load) => load());
+  // Exercise the real widget without charging Vite's first transform to the UI wait.
+  mocks.loadWidget.mockResolvedValue(voiceWidgetModule);
   mocks.reloadOnceForStaleChunk.mockResolvedValue(false);
   mocks.startContinuous.mockResolvedValue(undefined);
   mocks.stopContinuous.mockResolvedValue(undefined);

@@ -290,7 +290,8 @@ describe('closeProbeResources', () => {
 });
 
 describe('Postgres settings resolution', () => {
-  const KEYS = ['PGPORT', 'PGPORT_DOCKER', 'PGMODE', 'PGHOST', 'PGUSER', 'PGDATABASE', 'PGPASSWORD', 'PORTOS_NATIVE_PGPORT'];
+  const routingKeys = ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'];
+  const KEYS = ['PGPORT', 'PGPORT_DOCKER', 'PGMODE', 'PGHOST', 'PGUSER', 'PGDATABASE', 'PGPASSWORD', 'PORTOS_NATIVE_PGPORT', ...routingKeys];
   const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   const dirs = [];
   const rootWithEnv = (envText) => {
@@ -331,6 +332,42 @@ describe('Postgres settings resolution', () => {
   it('lets an explicit PGPORT in the environment win', () => {
     process.env.PGPORT = '15432';
     expect(resolvePgPort(rootWithEnv('PGPORT_DOCKER=5999\n'))).toBe(15432);
+  });
+
+  it('replaces empty shell settings and clears libpq routing before the doctor pool loads', async () => {
+    const saved = {
+      PGHOST: 'db.example.com',
+      PGUSER: 'doctor_user',
+      PGDATABASE: 'doctor_test',
+      PGPASSWORD: 'example-password',
+    };
+    const savedLines = Object.entries(saved).map(([key, value]) => `${key}=${value}`);
+    const root = rootWithEnv(['PGMODE=docker', 'PGPORT_DOCKER=5999', ...savedLines].join('\n'));
+    const expected = { ...saved, PGPORT: '5999' };
+    for (const key of Object.keys(expected)) process.env[key] = '';
+    for (const key of routingKeys) process.env[key] = 'inherited';
+
+    let poolEnv;
+    vi.doMock('../server/lib/db.js', () => {
+      poolEnv = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+      return {
+        checkHealth: async () => ({ connected: true, hasSchema: true }),
+        query: async () => {},
+        close: async () => {},
+      };
+    });
+    try {
+      const postgres = defaultProbes({ root }).find((probe) => probe.name === 'postgres');
+      await expect(postgres.run()).resolves.toEqual({
+        available: true,
+        detail: 'connected on docker :5999, schema present',
+      });
+      expect(poolEnv).toMatchObject(expected);
+      for (const key of routingKeys) expect(poolEnv[key]).toBeUndefined();
+    } finally {
+      await closeProbeResources();
+      vi.doUnmock('../server/lib/db.js');
+    }
   });
 
   it('names the host class only — never a host, user, or password', () => {

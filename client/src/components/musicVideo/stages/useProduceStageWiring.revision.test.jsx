@@ -121,8 +121,8 @@ describe('MusicVideo shot sheet AI help', () => {
     const scenes = ['s1', 's2'].map((sceneId, order) => ({ sceneId, order, label: `Shot ${order + 1}`, prompt: 'Old motion', framePrompt: 'Old frame', shotSheet: { checked: true } }));
     proposeMusicVideoShotSheet.mockResolvedValue({ shots: [{ sceneId: 's1', prompt: 'New A' }, { sceneId: 's2', prompt: 'New B' }] });
     updateMusicVideoScene.mockResolvedValue({});
-    await openProject({ ...PROJECT_WITH_CLIP, scenes }, 'produce');
-    fireEvent.click(screen.getByText('Shot sheet'));
+    await renderProjectStage({ ...PROJECT_WITH_CLIP, scenes }, 'produce');
+    fireEvent.click(await screen.findByText('Shot sheet'));
     fireEvent.click(screen.getByLabelText('Show prompts'));
     fireEvent.click(screen.getByRole('button', { name: 'AI help' }));
     fireEvent.click(screen.getByRole('button', { name: /Propose prompts from sheet \(2 checked\)/ }));
@@ -148,9 +148,14 @@ describe('MusicVideo section layers (#8985)', () => {
     const renderBtn = await screen.findByRole('button', { name: /^Render final$/ });
     expect(renderBtn).toBeDisabled();
 
-    await openStage('produce');
+    await openStage('produce', false);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open Shot 2' })));
-    const layer = document.getElementById('mv-scene-s2-layer');
+    // The shot card host is lazy-loaded, so its layer control mounts after the click settles.
+    const layer = await waitFor(() => {
+      const el = document.getElementById('mv-scene-s2-layer');
+      expect(el).not.toBeNull();
+      return el;
+    });
     fireEvent.change(layer, { target: { value: 'card' } });
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's2', { visualLayer: 'card' }, { silent: true }));
     const cardText = await screen.findByLabelText('Card text');
@@ -158,16 +163,16 @@ describe('MusicVideo section layers (#8985)', () => {
     fireEvent.blur(cardText);
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's2', { cardText: 'Chapter two' }, { silent: true }));
     // A card needs no frame or clip, so the board is ready; only the footage scene counts toward Videos.
-    await openStage('produce');
+    fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
     expect(screen.getByRole('button', { name: /Videos 1\/1/ })).toBeTruthy();
     await openStage('review');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled());
   });
 
   it('keeps a plain render on footage and says the layer only applies to composed renders', async () => {
-    await openProject({ ...PROJECT_WITH_CLIP, scenes: [scenes[0], { ...scenes[1], visualLayer: 'card' }], composition: composition('concat') }, 'produce');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open Shot 2' })));
+    await renderProjectStage({ ...PROJECT_WITH_CLIP, scenes: [scenes[0], { ...scenes[1], visualLayer: 'card' }], composition: composition('concat') }, 'produce', 's2');
     expect(await screen.findByText(/Title card sections render in composed or document mode/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
     await openStage('review');
     expect(screen.getByRole('button', { name: /^Render final$/ })).toBeDisabled();
   });
@@ -541,10 +546,10 @@ describe('shot edits apply their reply without a project read', () => {
     await asThisTab();
     const moved = [{ ...first, endSec: 10.042 }, { ...second, startSec: 10.042 }];
     moveMusicVideoSceneStart.mockResolvedValue({ scene: moved[1], previous: moved[0], edit: editResult(moved, ['s1', 's2'], { updatedAt: '2026-01-01T00:00:01.000Z' }) });
-    await openProject(board, 'produce');
+    await renderProjectStage(board, 'produce', 's2');
+    const later = await screen.findByRole('button', { name: 'Start one frame later' });
     const loaded = reads();
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 2/ })));
-    fireEvent.click(screen.getByRole('button', { name: 'Start one frame later' }));
+    fireEvent.click(later);
     await waitFor(() => expect(moveMusicVideoSceneStart).toHaveBeenCalledWith('mv-2', 's2', 10.042, ownOrigin));
     await waitFor(() => expect(screen.getByLabelText('Start frame').value).toBe('241'));
     await pushSocket('music-video:project:changed', { id: 'mv-2', origin: 'tab-socket' });
@@ -558,10 +563,10 @@ describe('shot edits apply their reply without a project read', () => {
   it('marks a shot done from the reply alone', async () => {
     await asThisTab();
     updateMusicVideoScene.mockImplementation(savedSceneReplies(board));
-    await openProject(board, 'produce');
+    await renderProjectStage(board, 'produce', 's1');
+    const done = await screen.findByRole('checkbox', { name: 'Done', exact: true });
     const loaded = reads();
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 1/ })));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Done', exact: true }));
+    fireEvent.click(done);
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-2', 's1', { shotSheet: { checked: true } }, ownOrigin));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked());
     await settle();
@@ -593,9 +598,10 @@ describe('shot edits apply their reply without a project read', () => {
     await asThisTab();
     const added = { ...first, sceneId: 's3', order: 2, startSec: 14, endSec: 18, label: 'Third' };
     addMusicVideoScene.mockResolvedValue({ ...added, edit: editResult([first, second, added], ['s3'], { updatedAt: '2026-01-01T00:00:01.000Z' }) });
-    await openProject(board, 'produce');
+    await renderProjectStage(board, 'produce');
+    const add = await screen.findByRole('button', { name: /Add scene/ });
     const loaded = reads();
-    fireEvent.click(await screen.findByRole('button', { name: /Add scene/ }));
+    fireEvent.click(add);
     await waitFor(() => expect(addMusicVideoScene).toHaveBeenCalledWith('mv-2', { prompt: '' }, ownOrigin));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Open Shot \d+ · / })).toHaveLength(3));
     await pushSocket('music-video:project:changed', { id: 'mv-2', origin: 'tab-socket' });
@@ -653,10 +659,10 @@ describe('shot edits apply their reply without a project read', () => {
       const retimed = order.map((scene, i) => ({ ...scene, order: i, startSec: board.scenes[i].startSec, endSec: board.scenes[i].endSec }));
       return { edit: editResult(retimed, ids, { updatedAt: '2026-01-01T00:00:02.000Z', project: { productionReadiness: readiness(false) } }) };
     });
-    await openProject(approvedBoard, 'produce');
+    await renderProjectStage(approvedBoard, 'produce', 's1');
+    const later = await screen.findByRole('button', { name: /Move later/ });
     const loaded = reads();
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 1/ })));
-    fireEvent.click(await screen.findByRole('button', { name: /Move later/ }));
+    fireEvent.click(later);
     await waitFor(() => expect(success).toHaveBeenLastCalledWith(expect.stringMatching(/re-approve the storyboard/)));
     fireEvent.click(await findEnabledByRole('button', { name: /Move earlier/ }));
     await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
@@ -677,15 +683,14 @@ describe('shot edits apply their reply without a project read', () => {
     selectMusicVideoSceneTake.mockResolvedValueOnce({ ...chosen, edit: editResult([chosen, second], ['s1', 's2'], { updatedAt: '2026-01-01T00:00:01.000Z' }) });
     const moved = [{ ...chosen, endSec: 10.042 }, { ...second, startSec: 10.042 }];
     moveMusicVideoSceneStart.mockResolvedValue({ scene: moved[1], previous: moved[0], edit: editResult(moved, ['s1', 's2'], { updatedAt: '2026-01-01T00:00:02.000Z' }) });
-    await openProject(takeBoard, 'produce');
-    const loaded = reads();
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 1/ })));
+    await renderProjectStage(takeBoard, 'produce', 's1');
     await showFrames();
+    const loaded = reads();
     const strip = screen.getByRole('list', { name: /Frame takes/ });
     fireEvent.click(within(strip).getByRole('button', { name: /Use/ }));
     await waitFor(() => expect(selectMusicVideoSceneTake).toHaveBeenCalledWith('mv-2', 's1', 't-b', ownOrigin));
     await waitFor(() => expect(within(strip).getAllByText('In use', { selector: 'button > span' })).toHaveLength(1));
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 2/ })));
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start one frame later' }));
     await waitFor(() => expect(moveMusicVideoSceneStart).toHaveBeenCalled());
     await settle();
@@ -696,10 +701,10 @@ describe('shot edits apply their reply without a project read', () => {
     await asThisTab();
     const conflict = Object.assign(new Error('The shot changed'), { status: 409 });
     moveMusicVideoSceneStart.mockRejectedValueOnce(conflict);
-    await openProject(board, 'produce');
+    await renderProjectStage(board, 'produce', 's2');
+    const later = await screen.findByRole('button', { name: 'Start one frame later' });
     const loaded = reads();
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 2/ })));
-    fireEvent.click(screen.getByRole('button', { name: 'Start one frame later' }));
+    fireEvent.click(later);
     await waitFor(() => expect(reads()).toBe(loaded + 1));
     // A reply computed before the record the board already shows is a diff against an older base.
     moveMusicVideoSceneStart.mockResolvedValueOnce({ edit: editResult(board.scenes, ['s2'], { updatedAt: '2025-12-31T00:00:00.000Z' }) });

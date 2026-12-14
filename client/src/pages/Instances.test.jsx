@@ -579,16 +579,18 @@ describe('Instances page connection drawers', () => {
   it('recovers an unavailable snapshot through the drawer and preserves data on refresh failure', async () => {
     getInstances.mockRejectedValueOnce(new Error('Unavailable'));
     renderUI(<MemoryRouter><Instances /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Instance snapshot unavailable');
+    const unavailable = await screen.findByRole('alert');
+    expect(unavailable).toHaveTextContent('Instance snapshot unavailable');
     expect(screen.queryByText('No peers registered yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
     expect(screen.getByText('This instance settings are unavailable until the instance snapshot loads.')).toBeInTheDocument();
     const updatePeers = socket.on.mock.calls.find(([event]) => event === 'instances:peers:updated')[1];
-    act(() => updatePeers([]));
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await act(async () => updatePeers([]));
+    expect(unavailable).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry instance settings' }));
     expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(unavailable).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
     expect(getInstances).toHaveBeenLastCalledWith({ silent: true });
     getInstances.mockRejectedValueOnce(new Error('Refresh failed'));
@@ -596,7 +598,9 @@ describe('Instances page connection drawers', () => {
     await act(async () => connectHandler());
     expect(await screen.findByRole('alert')).toHaveTextContent('Showing last loaded data');
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     getInstances.mockResolvedValueOnce({ self: { name: 'Recovered' }, peers: [], syncStatus: { cursors: {} } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry snapshot' }));
     expect(await screen.findByText('No peers registered yet')).toBeInTheDocument();

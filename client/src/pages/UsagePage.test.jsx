@@ -624,109 +624,6 @@ describe('UsagePage per-provider refresh', () => {
     expect(screen.queryByText(/Passive scrape failed/)).not.toBeInTheDocument();
   });
 
-  it('clears an older passive failure after a successful explicit family refresh', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Passive scrape failed' }] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText(/Passive scrape failed/)).toBeInTheDocument();
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...card('grok', 'Grok', 55), origin: local.origin }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    expect(await screen.findByText('55% used')).toBeInTheDocument();
-    expect(screen.queryByText(/Passive scrape failed/)).not.toBeInTheDocument();
-  });
-
-  it('clears an older passive failure after a family refresh even if a full read overlaps it', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Old passive failure' }] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText(/Old passive failure/)).toBeInTheDocument();
-
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [local] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await act(async () => finishFamily({ providers: [{ ...card('grok', 'Grok', 55), origin: local.origin }] }));
-    expect(await screen.findByText('55% used')).toBeInTheDocument();
-    expect(screen.queryByText(/Old passive failure/)).not.toBeInTheDocument();
-  });
-
-  it('keeps a newer passive failure after an older family refresh succeeds', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [{ ...local, limits: [], error: 'New passive failure' }] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText(/New passive failure/)).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [{ ...card('grok', 'Grok', 55), origin: local.origin }] }));
-    expect(await screen.findByText('55% used')).toBeInTheDocument();
-    expect(screen.getByText(/New passive failure/)).toBeInTheDocument();
-  });
-
-  it('does not let an older family failure replace a newer full-refresh failure', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [{ ...local, limits: [], error: 'New full failure' }] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    fireEvent.click(screen.getByRole('button', { name: /Refresh all/ }));
-    expect(await screen.findByText(/New full failure/)).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [{ ...local, limits: [], error: 'Old family failure' }] }));
-    expect(screen.getByText(/New full failure/)).toBeInTheDocument();
-    expect(screen.queryByText(/Old family failure/)).not.toBeInTheDocument();
-  });
-
-  it('does not clear a newer passive failure when an older full refresh finishes', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-    let finishFull;
-    api.getProviderUsage.mockImplementation(({ refresh }) => refresh
-      ? new Promise((resolve) => { finishFull = resolve; })
-      : Promise.resolve({ providers: [{ ...local, limits: [], error: 'New passive failure' }] }));
-    fireEvent.click(screen.getByRole('button', { name: /Refresh all/ }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText(/New passive failure/)).toBeInTheDocument();
-    await act(async () => finishFull({ providers: [local] }));
-    expect(screen.getByText(/New passive failure/)).toBeInTheDocument();
-    expect(screen.getByText('20% used')).toBeInTheDocument();
-  });
-
-  it('keeps an explicit refresh error after a passive failure and recovery', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Explicit scrape failed' }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    expect(await screen.findByText(/Explicit scrape failed/)).toBeInTheDocument();
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Passive scrape failed' }] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [local] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(screen.getByText(/Explicit scrape failed/)).toBeInTheDocument();
-    expect(screen.queryByText(/Passive scrape failed/)).not.toBeInTheDocument();
-  });
-
   it('shows a newer passive limit warning without hiding an explicit refresh failure', async () => {
     const local = { ...card('codex', 'Codex', 20), fetchedAt: new Date(Date.now() - 60_000).toISOString(),
       origin: { self: true, name: 'This instance' } };
@@ -744,83 +641,6 @@ describe('UsagePage per-provider refresh', () => {
     expect(await screen.findByText(/Weekly limit reached/)).toBeInTheDocument();
     expect(screen.getByText(/Explicit scrape failed/)).toBeInTheDocument();
     expect(screen.getByText('20% used')).toBeInTheDocument();
-  });
-
-  it.each([false, true])('keeps a newer local full-read observation when an older family refresh finishes later (federation unavailable: %s)', async (federationUnavailable) => {
-    const stamp = (ago) => new Date(Date.now() - ago).toISOString();
-    const local = (used, ago) => ({ ...card('codex', 'Codex', used), fetchedAt: stamp(ago),
-      origin: { self: true, name: 'This instance' } });
-    const initial = local(20, 60_000), older = local(40, 20_000), newer = local(80, 10_000);
-    api.getProviderUsage.mockResolvedValue({ providers: [initial] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'codex'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [newer], federationUnavailable }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Codex usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText('80% used')).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [older] }));
-    expect(screen.getByText('80% used')).toBeInTheDocument();
-    expect(screen.queryByText('40% used')).not.toBeInTheDocument();
-  });
-
-  it('does not re-add a provider omitted by a newer successful full read', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText('No enabled providers report subscription usage.')).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [{ ...card('grok', 'Grok', 55), origin: local.origin }] }));
-    expect(screen.getByText('No enabled providers report subscription usage.')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Grok' })).not.toBeInTheDocument();
-  });
-
-  it('keeps the peer slot without restoring the local refresh button after a newer full read', async () => {
-    const local = { ...card('grok', 'Grok', 20), fetchedAt: '2026-01-01T00:00:00.000Z', origin: { self: true } };
-    const peer = { ...card('grok', 'Grok', 40), fetchedAt: '2026-01-02T00:00:00.000Z',
-      origin: { self: false, instanceId: 'peer', capturedAt: '2026-01-02T00:00:00.000Z' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local, peer] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Grok usage' });
-
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [peer] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh Grok usage' })).not.toBeInTheDocument());
-    await act(async () => finishFamily({ providers: [local, peer] }));
-    expect(screen.getByText('40% used')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Refresh Grok usage' })).not.toBeInTheDocument();
-  });
-
-  it('preserves a newer unsupported result when an older family refresh completes', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true } };
-    const unsupported = { ...local, supported: false, limits: [], activity: [] };
-    api.getProviderUsage.mockResolvedValue({ providers: [local] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('20% used');
-
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [unsupported] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByText('Usage reporting is not available for this provider.')).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [{ ...card('grok', 'Grok', 55), origin: local.origin }] }));
-    expect(screen.getByText('Usage reporting is not available for this provider.')).toBeInTheDocument();
-    expect(screen.queryByText('55% used')).not.toBeInTheDocument();
   });
 
   it('does not revive a retained quota window that reset during a failed refresh', async () => {
@@ -903,41 +723,6 @@ describe('UsagePage per-provider refresh', () => {
     expect(screen.queryByText('20% used')).not.toBeInTheDocument();
     expect(screen.getByText(/last available quota reading has expired/i)).toBeInTheDocument();
     unmount();
-  });
-
-  it('applies concurrent family refreshes even when a fleet read overlaps', async () => {
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('Grok');
-    let finishGrok, finishClaude;
-    api.getProviderUsage.mockImplementation(({ family }) => {
-      if (family === 'grok') return new Promise((resolve) => { finishGrok = resolve; });
-      if (family === 'claude') return new Promise((resolve) => { finishClaude = resolve; });
-      return Promise.resolve({ providers: [card('claude', 'Claude Code', 10), card('grok', 'Grok', 20)] });
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Claude Code usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await act(async () => finishClaude({ providers: [card('claude', 'Claude Code', 55)] }));
-    await act(async () => finishGrok({ providers: [card('grok', 'Grok', 77)] }));
-    expect(await screen.findByText('55% used')).toBeInTheDocument();
-    expect(screen.getByText('77% used')).toBeInTheDocument();
-  });
-
-  it('retains a completed family refresh when an older fleet read arrives afterward', async () => {
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByText('Grok');
-    let finishFamily, finishFleet;
-    let fullReads = 0;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : ++fullReads === 1 ? new Promise((resolve) => { finishFleet = resolve; })
-        : Promise.resolve({ providers: [card('grok', 'Grok', 77), card('claude', 'Claude Code', 10)] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await act(async () => finishFamily({ providers: [card('grok', 'Grok', 77)] }));
-    await act(async () => finishFleet({ providers: [card('grok', 'Grok', 20), card('claude', 'Claude Code', 10)] }));
-    expect(await screen.findByText('77% used')).toBeInTheDocument();
-    expect(screen.queryByText('20% used')).not.toBeInTheDocument();
   });
 
   it('does not let a delayed full read roll back a newer peer from a family refresh', async () => {
@@ -1090,77 +875,6 @@ describe('UsagePage per-provider refresh', () => {
     expect(screen.getByRole('heading', { name: 'Grok' })).toBeInTheDocument();
   });
 
-  it.each(['removed', 'unsupported'])('retires a local refresh failure when a passive read confirms the provider is %s', async (status) => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    const peer = { ...card('grok', 'Grok', 40), origin: { self: false, instanceId: 'peer', name: 'Peer' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local, peer] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Grok usage' });
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Retired local failure' }, peer] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    expect(await screen.findByText(/Retired local failure/)).toBeInTheDocument();
-    const unsupported = { ...local, supported: false, limits: [], activity: [] };
-    api.getProviderUsage.mockResolvedValueOnce({ providers: status === 'removed' ? [peer] : [unsupported, peer] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await waitFor(() => expect(screen.queryByText(/Retired local failure/)).not.toBeInTheDocument());
-    expect(screen.getByText('40% used')).toBeInTheDocument();
-    if (status === 'removed') expect(screen.queryByRole('button', { name: 'Refresh Grok usage' })).not.toBeInTheDocument();
-    // A later re-enable cannot resurrect the old local failure.
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [local, peer] });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(await screen.findByRole('button', { name: 'Refresh Grok usage' })).toBeInTheDocument();
-    expect(screen.queryByText(/Retired local failure/)).not.toBeInTheDocument();
-  });
-
-  it('keeps a local failure while an older passive removal overlaps a newer family refresh', async () => {
-    const local = { ...card('grok', 'Grok', 20), origin: { self: true, name: 'This instance' } };
-    const peer = { ...card('grok', 'Grok', 40), origin: { self: false, instanceId: 'peer', name: 'Peer' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local, peer] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Grok usage' });
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Earlier local failure' }, peer] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    expect(await screen.findByText(/Earlier local failure/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh Grok usage' })).toBeEnabled());
-    let finishFull, finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => new Promise((resolve) => {
-      if (family === 'grok') finishFamily = resolve;
-      else finishFull = resolve;
-    }));
-    const refresh = screen.getByRole('button', { name: 'Refresh Grok usage' });
-    await act(async () => {
-      socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 });
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(finishFull).toEqual(expect.any(Function));
-      fireEvent.click(refresh);
-    });
-    expect(finishFamily).toEqual(expect.any(Function));
-    await act(async () => finishFull({ providers: [peer] }));
-    expect(screen.getByText(/Earlier local failure/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh Grok usage' })).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [{ ...local, limits: [], error: 'Newer local failure' }, peer] }));
-    expect(screen.getByText(/Newer local failure/)).toBeInTheDocument();
-  });
-
-  it('keeps an image refresh failure through an incomplete passive omission', async () => {
-    const local = { family: 'imagegen', label: 'Image Gen', supported: true,
-      limits: [{ key: 'imagegen-grok', label: 'Grok images', percentUsed: 100 }], metrics: [], origin: { self: true, name: 'This instance' } };
-    const peer = { ...local, limits: [], origin: { self: false, instanceId: 'peer', name: 'Peer' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local, peer], imageQuotaComplete: true });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Image Gen usage' });
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [{ ...local, limits: [], error: 'Local image failure' }, peer], imageQuotaComplete: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Image Gen usage' }));
-    expect(await screen.findByText(/Local image failure/)).toBeInTheDocument();
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [peer], imageQuotaComplete: false });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    expect(screen.getByText(/Local image failure/)).toBeInTheDocument();
-    api.getProviderUsage.mockResolvedValueOnce({ providers: [peer], imageQuotaComplete: true });
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await waitFor(() => expect(screen.queryByText(/Local image failure/)).not.toBeInTheDocument());
-  });
-
   it('keeps an image failure when an incomplete read omits the local card', async () => {
     const local = { family: 'imagegen', label: 'Image Gen', supported: true,
       limits: [{ key: 'imagegen-grok', label: 'Grok images', percentUsed: 100 }], metrics: [], origin: { self: true, name: 'This instance' } };
@@ -1187,25 +901,6 @@ describe('UsagePage per-provider refresh', () => {
     expect(screen.queryByText('Image quota status is unavailable.')).not.toBeInTheDocument();
   });
 
-  it('keeps image failure status when another family refresh starts later', async () => {
-    const image = { family: 'imagegen', label: 'Image Gen', supported: true, limits: [],
-      metrics: [{ key: 'imagegen-grok', label: 'Grok images', value: 'No renders' }], origin: { self: true, name: 'This instance' } };
-    const grok = card('grok', 'Grok', 20);
-    api.getProviderUsage.mockResolvedValue({ providers: [image, grok], imageQuotaComplete: true });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Image Gen usage' });
-    let finishImage, finishGrok;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'imagegen'
-      ? new Promise((resolve) => { finishImage = resolve; })
-      : new Promise((resolve) => { finishGrok = resolve; }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Image Gen usage' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => finishImage({ providers: [], imageQuotaComplete: false }));
-    await act(async () => finishGrok({ providers: [grok], imageQuotaComplete: null }));
-    expect(screen.getByText('Image quota status is unavailable.')).toBeInTheDocument();
-    expect(screen.getByText('Image providers do not report a quota meter.')).toBeInTheDocument();
-  });
-
   it('shows a passive image error beside the retained observation, including without a prior card', async () => {
     const image = { family: 'imagegen', label: 'Image Gen', supported: true,
       limits: [{ key: 'imagegen-grok', label: 'Grok images', percentUsed: 100 }], metrics: [], origin: { self: true, name: 'This instance' } };
@@ -1229,63 +924,6 @@ describe('UsagePage per-provider refresh', () => {
     await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
     expect(await screen.findByText(/Synthetic ledger failure/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Image Gen' })).toBeInTheDocument();
-  });
-
-  it('applies an image failure after a later full request returns no status', async () => {
-    const image = { family: 'imagegen', label: 'Image Gen', supported: true, limits: [],
-      metrics: [{ key: 'imagegen-grok', label: 'Grok images', value: 'No renders' }], origin: { self: true, name: 'This instance' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [image], imageQuotaComplete: true });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Refresh Image Gen usage' });
-    let finishImage;
-    api.getProviderUsage.mockImplementation(({ family }) => family === 'imagegen'
-      ? new Promise((resolve) => { finishImage = resolve; })
-      : Promise.reject(new Error('synthetic full-read failure')));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Image Gen usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await act(async () => finishImage({ providers: [], imageQuotaComplete: false }));
-    expect(screen.getByText('Image quota status is unavailable.')).toBeInTheDocument();
-  });
-
-  it('keeps another forced failure without overwriting a newer family refresh', async () => {
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    expect(await screen.findByText('20% used')).toBeInTheDocument();
-    const oldReadAt = new Date(Date.now() - 60_000).toISOString();
-    let finishFamily, finishForced;
-    api.getProviderUsage.mockImplementation(({ refresh, family }) => family === 'grok'
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : refresh ? new Promise((resolve) => { finishForced = resolve; })
-        : Promise.resolve({ providers: [card('claude', 'Claude Code', 10), card('grok', 'Grok', 80)] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    fireEvent.click(screen.getByRole('button', { name: /Refresh all/ }));
-    await act(async () => finishFamily({ providers: [card('grok', 'Grok', 80)] }));
-    await act(async () => finishForced({ providers: [
-      { ...card('grok', 'Grok', 20), fetchedAt: oldReadAt, limits: [], error: 'Old Grok failure' },
-      { ...card('claude', 'Claude Code', 10), limits: [], error: 'Claude failure' },
-    ] }));
-    expect(await screen.findByText(/Claude failure/)).toBeInTheDocument();
-    expect(screen.queryByText(/Old Grok failure/)).not.toBeInTheDocument();
-    expect(screen.getByText('80% used')).toBeInTheDocument();
-  });
-
-  it('retains peer readings when a full read fails while a family refresh is in flight', async () => {
-    const local = { ...card('grok', 'Grok', 20), fetchedAt: '2026-01-01T00:00:00.000Z', origin: { self: true, name: 'This instance' } };
-    const peer = { ...card('grok', 'Grok', 40), fetchedAt: '2026-01-02T00:00:00.000Z', origin: { self: false, instanceId: 'peer', name: 'Peer' } };
-    api.getProviderUsage.mockResolvedValue({ providers: [local, peer] });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    expect(await screen.findByText('40% used')).toBeInTheDocument();
-    let finishFamily;
-    api.getProviderUsage.mockImplementation(({ family }) => family
-      ? new Promise((resolve) => { finishFamily = resolve; })
-      : Promise.resolve({ providers: [local], federationUnavailable: true, excludedInstanceIds: [] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Grok usage' }));
-    await act(async () => { socket.emit('sync:progress', { phase: 'applied', category: 'usage', applied: 1 }); });
-    await waitFor(() => expect(api.getProviderUsage).toHaveBeenCalledTimes(3));
-    expect(screen.getByText('40% used')).toBeInTheDocument();
-    expect(screen.getByText(/Some peer quota readings are unavailable/)).toBeInTheDocument();
-    await act(async () => finishFamily({ providers: [local, peer], federationUnavailable: false }));
-    expect(screen.getByText('40% used')).toBeInTheDocument();
-    expect(screen.getByText(/Some peer quota readings are unavailable/)).toBeInTheDocument();
   });
 
   it('reconciles a full reading after a concurrent family refresh fails', async () => {

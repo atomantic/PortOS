@@ -35,6 +35,7 @@ describe.skipIf(!chrome)('confirmation layout inside a glass card', () => {
               import ConfirmModal from '/src/components/ui/ConfirmModal.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';
+              import '/src/styles/themes/glass.css';
 
               const theme = THEMES['lumen-glass'];
               document.documentElement.dataset.portTheme = 'lumen-glass';

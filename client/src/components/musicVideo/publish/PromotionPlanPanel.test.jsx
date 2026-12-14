@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
 }));
@@ -11,7 +11,7 @@ vi.mock('../../../services/apiMusicVideo.js', () => ({
   planMusicVideoPromotion: vi.fn(),
 }));
 
-import { getActiveProvider } from '../../../services/apiProviders.js';
+import { getActiveProvider } from '../../../services/apiDefaultModel.js';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
 import PromotionPlanPanel from './PromotionPlanPanel.jsx';
 

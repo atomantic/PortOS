@@ -497,12 +497,33 @@ describe('host-control socket events need operator authority (#8708)', () => {
     client.emit('fleet-host:subscribe');
     expect(await fleetHostRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
 
-    // Read-only subscriptions stay open, and the refusals did not disconnect.
+    const cosRefused = waitFor(client, 'cos:subscribe:error');
+    client.emit('cos:subscribe');
+    expect(await cosRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+
+    // Other read-only subscriptions stay open after the host-control refusals.
+    const subscribed = waitFor(client, 'notifications:subscribed');
+    client.emit('notifications:subscribe');
+    await subscribed;
+    expect(client.connected).toBe(true);
+    expect(reached).toEqual([]);
+  });
+
+  it('auth off: a paired relay keeps its scoped CoS subscription', async () => {
+    instanceRegistry.data.peers = [{ id: 'peer-record', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+
+    await startServer();
+    const client = connectClient({
+      ...REMOTE_VIA_DEV_PROXY,
+      [PEER_INSTANCE_HEADER]: PEER_ID,
+      [PEER_AUTH_HEADER]: derivePeerAuthToken(PAIR_SECRET, PEER_ID),
+    });
+    await waitFor(client, 'connect');
     const subscribed = waitFor(client, 'cos:subscribed');
     client.emit('cos:subscribe');
     await subscribed;
     expect(client.connected).toBe(true);
-    expect(reached).toEqual([]);
   });
 
   it('auth off: a local caller can subscribe to voice readiness', async () => {

@@ -2,6 +2,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { findFfmpeg, runFfmpegProcess } from './ffmpeg.js';
 
 // ffmpeg double: like the real binary it opens its output path and writes
 // THROUGH a symlink there; the last argument is the output file.
@@ -78,6 +79,27 @@ describe('measureWavAudio', () => {
 });
 
 describe('writeWavAudioFile OGG staging (#10894)', () => {
+  it('requires libvorbis discovery and bounds the encode process', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
+    tmpRoots.push(root);
+    await writeWavAudioFile(wav({ samples: stereoTone(480, 0.25) }), root, 'bounded');
+    expect(findFfmpeg).toHaveBeenCalledWith({ requiredEncoder: 'libvorbis' });
+    expect(runFfmpegProcess).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 60_000 }));
+  });
+
+  it('keeps a clean WAV when no libvorbis encoder is available', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
+    tmpRoots.push(root);
+    vi.mocked(findFfmpeg).mockResolvedValueOnce(null);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const name = await writeWavAudioFile(wav({ samples: stereoTone(480, 0.25) }), root, 'fallback');
+    expect(name).toBe('fallback.wav');
+    expect(await readFile(join(root, name))).toEqual(expect.any(Buffer));
+    expect(runFfmpegProcess).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it('replaces a leaf symlink at the OGG destination instead of encoding through it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wav-ogg-'));
     tmpRoots.push(root);

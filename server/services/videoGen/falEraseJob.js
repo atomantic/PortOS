@@ -10,28 +10,19 @@
  */
 
 import { existsSync } from 'fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { chmod, mkdir, writeFile } from 'fs/promises';
 import { randomUUID } from 'crypto';
-import { extname, join } from 'path';
-import { tmpdir } from 'os';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
+import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import {
-  generateThumbnail, probeVideoDuration, probeVideoStreamInfo, safeUnder, stripMediaContainerMetadata,
-} from '../../lib/ffmpeg.js';
+import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
 import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { getSettings } from '../settings.js';
-import {
-  awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
-  hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
-} from '../falQueue.js';
-import { autoDeleteHostedCopy } from '../hostedRenderRemoteDelete.js';
+import { resolveFalApiKey } from '../falQueue.js';
 import { videoGenEvents } from './events.js';
-import { getHistoryItem, mutateVideoHistory } from './history.js';
+import { createFalDerivedVideoJob } from './falDerivedVideoJob.js';
+import { getHistoryItem } from './history.js';
 import { removeOwnedUpscaleFile, resolveUpscaleMusicVideo } from './upscaleJobHelpers.js';
 import { extractSegmentVideo, finalizeEraseOutput, renderMaskVideo } from './eraseFfmpeg.js';
 import {
@@ -41,9 +32,6 @@ import {
   snapVoidFrameCount,
 } from './erasePlan.js';
 
-const FAL_ERASE_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
-const FAL_ERASE_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
-const FAL_ERASE_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const eraseStagingDir = () => join(PATHS.videos, '.erase-staging');
 
@@ -210,74 +198,27 @@ export async function enqueueFalVideoErase(historyId, {
   }
 }
 
-async function publishErasedVideo({
-  jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-  isCanceled, buildFields, formatSuccessLog,
-}) {
-  const assertActive = () => {
-    if (isCanceled()) throw new ServerError('Erase canceled', { status: 499, code: 'ERASE_CANCELED' });
-  };
-  let admitted = false;
-  let result;
-  try {
-    result = await withBackupAssetPublication(async () => {
-      admitted = true;
-      try {
-        assertActive();
-        const [measured, duration] = await Promise.all([
-          probeVideoStreamInfo(deliverablePath),
-          probeVideoDuration(deliverablePath),
-        ]);
-        const thumbnail = await generateThumbnail(deliverablePath, newId);
-        assertActive();
-        const attribution = musicVideo?.projectId
-          ? { projectId: musicVideo.projectId, ...(musicVideo.sceneId ? { sceneId: musicVideo.sceneId } : {}) }
-          : item.musicVideo;
-        const row = {
-          ...omitDerivedRenderFields(item),
-          ...buildFields(measured),
-          id: newId,
-          filename: newFilename,
-          thumbnail,
-          createdAt: new Date().toISOString(),
-          erasedFrom: item.id,
-          duration,
-          durationSec: duration,
-          ...(attribution ? { musicVideo: attribution } : {}),
-          hidden: false,
-          ...renderTimingFields(renderStartedAtMs),
-        };
-        await mutateVideoHistory((rows) => { rows.unshift(row); return rows; });
-        return row;
-      } catch (error) {
-        await removeOwnedUpscaleFile(jobId, deliverablePath);
-        await removeOwnedUpscaleFile(jobId, join(PATHS.videoThumbnails, `${newId}.jpg`));
-        throw error;
-      }
-    }, {
-      timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
-      onWait: () => {
-        console.log(`⏸️ Video erase [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
-        videoGenEvents.emit('activity', { generationId: jobId });
-      },
-    });
-  } catch (error) {
-    if (!admitted) await removeOwnedUpscaleFile(jobId, deliverablePath);
-    throw error;
-  }
-  console.log(formatSuccessLog(result));
-  return result;
-}
-
 /** Queue worker invoked by `mediaJobQueue` for `kind: 'video-erase', mode: 'fal'`. */
-async function eraseVideo({ jobId, params, signal, emitProgress }) {
+const eraseVideo = createFalDerivedVideoJob({
+  tempPrefix: 'portos-fal-erase-',
+  missingKeyMessage: 'Configure FAL_KEY in Settings → Credentials to use fal.ai video object removal.',
+  publication: {
+    relationField: 'erasedFrom',
+    logLabel: 'Video erase',
+    cancelMessage: 'Erase canceled',
+    cancelCode: 'ERASE_CANCELED',
+  },
+  stagedFile: ({ maskFilename }) => maskFilename ? safeUnder(eraseStagingDir(), maskFilename) : null,
+}, async ({
+  jobId, params, signal, emitProgress, stagedPath: stagedMaskPath,
+  activity, assertNotAborted, ensureJobTmpDir, uploadVideo, renderVideo, finalizeAndPublish,
+}) => {
   const {
     historyId,
     sourceFilename,
     eraseMethod = DEFAULT_ERASE_METHOD,
     erasePrompt = null,
     maskPrompt = null,
-    maskFilename = null,
     keypoints = null,
     startSec = null,
     endSec = null,
@@ -287,270 +228,160 @@ async function eraseVideo({ jobId, params, signal, emitProgress }) {
     musicVideo = null,
   } = params;
 
-  const stagedMaskPath = maskFilename ? safeUnder(eraseStagingDir(), maskFilename) : null;
-  const entry = createFalRequestEntry(null, signal);
-  const cancelRemote = () => { void cancelFalRequest(entry); };
-  signal.addEventListener('abort', cancelRemote, { once: true });
-  const renderStartedAtMs = Date.now();
-  const scratch = [];
-  if (stagedMaskPath) scratch.push(stagedMaskPath);
-  let jobTmpDir = null;
-  const ensureJobTmpDir = async () => {
-    if (!jobTmpDir) {
-      jobTmpDir = await mkdtemp(join(tmpdir(), 'portos-fal-erase-'));
-      await chmod(jobTmpDir, 0o700);
-    }
-    return jobTmpDir;
-  };
-  let unpublishedPath = null;
+  const { item, sourcePath } = await resolveEraseSource(historyId, sourceFilename);
+  assertNotAborted();
+  const source = await probeEraseSource(sourcePath);
+  assertNotAborted();
+  const hasMask = Boolean(stagedMaskPath && existsSync(stagedMaskPath));
+  // A requested mask that is gone (cleaned up after an earlier failure) must
+  // not silently degrade to a maskless paid request.
+  if (stagedMaskPath && !hasMask) {
+    throw new ServerError('The staged erase mask is no longer available — re-submit the erase with the mask attached', { status: 409, code: 'ERASE_MASK_MISSING' });
+  }
+  const hasKeypoints = Array.isArray(keypoints) && keypoints.length > 0;
+  const plan = buildFalErasePlan({
+    source,
+    method: eraseMethod,
+    startSec,
+    endSec,
+    hasMask,
+    hasKeypoints,
+    enablePass2Refinement,
+    falReady: true,
+  });
+  if (plan.blocker) {
+    throw new ServerError(plan.blocker.message, { status: plan.blocker.status, code: plan.blocker.code });
+  }
 
-  const assertNotAborted = () => {
-    if (signal.aborted) throw new ServerError('Erase canceled', { status: 499, code: 'ERASE_CANCELED' });
-  };
+  // Never bill fal.ai for a request that names nothing to erase (Bria would
+  // send an empty prompt; VOID would buy an auto-mask from an empty prompt).
+  if (!hasMask && !hasKeypoints && !erasePrompt && !maskPrompt) {
+    throw new ServerError('Select a mask, keypoints or a prompt describing what to erase', { status: 400, code: 'ERASE_TARGET_MISSING' });
+  }
 
-  try {
-    const settings = await getSettings();
-    assertNotAborted();
-    const apiKey = resolveFalApiKey(settings);
-    if (!apiKey) {
-      throw new ServerError('Configure FAL_KEY in Settings → Credentials to use fal.ai video object removal.', {
-        status: 400,
-        code: 'FAL_KEY_MISSING',
-      });
-    }
-    entry.apiKey = apiKey;
-
-    const { item, sourcePath } = await resolveEraseSource(historyId, sourceFilename);
-    assertNotAborted();
-    const source = await probeEraseSource(sourcePath);
-    assertNotAborted();
-    const hasMask = Boolean(stagedMaskPath && existsSync(stagedMaskPath));
-    const hasKeypoints = Array.isArray(keypoints) && keypoints.length > 0;
-    const plan = buildFalErasePlan({
-      source,
-      method: eraseMethod,
-      startSec,
-      endSec,
-      hasMask,
-      hasKeypoints,
-      enablePass2Refinement,
-      falReady: true,
-    });
-    if (plan.blocker) {
-      throw new ServerError(plan.blocker.message, { status: plan.blocker.status, code: plan.blocker.code });
-    }
-
-    const { segment, falModelId } = plan;
-    let uploadVideoPath = sourcePath;
-    if (segment.isPartial) {
-      emitProgress({ progress: 0.05, message: 'Extracting selected clip window…' });
-      const segPath = join(await ensureJobTmpDir(), `seg-${jobId}.mp4`);
-      const extracted = await extractSegmentVideo(sourcePath, segPath, {
-        startFrame: segment.startFrame,
-        frameCount: segment.frameCount,
-        signal,
-      });
-      assertNotAborted();
-      if (!extracted.ok) {
-        throw new ServerError(`Failed to extract clip window: ${extracted.reason}`, { status: 500, code: 'ERASE_EXTRACT_FAILED' });
-      }
-      uploadVideoPath = segPath;
-    }
-
-    let maskVideoUrl = null;
-    if (hasMask) {
-      emitProgress({ progress: 0.1, message: 'Rendering mask video…' });
-      const maskVideoPath = join(await ensureJobTmpDir(), `mask-${jobId}.mp4`);
-      const renderedMask = await renderMaskVideo(stagedMaskPath, maskVideoPath, {
-        width: source.width,
-        height: source.height,
-        fps: source.fps,
-        frameCount: segment.frameCount,
-        // VOID expects 0=remove, 255=keep; Bria expects 255=erase, 0=keep.
-        invert: eraseMethod === 'fal-void',
-        signal,
-      });
-      assertNotAborted();
-      if (!renderedMask.ok) {
-        throw new ServerError(`Failed to render mask video: ${renderedMask.reason}`, { status: 500, code: 'ERASE_MASK_FAILED' });
-      }
-      const maskBytes = await readFile(maskVideoPath, { signal });
-      assertNotAborted();
-      maskVideoUrl = await hostFalDataUri({
-        apiKey,
-        dataUri: `data:video/mp4;base64,${maskBytes.toString('base64')}`,
-        fileName: `erase-mask-${historyId.slice(0, 8)}`,
-        signal,
-      });
-      assertNotAborted();
-    }
-
-    console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
-    emitProgress({ progress: 0.15, message: 'Uploading clip to fal.ai…' });
-    videoGenEvents.emit('activity', { generationId: jobId });
-
-    let videoBytes;
-    let videoMime = 'video/mp4';
-    if (segment.isPartial) {
-      videoBytes = await readFile(uploadVideoPath, { signal });
-    } else {
-      const stripDir = await mkdtemp(join(tmpdir(), 'portos-fal-erase-strip-'));
-      await chmod(stripDir, 0o700);
-      try {
-        const ext = extname(sourcePath).toLowerCase() === '.mov' ? '.mov' : '.mp4';
-        videoMime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
-        const strippedPath = join(stripDir, `upload${ext}`);
-        await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal });
-        assertNotAborted();
-        videoBytes = await readFile(strippedPath, { signal });
-      } finally {
-        await rm(stripDir, { recursive: true, force: true }).catch(() => {});
-      }
-    }
-    assertNotAborted();
-    const videoUrl = await hostFalDataUri({
-      apiKey,
-      dataUri: `data:${videoMime};base64,${videoBytes.toString('base64')}`,
-      fileName: `erase-src-${historyId.slice(0, 8)}`,
+  const { segment, falModelId } = plan;
+  let uploadVideoPath = sourcePath;
+  if (segment.isPartial) {
+    emitProgress({ progress: 0.05, message: 'Extracting selected clip window…' });
+    const segPath = join(await ensureJobTmpDir(), `seg-${jobId}.mp4`);
+    const extracted = await extractSegmentVideo(sourcePath, segPath, {
+      startFrame: segment.startFrame,
+      frameCount: segment.frameCount,
       signal,
     });
     assertNotAborted();
-
-    const falBody = eraseMethod === 'fal-bria'
-      ? {
-        video_url: videoUrl,
-        auto_trim: false,
-        preserve_audio: false,
-        ...(maskVideoUrl
-          ? { mask_video_url: maskVideoUrl }
-          : hasKeypoints
-            ? { keypoints: keypoints.map(formatBriaKeypoint) }
-            : { prompt: erasePrompt || maskPrompt || '' }),
-      }
-      : {
-        video_url: videoUrl,
-        prompt: erasePrompt || 'Clean natural background continuing the surrounding scene seamlessly',
-        ...(maskVideoUrl ? { quad_mask_video_url: maskVideoUrl } : { mask_prompt: maskPrompt || '' }),
-        enable_pass2_refinement: Boolean(enablePass2Refinement),
-        num_frames: snapVoidFrameCount(segment.frameCount),
-      };
-
-    const receipt = await submitFalRequest({
-      apiKey,
-      modelId: falModelId,
-      body: falBody,
-      signal,
-    });
-    entry.cancelUrl = receipt.cancel_url;
-    assertNotAborted();
-
-    const providerName = eraseMethod === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting';
-    const completion = await awaitFalCompletion({
-      entry,
-      statusUrl: receipt.status_url,
-      apiKey,
-      timeoutMs: FAL_ERASE_RENDER_TIMEOUT_MS,
-      queueTimeoutMs: FAL_ERASE_QUEUE_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => {
-        const label = status === 'IN_QUEUE' ? `Queued on fal.ai ${providerName}…` : `Erasing on fal.ai ${providerName}…`;
-        emitProgress({ progress: status === 'IN_QUEUE' ? 0.25 : 0.55, message: label });
-      },
-    });
-    if (completion.outcome === 'canceled') {
-      throw new ServerError('Erase canceled', { status: 499, code: 'ERASE_CANCELED' });
+    if (!extracted.ok) {
+      throw new ServerError(`Failed to extract clip window: ${extracted.reason}`, { status: 500, code: 'ERASE_EXTRACT_FAILED' });
     }
-    if (completion.outcome !== 'completed') {
-      throw new ServerError(completion.reason || `fal.ai ${providerName} failed`, { status: 502, code: 'FAL_ERASE_FAILED' });
-    }
+    uploadVideoPath = segPath;
+  }
 
-    emitProgress({ progress: 0.82, message: 'Downloading erased clip…' });
-    const deadline = Date.now() + FAL_ERASE_DOWNLOAD_TIMEOUT_MS;
-    const payload = await readCompletedFalResult(receipt.response_url, {
-      apiKey,
-      signal,
-      deadline,
-      label: `${providerName} result retrieval`,
-    });
-    const outUrl = payload?.video?.url || payload?.output?.url || payload?.url;
-    if (typeof outUrl !== 'string' || !outUrl) {
-      throw new ServerError(`fal.ai ${providerName} returned no output video URL`, { status: 502, code: 'FAL_ERASE_FAILED' });
-    }
-
-    const rawBytes = await readCompletedFalResult(outUrl, {
-      signal,
-      deadline,
-      binary: true,
-      binaryTimeoutMs: FAL_ERASE_DOWNLOAD_TIMEOUT_MS,
-      label: `${providerName} video download`,
-    });
-    const rawPath = join(await ensureJobTmpDir(), `erased-${jobId}.mp4`);
-    await writeFile(rawPath, Buffer.from(rawBytes), { mode: 0o600 });
-
-    emitProgress({ progress: 0.9, message: 'Compositing and finalizing clip…' });
-    const newId = randomUUID();
-    const newFilename = `${newId}.mp4`;
-    const deliverablePath = join(PATHS.videos, newFilename);
-    unpublishedPath = deliverablePath;
-
-    const finalized = await finalizeEraseOutput({
-      sourcePath,
-      erasedPath: rawPath,
-      maskPngPath: hasMask ? stagedMaskPath : null,
-      outPath: deliverablePath,
+  let maskVideoUrl = null;
+  if (hasMask) {
+    emitProgress({ progress: 0.1, message: 'Rendering mask video…' });
+    const maskVideoPath = join(await ensureJobTmpDir(), `mask-${jobId}.mp4`);
+    const renderedMask = await renderMaskVideo(stagedMaskPath, maskVideoPath, {
       width: source.width,
       height: source.height,
       fps: source.fps,
-      totalFrames: segment.totalFrames,
-      startFrame: segment.startFrame,
-      segmentFrames: segment.frameCount,
-      compositeMaskOnly: Boolean(compositeMaskOnly && hasMask),
-      featherPx,
+      frameCount: segment.frameCount,
+      // VOID expects 0=remove, 255=keep; Bria expects 255=erase, 0=keep.
+      invert: eraseMethod === 'fal-void',
       signal,
     });
-    if (!finalized.ok) {
-      throw new ServerError(`Failed to finish the erased clip: ${finalized.reason}`, { status: 500, code: 'ERASE_COMPOSITE_FAILED' });
+    assertNotAborted();
+    if (!renderedMask.ok) {
+      throw new ServerError(`Failed to render mask video: ${renderedMask.reason}`, { status: 500, code: 'ERASE_MASK_FAILED' });
     }
-
-    unpublishedPath = null;
-    const result = await publishErasedVideo({
-      jobId,
-      newId,
-      newFilename,
-      deliverablePath,
-      item,
-      musicVideo,
-      renderStartedAtMs,
-      isCanceled: () => signal.aborted,
-      buildFields: (measured) => ({
-        modelId: plan.historyModelId,
-        width: measured.width ?? source.width,
-        height: measured.height ?? source.height,
-        fps: measured.fps ?? source.fps,
-        numFrames: measured.frameCount ?? segment.totalFrames,
-        estimatedCostUsd: plan.estimatedCostUsd,
-        falRequestId: receipt.request_id,
-        eraseMethod,
-        eraseRange: segment.isPartial ? { startSec: segment.startSec, endSec: segment.endSec } : null,
-        eraseCompositeMaskOnly: Boolean(compositeMaskOnly && hasMask),
-        prompt: erasedPromptLabel(item.prompt, { method: eraseMethod, maskPrompt, prompt: erasePrompt }),
-      }),
-      formatSuccessLog: (row) => `✅ Erased [${newId.slice(0, 8)}] on ${eraseMethod}: ${newFilename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
+    maskVideoUrl = await uploadVideo(maskVideoPath, {
+      generated: true,
+      fileName: `erase-mask-${historyId.slice(0, 8)}`,
     });
-    if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
-    return result;
-  } catch (err) {
-    await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
-      await cancelFalRequest(entry);
-    }
-    throw err;
-  } finally {
-    signal.removeEventListener('abort', cancelRemote);
-    for (const path of scratch) await removeOwnedUpscaleFile(jobId, path);
-    if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
   }
-}
+
+  console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
+  emitProgress({ progress: 0.15, message: 'Uploading clip to fal.ai…' });
+  activity();
+
+  const videoUrl = await uploadVideo(uploadVideoPath, {
+    generated: segment.isPartial,
+    fileName: `erase-src-${historyId.slice(0, 8)}`,
+  });
+
+  const falBody = eraseMethod === 'fal-bria'
+    ? {
+      video_url: videoUrl,
+      auto_trim: false,
+      preserve_audio: false,
+      ...(maskVideoUrl
+        ? { mask_video_url: maskVideoUrl }
+        : hasKeypoints
+          ? { keypoints: keypoints.map(formatBriaKeypoint) }
+          : { prompt: erasePrompt || maskPrompt || '' }),
+    }
+    : {
+      video_url: videoUrl,
+      prompt: erasePrompt || 'Clean natural background continuing the surrounding scene seamlessly',
+      ...(maskVideoUrl ? { quad_mask_video_url: maskVideoUrl } : { mask_prompt: maskPrompt || '' }),
+      enable_pass2_refinement: Boolean(enablePass2Refinement),
+      num_frames: snapVoidFrameCount(segment.frameCount),
+    };
+
+  const providerName = eraseMethod === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting';
+  const { rawPath, requestId } = await renderVideo({
+    modelId: falModelId,
+    body: falBody,
+    providerName,
+    failureMessage: `fal.ai ${providerName} failed`,
+    failureCode: 'FAL_ERASE_FAILED',
+    outputName: `erased-${jobId}.mp4`,
+    onStatus: (status) => {
+      const label = status === 'IN_QUEUE' ? `Queued on fal.ai ${providerName}…` : `Erasing on fal.ai ${providerName}…`;
+      emitProgress({ progress: status === 'IN_QUEUE' ? 0.25 : 0.55, message: label });
+    },
+    onDownload: () => emitProgress({ progress: 0.82, message: 'Downloading erased clip…' }),
+  });
+
+  emitProgress({ progress: 0.9, message: 'Compositing and finalizing clip…' });
+  return finalizeAndPublish({
+    item,
+    musicVideo,
+    finalize: async (deliverablePath) => {
+      const finalized = await finalizeEraseOutput({
+        sourcePath,
+        erasedPath: rawPath,
+        maskPngPath: hasMask ? stagedMaskPath : null,
+        outPath: deliverablePath,
+        width: source.width,
+        height: source.height,
+        fps: source.fps,
+        totalFrames: segment.totalFrames,
+        startFrame: segment.startFrame,
+        segmentFrames: segment.frameCount,
+        compositeMaskOnly: Boolean(compositeMaskOnly && hasMask),
+        featherPx,
+        signal,
+      });
+      if (!finalized.ok) {
+        throw new ServerError(`Failed to finish the erased clip: ${finalized.reason}`, { status: 500, code: 'ERASE_COMPOSITE_FAILED' });
+      }
+    },
+    buildFields: (measured) => ({
+      modelId: plan.historyModelId,
+      width: measured.width ?? source.width,
+      height: measured.height ?? source.height,
+      fps: measured.fps ?? source.fps,
+      numFrames: measured.frameCount ?? segment.totalFrames,
+      estimatedCostUsd: plan.estimatedCostUsd,
+      falRequestId: requestId,
+      eraseMethod,
+      eraseRange: segment.isPartial ? { startSec: segment.startSec, endSec: segment.endSec } : null,
+      eraseCompositeMaskOnly: Boolean(compositeMaskOnly && hasMask),
+      prompt: erasedPromptLabel(item.prompt, { method: eraseMethod, maskPrompt, prompt: erasePrompt }),
+    }),
+    formatSuccessLog: (row) => `✅ Erased [${row.id.slice(0, 8)}] on ${eraseMethod}: ${row.filename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
+  });
+});
 
 const runner = createDerivedJobRunner({
   label: 'Video erase',

@@ -67,6 +67,7 @@ describe('TaskConfigDrawer tabbed layout', () => {
 
   it('shows all three section tabs with stage/app counts when both are present', () => {
     renderDrawer();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Stage config/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Global defaults/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Per-app options/ })).toBeInTheDocument();

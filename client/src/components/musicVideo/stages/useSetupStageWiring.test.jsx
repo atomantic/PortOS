@@ -282,12 +282,13 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/create111', { silent: true }));
 
     fireEvent.change(editInput, { target: { value: 'https://youtu.be/edit222' } });
-    fireEvent.click(within(editInput.closest('div')).getByRole('button', { name: /Import/i }));
+    expect(editInput.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.keyDown(editInput, { key: 'Enter' });
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/edit222', { silent: true }));
 
     // Both slots must independently show themselves as in-flight — a shared
     // slot would have the second kickoff silently take over the first's spot.
-    const cancelBtns = screen.getAllByRole('button', { name: /%$/ });
+    const cancelBtns = screen.getAllByText(/\d+%$/, { selector: 'button' });
     expect(cancelBtns).toHaveLength(2);
 
     // Completing the EDIT job must attach to the project without disturbing
