@@ -13,15 +13,15 @@ const saved = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock('../../lib/downloadBlob.js', () => saved);
 
 const sheet = { id: 'mvd-sheet', kind: 'cast-sets', title: 'Cast & Sets — Example', version: 3, status: 'pending', mimeType: 'text/html', updatedAt: '2026-01-01T00:00:00Z' };
-const other = { id: 'mvd-other', kind: 'treatment', title: 'Treatment', version: 1, status: 'pending', mimeType: 'text/html', updatedAt: '2026-01-02T00:00:00Z' };
+const other = { id: 'mvd-other', kind: 'treatment', title: 'Treatment', version: 1, notes: [{ id: 'n1' }], status: 'pending', mimeType: 'text/html', updatedAt: '2026-01-02T00:00:00Z' };
 
 describe('DevArtifactsPanel review badge', () => {
   // A version saved after the stage approved it must not read as awaiting review.
   it('shows the approved Cast & Sets sheet as Approved even when its latest version is pending', () => {
     const project = { id: 'mv-example', devArtifacts: [sheet, other], castAndSets: { status: 'approved', artifactId: sheet.id } };
     render(<DevArtifactsPanel project={project} busy={false} onOpen={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /Open Cast & Sets/ }).textContent).toContain('Approved');
-    expect(screen.getByRole('button', { name: /Open Treatment/ }).textContent).toContain('Pending review');
+    expect(screen.getByRole('button', { name: /Open Cast & Sets.*Cast & Sets · v3 Approved/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Open Treatment.*v1 1 open note Pending review/ })).toBeTruthy();
   });
 
   it('keeps the sheet pending while its check-in is still in review', () => {

@@ -89,14 +89,13 @@ export default function DevArtifactsPanel({
             return (
               <li key={artifact.id} className="min-w-0 rounded border border-port-border p-2">
                 <button type="button" onClick={() => onOpen(artifact.id)}
-                  className="w-full min-w-0 space-y-1 text-left min-h-[44px] hover:bg-port-bg/60 rounded"
-                  aria-label={`Open ${artifact.title} v${artifact.version}`}>
+                  className="w-full min-w-0 space-y-1 text-left min-h-[44px] hover:bg-port-bg/60 rounded">
                   <span className="flex aspect-video items-center justify-center overflow-hidden rounded bg-port-bg">
                     {artifact.mimeType?.startsWith('image/') ? <img loading="lazy" src={musicVideoDevArtifactFileUrl(project.id, artifact.id, artifact.version)} alt="" className="h-full w-full object-cover" />
                       : artifact.mimeType === 'video/mp4' ? <VideoArtifactThumbnail src={musicVideoDevArtifactFileUrl(project.id, artifact.id, artifact.version)} className="h-full w-full" />
                         : <Icon size={28} className="text-port-text-muted" aria-hidden="true" />}
                   </span>
-                  <span className="block text-sm min-w-0 truncate" title={artifact.title}>{artifact.title}</span>
+                  <span className="block text-sm min-w-0 truncate" title={artifact.title}><span className="sr-only">Open </span>{artifact.title}</span>
                   <span className="text-[11px] text-port-text-muted">{DEV_ARTIFACT_KIND_LABELS[artifact.kind] || artifact.kind} · v{artifact.version}</span>
                   {open > 0 && <Pill size="xs" tone="accent">{open} open note{open === 1 ? '' : 's'}</Pill>}
                   <Pill size="xs" tone={status.tone}>{status.label}</Pill>
