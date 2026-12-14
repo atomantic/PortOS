@@ -1969,3 +1969,60 @@ describe('host-control on runtime-probing Eidoverse GET routes (#21365)', () => 
     }
   });
 });
+
+describe('host-control on Persistent Mind and CoS agent read routes (#23091)', () => {
+  const GATED = [
+    '/api/cos/mind', '/api/cos/mind/stream', '/api/cos/mind/context', '/api/cos/mind/journal',
+    '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
+    '/api/cos/mind/maintainer', '/api/cos/mind/maintainer/watchdog', '/api/cos/mind/reflection',
+    '/api/cos/agents/agent-001', '/api/cos/agents/agent-001/prompt',
+  ];
+  const buildApp = async ({ remoteAddress = '127.0.0.1' } = {}) => {
+    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress, configurable: true });
+      next();
+    });
+    app.use(authGate);
+    app.use(hostControlRouteGate);
+    app.get('/api/cos/*splat', (req, res) => res.json({ path: req.path, authenticated: req.portosAuthContext?.authenticated === true }));
+    return app;
+  };
+  const send = (app, path, headers = {}) => Object.entries(headers).reduce(
+    (r, [k, v]) => r.set(k, v),
+    request(app).get(path),
+  );
+
+  it('refuses a remote caller and a managed-untrusted credential on a password-free install, admits a direct loopback operator', async () => {
+    const remote = await buildApp({ remoteAddress: '100.64.0.5' });
+    const local = await buildApp();
+    for (const path of GATED) {
+      const refused = await send(remote, path, { host: 'portos.tailnet.ts.net' });
+      expect(refused.status, path).toBe(403);
+      expect(refused.body.code, path).toBe('HOST_CONTROL_FORBIDDEN');
+      const mu = await send(local, path, { host: 'localhost:5555', authorization: 'Bearer mu1_example' });
+      expect(mu.status, `${path} mu1`).toBe(403);
+      expect((await send(local, path, { host: 'localhost:5555' })).status, `${path} local`).toBe(200);
+    }
+  });
+
+  it('on a password-protected install admits sessions and agent tokens, and a bare loopback caller only the three status paths', async () => {
+    const auth = await import('./auth.js');
+    await auth.setPassword({ newPassword: 'correct-horse' });
+    const { token } = await auth.createSession();
+    const local = await buildApp();
+    const statusPaths = ['/api/cos/mind', '/api/cos/mind/runtime', '/api/cos/mind/visibility'];
+    for (const path of GATED) {
+      const bare = await send(local, path, { host: 'localhost:5555' });
+      expect(bare.status, `${path} bare`).toBe(statusPaths.includes(path) ? 200 : 401);
+      const authed = await send(local, path, { host: 'localhost:5555', authorization: `Bearer ${token}` });
+      expect(authed.status, `${path} session`).toBe(200);
+      expect(authed.body.authenticated, path).toBe(true);
+    }
+    const remote = await buildApp({ remoteAddress: '100.64.0.5' });
+    for (const path of statusPaths) {
+      expect((await send(remote, path, { host: 'portos.tailnet.ts.net' })).status, `${path} remote`).toBe(401);
+    }
+  });
+});

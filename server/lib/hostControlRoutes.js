@@ -145,6 +145,24 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/documents/*docPath',
   'GET /api/apps/:id/vite-host-check',
   'GET /api/cos/mind/responsibilities/rehearsal',
+  // The Persistent Mind's trajectory, curated memories, journal and workspace probes are
+  // machine-local. `/mind`, `/mind/runtime` and `/mind/visibility` stay readable to a
+  // direct loopback monitor through authGate's status allowlist, where `/mind` omits
+  // the conversation (#23091).
+  'GET /api/cos/mind',
+  'GET /api/cos/mind/stream',
+  'GET /api/cos/mind/context',
+  'GET /api/cos/mind/journal',
+  'GET /api/cos/mind/signals',
+  'GET /api/cos/mind/tools',
+  'GET /api/cos/mind/runtime',
+  'GET /api/cos/mind/visibility',
+  'GET /api/cos/mind/maintainer',
+  'GET /api/cos/mind/maintainer/watchdog',
+  'GET /api/cos/mind/reflection',
+  // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
+  'GET /api/cos/agents/:id',
+  'GET /api/cos/agents/:id/prompt',
   'GET /api/cos/gsd/projects',
   'GET /api/cos/gsd/projects/:appId',
   'GET /api/cos/gsd/projects/:appId/phases',
