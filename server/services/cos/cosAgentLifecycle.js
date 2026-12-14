@@ -26,7 +26,10 @@ import { atomicWrite, ensureDir, readFileTail, safeJSONParse, tryReadFile } from
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
-import { loadAgentIndex, saveAgentIndex, getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata } from './cosAgentIndex.js';
+import {
+  archivedRecordCacheEpoch, archivedRecordInvalidationsSince, loadAgentIndex, saveAgentIndex,
+  getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata,
+} from './cosAgentIndex.js';
 import { boundCheckoutBranches, hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { collectProtectedCleanupOwners } from '../../lib/taskRetryHold.js';
@@ -44,9 +47,6 @@ export {
   recordAbsentCheckoutRetirement, settleAbsentTaskCompletion,
 } from './cosCompletionReceipts.js';
 
-// Cap concurrent archive metadata reads during cleanup-ownership scans so
-// large histories avoid serial I/O stalls under withStateLock without
-// exhausting file descriptors.
 const ARCHIVE_METADATA_SCAN_CONCURRENCY = 32;
 
 function hasPendingRepoStateVerification(agent) {
@@ -56,7 +56,26 @@ function hasPendingRepoStateVerification(agent) {
 const completionCheckoutBinding = ({ metadata: meta }) => [meta?.sourceWorkspace, meta?.workspacePath,
   meta?.isWorktree, hasClaimCheckoutBindings(meta), boundCheckoutBranches(meta)];
 
-export async function readProtectedCleanupOwners({ state = null, index = null, targetAgentId = null } = {}) {
+async function readArchivedVerificationRecord(id, date) {
+  const content = await tryReadFile(join(AGENTS_DIR, date, id, 'metadata.json'));
+  return content ? safeJSONParse(content, null, { logError: false }) : null;
+}
+
+// Snapshot membership before yielding. Writers can add records or change verification
+// in the same bucket while the scan runs, so the locked phase checks both.
+export async function scanArchivedVerifications() {
+  const index = await loadAgentIndex();
+  const epoch = archivedRecordCacheEpoch();
+  const removable = new Map();
+  await mapWithConcurrency([...index], ARCHIVE_METADATA_SCAN_CONCURRENCY, async ([id, date]) => {
+    if (!date) return;
+    const record = await readArchivedVerificationRecord(id, date);
+    if (record?.status === 'completed' && !hasPendingRepoStateVerification(record)) removable.set(id, date);
+  });
+  return { epoch, removable };
+}
+
+export async function readProtectedCleanupOwners({ state, index, targetAgentId, archiveScan }) {
   const store = await import('./cosTaskStore.js').catch(err => {
     throw new ServerError(`Cannot verify task cleanup ownership: ${err.message}`, {
       status: 503, code: 'CLEANUP_OWNERSHIP_UNAVAILABLE',
@@ -81,22 +100,22 @@ export async function readProtectedCleanupOwners({ state = null, index = null, t
   const protectedOwners = collectProtectedCleanupOwners([...view.user.tasks, ...view.cos.tasks]);
   // Completion is persisted before its task hold; pending repo-state verification
   // on a resident or archived completion record also protects restart evidence.
-  for (const [id, agent] of Object.entries(state?.agents || {})) {
+  for (const [id, agent] of Object.entries(state.agents)) {
     if (hasPendingRepoStateVerification(agent)) protectedOwners.ownerIds.add(id);
   }
-  if (index instanceof Map) {
-    const candidates = targetAgentId
-      ? (index.has(targetAgentId) ? [[targetAgentId, index.get(targetAgentId)]] : [])
-      : [...index.entries()];
-    const pendingCandidates = candidates.filter(([id, date]) =>
-      Boolean(date) && !protectedOwners.ownerIds.has(id) && !state?.agents?.[id]
-    );
-    await mapWithConcurrency(pendingCandidates, ARCHIVE_METADATA_SCAN_CONCURRENCY, async ([id, date]) => {
-      const content = await tryReadFile(join(AGENTS_DIR, date, id, 'metadata.json'));
-      if (!content) return;
-      const parsed = safeJSONParse(content, null, { logError: false });
-      if (hasPendingRepoStateVerification(parsed)) protectedOwners.ownerIds.add(id);
-    });
+  if (!targetAgentId) {
+    const { reset, ids } = archivedRecordInvalidationsSince(archiveScan.epoch);
+    for (const id of ids) archiveScan.removable.delete(id);
+    for (const [id, date] of index) {
+      // Resident records shadow archive copies. Defer unseen or changed archives
+      // to the next clear instead of reading historical files under the lock.
+      if (!state.agents[id] && (reset || archiveScan.removable.get(id) !== date)) protectedOwners.ownerIds.add(id);
+    }
+  } else if (!state.agents[targetAgentId] && !protectedOwners.isProtected(targetAgentId)) {
+    const date = index.get(targetAgentId);
+    if (date && hasPendingRepoStateVerification(await readArchivedVerificationRecord(targetAgentId, date))) {
+      protectedOwners.ownerIds.add(targetAgentId);
+    }
   }
   return protectedOwners;
 }

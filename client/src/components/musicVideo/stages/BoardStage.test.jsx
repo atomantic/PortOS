@@ -7,6 +7,7 @@ import { blenderFilmState } from '../../../test/blenderFilmFixture.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
+vi.mock('../../../services/apiStoryboards.js', async (load) => ({ ...await load(), getStoryboard: vi.fn() }));
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: () => ({}) }));
 vi.mock('../BeatTimeline.jsx', () => ({ default: () => null }));
@@ -85,7 +86,7 @@ describe('BoardStage scene filter', () => {
     expect(screen.getByRole('button', { name: 'Missing footage (1)' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getAllByText('Shot 2 · Part 2').length).toBeGreaterThan(0);
     expect(screen.queryByText('Shot 1 · Part 1')).toBeNull();
-    expect(screen.getByText('No clip')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/3\.00s · 0:03\.00–0:06\.00 No clip/);
   });
 
   it('writes the filter to the URL and removes it for All', () => {
@@ -137,6 +138,17 @@ describe('BoardStage scene filter', () => {
 });
 
 describe('BoardStage thumbnail media badges', () => {
+  it('describes storyboard changes and deleted panels after the linked board loads', async () => {
+    const { getStoryboard } = await import('../../../services/apiStoryboards.js');
+    getStoryboard.mockResolvedValueOnce({ beats: [{ panels: [{ id: 'updated' }] }] });
+    const scenes = [scene(1, { panelId: 'updated', panelRev: 'old' }), scene(2, { panelId: 'deleted' })];
+    const b = board(scenes);
+    b.project.storyboardId = 'board-1';
+    renderBoard(b);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).toHaveAccessibleDescription(/Storyboard changed/));
+    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/Storyboard panel deleted/);
+  });
+
   it('marks each thumbnail with what its selected media is, plus an end frame', () => {
     const scenes = [
       scene(1),
@@ -144,10 +156,9 @@ describe('BoardStage thumbnail media badges', () => {
       scene(3, { visualLayer: 'code', referenceImageId: null, videoHistoryId: null }),
     ];
     renderBoard(board(scenes, { project: { id: 'p', scenes, composition: { mode: 'composed' } } }));
-    const descriptionOf = (name) => screen.getByRole('button', { name }).getAttribute('aria-describedby');
-    expect(document.getElementById(descriptionOf('Open Shot 1 · Part 1')).textContent).toBe('Clip');
-    expect(document.getElementById(descriptionOf('Open Shot 2 · Part 2')).textContent).toBe('ImageEnd frame');
-    expect(document.getElementById(descriptionOf('Open Shot 3 · Part 3')).textContent).toBe('Code');
+    expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).toHaveAccessibleDescription(/Clip$/);
+    expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).toHaveAccessibleDescription(/Image End frame$/);
+    expect(screen.getByRole('button', { name: 'Open Shot 3 · Part 3' })).toHaveAccessibleDescription(/Code$/);
   });
 });
 
@@ -181,9 +192,9 @@ describe('BoardStage thumbnail marks', () => {
     render(<MemoryRouter><BoardStage board={board(scenes)} /></MemoryRouter>);
     const described = (name) => screen.getByRole('button', { name }).getAttribute('aria-describedby').split(' ')
       .map(id => document.getElementById(id).textContent);
-    expect(described('Open Shot 1 · Part 1')).toEqual(['Clip']);
-    expect(described('Open Shot 2 · Part 2')).toEqual(['Clip']);
-    expect(described('Open Shot 3 · Part 3')).toEqual(['Clip']);
+    expect(described('Open Shot 1 · Part 1')).toEqual(['3.00s · 0:00.00–0:03.00', 'Clip']);
+    expect(described('Open Shot 2 · Part 2')).toEqual(['3.00s · 0:03.00–0:06.00', 'Clip']);
+    expect(described('Open Shot 3 · Part 3')).toEqual(['3.00s · 0:06.00–0:09.00', 'Clip']);
     expect(document.getElementById('scene-lock-s4')).toBeNull();
   });
 });
@@ -196,7 +207,7 @@ describe('BoardStage scene cards', () => {
     render(<MemoryRouter><BoardStage board={board(scenes, { project: { id: 'p', scenes, composition: { mode: 'composed' } } })} /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Open Shot 1 · Intro' })).toBeTruthy();
     const verse = screen.getByRole('button', { name: 'Open Shot 2 · Verse · 1/2' });
-    expect(verse.textContent).toContain('Takes to review');
+    expect(verse).toHaveAccessibleDescription(/Takes to review/);
     const code = screen.getByRole('button', { name: 'Open Shot 3 · Code' });
     expect(document.getElementById('scene-media-s3').textContent).toBe('Code');
     expect(code.querySelector('img').getAttribute('src')).toBe('/data/video-thumbnails/upload-1.jpg');
@@ -216,7 +227,7 @@ describe('BoardStage ending', () => {
     const thumbs = screen.getByLabelText('Storyboard thumbnails').querySelectorAll(':scope > button');
     const ending = thumbs[thumbs.length - 2];
     expect(ending.getAttribute('aria-label')).toBe('Open the ending: cutting room floor');
-    expect(ending.textContent).toContain('Off');
+    expect(ending).toHaveAccessibleDescription('Off');
     fireEvent.click(ending);
     expect(screen.getByTestId('search').textContent).toContain('ending=1');
     const card = screen.getByRole('region', { name: 'Ending: cutting room floor' });
@@ -238,7 +249,8 @@ describe('BoardStage ending', () => {
     renderBoard(b, '/?scenes=all');
     const thumbs = screen.getByLabelText('Storyboard thumbnails').querySelectorAll(':scope > button');
     const credits = thumbs[thumbs.length - 1];
-    expect(credits.getAttribute('aria-label')).toBe('Open the ending: credits');
+    expect(credits).toHaveAccessibleName('Open the ending: credits');
+    expect(credits).toHaveAccessibleDescription('Off');
     fireEvent.click(credits);
     expect(screen.getByTestId('search').textContent).toContain('ending=credits');
     const card = screen.getByRole('region', { name: 'Ending: credits' });
@@ -257,6 +269,7 @@ describe('BoardStage ending', () => {
     cleanup();
     renderBoard(on, '/?scenes=all&ending=credits');
     fireEvent.click(screen.getByRole('button', { name: /Refill from song/ }));
+    expect(screen.getByLabelText('Open the ending: credits')).toHaveAccessibleDescription('10.00s · after the song');
     const editor = () => screen.getByLabelText('Song title').closest('fieldset');
     expect(editor().disabled).toBe(true);
     await act(async () => { land({ credits: { enabled: true, title: 'Example Song' } }); });
@@ -280,8 +293,10 @@ describe('Board pacing beat review', () => {
     const scenes = [scene(1, { beatNeedsReview: true, prompt: 'Walk into the room' })];
     const editSceneLocal = vi.fn();
     const saveScene = vi.fn();
-    renderBoard(board(scenes, { activeSceneId: 's1', editSceneLocal, saveScene }));
+    const b = board(scenes, { editSceneLocal, saveScene });
+    const { rerender } = renderBoard(b);
     expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    rerender(<MemoryRouter><BoardStage board={{ ...b, activeSceneId: 's1' }} /></MemoryRouter>);
     expect(screen.getByText('Needs its own beat — this prompt was copied from the longer shot.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Mark beat ready' }));
     expect(editSceneLocal).toHaveBeenCalledWith('s1', { beatNeedsReview: false });
@@ -323,11 +338,11 @@ it('shows Blender film thumbnails using the scene map and updates after a render
 it('marks completed scene cards without hiding attention or the selected shot', () => {
   const done = scene(1, { shotSheet: { checked: true }, videoHistoryId: null });
   const { rerender } = renderBoard(board([done, scene(2)], { activeSceneId: 's1' }));
-  const card = screen.getByRole('button', { name: 'Open Shot 1 · Part 1' });
+  const card = screen.getByLabelText('Open Shot 1 · Part 1');
   expect(card).toHaveClass('border-port-success', 'bg-port-success/10', 'ring-port-accent');
   expect(card).toHaveAccessibleDescription(expect.stringContaining('Done'));
   expect(within(card).getByText('No clip')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).not.toHaveClass('border-port-success');
+  expect(screen.getByLabelText('Open Shot 2 · Part 2')).not.toHaveClass('border-port-success');
   rerender(<MemoryRouter><BoardStage board={board([{ ...done, shotSheet: { checked: false } }, scene(2)])} /></MemoryRouter>);
   expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).not.toHaveClass('border-port-success');
 });
@@ -349,22 +364,22 @@ describe('BoardStage undo controls', () => {
     const onUndoBoardEdit = vi.fn();
     const scenes = [scene(1), scene(2)];
     const withUndo = board(scenes, {
-      activeSceneId: 's1',
       boardUndo: { count: 2, label: 'merge with next' },
       onUndoBoardEdit,
     });
     withUndo.project = { ...withUndo.project, boardUndo: { count: 2, label: 'merge with next' } };
-    renderBoard(withUndo);
+    const { rerender } = renderBoard(withUndo);
 
-    // Board header + open shot drawer header both expose Undo for the last edit.
-    const undoButtons = screen.getAllByRole('button', { name: 'Undo merge with next' });
-    expect(undoButtons).toHaveLength(2);
-    expect(undoButtons[0].textContent).toContain('Undo (2)');
-
-    fireEvent.click(undoButtons[0]);
+    const boardUndo = screen.getByRole('button', { name: 'Undo merge with next' });
+    expect(boardUndo).toHaveTextContent('Undo (2)');
+    fireEvent.click(boardUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(undoButtons[1]);
+    rerender(<MemoryRouter><BoardStage board={{ ...withUndo, activeSceneId: 's1' }} /></MemoryRouter>);
+    const dialog = screen.getByRole('dialog');
+    const drawerUndo = within(dialog).getByRole('button', { name: 'Undo merge with next' });
+    expect(screen.getAllByRole('button', { name: 'Undo merge with next' })).toEqual([drawerUndo]);
+    fireEvent.click(drawerUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(2);
 
     // Cmd+Z triggers undo when focus is not in a text input.
@@ -372,12 +387,10 @@ describe('BoardStage undo controls', () => {
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
 
     // Cmd+Z inside an input/textarea keeps native text undo instead of triggering board undo.
-    const input = document.createElement('input');
-    document.body.appendChild(input);
+    const input = within(dialog).getByRole('textbox', { name: 'Clip prompt' });
     input.focus();
     fireEvent.keyDown(input, { key: 'z', metaKey: true });
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
-    input.remove();
   });
 
   it('hides Undo when there are no recorded board edits', () => {

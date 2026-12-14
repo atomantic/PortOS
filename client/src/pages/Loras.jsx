@@ -18,6 +18,7 @@ import DownloadPreflightConfirm from '../components/models/DownloadPreflightConf
 import RetiredTrainingData from '../components/models/RetiredTrainingData';
 import Banner from '../components/ui/Banner';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
+import { useSingleFlight } from '../hooks/useSingleFlight';
 import { isVideoLoraFamily } from '../lib/runnerFamilies';
 import { listLorasFull, deleteLoraFull, getCivitaiAuth, getCivitaiSuggestions } from '../services/apiImageVideo.js';
 import { installedHfKey } from '../components/loras/loraDisplay';
@@ -72,7 +73,7 @@ export default function Loras() {
   const [loras, setLoras] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [deleting, setDeleting] = useState(null);
+  const [deleting, setDeleting] = useState(() => new Set());
   // Arms one installed card's delete at a time — a LoRA is a multi-gigabyte
   // file with no undo, so the trash icon only reveals an inline confirm pair
   // instead of deleting on the first click/tap (#3519).
@@ -81,6 +82,8 @@ export default function Loras() {
   const [auth, setAuth] = useState({ hasKey: false, source: 'none' });
   // suggestions: { runners: { mflux: [...], flux2: [...], 'z-image': [...] }, video: [...], fetchedAt }
   const [suggestions, setSuggestions] = useState(null);
+  const [suggestionsError, setSuggestionsError] = useState(null);
+  const suggestionsStatus = useRef('idle');
   // Stays true until the first fetch settles — nothing is requested before the
   // Discover view is opened, so this reads as "no catalog result yet" and the
   // panel's first frame shows the loader instead of flashing empty sections.
@@ -108,10 +111,19 @@ export default function Loras() {
   const { hfInstalling, hfProgress, installingVideoKey, lastInstalled, setLastInstalled, authPrompt, setAuthPrompt, downloadConfirm } = installs;
 
   const refreshSuggestions = useCallback(({ force = false } = {}) => {
+    if (suggestionsStatus.current === 'loading' || (!force && suggestionsStatus.current === 'loaded')) return;
+    suggestionsStatus.current = 'loading';
+    setSuggestionsError(null);
     setLoadingSuggestions(true);
     getCivitaiSuggestions({ force }, { silent: true })
-      .then(setSuggestions)
-      .catch((err) => toast.error(err?.message || 'Failed to load suggestions'))
+      .then((result) => {
+        suggestionsStatus.current = 'loaded';
+        setSuggestions(result);
+      })
+      .catch((err) => {
+        suggestionsStatus.current = 'idle';
+        setSuggestionsError(err);
+      })
       .finally(() => setLoadingSuggestions(false));
   }, []);
 
@@ -122,19 +134,13 @@ export default function Loras() {
     return () => { active = false; };
   }, [refresh]);
 
-  // Discovery is fetched the first time its view is opened, not on mount —
-  // the default Installed view never needs it, and a ref (not `suggestions`)
-  // gates the fetch so a legitimately empty catalog response isn't re-requested
-  // on every switch back.
-  const suggestionsRequested = useRef(false);
+  // Opening Discover fetches an initial catalog or retries a failed request.
   useEffect(() => {
     // Reaching Installed retires the install hand-off — however the user got
     // there (the tab, the banner's own button, or Back), the banner has done
     // its job and must not reappear on the next visit to Discover.
     if (view === VIEW_INSTALLED) setLastInstalled(null);
-    if (view !== VIEW_DISCOVER || suggestionsRequested.current) return;
-    suggestionsRequested.current = true;
-    refreshSuggestions();
+    if (view === VIEW_DISCOVER) refreshSuggestions();
   }, [view, refreshSuggestions]);
 
   // Effect measurements and name/scale edits live in the LIST, not in the card.
@@ -146,16 +152,22 @@ export default function Loras() {
     setLoras((prev) => prev.map((l) => (l.filename === filename ? { ...l, ...fields } : l)));
   }, []);
 
-  const handleDelete = async (filename) => {
-    setDeleting(filename);
+  const handleDelete = useSingleFlight(async (filename) => {
+    setDeleting((prev) => new Set(prev).add(filename));
     await deleteLoraFull(filename, { silent: true })
       .then(() => {
         toast.success('LoRA deleted');
         setLoras((prev) => prev.filter((l) => l.filename !== filename));
       })
-      .catch((err) => toast.error(err?.message || 'Delete failed'))
-      .finally(() => setDeleting(null));
-  };
+      .catch((err) => {
+        if (!err?.toasted) toast.error(err?.message || 'Delete failed');
+      })
+      .finally(() => setDeleting((prev) => {
+        const remaining = new Set(prev);
+        remaining.delete(filename);
+        return remaining;
+      }));
+  }, (filename) => filename);
 
   // Installed list narrowed to the active media filter. Video families
   // (ltx-video) are video; everything else (image families + legacy null) is
@@ -246,6 +258,7 @@ export default function Loras() {
 
           <SuggestionsPanel
             suggestions={suggestions}
+            error={suggestionsError}
             loading={loadingSuggestions}
             mediaFilter={mediaFilter}
             installedFilenames={new Set(loras.map((l) => l.filename))}

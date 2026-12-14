@@ -5,6 +5,7 @@ import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../..
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import ProviderModelSelector from '../ProviderModelSelector';
+import { uuidv4 } from '../../lib/uuid.js';
 
 /**
  * Fallbacks — ONE ordered list of provider presets tried in turn when a run
@@ -17,6 +18,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 
 export default function ProviderFallbacks() {
   const [providers, setProviders] = useState([]);
+  const [allProviders, setAllProviders] = useState([]);
   const [entries, setEntries] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -31,8 +33,10 @@ export default function ProviderFallbacks() {
     Promise.all([getProviders({ silent: true }), getProviderFallbacks({ silent: true })])
       .then(([provs, chain]) => {
         if (!active) return;
-        setProviders((provs.providers || []).filter((p) => p.enabled !== false));
-        setEntries(chain.entries || []);
+        const all = provs.providers || [];
+        setAllProviders(all);
+        setProviders(all.filter((p) => p.enabled !== false));
+        setEntries((chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
       })
       .catch((err) => { if (active) setLoadError(err); });
     return () => { active = false; };
@@ -50,15 +54,15 @@ export default function ProviderFallbacks() {
   };
   const add = () => {
     if (!providers.length) return;
-    update([...entries, { providerId: providers[0].id }]);
+    update([...entries, { rowId: uuidv4(), providerId: providers[0].id }]);
   };
 
   const save = async () => {
     setSaving(true);
-    const result = await saveProviderFallbacks(entries).catch(() => null);
+    const result = await saveProviderFallbacks(entries.map(({ rowId, ...entry }) => entry)).catch(() => null);
     setSaving(false);
     if (!result) return;
-    setEntries(result.entries);
+    setEntries((result.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
     setDirty(false);
     toast.success('Fallback list saved');
   };
@@ -91,11 +95,12 @@ export default function ProviderFallbacks() {
         {entries.map((entry, i) => {
           const provider = byId[entry.providerId];
           return (
-            <li key={`${i}-${entry.providerId}`} className="flex flex-wrap items-end gap-2 rounded border border-port-border bg-port-card p-3">
+            <li key={entry.rowId} className="flex flex-wrap items-end gap-2 rounded border border-port-border bg-port-card p-3">
               <span className="w-6 pb-2 text-sm text-gray-400">{i + 1}.</span>
               <div className="min-w-0 flex-1">
                 <ProviderModelSelector
                   providers={providers}
+                  knownProviders={allProviders}
                   selectedProviderId={entry.providerId}
                   selectedModel={entry.model || ''}
                   availableModels={provider?.models || []}

@@ -80,7 +80,6 @@ const OPEN_SOCKET_EVENTS = {
   'app:operations:list': 'read-subscription',
   'browser:subscribe': 'read-subscription',
   'code-animation:subscribe': 'read-subscription',
-  'cos:subscribe': 'read-subscription',
   'eidoverse-travel:subscribe': 'read-subscription',
   'errors:subscribe': 'read-subscription',
   'fableloom:subscribe': 'read-subscription',

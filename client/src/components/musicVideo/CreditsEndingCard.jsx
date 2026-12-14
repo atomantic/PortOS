@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { Clapperboard, Play, RotateCcw, Square, X } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CreditsOutroCanvas from './CreditsOutroCanvas.jsx';
@@ -16,16 +16,17 @@ const posterTime = (seconds) => seconds / 2;
 
 /** The credits' thumbnail after the cutting room floor on the board: their run time, or Off. */
 export function CreditsThumbnail({ project, open, onOpen }) {
+  const statusId = useId();
   const credits = normalizeCreditsOutro(project.creditsOutro);
   return (
-    <button type="button" aria-pressed={open} onClick={onOpen} aria-label="Open the ending: credits"
+    <button type="button" aria-pressed={open} onClick={onOpen} aria-describedby={statusId} aria-label="Open the ending: credits"
       className={`min-w-0 rounded border p-2 text-left ${open ? 'border-port-accent bg-port-accent/10' : 'border-dashed border-port-border bg-port-card'}`}>
       <span className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded bg-black text-[#f4efe6] ${credits?.enabled ? '' : 'opacity-50'}`}>
         <Clapperboard size={20} aria-hidden="true" />
         <span className="px-1 text-center font-serif text-[10px] uppercase tracking-[0.2em]">Credits</span>
       </span>
       <span className="mt-1 block truncate text-sm">Ending · Credits</span>
-      <span className="block text-xs text-port-text-muted">
+      <span id={statusId} className="block text-xs text-port-text-muted">
         {credits?.enabled
           ? <><span className="font-medium text-port-text">{credits.durationSec.toFixed(2)}s · </span>after the song</>
           : 'Off'}

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import VideoUpscaleDrawer from './VideoUpscaleDrawer';
+import toast from '../ui/Toast';
 import { upscaleVideo, getUpscalePlan, upscaleAdapterDownloadUrl, quoteTopazUpscale, startTopazUpscale } from '../../services/apiImageVideo';
 
 vi.mock('../../services/apiImageVideo', () => ({
@@ -381,5 +382,43 @@ describe('VideoUpscaleDrawer', () => {
       method: 'realesrgan', realesrganModel: 'realesr-animevideov3', musicVideoProjectId: 'mv-1', sceneId: 'mvs-1', silent: true,
     }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  describe('loading toast lifecycle', () => {
+    const submitRealesrgan = async () => {
+      vi.mocked(toast.loading).mockReturnValue('loading-toast');
+      getUpscalePlan.mockImplementation(async (_id, method, options) => ({
+        plan: method === 'realesrgan' ? realesrganPlan(options.realesrganModel) : READY_PLAN,
+      }));
+      render(<VideoUpscaleDrawer item={ITEM} onClose={vi.fn()} onUpscaled={vi.fn()} />);
+      fireEvent.click(screen.getByLabelText(/Real-ESRGAN \(local GPU/));
+      const start = await screen.findByRole('button', { name: 'Start Real-ESRGAN upscale' });
+      await waitFor(() => expect(start).not.toBeDisabled());
+      fireEvent.click(start);
+      await waitFor(() => expect(upscaleVideo).toHaveBeenCalled());
+    };
+
+    it('replaces the loading toast with the queued confirmation', async () => {
+      upscaleVideo.mockResolvedValue({ ok: true, job: { jobId: 'job-resr-1', status: 'queued' } });
+      await submitRealesrgan();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Queued — watch it in the render queue', { id: 'loading-toast' }));
+      expect(toast.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('replaces the loading toast with the failure message', async () => {
+      upscaleVideo.mockRejectedValue(new Error('Real-ESRGAN runtime crashed'));
+      await submitRealesrgan();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Real-ESRGAN runtime crashed', { id: 'loading-toast' }));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('dismisses the loading toast when the server answers with neither a job nor a video', async () => {
+      upscaleVideo.mockResolvedValue({ ok: true });
+      await submitRealesrgan();
+      await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith('loading-toast'));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 });

@@ -109,7 +109,7 @@ Use a named feature branch, never a direct push to the default branch. Commit on
     setOpeningPullRequest(false);
     if (result) {
       toast.success(`Pull request agent queued for ${appName} — check CoS Agents`);
-      await forceCosEvaluate().catch(() => null);
+      await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
 

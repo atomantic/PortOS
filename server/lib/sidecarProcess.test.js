@@ -1,4 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import * as childProcess from './childProcess.js';
 import { runSidecarProcess, parseSidecarResult } from './sidecarProcess.js';
 
 // Drive the real runner with the current node binary as a stand-in sidecar —
@@ -73,5 +75,83 @@ describe('runSidecarProcess', () => {
     const result = await runSidecarProcess({ bin: '/nonexistent/python3', args: ['x.py'] });
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/spawn failed/);
+  });
+});
+
+describe('runSidecarProcess event boundaries', () => {
+  function mockChild() {
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      exitCode: null,
+      signalCode: null,
+      kill: vi.fn(),
+    });
+    vi.spyOn(childProcess, 'spawn').mockReturnValue(child);
+    return child;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('buffers split stage lines and flushes a final unterminated stage with its full detail', async () => {
+    const child = mockChild();
+    const onStage = vi.fn();
+    const promise = run('', { onStage });
+
+    child.stderr.emit('data', Buffer.from('noise\r\nSTA'));
+    child.stderr.emit('data', Buffer.from('GE:downloading:https://example.test:443\r'));
+    expect(onStage).not.toHaveBeenCalled();
+    child.stderr.emit('data', Buffer.from('\nSTAGE:done'));
+    expect(onStage.mock.calls).toEqual([['downloading', 'https://example.test:443', 'downloading:https://example.test:443']]);
+
+    child.emit('close', 0, null);
+    expect(await promise).toEqual({ ok: true, stdout: '' });
+    expect(onStage.mock.calls[1]).toEqual(['done', null, 'done']);
+  });
+
+  it('logs a throwing stage callback and continues handling stages', async () => {
+    const child = mockChild();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onStage = vi.fn().mockImplementationOnce(() => { throw new Error('callback failed'); });
+    const promise = run('', { onStage });
+
+    child.stderr.emit('data', Buffer.from('STAGE:load\nSTAGE:done\n'));
+    child.emit('close', 0, null);
+
+    expect(await promise).toEqual({ ok: true, stdout: '' });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('callback failed'));
+    expect(onStage).toHaveBeenLastCalledWith('done', null, 'done');
+  });
+
+  it('escalates to SIGKILL after the grace period when the child stays live', async () => {
+    vi.useFakeTimers();
+    const child = mockChild();
+    const controller = new AbortController();
+    const promise = run('', { signal: controller.signal });
+
+    controller.abort();
+    vi.advanceTimersByTime(7999);
+    expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
+    vi.advanceTimersByTime(1);
+    expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+
+    child.emit('close', null, 'SIGKILL');
+    expect(await promise).toMatchObject({ ok: false, canceled: true, reason: 'cancelled (SIGKILL)' });
+  });
+
+  it('clears the escalation timer when SIGTERM closes the child', async () => {
+    vi.useFakeTimers();
+    const child = mockChild();
+    const controller = new AbortController();
+    const promise = run('', { signal: controller.signal, onProcess: (proc) => { if (proc) controller.abort(); } });
+
+    expect(vi.getTimerCount()).toBe(1);
+    child.emit('close', null, 'SIGTERM');
+    expect(await promise).toMatchObject({ ok: false, canceled: true, reason: 'cancelled (SIGTERM)' });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(child.kill.mock.calls).toEqual([['SIGTERM']]);
   });
 });

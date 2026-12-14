@@ -1,0 +1,67 @@
+html[data-port-theme="lumen-glass"] main {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.035), transparent 240px);
+}
+
+/* === Lumen Glass Day === */
+/* This theme's card-border coverage predates the shared card-border rule
+   above and was always wider — every `bg-port-card/NN` fill opacity, not just
+   `.bg-port-card`/`/50` — so it stays as its own selector rather than
+   widening the shared rule (and changing the other 7 themes' rarer alpha
+   variants along with it). Still token-driven now: no literal alpha left
+   here. `box-shadow` isn't restated — the wide-list elevation rule above
+   already applies `--port-shadow-card` to every one of these classes. */
+html[data-port-theme="lumen-glass-day"] :is(
+  [class~="bg-port-card/30"],
+  [class~="bg-port-card/40"],
+  [class~="bg-port-card/60"],
+  [class~="bg-port-card/70"],
+  [class~="bg-port-card/80"],
+  [class~="bg-port-card/90"],
+  [class~="bg-port-card/95"]
+):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl) {
+  border-color: rgb(var(--port-card-border-color) / var(--port-card-border-alpha)) !important;
+}
+
+html[data-port-theme="lumen-glass-day"] body::before {
+  background-attachment: fixed;
+  animation: portos-glass-drift-a 32s ease-in-out infinite alternate;
+  will-change: background-position;
+}
+
+html[data-port-theme="lumen-glass-day"] body::after {
+  content: "";
+  position: fixed;
+  inset: -10vh -10vw;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(40vw 40vw at 30vw 70vh, rgb(var(--port-accent) / 0.16) 0%, transparent 60%);
+  filter: blur(80px);
+  opacity: 0.7;
+  animation: portos-glass-drift-b 44s ease-in-out -8s infinite alternate;
+  will-change: transform;
+}
+
+/* Moving the viewport-sized glow invalidates glass backdrops while WebGL is
+   initializing. Keep its current appearance, but pause that decorative layer
+   while a graphics surface owns the page; ordinary theme motion stays enabled. */
+html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::after {
+  animation-play-state: paused;
+}
+
+@keyframes portos-glass-drift-a {
+  0%   { background-position: 0 0, 0 0, 0 0, 0 0, 0 0; }
+  100% { background-position: 0 0, 0 0, 0 0, 10vw -5vh, -8vw 6vh; }
+}
+
+@keyframes portos-glass-drift-b {
+  0%   { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(8vw, -4vh) scale(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-port-theme="lumen-glass-day"] body::before,
+  html[data-port-theme="lumen-glass-day"] body::after {
+    animation: none;
+  }
+}

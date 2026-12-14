@@ -66,6 +66,68 @@ const openRowMenu = async (user) => {
   await user.click(screen.getByRole('button', { name: 'More actions for Example App' }));
 };
 
+describe('Apps live PM2 status', () => {
+  const app = { ...APPS[0], pm2Home: '/srv/example-pm2', uiPort: 4000, devUiPort: 4001 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getApps.mockResolvedValue([{ ...app, overallStatus: 'stopped' }]);
+  });
+
+  const emitProcesses = async (processes, appIds = [app.id]) => {
+    const [, handler] = socket.on.mock.calls.find(([event]) => event === 'processes:changed');
+    await act(async () => handler({ processes, appIds, defaultHome: false }));
+  };
+
+  it('updates the badge, launch buttons and lifecycle controls as the app starts, stops, restarts and crashes', async () => {
+    await renderApps();
+    expect(socket.emit).toHaveBeenCalledWith('processes:subscribe');
+    expect(screen.getByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
+
+    const update = async (status, overallStatus, label) => {
+      getApps.mockResolvedValue([{ ...app, overallStatus }]);
+      await emitProcesses([{ name: 'example-server', status }]);
+      expect(await screen.findByRole('status', { name: `Status: ${label}` })).toBeInTheDocument();
+    };
+    const expectRunning = () => {
+      expect(screen.getByRole('button', { name: 'Launch Example App UI' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Launch Example App Dev UI' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restart Example App' })).toBeInTheDocument();
+    };
+    const expectStopped = () => {
+      expect(screen.queryByRole('button', { name: /^Launch Example App/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Start Example App' })).toBeInTheDocument();
+    };
+
+    await update('online', 'online', 'Online');
+    expectRunning();
+    await update('stopped', 'stopped', 'Stopped');
+    expectStopped();
+    await update('online', 'online', 'Online');
+    expectRunning();
+    await update('errored', 'error', 'Error');
+    expectStopped();
+    expect(getAppQualitySummaries).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores other PM2 homes and telemetry, but reconciles a failed home read', async () => {
+    await renderApps();
+    const process = { name: 'example-server', status: 'stopped' };
+    await emitProcesses([process]);
+    expect(getApps).toHaveBeenCalledTimes(2);
+
+    await emitProcesses([{ ...process, cpu: 20 }]);
+    await emitProcesses([process, { name: 'unmanaged', status: 'online' }]);
+    await emitProcesses([{ ...process, status: 'online' }], ['other-app']);
+    expect(getApps).toHaveBeenCalledTimes(2);
+
+    getApps.mockResolvedValue([{ ...app, overallStatus: 'unknown', degraded: true }]);
+    await emitProcesses(null);
+    expect(await screen.findByRole('status', { name: 'Status: Unknown' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Example App status unavailable — refresh' })).toBeInTheDocument();
+  });
+});
+
 describe('Apps row action hierarchy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -343,14 +405,15 @@ describe('Apps archived filter', () => {
     render(<MemoryRouter initialEntries={['/apps?view=archived']}><Apps /></MemoryRouter>);
 
     await screen.findByRole('link', { name: 'Example App' });
-    expect(screen.getByRole('button', { name: /Active \(0\)/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archived (1)', pressed: true })).toHaveAttribute('type', 'button');
   });
 
   it('leaves a way back to the active list after the last archived app is unarchived', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/apps']}><Apps /></MemoryRouter>);
 
-    await user.click(await screen.findByRole('button', { name: /Archived \(1\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Archived (1)', pressed: false }));
+    expect(screen.getByRole('button', { name: 'Archived (1)', pressed: true })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Example App' });
 
     await user.click(screen.getByRole('button', { name: 'More actions for Example App' }));
@@ -363,7 +426,7 @@ describe('Apps archived filter', () => {
     await emitAppsChanged();
 
     expect(screen.getByText('No archived apps')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Active \(1\)/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Archived (0)', pressed: true })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Back to active apps' }));
     await screen.findByRole('link', { name: 'Example App' });

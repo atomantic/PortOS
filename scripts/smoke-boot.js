@@ -31,7 +31,7 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
-import { SMOKE_BOOT_ENV } from '../server/lib/runtimeEnv.js';
+import { SMOKE_BOOT_ENV, SMOKE_SHUTDOWN_MESSAGE } from '../server/lib/runtimeEnv.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { seedDataDir } from './lib/seedDataDir.js';
 import { rewriteAppsPortosRoot } from './lib/rewriteAppsPortosRoot.js';
@@ -154,7 +154,15 @@ export function monitorSmokeChild(child, {
       clearTimeout(timer);
       phase = 'shutdown';
       timer = setTimeout(forceKill, shutdownMs);
-      child.kill('SIGTERM');
+      // On Windows, ChildProcess.kill('SIGTERM') terminates the child before it can drain.
+      if (!child.connected) {
+        child.kill('SIGTERM');
+        return;
+      }
+      child.send({ type: SMOKE_SHUTDOWN_MESSAGE }, (err) => {
+        // The IPC channel can close between the connected check and delivery.
+        if (err && phase === 'shutdown') child.kill('SIGTERM');
+      });
     };
     const onMessage = (message) => {
       if (phase !== 'startup' || message?.type !== 'portos:smoke-ready') return;

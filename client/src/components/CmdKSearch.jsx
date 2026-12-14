@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
-import useFocusTrap from '../hooks/useFocusTrap.js';
+import { useEscLayer } from '../hooks/useEscLayer.js';
+import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -106,7 +107,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const pendingActionIds = useRef(new Set());
   const resultRefs = useRef([]);
 
-  useFocusTrap(open, modalRef, { initialFocusRef: inputRef });
+  useFocusTrap(open, modalRef, { initialFocusRef: inputRef, highPriority: true, isolateBackground: true });
   useScrollLock(open);
 
   // Layout records every route visit in the shared sidebar working set. Refresh
@@ -406,6 +407,11 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     setOpen(false);
   }, [resetAction, setOpen]);
 
+  useEscLayer(open, () => {
+    if (inActionView) resetAction();
+    else close();
+  }, true);
+
   const runAction = useCallback(async (item, args) => {
     if (actionAttemptRef.current) return;
     const pendingIds = pendingActionIds.current;
@@ -522,14 +528,6 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      // Consume it so an underlying Drawer's window-level Esc listener doesn't also close.
-      e.preventDefault();
-      e.stopPropagation();
-      if (inActionView) resetAction();
-      else close();
-      return;
-    }
     if (inActionView) return;
 
     if (e.target !== inputRef.current) return;
@@ -606,7 +604,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
 
   const overlay = (
     <div
-      className="fixed inset-0 z-[9999] flex items-start justify-center pt-[10vh]"
+      className="fixed inset-0 z-[10000] flex items-start justify-center pt-[10vh]"
       onKeyDownCapture={guardActivation}
       onKeyDown={handleKeyDown}
     >
@@ -789,5 +787,8 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     </div>
   );
 
-  return createPortal(overlay, document.body);
+  return createPortal(
+    <FocusTrapParent.Provider value={modalRef}>{overlay}</FocusTrapParent.Provider>,
+    document.body,
+  );
 }

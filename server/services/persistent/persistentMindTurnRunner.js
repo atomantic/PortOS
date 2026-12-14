@@ -723,6 +723,9 @@ export function createPersistentMindTurnRunner({
         });
       },
     });
+    // A pause/stop that landed while the adapter ran already requeued the
+    // message; writing the reply now would duplicate it on the next wake.
+    if (!await alive()) return;
     await recordPersistentMindRecallAccess(context.memoryRecall?.includedIds);
     for (const event of Array.isArray(result?.events) ? result.events : []) {
       await appendMindEvent({

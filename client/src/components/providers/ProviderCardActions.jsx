@@ -69,9 +69,10 @@ export default function ProviderCardActions({
       )}
 
       <button
+        type="button"
         onClick={() => onToggleEnabled(provider)}
         disabled={!provider.enabled && !subscriptionAccountReady}
-        className={`px-3 py-1.5 text-sm rounded transition-colors ${
+        className={`px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded transition-colors ${
           provider.enabled
             ? 'bg-port-warning/20 text-port-warning hover:bg-port-warning/30'
             : 'bg-port-success/20 text-port-success hover:bg-port-success/30'
@@ -95,10 +96,11 @@ export default function ProviderCardActions({
       {/* The server checks whether this harness supports a TUI and its sibling ID is free. */}
       {!unified && provider.canAddTuiMode && (
         <button
+          type="button"
           onClick={() => onAddTuiMode(provider)}
           disabled={addingTuiMode}
           title={`Add the interactive (TUI) mode of ${displayName}, using its existing command and connection`}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors disabled:opacity-50"
         >
           <Terminal size={14} />
           {addingTuiMode ? 'Adding…' : 'Add interactive mode'}
@@ -107,8 +109,9 @@ export default function ProviderCardActions({
 
       {!confirmingDelete && (
         <button
+          type="button"
           onClick={onConfirmDelete}
-          className="px-3 py-1.5 text-sm bg-port-error/20 text-port-error hover:bg-port-error/30 rounded transition-colors"
+          className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-error/20 text-port-error hover:bg-port-error/30 rounded transition-colors"
         >
           Delete
         </button>
@@ -132,9 +135,10 @@ function ProviderModeActions({
     <>
       {!unified && !isCardDefault && provider.enabled && (
         <button
+          type="button"
           onClick={() => onSetActive(provider.id)}
           disabled={!subscriptionReady}
-          className="px-3 py-1.5 text-sm bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors"
+          className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors"
         >
           Set Default
         </button>
@@ -144,9 +148,10 @@ function ProviderModeActions({
         <span key={mode.id} className="inline-flex flex-wrap items-center gap-2">
           {provider.enabled && (
             <button
+              type="button"
               onClick={() => onSetActive(mode.id)}
               disabled={mode.id === activeProviderId || !codexModeReady(mode)}
-              className="px-3 py-1.5 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50"
+              className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50"
             >
               {mode.id === activeProviderId ? `${mode.type.toUpperCase()} default` : `Set ${mode.type.toUpperCase()} default`}
             </button>

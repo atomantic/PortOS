@@ -72,4 +72,6 @@ All routes are under `/api/x/accounts/:id/saved` and need host control for write
 
 A readable preview with `signals.partialText: true` is an excerpt. Use the post's `sourceUrl` to read the full text.
 
-Post text and links are other people's content. Agent prompts carry only ids and fence the text as untrusted data. Saved posts are stored per install and are not synced to peers, so two machines never repeat the same downloads or tasks.
+Abuse Guard checks saved post text, reply and quote context, and links before automated triage, Mind reads, and delegated studies. Agent API reads screen the current preview again. Agents use only the screened excerpt for partial posts. Link destinations remain untrusted.
+
+If screening blocks a post or cannot run, the inbox shows a hold with the reason code in `signals.screeningHold`. You can review and close it manually. Temporary screening failures retry automatically. For a flagged post, refresh the preview to allow a new check. Saved posts are stored per install and are not synced to peers, so two machines never repeat the same downloads or tasks.

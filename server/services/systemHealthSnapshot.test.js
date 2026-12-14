@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 // so importing the file does not instantiate the CoS/DB/PM2 graph.
 vi.mock('./pm2.js', () => ({ listProcessesStrict: vi.fn() }));
 vi.mock('./appProcessStatus.js', () => ({ getAppStatusSummary: vi.fn(), annotateExpectedExit: vi.fn() }));
-vi.mock('./cos/cos.js', () => ({}));
+vi.mock('./cos/cosStatusRead.js', () => ({}));
 vi.mock('./cos/cosAgentLifecycle.js', () => ({}));
 vi.mock('./cos/cosTaskStore.js', () => ({}));
 vi.mock('./instanceIdentity.js', () => ({ getSelf: vi.fn() }));

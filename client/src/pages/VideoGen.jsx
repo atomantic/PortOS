@@ -39,7 +39,7 @@ import { continuityFields } from '../lib/continuityHandoff.js';
  * the queue for the work it receives.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import { ChevronDown } from '../components/icons';
 import Drawer from '../components/Drawer';
@@ -239,6 +239,8 @@ export default function VideoGen() {
     blockedAsset: weights.blockedAsset, modelContext, modelContextRequest, runwayCatalog,
   });
   const { canEnqueue } = gates;
+  const enqueueingRef = useRef(false);
+  const [enqueueing, setEnqueueing] = useState(false);
 
   const verifyRemoteTarget = () => {
     if (!remoteTarget.isRemote) return true;
@@ -252,18 +254,24 @@ export default function VideoGen() {
     // would silently queue a doomed job that fails late in the worker with
     // VENV_MISSING, hiding the installer banner from the user. Block at
     // enqueue time so the only path forward is the install banner above.
-    if (!canEnqueue) return;
+    if (!canEnqueue || enqueueingRef.current) return;
     // A capacity window expires on the clock, so re-check the selected peer at
     // the moment this queued job is committed. The server then owns the job,
     // including any multipart uploads, and the appropriate lane can start it
     // without waiting for this tab's active SSE render.
     if (!verifyRemoteTarget()) return;
-    await generateVideo(generatePayload())
-      .then((data) => {
-        const position = Number.isInteger(data?.position) ? ` (position ${data.position})` : '';
-        toast.success(`Queued${position}`);
-      })
-      .catch((err) => toast.error(err.message || 'Failed to queue video'));
+    enqueueingRef.current = true;
+    setEnqueueing(true);
+    try {
+      const data = await generateVideo(generatePayload(), { silent: true });
+      const position = Number.isInteger(data?.position) ? ` (position ${data.position})` : '';
+      toast.success(`Queued${position}`);
+    } catch (err) {
+      if (!err.toasted) toast.error(err.message || 'Failed to queue video');
+    } finally {
+      enqueueingRef.current = false;
+      setEnqueueing(false);
+    }
   };
 
   const handleGenerate = async (e) => {
@@ -314,6 +322,7 @@ export default function VideoGen() {
           <VideoGenPrimaryActions
             run={run}
             gates={gates}
+            enqueueing={enqueueing}
             onEnqueue={handleEnqueue}
             unavailableReferenceImageNames={references.unavailableReferenceImageNames}
             rendersSleepDisplay={rendersSleepDisplay}
@@ -399,6 +408,7 @@ export default function VideoGen() {
 
       <MediaJobsQueue kind="video" />
       <MediaJobsQueue kind="video-upscale" allowClearFailed />
+      <MediaJobsQueue kind="video-erase" allowClearFailed />
 
       <VideoGenGallery
         {...history.gallery}

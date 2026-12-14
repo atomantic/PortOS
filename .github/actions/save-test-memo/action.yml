@@ -1,0 +1,17 @@
+name: Save the test memo
+description: Publish a test-memo directory for reuse by subsequent runs.
+
+inputs:
+  key:
+    description: Primary key for the shard or merged memo.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Publish the memo cache
+      if: github.event_name != 'pull_request'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/portos-test-memo
+        key: ${{ inputs.key }}

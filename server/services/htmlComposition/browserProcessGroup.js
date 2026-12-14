@@ -96,27 +96,29 @@ export function signalBrowserProcessGroup(pgid, signal, state, phase) {
 // zombie, which on a loaded host can outlast the deadline (#18434). So EPERM is a
 // real refusal only if a later observation still finds a live member.
 export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = { error: 'none' }) {
-  const failure = message => {
-    const code = state.error === 'none' ? 'none' : safeCode(state.error);
+  const failure = (code, message) => {
+    const signalError = state.error === 'none' ? 'none' : safeCode(state.error);
     const signal = state.error === 'none' ? 'none' : safeSignal(state.failedSignal);
     const phase = state.error === 'none' ? 'none' : safePhase(state.failedPhase);
-    return Object.assign(new Error(`${message} (groupSignalError=${code}, groupFailedSignal=${signal}, groupFailedPhase=${phase})`), { code });
+    return Object.assign(new Error(`${message} (groupSignalError=${signalError}, groupFailedSignal=${signal}, groupFailedPhase=${phase})`), { code });
   };
+  const deadlineFailure = () => failure('GROUP_DRAIN_DEADLINE', 'Composition browser group cleanup exceeded its deadline');
   if (!validGroup(pgid)) {
-    throw failure('Composition browser group identity unavailable');
+    throw failure('GROUP_IDENTITY_UNAVAILABLE', 'Composition browser group identity unavailable');
   }
-  let termAt;
+  const termRefused = () => state.error === 'EPERM' && state.failedSignal === 'SIGTERM';
+  let termAt = termRefused() ? performance.now() : undefined;
   let killed = false;
   let refusalConfirmed = false;
   while (true) {
     const remaining = Math.floor(deadline - performance.now());
-    if (remaining <= 0) throw failure('Composition browser group cleanup exceeded its deadline');
+    if (remaining <= 0) throw deadlineFailure();
     let members;
     try { members = await liveMembers(pgid, remaining); }
     catch {
-      throw failure(performance.now() >= deadline
-        ? 'Composition browser group cleanup exceeded its deadline'
-        : 'Composition browser group observation failed');
+      throw performance.now() >= deadline
+        ? deadlineFailure()
+        : failure('GROUP_OBSERVATION_FAILED', 'Composition browser group observation failed');
     }
     if (!members.length) {
       if (state.error !== 'none' && (refusalConfirmed || state.error !== 'EPERM')) {
@@ -126,11 +128,19 @@ export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = 
       }
       return;
     }
-    if (members.some(row => row.pid === pgid)) throw failure('Composition browser group identity changed');
+    if (members.some(row => row.pid === pgid)) {
+      throw failure('GROUP_IDENTITY_CHANGED', 'Composition browser group identity changed');
+    }
     refusalConfirmed = state.error !== 'none';
     const signal = termAt === undefined ? 'SIGTERM'
       : !killed && performance.now() - termAt >= graceMs ? 'SIGKILL' : null;
-    if (signal && state.error === 'none') {
+    const recoveringTermRefusal = signal === 'SIGKILL' && termRefused();
+    if (signal && (state.error === 'none' || recoveringTermRefusal)) {
+      if (recoveringTermRefusal) {
+        // A fresh live-member observation permits one escalation after a TERM refusal.
+        Object.assign(state, { error: 'none', failedSignal: 'none', failedPhase: 'none' });
+        refusalConfirmed = false;
+      }
       signalBrowserProcessGroup(pgid, signal, state, 'drain');
       if (termAt === undefined) termAt = performance.now();
       else killed = true;

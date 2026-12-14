@@ -35,7 +35,7 @@ export function requiresSourceFiles(mode, repoSources) {
  * This runner's slice of the job matrix. `CI_SHARD` is `<index>/<count>`
  * (ci.yml); a single shard is no shard, so the one-runner invocation stays
  * identical to a local `npm run test:ci`. The slice is taken by the runner
- * itself (scripts/lib/testMemoRunner.js serverShardSlice), never by Vitest:
+ * itself (scripts/lib/testMemoSharding.js serverShardSlice), never by Vitest:
  * each shard subtracts a different memo state, and a `--shard` applied after
  * that subtraction could leave a file to no shard at all.
  */
@@ -254,7 +254,7 @@ function buildExecutionPasses(runFiles, label, enforceGuardBudget) {
 }
 
 async function executeTestPasses(passes, {
-  scope, workspace, script, deadline,
+  scope, workspace, script, mode, shard, deadline,
 }, { recordDependencies, caseFilter, runFiles }) {
   const extraArgs = recordDependencies ? ['--experimental.recordDependencies'] : [];
   // What each real-Chromium fixture's Vite server served, for the records written below (#17616).
@@ -276,10 +276,15 @@ async function executeTestPasses(passes, {
       if (interrupted) break;
       if (include.length === 0) continue;
       const selection = writeSelectionFile({ scope, include, exclude: [] });
-      process.env.PORTOS_CI_TEST_SELECTION = selection.path;
       // Structural guard runners record the time each check spends loading here.
       const loadLog = budgetWatched.length > 0 ? join(selection.dir, 'guard-loads.jsonl') : null;
-      if (loadLog) process.env.PORTOS_GUARD_LOAD_LOG = loadLog;
+      const env = {
+        ...process.env,
+        PORTOS_CI_TEST_SELECTION: selection.path,
+        // Full runs and shards can also materialize include lists for Vitest.
+        PORTOS_CI_TEST_FOCUSED: !shard && (mode === 'files' || mode === 'related') ? '1' : '',
+        ...(loadLog ? { PORTOS_GUARD_LOAD_LOG: loadLog } : {}),
+      };
       const results = [];
       const onResult = (result) => {
         if (result.interrupted) interrupted = true;
@@ -294,10 +299,9 @@ async function executeTestPasses(passes, {
         }));
       };
       try {
-        status = (await spawnNpm(workspace, script, extraArgs, passLabel, { name: scope, onResult, signal: deadline?.signal })) || status;
+        status = (await spawnNpm(workspace, script, extraArgs, passLabel, { name: scope, onResult, env, signal: deadline?.signal })) || status;
         if (loadLog) status = guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) || status;
       } finally {
-        delete process.env.PORTOS_GUARD_LOAD_LOG;
         rmSync(selection.dir, { recursive: true, force: true });
       }
     }

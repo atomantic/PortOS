@@ -17,6 +17,8 @@ describe('PlanShotList', () => {
     expect(rows[0]).toMatch(/^Before song2\.50s.*Play button clunk.*Cold open 1 · He presses play/);
     expect(rows[1]).toMatch(/^0:00.*Shot 1/);
     expect(rows[2]).toMatch(/Hold the line.*Shot 2/);
+    expect(screen.getByRole('button', { name: /Edit Cold open 1/ })).toHaveAccessibleDescription(/Before song 2\.50s Play button clunk/);
+    expect(screen.getByRole('button', { name: /Edit Shot 2/ })).toHaveAccessibleDescription(/0:05\.00 5\.00s “Hold the line”/);
     const counts = screen.getByRole('region', { name: 'Shot list' }).textContent;
     expect(counts).toMatch(/^2 shots cover 0:10/);
     expect(counts).toContain('0:02.50 before the song');
@@ -39,7 +41,7 @@ describe('PlanShotList', () => {
       ...['b1', 'b2', 'b3'].map((sceneId) => ({ sceneId, ...inherited })),
       { sceneId: 'c', action: 'The whole band plays', staging: 'Stage', camera: 'Crane', transition: 'Cut', lyricCueIds: [] },
     ];
-    render(<MemoryRouter><PlanShotList project={project} readiness={{ storyboard: { coverage: [], shots } }} onOpenShot={() => {}} /></MemoryRouter>);
+    render(<MemoryRouter><PlanShotList project={project} readiness={{ storyboard: { incompleteShots: [{ sceneId: 'b2', missing: ['staging'] }], shots } }} onOpenShot={() => {}} /></MemoryRouter>);
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
     expect(rows.join()).not.toContain('Parent');
     expect(rows[0]).toContain('Shot 1 · Dolly · Opening ride');
@@ -47,7 +49,7 @@ describe('PlanShotList', () => {
     expect(rows[2]).toContain('Shot 3 · 2/3 · Rides past the mall');
     expect(rows[3]).toContain('Shot 3 · 3/3 · She looks back');
     expect(rows[4]).toContain('Shot 5 · Chorus · Crane · The whole band plays');
-    expect(screen.getByRole('button', { name: 'Edit Shot 3 · 2/3' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit Shot 3 · 2/3' })).toHaveAccessibleDescription(/Rides past the mall Missing staging/);
   });
 
   // Uniquely catches a sheet action being read as a copy: two shots may share one on purpose.

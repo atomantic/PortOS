@@ -368,7 +368,7 @@ describe('MindTab', () => {
   it('restores event details from the URL and keeps the chat composer single-purpose', async () => {
     renderTab('/cos/mind?event=mind-message%3Amessage-1');
 
-    expect(await screen.findByRole('button', { name: /user input/i })).toHaveAttribute('aria-current', 'true');
+    expect((await screen.findByText('Review the next bounded slice.', { selector: 'button span' })).closest('button')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByTestId('mind-chat')).toHaveClass('flex');
     expect(screen.getByRole('dialog', { name: 'User input' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Input type')).not.toBeInTheDocument();
@@ -626,7 +626,7 @@ describe('MindTab', () => {
       { silent: true },
     );
 
-    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    await act(async () => socket.emitServer('connect'));
     await waitFor(() => expect(api.getPersistentMind).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-5-mini');
     expect(start).toBeDisabled();
@@ -656,7 +656,8 @@ describe('MindTab', () => {
     renderTab('/cos/mind?panel=settings');
 
     expect(await screen.findByText(/Waiting · next wake in/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Configure wake cadence' })).toBeInTheDocument();
+    const wake = screen.getByText(/Configure wake cadence/).closest('button');
+    expect(wake.querySelector('time')).toHaveAttribute('datetime', nextWakeAt);
     expect(document.querySelector(`time[datetime="${nextWakeAt}"]`)).toBeInTheDocument();
     const cadence = screen.getByLabelText('Wake cadence');
     expect(cadence).toHaveValue('30');
@@ -679,9 +680,9 @@ describe('MindTab', () => {
     }));
     renderTab('/cos/mind?panel=settings');
 
-    const lifecycle = within(await screen.findByRole('group', { name: 'Persistent mind lifecycle' }));
+    const lifecycle = within(await screen.findByLabelText('Persistent mind lifecycle'));
     for (const name of ['Start', 'Wake now']) {
-      const button = await lifecycle.findByRole('button', { name });
+      const button = await lifecycle.findByLabelText(name);
       expect(button).toBeDisabled();
       expect(button).toHaveAccessibleDescription(reason);
       fireEvent.click(button);
@@ -762,7 +763,7 @@ describe('MindTab', () => {
     api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
     renderTab('/cos/mind?panel=tools');
 
-    const start = await screen.findByRole('button', { name: 'Start' });
+    const start = await within(screen.getByLabelText('Persistent mind lifecycle')).findByLabelText('Start');
     await user.click(await screen.findByRole('checkbox', { name: 'Allow bounded PortOS reads' }));
     expect(start).toBeDisabled();
     expect(api.startPersistentMind).not.toHaveBeenCalled();
@@ -845,11 +846,16 @@ describe('MindTab', () => {
     await screen.findByText('Review the next bounded slice.');
 
     const picker = screen.getByLabelText('Attach images');
+    expect(picker.labels[0]).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
     await user.upload(picker, new File(['png'], 'diagram.png', { type: 'image/png' }));
     await waitFor(() => expect(api.uploadPersistentMindAttachment).toHaveBeenCalledWith(
       { filename: 'diagram.png', data: expect.any(String) }, { silent: true },
     ));
-    expect(screen.getByRole('button', { name: 'Remove diagram.png' })).toBeInTheDocument();
+    const thumbnail = screen.getByRole('list', { name: 'Attached images' });
+    expect(within(thumbnail).getByRole('img', { name: 'diagram.png' })).toBeVisible();
+    const remove = within(thumbnail).getByRole('button', { name: 'Remove diagram.png' });
+    expect(remove).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    expect(remove.firstElementChild).toHaveClass('h-6', 'w-6', 'port-media-overlay-strong');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(api.sendPersistentMindMessage).toHaveBeenCalledWith(
       { id: expect.stringMatching(/^message-/), text: '', images: ['attachment-1'] }, { silent: true },
@@ -874,7 +880,7 @@ describe('MindTab', () => {
     expect((await screen.findAllByAltText('diagram.png')).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Attach images')).toBeDisabled();
     expect(screen.getByText(/Image attachments are unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', PROVIDERS_PAGE_PATH);
+    expect(within(screen.getByTestId('mind-chat')).getByText('Settings', { selector: 'a' })).toHaveAttribute('href', PROVIDERS_PAGE_PATH);
   });
 
   it('does not submit an IME composition commit key', async () => {
@@ -914,7 +920,7 @@ describe('MindTab', () => {
     renderTab();
 
     await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Extra history' }));
-    expect(await screen.findByText('A synthesized summary.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Mind summary · A synthesized summary\./ })).toBeInTheDocument();
     expect(screen.queryByText(/not-rendered|5000|prompt/i)).not.toBeInTheDocument();
   });
 
@@ -1001,7 +1007,10 @@ describe('MindTab', () => {
     emit('mind.capability.request', 6, { displayText: 'Requested a read' });
     emit('mind.reply', 7, { displayText: 'Here is what I found.' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('Here is what I found.')).toBeVisible();
+    const log = screen.getByRole('log', { name: 'Persistent mind conversation' });
+    expect(log).toHaveAttribute('aria-live', 'polite');
+    expect(log).toHaveAttribute('aria-relevant', 'additions');
+    expect(within(log).getByRole('button', { name: /Chief of Staff.*Here is what I found\./ })).toBeVisible();
   });
 
   it('keeps the trajectory rollup recap out of the conversation until Activity is on', async () => {
@@ -1195,9 +1204,9 @@ describe('MindTab', () => {
     expect(thoughtStatus).toHaveTextContent('Thinking with demo-model');
     expect(thoughtStatus).toHaveAttribute('aria-busy', 'true');
     expect(thoughtStatus.querySelector('.animate-pulse')).toBeInTheDocument();
-    expect(screen.getByText('~3,000 tokens')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Context/i }));
-    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
+    const contextTile = screen.getByRole('button', { name: 'Context ~3,000 tokens 12,000 characters' });
+    await user.click(contextTile);
+    await user.click(await screen.findByRole('tab', { name: 'Inspect context' }));
     expect(screen.getByText('4 GB / 8 GB')).toBeInTheDocument();
     // The active turn no longer hides residency behind a bare "Running now" —
     // a cold local model that has not finished loading must read differently.
@@ -1209,12 +1218,25 @@ describe('MindTab', () => {
     renderTab('/cos/mind?view=context');
     expect(screen.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Memory' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'What do you want Mind to do?' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const tablist = await screen.findByRole('tablist', { name: 'Mind context sections' });
+    const assertPanel = (name) => {
+      const tab = within(tablist).getByRole('tab', { name, selected: true });
+      const panel = screen.getByRole('tabpanel', { name });
+      expect(tab).toHaveAttribute('aria-controls', panel.id);
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+      return panel;
+    };
+    const rolePanel = assertPanel('Role & playbook');
+    expect(within(rolePanel).getByRole('heading', { name: 'What do you want Mind to do?' })).toBeInTheDocument();
     expect(screen.queryByText('# Effective context')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Identity', exact: true }));
-    expect(screen.getByLabelText('Identity')).toHaveValue('Resident mind');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Inspect context' }));
-    expect(screen.getByText('# Effective context')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Mind context sections' })).not.toBeInTheDocument();
+    act(() => within(tablist).getByRole('tab', { name: 'Role & playbook' }).focus());
+    await user.keyboard('{ArrowRight}');
+    expect(within(tablist).getByRole('tab', { name: 'Identity' })).toHaveFocus();
+    expect(within(assertPanel('Identity')).getByRole('textbox', { name: 'Identity' })).toHaveValue('Resident mind');
+    await user.click(within(tablist).getByRole('tab', { name: 'Inspect context' }));
+    expect(within(assertPanel('Inspect context')).getByText('# Effective context')).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
   });
 
@@ -1275,13 +1297,13 @@ describe('MindTab', () => {
     const user = userEvent.setup();
     renderTab('/cos/mind?panel=context&contextView=identity');
 
-    const identity = await screen.findByLabelText('Identity');
+    const identity = await screen.findByRole('textbox', { name: 'Identity' });
     await user.clear(identity);
     await user.type(identity, 'Unsaved operating identity');
-    expect(screen.getByLabelText('Identity')).toHaveValue('Unsaved operating identity');
+    expect(screen.getByRole('textbox', { name: 'Identity' })).toHaveValue('Unsaved operating identity');
     await user.click(screen.getByRole('tab', { name: 'Memories' }));
     await user.click(screen.getByRole('tab', { name: 'Context' }));
-    expect(await screen.findByLabelText('Identity')).toHaveValue('Resident mind');
+    expect(await screen.findByRole('textbox', { name: 'Identity' })).toHaveValue('Resident mind');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Mind workspace' })).not.toBeInTheDocument();
@@ -1308,7 +1330,7 @@ describe('MindTab', () => {
     await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole('tab', { name: 'Context' }));
 
-    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
+    await user.click(await screen.findByRole('tab', { name: 'Inspect context' }));
     expect(await screen.findByText('# Context with new memory')).toBeInTheDocument();
   });
 

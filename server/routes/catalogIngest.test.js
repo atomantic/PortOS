@@ -83,6 +83,16 @@ describe('POST /api/catalog/scraps/:id/prune', () => {
   });
 });
 
+describe('POST /api/catalog/ingest/brain', () => {
+  it('preserves structured client errors from brain ingestion', async () => {
+    const { ServerError } = await import('../lib/errorHandler.js');
+    ingestFromBrain.mockRejectedValueOnce(new ServerError('brain entry not found', { status: 404, code: 'NOT_FOUND' }));
+    const res = await request(app).post(`${base}/ingest/brain`).send({ brainType: 'ideas', brainId: 'missing' });
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+  });
+});
+
 describe.each([
   {
     source: 'url',

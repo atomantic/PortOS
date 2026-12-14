@@ -6,6 +6,9 @@ import fs from 'fs';
 import { EventEmitter } from 'events';
 import { createHash } from 'node:crypto';
 import { Writable } from 'node:stream';
+import { getCatalog } from '../lib/localLlmCatalog.js';
+import { localModelSafety } from '../lib/localModelSafety.js';
+import { captureSystemCapabilities, withHardwareCompatibility } from '../lib/systemCapabilities.js';
 import { pinPlatform } from '../lib/testHelper.js';
 import { assertIdleUnlessAcknowledged } from './nodeRuntime.js';
 
@@ -1304,6 +1307,44 @@ describe('localLlm', () => {
       expect(r.success).toBe(true);
       expect(appFs.entries.get(APP)).toBe('dir');
       expect(aside()).toEqual([]);
+    });
+  });
+
+  describe('listModels catalog annotations', () => {
+    it.each([
+      ['ollama', [
+        { id: 'GEMMA4:31B' },
+        { id: 'inkling-2-mini:latest', format: 'mlx' },
+        { id: 'inkling-2-mini', format: 'gguf' },
+        { id: 'inkling-2-mini' },
+        { id: 'example/custom-uncensored', hardwareRequirements: { minMemoryGb: 8 } },
+      ]],
+      ['lmstudio', [
+        { id: 'lmstudio-community/Gemma-4-12B-it-GGUF' },
+        { id: 'AtomicChat/Inkling-2-Mini-Uncensored-GGUF' },
+        { id: 'example/custom', hardwareRequirements: { minMemoryGb: 8 } },
+      ]],
+    ])('preserves safety and hardware annotations on %s installed cards', async (backend, rawModels) => {
+      const managerList = backend === 'ollama' ? mocks.ollama.getInstalledModels : mocks.lmstudio.getAvailableModels;
+      managerList.mockResolvedValueOnce(rawModels);
+      const models = await svc.listModels(backend);
+      const capabilities = captureSystemCapabilities();
+
+      expect(models.map((model) => model.id)).toStrictEqual(rawModels.map((model) => model.id));
+      for (const [index, raw] of rawModels.entries()) {
+        const entry = getCatalog(backend, [raw]).find((candidate) => candidate.installed);
+        const safety = localModelSafety(entry?.repository || raw.id);
+        const expected = withHardwareCompatibility(safety, capabilities, entry?.hardwareRequirements || raw.hardwareRequirements);
+        const annotationKeys = [...Object.keys(safety), 'hardwareRequirements', 'hardwareCompatibility'];
+        const actual = Object.fromEntries(Object.entries(models[index]).filter(([key]) => annotationKeys.includes(key)));
+        expect(actual, raw.id).toStrictEqual(expected);
+      }
+    });
+
+    it.each(['llama', 'mtplx', 'splash', 'slotstream'])('keeps %s outside the managed backend list', async (backend) => {
+      expect(await svc.listModels(backend)).toEqual([]);
+      expect(mocks.ollama.getInstalledModels).not.toHaveBeenCalled();
+      expect(mocks.lmstudio.getAvailableModels).not.toHaveBeenCalled();
     });
   });
 

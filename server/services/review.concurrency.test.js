@@ -6,7 +6,7 @@
  * overlap on the filesystem, which a mocked store cannot reproduce.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, rm, writeFile } from 'fs/promises';
+import { mkdir, rename, rm, stat, utimes, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
@@ -46,6 +46,31 @@ describe('review service write serialization', () => {
   });
 
   afterAll(cleanup);
+
+  it('reads replacement items and archive files with the same mtime and length', async () => {
+    const mtime = new Date('2025-01-01T00:00:00Z');
+    const files = [
+      [join(reviewDir, 'items.json'), { ...archivedTodo, id: 'pending', status: 'pending' }],
+      [archiveFile, archivedTodo],
+    ];
+    const seed = async (file, item, title) => {
+      await writeFile(file, JSON.stringify([{ ...item, title }]));
+      await utimes(file, mtime, mtime);
+    };
+    await mkdir(reviewDir, { recursive: true });
+    for (const [file, item] of files) await seed(file, item, 'Before');
+    expect((await getItems()).map(item => item.title)).toEqual(['Before', 'Before']);
+
+    for (const [file, item] of files) {
+      const before = await stat(file);
+      await seed(`${file}.replacement`, item, 'Update');
+      await rename(`${file}.replacement`, file);
+      const after = await stat(file);
+      expect(after).toMatchObject({ mtimeMs: before.mtimeMs, size: before.size });
+      expect(after.ino).not.toBe(before.ino);
+    }
+    expect((await getItems()).map(item => item.title)).toEqual(['Update', 'Update']);
+  });
 
   it('persists every item from overlapping createItem calls and emits one event each', async () => {
     const created = [];

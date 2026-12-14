@@ -107,7 +107,7 @@ export default function Modal({
   // Trap focus inside the dialog while open and restore it to the opener
   // (WCAG 2.4.3 / 2.1.2). Focus otherwise lands on the first focusable
   // descendant — usually a header Close button; pass `initialFocusRef` to aim it.
-  useFocusTrap(open, dialogRef, { initialFocusRef, highPriority });
+  useFocusTrap(open, dialogRef, { initialFocusRef, highPriority, isolateBackground: true });
   // Dispatch onEsc if provided, else onClose when closeOnEsc; otherwise nothing,
   // but Esc is still swallowed so it can't fall through to a modal beneath.
   useEscLayer(open, () => {

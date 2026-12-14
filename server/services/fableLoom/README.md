@@ -16,7 +16,10 @@ intent to a transition and moves them through the graph until an ending.
 | `editorialSelfImprove.js` | Opt-in, budget-gated post-mortem for paused/failed editorial-autopilot runs. Sends only content-free counters to a diagnostic stage and queues a deduplicated, worktree-isolated PortOS CoS task for confident workflow defects. |
 | `formats.js` | Scene formats (`prose` / `teleplay`) and the prompt contracts each generative stage renders for them. |
 | `hostedSession.js` | Public facade for QR-hosted play sessions: HTTPS readiness preflight, session creation, state updates, and episode switching (#5383). Re-exports `hostedSessionRegistry.js` (lightweight in-memory store, token hashing, revocation, and TTL sweep armed from bootstrap #5660), `hostedSessionPlayback.js` (live voice gate, playback phase machine, and speech-ack contract #13112), and `hostedSessionUtterance.js` (STT -> LLM -> TTS utterance pipeline). |
-| `production.js` | Episodic production orchestration: batch planning, DAG generation, cancellable batch runs, and user-triggered episodic continuity review (#5384). |
+| `production.js` | Episode batch lifecycle, dependency scheduling, cancellation, resume, and the public production entry point. |
+| `productionConditioning.js` | Backend selection, visual conditioning, and exact-input replay. |
+| `productionJobBuilders.js` | Image and video jobs for the shared media queue. |
+| `productionPreflight.js` | Episode plans, format and environment diagnostics, and continuity review. |
 | `falVideoAutomation.js` | User-triggered, serialized Playwright automation over the persistent PortOS CDP browser: uploads a scene still + full shot prompt to fal.ai H3 Max, downloads the finished MP4 into shared video history, and attaches it to the originating scene. |
 | `store.js` | PostgreSQL/file backend facade (`fableloom_stories`; collectionStore escape hatch for tests). |
 | `exports.js` | Immutable authored snapshots, readiness/approval gates, deterministic portable ZIP packages, an optional static reference player, and bounded persistent export jobs. |

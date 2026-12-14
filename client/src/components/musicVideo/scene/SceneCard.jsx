@@ -1,7 +1,7 @@
 import ContinuityReportBadge from '../../continuity/ContinuityReportBadge.jsx';
 import ShotContinuityLedger from '../../continuity/ShotContinuityLedger.jsx';
 import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
-import { Suspense, useCallback, useRef, useState } from 'react';
+import { Suspense, useCallback, useId, useRef, useState } from 'react';
 import { AlertTriangle } from '../../icons';
 import { shotSheetDrivesPrompt } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { resolveSourceTake } from '../../../../../server/lib/musicVideo/musicVideoSourceTake.js';
@@ -259,7 +259,10 @@ export default function SceneCard({
   const hasMotionGuidePlace = project?.concept?.subjects?.some((subject) => subject.kind === 'place' && subject.ingredientId);
   const [continuityRevision, setContinuityRevision] = useState(0);
   const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || renderPlan.storyboardDefault ? 'clip' : 'frames'));
-  const views = [['frames', endFrames ? 'Frames' : 'Still'], ['clip', stillPicture ? 'Picture' : 'Clip']];
+  const viewIdPrefix = useId();
+  const viewTabId = (id) => `${viewIdPrefix}-${id}`;
+  const views = [{ id: viewTabId('frames'), label: endFrames ? 'Frames' : 'Still' },
+    { id: viewTabId('clip'), label: stillPicture ? 'Picture' : 'Clip' }];
   const moveStart = moveCut(actions.onMoveStart);
   const moveEnd = moveCut(actions.onMoveEnd);
   const showSongRevision = songChange && !songChange.resolved && songChange.status !== 'kept';
@@ -310,12 +313,13 @@ export default function SceneCard({
                     </p>
                   ) : (
                     <>
-                      <TabPills variant="filter" size="xs" ariaLabel="Show" tabs={views.map(([id, label]) => ({ id, label }))} activeTab={view} onChange={setView} />
+                      <TabPills variant="pills" size="xs" ariaLabel="Show" tabs={views} activeTab={viewTabId(view)}
+                        controlsIdPrefix="mv-scene-view" onChange={(id) => setView(id === viewTabId('frames') ? 'frames' : 'clip')} />
                       {/* Finalize the shot: only the frames and clip in use stay candidates. */}
                       <SceneRejectUnused scene={scene} busy={takes.busy} pending={takes.pending} onReject={actions.onRejectUnusedTakes} />
                       {/* Frames: the still this shot starts from and, optionally, the one it ends on (#11173),
                           each with its prompt and Render under it, then the tapped frame's takes. */}
-                      <div hidden={view !== 'frames'}>
+                      <div role="tabpanel" id={`mv-scene-view-${viewTabId('frames')}`} aria-labelledby={`tab-${viewTabId('frames')}`} hidden={view !== 'frames'}>
                         {hasMotionGuidePlace && <button type="button" aria-expanded={motionGuideOpen}
                           className="mb-2 min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border"
                           onClick={() => setMotionGuideOpen(!motionGuideOpen)}>Motion guide</button>}
@@ -345,7 +349,7 @@ export default function SceneCard({
                         />
                       </div>
                       {/* Clip: the picture and its takes, where it renders and its references, the clip prompt, then Render and other ways to get a clip. */}
-                      <div hidden={view !== 'clip'}>
+                      <div role="tabpanel" id={`mv-scene-view-${viewTabId('clip')}`} aria-labelledby={`tab-${viewTabId('clip')}`} hidden={view !== 'clip'}>
                         <SceneVideoTakesSection
                           referenceTarget={shownReferenceLane === 'clip' ? referenceTarget : null}
                           scene={scene} project={project} layer={layer} stillPicture={stillPicture} photoFps={photoFps}

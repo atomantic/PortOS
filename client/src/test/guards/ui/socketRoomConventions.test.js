@@ -7,16 +7,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseSync } from 'vite';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
+import { SOCKET_EVENT_ROOMS } from '../../../../../server/lib/socketContracts/rooms.js';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 
-// Hosted client shards install only client dependencies. Server schema parity
-// checks that this published snapshot mirrors the live contracts.
-const { sockets } = JSON.parse(readText(join(REPO_ROOT, 'server/lib/schema/fixtures/publishedContracts.snapshot.json')));
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
-const rooms = new Map(Object.entries(sockets).flatMap(([event, contract]) => {
-  const outbound = contract.direction === 'server-to-client' ? contract : contract['server-to-client'];
-  return outbound?.room ? [[event, outbound.room]] : [];
-}));
+const rooms = new Map(Object.entries(SOCKET_EVENT_ROOMS));
 const roomEvents = [...rooms.keys()];
 const HOOK_CALL = /\buseSocket(?:Resource|Event)\s*\(/;
 const stringValue = node => node?.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined;

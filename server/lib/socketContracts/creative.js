@@ -1,0 +1,134 @@
+/** Creative workbench, pipeline, and universe Socket.IO contracts. */
+
+export const CREATIVE_SOCKET_CONTRACTS = {
+  'code-animation:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate bounded Code Animation job/project galleries and matching details after a durable change; kind "poster" means only the gallery thumbnail changed.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['poster'] } }, required: ['id'], additionalProperties: false },
+
+  },
+  'mood-board:analyze': {
+    direction: 'server-to-client',
+    summary: 'Progress of a mood board analyze run (prompt-from-media over pins, then style compose) so a reopened board page can resume showing it.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        boardId: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'done', 'failed'] },
+        phase: { type: ['string', 'null'] },
+        total: { type: 'integer' },
+        done: { type: 'integer' },
+        failures: { type: 'integer' },
+        error: { type: ['string', 'null'] },
+        startedAt: { type: 'string' },
+        finishedAt: { type: ['string', 'null'] },
+      },
+      required: ['boardId', 'status'],
+      additionalProperties: false,
+    },
+  },
+  'mood-board:generate': {
+    direction: 'server-to-client',
+    summary: 'Mood board prompt-writing and image enqueue progress; render progress uses media jobs.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        boardId: { type: 'string' }, requestId: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'queued', 'failed'] },
+        phase: { type: ['string', 'null'] }, total: { type: 'integer' },
+        error: { type: ['string', 'null'] }, revision: { type: 'integer' }, epoch: { type: 'string' },
+        items: { type: 'array', items: { type: 'object', properties: {
+          itemId: { type: ['string', 'null'] }, jobId: { type: ['string', 'null'] },
+        }, required: ['itemId', 'jobId'], additionalProperties: false } },
+        // The exact prompt-writing request and the blocks PortOS added (#11317).
+        sentInput: { type: 'object', properties: {
+          sentPrompt: { type: 'string' },
+          promptAdditions: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' }, label: { type: 'string' }, text: { type: 'string' },
+          }, required: ['id', 'label', 'text'], additionalProperties: false } },
+        }, required: ['sentPrompt', 'promptAdditions'], additionalProperties: false },
+      },
+      required: ['boardId', 'requestId', 'status', 'revision', 'epoch', 'items'], additionalProperties: false,
+    },
+  },
+  'storyboard:make': {
+    direction: 'server-to-client',
+    summary: 'A storyboard panel maker node started, finished, failed, or received a frame; reload the board.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        storyboardId: { type: 'string' },
+        panelId: { type: 'string' },
+        nodeId: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'queued', 'frame', 'done', 'failed'] },
+        error: { type: 'string' },
+      },
+      required: ['storyboardId', 'panelId', 'nodeId', 'status'],
+      additionalProperties: false,
+    },
+  },
+  'storyboard:make-batch': {
+    direction: 'server-to-client',
+    summary: 'Make empty panels (or Redraw all) progress, completion, and cancellation on a storyboard.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        storyboardId: { type: 'string' },
+        runId: { type: 'string', format: 'uuid' },
+        status: { type: 'string', enum: ['running', 'canceling', 'canceled', 'done'] },
+        redraw: { type: 'boolean' },
+        total: { type: 'number' },
+        done: { type: 'number' },
+        failed: { type: 'number' },
+        startedAt: { type: 'string' },
+      },
+      required: ['storyboardId', 'runId', 'status', 'total', 'done', 'failed'],
+      additionalProperties: false,
+    },
+  },
+  'mood-board:item-render': {
+    direction: 'server-to-client',
+    summary: 'A mood board text note render was queued, finished (the note is now an image item) or failed; reload the board.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        boardId: { type: 'string' },
+        itemId: { type: 'string' },
+        status: { type: 'string', enum: ['queued', 'done', 'failed'] },
+        error: { type: 'string' },
+      },
+      required: ['boardId', 'itemId', 'status'],
+      additionalProperties: false,
+    },
+  },
+  'creative-director:project:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A Creative Director project changed after persistence; fetch only a referenced project.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'commission:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A creative commission changed after persistence.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'pipeline-audio:attached': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A queued music render was attached to a Pipeline issue after persistence.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'pipeline-series:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A pipeline series was created, changed or deleted after persistence; refetch the names list or the referenced series.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'universe:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A universe was created, changed or deleted after persistence; refetch the names list or the referenced universe.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'html-page-run:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate one HTML Pages bench run after a persisted change, including progress, completion and deletion; identity only, no generated HTML.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  },
+};

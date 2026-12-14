@@ -152,6 +152,7 @@ describe('ScheduleEditor system job schedule', () => {
 
   it('round-trips weekdaysOnly through updateCosJob', async () => {
     const onSaved = renderEditor(jobNode());
+    expect(screen.getByLabelText('Scheduled time')).toHaveValue('09:00');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Weekdays only' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save schedule' })));

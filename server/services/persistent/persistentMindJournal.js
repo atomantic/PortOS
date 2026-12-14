@@ -43,6 +43,9 @@ async function loadJournalStore() {
   if (!ok) throw new Error('Persistent mind journal store is unreadable');
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || value.schemaVersion !== JOURNAL_STORE_SCHEMA_VERSION || !Array.isArray(value.events)
+      || (value.extractedThrough !== undefined && (!Array.isArray(value.extractedThrough)
+        || value.extractedThrough.some(item => typeof item?.mindId !== 'string'
+          || !Number.isSafeInteger(item.sequence) || item.sequence < 0 || typeof item.eventId !== 'string')))
       || value.events.some((event) => !isStoredPersistentMindJournalEvent(event))) {
     throw new Error('Persistent mind journal store has an invalid shape');
   }
@@ -62,7 +65,10 @@ export function clearPersistentMindJournal(mindId = PERSISTENT_MIND_ID) {
     const cleared = store.events.length - events.length;
     // Nothing to clear means nothing to write: a cleanup on an install that has
     // never recorded an entry must not create the file it is trying to empty.
-    if (cleared > 0) await atomicWrite(JOURNAL_PATH, { schemaVersion: JOURNAL_STORE_SCHEMA_VERSION, events });
+    const extractedThrough = store.extractedThrough?.filter(item => item.mindId !== mindId);
+    if (cleared > 0 || extractedThrough?.length !== store.extractedThrough?.length) {
+      await atomicWrite(JOURNAL_PATH, { ...store, events, extractedThrough });
+    }
     return { cleared };
   });
 }
@@ -78,6 +84,7 @@ export function recordPersistentMindJournalOperations({
   range = null,
   allowedSourceSequences = null,
   actor = 'mind',
+  extractedEvent = null,
   providerId = null,
   model = null,
   promptVersion = PERSISTENT_MIND_JOURNAL_PROMPT_VERSION,
@@ -89,14 +96,17 @@ export function recordPersistentMindJournalOperations({
     const result = applyPersistentMindJournalOperations({
       events: mine, operations, mindId, range, allowedSourceSequences, actor, providerId, model, promptVersion,
     });
-    // Zero operations is the normal outcome, and an idempotent re-resolve
-    // changes nothing. Neither should create the file or rewrite it — an absent
-    // journal is the correct empty state.
-    if (result.applied.some((entry) => entry.effect !== 'unchanged')) {
-      await atomicWrite(JOURNAL_PATH, {
-        schemaVersion: JOURNAL_STORE_SCHEMA_VERSION,
-        events: [...others, ...result.events],
-      });
+    // Commit progress with the operations, even when a successful extraction
+    // found nothing. A denied summary must not cause another paid extraction.
+    if (extractedEvent) {
+      const { sequence, eventId } = extractedEvent;
+      store.extractedThrough = [
+        ...(store.extractedThrough ?? []).filter(item => item.mindId !== mindId),
+        { mindId, sequence, eventId },
+      ];
+    }
+    if (extractedEvent || result.applied.some((entry) => entry.effect !== 'unchanged')) {
+      await atomicWrite(JOURNAL_PATH, { ...store, events: [...others, ...result.events] });
     }
     return { applied: result.applied, rejected: result.rejected, events: result.events };
   });
@@ -130,7 +140,7 @@ export function correctPersistentMindJournalEvent({
       : { ...target, status: 'superseded', supersededBy: null, retiredBy: 'user' };
     const next = persistentMindJournalEventSchema.parse({ ...updated, provenance: { ...target.provenance, updatedAt: at } });
     await atomicWrite(JOURNAL_PATH, {
-      schemaVersion: JOURNAL_STORE_SCHEMA_VERSION,
+      ...store,
       events: store.events.map((event) => (event.id === next.id && event.mindId === mindId ? next : event)),
     });
     return { success: true, event: next, changed: true };
@@ -162,14 +172,26 @@ export async function extractPersistentMindJournal({
   events = [],
   range,
   extract,
+  trackProgress = false,
   providerId = null,
   model = null,
   promptVersion = PERSISTENT_MIND_JOURNAL_PROMPT_VERSION,
   isCallDenial = () => false,
 } = {}) {
-  const evidence = selectPersistentMindContextEvents(events, mindId);
+  let evidence = selectPersistentMindContextEvents(events, mindId);
   if (typeof extract !== 'function' || evidence.length === 0) return { attempted: false, ok: false, applied: [], rejected: [] };
-  const journal = await readPersistentMindJournal(mindId);
+  const store = await loadJournalStore();
+  const journal = selectPersistentMindJournal(store.events, { mindId });
+  const cursor = trackProgress && store.extractedThrough?.find(item => item.mindId === mindId);
+  if (cursor) {
+    // Match both fields so a replaced trajectory cannot inherit a stale cursor.
+    const index = evidence.findIndex(event => event.sequence === cursor.sequence && event.eventId === cursor.eventId);
+    if (index >= 0) {
+      evidence = evidence.slice(index + 1);
+      if (!evidence.length) return { attempted: false, ok: true, applied: [], rejected: [] };
+      range = { ...range, fromSequence: evidence[0].sequence };
+    }
+  }
   const prompt = buildPersistentMindJournalPrompt({ events: evidence, journal, mindId, range });
   const first = await Promise.resolve()
     .then(() => extract({ prompt }))
@@ -194,6 +216,7 @@ export async function extractPersistentMindJournal({
   }
 
   const { applied, rejected } = await recordPersistentMindJournalOperations({
+    extractedEvent: trackProgress ? evidence.at(-1) : null,
     mindId, operations: parsed.value.operations, range, allowedSourceSequences: evidence.map(event => event.sequence), actor: 'mind', providerId, model, promptVersion,
   });
   return { attempted: true, ok: true, applied, rejected };

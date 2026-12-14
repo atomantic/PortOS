@@ -1,3 +1,4 @@
+import { callRoute } from '../../test/helpers/hostControlTestHarness.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
 vi.mock('../../services/appQualityFederation.js', () => ({ exportPortosQuality: vi.fn() }));
 import { exportPortosQuality } from '../../services/appQualityFederation.js';
@@ -87,6 +88,10 @@ describe('Apps CRUD Routes', () => {
   beforeEach(() => {
     app = express();
     app.use(express.json());
+    app.use((req, _res, next) => {
+      req.portosAuthContext ??= { enabled: false };
+      next();
+    });
     app.use('/api/apps', crudRoutes);
     vi.clearAllMocks();
   });
@@ -156,6 +161,37 @@ describe('Apps CRUD Routes', () => {
   });
 
   describe('GET /api/apps', () => {
+    it('removes host paths and commands from non-operator lists without removing status', async () => {
+      const hostFields = {
+        repoPath: '/example/app', companionRepoPaths: ['/example/companion'],
+        pm2Home: '/example/pm2', appIconPath: '/example/icon.png', envFile: '/example/env',
+        buildCommand: 'example build', updateCommand: 'example update', startCommands: ['example start'],
+        editorCommand: 'example edit', lifecycle: { start: 'example start' },
+      };
+      appsService.getAllApps.mockResolvedValue([{ id: 'portos-default', name: 'Example', type: 'ios-native', ...hostFields }]);
+
+      const remoteApp = express();
+      remoteApp.use((req, _res, next) => {
+        Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10' });
+        next();
+      });
+      remoteApp.use(app);
+      for (const [router, headers] of [
+        [remoteApp, {}],
+        [app, { Authorization: 'Bearer mu1_example' }],
+        [app, { Authorization: 'Bearer mv1_example' }],
+      ]) {
+        const response = await callRoute(router, ['get', '/api/apps'], headers);
+        expect(response.status).toBe(200);
+        expect(response.body[0]).toMatchObject({ id: 'portos-default', name: 'Example', overallStatus: 'n/a' });
+        for (const key of Object.keys(hostFields)) expect(response.body[0]).not.toHaveProperty(key);
+      }
+
+      const response = await request(app).get('/api/apps');
+      expect(response.status).toBe(200);
+      expect(response.body[0]).toMatchObject(hostFields);
+    });
+
     it('should return list of apps with PM2 status', async () => {
       const mockApps = [
         { id: 'app-001', name: 'Test App', pm2ProcessNames: ['test-app'], repoPath: '/tmp/test' }

@@ -120,7 +120,7 @@ describe.skipIf(!chrome)('shot card body stays laid out under a short-clip notic
       return url.origin === new URL(fixture.origin).origin && !/^\/(api|data|socket\.io)(\/|$)/.test(url.pathname)
         ? route.continue() : route.abort();
     });
-    const frames = () => page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Frames' });
+    const frames = () => page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' });
     const notice = () => page.getByRole('alert');
     const measure = () => page.evaluate(() => {
       const box = (el) => {

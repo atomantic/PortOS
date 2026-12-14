@@ -192,14 +192,14 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                 {/* Main content — the matched route's shell (components/PageShell.jsx)
                     renders <main>, so the shell is declared where the route is. */}
                 <Outlet />
+                {/* Lazy global palette, inside the blocking password warning's context. */}
+                <CmdKSearchGate />
               </PasswordRiskWarning>
             </div>
             {showVersionGuide && <Suspense fallback={<span className="sr-only" role="status">Opening release guide…</span>}>
               <VersionSetupGuide onClose={() => setShowVersionGuide(false)} />
             </Suspense>}
-            {/* Cmd+K search overlay — thin hotkey gate loads CmdKSearch on first trigger */}
             <ActionActivityBar />
-            <CmdKSearchGate />
             {/* Keyboard shortcuts help — thin hotkey gate loads KeyboardHelp on first `?` */}
             <KeyboardHelpGate />
             {/* The one shared "your live views are frozen" signal — see #12027 */}

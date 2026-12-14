@@ -18,7 +18,7 @@ vi.mock('./persistent/persistentMindSupervisor.js', () => ({ isPersistentMindTur
 vi.mock('./cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: deps.runnerAgents }));
 vi.mock('./ollamaManager.js', () => ({ getLoadedModels: deps.loaded, getLastLoadedModelsError: () => null }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getPendingTaskIds: deps.tasks }));
-vi.mock('./cos/cos.js', () => ({ getStatus: deps.status }));
+vi.mock('./cos/cosStatusRead.js', () => ({ getStatus: deps.status }));
 vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgents: deps.agents }));
 vi.mock('./cos/cosState.js', () => ({ readPersistentMindStateForSafetyCheck: deps.mind }));
 vi.mock('./appOperations.js', () => ({ listActiveAppOperations: deps.operations }));

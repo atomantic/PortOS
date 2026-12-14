@@ -24,10 +24,11 @@ export function useCmdKSearch(disabled = false) {
       }
     };
     const openHandler = () => setOpen(true);
-    document.addEventListener('keydown', handler);
+    // The global shortcut must reach the palette from dialogs that stop bubbling key events.
+    document.addEventListener('keydown', handler, true);
     document.addEventListener(CMD_K_SEARCH_OPEN_EVENT, openHandler);
     return () => {
-      document.removeEventListener('keydown', handler);
+      document.removeEventListener('keydown', handler, true);
       document.removeEventListener(CMD_K_SEARCH_OPEN_EVENT, openHandler);
     };
   }, [disabled]);

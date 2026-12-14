@@ -26,12 +26,14 @@ const scheduler = createSettingsGatedScheduler({
     const accounts = await listAccounts();
     const entries = [];
     for (const account of accounts) {
+      const { monitoringIntervalMinutes } = account;
+      if (!Number.isFinite(monitoringIntervalMinutes) || monitoringIntervalMinutes <= 0) continue;
       const territories = await listTerritories(account.id);
       if (!hasEffectiveMonitoring(account, territories)) continue;
       entries.push({
         id: `${PREFIX}${account.id}`,
         key: account.id,
-        intervalMs: account.monitoringIntervalMinutes * 60_000,
+        intervalMs: monitoringIntervalMinutes * 60_000,
         metadata: { accountId: account.id },
       });
     }

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import usePopoverPosition from '../../hooks/usePopoverPosition';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useEscapeKey from '../../hooks/useEscapeKey';
+import { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
 import { Info } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
 
@@ -48,6 +49,7 @@ export default function InfoTooltip({
     open: visible, width, minWidth: 0, gap: 6, position: placement, align, constrainHeight: true,
     contentDeps: [children, panelClassName],
   });
+  const panelRef = useFocusTrapPortalRef(triggerRef, popoverRef);
 
   const close = useCallback(() => {
     cancelClose();
@@ -105,7 +107,7 @@ export default function InfoTooltip({
       </button>
       {visible && createPortal(
         <div
-          ref={popoverRef}
+          ref={panelRef}
           id={panelId}
           role="tooltip"
           tabIndex={0}

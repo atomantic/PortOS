@@ -18,7 +18,7 @@ const runtimeCases = [
   ['splash', true, [
     ['missing', [['todo', 'runtime-setup']]],
     ['stopped', [['todo', 'runtime-setup']]],
-    ['no model', [['todo', 'runtime-setup']]],
+    ['no model', [['blocked', null]]],
     ['ready', [['ready', null]]],
     ['blocked', [['blocked', null]]],
   ]],

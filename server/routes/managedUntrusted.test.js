@@ -154,7 +154,7 @@ describe('managed untrusted-content credentials and gate', () => {
       shared.enabled = enabled;
       expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).status).toBe(200);
       expect((await request(app).post('/api/local-llm/security-guard/scan').set('Authorization', auth()).send({ content: 'x' })).status).toBe(403);
-      expect([401, 403]).toContain((await request(app).get('/api/managed-untrusted-admin').set('Authorization', auth())).status);
+      expect((await request(app).get('/api/managed-untrusted-admin').set('Authorization', auth())).status).toBe(403);
       for (const other of ['Bearer owner-session', `Bearer mv1_${'a'.repeat(64)}`, 'Basic OmV4YW1wbGU=', undefined]) {
         const call = request(app).get('/api/managed-untrusted/v1/status');
         expect((await (other ? call.set('Authorization', other) : call)).status).toBe(401);

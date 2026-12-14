@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { request } from '../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
 const serviceMocks = vi.hoisted(() => ({
@@ -42,9 +42,9 @@ const sampleStatus = {
     contextTarget: 1_000_000,
     contextLabel: '1M context',
     runtime: { kind: 'splash', label: 'Splash', defaultEndpoint: 'http://127.0.0.1:8001/v1' },
-    model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini' },
+    model: { id: 'inkling-2-mini', label: 'Inkling 2 Mini', servedId: 'inkling2-mini' },
   },
-  runtime: { kind: 'splash', running: false },
+  runtime: { kind: 'splash', running: false, setup: { action: 'install-start' } },
   configured: { isConfigured: false },
 };
 
@@ -120,12 +120,19 @@ describe('providers recommended-local routes', () => {
     expect(res.text).toContain('"type":"log","message":"Installing Splash…"');
     expect(res.text).toContain('"type":"complete","message":"Splash is running."');
     expect(serviceMocks.resetProviderReadinessCache).toHaveBeenCalled();
+    expect(serviceMocks.runLocalRuntimeSetup).toHaveBeenCalledWith('splash', expect.objectContaining({
+      action: 'install-start', expectedSplashModel: 'inkling2-mini',
+    }));
 
     // Preserves an explicit user-configured Splash context window instead of overwriting it.
     serviceMocks.saveSplashContextWindow.mockClear();
     serviceMocks.readSettingsStrict.mockResolvedValueOnce({ settings: { localLlm: { splash: { contextWindow: 262144 } } }, corrupt: false });
-    await request(buildApp())
+    serviceMocks.getRecommendedLocalSetupStatus.mockResolvedValueOnce({
+      ...sampleStatus, runtime: { ...sampleStatus.runtime, setup: { action: 'start' } },
+    });
+    const start = await request(buildApp())
       .post('/api/providers/recommended-local/setup-runtime?runtime=splash&action=start');
+    expect(start.text).toContain('"type":"complete"');
     expect(serviceMocks.saveSplashContextWindow).not.toHaveBeenCalled();
 
     const mismatch = await request(buildApp())
@@ -137,11 +144,51 @@ describe('providers recommended-local routes', () => {
     expect(badAction.status).toBe(400);
   });
 
+  it.each(['install-start', 'start'])('rejects stale Splash %s before running setup', async action => {
+    const blockedReason = 'Select Inkling 2 Mini on the Splash card in Runtimes.';
+    serviceMocks.getRecommendedLocalSetupStatus.mockResolvedValueOnce({
+      ...sampleStatus, runtime: { ...sampleStatus.runtime, setup: { action: null, blockedReason } },
+    });
+    const res = await request(buildApp()).post(`/api/providers/recommended-local/setup-runtime?runtime=splash&action=${action}`);
+    expect(res.status).toBe(409);
+    expect(res.text).toContain(blockedReason);
+    expect(serviceMocks.saveSplashContextWindow).not.toHaveBeenCalled();
+    expect(serviceMocks.runLocalRuntimeSetup).not.toHaveBeenCalled();
+  });
+
   it('POST /api/providers/recommended-local/setup-runtime reports SETUP_BUSY when another setup holds the lock', async () => {
     const res = await request(buildApp({ holder: { runId: 'busy-1', kind: 'fleet-host' } }))
       .post('/api/providers/recommended-local/setup-runtime?runtime=splash&action=install-start');
     expect(res.status).toBe(200);
     expect(res.text).toContain('"code":"SETUP_BUSY"');
     expect(serviceMocks.runLocalRuntimeSetup).not.toHaveBeenCalled();
+  });
+
+  it('aborts recommended runtime setup on disconnect and permits another setup', async () => {
+    const runtimeSetup = { holder: null };
+    const app = buildApp(runtimeSetup);
+    serviceMocks.runLocalRuntimeSetup.mockImplementationOnce(async (_kind, { signal }) => {
+      await waitForAbort(signal);
+      signal.throwIfAborted();
+    }).mockResolvedValueOnce({ success: true });
+    const server = await startLoopbackServer(app);
+    const client = new AbortController();
+    const path = '/api/providers/recommended-local/setup-runtime?runtime=splash&action=install-start';
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: 'POST', signal: client.signal })
+      .then((response) => response.text()).catch((error) => error);
+    try {
+      await vi.waitFor(() => expect(serviceMocks.runLocalRuntimeSetup).toHaveBeenCalledOnce());
+      const { signal } = serviceMocks.runLocalRuntimeSetup.mock.calls[0][1];
+      expect(signal?.aborted).toBe(false);
+      client.abort();
+      expect(await pending).toHaveProperty('name', 'AbortError');
+      await vi.waitFor(() => expect(runtimeSetup.holder).toBeNull());
+      expect(signal.aborted).toBe(true);
+      const retry = await request(app).post(path);
+      expect(retry.text).toContain('"type":"complete"');
+    } finally {
+      client.abort();
+      await closeLoopbackServer(server);
+    }
   });
 });

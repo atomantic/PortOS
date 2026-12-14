@@ -27,7 +27,7 @@ import { probeOpenAiModelsCached, resetOpenAiModelsProbeCache } from '../../lib/
 import { aliasServedContextWindows } from '../../lib/provider/providerContextWindows.js';
 import { managedOllamaContextLength } from '../../lib/ollamaContext.js';
 import { findCommandOnPath } from '../../lib/processEnv.js';
-import { actionCovers, describeRuntimeSetup, readRuntimeWeights, runtimeSetupBlockedReason, weightsBlockStart } from '../localRuntimeSetup.js';
+import { actionCovers, describeConfiguredRuntimeSetup, readRuntimeWeights, runtimeSetupBlockedReason, weightsBlockStart } from '../localRuntimeSetup.js';
 import { detectRuntimeInstallation } from '../localRuntimeInstallation.js';
 
 /**
@@ -61,6 +61,8 @@ const weightsCache = new Map();
  * @returns {Promise<'unknown'|'empty'|'partial'|'ready'>}
  */
 function readWeightsStateCached(kind) {
+  // The selected Splash model can change while the daemon is stopped. Its disk metadata is cheap to read.
+  if (kind === 'splash') return readRuntimeWeights(kind);
   const now = Date.now();
   const cached = weightsCache.get(kind);
   if (cached && now - cached.at < WEIGHTS_TTL_MS) return cached.promise;
@@ -197,7 +199,7 @@ function serverCheck(runtime, { installed, result, setup, weights = 'unknown' })
     label: `${runtime.label} server responding`,
     ok: false,
     detail: `Nothing answered at ${runtime.endpoint}${result.error ? ` (${result.error})` : ''}.${blocked ? ` ${blocked}` : ''}`,
-    fixHint: setupHint(setup, 'starts') || fallback,
+    fixHint: setupHint(setup, 'starts') || (blocked && setup?.blockedReason) || fallback,
   };
 }
 
@@ -345,7 +347,7 @@ export async function getProviderReadiness(provider, deps = {}) {
   // Resolved BEFORE the checks so each unmet one can point at the button that
   // fixes it rather than at a setup doc.
   const blockedReason = isolated ? ISOLATED_SIDECARS_REASON : result.reachable ? null : await runtimeSetupBlockedReason(runtime);
-  const setup = describeRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
+  const setup = await describeConfiguredRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
   const standby = runtime.standbyWhenStopped === true
     && installed
     && !result.reachable

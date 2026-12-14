@@ -44,14 +44,14 @@ describe('VideoGen MiniMax H3 orchestration', () => {
 
     await awaitEnabled(enqueue);
     fireEvent.click(enqueue());
-    await waitFor(() => expect(state.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(state.generateVideo).toHaveBeenNthCalledWith(1, expect.objectContaining({
       modelId: H3_ONE.id,
-    })));
+    }), { silent: true }));
 
     await act(async () => {
       fireEvent.submit(prompt().closest('form'));
     });
-    await waitFor(() => expect(state.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(state.generateVideo).toHaveBeenNthCalledWith(2, expect.objectContaining({
       modelId: H3_ONE.id,
     })));
 

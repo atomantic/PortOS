@@ -12,6 +12,7 @@ import { buildReadinessProbe } from '../lib/shellReadinessProbe.js';
 import { prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { createReplayBuffer } from '../lib/terminalReplay.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
+import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
 import { createInputPromptWatcher } from '../lib/agent/terminalInputPrompt.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
@@ -153,10 +154,11 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
   const replay = createReplayBuffer();
 
   // Store session info
-  shellSessions.set(sessionId, {
+  const session = {
     _id: sessionId.slice(0, 8),
     hookQueue: Promise.resolve(),
     pty: ptyProcess,
+    exited: false,
     socket: options.socket || null,
     cwd: options.cwd || null,
     // The hosting shell binary, so injected cd-style commands use its dialect; null for a direct command session.
@@ -183,7 +185,8 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
         noteSystemActivity('llm', awaiting ? 'awaiting-input' : 'input-resumed');
       },
     }),
-  });
+  };
+  shellSessions.set(sessionId, session);
 
   // Handle pty output
   ptyProcess.onData((data) => {
@@ -202,12 +205,13 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
   // successful run (#3202). Consumers (the TUI spawner's onExit) MUST treat a non-null
   // `signal` as an abnormal end regardless of `exitCode`.
   ptyProcess.onExit(({ exitCode, signal }) => {
+    session.exited = true;
+    if (shellSessions.get(sessionId) !== session) return;
     console.log(`🐚 Shell session ${sessionId.slice(0, 8)} exited (code: ${exitCode}${signal ? `, signal: ${signal}` : ''})`);
-    const session = shellSessions.get(sessionId);
     shellSessions.delete(sessionId);
-    session?.inputPrompt?.dispose();
-    session?.socket?.emit('shell:exit', { sessionId, code: exitCode });
-    if (session) runHook('onExit', session, session.onExit, { exitCode, signal: signal ?? null });
+    session.inputPrompt?.dispose();
+    session.socket?.emit('shell:exit', { sessionId, code: exitCode });
+    runHook('onExit', session, session.onExit, { exitCode, signal: signal ?? null });
     broadcastSessionList();
   });
 }
@@ -588,8 +592,13 @@ export function writeToSession(sessionId, data, options) {
     // not, or the pasted prompt is silently stranded unsubmitted.
     if (!TERMINAL_REPLY_RE.test(data)) session.inputRevision = (session.inputRevision || 0) + 1;
     // Runner proxies carry submission evidence with the Enter; native node-pty keeps a one-argument write.
-    if (session.external && options?.promptSubmission) session.pty.write(data, options);
-    else session.pty.write(data);
+    try {
+      if (session.external && options?.promptSubmission) session.pty.write(data, options);
+      else session.pty.write(data);
+    } catch (err) {
+      console.warn(`🐚 Failed to write to shell session ${sessionId}: ${err.message}`);
+      return false;
+    }
     if (options?.operatorInput && data === SUBMIT_KEY) session.onOperatorEnter?.();
     return true;
   }
@@ -603,7 +612,7 @@ export function writeToSession(sessionId, data, options) {
  *
  * @param {string} sessionId
  * @param {string} line - command line, WITHOUT a trailing terminator
- * @returns {boolean} false when the session is unknown
+ * @returns {boolean} false when the session is unknown or the write fails
  */
 export function submitToSession(sessionId, line) {
   return writeToSession(sessionId, `${line}${SUBMIT_KEY}`);
@@ -692,11 +701,28 @@ export function killSession(sessionId) {
   const session = shellSessions.get(sessionId);
   if (session) {
     console.log(`🐚 Killing shell session ${sessionId}`);
-    session.pty.kill();
-    shellSessions.delete(sessionId);
-    session.inputPrompt?.dispose();
-    runHook('onExit', session, session.onExit, { exitCode: null, killed: true });
-    broadcastSessionList();
+    try {
+      if (session.external || process.platform === 'win32') {
+        session.pty.kill();
+      } else {
+        // node-pty exposes exit through onExit, so adapt the ChildProcess fields.
+        killWithEscalation({
+          kill: signal => session.pty.kill(signal),
+          exitCode: null,
+          signalCode: null,
+        }, { label: `Shell session ${sessionId}`, stillRunning: () => !session.exited });
+      }
+    } catch (err) {
+      console.warn(`🐚 Failed to kill shell session ${sessionId}: ${err.message}`);
+    } finally {
+      // A synchronous exit may already have finalized the session.
+      if (shellSessions.get(sessionId) === session) {
+        shellSessions.delete(sessionId);
+        session.inputPrompt?.dispose();
+        runHook('onExit', session, session.onExit, { exitCode: null, killed: true });
+        broadcastSessionList();
+      }
+    }
     return true;
   }
   return false;

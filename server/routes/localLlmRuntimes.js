@@ -93,6 +93,7 @@ const runtimeAdapters = {
     stop: async (options) => (await import('../services/omlxServerManager.js')).stopOmlxServer(options),
     install: async (options) => (await import('../services/omlxServerManager.js')).installOmlxRuntime(options),
     upgrade: async (options) => (await import('../services/omlxServerManager.js')).installOmlxRuntime(options),
+    uninstall: async (options) => (await import('../services/omlxServerManager.js')).uninstallOmlxRuntime(options),
   },
   mkserve: {
     label: 'mkserve',
@@ -283,6 +284,7 @@ router.post('/omlx/upgrade', bundleActionRoute('omlx', 'upgrade'))
 router.post('/omlx/cancel', bundleCancelRoute('omlx'))
 router.post('/omlx/start', bundleActionRoute('omlx', 'start'))
 router.post('/omlx/stop', bundleActionRoute('omlx', 'stop'))
+router.post('/omlx/uninstall', bundleActionRoute('omlx', 'uninstall'))
 
 router.get('/mkserve/status', statusRoute('mkserve'))
 router.post('/mkserve/install', bundleActionRoute('mkserve', 'install'))

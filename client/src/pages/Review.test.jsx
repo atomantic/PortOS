@@ -237,7 +237,7 @@ it('uses the source destination instead of sending a semantic review descriptor 
   render(<Review />);
   const drawer = await screen.findByRole('dialog');
   expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'Open source' })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Open source' })).toBe(within(drawer).getByRole('button', { name: 'Open source' }));
   fireEvent.click(within(drawer).getByRole('button', { name: 'Open source' }));
   expect(routerState.navigate).toHaveBeenCalledWith('/x/example/drafts');
   expect(resolveReviewQueueItem).not.toHaveBeenCalled();

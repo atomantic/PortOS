@@ -423,9 +423,12 @@ describe('PipelineManuscriptEditor', () => {
     api.acceptPipelineManuscriptFix.mockReturnValue(pending.promise);
     renderEditor();
     await screen.findByDisplayValue('The hero walked in. She left.');
+    const teleplay = screen.getByRole('button', { name: 'Teleplay' });
     fireEvent.click(screen.getByRole('button', { name: 'Impact preview' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Accept all 2 edits' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Teleplay' }));
+    // Inject a format change while the preview holds the foreground.
+    expect(teleplay.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(teleplay);
     await screen.findByDisplayValue('INT. ROOM - DAY');
     await act(async () => { pending.resolve(outcome === 'success' ? acceptedProse : null); });
     await expectTeleplayUnchanged();

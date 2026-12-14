@@ -72,7 +72,7 @@ export function createProviderServiceRoutes() {
    * keeps the catalog the instance already had.
    */
   router.post('/services/:slug/refresh-catalog', asyncHandler(async (req, res) => {
-    res.json(await refreshServiceCatalog(req.params.slug));
+    res.json(await refreshServiceCatalog(req.params.slug, { wakeLocalDaemon: true }));
   }));
 
   /**

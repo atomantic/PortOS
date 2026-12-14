@@ -578,6 +578,14 @@ describe('falEraseJob staging and temp file permissions', () => {
     });
 
     expect(entry).toBeTruthy();
+    // Only the generated mask and selected segment may cross the upload boundary.
+    expect(mocks.hostFalDataUri.mock.calls.map(([{ fileName, dataUri }]) => ({
+      fileName,
+      bytes: Buffer.from(dataUri.split(',')[1], 'base64').toString(),
+    }))).toEqual([
+      { fileName: `erase-mask-${SOURCE_ID.slice(0, 8)}`, bytes: 'mask-mp4' },
+      { fileName: `erase-src-${SOURCE_ID.slice(0, 8)}`, bytes: 'seg-mp4' },
+    ]);
     expect(segDir).toBe(maskDir);
     expect(rawDir).toBe(segDir);
     expect(rawDir).not.toBe(tmpdir());

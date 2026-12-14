@@ -1,4 +1,4 @@
-/** Shared attribution, source validation and publication for queued video upscales. */
+/** Shared attribution, upscale source validation and derived-video publication. */
 
 import { existsSync } from 'fs';
 import { join } from 'path';
@@ -47,7 +47,7 @@ export async function removeOwnedUpscaleFile(jobId, path) {
   }
 }
 
-export function buildUpscaleHistoryEntry(item, { duration, musicVideo, renderStartedAtMs, ...fields }) {
+function buildDerivedVideoHistoryEntry(item, relationField, { duration, musicVideo, renderStartedAtMs, ...fields }) {
   // Tier and auto-selection belong to the queue, while history stores the clip's attribution.
   const attribution = musicVideo?.projectId
     ? { projectId: musicVideo.projectId, ...(musicVideo.sceneId ? { sceneId: musicVideo.sceneId } : {}) }
@@ -56,7 +56,7 @@ export function buildUpscaleHistoryEntry(item, { duration, musicVideo, renderSta
     ...omitDerivedRenderFields(item),
     ...fields,
     createdAt: new Date().toISOString(),
-    upscaledFrom: item.id,
+    [relationField]: item.id,
     duration,
     durationSec: duration,
     ...(attribution ? { musicVideo: attribution } : {}),
@@ -65,13 +65,28 @@ export function buildUpscaleHistoryEntry(item, { duration, musicVideo, renderSta
   };
 }
 
+export const UPSCALE_PUBLICATION = {
+  relationField: 'upscaledFrom',
+  logLabel: 'Video upscale',
+  cancelMessage: 'Upscale canceled',
+  cancelCode: 'UPSCALE_CANCELED',
+};
+
+export function buildUpscaleHistoryEntry(item, fields) {
+  return buildDerivedVideoHistoryEntry(item, UPSCALE_PUBLICATION.relationField, fields);
+}
+
+export function publishUpscaledVideo(options) {
+  return publishDerivedVideo(options, UPSCALE_PUBLICATION);
+}
+
 /** Owns the finished deliverable on entry and rolls it back if publication fails. */
-export async function publishUpscaledVideo({
+export async function publishDerivedVideo({
   jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
   isCanceled, buildFields, formatSuccessLog,
-}) {
+}, { relationField, logLabel, cancelMessage, cancelCode }) {
   const assertActive = () => {
-    if (isCanceled()) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
+    if (isCanceled()) throw new ServerError(cancelMessage, { status: 499, code: cancelCode });
   };
   let admitted = false;
   let result;
@@ -86,7 +101,7 @@ export async function publishUpscaledVideo({
         ]);
         const thumbnail = await generateThumbnail(deliverablePath, newId);
         assertActive();
-        const row = buildUpscaleHistoryEntry(item, {
+        const row = buildDerivedVideoHistoryEntry(item, relationField, {
           id: newId, filename: newFilename, thumbnail, duration, musicVideo, renderStartedAtMs,
           ...buildFields(measured),
         });
@@ -101,7 +116,7 @@ export async function publishUpscaledVideo({
     }, {
       timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
       onWait: () => {
-        console.log(`⏸️ Video upscale [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
+        console.log(`⏸️ ${logLabel} [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
         videoGenEvents.emit('activity', { generationId: jobId });
       },
     });

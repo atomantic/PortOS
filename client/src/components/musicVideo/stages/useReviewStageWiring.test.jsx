@@ -13,7 +13,6 @@ import {
   selectProject,
   openStage,
   openProject,
-  clickNewProject,
   forceRerender,
   installMusicVideoPageHooks,
 } from '../../../test/musicVideoPageMocks.jsx';
@@ -106,7 +105,7 @@ describe('MusicVideo render control (#1760)', () => {
 
     // A metadata frame omits progress; the final-render adapter keeps 38%.
     sseState.latest = { type: 'status', message: 'Finishing output' };
-    await clickNewProject();
+    forceRerender();
     await openStage('review');
     expect(screen.getByText('Rendering 38%')).toBeInTheDocument();
     await selectProject(other.id);
@@ -114,7 +113,7 @@ describe('MusicVideo render control (#1760)', () => {
     // The server persists the render result before it emits the terminal
     // frame; the project is read back whole when it is next opened.
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, other]);
-    fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'Unrelated draft' } });
+    forceRerender();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Music video rendered'));
     await openStage('review');
     expect(screen.queryByText(/Open in Media History/i)).not.toBeInTheDocument();
@@ -162,7 +161,7 @@ describe('MusicVideo render control (#1760)', () => {
     await selectProject(other.id);
     await openStage('review');
     sseState.latest = { type: 'error', error: 'Renderer stopped' };
-    await clickNewProject();
+    forceRerender();
     expect(toast.error).toHaveBeenCalledWith('Renderer stopped');
     // The picker shows only the project name: no status word or shot counts. The failure stays on mv-1.
     const picker = screen.getByLabelText('Project');
@@ -182,9 +181,9 @@ describe('MusicVideo render control (#1760)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
     await screen.findAllByRole('button', { name: 'Cancel render' });
     sseState.latest = { type: 'progress', progress: 0.4 };
-    fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'Draft' } });
+    forceRerender();
     sseState.closed = true;
-    fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'Draft updated' } });
+    forceRerender();
     expect(toast.info).toHaveBeenCalledWith('Lost connection to the render — check Media History for the result');
     await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith('mv-other', { silent: true }));
     expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled();

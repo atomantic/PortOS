@@ -175,8 +175,8 @@ describe('ProcessesTab', () => {
     expect(copyToClipboard).toHaveBeenLastCalledWith(expected, 'Logs copied');
 
     fireEvent.click(screen.getByTitle('Fullscreen'));
-    const copyButtons = screen.getAllByRole('button', { name: 'Copy logs' });
-    fireEvent.click(copyButtons[1]);
+    const dialog = screen.getByRole('dialog', { name: 'Logs for example-api' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copy logs' }));
     expect(copyToClipboard).toHaveBeenLastCalledWith(expected, 'Logs copied');
     expect(copyToClipboard).toHaveBeenCalledTimes(2);
   });
@@ -188,10 +188,10 @@ describe('ProcessesTab', () => {
     expect(screen.getByRole('button', { name: 'Copy logs' })).toBeDisabled();
 
     fireEvent.click(screen.getByTitle('Fullscreen'));
-    expect(screen.getAllByRole('button', { name: 'Copy logs' })).toEqual([
-      expect.objectContaining({ disabled: true }),
-      expect.objectContaining({ disabled: true }),
-    ]);
+    const dialog = screen.getByRole('dialog', { name: 'Logs for example-api' });
+    const copy = within(dialog).getByRole('button', { name: 'Copy logs' });
+    expect(copy).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Copy logs' })).toEqual([copy]);
   });
 
   // On "glass" themes a bordered/rounded `.bg-port-card` gets a backdrop-filter,

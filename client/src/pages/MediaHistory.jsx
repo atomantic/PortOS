@@ -652,6 +652,7 @@ export default function MediaHistory({ galleryRoute = false }) {
         onUpscaled={handleUpscaled}
       />
       {showTools && <MediaJobsQueue kind="video-upscale" />}
+      {showTools && <MediaJobsQueue kind="video-erase" allowClearFailed />}
     </div>
   );
 }

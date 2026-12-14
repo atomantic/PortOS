@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { generateImage } from '../services/apiImageVideo.js';
+import { generateImage, generateVideo } from '../services/apiImageVideo.js';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
@@ -45,7 +45,7 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
 // Keep the graph lightweight while exposing its page-owned scene-media action
 // and state. The canvas component itself covers preview/button rendering.
 vi.mock('../components/fableloom/LoomCanvas', () => ({
-  default: ({ episode, mediaJobs, onGenerateImage, onAutomateFalVideo, generationDisabled, onMoveNode }) => (
+  default: ({ episode, mediaJobs, onGenerateImage, onGenerateVideo, onAutomateFalVideo, generationDisabled, onMoveNode }) => (
     <div>
       <button type="button" onClick={() => onMoveNode(episode.nodes[0].id, { x: 500, y: 600 })}>Canvas move node</button>
       <span data-testid="canvas-node-pos">{JSON.stringify(episode.nodes[0].pos ?? null)}</span>
@@ -73,6 +73,9 @@ vi.mock('../components/fableloom/LoomCanvas', () => ({
         onClick={() => onAutomateFalVideo(episode.nodes[0])}
       >
         Canvas automate fal.ai
+      </button>
+      <button type="button" disabled={generationDisabled} onClick={() => onGenerateVideo(episode.nodes[0])}>
+        Canvas generate video
       </button>
       <span data-testid="canvas-video-status">{mediaJobs[episode.nodes[0].id]?.video?.status || 'idle'}</span>
       <span data-testid="canvas-video-id">{episode.nodes[0].videoHistoryId || 'none'}</span>
@@ -851,6 +854,30 @@ describe('FableLoomStory scene media lifecycle', () => {
     expect(toastMocks.error).toHaveBeenCalledWith(
       'Could not start scene image: Canon conditioning unavailable',
     );
+  });
+
+  it('reports one toast and marks the scene failed on video POST failure', async () => {
+    const actual = await vi.importActual('../services/apiImageVideo.js');
+    generateVideo.mockImplementationOnce(actual.generateVideo);
+    getLoom.mockResolvedValue(loom({
+      episodes: [episode({
+        nodes: [{ id: 'node-1', title: 'Threshold', videoPrompt: 'The door opens.', transitions: [] }],
+      })],
+    }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'Video service unavailable' }, { status: 503 }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderEditor();
+      await user.click(await findEnabledByRole('button', { name: 'Canvas generate video' }));
+
+      await waitFor(() => expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('failed'));
+      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('Could not start scene video: Video service unavailable');
+      expect(fetchMock).toHaveBeenCalledWith('/api/video-gen', expect.objectContaining({ method: 'POST' }));
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it('automates fal.ai with the starting image context and attaches the finished browser render', async () => {

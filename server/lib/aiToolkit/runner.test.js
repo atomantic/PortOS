@@ -677,6 +677,29 @@ describe('AI Toolkit runner service', () => {
     expect(metadata.reportedUsage).toMatchObject({ tokensIn: 9000, tokensOut: 3, source: 'measured' });
   });
 
+  const nativeResponseSchema = { type: 'object', properties: { answer: { type: 'string' } } };
+  it.each([
+    { responseFormat: { type: 'json_object' }, format: 'json' },
+    { responseFormat: { type: 'json_schema', json_schema: { name: 'answer', schema: nativeResponseSchema } }, format: nativeResponseSchema },
+  ])('forwards $responseFormat.type to native /api/chat', async ({ responseFormat, format }) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const fetch = stubNdjsonFetch(['{"message":{"content":"{}"},"done":true,"done_reason":"stop"}\n']);
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    const { promise, resolve } = Promise.withResolvers();
+
+    await runner.executeApiRun({
+      runId: 'run-native-structured', provider: runReady({ numCtx: 32768 }),
+      model: null, prompt: 'hi', workspacePath: process.cwd(), screenshots: [], responseFormat, onComplete: resolve,
+    });
+
+    expect(await promise).toMatchObject({ success: true, finishReason: 'stop' });
+    expect(fetch.mock.calls[0][0]).toBe('http://localhost:11434/api/chat');
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body).toHaveProperty('format', format);
+    expect(body).not.toHaveProperty('response_format');
+  });
+
   it('sends a supported effort as the Ollama thinking level over the provider boolean', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

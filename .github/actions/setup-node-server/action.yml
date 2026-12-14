@@ -1,0 +1,16 @@
+name: Set up Node and server dependencies
+description: Set up Node 26 and install server dependencies without lifecycle scripts.
+
+runs:
+  using: composite
+  steps:
+    - name: Use Node.js 26.x
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.x
+        cache: npm
+        cache-dependency-path: server/package-lock.json
+
+    - name: Install server dependencies without lifecycle scripts
+      shell: bash
+      run: npm ci --ignore-scripts --prefix server

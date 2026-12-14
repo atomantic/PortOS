@@ -14,7 +14,7 @@ import { useBackupRehearsal } from './useBackupRehearsal';
 
 export default function BackupSnapshotsSection({
   snapshots, snapshotState, snapshotAccessTarget, saving, dirty, open, onOpenChange, refreshSnapshots,
-  restoreAction, handleRestoreDb, closeRestore, confirmRestoreDb,
+  restoreAction, handleRestoreFiles, handleRestoreDb, closeRestore, confirmRestoreDb,
   deleteTarget, handleDeleteSnapshot, closeDelete, confirmDeleteSnapshot,
   deletingIds, finishDeleteAnimation,
 }) {
@@ -116,6 +116,15 @@ export default function BackupSnapshotsSection({
                               className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Rehearse restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreFiles(snap)}
+                              disabled={actionsBlocked || Boolean(restoreBlockedReason) || deletingIds.has(identity)}
+                              title={restoreBlockedReason}
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              Restore files
                             </button>
                             <button
                               type="button"

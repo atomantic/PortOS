@@ -16,11 +16,19 @@ const router = Router();
 // GET /api/backup/status
 router.get('/status', asyncHandler(async (req, res) => {
   const state = await backup.getState();
-  const settings = await getSettings();
+  const isOperator = requestHasHostControl(req);
+  const { destPath } = isOperator ? (await getSettings()).backup ?? {} : {};
+  const { error, pgBackup, ...publicState } = state;
   const nextRun = backup.getNextRunTime();
   res.json({
-    ...state,
-    destPath: settings.backup?.destPath ?? null,
+    ...publicState,
+    ...(isOperator
+      ? { error, pgBackup, destPath: destPath ?? null }
+      // Filesystem errors and PostgreSQL stderr can include host-local paths.
+      : {
+        ...(error && { error: 'Backup reported an error. See operator details.' }),
+        ...(pgBackup && { pgBackup: { status: pgBackup.status, reason: pgBackup.reason } }),
+      }),
     nextRun,
     defaultExcludes: backup.DEFAULT_EXCLUDES,
     // A committed database restore awaiting repair keeps the database fenced.

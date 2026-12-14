@@ -9,6 +9,7 @@
  * arguments without needing a provider record (#8497).
  */
 import { spawn } from '../../childProcess.js';
+import { killWithEscalation } from '../../killWithEscalation.js';
 import { cliProbeEnv } from '../../processEnv.js';
 import { withSpawnCwdEnv } from '../../spawnCwd.js';
 import { withCodexShippedModels } from './codexShippedModels.js';
@@ -32,12 +33,22 @@ export function probeCodexModelsViaAppServer(command, args, provider, options = 
   return new Promise((resolve, reject) => {
     let settled = false;
     let child;
+    let exited = false;
+    let escalationTimer;
     let awaitingStage = 'initialize';
     const settle = (err, result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { child?.kill('SIGTERM'); } catch { /* already exited */ }
+      if (child && !exited) {
+        try {
+          escalationTimer = killWithEscalation(child, {
+            label: 'Codex model-list probe',
+            stillRunning: () => !exited,
+            delayMs: 1000,
+          });
+        } catch { /* already exited */ }
+      }
       if (err) reject(err);
       else resolve(result);
     };
@@ -48,14 +59,22 @@ export function probeCodexModelsViaAppServer(command, args, provider, options = 
     }, timeoutMs);
     timer.unref?.();
     try {
-      child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv, ...(options.cwd ? { cwd: options.cwd } : {}) });
+      child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv, ...(options.cwd ? { cwd: options.cwd } : {}) });
     } catch (err) {
       settle(probeError('launch', `${label} failed to spawn: ${err?.message || err}`));
       return;
     }
     child.on('error', (err) => settle(probeError('launch', `${label} failed: ${err?.message || err}`)));
     child.stdin?.on('error', () => {});
-    child.on('exit', (code, signal) => settle(probeError('early_exit', `${label} exited prematurely with code ${code ?? signal}`)));
+    const markExited = () => {
+      exited = true;
+      clearTimeout(escalationTimer);
+    };
+    child.on('exit', (code, signal) => {
+      markExited();
+      settle(probeError('early_exit', `${label} exited prematurely with code ${code ?? signal}`));
+    });
+    child.on('close', markExited);
 
     let buffer = '';
     let accountType = null;

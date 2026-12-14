@@ -665,7 +665,14 @@ export async function deleteBackup(filename) {
   if (!fullPath.startsWith(backupDir)) {
     throw new ServerError('Path traversal not allowed', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  await rmGuarded(fullPath);
+  try {
+    await rmGuarded(fullPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new ServerError('Backup archive not found', { status: 404, code: 'NOT_FOUND' });
+    }
+    throw error;
+  }
   invalidateOverviewScan();
   console.log(`🗑️ Deleted backup archive ${filename}`);
   return { deleted: filename };

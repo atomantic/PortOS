@@ -44,7 +44,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { resolveCredentials } from './portos-api.js';
+import { resolveCredentials, validateRequestTransport } from './portos-api.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   ACP_MODE_IDS,
@@ -189,13 +189,10 @@ export const createPortosClient = ({ url, token }) => {
   const base = url.replace(/\/+$/, '');
   const open = ({ method, path, body, signal, accept = 'application/json' }) => new Promise((resolve, reject) => {
     const target = new URL(`${base}${path}`);
-    if (!['http:', 'https:'].includes(target.protocol)) {
-      reject(new Error('PORTOS_URL must use HTTP or HTTPS'));
-      return;
-    }
     const payload = body === undefined ? null : JSON.stringify(body);
     const headers = { Accept: accept };
     if (token) headers.Authorization = `Bearer ${token}`;
+    validateRequestTransport(target, headers);
     if (payload !== null) {
       headers['Content-Type'] = 'application/json';
       headers['Content-Length'] = Buffer.byteLength(payload);

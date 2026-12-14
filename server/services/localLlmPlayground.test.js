@@ -7,7 +7,7 @@ vi.mock('./provider/providerStatus.js', () => ({ markProviderAvailable: vi.fn(()
 vi.mock('./provider/providerExecutionReadiness.js', () => ({ ensureManagedRuntimeReady: vi.fn(() => Promise.resolve({ success: true })) }));
 vi.mock('./localRuntimeEndpoints.js', () => ({ runtimeEndpoint: vi.fn(), runtimeApiKey: vi.fn(async () => '') }));
 
-import { buildPrompt, summarizeTimings, runLocalLlmTest, compareLocalLlmModels } from './localLlmPlayground.js';
+import { buildPrompt, summarizeTimings, runLocalLlmTest, runEndpointLlmTest, compareLocalLlmModels } from './localLlmPlayground.js';
 import { __resetUsageSupport } from '../lib/openAiChatStream.js';
 import { createRun, finalizeRunRecord } from './runner.js';
 import { getProviderById } from './provider/providers.js';
@@ -504,6 +504,21 @@ describe('endpoint runtimes in the Playground', () => {
     runtimeApiKey.mockResolvedValue('');
   });
   afterEach(() => { delete global.fetch; });
+
+  it('reports a timeout when a wrapped transport error follows the endpoint deadline', async () => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('socket closed before response headers')), { once: true });
+    }));
+
+    const resultPromise = runEndpointLlmTest({
+      runtime: 'llama', endpoint: 'http://127.0.0.1:9100/v1', modelId: 'm1', prompt: 'hi', timeoutMs: 5000,
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    const result = await resultPromise;
+
+    expect(result.error).toBe('Timed out after 5000ms');
+  });
 
   const stubStream = (reader) => {
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });

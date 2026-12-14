@@ -346,6 +346,10 @@ describe('cos-runner /spawn — CLI shim, prompt delivery, stdin guard, and outp
     expect(badSchema.status).toBe(400);
     expect(badSchema.body.error).toContain('Invalid request body');
 
+    const invalidId = await post('/spawn', { agentId: '..', taskId: 't1', prompt: 'hi', cliCommand: 'claude' });
+    expect(invalidId.status).toBe(400);
+    expect(invalidId.body.error).toContain('agentId:');
+
     const missing = await post('/spawn', { agentId: 'a1' });
     expect(missing.status).toBe(400);
     expect(missing.body.error).toContain('Invalid request body');
@@ -488,6 +492,32 @@ describe('cos-runner /spawn — CLI shim, prompt delivery, stdin guard, and outp
     expect(out1.body.output).toBe('hello world\n\n[stderr] real warning\n');
     expect(out2.body.output).toBe('plain two\n');
     expect(emitted.filter(e => e.agentId === 'a1' && e.text.includes('unrecognized_model'))).toEqual([]);
+  });
+
+  it('bounds retained CLI output while streaming every chunk and persisting the recent tail', async () => {
+    const { post, get, connectClient, deps, children } = await bootTestRunner();
+    const client = await connectClient();
+    const chunks = [];
+    client.on('agent:output', ({ text }) => chunks.push(text));
+
+    const response = await post('/spawn', { agentId: 'a-tail', taskId: 't1', prompt: 'p1', cliCommand: 'opencode' });
+    expect(response.status).toBe(200);
+    const [child] = children;
+    child.stdout.emit('data', Buffer.from('oldest output\n'));
+    const chunk = '€'.repeat(20000);
+    for (let i = 0; i < 150; i++) child.stdout.emit('data', Buffer.from(chunk));
+    child.stderr.emit('data', Buffer.from('latest warning\n'));
+    await vi.waitFor(() => expect(chunks).toHaveLength(152));
+    expect(chunks).toEqual(['oldest output\n', ...Array(150).fill(chunk), '[stderr] latest warning\n']);
+
+    const { body: { output } } = await get('/agents/a-tail/output');
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(output).toMatch(/^\[Earlier CLI output truncated\]\n€+\[stderr\] latest warning\n$/u);
+
+    child.emit('close', 0);
+    await vi.waitFor(() => expect(deps.persistRunnerCompletion).toHaveBeenCalledWith(
+      expect.any(String), 'a-tail', output, expect.any(Object),
+    ));
   });
 
   it('parses stream-json NDJSON stdout without ANSI stripping and persists finalResult on close', async () => {
@@ -683,6 +713,10 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
     const badSchema = await post('/spawn-tui', { agentId: 'a1', taskId: 't1', command: 'claude', cols: 0 });
     expect(badSchema.status).toBe(400);
     expect(badSchema.body.error).toContain('cols');
+
+    const invalidId = await post('/spawn-tui', { agentId: '..', taskId: 't1', command: 'claude' });
+    expect(invalidId.status).toBe(400);
+    expect(invalidId.body.error).toContain('agentId:');
 
     const missingFields = await post('/spawn-tui', { command: 'claude' });
     expect(missingFields.status).toBe(400);

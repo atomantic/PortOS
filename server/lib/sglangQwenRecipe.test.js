@@ -5,7 +5,6 @@ import { fileURLToPath } from 'url';
 
 import { sglangUnsupportedReason } from './sglangQwenRecipe.js';
 import { PORTS } from './ports.js';
-import { parserFlagsFor } from './qwenAgentParsers.js';
 
 describe('sglangUnsupportedReason', () => {
   it('points macOS at MTPLX / DSpark', () => {
@@ -77,7 +76,8 @@ describe('documented SGLang Compose recipe', () => {
       '--attention-backend', 'flashinfer',
       '--chunked-prefill-size', '32768',
       '--max-prefill-tokens', '32768',
-      ...parserFlagsFor('sglang'),
+      '--tool-call-parser', 'qwen3_coder',
+      '--reasoning-parser', 'qwen3',
       '--mamba-radix-cache-strategy', 'extra_buffer',
       '--mamba-ssm-dtype', 'float32',
       '--mamba-full-memory-ratio', '1.201',

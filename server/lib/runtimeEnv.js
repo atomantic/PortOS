@@ -19,6 +19,7 @@ export function isVitestRunner() {
 
 /** Env var `scripts/smoke-boot.js` sets on the server it boots (#8343). */
 export const SMOKE_BOOT_ENV = 'PORTOS_SMOKE_BOOT';
+export const SMOKE_SHUTDOWN_MESSAGE = 'portos:smoke-shutdown';
 
 /** Is this process the server boot smoke? It proves `server/index.js` boots and stays up and must not DO anything: boot skips autonomous startup work (schedulers, CoS agent spawning/recovery, crash recovery, peer polling/sync, share watchers, local-LLM startup, the fleet model host). `NODE_ENV=test` can't carry this (it only selects file storage). */
 export function isSmokeBoot() {

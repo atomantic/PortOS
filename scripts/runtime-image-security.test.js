@@ -291,6 +291,7 @@ describe('planMatrix and plan CLI', () => {
 
 describe('workflow contract', () => {
   const jobs = workflowJobs(workflow);
+  const scanSteps = jobs.scan.split(/^ {6}- /m);
 
   it('is independent of the required CI Gate and never runs privileged PR code', () => {
     expect(workflow).not.toContain('pull_request_target');
@@ -318,14 +319,18 @@ describe('workflow contract', () => {
     for (const row of SCAN_MATRIX.filter((r) => r.arch === 'arm64')) expect(row.runner).toBe('ubuntu-24.04-arm');
   });
 
-  it('caches pinned scanner binaries by arch + version and Grype DB daily, saving only off pull requests', () => {
+  it('caches pinned scanner binaries by arch + version and Grype DB daily, with one writer per key', () => {
     expect(jobs.scan).toContain('key: scanners-${{ env.TOOL_ARCH }}-${{ env.SYFT_VERSION }}-${{ env.GRYPE_VERSION }}');
     expect(jobs.scan).toContain("if: steps.scanner-cache.outputs.cache-hit != 'true'");
-    expect(jobs.scan).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.scanner-cache.outputs.cache-hit != 'true'");
     expect(jobs.scan).toContain('path: ~/.cache/grype/db');
     expect(jobs.scan).toContain('key: grype-db-${{ needs.plan.outputs.grype_db_day }}');
     expect(jobs.scan).toContain('grype-db-');
-    expect(jobs.scan).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.grype-db-cache.outputs.cache-hit != 'true'");
+    const defaultBranchOnly = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
+    const scannerSave = scanSteps.find((step) => step.startsWith('name: Save pinned syft and grype\n'));
+    const dbSave = scanSteps.find((step) => step.startsWith('name: Save Grype vulnerability DB\n'));
+    expect(scannerSave).toContain(`if: matrix.target == 'pgvector' && ${defaultBranchOnly} && steps.scanner-cache.outputs.cache-hit != 'true'\n`);
+    expect(dbSave).toContain(`if: matrix.target == 'pgvector' && matrix.arch == 'amd64' && ${defaultBranchOnly} && steps.grype-db-cache.outputs.cache-hit != 'true'\n`);
+    expect(SCAN_MATRIX.filter((row) => row.target === 'pgvector').map((row) => row.arch).sort()).toEqual(['amd64', 'arm64']);
   });
 
   it('uses sparse-checkout: scripts without setup-node in plan and unavailable, with no static imports outside scripts/', () => {
@@ -356,7 +361,11 @@ describe('workflow contract', () => {
 
   it('fails on scanner errors, validates before upload, and keeps the actionable-finding gate strict only off pull requests', () => {
     expect(workflow).toContain('node scripts/ci-dependabot-admission.js');
-    expect(jobs.scan).not.toContain('continue-on-error');
+    expect(scanSteps.filter((step) => step.includes('continue-on-error:')).map((step) => step.split('\n')[0])).toEqual([
+      'name: Save pinned syft and grype',
+      'name: Save Grype vulnerability DB',
+    ]);
+    expect(jobs.scan.match(/^ {8}continue-on-error: true$/gm)).toHaveLength(2);
     expect(jobs.scan).not.toContain('|| true');
     expect(jobs.scan).toContain('[ "$GITHUB_EVENT_NAME" != pull_request ] && args+=(--strict)');
     expect(jobs.scan).toContain('--latest-digests');

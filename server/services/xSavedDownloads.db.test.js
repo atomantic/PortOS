@@ -18,6 +18,7 @@ const net = vi.hoisted(() => ({ fetchPublicText: vi.fn() }));
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText: net.fetchPublicText }));
 const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
 vi.mock('./cos/cosTaskStore.js', () => cos);
+vi.mock('./untrustedContent.js', () => ({ screenUntrustedContent: vi.fn(async () => ({ ok: true, safe: true })) }));
 
 // The library: an in-memory video history whose publication a test can watch.
 const library = vi.hoisted(() => ({ items: [], beforePublish: null }));

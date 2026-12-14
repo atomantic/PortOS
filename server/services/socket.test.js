@@ -2184,7 +2184,7 @@ describe('voice socket host-control boundary (#19169)', () => {
   });
 });
 
-describe('command stream and peer relay authorization (#19353)', () => {
+describe('command and CoS stream authorization (#19353, #23138)', () => {
   let io;
   let socket;
   const outputEvent = 'command:example-id:data';
@@ -2252,8 +2252,40 @@ describe('command stream and peer relay authorization (#19353)', () => {
     expect(socket.emitted).not.toContainEqual([outputEvent, output]);
   });
 
+  it.each([
+    { name: 'remote auth-off caller', connection: {}, operator: false, agentOutput: false },
+    { name: 'local auth-off operator', connection: { local: true }, operator: true, agentOutput: true },
+    { name: 'delegated agent session', connection: { authMethod: 'session', headers: { authorization: 'Bearer example-agent' } }, operator: true, agentOutput: true },
+    { name: 'paired peer with auth on', connection: { authMethod: 'peer' }, operator: false, agentOutput: true },
+    { name: 'paired peer with auth off', connection: { authMethod: 'peer' }, operator: false, agentOutput: true, authEnabled: false },
+    { name: 'unverified relay', connection: { headers: { [PEER_INSTANCE_HEADER.toLowerCase()]: 'example-peer' } }, operator: false, agentOutput: false },
+  ])('routes CoS broadcasts according to the authority of a $name', async ({
+    connection, operator, agentOutput, authEnabled = Boolean(connection.authMethod),
+  }) => {
+    vi.mocked(isAuthEnabled).mockResolvedValue(authEnabled);
+    vi.mocked(verifyRequestSession).mockImplementation(async ({ headers }) =>
+      connection.authMethod === 'session' && headers === connection.headers);
+    if (connection.authMethod === 'peer') vi.mocked(verifyPeerToken).mockResolvedValueOnce({ id: 'example-peer' });
+    connectSocket(connection);
+
+    const allowed = await dispatch('cos:subscribe');
+    const emitCos = (name, payload) => {
+      for (const [event, handler] of queueListeners.cos) if (event === name) handler(payload);
+    };
+    emitCos('memory:created', { id: 'example-memory' });
+    emitCos('agent:output', { agentId: 'example-agent', line: 'example' });
+
+    expect(Boolean(allowed.mock.calls.length)).toBe(agentOutput);
+    if (!agentOutput) {
+      expect(socket.emitted).toContainEqual(['cos:subscribe:error', expect.objectContaining({ code: 'HOST_CONTROL_FORBIDDEN' })]);
+    }
+    expect(socket.emitted.some(([event]) => event === 'cos:memory:created')).toBe(operator);
+    expect(socket.emitted.some(([event]) => event === 'cos:agent:output')).toBe(agentOutput);
+  });
+
   it('limits password-free peer relays to allowed subscriptions even over a local connection', async () => {
-    connectSocket({ local: true, headers: { [PEER_INSTANCE_HEADER.toLowerCase()]: 'example-peer' } });
+    connectSocket({ local: true, authMethod: 'peer' });
+    vi.mocked(verifyPeerToken).mockResolvedValueOnce({ id: 'example-peer' });
     expect(await dispatch('cos:subscribe')).toHaveBeenCalledExactlyOnceWith();
     expect(socket.emitted).toContainEqual(['cos:subscribed']);
     expect(await dispatch('notifications:subscribe')).not.toHaveBeenCalled();

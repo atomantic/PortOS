@@ -5,6 +5,7 @@
  * 12 fps raw RGBA dynamic footer stream (synced lyrics, waveform, progress bar).
  */
 import { spawn } from '../../lib/childProcess.js';
+import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { unlink } from 'fs/promises';
 import {
   VERTICAL_FOOTER_HEIGHT,
@@ -18,6 +19,9 @@ import {
 import { edgeFadeFilter } from '../../lib/ffmpeg.js';
 
 const FOOTER_FPS = 12;
+const STDERR_TAIL_BYTES = 64 * 1024;
+const KILL_ESCALATION_MS = 1000;
+const CLOSE_FALLBACK_MS = 1000;
 
 let sharpPromise = null;
 const loadSharp = () => (sharpPromise ??= import('sharp').then((m) => m.default || m));
@@ -88,8 +92,37 @@ export async function renderVerticalFramedVideo({
   try {
     await new Promise((resolve, reject) => {
       const proc = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'] });
-      let stderr = '';
+      let stderr = Buffer.alloc(0);
       let settled = false;
+      let closed = false;
+      let termination = null;
+      const waitForClose = () => {
+        if (closed) return Promise.resolve();
+        return new Promise((resolve) => {
+          const timer = setTimeout(resolve, KILL_ESCALATION_MS + CLOSE_FALLBACK_MS);
+          proc.once('close', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      };
+      const terminate = (err) => {
+        if (termination) return termination;
+        termination = (async () => {
+          try {
+            killWithEscalation(proc, {
+              label: 'framed vertical encode',
+              stillRunning: () => !closed,
+              delayMs: KILL_ESCALATION_MS,
+            });
+          } catch (killErr) {
+            console.warn(`⚠️ Framed vertical encode termination failed: ${killErr.message}`);
+          }
+          await waitForClose();
+          done(err);
+        })();
+        return termination;
+      };
       const done = (err) => {
         if (settled) return;
         settled = true;
@@ -98,17 +131,23 @@ export async function renderVerticalFramedVideo({
         else resolve();
       };
       const onAbort = () => {
-        proc.kill('SIGTERM');
-        done(signal?.reason || new Error('Aborted'));
+        void terminate(signal?.reason || new Error('Aborted'));
       };
       if (signal?.aborted) { onAbort(); return; }
       signal?.addEventListener('abort', onAbort, { once: true });
       proc.stdin.on('error', () => {});
-      proc.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-      proc.on('error', done);
+      proc.stderr.on('data', (chunk) => {
+        const bytes = Buffer.from(chunk);
+        stderr = bytes.length >= STDERR_TAIL_BYTES
+          ? bytes.subarray(-STDERR_TAIL_BYTES)
+          : Buffer.concat([stderr, bytes]).subarray(-STDERR_TAIL_BYTES);
+      });
+      proc.on('error', (err) => { void terminate(err); });
       proc.on('close', (code) => {
+        closed = true;
+        if (termination) return;
         if (code === 0) done();
-        else done(new Error(`Framed vertical encode failed (${code}): ${stderr.trim() || 'ffmpeg error'}`));
+        else done(new Error(`Framed vertical encode failed (${code}): ${stderr.toString().trim() || 'ffmpeg error'}`));
       });
 
       const waitForDrain = () => new Promise((resolve) => {
@@ -157,8 +196,7 @@ export async function renderVerticalFramedVideo({
         if (!settled) proc.stdin.end();
       };
       feedFrames().catch((err) => {
-        proc.kill('SIGTERM');
-        done(err);
+        void terminate(err);
       });
     });
   } finally {

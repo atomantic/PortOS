@@ -164,6 +164,7 @@ beforeEach(() => {
   getProject.mockImplementation(async (id) => rows.get(id));
   updateProject.mockImplementation(async (id, patch) => { rows.set(id, { ...rows.get(id), ...patch }); return rows.get(id); });
   mutateProjectRecord.mockImplementation(async (id, transform) => {
+    if (!rows.has(id)) throw Object.assign(new Error('Project not found'), { status: 404, code: 'NOT_FOUND' });
     const outcome = await transform(rows.get(id));
     if (failWrite(outcome.project)) throw new Error('disk full');
     rows.set(id, outcome.project);
@@ -445,5 +446,58 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
     expect(only('event')[0].event).toEqual({ projectId: pid, jobId, status: 'failed', error: pipeline.failure, abandoned: true });
     // A production run reads the flag to report the song change rather than the encoder's error.
     expect(only('production')[0].event).toMatchObject({ status: 'failed', abandoned: true });
+  });
+
+  // A deleted project has no row to settle and no history entry worth keeping: the job ends as an
+  // expected abort (stdout), never as a failed write the maintenance permit must recover.
+  describe('when the project is deleted', () => {
+    const expectQuietAbort = (logged, jobId) => {
+      expect(logged).not.toHaveBeenCalled();
+      expect(only('write')).toEqual([]);
+      expect(only('frame')[0].frame).toMatchObject({ type: 'canceled' });
+      expect(only('event')[0].event).toMatchObject({ projectId: pid, jobId, status: 'canceled' });
+      expect(unlink).toHaveBeenCalledWith(outputPath());
+      expect(getRenderJobStatus(jobId).status).toBe('canceled');
+    };
+
+    it('cancels the running render at once and ends without an unsettled permit', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const jobId = await start();
+      rows.delete(pid);
+      musicVideoEvents.emit('project-deleted', { projectId: pid });
+      pipeline.afterCancel();
+      await ended(jobId);
+
+      expectQuietAbort(logged, jobId);
+      expect(generateThumbnail).not.toHaveBeenCalled();
+      expect(mutateVideoHistory).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when it is gone by the time the encoded film would be published', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const jobId = await start();
+      rows.delete(pid);
+      pipeline.succeed();
+      await ended(jobId);
+
+      expectQuietAbort(logged, jobId);
+      expect(generateThumbnail).not.toHaveBeenCalled();
+      expect(mutateVideoHistory).not.toHaveBeenCalled();
+    });
+
+    it('takes its history entry back when it is deleted between that entry and the settling write', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const jobId = await start();
+      mutateVideoHistory.mockImplementationOnce(async (fn) => { const out = fn([]); rows.delete(pid); return out; });
+      pipeline.succeed();
+      await ended(jobId);
+
+      expectQuietAbort(logged, jobId);
+      expect(mutateVideoHistory).toHaveBeenCalledTimes(2);
+      const [append, retract] = mutateVideoHistory.mock.calls.map(([fn]) => fn);
+      expect(append([])).toEqual([expect.objectContaining({ id: jobId, musicVideoProjectId: pid })]);
+      expect(retract([{ id: jobId }, { id: 'other' }])).toEqual([{ id: 'other' }]);
+      expect(fileOwnedMediaBestEffort).not.toHaveBeenCalled();
+    });
   });
 });
