@@ -8,6 +8,13 @@ import * as providersApi from '../../services/apiProviders.js';
 import * as apiCore from '../../services/apiCore.js';
 
 describe('ReviewerPicker', () => {
+  it('points local reviewer model setup to Code Reviewers', () => {
+    render(<ReviewerPicker reviewers={['lmstudio', 'ollama', 'mtplx']} onChange={() => {}} />);
+    for (const runtime of ['LM Studio', 'Ollama', 'MTPLX']) {
+      expect(screen.getByTitle(`Local ${runtime} model reviews the diff (set model on Models → Code Reviewers)`)).toBeInTheDocument();
+    }
+  });
+
   describe('execution option saves while reviewers change', () => {
     const token = 'provider:example-codex';
     const provider = { id: 'example-codex', name: 'Example Codex', type: 'cli', command: 'codex', enabled: true,
