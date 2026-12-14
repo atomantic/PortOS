@@ -54,6 +54,13 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       });
     }
 
+    if (recRuntime.kind === 'splash' && (action ?? 'start') !== status.runtime?.setup?.action) {
+      throw new ServerError(status.runtime?.setup?.blockedReason || 'Splash setup changed. Refresh the recommended setup and try again.', {
+        status: 409,
+        code: 'SPLASH_SETUP_CHANGED',
+      });
+    }
+
     if (res.destroyed) return;
     const { send, safeEnd } = openSseStream(res);
     const installLog = createInstallLogger({ installer: recRuntime.label, target: recRuntime.defaultEndpoint });
@@ -107,6 +114,7 @@ export function createRecommendedLocalRoutes(runtimeSetup) {
       signal: controller.signal,
       action,
       io: req.app.get('io'),
+      ...(recRuntime.kind === 'splash' ? { expectedSplashModel: status.recommendation.model.servedId } : {}),
     }).catch((err) => ({ success: false, error: err.message }));
 
     runtimeSetup.holder = null;

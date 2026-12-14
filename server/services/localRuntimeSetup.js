@@ -250,11 +250,11 @@ const SETUP_ROWS = Object.freeze({
     },
     async install(ctx) {
       const { installSplashRuntime } = await import('./splashServerManager.js');
-      return runManagedStep(installSplashRuntime, ctx);
+      return runManagedStep(options => installSplashRuntime({ ...options, expectedModel: ctx.expectedSplashModel }), ctx);
     },
     async start(ctx) {
       const { startSplashServer } = await import('./splashServerManager.js');
-      return runManagedStep(startSplashServer, ctx);
+      return runManagedStep(options => startSplashServer({ ...options, expectedModel: ctx.expectedSplashModel }), ctx);
     },
   }),
 
@@ -464,14 +464,14 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
  * is an SSE route with headers already flushed, so failures return as a value.
  *
  * @param {string} kind
- * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, signal?: AbortSignal, action?: string}} ctx
+ * @param {{endpoint: string, emit: (line: string) => void, isCancelled?: () => boolean, signal?: AbortSignal, action?: string, expectedSplashModel?: string}} ctx
  *   Cancellation is checked between steps. The signal also stops supported installs in progress. `action` is the one the
  *   button named. `io` lets the post-start provider-model refresh announce `providers:changed`. A PROVISION_STEPS action
  *   adds a separate provisioning step. Splash and mkserve require an explicit install action for their bundled checkpoint.
  *   Omit the action (`null`) to resolve other steps from the current state.
  * @returns {Promise<{success: boolean, error?: string, message?: string}>}
  */
-export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled: checkCancelled = () => false, signal, action = null, io = null }) {
+export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, isCancelled: checkCancelled = () => false, signal, action = null, io = null, expectedSplashModel }) {
   const row = SETUP_ROWS[kind];
   const runtime = LOCAL_RUNTIMES[kind];
   if (!row || !runtime) return { success: false, error: `PortOS has no automatic setup for \`${String(kind)}\`.` };
@@ -480,9 +480,12 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   // PortOS may INSTALL.
   const target = endpoint || runtime.defaultBaseUrl;
   const isCancelled = signal ? () => signal.aborted || checkCancelled() : checkCancelled;
-  const ctx = { emit, endpoint: target, isCancelled, signal };
+  const ctx = { emit, endpoint: target, isCancelled, signal, expectedSplashModel };
   const probe = await probeOpenAiModels(target, { timeoutMs: PROBE_TIMEOUT_MS });
   if (probe.reachable) {
+    if (kind === 'splash' && expectedSplashModel && !probe.models?.includes(expectedSplashModel)) {
+      return { success: false, error: 'Splash is serving a different model. Open the Splash card in Runtimes.' };
+    }
     return { success: true, message: `${runtime.label} is already running at ${target} — nothing to do.` };
   }
   if (!platformSupported(row)) return { success: false, error: row.unsupportedReason };
@@ -546,6 +549,9 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   }
 
   const final = await probeOpenAiModels(target, { timeoutMs: CONFIRM_TIMEOUT_MS });
+  if (final.reachable && kind === 'splash' && expectedSplashModel && !final.models?.includes(expectedSplashModel)) {
+    return { success: false, error: 'Splash is serving a different model. Open the Splash card in Runtimes.' };
+  }
   if (!final.reachable) {
     return { success: false, error: `${runtime.label} was set up, but ${target} still does not answer${final.error ? ` (${final.error})` : ''}.` };
   }
