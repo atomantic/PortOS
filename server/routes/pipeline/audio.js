@@ -16,6 +16,7 @@ import {
   lineEditSchema,
   lineRenderSchema,
   musicAttachSchema,
+  musicUploadSchema,
   createPipelineMusicSchemas,
   cuePromptSchema,
 } from '../../lib/pipelineValidation.js';
@@ -462,52 +463,60 @@ router.post('/issues/:id/stages/audio/music/upload', musicUpload, asyncHandler(a
       status: 400, code: 'PIPELINE_MUSIC_NO_FILE',
     });
   }
-  // Guard the filesystem write that follows — `updateStageWithLatest`'s 404
-  // would otherwise orphan the imported file in the music library. A refusal
-  // here deletes the temp upload, which importUploadedTrack would have removed.
-  await issuesSvc.getIssue(req.params.id).catch(async (err) => {
-    await unlink(req.file.path).catch(() => {});
-    throw mapServiceError(err);
-  });
-  const { filename, sizeBytes } = await importUploadedTrack(req.file.path, req.file.originalname);
-  const label = typeof req.body?.label === 'string' && req.body.label.trim()
-    ? req.body.label.trim()
-    : null;
-  const { issue: updatedIssue, stage } = await issuesSvc.updateStageWithLatest(
-    req.params.id,
-    'audio',
-    (current) => ({
-      status: audioStatusAfterMusicChange(current),
-      audioMode: audioModeAfterTrackSet(),
-      music: { source: MUSIC_SOURCE.UPLOAD, trackFilename: filename, label },
-      errorMessage: '',
-    }),
-  ).catch((err) => { throw mapServiceError(err); });
-  res.json({ issue: updatedIssue, stage, music: stage.music, sizeBytes });
+  const { path, originalname } = req.file;
+  let importStarted = false;
+  try {
+    const { label } = validateRequest(musicUploadSchema, req.body ?? {});
+    let sizeBytes;
+    // Take backup admission before the issue write queue so the file and stage
+    // publish together, with the lock checked before the library import.
+    const { issue: updatedIssue, stage } = await withBackupAssetPublication(() => issuesSvc.updateStageWithLatest(
+      req.params.id,
+      'audio',
+      async (current) => {
+        importStarted = true;
+        const imported = await importUploadedTrack(path, originalname);
+        sizeBytes = imported.sizeBytes;
+        return {
+          status: audioStatusAfterMusicChange(current),
+          audioMode: audioModeAfterTrackSet(),
+          music: { source: MUSIC_SOURCE.UPLOAD, trackFilename: imported.filename, label: label || null },
+          errorMessage: '',
+        };
+      },
+      { requireUnlocked: true },
+    )).catch((err) => { throw mapServiceError(err); });
+    res.json({ issue: updatedIssue, stage, music: stage.music, sizeBytes });
+  } finally {
+    // The importer owns temp cleanup once it starts.
+    if (!importStarted) await unlink(path).catch(() => {});
+  }
 }));
 
 router.post('/issues/:id/stages/audio/music/attach', asyncHandler(async (req, res) => {
   const body = validateRequest(musicAttachSchema, req.body ?? {});
-  // Single-file stat instead of full library listing — one syscall vs. N+1.
-  const found = await statMusicTrack(body.trackFilename);
-  if (!found) {
-    throw new ServerError('Music track not found in library', {
-      status: 404, code: 'PIPELINE_MUSIC_NOT_FOUND',
-    });
-  }
   const { issue: updatedIssue, stage } = await issuesSvc.updateStageWithLatest(
     req.params.id,
     'audio',
-    (current) => ({
-      status: audioStatusAfterMusicChange(current),
-      audioMode: audioModeAfterTrackSet(),
-      music: {
-        source: MUSIC_SOURCE.LIBRARY,
-        trackFilename: body.trackFilename,
-        label: body.label?.trim() || found.label,
-      },
-      errorMessage: '',
-    }),
+    async (current) => {
+      const found = await statMusicTrack(body.trackFilename);
+      if (!found) {
+        throw new ServerError('Music track not found in library', {
+          status: 404, code: 'PIPELINE_MUSIC_NOT_FOUND',
+        });
+      }
+      return {
+        status: audioStatusAfterMusicChange(current),
+        audioMode: audioModeAfterTrackSet(),
+        music: {
+          source: MUSIC_SOURCE.LIBRARY,
+          trackFilename: body.trackFilename,
+          label: body.label || found.label,
+        },
+        errorMessage: '',
+      };
+    },
+    { requireUnlocked: true },
   ).catch((err) => { throw mapServiceError(err); });
   res.json({ issue: updatedIssue, stage, music: stage.music });
 }));
@@ -522,6 +531,7 @@ router.delete('/issues/:id/stages/audio/music', asyncHandler(async (req, res) =>
       music: null,
       errorMessage: '',
     }),
+    { requireUnlocked: true },
   ).catch((err) => { throw mapServiceError(err); });
   res.json({ issue: updatedIssue, stage });
 }));

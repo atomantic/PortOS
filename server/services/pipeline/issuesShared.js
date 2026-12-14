@@ -188,18 +188,18 @@ const emptyStage = () => ({
 });
 
 /**
- * Throw a 400 ServerError when `issue.stages[stageId].locked === true`.
+ * Throw a ServerError when `issue.stages[stageId].locked === true`.
  * Every code path that regenerates a stage's primary artifact (LLM text run,
  * image render, video render, audio synth, refine-prompt, extract-scenes /
  * extract-pages) must call this so the lock contract is uniform. Sibling to
  * the series-level (`series.locked.arc`) and season-level (`season.locked`)
  * checks elsewhere — any of the three rejects.
  */
-export function assertStageUnlocked(issue, stageId) {
+export function assertStageUnlocked(issue, stageId, { status = 400 } = {}) {
   if (issue?.stages?.[stageId]?.locked === true) {
     throw new ServerError(
       `Stage "${stageId}" is locked — unlock it before regenerating`,
-      { status: 400, code: ERR_STAGE_LOCKED },
+      { status, code: ERR_STAGE_LOCKED },
     );
   }
 }
