@@ -47,7 +47,7 @@ describe.skipIf(!chrome)('Music Video keyboard focus', () => {
                       open ? h(MusicVideoLayout, {
                         project: { name: 'Example project' }, stage: 'publish', onStageChange() {},
                         progress: { stages }, spend: { spentUsd: 0, capUsd: null, unpriced: 0 }, notes,
-                      }, h('div', { className: 'h-[1100px]' }),
+                      }, h('div', { style: { height: 1100 } }),
                         h('button', { type: 'button', className: 'block h-11' }, 'Previous control'),
                         h('button', { type: 'button', className: 'block h-11' }, 'Publish control'),
                         h('button', { type: 'button', className: 'block h-11', onClick: () => setOpen(false) }, 'Back to projects'))

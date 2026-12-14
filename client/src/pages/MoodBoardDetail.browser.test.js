@@ -113,6 +113,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
               import MoodBoardDetail from '/src/pages/MoodBoardDetail.jsx';
               import { THEMES } from '/src/themes/portosThemes.js';
               import '/src/index.css';
+              import '/src/styles/themes/glass.css';
               document.documentElement.dataset.portTheme = 'lumen-glass-day';
               document.documentElement.dataset.portThemeFamily = 'glass';
               for (const [name, value] of Object.entries({ ...THEMES['lumen-glass-day'].colors, ...THEMES['lumen-glass-day'].tokens })) {

@@ -16,6 +16,8 @@ const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
   const value = useTheme();
+  // Wait on cold boot only. Live switches keep the current theme and app visible until ready.
+  if (!value.themeId) return null;
 
   return (
     <ThemeContext.Provider value={value}>

@@ -117,6 +117,7 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
             import MediaCard from '/src/components/media/MediaCard.jsx';
             import clip from '/src/test/fixtures/lightbox-controls.webm?url';
             import '/src/index.css';
+            import '/src/styles/themes/day.css';
             import { getTheme } from '/src/themes/portosThemes.js';
             const theme = getTheme(new URLSearchParams(location.search).get('theme') || 'classic-midnight');
             for (const [key, value] of Object.entries({ ...theme.colors, ...theme.tokens })) document.documentElement.style.setProperty(key, value);
