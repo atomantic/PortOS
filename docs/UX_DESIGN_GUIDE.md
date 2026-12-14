@@ -132,6 +132,12 @@ with a call-site justification and stop when the consumer closes.
 
 ## Config drawers
 
+Shared modals and drawers isolate the background while open, including lower
+portaled dialogs. A floating menu or tooltip owned by the active dialog can
+stay in its body portal by registering its trigger with
+`useFocusTrapPortalRef`. Keep global toast announcements in the exempt
+notification portal.
+
 Use the shared `Drawer.jsx`. Choose a size that fits the fields and keep
 mobile full-width. Use the built-in `TabPills` for large tabbed forms and
 named groups for forms that fit in one view.

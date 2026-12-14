@@ -10,7 +10,7 @@ import MediaImage from '../MediaImage';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useSwipeNav } from './useSwipeNav';
 import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard';
-import useFocusTrap from '../../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent } from '../../hooks/useFocusTrap.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import SentPromptPanel from './SentPromptPanel';
 import ContinuationDetails from '../videoGen/ContinuationDetails';
@@ -157,7 +157,7 @@ export default function MediaLightbox({
   // returns to the thumbnail that opened it (WCAG 2.4.3 / 2.1.2). Esc is
   // already handled by the window-level cascade below.
   const overlayRef = useRef(null);
-  useFocusTrap(!!item, overlayRef);
+  useFocusTrap(!!item, overlayRef, { isolateBackground: true });
   // Play videos with SOUND on open. The declarative `muted autoPlay` baseline
   // (on the <video> below) is what lets the clip start at all on mobile —
   // iOS/Android block *unmuted* autoplay that isn't tied to a user gesture. But
@@ -268,7 +268,7 @@ export default function MediaLightbox({
   // position:fixed descendants — an inline overlay would be sized to the card
   // instead of the viewport. Same fix as GalleryImagePicker / FolderPicker,
   // reached through createPortal directly because Modal isn't in play here.
-  return createPortal(
+  const overlay = (
     <div
       ref={overlayRef}
       role="dialog"
@@ -433,8 +433,12 @@ export default function MediaLightbox({
       </div>
       <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} imageCollectionName={imageCollectionName} />
       <PromptFromMediaModal item={item} open={promptFromOpen} onClose={() => setPromptFromOpen(false)} onResult={onPromptAnalysis} />
-    </div>,
-    document.body
+    </div>
+  );
+  return (
+    <FocusTrapParent.Provider value={overlayRef}>
+      {createPortal(overlay, document.body)}
+    </FocusTrapParent.Provider>
   );
 }
 

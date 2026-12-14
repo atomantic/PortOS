@@ -656,7 +656,7 @@ describe('CmdKSearch dialog accessibility', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('closes only the palette on the first Escape even when focus is in the underlying Drawer', async () => {
+  it('isolates the underlying Drawer and closes only the palette on the first Escape from the body', async () => {
     const user = userEvent.setup();
     const Harness = () => {
       const [open, setOpen] = useState(true);
@@ -673,9 +673,13 @@ describe('CmdKSearch dialog accessibility', () => {
     const control = screen.getByRole('button', { name: 'Drawer control' });
     control.focus();
     await user.keyboard('{Meta>}k{/Meta}');
-    await screen.findByRole('dialog', { name: 'Command palette' });
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(control.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
     control.focus();
-    expect(control).toHaveFocus();
+    expect(palette).toContainElement(document.activeElement);
+    document.activeElement.blur();
+    expect(document.body).toHaveFocus();
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument());

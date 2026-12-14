@@ -269,7 +269,7 @@ describe('BoardStage ending', () => {
     cleanup();
     renderBoard(on, '/?scenes=all&ending=credits');
     fireEvent.click(screen.getByRole('button', { name: /Refill from song/ }));
-    expect(screen.getByRole('button', { name: 'Open the ending: credits' })).toHaveAccessibleDescription('10.00s · after the song');
+    expect(screen.getByLabelText('Open the ending: credits')).toHaveAccessibleDescription('10.00s · after the song');
     const editor = () => screen.getByLabelText('Song title').closest('fieldset');
     expect(editor().disabled).toBe(true);
     await act(async () => { land({ credits: { enabled: true, title: 'Example Song' } }); });
@@ -293,8 +293,10 @@ describe('Board pacing beat review', () => {
     const scenes = [scene(1, { beatNeedsReview: true, prompt: 'Walk into the room' })];
     const editSceneLocal = vi.fn();
     const saveScene = vi.fn();
-    renderBoard(board(scenes, { activeSceneId: 's1', editSceneLocal, saveScene }));
+    const b = board(scenes, { editSceneLocal, saveScene });
+    const { rerender } = renderBoard(b);
     expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    rerender(<MemoryRouter><BoardStage board={{ ...b, activeSceneId: 's1' }} /></MemoryRouter>);
     expect(screen.getByText('Needs its own beat — this prompt was copied from the longer shot.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Mark beat ready' }));
     expect(editSceneLocal).toHaveBeenCalledWith('s1', { beatNeedsReview: false });
@@ -336,11 +338,11 @@ it('shows Blender film thumbnails using the scene map and updates after a render
 it('marks completed scene cards without hiding attention or the selected shot', () => {
   const done = scene(1, { shotSheet: { checked: true }, videoHistoryId: null });
   const { rerender } = renderBoard(board([done, scene(2)], { activeSceneId: 's1' }));
-  const card = screen.getByRole('button', { name: 'Open Shot 1 · Part 1' });
+  const card = screen.getByLabelText('Open Shot 1 · Part 1');
   expect(card).toHaveClass('border-port-success', 'bg-port-success/10', 'ring-port-accent');
   expect(card).toHaveAccessibleDescription(expect.stringContaining('Done'));
   expect(within(card).getByText('No clip')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open Shot 2 · Part 2' })).not.toHaveClass('border-port-success');
+  expect(screen.getByLabelText('Open Shot 2 · Part 2')).not.toHaveClass('border-port-success');
   rerender(<MemoryRouter><BoardStage board={board([{ ...done, shotSheet: { checked: false } }, scene(2)])} /></MemoryRouter>);
   expect(screen.getByRole('button', { name: 'Open Shot 1 · Part 1' })).not.toHaveClass('border-port-success');
 });
@@ -362,22 +364,22 @@ describe('BoardStage undo controls', () => {
     const onUndoBoardEdit = vi.fn();
     const scenes = [scene(1), scene(2)];
     const withUndo = board(scenes, {
-      activeSceneId: 's1',
       boardUndo: { count: 2, label: 'merge with next' },
       onUndoBoardEdit,
     });
     withUndo.project = { ...withUndo.project, boardUndo: { count: 2, label: 'merge with next' } };
-    renderBoard(withUndo);
+    const { rerender } = renderBoard(withUndo);
 
-    // Board header + open shot drawer header both expose Undo for the last edit.
-    const undoButtons = screen.getAllByRole('button', { name: 'Undo merge with next' });
-    expect(undoButtons).toHaveLength(2);
-    expect(undoButtons[0].textContent).toContain('Undo (2)');
-
-    fireEvent.click(undoButtons[0]);
+    const boardUndo = screen.getByRole('button', { name: 'Undo merge with next' });
+    expect(boardUndo).toHaveTextContent('Undo (2)');
+    fireEvent.click(boardUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(undoButtons[1]);
+    rerender(<MemoryRouter><BoardStage board={{ ...withUndo, activeSceneId: 's1' }} /></MemoryRouter>);
+    const dialog = screen.getByRole('dialog');
+    const drawerUndo = within(dialog).getByRole('button', { name: 'Undo merge with next' });
+    expect(screen.getAllByRole('button', { name: 'Undo merge with next' })).toEqual([drawerUndo]);
+    fireEvent.click(drawerUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(2);
 
     // Cmd+Z triggers undo when focus is not in a text input.
@@ -385,12 +387,10 @@ describe('BoardStage undo controls', () => {
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
 
     // Cmd+Z inside an input/textarea keeps native text undo instead of triggering board undo.
-    const input = document.createElement('input');
-    document.body.appendChild(input);
+    const input = within(dialog).getByRole('textbox', { name: 'Clip prompt' });
     input.focus();
     fireEvent.keyDown(input, { key: 'z', metaKey: true });
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
-    input.remove();
   });
 
   it('hides Undo when there are no recorded board edits', () => {
