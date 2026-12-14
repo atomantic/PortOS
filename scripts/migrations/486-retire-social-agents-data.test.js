@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -64,6 +64,7 @@ describe('migration 486: retire Social Agents data', () => {
     ]);
     expect(managedUntrustedCredentialDocumentSchema.safeParse(after).success).toBe(true);
     if (process.platform !== 'win32') expect(statSync(path('managed-untrusted-credentials.json')).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(rootDir, 'data')).filter((name) => name.startsWith('managed-untrusted-credentials.json.tmp-'))).toEqual([]);
   });
 
   it('leaves the retired data/agents directory for the user to delete', async () => {
