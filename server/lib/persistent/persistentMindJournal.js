@@ -443,15 +443,71 @@ Use {"operations":[]} when nothing qualifies.`;
  * the contract and nothing else — a repair that re-describes the task invites
  * the model to change its mind about the content rather than the syntax.
  */
+const REPAIR_ERROR_MAX_CHARS = 300;
+const REPAIR_RESPONSE_MAX_CHARS = 2_000;
+
 export function buildPersistentMindJournalRepairPrompt({ prompt, response, error }) {
   return `${prompt}
 
 # Repair
-Your previous answer was not valid for this contract: ${String(error || 'invalid response').slice(0, 300)}
+Your previous answer was not valid for this contract: ${String(error || 'invalid response').slice(0, REPAIR_ERROR_MAX_CHARS)}
 Previous answer:
-${String(response || '').slice(0, 2_000)}
+${String(response || '').slice(0, REPAIR_RESPONSE_MAX_CHARS)}
 
 Return ONLY the corrected JSON object. Do not add prose, code fences or extra keys. Keep the same operations you meant; fix only the shape. If nothing qualifies, return {"operations":[]}.`;
+}
+
+// The most a repair adds to its extraction prompt, so a fitted extraction
+// leaves room for its own repair under the same budget.
+export const PERSISTENT_MIND_JOURNAL_REPAIR_RESERVE_CHARS = buildPersistentMindJournalRepairPrompt({
+  prompt: '', response: 'x'.repeat(REPAIR_RESPONSE_MAX_CHARS), error: 'x'.repeat(REPAIR_ERROR_MAX_CHARS),
+}).length;
+
+/**
+ * The next run of events whose extraction prompt — and its one repair — fits
+ * `maxPromptChars`, a bounded local window's prompt room. Without a budget the
+ * whole range is one chunk, as before.
+ *
+ * Nothing is truncated: an event whose line alone cannot fit beside the
+ * contract and the current journal is counted in `oversized` and left out,
+ * and when the contract and journal alone leave no room the call is
+ * `refused` with the measured size so the caller keeps the range for later.
+ * The journal is re-read between chunks, so each chunk is measured against the
+ * entries the previous one appended.
+ *
+ * @returns {{ events: object[], oversized: object[], remaining: object[], refused: null | { promptChars: number, maxPromptChars: number } }}
+ */
+export function nextPersistentMindJournalChunk({ events, journal = [], mindId, range, maxPromptChars = null }) {
+  const evidence = selectPersistentMindContextEvents(events, mindId);
+  if (!Number.isSafeInteger(maxPromptChars) || maxPromptChars <= 0) {
+    return { events: evidence, oversized: [], remaining: [], refused: null };
+  }
+  const room = maxPromptChars - PERSISTENT_MIND_JOURNAL_REPAIR_RESERVE_CHARS;
+  // The widest range label this range can print, so the measured prompt never
+  // undercounts the real one.
+  const widest = { fromSequence: range.toSequence, toSequence: range.toSequence };
+  const base = buildPersistentMindJournalPrompt({ events: [], journal, mindId, range: widest }).length;
+  if (base >= room) {
+    return { events: [], oversized: [], remaining: evidence, refused: { promptChars: base + PERSISTENT_MIND_JOURNAL_REPAIR_RESERVE_CHARS, maxPromptChars } };
+  }
+  const chunk = [];
+  const oversized = [];
+  let used = base;
+  let index = 0;
+  for (; index < evidence.length; index += 1) {
+    const event = evidence[index];
+    const line = renderPersistentMindContextEvent(event).length;
+    if (base + line > room) {
+      oversized.push(event);
+      continue;
+    }
+    // Every line after the first adds its newline separator.
+    const cost = line + (chunk.length > 0 ? 1 : 0);
+    if (used + cost > room) break;
+    chunk.push(event);
+    used += cost;
+  }
+  return { events: chunk, oversized, remaining: evidence.slice(index), refused: null };
 }
 
 /** Public projection for the route and the panel. */

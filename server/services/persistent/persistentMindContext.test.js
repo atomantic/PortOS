@@ -562,6 +562,29 @@ describe('persistent mind rollups', () => {
     expect((await readPersistentMindRollups())[0]).toMatchObject({ status: 'ready' });
   });
 
+  it('retries a failed extraction range on the next wake after the summary sealed past it', async () => {
+    mock.history = [event(1), event(2), event(3)];
+    const prompts = [];
+    const extractJournal = vi.fn(async ({ prompt }) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) throw new Error('provider unavailable');
+      return JSON.stringify({ operations: [{ op: 'append', kind: 'commitment', statement: 'I owe a migration plan.', sourceSequences: [1] }] });
+    });
+    const summarize = vi.fn(async () => 'Sealed.');
+
+    await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
+    expect((await readPersistentMindRollups())[0]).toMatchObject({ status: 'ready', source: { toSequence: 2 } });
+    expect(prompts[0]).toContain('(messages 1-2)');
+
+    // The next wake seals only 3-4, but the journal still owes 1-2.
+    mock.history = [event(1), event(2), event(3), event(4), event(5)];
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
+
+    expect(prompts.at(-1)).toContain('(messages 1-4)');
+    expect(prompts.at(-1)).toContain('Visible event 1');
+    expect(context.journalActiveCount).toBe(1);
+  });
+
   it('rejects an empty or whitespace-only summary as a failed attempt', async () => {
     mock.history = [event(1), event(2), event(3)];
     const summarize = vi.fn(async () => '   ');
