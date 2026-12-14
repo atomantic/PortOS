@@ -572,13 +572,13 @@ describe('persistent mind rollups', () => {
     });
     const summarize = vi.fn(async () => 'Sealed.');
 
-    await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
     expect((await readPersistentMindRollups())[0]).toMatchObject({ status: 'ready', source: { toSequence: 2 } });
     expect(prompts[0]).toContain('(messages 1-2)');
 
     // The next wake seals only 3-4, but the journal still owes 1-2.
     mock.history = [event(1), event(2), event(3), event(4), event(5)];
-    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    const context = await preparePersistentMindContext({ ...singleEventBatch, summarize, extractJournal });
 
     expect(prompts.at(-1)).toContain('(messages 1-4)');
     expect(prompts.at(-1)).toContain('Visible event 1');
