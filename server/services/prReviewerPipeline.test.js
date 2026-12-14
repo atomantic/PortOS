@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const addNotificationOnce = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('./notifications.js', () => ({ addNotificationOnce, NOTIFICATION_TYPES: { CODE_REVIEW: 'code_review' } }));
+
 const publishConflictReview = vi.hoisted(() => vi.fn());
 vi.mock('./prConflictReview.js', () => ({ publishConflictReview }));
 
@@ -486,6 +489,7 @@ describe('runPrReviewerSecurityPreflight', () => {
   beforeEach(() => {
     reportInfrastructureFailure.mockClear();
     clearIncidents.mockClear();
+    addNotificationOnce.mockClear();
     publishConflictReview.mockReset();
     securityMock.listExternalOpenPullRequests.mockReset();
     securityMock.eligibilityRejectionContentMatches.mockReset().mockResolvedValue(true);
@@ -868,6 +872,50 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(metadata.pipeline.securityScan.usedLargeInputFallback).toBe(true);
   });
 
+  it.each(['security-guard-timeout', 'security-guard-process-failed'])('retries %s once with the same screening scope', async code => {
+    listed(externalPr(12, HEAD_12));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValueOnce({ ok: false, code })
+      .mockResolvedValueOnce(scanResult({ reports: [report(12, HEAD_12, true)], reviewInputs: [reviewInput(12, HEAD_12)] }));
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toMatchObject({ skipped: false });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(2);
+    expect(securityMock.runPrReviewerSecurityScan.mock.calls[0]).toEqual(securityMock.runPrReviewerSecurityScan.mock.calls[1]);
+    expect(reportInfrastructureFailure).not.toHaveBeenCalled();
+  });
+
+  it('stops after one retry and keeps the infrastructure investigation', async () => {
+    listed(externalPr(12, HEAD_12));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue({ ok: false, code: 'security-guard-process-failed' });
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-guard-process-failed' });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(2);
+    expect(reportInfrastructureFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('alerts Review Hub about a listed author without clearing the screened head', async () => {
+    const pr = externalPr(12, HEAD_12);
+    listed({ ...pr, eligibilityFacts: { ...pr.eligibilityFacts, operatorListedAuthor: true } });
+    const reports = [{
+      ...report(12, HEAD_12, false),
+      layers: { deterministic: 'passed', classifier: 'blocked', verdict: 'validated' },
+      minBenignScore: 0.58,
+      securityFindings: [{ severity: 'blocking', category: 'prompt-classifier-confidence' }],
+    }];
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult({ reports, passed: false }));
+    const metadata = preflightMetadata();
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, metadata, null, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-guard-low-confidence' });
+    const key = `pr-review-withheld:${APP.id}:example/app:12:${HEAD_12}`;
+    expect(addNotificationOnce).toHaveBeenCalledWith('referenceId', key, expect.objectContaining({
+      type: 'code_review',
+      description: expect.stringContaining('58.0%'),
+      metadata: expect.objectContaining({ referenceId: key, headSha: HEAD_12 }),
+    }));
+    expect(addNotificationOnce.mock.calls[0][2].description).not.toContain(FLAGGED);
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(1);
+    expect(metadata.issueWatcher).toBeUndefined();
+  });
+
   it('finishes with a withheld receipt rather than handing a valid inconclusive scan to eligibility', async () => {
     listed(externalPr(12, HEAD_12));
     const reports = [{
@@ -887,6 +935,8 @@ describe('runPrReviewerSecurityPreflight', () => {
     });
     expect(metadata.issueWatcher).toBeUndefined();
     expect(metadata.pipeline.currentStage).not.toBe(1);
+    expect(addNotificationOnce).not.toHaveBeenCalled();
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(1);
     expect(guardMock.writePublicReviewInputSnapshot).toHaveBeenCalledWith({ scanKey: 'scan-key-1', pullRequests: [] });
   });
 
