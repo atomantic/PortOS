@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from '../../icons';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
+import { useSocketResource } from '../../../hooks/useSocketResource.js';
+import ListLoadError from '../../ui/ListLoadError.jsx';
 import TabPills from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import toast from '../../ui/Toast.jsx';
@@ -12,6 +14,10 @@ import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMed
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../lib/formatters.js';
 
+const PROJECT_CHANGED = 'music-video:project:changed';
+const POOL_CHANGED = 'music-video:media-pool:changed';
+const POOL_EVENTS = [PROJECT_CHANGED, POOL_CHANGED, 'image-gen:completed', 'video-gen:completed'];
+const RECONCILE_PENDING = { reconcilePending: true };
 const PAGE = 60;
 const KINDS = { stills: 'image', clips: 'video' };
 const NOUN = { image: 'still', video: 'clip' };
@@ -54,7 +60,22 @@ export default function AssetsStage({ board }) {
     return next;
   }, { replace: true });
 
-  const [pool, setPool] = useState(null);
+  const { data: pool, loading, error: poolError, refetch, updateData: updatePool } = useSocketResource(
+    async ({ signal }) => {
+      const result = await getMusicVideoMediaPool(projectId, { silent: true, signal });
+      if (!Array.isArray(result?.items)) throw new Error('Invalid media pool response');
+      return result.items;
+    },
+    {
+      events: POOL_EVENTS,
+      resourceKey: projectId,
+      matchesEvent: (payload, event) => {
+        if (event === PROJECT_CHANGED) return payload?.id === projectId;
+        if (event === POOL_CHANGED) return payload?.projectId === projectId;
+        return true;
+      },
+    },
+  );
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState(null);
@@ -62,15 +83,6 @@ export default function AssetsStage({ board }) {
   const [shown, setShown] = useState(PAGE);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [working, setWorking] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setPool(null); setError(null);
-    getMusicVideoMediaPool(projectId, { silent: true })
-      .then((res) => { if (active) setPool(res.items || []); })
-      .catch((err) => { if (active) setError(err?.message || 'Could not load the assets'); });
-    return () => { active = false; };
-  }, [projectId]);
 
   // Typing searches the prompts each file was made from, after a short pause.
   useEffect(() => {
@@ -105,7 +117,7 @@ export default function AssetsStage({ board }) {
     const result = await markMusicVideoPoolAssets(projectId, [{ kind: picked.kind, assetId: picked.assetId }], next, opt);
     // Bad rejects its takes on the shots not using it; the shots pick that up at once.
     takes?.applyPoolMarks?.(projectId, result);
-    setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, mark: next } : item)));
+    updatePool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, mark: next } : item)), RECONCILE_PENDING);
 
     if (next === 'bad' && result?.changes?.length > 0) {
       const summaries = result.changes.map((c) => {
@@ -130,7 +142,7 @@ export default function AssetsStage({ board }) {
                 await markMusicVideoPoolAssets(projectId, [{ kind: picked.kind, assetId: picked.assetId }], previousMark, { expectedMark: 'bad', silent: true })
                   .then((unmark) => {
                     takes?.applyPoolMarks?.(projectId, unmark);
-                    setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) && item.mark === 'bad' ? { ...item, mark: previousMark } : item)));
+                    updatePool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) && item.mark === 'bad' ? { ...item, mark: previousMark } : item)), RECONCILE_PENDING);
                   }).catch((err) => {
                     if (err?.code !== 'MUSIC_VIDEO_UNDO_CONFLICT') throw err;
                     conflicts.push('asset mark');
@@ -164,7 +176,7 @@ export default function AssetsStage({ board }) {
     const result = await deleteMusicVideoPoolAssets(projectId, targets.map(({ kind: k, assetId }) => ({ kind: k, assetId })), { silent: true });
     const settled = settlePoolDelete(result, targets);
     const { gone } = settled;
-    setPool((prev) => applyPoolDelete(prev, settled));
+    updatePool((prev) => applyPoolDelete(prev, settled), RECONCILE_PENDING);
     if (picked && gone.has(poolKey(picked))) setParams({ asset: null });
     setConfirmDelete(null);
   });
@@ -181,7 +193,7 @@ export default function AssetsStage({ board }) {
   const runImport = () => run(async () => {
     const from = importing.projects.find((p) => p.id === importing.fromId);
     const result = await importMusicVideoPool(projectId, importing.fromId, { silent: true });
-    setPool(result.items || []);
+    updatePool(result.items || [], RECONCILE_PENDING);
     setImporting(null);
     setImported(`Added ${formatCount(result.added, { fallback: '0' })} stills and clips from ${from?.name || 'that video'}${result.added < result.total ? ` (${formatCount(result.total - result.added)} were already here)` : ''}.`);
   });
@@ -290,7 +302,7 @@ export default function AssetsStage({ board }) {
         </div>
       ) : librarySearch ? (
         <LibraryAdd projectId={projectId} onCancel={() => setLibrarySearch(false)}
-          onAdded={(result) => { setPool(result.items || []); setLibrarySearch(false); setImported(`Added ${formatCount(result.added, { fallback: '0' })} from the media library.`); }} />
+          onAdded={(result) => { updatePool(result.items || [], RECONCILE_PENDING); setLibrarySearch(false); setImported(`Added ${formatCount(result.added, { fallback: '0' })} from the media library.`); }} />
       ) : (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => { setImported(null); openImport(); }} className={ACTION}>
@@ -303,8 +315,9 @@ export default function AssetsStage({ board }) {
       )}
       {imported && <p role="status" className="text-xs text-port-success">{imported}</p>}
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      {!pool && !error && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every still and clip made for this video…</p>}
-      {pool && items.length === 0 && (
+      {poolError && <ListLoadError what="the assets" error={poolError} onRetry={refetch} />}
+      {loading && <p className="flex items-center gap-2 text-xs text-port-text-muted"><Activity size={14} className="animate-spin" />Gathering every still and clip made for this video…</p>}
+      {pool && !poolError && items.length === 0 && (
         <p className="text-xs text-port-text-muted">{query && !matches ? 'Searching prompts…' : `No ${noun}s here.`}</p>
       )}
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={tab === 'clips' ? 'Clips' : 'Stills'}>
@@ -347,19 +360,24 @@ export default function AssetsStage({ board }) {
 function LibraryAdd({ projectId, onAdded, onCancel }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState(null);
+  const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     const q = query.trim();
-    setFound(null); setPicked(new Set());
+    setFound(null);
+    setPicked(new Set());
+    setError(null);
+    setSearching(Boolean(q));
     if (!q) return undefined;
     let active = true;
     const timer = setTimeout(() => {
       searchMusicVideoLibrary(projectId, q, { silent: true })
         .then((res) => { if (active) setFound(res); })
-        .catch((err) => { if (active) setError(err?.message || 'Search failed'); });
+        .catch((err) => { if (active) setError(err?.message || 'Search failed'); })
+        .finally(() => { if (active) setSearching(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [projectId, query]);
@@ -384,8 +402,8 @@ function LibraryAdd({ projectId, onAdded, onCancel }) {
       </label>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="min-w-0 flex-1 text-port-text-muted">
-          {!query.trim() ? 'Media not in this video yet.' : !found ? 'Searching…'
-            : `${formatCount(items.length, { fallback: '0' })}${found.more ? '+' : ''} not in this video yet`}
+          {!query.trim() ? 'Media not in this video yet.' : searching ? 'Searching…'
+            : found && `${formatCount(items.length, { fallback: '0' })}${found.more ? '+' : ''} not in this video yet`}
         </span>
         {items.length > 0 && (
           <button type="button" disabled={busy} onClick={() => setPicked(picked.size === items.length ? new Set() : new Set(items.map(poolKey)))} className={ACTION}>

@@ -51,6 +51,11 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
       },
     },
   },
+  'music-video:media-pool:changed': {
+    direction: 'server-to-client',
+    summary: 'A completed render was filed into a music video collection; refresh the project media pool.',
+    payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
+  },
   'music-video:project:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A music video project was created, changed or deleted after persistence; refetch the names list or the referenced project. `origin` names the socket whose own write it was, which already applied the reply.',

@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import socket from '../../../services/socket';
 import { Toaster } from '../../ui/Toast.jsx';
+
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 
 const pool = [
   { kind: 'image', assetId: 'late.png', sceneId: 's2', prompt: 'Reel on the bench', clipIds: [], inUseBy: ['s2'] },
@@ -34,6 +40,85 @@ const renderPage = (board = {}) => render(
 const tiles = () => within(screen.getByRole('list', { name: 'Stills' })).getAllByRole('button').map((b) => b.getAttribute('aria-label').split(':')[0]);
 
 describe('Music video Assets page', () => {
+  it.each([
+    ['image-gen:completed', undefined, 'image'],
+    ['video-gen:completed', undefined, 'video'],
+    ['music-video:project:changed', { id: 'mv-1' }, 'image'],
+    ['music-video:media-pool:changed', { projectId: 'mv-1' }, 'image'],
+    ['connect', undefined, 'image'],
+  ])('refreshes the mounted assets on %s', async (event, payload, kind) => {
+    renderPage();
+    await screen.findByRole('button', { name: /Splicer close-up/ });
+    if (kind === 'video') fireEvent.click(screen.getByRole('tab', { name: /Clips/ }));
+    api.getMusicVideoMediaPool.mockResolvedValueOnce({
+      items: [...pool, { kind, assetId: 'fresh', prompt: 'Fresh render' }],
+    });
+
+    await act(async () => { socket.emit(event, payload); });
+
+    expect(await screen.findByRole('button', { name: /Fresh render/ })).toBeVisible();
+  });
+
+  it('ignores other projects and keeps loaded assets through a failed refresh', async () => {
+    renderPage();
+    const asset = await screen.findByRole('button', { name: /Splicer close-up/ });
+    const readCount = api.getMusicVideoMediaPool.mock.calls.length;
+    await act(async () => {
+      socket.emit('music-video:project:changed', { id: 'mv-other' });
+      socket.emit('music-video:media-pool:changed', { projectId: 'mv-other' });
+    });
+    expect(api.getMusicVideoMediaPool).toHaveBeenCalledTimes(readCount);
+
+    api.getMusicVideoMediaPool.mockRejectedValueOnce(new Error('Connection lost'));
+    await act(async () => { socket.emit('music-video:project:changed', { id: 'mv-1' }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+    expect(asset).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(asset).toBeVisible();
+  });
+
+  it('keeps a local mark when an older refresh finishes and reconciles the pending update', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Splicer close-up/ }));
+    const stale = Promise.withResolvers();
+    const reconciled = Promise.withResolvers();
+    api.getMusicVideoMediaPool.mockReturnValueOnce(stale.promise).mockReturnValueOnce(reconciled.promise);
+    await act(async () => { socket.emit('image-gen:completed'); });
+
+    const ingredient = screen.getByRole('button', { name: 'Ingredient' });
+    fireEvent.click(ingredient);
+    await waitFor(() => expect(ingredient).toHaveAttribute('aria-pressed', 'true'));
+    await act(async () => { stale.resolve({ items: pool }); });
+    expect(ingredient).toHaveAttribute('aria-pressed', 'true');
+
+    const marked = pool.map((item) => item.assetId === 'early.png' ? { ...item, mark: 'ingredient' } : item);
+    await act(async () => {
+      reconciled.resolve({ items: [...marked, { kind: 'image', assetId: 'fresh.png', prompt: 'Fresh render' }] });
+    });
+    expect(await screen.findByRole('button', { name: /Fresh render/ })).toBeVisible();
+    expect(ingredient).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stops searching after failure and clears the error as soon as the query changes', async () => {
+    api.searchMusicVideoLibrary.mockRejectedValueOnce(new Error('Library unavailable'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Add from the media library' }));
+    const input = screen.getByLabelText('Search the media library by prompt');
+
+    fireEvent.change(input, { target: { value: 'reel' } });
+    expect(screen.getByText('Searching…')).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Library unavailable');
+    expect(screen.queryByText('Searching…')).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'director' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Searching…')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'still: Director sheet' })).toBeVisible();
+    expect(screen.queryByText('Searching…')).toBeNull();
+  });
+
   it('loads the tile derivative first, falls back to its original, and opens the original directly', async () => {
     const { container } = renderPage();
     const button = await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ });
