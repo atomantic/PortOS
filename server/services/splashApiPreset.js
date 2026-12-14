@@ -1,5 +1,5 @@
 /** Reuse only the built-in Direct API route to the local Splash daemon. */
-import { SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
+import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { isLocalInstanceHost } from '../lib/localEndpoint.js';
 import { effectiveModelAccess, providerConfiguredModels, scopeModelsByAccess } from '../lib/aiToolkit/internal/modelAccess.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -20,22 +20,28 @@ export function isSplashApiPreset(provider) {
   }
 }
 
-export function splashPresetOffersInkling(provider) {
+function splashPresetOffersModel(provider, id) {
   const listed = Array.isArray(provider?.models) ? provider.models : [];
-  if (listed.length && !listed.includes(SPLASH_MODEL) && provider.defaultModel !== SPLASH_MODEL) return false;
-  return scopeModelsByAccess([SPLASH_MODEL], effectiveModelAccess(provider), {
+  if (listed.length && !listed.includes(id) && provider.defaultModel !== id) return false;
+  return scopeModelsByAccess([id], effectiveModelAccess(provider), {
     keep: providerConfiguredModels(provider),
   }).length > 0;
 }
 
-export async function enableSplashApiPreset() {
+export function splashPresetOffersInkling(provider) {
+  return splashPresetOffersModel(provider, SPLASH_MODEL);
+}
+
+export async function enableSplashApiPreset(requiredModel = null) {
+  const eligible = (provider) => isSplashApiPreset(provider) && SPLASH_MODELS.some(({ id }) =>
+    (!requiredModel || id === requiredModel) && splashPresetOffersModel(provider, id));
   const provider = await getProviderById(SPLASH_API_PRESET_ID);
-  if (!isSplashApiPreset(provider) || !splashPresetOffersInkling(provider)) return null;
+  if (!eligible(provider)) return null;
   if (provider.enabled === true) return provider;
   return updateProvider(SPLASH_API_PRESET_ID, { enabled: true }, {
     assertCatalog: (records) => {
       const current = records.find(record => record.id === SPLASH_API_PRESET_ID);
-      if (!isSplashApiPreset(current) || !splashPresetOffersInkling(current)) {
+      if (!eligible(current)) {
         throw new ServerError('The Splash API preset changed. Review it in Providers.', { status: 409, code: 'SPLASH_PRESET_CHANGED' });
       }
     },

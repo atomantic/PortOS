@@ -77,6 +77,7 @@ vi.mock('./slotstreamServerManager.js', async (importOriginal) => ({ ...(await i
 const splash = vi.hoisted(() => ({
   supportsManagedSplash: vi.fn(),
   readInstalledSplashVersion: vi.fn(),
+  configuredSplashModel: vi.fn(async () => 'inkling2-mini'),
   SPLASH_UNSUPPORTED_REASON: 'Splash requires macOS 26.4 or later and an Apple M3 or newer.',
   installSplashRuntime: vi.fn(),
   startSplashServer: vi.fn(),
