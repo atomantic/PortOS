@@ -119,7 +119,9 @@ jobs:
           done
 
       - name: Save pinned syft and grype
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.scanner-cache.outputs.cache-hit != 'true'
+        # The pgvector rows cover both scanner architectures, one writer per key.
+        if: matrix.target == 'pgvector' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.scanner-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/scanner-bin
@@ -187,7 +189,9 @@ jobs:
           GRYPE_DB_AUTO_UPDATE=false grype "sbom:$EVIDENCE_DIR/sbom.syft.json" -o "json=$EVIDENCE_DIR/vulnerabilities.grype.json"
 
       - name: Save Grype vulnerability DB
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.grype-db-cache.outputs.cache-hit != 'true'
+        # The daily DB key is shared across architectures.
+        if: matrix.target == 'pgvector' && matrix.arch == 'amd64' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.grype-db-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/grype/db
