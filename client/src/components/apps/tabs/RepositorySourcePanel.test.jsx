@@ -30,6 +30,7 @@ vi.mock('../../../hooks/useAppOperation', () => ({
 import { getAppRepositorySources, syncAppRepositoryFork } from '../../../services/apiApps.js';
 import { addCosTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
+import { toast, Toaster } from '../../ui/Toast';
 import useForgeScopeRefresh from '../useForgeScopeRefresh';
 import { useAppOperation } from '../../../hooks/useAppOperation';
 import RepositorySourcePanel from './RepositorySourcePanel';
@@ -119,7 +120,10 @@ beforeEach(() => {
   syncAppRepositoryFork.mockResolvedValue({ synced: true, alreadyUpToDate: false });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  toast.dismiss();
+});
 
 describe('managed app repository sources', () => {
   it('lets an agent prepare a copy-only Eidoverse recovery after the migration check stops an update', async () => {
@@ -727,6 +731,161 @@ describe('RepositorySourcePanel request-generation guard', () => {
         localVsOrigin: { ahead: 0, behind: 0, state: 'current' },
       }),
     ],
+  });
+
+  const syncableStatusFor = (label) => ({
+    ...canonicalStatus(),
+    sources: [source({
+      id: 'primary',
+      label,
+      branch: 'main',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind' },
+    })],
+  });
+
+  it('clears the previous app cards, error and update dialog before the next app read settles', async () => {
+    const appBRequest = deferred();
+    getAppRepositorySources
+      .mockResolvedValueOnce(syncableStatusFor('App A'))
+      .mockRejectedValueOnce(new Error('App A check failed'))
+      .mockReturnValueOnce(appBRequest.promise);
+    const { rerender } = render(<RepositorySourcePanel appId="app-a" appName="App A" />);
+
+    await screen.findByRole('heading', { name: 'App A' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check sources' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('App A check failed; showing the last source check.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sync fork & update app' }));
+    expect(screen.getByRole('dialog', { name: 'Update App A?' })).toBeInTheDocument();
+
+    rerender(<RepositorySourcePanel appId="app-b" appName="App B" />);
+
+    expect(screen.getByText('Checking repository sources')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: 'App A' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync fork' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync fork & update app' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await act(async () => { appBRequest.reject(new Error('App B check failed')); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/^App B check failed$/);
+    expect(screen.queryByTestId('repository-source-primary')).not.toBeInTheDocument();
+  });
+
+  it('disables fork sync and both update choices while a fresh check is pending', async () => {
+    const refresh = deferred();
+    const startUpdate = vi.fn();
+    useAppOperation.mockReturnValue({ steps: [], isOperating: false, startUpdate });
+    const status = syncableStatusFor('App A');
+    getAppRepositorySources
+      .mockResolvedValueOnce(status)
+      .mockReturnValueOnce(refresh.promise);
+    render(<RepositorySourcePanel appId="app-a" appName="App A" canRecoverWorldSave />);
+
+    const buttons = [
+      await screen.findByRole('button', { name: 'Sync fork' }),
+      screen.getByRole('button', { name: 'Update from published branch' }),
+      screen.getByRole('button', { name: 'Sync fork & update app' }),
+    ];
+    for (const button of buttons) expect(button).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check sources' }));
+
+    for (const button of buttons) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(screen.getByRole('heading', { name: 'App A' })).toBeInTheDocument();
+    expect(syncAppRepositoryFork).not.toHaveBeenCalled();
+    expect(startUpdate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await act(async () => { refresh.resolve(status); });
+
+    for (const button of buttons) expect(button).toBeEnabled();
+  });
+
+  it('starts the next app with fresh preflight acknowledgements', async () => {
+    const appBRequest = deferred();
+    const startUpdate = vi.fn();
+    useAppOperation.mockImplementation(({ appId }) => ({
+      steps: [], isOperating: false, operationType: 'update', startUpdate,
+      error: 'Update refused',
+      errorCode: appId === 'app-a' ? 'FORK_SYNC_REQUIRED' : 'PERSISTENT_MIND_IMAGES_IN_FLIGHT',
+    }));
+    getAppRepositorySources.mockResolvedValueOnce(canonicalStatus()).mockReturnValueOnce(appBRequest.promise);
+    const { rerender } = render(<RepositorySourcePanel appId="app-a" appName="App A" />);
+
+    await screen.findByTestId('repository-source-primary');
+    fireEvent.click(screen.getByRole('button', { name: 'Update from fork as-is' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('app-a', 'App A', { acknowledgeFork: true });
+
+    rerender(<RepositorySourcePanel appId="app-b" appName="App B" />);
+    const retry = screen.getByRole('button', { name: 'Update anyway (back up first)' });
+    expect(retry).toBeDisabled();
+
+    await act(async () => { appBRequest.resolve(currentStatusFor('App B')); });
+
+    fireEvent.click(retry);
+    expect(startUpdate).toHaveBeenLastCalledWith('app-b', 'App B', { acknowledgePersistentMindImageBackup: true });
+  });
+
+  it('starts only one fork sync when a second click arrives before the button is disabled', async () => {
+    const sync = deferred();
+    getAppRepositorySources.mockResolvedValue(syncableStatusFor('App A'));
+    render(<RepositorySourcePanel appId="app-a" appName="App A" />);
+
+    const button = await screen.findByRole('button', { name: 'Sync fork' });
+    syncAppRepositoryFork.mockImplementationOnce(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return sync.promise;
+    });
+
+    fireEvent.click(button);
+
+    expect(syncAppRepositoryFork).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Syncing fork...' })).toBeDisabled();
+    await act(async () => { sync.resolve({ synced: true }); });
+    expect(screen.getByRole('button', { name: 'Sync fork' })).toBeEnabled();
+  });
+
+  it.each([
+    ['success', (sync) => sync.resolve({ synced: true })],
+    ['failure', (sync) => sync.reject(new Error('App A fork sync failed'))],
+  ])('ignores stale sync %s after switching apps', async (_outcome, settleSync) => {
+    const appASync = deferred();
+    const appBSync = deferred();
+    syncAppRepositoryFork.mockReturnValueOnce(appASync.promise).mockReturnValueOnce(appBSync.promise);
+    getAppRepositorySources.mockImplementation((appId) => Promise.resolve(
+      syncableStatusFor(appId === 'app-a' ? 'App A' : 'App B'),
+    ));
+    function WithToaster({ children }) {
+      return <>{children}<Toaster /></>;
+    }
+    const { rerender } = render(<RepositorySourcePanel appId="app-a" appName="App A" />, { wrapper: WithToaster });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork' }));
+    expect(screen.getByRole('button', { name: 'Syncing fork...' })).toBeDisabled();
+    rerender(<RepositorySourcePanel appId="app-b" appName="App B" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork' }));
+    expect(syncAppRepositoryFork).toHaveBeenNthCalledWith(1, 'app-a', { silent: true });
+    expect(syncAppRepositoryFork).toHaveBeenNthCalledWith(2, 'app-b', { silent: true });
+
+    await act(async () => { settleSync(appASync); });
+
+    expect(screen.getByRole('button', { name: 'Syncing fork...' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'App B' })).toBeInTheDocument();
+    expect(screen.queryByText(/Fork synced from upstream|App A fork sync failed/)).not.toBeInTheDocument();
+    expect(getAppRepositorySources).toHaveBeenCalledTimes(2);
+
+    await act(async () => { appBSync.resolve({ alreadyUpToDate: true }); });
+
+    expect(screen.getByRole('button', { name: 'Sync fork' })).toBeEnabled();
+    expect(getAppRepositorySources).toHaveBeenLastCalledWith('app-b', { silent: true });
+    expect(getAppRepositorySources).toHaveBeenCalledTimes(3);
   });
 
   it('ignores a slower earlier response and error when a newer refreshKey check finishes first', async () => {

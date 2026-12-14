@@ -54,6 +54,7 @@ export default function GitTab({ appId, app, appName, repoPath }) {
   return (
     <fieldset disabled={rebasingAndPushing} className="min-w-0 space-y-6">
       <RepositorySourcePanel
+        key={appId}
         appId={appId}
         appName={appName}
         canRecoverWorldSave={app?.pm2ProcessNames?.includes('eidoverse-worlds') ?? false}
