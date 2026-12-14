@@ -1,5 +1,5 @@
 import { useState, useId } from 'react';
-import { Save, Eye, EyeOff, Trash2, Send } from '../icons';
+import { Save, Eye, EyeOff, Trash2, Send, Check } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -166,8 +166,10 @@ export function TelegramTab() {
       {/* Method Selector */}
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
         <p className="block text-sm text-gray-400">Integration Method</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div role="group" aria-label="Integration Method" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
+            type="button"
+            aria-pressed={method === 'manual'}
             onClick={() => method !== 'manual' && handleMethodChange('manual')}
             disabled={configBusy || forwardTypesDisabled}
             className={`p-4 rounded-lg border text-left transition-colors ${
@@ -176,12 +178,17 @@ export function TelegramTab() {
                 : 'border-port-border bg-port-bg hover:border-port-accent/50'
             }`}
           >
-            <div className="text-sm font-medium text-white">Manual Bot</div>
+            <div className="flex items-center gap-2 text-sm font-medium text-white">
+              Manual Bot
+              {method === 'manual' && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />}
+            </div>
             <div className="text-xs text-gray-500 mt-1">
               Self-hosted polling bot with /status, /goals, /checkin, /agents, /help commands. Requires bot token and chat ID.
             </div>
           </button>
           <button
+            type="button"
+            aria-pressed={method === 'mcp-bridge'}
             onClick={() => method !== 'mcp-bridge' && handleMethodChange('mcp-bridge')}
             disabled={configBusy || forwardTypesDisabled}
             className={`p-4 rounded-lg border text-left transition-colors ${
@@ -190,7 +197,10 @@ export function TelegramTab() {
                 : 'border-port-border bg-port-bg hover:border-port-accent/50'
             }`}
           >
-            <div className="text-sm font-medium text-white">Claude MCP Bridge</div>
+            <div className="flex items-center gap-2 text-sm font-medium text-white">
+              Claude MCP Bridge
+              {method === 'mcp-bridge' && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />}
+            </div>
             <div className="text-xs text-gray-500 mt-1">
               Uses Claude Code&apos;s Telegram plugin. Natural language inbound, PortOS notifications outbound.
             </div>

@@ -104,7 +104,7 @@ See Brain's Memory tab for the pattern.
 
 Apply the mutation response immediately. Use `useSocketSubscription` or the
 media job hooks for updates from other actors. If an event is missing, emit it
-from the service and declare it in `server/lib/socketEventContracts.js`.
+from the service and declare it in `server/lib/socketContracts/`.
 Reconcile once on reconnect or when the tab becomes visible. Stream job
 progress through Socket.IO or SSE. Avoid recurring status reads and fixed-delay
 refetches after mutations.

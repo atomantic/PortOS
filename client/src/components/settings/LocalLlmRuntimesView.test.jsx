@@ -69,7 +69,7 @@ vi.mock('../../services/apiProviders', () => ({
   stopFleetLlmHost: vi.fn().mockResolvedValue({ success: true, containerStopped: true }),
 }));
 vi.mock('../../services/socket', () => ({
-  default: { on: vi.fn(), off: vi.fn() },
+  default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 vi.mock('../ui/Toast');
 
@@ -322,7 +322,7 @@ describe('runtime selection workflow', () => {
     expect(within(detail).getByText(/Running without vision\. Stop Splash, choose Prepare, then Start again to enable image analysis\./)).toBeVisible();
   });
 
-  it.each([['splash', 'Splash'], ['mkserve', 'mkserve']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {
+  it.each([['splash', 'Splash'], ['mkserve', 'mkserve'], ['omlx', 'oMLX']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {
     const missing = { supported: true, state: 'missing', installed: false };
     let runtimeStatus = missing;
     getManagedInklingRuntimeStatus.mockImplementation(async () => runtimeStatus);
@@ -368,6 +368,17 @@ describe('runtime selection workflow', () => {
     fireEvent.click(detail.getByRole('button', { name: 'Stop' }));
     expect(await detail.findByText('Stopping')).toBeVisible();
     expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'stop');
+
+    await complete({ ...updated, canUninstall: true });
+    fireEvent.click(detail.getByRole('button', { name: 'Uninstall' }));
+    const uninstall = screen.getByRole('dialog', { name: `Uninstall ${label}` });
+    expect(within(uninstall).getByText(/kept for reinstall/)).toBeVisible();
+    expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'stop');
+    fireEvent.click(within(uninstall).getByRole('button', { name: 'Uninstall' }));
+    expect(await detail.findByText('Uninstalling')).toBeVisible();
+    expect(controlManagedInklingRuntime).toHaveBeenLastCalledWith(id, 'uninstall');
+    await complete(missing);
+    expect(detail.getByRole('button', { name: 'Install' })).toBeEnabled();
     expect(switchLocalLlmBackend).not.toHaveBeenCalled();
   });
 
@@ -1549,6 +1560,28 @@ describe('LocalLlmRuntimesView llama-server management', () => {
   // an operator who came here to stop a local model server found every one they
   // were NOT running and no sign of the one they were.
   describe('dedicated Qwen host row', () => {
+    it('refreshes only the dedicated host row when fleet-host:changed arrives', async () => {
+      getFleetLlmHost.mockResolvedValue({ enabled: false, listening: false, stoppable: false, recommendation: { supported: true } });
+      await renderRuntimes();
+      const row = within(screen.getByText('Dedicated Qwen host').closest('div').parentElement);
+      expect(row.getByRole('link', { name: 'Set up host' })).toBeVisible();
+      expect(socket.emit).toHaveBeenCalledWith('fleet-host:subscribe');
+      const backendReads = getLocalLlmStatus.mock.calls.length;
+      const runtimeReads = getManagedInklingRuntimeStatus.mock.calls.length;
+
+      getFleetLlmHost.mockResolvedValue({
+        enabled: true, listening: true, serving: true, runtimeReachable: true, stoppable: true,
+        recommendation: { supported: true },
+      });
+      const listener = socket.on.mock.calls.findLast(([event]) => event === 'fleet-host:changed')[1];
+      await act(async () => { listener({}); });
+
+      expect(row.getByText('Running')).toBeVisible();
+      expect(row.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(getLocalLlmStatus).toHaveBeenCalledTimes(backendReads);
+      expect(getManagedInklingRuntimeStatus).toHaveBeenCalledTimes(runtimeReads);
+    });
+
     it.each([undefined, 'The container could not be stopped'])('reports the stop result (error: %s)', async (error) => {
       const toast = (await import('../ui/Toast')).default;
       stopFleetLlmHost.mockResolvedValueOnce({ success: true, containerStopped: !error, error });

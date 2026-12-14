@@ -1,13 +1,27 @@
 #!/usr/bin/env node
-/** Regenerate the checked-in JSON Schema snapshot from the published contract sources. */
+/** Regenerate the checked-in JSON Schema snapshot of generated schemas in published contracts. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { z } from '../server/lib/schema/index.js';
+import { isGeneratedJSONSchema } from '../server/lib/schema/jsonSchema.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 export const PUBLISHED_CONTRACTS_SNAPSHOT_PATH = new URL(
   '../server/lib/schema/fixtures/publishedContracts.snapshot.json',
   import.meta.url,
 );
+
+// Retain the path to every generated schema, including schemas embedded in a
+// handwritten envelope. Array positions become keys so no empty slots are stored.
+function generatedSchemaSubtree(value) {
+  if (isGeneratedJSONSchema(value)) return value;
+  if (!value || typeof value !== 'object') return undefined;
+
+  const children = Object.entries(value).flatMap(([key, child]) => {
+    const subtree = generatedSchemaSubtree(child);
+    return subtree === undefined ? [] : [[key, subtree]];
+  });
+  return children.length ? Object.fromEntries(children) : undefined;
+}
 
 export async function publishedContracts(schema) {
   const { API_OPERATION_CONTRACTS } = await import('../server/lib/apiOperationContracts.js');
@@ -20,10 +34,14 @@ export async function publishedContracts(schema) {
     nested: schema.union([schema.literal('yes'), schema.null()]),
   });
   return {
-    api: API_OPERATION_CONTRACTS,
-    sockets: SOCKET_EVENT_CONTRACTS,
-    agentContextTools: advertiseAgentContextTools(),
-    cosToolInputs: getCosToolCatalog().tools.map(tool => [tool.name, tool.input_schema]),
+    api: generatedSchemaSubtree(API_OPERATION_CONTRACTS),
+    sockets: generatedSchemaSubtree(SOCKET_EVENT_CONTRACTS),
+    agentContextTools: generatedSchemaSubtree(Object.fromEntries(
+      advertiseAgentContextTools().map(({ name, inputSchema, outputSchema }) => [name, { inputSchema, outputSchema }]),
+    )),
+    cosTools: generatedSchemaSubtree(Object.fromEntries(
+      getCosToolCatalog().tools.map(({ name, input_schema, output_schema }) => [name, { input_schema, output_schema }]),
+    )),
     modes: [schema.toJSONSchema(sample), schema.toJSONSchema(sample, { io: 'input' })],
   };
 }

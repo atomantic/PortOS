@@ -53,8 +53,9 @@ export default function ImageGenGallerySections({ gallery, cards }) {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-pressed={verifyMode}
                 onClick={verifyMode ? handleCancelVerify : () => setVerifyMode(true)}
-                title="Select recent renders to verify anatomy and quality"
+                title={verifyMode ? 'Cancel verification' : 'Select recent renders to verify anatomy and quality'}
                 className={`flex items-center gap-1 px-2 py-1 text-xs rounded border transition-colors ${
                   verifyMode
                     ? 'bg-port-accent text-white border-port-accent'
@@ -62,7 +63,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{verifyMode ? `Cancel Verify` : `Verify`}</span>
+                <span>Verify</span>
               </button>
               <FavoritesFilterChip active={favoritesOnly} onToggle={() => gallery.setFavoritesOnly((v) => !v)} />
               {galleryTotal > 5 && <Link to="/media/history" className="text-xs text-port-accent hover:underline">View all →</Link>}

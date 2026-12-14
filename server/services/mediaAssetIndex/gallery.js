@@ -1,7 +1,5 @@
-import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
-import { withMediaFileSize, withMediaFileSizes } from '../../lib/mediaFileInfo.js';
+import { localMediaFilenames, withMediaFileSize, withMediaFileSizes } from '../../lib/mediaFileInfo.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { listAssets, countAssets, galleryFacets, listMixedGalleryPage, collectionCovers, visibleImageCollections, listGalleryImageRefs } from './db.js';
@@ -15,19 +13,6 @@ const collectionItems = collections => collections.flatMap(collection => collect
 const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
 const text = value => typeof value === 'string' && value.trim() ? value : null;
 const readImages = async diskReader => (diskReader || (await import('../imageGen/local.js')).listGallery)();
-
-async function localFilenames(directory) {
-  const entries = await readdir(directory, { withFileTypes: true }).catch(error => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  const files = entries.filter(entry => entry.isFile()).map(entry => entry.name);
-  const links = await mapWithConcurrency(entries.filter(entry => entry.isSymbolicLink()), 4, async entry => {
-    const info = await stat(join(directory, entry.name)).catch(() => null);
-    return info?.isFile() ? entry.name : null;
-  });
-  return new Set([...files, ...links.filter(Boolean)]);
-}
 
 async function resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot }) {
   let keys = mediaKeys;
@@ -113,7 +98,7 @@ export async function listGalleryPage({
   // A copied file is local even if its metadata or hosted entry names a peer.
   // Snapshot filenames once before paging so counts use the same inventory.
   const [localImages, localVideos] = localOnly && !sizeFiltered
-    ? await Promise.all([localFilenames(PATHS.images), mixed ? localFilenames(PATHS.videos) : undefined])
+    ? await Promise.all([localMediaFilenames(PATHS.images), mixed ? localMediaFilenames(PATHS.videos) : undefined])
     : [];
   if (localVideos) videos = videos.filter(video => localVideos.has(video.filename));
   let searchTextOf = videoReader?.videoSearchText;

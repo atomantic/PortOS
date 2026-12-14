@@ -11,6 +11,7 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 import { useSwipeNav } from './useSwipeNav';
 import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard';
 import useFocusTrap, { FocusTrapParent } from '../../hooks/useFocusTrap.js';
+import { useEscLayer } from '../../hooks/useEscLayer.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import SentPromptPanel from './SentPromptPanel';
 import ContinuationDetails from '../videoGen/ContinuationDetails';
@@ -24,27 +25,8 @@ import LightboxFooter from './LightboxFooter.jsx';
 import LightboxPaneHeader from './LightboxPaneHeader.jsx';
 import { PeerNotes, UsedIn, NegativePrompt, VariantSwitch, MetaList } from './LightboxDetails.jsx';
 
-// Intentionally NOT migrated to <ui/Modal> or <components/Drawer>. The
-// prev/next buttons sit as viewport-edge siblings of the card (not children
-// of a constrained panel box), and the Esc cascade refineOpen → fullScreen
-// → close is layered into the window keydown handler below.
-//   - Modal wraps children in a panel container (which the viewport-edge
-//     chevrons can't live inside) and owns Esc via a stack-aware global
-//     handler that stopImmediatePropagation's the keystroke — the lightbox's
-//     own window keydown listener never sees Esc and the cascade dies. Could
-//     be threaded through Modal's onEsc prop, but at the cost of bypassing
-//     the stack model for this one caller.
-//   - Drawer is a right-side slide-in over a normal page; SettingsPane below
-//     is an inline layout sibling of the image, not a slide-in. Its flat Esc
-//     listener also calls onClose directly, racing the lightbox's own window
-//     keydown listener.
-// (A mobile tap-to-open bottom-sheet drawer existed pre-ed0e4859 and was
-// removed because it covered the image area in fullscreen.)
-// Opting out means owning the dialog semantics Modal would have supplied:
-// the overlay carries role="dialog"/aria-modal, runs useFocusTrap itself, and
-// portals to <body> in place of Modal's `usePortal` (see the render below);
-// `client/src/test/guards/a11y/overlays.test.js` allowlists it on that basis.
-
+// Viewport-edge navigation sits outside the card, so the lightbox owns its
+// dialog semantics and uses the shared focus trap and Escape stack directly.
 
 // The side pane stacks under the media on phones and sits beside it from md up.
 // Film look gets a wider pane (two slider columns) and more of a phone screen.
@@ -144,20 +126,20 @@ export default function MediaLightbox({
   const filmLook = useFilmLookDraft(item, filmLookShown, filmLookProject);
   useScrollLock(!!item);
   // Read callbacks + frequently-changing values from refs so the keydown
-  // listener and the note-save debounce don't tear down on every parent
-  // render. Callers pass inline arrows for onAnnotationChange, and the
-  // parent re-renders constantly while media-gen events stream in.
+  // listener stays attached while media-gen events re-render the parent.
   const starred = !!annotation?.starred;
-  const refs = useRef({ onClose, onPrevious, onNext, onAnnotationChange, starred });
-  useEffect(() => { refs.current = { onClose, onPrevious, onNext, onAnnotationChange, starred }; });
+  const refs = useRef({ onPrevious, onNext, onAnnotationChange, starred });
+  useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange, starred }; });
   const videoRef = useRef(null);
-  // The overlay opts out of <ui/Modal> (see the note at the top of the file),
-  // so it has to bring its own dialog semantics: without the trap, Tab walks
-  // straight out of the lightbox into the page underneath it, and focus never
-  // returns to the thumbnail that opened it (WCAG 2.4.3 / 2.1.2). Esc is
-  // already handled by the window-level cascade below.
   const overlayRef = useRef(null);
   useFocusTrap(!!item, overlayRef, { isolateBackground: true });
+  useEscLayer(!!item, () => {
+    if (refineOpen) { setRefineOpen(false); return; }
+    if (promptFromOpen) { setPromptFromOpen(false); return; }
+    if (filmLookShown) { setFilmLookOpen(false); return; }
+    if (fullScreen) { setFullScreen(false); return; }
+    onClose();
+  });
   // Play videos with SOUND on open. The declarative `muted autoPlay` baseline
   // (on the <video> below) is what lets the clip start at all on mobile —
   // iOS/Android block *unmuted* autoplay that isn't tied to a user gesture. But
@@ -181,41 +163,31 @@ export default function MediaLightbox({
   useEffect(() => {
     if (!item) return;
     const onKey = (e) => {
+      if (e.defaultPrevented || refineOpen || promptFromOpen
+        || !(e.target instanceof Node) || !overlayRef.current?.contains(e.target)
+        || isEditableTarget(e.target)) return;
       const cb = refs.current;
-      if (e.key === 'Escape') {
-        if (refineOpen) { setRefineOpen(false); return; }
-        if (promptFromOpen) { setPromptFromOpen(false); return; }
-        if (filmLookShown) { setFilmLookOpen(false); return; }
-        if (fullScreen) { setFullScreen(false); return; }
-        cb.onClose();
-        return;
-      }
-      const inEditable = isEditableTarget(e.target);
       if (e.key === 'f' || e.key === 'F') {
-        if (inEditable) return;
         setFullScreen((v) => !v);
         return;
       }
       if ((e.key === 's' || e.key === 'S') && cb.onAnnotationChange) {
-        if (inEditable) return;
         e.preventDefault();
         cb.onAnnotationChange({ starred: !cb.starred });
         return;
       }
       if (e.key === 'ArrowLeft' && hasPrevious && cb.onPrevious) {
-        if (inEditable) return;
         e.preventDefault();
         cb.onPrevious();
       }
       if (e.key === 'ArrowRight' && hasNext && cb.onNext) {
-        if (inEditable) return;
         e.preventDefault();
         cb.onNext();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [item, hasPrevious, hasNext, fullScreen, refineOpen, promptFromOpen, filmLookShown]);
+  }, [item, hasPrevious, hasNext, refineOpen, promptFromOpen]);
 
   // Reset refine modal when the previewed item changes.
   useEffect(() => { setRefineOpen(false); setPromptFromOpen(false); }, [item?.key]);
@@ -260,15 +232,12 @@ export default function MediaLightbox({
     );
   };
 
-  // Portal to <body>. The overlay is a hand-rolled `fixed inset-0` (this file
-  // opts out of <ui/Modal> and its `usePortal`, see the note at the top), and
-  // the lightbox is opened from inside themed gallery cards. On "glass" themes
+  // Portal to <body> to escape themed gallery cards. On "glass" themes
   // (`--port-backdrop-filter` non-none) `index.css` gives every bordered/rounded
   // `.bg-port-card` a backdrop-filter, which makes it the containing block for
   // position:fixed descendants — an inline overlay would be sized to the card
-  // instead of the viewport. Same fix as GalleryImagePicker / FolderPicker,
-  // reached through createPortal directly because Modal isn't in play here.
-  const overlay = (
+  // instead of the viewport.
+  const portal = createPortal(
     <div
       ref={overlayRef}
       role="dialog"
@@ -276,12 +245,6 @@ export default function MediaLightbox({
       aria-label={item.label || `Media viewer — ${item.filename || item.key || 'item'}`}
       className={`fixed inset-0 z-50 always-dark bg-black/90 flex items-center justify-center ${overlayPad}`}
       onClick={onClose}
-      // The backdrop itself carries no tabIndex (it isn't a tab stop) and its
-      // real keyboard equivalent — Escape — is already handled by the
-      // window-level listener above, which also respects the refine/prompt-
-      // from/fullscreen precedence. `onActivateKeyDown`'s currentTarget guard
-      // makes this a no-op for a bubbled keydown from a focused descendant
-      // (button, input) and only fires if this div itself were ever focused.
       onKeyDown={onActivateKeyDown(onClose)}
     >
       {!fullScreen && <>
@@ -433,13 +396,10 @@ export default function MediaLightbox({
       </div>
       <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} imageCollectionName={imageCollectionName} />
       <PromptFromMediaModal item={item} open={promptFromOpen} onClose={() => setPromptFromOpen(false)} onResult={onPromptAnalysis} />
-    </div>
+    </div>,
+    document.body
   );
-  return (
-    <FocusTrapParent.Provider value={overlayRef}>
-      {createPortal(overlay, document.body)}
-    </FocusTrapParent.Provider>
-  );
+  return <FocusTrapParent.Provider value={overlayRef}>{portal}</FocusTrapParent.Provider>;
 }
 
 function SettingsPane({

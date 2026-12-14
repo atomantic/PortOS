@@ -74,8 +74,8 @@ the same inode. The operating system releases the lock when its owners exit.
 
 ## Shared local test slots
 
-Every unfiltered local Vitest run (a standalone `npm test`, or any pregate
-stage's server or client run) first takes one of `max(1, floor(cpus / 4))`
+Every unfiltered local Vitest run (including a standalone `npm test` or a
+full-suite runner invocation) first takes one of `max(1, floor(cpus / 4))`
 admission slots, `portos-test-slot-<i>.lock` in `/tmp/portos-test-slots-<uid>`, so
 every checkout and worktree on the machine shares them (a fixed path, because
 the setup file's import closure may read no run-time-built path). It is acquired in
@@ -85,11 +85,13 @@ its holder exits or is killed, so a crashed run never holds one. A waiting run
 prints how long it waited. The wait is bounded (45 minutes, override with
 `PORTOS_TEST_SLOT_WAIT_MS`); afterwards the run proceeds unqueued with a
 warning. Hosted CI (`CI` set), focused runs (file filters, `related`,
-`--changed`, `-t`, `--project`; a full or sharded run still queues), watch
+`--changed`, `-t`, `--project`, or runner `files` and `related` modes), watch
 mode, nested runs started by any local run (it marks its descendants whether or not it took a slot) and hosts without `lockf` never queue.
+Full-suite runner passes still queue when sharding or memo reuse narrows the
+file list. File-scoped structural guard stages use the repository guard slot
+described above when their selection calls for it.
 Pregate runs its stages one after another, so a gate holds at most one test slot
-at a time and cannot deadlock on its own stages. The shared guard slot above is
-separate and unchanged.
+at a time and cannot deadlock on its own stages.
 
 ## Interrupting pregate
 

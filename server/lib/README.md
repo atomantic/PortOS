@@ -67,6 +67,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
+| `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
 | `voice/` | Voice source routes, source cards, and UI text bounds. |
 
 ## Notes

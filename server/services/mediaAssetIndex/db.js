@@ -303,6 +303,14 @@ export async function listGalleryImageRefs() {
   return rows.map(row => row.ref);
 }
 
+/** Full prompts for a set of gallery images, with null for indexed images without a prompt. */
+export async function listImagePrompts(refs) {
+  const { rows } = await query(`SELECT ref,
+    CASE WHEN jsonb_typeof(data->'prompt') = 'string' THEN data->>'prompt' END AS prompt
+    FROM media_assets WHERE kind = 'image' AND ref = ANY($1::text[])`, [refs]);
+  return new Map(rows.map(({ ref, prompt }) => [ref, prompt]));
+}
+
 /** Prompt-only library picker search. Exclude filed images before taking the page. */
 export async function searchImagePrompts(words, limit, excludedRefs = []) {
   // PostgreSQL JSONB cannot contain a NUL, and text parameters reject it too.

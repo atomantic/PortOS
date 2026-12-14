@@ -60,6 +60,12 @@ import { createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.j
 import { isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { ServerError } from './errorHandler.js';
 import { isVitestRunner } from './runtimeEnv.js';
+import { createConcurrencyGate } from './concurrencyGate.js';
+import { mapWithConcurrency } from './mapWithConcurrency.js';
+import { fileRevision } from './fileRevisionCache.js';
+import { deepFreeze } from './deepFreeze.js';
+
+const BULK_READ_CONCURRENCY = 16;
 
 /**
  * The type-index `config` slot — cross-record state owned by the collection as
@@ -86,6 +92,10 @@ import { isVitestRunner } from './runtimeEnv.js';
  * @param {(record: any) => any} [opts.sanitizeRecord]
  *   Optional record-level normalizer. Called on every `loadOne` result. Return
  *   `null` to treat the on-disk record as invalid (loadOne returns `null`).
+ * @param {boolean} [opts.cacheBulkReads]
+ *   Reuse deeply frozen JSON records across bulk reads until the file revision
+ *   changes. Enable for read-only consumers and sanitizers independent of other
+ *   state. Live restore owners must call `invalidateBulkReadCache` after transfer.
  * @param {TypeIndexConfig} [opts.defaultTypeIndexConfig]
  *   Initial `config` for a fresh type index (and the fallback when an on-disk
  *   index has a missing/non-object `config`). Defaults to `{}`; NOT re-applied
@@ -102,6 +112,7 @@ export function createCollectionStore({
   type,
   schemaVersion,
   sanitizeRecord = null,
+  cacheBulkReads = false,
   defaultTypeIndexConfig = {},
   withWrite = work => work(),
   idPattern = /^[A-Za-z0-9_-]{1,128}$/,
@@ -122,6 +133,8 @@ export function createCollectionStore({
   // Fallback for tests that mock fileUtils without a real directory tree;
   // production listIds uses readdir whenever the collection dir exists.
   const knownIds = new Set();
+  const bulkReadCache = new Map();
+  const bulkReadGate = createConcurrencyGate(BULK_READ_CONCURRENCY);
 
   // Reject prototype-polluting names even when they pass the id pattern.
   const isValidId = (id) => typeof id === 'string' && idPattern.test(id) && !POLLUTING_KEYS.has(id);
@@ -245,9 +258,35 @@ export function createCollectionStore({
     return isPlainObject(parsed) ? parsed : null;
   }
 
+  async function loadCachedRecord(id) {
+    const revision = await fileRevision(recordPath(id));
+    const cached = bulkReadCache.get(id);
+    if (revision && cached?.revision === revision) return cached.record;
+    if (!revision) {
+      bulkReadCache.delete(id);
+      return loadOne(id).then(deepFreeze);
+    }
+
+    // Publish the pending read so overlapping scans can share it. A write or
+    // restore can remove the entry without the completed read putting it back.
+    const entry = { revision, record: loadOne(id).then(deepFreeze) };
+    bulkReadCache.set(id, entry);
+    let record;
+    try {
+      record = await entry.record;
+      return record;
+    } finally {
+      if (record == null && bulkReadCache.get(id) === entry) bulkReadCache.delete(id);
+    }
+  }
+
+  function invalidateBulkReadCache() {
+    bulkReadCache.clear();
+  }
+
   /**
-   * Load every record in parallel, keeping the "which ids failed to load" signal
-   * that `loadAll` throws away: an id from `listIds()` whose `loadOne` resolves
+   * Load every record with bounded concurrency, keeping the "which ids failed
+   * to load" signal that `loadAll` throws away: an id whose `loadOne` resolves
    * to `null` is a corrupt/rejected record. Callers reasoning over the whole set
    * need "N-of-M, K corrupt" so a silent undercount can't masquerade as complete.
    *
@@ -258,7 +297,14 @@ export function createCollectionStore({
    */
   async function loadAllResult() {
     const ids = await listIds();
-    const loaded = await Promise.all(ids.map((id) => loadOne(id)));
+    if (bulkReadCache.size) {
+      const listedIds = new Set(ids);
+      for (const id of bulkReadCache.keys()) {
+        if (!listedIds.has(id)) bulkReadCache.delete(id);
+      }
+    }
+    const readRecord = cacheBulkReads ? loadCachedRecord : loadOne;
+    const loaded = await mapWithConcurrency(ids, BULK_READ_CONCURRENCY, (id) => bulkReadGate.run(() => readRecord(id)));
     const records = [];
     const failedIds = [];
     ids.forEach((id, i) => {
@@ -269,7 +315,7 @@ export function createCollectionStore({
   }
 
   /**
-   * Load every record in parallel (O(N); for very large collections prefer
+   * Load every record (O(N); for very large collections prefer
    * `listIds` + `loadOne`). Silently drops corrupt records; use `loadAllResult`
    * to tell a partial set apart.
    */
@@ -289,6 +335,7 @@ export function createCollectionStore({
     }
     await ensureDir(recordDir(id));
     await atomicWrite(recordPath(id), record);
+    bulkReadCache.delete(id);
     knownIds.add(id);
     return record;
   }
@@ -318,6 +365,7 @@ export function createCollectionStore({
       assertNotRealDataWrite(recordDir(id), 'collectionStore delete');
     }
     await rm(recordDir(id), { recursive: true, force: true });
+    bulkReadCache.delete(id);
     knownIds.delete(id);
   }
 
@@ -412,6 +460,7 @@ export function createCollectionStore({
     loadOneRaw,
     loadAll,
     loadAllResult,
+    invalidateBulkReadCache,
     saveOneNow,
     saveOne,
     deleteOneNow,

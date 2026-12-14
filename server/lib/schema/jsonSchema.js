@@ -183,6 +183,11 @@ function render(def, emit, input) {
 
 const jsonValue = value => JSON.parse(JSON.stringify(typeof value === 'function' ? sync(value()) : value));
 
+// Keep conversion provenance outside the published JSON Schema. Parity fixtures can then
+// find generated schemas even when they are embedded inside handwritten contracts.
+const generatedSchemas = new WeakSet();
+export const isGeneratedJSONSchema = value => generatedSchemas.has(value);
+
 export function toJSONSchema(root, options = {}) {
   const input = options.io === 'input';
   const defs = {};
@@ -211,6 +216,7 @@ export function toJSONSchema(root, options = {}) {
   }
   const output = { $schema: draft, ...emit(root) };
   if (Object.keys(defs).length) output.$defs = defs;
+  generatedSchemas.add(output);
   return output;
 }
 

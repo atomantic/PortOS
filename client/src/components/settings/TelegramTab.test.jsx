@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import TelegramTab from './TelegramTab';
@@ -68,10 +68,16 @@ describe('Telegram forwarding settings', () => {
     expect(updateTelegramForwardTypes).toHaveBeenLastCalledWith(
       ['unknown_saved_type', 'health_issue', 'autopilot_paused'], { silent: true }
     );
-    const bridge = screen.getByRole('button', { name: /Claude MCP Bridge/ });
+    const methods = within(screen.getByRole('group', { name: 'Integration Method' }));
+    const manual = methods.getByRole('button', { name: /^Manual Bot/, pressed: true });
+    const bridge = methods.getByRole('button', { name: /^Claude MCP Bridge/, pressed: false });
+    expect(manual).toHaveAttribute('type', 'button');
+    expect(bridge).toHaveAttribute('type', 'button');
     await waitFor(() => expect(bridge).toBeEnabled());
     fireEvent.click(bridge);
     await waitFor(() => expect(updateTelegramMethod).toHaveBeenCalledWith('mcp-bridge', { silent: true }));
+    expect(await methods.findByRole('button', { name: /^Claude MCP Bridge/, pressed: true })).toBe(bridge);
+    expect(methods.getByRole('button', { name: /^Manual Bot/, pressed: false })).toBe(manual);
     expect(screen.getByRole('checkbox', { name: 'Autopilot Paused' })).toBeChecked();
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Health Issues' })).toBeEnabled());
     fireEvent.click(screen.getByRole('checkbox', { name: 'Health Issues' }));

@@ -1,6 +1,6 @@
 /** Installs the verified upstream oMLX bundle without resolving Python dependencies. */
 import { constants } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createServer } from 'node:net';
@@ -52,6 +52,24 @@ export async function readInstalledOmlxVersion(root = omlxRoot(), { strict = fal
     return null;
   }
   return version;
+}
+
+export async function listOmlxReleaseDirectories(root = omlxRoot()) {
+  const entries = await readdir(root, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return entries
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('runtime-') && VERSION.test(entry.name.slice('runtime-'.length)))
+    .map((entry) => join(root, entry.name));
+}
+
+export async function removeOmlxReleases(root = omlxRoot()) {
+  // Upgrades leave previous bundles here. Models, settings and SSD cache live in state/.
+  for (const directory of await listOmlxReleaseDirectories(root)) {
+    await rm(directory, { recursive: true, force: true });
+  }
+  await rm(activeFile(root), { force: true });
 }
 
 async function downloadBundle({ url, archive, sha256, signal }) {
