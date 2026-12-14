@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { barIndex, barTime } from './scoreLanes';
 import { importSample, originalSample } from './sampleBank';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -94,7 +95,18 @@ export function Sampler({ sample, update }) {
   </details>;
 }
 
-export function MidiCapture({ append, controls, playing, score }) {
+// The roll edits source notes. Invert the section stretch and transposition
+// at note-on and clip held notes at the same boundary as the arranger.
+function capturePosition(score, performed, time) {
+  const i = Math.min(performed.bars - 1, barIndex(performed.barTimes, performed.barSeconds, time));
+  const section = performed.sections?.findLast((s) => s.start <= i);
+  if (!section) return { t: time, nudge: 0, stop: score.seconds };
+  const fraction = (time - barTime(performed, i)) / (barTime(performed, i + 1) - barTime(performed, i));
+  return { t: (section.from + i - section.start + fraction) * score.barSeconds, nudge: section.transpose,
+    stop: section.to * score.barSeconds, section: section.start };
+}
+
+export function MidiCapture({ append, controls, playing, score, performed = score }) {
   const [armed, arm] = useState(false);
   const [count, setCount] = useState(0);
   const disconnect = useRef(null);
@@ -115,13 +127,17 @@ export function MidiCapture({ append, controls, playing, score }) {
         const [status, n, velocity] = event.data;
         const type = status & 240;
         const key = [event.target.id, status & 15, n].join('/');
-        const t = Number(controls.position().toFixed(4));
-        if (type === 144 && velocity > 0) held.set(key, { n, t, velocity: Number((velocity / 127).toFixed(3)) });
+        const at = capturePosition(score, performed, controls.position());
+        if (type === 144 && velocity > 0) held.set(key, { ...at, n: Math.max(0, Math.min(135, n - at.nudge)), velocity: Number((velocity / 127).toFixed(3)) });
         else if ((type === 128 || type === 144) && held.has(key)) {
           const note = held.get(key);
           held.delete(key);
-          const d = Number(((t < note.t ? score.seconds : t) - note.t).toFixed(4));
-          if (d > 0) { live.current.append([{ ...note, d }]); setCount((v) => v + 1); }
+          const end = at.section !== note.section || at.t < note.t ? note.stop : at.t;
+          const d = Number((end - note.t).toFixed(4));
+          if (d >= 0.005) {
+            live.current.append([{ n: note.n, t: note.t, velocity: note.velocity, d }]);
+            setCount((v) => v + 1);
+          }
         }
       };
       inputs.forEach((input) => input.addEventListener('midimessage', receive));

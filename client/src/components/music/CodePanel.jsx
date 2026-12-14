@@ -362,7 +362,7 @@ function Composer({ score, busy, disabled, code, writing, brief, filmTooLong, wr
     setVariation, refreshScore, replaceSong, history, setHistory } = score;
   return (
     <>
-      <ComposerOptions options={direction} onChange={setDirection} names={laneNames ?? []} loop={loop} disabled={busy || disabled} />
+      <ComposerOptions score={scorePlayback?.engineScore} options={direction} onChange={setDirection} names={laneNames ?? []} loop={loop} disabled={busy || disabled} />
       {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
       {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
       {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
@@ -426,7 +426,7 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
       {children}
       {compiled && scorePlayback.engineScore && (
         <>
-          <LiveRemix key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
+          <LiveRemix loop={loop} key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
             controls={scorePlayback.controls} playing={scorePlayback.playing} disabled={disabled} />
           <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
             loop={loop} source={code} disabled={disabled} onChange={applyStudio} />

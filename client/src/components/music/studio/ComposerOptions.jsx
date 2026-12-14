@@ -1,7 +1,8 @@
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+import { mixGroups } from './scoreLanes';
 import { DIMENSIONS, PASSES, isolateLane } from './composer';
 
-export function ComposerOptions({ options, onChange, names, loop, disabled }) {
+export function ComposerOptions({ options, onChange, names, score, loop, disabled }) {
   const change = (updates) => onChange({ ...options, ...updates });
   return (
     <details className="rounded border border-port-border p-2 text-xs">
@@ -21,6 +22,9 @@ export function ComposerOptions({ options, onChange, names, loop, disabled }) {
             </select>
           </label>
         </div>
+        {mixGroups(score).map(({ index, name, members }) =>
+          <button className={GHOST_BTN + ' max-w-full break-all'} key={index} type="button"
+            onClick={() => change({ target: '', locked: names.filter((n) => !members.includes(n)) })}>Lock all except {name}</button>)}
         {!!names.length && <div className="flex flex-wrap items-center gap-1">
           Lock
           {names.map((name) => (

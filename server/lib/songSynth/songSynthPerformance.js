@@ -7,6 +7,8 @@ export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', '
 export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
 export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
 
+export const LIVE_EFFECTS = Object.fromEntries(Object.entries(bus).filter(([key]) => Object.hasOwn(AUTOMATION, key)));
+
 function number(value, min, max) {
   if (!Number.isFinite(value) || value < min || value > max) throw new Error('Expected a value between ' + min + ' and ' + max + '.');
   return value;
@@ -44,8 +46,29 @@ function curves(data, specs, length) {
   return result;
 }
 
+export function linkedControls(macros, score) {
+  if (!Array.isArray(macros) || macros.length > 16) throw new Error('Use up to 16 linked controls.');
+  return macros.map(({ name, targets }) => {
+    if (typeof name !== 'string' || !name.trim() || name.length > 40 || !Array.isArray(targets) || !targets.length || targets.length > 16) {
+      throw new Error('Name the control and choose 1–16 targets.');
+    }
+    const seen = new Set();
+    return { name, targets: targets.map(({ track, layer, key, low, high }) => {
+      const part = score.tracks.find((t) => t.name === track);
+      const id = JSON.stringify([track, layer, key]);
+      if (!Number.isInteger(layer) || !part?.layers[layer] || typeof key !== 'string' || !Object.hasOwn(LIVE_EFFECTS, key) || seen.has(id)) {
+        throw new Error('Choose distinct linked effects on existing layers.');
+      }
+      seen.add(id);
+      const { min, max } = LIVE_EFFECTS[key];
+      return { track, layer, key, low: number(low, min, max), high: number(high, min, max) };
+    }) };
+  });
+}
+
 export function applyPerformance(score, settings) {
   const { groups = [], hall } = settings;
+  if (settings.macros !== undefined) score.macros = linkedControls(settings.macros, score);
   const motion = settings.master?.automation;
   if (motion !== undefined) {
     if (!motion || typeof motion !== 'object' || Array.isArray(motion)) throw new Error('Expected master automation lanes.');
@@ -54,7 +77,19 @@ export function applyPerformance(score, settings) {
   if (!Array.isArray(groups) || groups.length > 8) throw new Error('Choose up to eight groups.');
   if (groups.length) score.groups = groups.map((group) => {
     if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error('Invalid mix group.');
-    return controls(group, GROUP_CONTROLS);
+    const { name, automation, ...parameters } = group;
+    const mix = controls(parameters, GROUP_CONTROLS);
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.length > 40) throw new Error('Use a short group name.');
+      mix.name = name.trim();
+    }
+    if (automation !== undefined) {
+      if (!automation || typeof automation !== 'object' || Array.isArray(automation)) throw new Error('Expected group automation lanes.');
+      for (const [key, lane] of Object.entries(curves(automation, GROUP_CONTROLS, SONG_SYNTH_LIMITS.bars))) {
+        mix[key] = { ...lane, base: mix[key] };
+      }
+    }
+    return mix;
   });
   if (hall) score.hall = { size: 0.94, damp: 0.3, ...controls(hall, {
     size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 },
@@ -92,6 +127,23 @@ export function applyPerformance(score, settings) {
     for (const [key, lane] of Object.entries(automation)) {
       if (Object.hasOwn(bus, key)) layer.bus[key] = { ...lane, base: layer.bus[key] };
       else (layer.motion ??= {})[key] = lane;
+    }
+    if (patch.echo !== undefined) {
+      const { unit, amount } = patch.echo;
+      if (!['beat', 'bar'].includes(unit)) throw new Error('Choose beat or bar echo timing.');
+      layer.echo = { unit, amount: number(amount, 1 / 64, 4) };
+    }
+    // Each insert falls through to the original curve, including its phase and repeat.
+    if (patch.punches !== undefined) {
+      if (!Array.isArray(patch.punches) || patch.punches.length > 64) throw new Error('Use at most 64 punches per layer.');
+      for (const { key, from, to, points } of patch.punches) {
+        if (typeof key !== 'string' || !Object.hasOwn(LIVE_EFFECTS, key) || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+          throw new Error('Choose a bus effect and a positive punch range.');
+        }
+        const lane = curves({ [key]: { from, to, points, shape: 'step' } }, LIVE_EFFECTS, SONG_SYNTH_LIMITS.bars)[key];
+        if (lane.points[0][0] !== 0 || lane.points.at(-1)[0] > to - from + 1e-8) throw new Error('Keep punch points inside the range, starting at zero.');
+        layer.bus[key] = { ...lane, punch: true, base: layer.bus[key] };
+      }
     }
     const { swing = 0, human = 0, accent = 0, grid = 4, quantize = 0, crescendo = 0 } = patch.groove ?? {};
     controls(patch.groove, { swing: { min: 0, max: 0.8 }, human: { min: 0, max: 0.1 }, accent: { min: 0, max: 1 },

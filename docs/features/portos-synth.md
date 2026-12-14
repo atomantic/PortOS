@@ -16,7 +16,19 @@ Three more built-in songs demonstrate the sound controls. Search for **Relay Cho
 
 Start playback and open **Live remix**. Choose a layer and drag a dial vertically or use the arrow keys. Echo and Room feed the delay and reverb. Heat saturates the part. Mid drive colors the middle band. Move the Level and Width levers or switch Mono bass and Bit crush on and off.
 
-Changes initially affect monitoring only. **Record moves** captures the current overrides and subsequent gestures against the performed bar grid, including tempo changes. **Finish pass** holds the last settings. **Replay pass** auditions from the song or loop start. **Discard / reset** restores the song. **Apply pass to song** replaces timed lanes for the controls you touched in one undoable revision. Open **Timed automation** to edit points or interpolation. Use **Save as take** to store the result in the library. Apply or discard before switching layers or editing the song. Each lane supports 1,024 points within the song source budget.
+Choose a bus effect below the dials. The filter sweeps logarithmically in Hz. Set Echo above zero before shaping feedback. A rate or tone control needs its processor enabled. Choose **Add linked control** to perform several layers at once. Give the control a name, choose each layer and effect, and set left and right values. Reverse the endpoints to fade one sound out while another comes in. **Save mappings to song** stores the assignments without changing the mix.
+
+**Record moves** captures held settings and subsequent gestures against the performed bar grid. Switch layers without ending the pass. **Punch in** preserves earlier automation before each control’s first move and after **Finish pass**, or after the selected loop ends. The original pattern keeps its phase. Remove individual punches in the piano roll. With punch off, applying replaces the touched automation lanes. **Replay pass** starts one second before the first move, within the loop. **Return to settings** lets you adjust point density and preview again. **Discard / reset** clears monitoring and the recording.
+
+Each destination holds up to 1,024 points. The source budget includes mappings and recorded data. Point density keeps the first and last points and lets you audition a smaller set before committing. **Apply pass to song** makes one undoable revision. **Save as take** stores the song in the library.
+
+## Group and arrange layers
+
+Under **Mix groups · spaces · master**, name a bus, route lanes into it and draw group automation. Try a bass group with a steady sub, a short midrange attack and a quieter upper texture. In the player, solo the group with the drums and check the spaces around the kick. Lane and group solos combine. Mutes take precedence. Export a group as a single processed stem or use **Lock all except** in Composer to focus a revision on its lanes.
+
+In **Piano roll**, choose **Select phrase** or fit a section. Source bars are one-based and inclusive. Compare the melody against a ghost lane. Snap starts to subdivisions of the selected meter or transpose pitched notes by semitone. Changes affect every repeat of the source. MIDI capture maps performed time and pitch back to source bars and clips held notes at section boundaries. **Fit pattern** zooms timed automation to one cycle.
+
+Under **Instrument**, choose **Echo timing**. Fixed timing keeps the original delay. Follow beats with a length of 0.75 for a dotted eighth. Follow bars with 0.1875 to shorten the echo when a four-beat bar becomes three. The engine crossfades the read positions and retains the feedback tail. Delay length tops out at two seconds.
 
 ## Shape a sound
 
@@ -58,7 +70,7 @@ In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click o
 
 ## Work with the visual studio
 
-Choose **Collapse code editor** to give the lanes the whole width. Click a lane name to open its piano roll. **Show code editor** brings the same source back. **Start a blank score** sets the title, tempo, meter, bars, seed and first lane. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture uses the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
+Choose **Collapse code editor** to give the lanes the whole width. Click a lane name to open its piano roll. **Show code editor** brings the same source back. **Start a blank score** sets the title, tempo, meter, bars, seed and first lane. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture writes to the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
 
 - **Note expression** uses fractions of the note duration. Bend moves in semitones, pressure scales amplitude and brightness moves the filter in octaves. Use note overrides to vary a single attack or timbre. For connected lines, choose legato articulation and raise glide.
 - **Instrument** loads a preset or saves one locally. Blend in the second oscillator, tune its interval, try sync or ring modulation, draw a cycle, or route the independent modulation envelope to the filter. Use a sine carrier for FM. Turn up velocity sensitivity to vary attack, filter and wavetable brightness.

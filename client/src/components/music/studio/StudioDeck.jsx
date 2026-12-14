@@ -38,6 +38,7 @@ import {
   readScorePreview,
   barTime,
   scoreBarAt as barAt,
+  mixGroups,
   scoreSeekSeconds as seekSeconds,
 } from './scoreLanes';
 import { decibelLevel, drawLane, drawRidgeline, fitCanvas, spectrumBands, spectrumPosition } from './studioCanvas';
@@ -317,6 +318,9 @@ export default function StudioDeck({
   };
   const [muted, setMuted] = useState([]);
   const [solo, setSolo] = useState([]);
+  const [soloGroups, soloGroup] = useState([]);
+  const [muteGroups, muteGroup] = useState([]);
+  const groups = useMemo(() => mixGroups(score), [score]);
   const [range, setRange] = useState(null);
   const [spectrum, setSpectrum] = useState(true);
   const dragStart = useRef(null);
@@ -333,8 +337,13 @@ export default function StudioDeck({
     if (!controls?.setSilent) return;
     const names = preview.lanes.map((lane) => lane.name);
     const solos = solo.filter((name) => names.includes(name));
-    controls.setSilent(names.filter((name) => muted.includes(name) || (solos.length && !solos.includes(name))));
-  }, [controls, preview, muted, solo]);
+    const excluded = new Set(muted);
+    for (const { index, members } of groups) {
+      if (soloGroups.includes(index)) solos.push(...members);
+      if (muteGroups.includes(index)) for (const name of members) excluded.add(name);
+    }
+    controls.setSilent(names.filter((name) => excluded.has(name) || (solos.length && !solos.includes(name))));
+  }, [controls, preview, muted, solo, groups, soloGroups, muteGroups]);
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
   const lanesRef = useRef(null);
@@ -566,6 +575,14 @@ export default function StudioDeck({
                 ))}
               </div>
             )}
+            {!!groups.length && controls?.setSilent && <div className="flex flex-wrap gap-2 text-xs">
+              {groups.map(({ name, index, members }) => <div key={index} className="flex max-w-full items-center gap-1 rounded border border-port-border bg-port-bg px-2">
+                <span className="break-all" title={members.join(', ')}>{name} · {members.length}</span>
+                {[[muteGroups, muteGroup, 'Mute'], [soloGroups, soloGroup, 'Solo']].map(([selected, change, label]) =>
+                  <button key={label} type="button" className={GHOST_BTN + ' min-h-9 aria-pressed:bg-port-accent aria-pressed:text-port-bg'}
+                    aria-label={label + ' group ' + name} aria-pressed={selected.includes(index)} onClick={() => toggle(change, index)}>{label}</button>)}
+              </div>)}
+            </div>}
             {canLoop && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button type="button" className={GHOST_BTN} aria-pressed={!!loop} onClick={() => loop ? setRange(null) : selectLoop(bar, Math.min(bar + 4, preview.barCount))}>

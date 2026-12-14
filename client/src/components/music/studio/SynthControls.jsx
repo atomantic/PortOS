@@ -110,6 +110,19 @@ export function SoundRack({ draft, update, note, layer, score }) {
           values={draft[field]} onChange={(value) => update({ [field]: value })} />
       </details>;
     })}
+    <div className="flex flex-wrap items-center gap-2">
+      <label>Echo timing<select className={FIELD_CLASS} value={draft.echo?.unit ?? ''}
+        onChange={(e) => update({ echo: e.target.value ? { unit: e.target.value, amount: e.target.value === 'beat' ? 0.75 : 0.1875 } : undefined })}>
+        <option value="">Fixed delay time</option><option value="beat">Follow beats</option><option value="bar">Follow bars</option>
+      </select></label>
+      {draft.echo && <><label>Echo length<input className={FIELD_CLASS} type="number" step="any" min={1 / 64} max={4}
+        key={draft.echo.unit} defaultValue={draft.echo.amount} onBlur={(e) => {
+          const amount = Math.max(1 / 64, Math.min(4, Number(e.target.value)));
+          e.target.value = String(amount);
+          update({ echo: { ...draft.echo, amount } });
+        }} /></label>
+        <span>Overrides delaytime. Raise delay to hear the repeats. Maximum 2 seconds.</span></>}
+    </div>
     <label className="block">Duck from<select className={FIELD_CLASS} value={draft.duckBy ?? layer.bus.duckBy ?? ''} onChange={(e) => update({ duckBy: e.target.value })}>
       <option value="">Default kick</option>{score.tracks.map((t) => <option key={t.name}>{t.name}</option>)}
     </select></label>
@@ -134,7 +147,7 @@ export function SoundRack({ draft, update, note, layer, score }) {
 export const grooveSpecs = { grid: { min: 1, max: 16 }, quantize: { min: 0, max: 1 }, swing: { min: 0, max: 0.8 },
   human: { min: 0, max: 0.1 }, accent: { min: 0, max: 1 }, crescendo: { min: -1, max: 1 } };
 
-export function MixerRack({ settings, score, draft, update, change, children }) {
+export function MixerRack({ settings, score, draft, update, change, children, groupMotion }) {
   const groups = settings.groups ?? [];
   const group = settings.patches?.find((p) => p.track === draft.track && p.group !== undefined)?.group;
   const roomSpecs = { size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 } };
@@ -143,12 +156,18 @@ export function MixerRack({ settings, score, draft, update, change, children }) 
     <Parameters specs={{ intensity: { min: 0, max: 1 } }} values={draft.intensity === undefined ? {} : { intensity: draft.intensity }}
       inherited={score.tracks.find((item) => item.name === draft.track)} onChange={({ intensity }) => update({ intensity })} />
     <label>Route entire lane<select aria-label="Mix group" className={FIELD_CLASS} value={draft.group === null ? '' : draft.group ?? group ?? ''} onChange={(e) => update({ group: e.target.value === '' ? null : Number(e.target.value) })}>
-      <option value="">Master</option>{groups.map((_, i) => <option key={i} value={i}>Group {i + 1}</option>)}
+      <option value="">Master</option>{groups.map((g, i) => <option key={i} value={i}>{g.name || 'Group ' + (i + 1)}</option>)}
     </select></label>
     <button type="button" className={GHOST_BTN} disabled={groups.length >= 8} onClick={() => change({ groups: [...groups, {}] })}>Add group</button>
-    {groups.map((values, i) => <details key={i}><summary className="cursor-pointer py-2">Group {i + 1}</summary>
-      <Parameters specs={GROUP_CONTROLS} prefix={'Group ' + (i + 1) + ' '} values={values} onChange={(v) => change({ groups: groups.map((g, j) => i === j ? v : g) })} />
-    </details>)}
+    {groups.map((values, i) => {
+      const save = (v) => change({ groups: groups.map((g, j) => i === j ? v : g) });
+      return <details key={i}><summary className="cursor-pointer break-all py-2">{values.name || 'Group ' + (i + 1)}</summary>
+        <label>Group {i + 1} name<input className={FIELD_CLASS} maxLength={40} value={values.name ?? ''}
+          onChange={(e) => save({ ...values, name: e.target.value })} /></label>
+        {groupMotion(i, values.automation, (automation) => save({ ...values, automation }))}
+        <Parameters specs={GROUP_CONTROLS} prefix={'Group ' + (i + 1) + ' '} values={values} onChange={save} />
+      </details>;
+    })}
     <p>Predelay and fade use seconds. Set fade to override the decay time implied by size.</p>
     {['room', 'hall'].map((key) => <div key={key} className="my-2 capitalize">{key}
       <Parameters specs={roomSpecs} prefix={key + ' '} inherited={{ size: 0.94, damp: 0.3, fade: 0.5 + (settings[key]?.size ?? score[key]?.size ?? 0.94) * 4.2, ...score[key] }} values={settings[key]} onChange={(v) => change({ [key]: v })} />

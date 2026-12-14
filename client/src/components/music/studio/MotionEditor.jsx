@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SONG_SYNTH_MASTER_CONTROLS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
-import { AUTOMATION, EXPRESSION } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
+import { AUTOMATION, EXPRESSION, GROUP_CONTROLS } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
 import { automationValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { barIndex, barTime } from './scoreLanes';
@@ -12,9 +12,9 @@ export function playheadBar(score, controls) {
   return bar + (time - barTime(score, bar)) / (barTime(score, bar + 1) - barTime(score, bar));
 }
 
-export default function MotionEditor({ data = {}, onChange, score, playing, controls, expression = false, master = false }) {
-  const specs = master ? SONG_SYNTH_MASTER_CONTROLS : expression ? EXPRESSION : AUTOMATION;
-  const prefix = master ? 'Master ' : '';
+export default function MotionEditor({ data = {}, onChange, score, playing, controls, expression = false, master = false, group }) {
+  const specs = group ? GROUP_CONTROLS : master ? SONG_SYNTH_MASTER_CONTROLS : expression ? EXPRESSION : AUTOMATION;
+  const prefix = group ? 'Group ' + group + ' ' : master ? 'Master ' : '';
   const [name, setName] = useState(expression ? 'bend' : 'volume');
   const [zoom, setZoom] = useState(1);
   const [start, setStart] = useState(0);
@@ -49,9 +49,9 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     <input className={FIELD_CLASS} type="number" step="any" min={low} max={high} value={v}
       onChange={(e) => change(Math.max(low, Math.min(high, Number(e.target.value))))} /></label>;
   return <details className="space-y-2 rounded border border-port-border p-2">
-    <summary className="cursor-pointer">{master ? 'Master automation' : expression ? 'Note expression · bend, pressure, brightness' : 'Timed automation · draw or record'} · {Object.keys(data).length}</summary>
+    <summary className="cursor-pointer">{group ? prefix + 'automation' : master ? 'Master automation' : expression ? 'Note expression · bend, pressure, brightness' : 'Timed automation · draw or record'} · {Object.keys(data).length}</summary>
     <div className="grid grid-cols-2 gap-2">
-      <select aria-label={master ? 'Master destination' : expression ? 'Expression' : 'Timed destination'} className={FIELD_CLASS} value={name} onChange={(e) => { setName(e.target.value); select(0); record(false); }}>
+      <select aria-label={group ? prefix + 'destination' : master ? 'Master destination' : expression ? 'Expression' : 'Timed destination'} className={FIELD_CLASS} value={name} onChange={(e) => { setName(e.target.value); select(0); record(false); }}>
         {Object.keys(specs).map((key) => <option key={key} value={key}>{key}{data[key] ? ' •' : ''}</option>)}
       </select>
       <select aria-label={prefix + name + ' shape'} className={FIELD_CLASS} value={lane.shape} onChange={(e) => update({ shape: e.target.value })}>
@@ -59,6 +59,10 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
       </select>
     </div>
     {!expression && <>
+      <button type="button" className={GHOST_BTN} onClick={() => {
+        setZoom(Math.max(1, Math.min(2048, length / (repeat || to - from || length))));
+        setStart(0);
+      }}>Fit pattern</button>
       <p>Times use bars from zero. Points start at the range offset. Repeat loops a pattern. Timed lanes override whole-song curves.</p>
       <div className="grid grid-cols-3 gap-2">
         {number('From', from, 0, to, (v) => update({ from: v }))}

@@ -61,6 +61,9 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
   const [draft, setDraft] = useState(patch);
   const [global, changeGlobal] = useState({});
   const [selected, setSelected] = useState(0);
+  const [phrase, focus] = useState(null);
+  const [grid, snap] = useState(4);
+  const [ghost, show] = useState('');
   const page = Math.floor(selected / 64);
   const update = (fields) => setDraft((prev) => ({ ...prev, ...fields }));
   const append = (notes) => setDraft((prev) => ({ ...prev, add: [...(prev.add ?? []), ...notes] }));
@@ -72,20 +75,52 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
   const index = note.studioIndex ?? selected;
   const edit = draft.notes?.[index] ?? note.anchor ?? { at: note.t, pitch: note.n };
   const setNote = (fields) => update({ notes: { ...draft.notes, [index]: { ...edit, ...fields } } });
-  const events = notes.slice(page * 64, page * 64 + 64).map((item, i) => {
-    const id = page * 64 + i;
-    return { ...item, ...draft.notes?.[item.studioIndex ?? id], id };
-  });
-  const from = Math.min(...events.map((item) => item.t));
-  const span = Math.max(0.005, Math.max(...events.map((item) => item.t + item.d)) - from);
-  const pitches = events.map((item) => item.n ?? 60);
+  const beats = phrase?.beats ?? score.beats;
+  const step = score.barSeconds / beats / grid;
+  const start = (phrase?.from ?? 0) * score.barSeconds;
+  const end = (phrase?.to ?? score.bars) * score.barSeconds;
+  const inside = (t) => t >= start && t < end;
+  const items = notes.map((item, id) => ({ ...item, ...draft.notes?.[item.studioIndex ?? id], id }));
+  const region = phrase ? items.filter((item) => inside(item.t)) : items.slice(page * 64, page * 64 + 64);
+  const cursor = phrase ? region.findIndex((v) => v.id === selected) : selected;
+  const total = phrase ? region.length : notes.length;
+  const offset = phrase ? Math.max(0, Math.floor(cursor / 256) * 256) : 0;
+  const events = region.slice(offset, offset + 256);
+  const from = phrase ? start : Math.min(...events.map((item) => item.t));
+  const span = Math.max(0.005, (phrase ? end : Math.max(...events.map((item) => item.t + item.d))) - from);
+  const ghosts = (score.tracks[ghost]?.layers.flatMap((l) => l.notes.filter((v) => v.t >= from && v.t < from + span)) ?? []).slice(0, 256);
+  const pitches = [...events, ...ghosts].map((item) => item.n ?? 60);
   const top = Math.max(...pitches);
   const rows = Math.max(4, top - Math.min(...pitches) + 1);
+  const place = (item) => ({
+    left: 'min(' + 100 * (item.t - from) / span + '%, 100% - 4px)',
+    width: 100 * Math.min(item.d, from + span - item.t) / span + '%',
+    top: 100 * (top - (item.n ?? 60)) / rows + '%', height: 100 / rows + '%',
+  });
+  const transform = (delta) => {
+    const changes = { ...draft.notes };
+    for (const item of region) {
+      const base = notes[item.id];
+      const key = base.studioIndex ?? item.id;
+      if (item.remove || (delta && item.n === undefined)) continue;
+      const fields = delta ? { n: Math.min(135, Math.max(0, item.n + delta)) }
+        : { t: Math.min(end - step, start + Math.round((item.t - start) / step) * step) };
+      changes[key] = { ...(changes[key] ?? base.anchor ?? { at: base.t, pitch: base.n }), ...fields };
+    }
+    update({ notes: changes });
+  };
+  const fit = (range) => {
+    focus(range);
+    if (!range) return;
+    const first = items.find((item) => item.t >= range.from * score.barSeconds && item.t < range.to * score.barSeconds);
+    if (first) setSelected(first.id);
+  };
   const sound = draft.sound || note.s;
   const dirty = Object.keys(global).length > 0 || JSON.stringify(draft) !== JSON.stringify(patch);
   const add = (offset) => {
     const d = edit.d ?? note.d;
-    const t = !notes.length ? 0 : (edit.t ?? note.t) + offset * d;
+    const at = cursor < 0 ? start : (edit.t ?? note.t) + offset * d;
+    const t = notes.length && inside(at) ? at : start;
     append([{ t: t >= score.seconds ? 0 : t, d, n: edit.n ?? note.n ?? 60, velocity: edit.velocity ?? note.p?.velocity ?? 1 }]);
     setSelected(notes.length);
   };
@@ -93,28 +128,53 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={GHOST_BTN} onClick={() => add(1)}>Add note</button>
-        {notes.length > 0 && <>
+        {cursor >= 0 && notes.length > 0 && <>
           <button type="button" className={GHOST_BTN} onClick={() => add(0)}>Stack note</button>
           <button type="button" className={GHOST_BTN} onClick={() => setNote({ remove: !edit.remove })}>{edit.remove ? 'Restore note' : 'Delete note'}</button>
         </>}
-        {performed.sections ? <span>Capture MIDI in the source arrangement.</span> : <MidiCapture {...{ append, controls, playing, score }} />}
+        <MidiCapture {...{ append, controls, playing, score, performed }} />
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={GHOST_BTN} onClick={() => fit(phrase ? null : { from: 0, to: score.bars })}>{phrase ? 'Note pages' : 'Select phrase'}</button>
+        {performed.sections?.map((section) => <button key={section.start} type="button" className={GHOST_BTN + ' max-w-full break-all'}
+          onClick={() => fit({ from: section.from, to: section.to, beats: performed.meters[section.start] })}>Fit {section.name}</button>)}
+        <label>Ghost lane<select className={FIELD_CLASS} value={ghost} onChange={(e) => show(e.target.value)}>
+          <option value="">None</option>{score.tracks.map((track, i) => <option key={i} value={i}>{track.name}</option>)}
+        </select></label>
+      </div>
+      {performed.sections && <p>Notes and MIDI capture edit the source of all repeats. Section transpose is applied on playback.</p>}
+      {phrase && <div className="flex flex-wrap items-end gap-2">
+        <label>Source start<input className={FIELD_CLASS + ' w-20'} type="number" min={1} max={phrase.to} value={phrase.from + 1}
+          onChange={(e) => fit({ ...phrase, from: Math.max(0, Math.min(phrase.to - 1, Math.floor(Number(e.target.value)) - 1)) })} /></label>
+        <label>Source end<input className={FIELD_CLASS + ' w-20'} type="number" min={phrase.from + 1} max={score.bars} value={phrase.to}
+          onChange={(e) => fit({ ...phrase, to: Math.min(score.bars, Math.max(phrase.from + 1, Math.floor(Number(e.target.value)))) })} /></label>
+        <label>Steps per beat<select className={FIELD_CLASS} value={grid} onChange={(e) => snap(Number(e.target.value))}>
+          {[1, 2, 3, 4, 6, 8].map((v) => <option key={v}>{v}</option>)}
+        </select></label>
+        <button className={GHOST_BTN} type="button" disabled={!region.length} onClick={() => transform(0)}>Snap phrase</button>
+        {[-1, 1].map((n) => <button key={n} type="button" className={GHOST_BTN} disabled={!region.length} onClick={() => transform(n)}>Transpose {n > 0 ? '+1' : '−1'}</button>)}
+        <p>{beats} beats per bar · {region.length} starts in range · edits affect every repeat. {region.length > 256 && 'Showing 256 notes at a time.'}</p>
+      </div>}
       {notes.length > 0 && <>
-      <fieldset className="relative h-36 min-w-0 rounded bg-port-bg">
+      <fieldset className="relative h-36 min-w-0 overflow-hidden rounded bg-port-bg" style={phrase ? {
+        backgroundImage: 'linear-gradient(to right, #8886 1px, transparent 1px),linear-gradient(to right, #8883 1px, transparent 1px)',
+        backgroundSize: 100 * score.barSeconds / span + '% 100%, ' + 100 * step / span + '% 100%',
+      } : undefined}>
         <legend className="sr-only">Piano roll</legend>
+        {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-gray-400/40" style={place(item)} />)}
         {events.map((item) => (
           <button key={item.id} type="button" aria-pressed={selected === item.id}
             aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s`}
             onClick={() => setSelected(item.id)}
             className="absolute min-w-1 rounded-sm border border-port-bg bg-port-accent/60 hover:bg-port-accent aria-pressed:bg-port-success"
-            style={{ opacity: item.remove ? 0.2 : 1, left: `min(${100 * (item.t - from) / span}%, 100% - 4px)`, width: `${100 * item.d / span}%`,
-              top: `${100 * (top - (item.n ?? 60)) / rows}%`, height: `${100 / rows}%` }} />
+            style={{ opacity: item.remove ? 0.2 : 1, ...place(item) }} />
         ))}
       </fieldset>
+      {cursor >= 0 && <>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={GHOST_BTN} disabled={!selected} onClick={() => setSelected(selected - 1)}>Previous note</button>
-        <span>{selected + 1} / {notes.length} · {midiNoteName(Math.round(edit.n ?? note.n)) || sound}</span>
-        <button type="button" className={GHOST_BTN} disabled={selected + 1 >= notes.length} onClick={() => setSelected(selected + 1)}>Next note</button>
+        <button type="button" className={GHOST_BTN} disabled={!cursor} onClick={() => setSelected(phrase ? region[cursor - 1].id : selected - 1)}>Previous note</button>
+        <span>{cursor + 1} / {total} · {midiNoteName(Math.round(edit.n ?? note.n)) || sound}</span>
+        <button type="button" className={GHOST_BTN} disabled={cursor + 1 >= total} onClick={() => setSelected(phrase ? region[cursor + 1].id : selected + 1)}>Next note</button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         {note.n !== undefined && <Field name="Pitch" value={edit.n ?? note.n} min={0} max={135} step={1} onChange={(n) => setNote({ n })} />}
@@ -126,6 +186,7 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
       <details><summary className="cursor-pointer py-2">Note overrides</summary>
         <Parameters prefix="Note " specs={SONG_SYNTH_VOICE_CONTROLS} values={edit.voice} inherited={note.p} onChange={(voice) => setNote({ voice })} />
       </details>
+      </>}
       </>}
       <details>
         <summary className="cursor-pointer py-2">Instrument · {sound} · all notes in layer</summary>
@@ -141,8 +202,13 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
         <Parameters specs={grooveSpecs} values={draft.groove} inherited={{ grid: 4 }} onChange={(groove) => update({ groove })} />
       </details>
       <MotionEditor data={draft.automation} onChange={(automation) => update({ automation })} score={performed} playing={playing} controls={controls} />
+      {draft.punches?.map(({ key, from, to }, i) => <div className="flex flex-wrap items-center gap-2" key={i}>
+        {key} · punch {from}–{to}
+        <button className={GHOST_BTN} type="button" onClick={() => update({ punches: draft.punches.filter((_, j) => j !== i) })}>Remove punch</button>
+      </div>)}
       <Automation patch={draft} update={update} />
-      <MixerRack settings={{ ...settings, ...global }} score={score} draft={draft} update={update} change={(delta) => changeGlobal({ ...global, ...delta })}>
+      <MixerRack groupMotion={(group, data, onChange) => <MotionEditor group={group + 1} score={performed} {...{ data, onChange, playing, controls }} />}
+        settings={{ ...settings, ...global }} score={score} draft={draft} update={update} change={(delta) => changeGlobal({ ...global, ...delta })}>
         <MotionEditor master data={(global.master ?? settings.master)?.automation} score={performed} playing={playing} controls={controls}
           onChange={(automation) => changeGlobal({ ...global, master: { ...(global.master ?? settings.master), automation } })} />
       </MixerRack>
