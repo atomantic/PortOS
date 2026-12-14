@@ -22,6 +22,8 @@ import * as feedbackStore from './feedbackStore.js';
 import * as tasteQuestionnaire from './taste-questionnaire.js';
 import * as taskLearningStore from './taskLearning/store.js';
 import * as tools from './tools.js';
+import { listCollections } from './mediaCollections.js';
+import { fileRevision } from '../lib/fileRevisionCache.js';
 
 import * as brainStorage from './brain/brainStorage.js';
 import * as brainJournal from './brain/brainJournal.js';
@@ -42,6 +44,31 @@ vi.mock('../lib/jevPaths.js', async importOriginal => ({
 
 describe('live file restore caches', () => {
   beforeEach(() => { spawn.mockReset(); });
+
+  it('invalidates warm media collections after a targeted restore that preserves the file revision', async () => {
+    const scope = 'media-collections/example';
+    const path = join(testDataRoot(), scope, 'index.json');
+    const timestamp = new Date('2026-01-01T00:00:00Z');
+    const install = async name => {
+      await fs.writeFile(path, JSON.stringify({ id: 'example', name }));
+      await fs.utimes(path, timestamp, timestamp);
+    };
+    await fs.mkdir(dirname(path), { recursive: true });
+    await install('before');
+    const revision = await fileRevision(path);
+    expect(await listCollections()).toMatchObject([{ name: 'before' }]);
+
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter: scope });
+    await flush();
+    await install('acuity');
+    proc.emit('close', 0);
+    await pending;
+
+    expect(await fileRevision(path)).toBe(revision);
+    expect(await listCollections()).toMatchObject([{ name: 'acuity' }]);
+  });
 
   it('reads and edits the files installed by a full live restore', async () => {
     const original = 'before-restore';
