@@ -477,7 +477,7 @@ function AppDetail() {
             <div className="flex items-start gap-2">
               <AlertTriangle size={16} className="text-port-warning mt-0.5 shrink-0" />
               <div className="flex-1 min-w-0">
-                <p className="text-sm text-port-warning font-medium">
+                <p role="alert" className="text-sm text-port-warning font-medium">
                   Dev UI will be blocked on <span className="font-mono">{window.location.hostname}</span>
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
@@ -489,21 +489,26 @@ function AppDetail() {
                 <div className="flex flex-wrap gap-2 mt-2">
                   {viteHostStatus.canAutoFix && (
                     <button
+                      type="button"
                       onClick={() => handleFixViteHosts('allow-all')}
                       disabled={Boolean(viteFixing)}
-                      className="px-2 py-1 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
+                      className="px-2 py-1 pointer-coarse:min-h-11 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
                     >
                       {viteFixing === 'allow-all' ? 'Allowing…' : 'Allow all hosts (auto)'}
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={() => handleFixViteHosts('ai')}
                     disabled={Boolean(viteFixing)}
-                    className="px-2 py-1 bg-port-border/40 text-gray-200 enabled:hover:bg-port-border/60 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
+                    className="px-2 py-1 pointer-coarse:min-h-11 bg-port-border/40 text-gray-200 enabled:hover:bg-port-border/60 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
                   >
                     <Sparkles size={12} />
                     {viteFixing === 'ai' ? 'Queuing…' : 'Fix with AI'}
                   </button>
+                </div>
+                <div role="status" className="sr-only">
+                  {viteFixing === 'allow-all' ? 'Updating the Vite host configuration…' : viteFixing === 'ai' ? 'Queuing an AI fix for the Vite host configuration…' : ''}
                 </div>
                 {!viteHostStatus.canAutoFix && viteHostStatus.hasViteConfig && (
                   <p className="text-[11px] text-gray-500 mt-1.5">

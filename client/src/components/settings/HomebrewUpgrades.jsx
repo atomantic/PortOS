@@ -189,13 +189,15 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
       {data.problems?.length > 0 && (
         <div className="space-y-2 border-b border-port-border bg-port-error/10 px-3 py-2">
-          {data.problems.map((problem) => (
-            <div key={problem.id} className="text-xs">
-              <p className="font-medium text-port-error break-words">{problem.label}</p>
-              {problem.detail && <p className="font-mono text-gray-400 break-words">{problem.detail}</p>}
-              <p className="text-gray-300">{problem.repair}</p>
-            </div>
-          ))}
+          <div role="alert" className="space-y-2">
+            {data.problems.map((problem) => (
+              <div key={problem.id} className="text-xs">
+                <p className="font-medium text-port-error break-words">{problem.label}</p>
+                {problem.detail && <p className="font-mono text-gray-400 break-words">{problem.detail}</p>}
+                <p className="text-gray-300">{problem.repair}</p>
+              </div>
+            ))}
+          </div>
           <button type="button" onClick={repair} disabled={running} className={primaryButton}>
             {running ? <BrailleSpinner /> : <Wrench size={13} />} Repair
           </button>
@@ -204,7 +206,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
       {prompt && (
         <div className="flex flex-wrap items-center gap-2 border-b border-port-border bg-port-warning/10 px-3 py-2 text-xs text-port-warning">
-          <span className="min-w-0 flex-1 break-words">{prompt.message}</span>
+          <span role="alert" className="min-w-0 flex-1 break-words">{prompt.message}</span>
           <button type="button" onClick={prompt.retry} className="min-h-[32px] rounded border border-port-warning/50 px-2 hover:bg-port-warning/20">Go ahead anyway</button>
           <button type="button" onClick={() => setPrompt(null)} className="min-h-[32px] px-2 text-gray-400 hover:text-white">Cancel</button>
         </div>
@@ -212,12 +214,19 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
       {(running || log.length > 0) && (
         <div className="space-y-0.5 border-b border-port-border px-3 py-2 font-mono text-xs">
-          {running && <p className="flex items-center gap-2 text-port-accent"><BrailleSpinner /> {data.job?.kind === 'repair' ? 'Checking and repairing…' : `Upgrading${data.job?.current ? ` ${data.job.current}` : ''}…`}</p>}
-          {shownLog.map((frame, index) => (
-            <p key={`${frame.message}-${index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
-          ))}
+          {running && (
+            <p role="status" className="flex items-center gap-2 text-port-accent">
+              <span aria-hidden="true"><BrailleSpinner /></span>
+              {data.job?.kind === 'repair' ? 'Checking and repairing…' : `Upgrading${data.job?.current ? ` ${data.job.current}` : ''}…`}
+            </p>
+          )}
+          <div role="log" aria-label="Homebrew job log" className="space-y-0.5">
+            {shownLog.map((frame, index) => (
+              <p key={`${frame.jobId}-${frame.sequence ?? log.length - shownLog.length + index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
+            ))}
+          </div>
           {log.length > LOG_LINES && (
-            <button type="button" onClick={() => setShowFullLog((open) => !open)} className="min-h-[32px] text-port-accent hover:text-white">
+            <button type="button" onClick={() => setShowFullLog((open) => !open)} aria-expanded={showFullLog} className="min-h-[32px] text-port-accent hover:text-white">
               {showFullLog ? 'Hide full log' : `Show full log (${log.length} lines)`}
             </button>
           )}
@@ -226,7 +235,9 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
       {!running && failedChecks.length > 0 && (
         <div className="border-b border-port-border px-3 py-2 text-xs">
-          {failedChecks.map((result) => <p key={result.id} className="text-port-error break-words">{result.label}: {result.detail}</p>)}
+          <div role="alert">
+            {failedChecks.map((result) => <p key={result.id} className="text-port-error break-words">{result.label}: {result.detail}</p>)}
+          </div>
           {canRetryWithoutCheckpoint && (
             <button type="button" onClick={() => upgrade(chosenNames, { acknowledgeRisk: true })} className={secondaryButton}>
               Allow upgrade if checkpoint fails

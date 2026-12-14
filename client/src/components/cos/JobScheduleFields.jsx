@@ -99,7 +99,7 @@ export function ScheduleFields({ data, onChange, timezone }) {
               onChange={e => onChange('scheduledTime', e.target.value || null)}
               className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
               title="Run at specific time (leave empty for any time)"
-              aria-label="Run at a specific time (leave empty for any time)"
+              aria-label="Scheduled time"
             />
           )}
           {/* A weekdaysOnly job fires on a synthesized every-weekday cron, so it

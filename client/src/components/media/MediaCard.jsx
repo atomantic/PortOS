@@ -162,18 +162,20 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
             <span
               className={`pointer-events-auto p-1 rounded-full text-white ${rating === 'good' ? 'bg-port-success/90' : 'bg-port-error/90'}`}
               title={rating === 'good' ? 'Rated good' : 'Rated bad'}
+              role="img"
               aria-label={rating === 'good' ? 'Rated good' : 'Rated bad'}
             >
-              {rating === 'good' ? <ThumbsUp className="w-3 h-3" /> : <ThumbsDown className="w-3 h-3" />}
+              {rating === 'good' ? <ThumbsUp className="w-3 h-3" aria-hidden="true" /> : <ThumbsDown className="w-3 h-3" aria-hidden="true" />}
             </span>
           )}
           {hasNote && (
             <span
               className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-white"
               title="Has note"
+              role="img"
               aria-label="Has note"
             >
-              <MessageSquare className="w-3 h-3" />
+              <MessageSquare className="w-3 h-3" aria-hidden="true" />
             </span>
           )}
         </div>

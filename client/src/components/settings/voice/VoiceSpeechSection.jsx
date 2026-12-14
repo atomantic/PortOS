@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { Play } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -47,6 +47,7 @@ const CUSTOM_LANGUAGE = 'custom';
 
 export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRetryVoices, guided = false, piperNeedsInstall = false }) {
   const mountedRef = useMounted();
+  const voiceId = useId();
   const [ttsEngines, setTtsEngines] = useState([]);
   const [ttsEngineError, setTtsEngineError] = useState(null);
   const [previewingVoice, setPreviewingVoice] = useState(null);
@@ -128,6 +129,10 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
   const fallbackConfigKey = [configuredEngine, configuredEngine.replace(/-tts$/, '')]
     .find((key) => cfg?.tts?.[key] && typeof cfg.tts[key] === 'object');
   const activeVoice = cfg?.tts?.[engineConfigKey || fallbackConfigKey]?.voice;
+  const voiceHint = engineConfigKey
+    ? engineMeta?.voiceHint
+    : 'Voice selection is read-only until engine configuration metadata is available.';
+  const voiceHintId = voiceHint ? `${voiceId}-hint` : undefined;
   const selectedEngineMetadataMissing = Boolean(engineMeta && !engineConfigKey);
   // A configured engine/voice the live registry no longer lists (retired
   // engine, deleted voice) must still render as its own option — otherwise
@@ -180,13 +185,14 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
       {engine === 'qwen3-tts' && <VoiceQwen3Install />}
 
-      <FormField label={`${engineMeta?.label || engine} voice`} hint={engineConfigKey
-        ? engineMeta?.voiceHint
-        : 'Voice selection is read-only until engine configuration metadata is available.'}>
+      <div>
+        <label htmlFor={voiceId} className="block text-sm text-gray-400 mb-1">{engineMeta?.label || engine} voice</label>
+        {voiceHint && <p id={voiceHintId} className="text-xs text-gray-500 mb-1">{voiceHint}</p>}
         <div className="flex items-center gap-2">
           <select
+            id={voiceId}
             value={activeVoice || ''}
-            aria-label="Voice"
+            aria-describedby={voiceHintId}
             disabled={!engineConfigKey}
             onChange={(e) => {
               const val = e.target.value;
@@ -237,7 +243,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
         {voicesState === 'error' && (
           <ListLoadError what="voices" error={voicesError} onRetry={retryVoices} className="mt-2" />
         )}
-      </FormField>
+      </div>
 
       {cfg.tts.retiredEngine === 'kokoro' && (
         <p role="status" className="text-sm text-port-warning">

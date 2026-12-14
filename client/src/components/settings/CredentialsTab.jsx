@@ -59,7 +59,7 @@ export function CredentialsTab() {
   if (error) {
     return (
       <div className="space-y-3 max-w-3xl">
-        <p className="text-sm text-port-error">{error.message || 'Failed to load credentials'}</p>
+        <p role="alert" className="text-sm text-port-error">{error.message || 'Failed to load credentials'}</p>
         <button
           type="button"
           onClick={load}

@@ -77,6 +77,7 @@ import {
   deleteLocalLlmModel,
   getLocalLlmStatus,
   getLocalLlmCatalog,
+  migrateLocalLlmBackend,
   getManagedInklingRuntimeStatus,
   saveSplashContextWindow,
   saveSplashModel,
@@ -117,7 +118,7 @@ const renderRuntimes = async (runtimeId = 'llama') => {
       <Routes><Route path="/models/llms-runtimes/:runtimeId?" element={<RoutedRuntimes />} /></Routes>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'llm-runtimes-panel'));
+  await screen.findByRole('region', { name: 'Runtimes' });
   await waitFor(() => expect(screen.getByTitle(/PortOS routes local-LLM runs here by default/)).toBeInTheDocument());
   // The MTPLX checkpoint panel only mounts once the MTPLX status resolves, and
   // it then fetches its default listing — two chained awaits, so flush twice so
@@ -166,20 +167,44 @@ beforeEach(() => {
 });
 
 describe('LocalLlmRuntimesView information architecture', () => {
-  // The panel used to borrow `tab-runtimes` from the LLMs pill bar. Once
+  // The region used to borrow `tab-runtimes` from the LLMs pill bar. Once
   // Runtimes became a section tab (#7414) that id stopped being rendered at all
   // — `RouteTabsHeader` passes no `controlsIdPrefix` — so the labelledby
   // pointed at nothing and screen readers announced an unnamed region. Assert
   // the id RESOLVES rather than that it equals a literal: a dangling reference
   // is exactly the failure a string comparison cannot see.
-  it('names its own tab panel with a heading that exists', async () => {
+  it('names the route content as a region', async () => {
     await renderRuntimes();
 
-    const panel = screen.getByRole('tabpanel');
-    const label = document.getElementById(panel.getAttribute('aria-labelledby'));
+    const region = screen.getByRole('region', { name: 'Runtimes' });
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+    const label = document.getElementById(region.getAttribute('aria-labelledby'));
     expect(label).not.toBeNull();
     expect(label.tagName).toBe('H2');
     expect(label).toHaveTextContent('Runtimes');
+  });
+
+  it('focuses the import choices and returns focus to the opener on Escape', async () => {
+    getLocalLlmStatus.mockResolvedValue({
+      backend: 'ollama',
+      ollama: { installed: true, available: true, modelCount: 1, models: [] },
+      lmstudio: { installed: true, available: true, modelCount: 1, models: [] },
+    });
+    await renderRuntimes('ollama');
+
+    const opener = screen.getByRole('button', { name: 'Import from LM Studio' });
+    fireEvent.click(opener);
+    const row = screen.getByRole('group', { name: /Bring LM Studio's models onto Ollama/ });
+    expect(row).toHaveFocus();
+    expect(row).toHaveAccessibleDescription(/Link shares each GGUF on disk/);
+    expect(within(row).getByRole('button', { name: 'Link (share disk)' })).toBeEnabled();
+    const copy = within(row).getByRole('button', { name: 'Copy (independent)' });
+    copy.focus();
+    fireEvent.keyDown(copy, { key: 'Escape' });
+
+    expect(row).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(migrateLocalLlmBackend).not.toHaveBeenCalled();
   });
 
   it('shows runtime controls without loading the model catalog', async () => {
@@ -501,7 +526,10 @@ describe('runtime selection workflow', () => {
     fireEvent.change(field, { target: { value: 'models/example-draft.gguf' } });
     // Return to the preset so its in-flight weight is available to cancel.
     fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'qwen3.8-27b-dspark' } });
-    fireEvent.click(screen.getByRole('button', { name: /Advanced options/ }));
+    const advanced = screen.getByRole('button', { name: /Advanced options/ });
+    expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(advanced);
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Context Size' }), { target: { value: '16384' } });
     const handler = socket.on.mock.calls.find(([event]) => event === 'llamaServer:download')?.[1];
     expect(handler).toBeTypeOf('function');
