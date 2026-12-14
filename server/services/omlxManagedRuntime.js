@@ -41,13 +41,16 @@ const cli = (bundle) => join(bundle, 'Contents', 'MacOS', 'omlx-cli');
 export const omlxExecutable = (version, root = omlxRoot()) => cli(join(releaseDirectory(root, version), bundleName));
 const readable = (path) => access(path, constants.X_OK).then(() => true, () => false);
 
-export async function readInstalledOmlxVersion(root = omlxRoot()) {
+export async function readInstalledOmlxVersion(root = omlxRoot(), { strict = false } = {}) {
   const version = (await readFile(activeFile(root), 'utf8').catch((err) => {
     if (err.code !== 'ENOENT') throw err;
     return '';
   })).trim();
   if (!version) return null;
-  if (!VERSION.test(version) || !await readable(omlxExecutable(version, root))) throw new Error('The managed oMLX installation is incomplete.');
+  if (!VERSION.test(version) || !await readable(omlxExecutable(version, root))) {
+    if (strict) throw new Error('The managed oMLX installation is incomplete.');
+    return null;
+  }
   return version;
 }
 
