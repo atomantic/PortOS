@@ -253,27 +253,21 @@ export async function validateForCompile(recordId, animationTracks = getEffectiv
   return validateForCompileWithTracks(recordId, animationTracks);
 }
 
-async function validateForCompileWithTracks(recordId, animationTracks) {
-  const record = await getRecord(recordId);
-  const primary = primaryTrackForKind(record?.kind, animationTracks);
-  const registryRows = tracksForKind(record?.kind, animationTracks);
-  if (!primary || !registryRows.length) {
-    throw compileError(`Sprite kind '${String(record?.kind)}' has no animation track to compile`);
+function assertPortOSWalkSet(set) {
+  const stale = importedWalkDirections(set);
+  if (stale.length || isSourcePipelinePath(set.selectionPath)) {
+    const which = stale.length ? `${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'}` : 'This walk set is';
+    throw new ServerError(
+      `${which} still packaged by the source pipeline, whose per-frame images were not imported — PortOS cannot compile from them. `
+      + 'Reopen each such direction and reprocess it from its imported clip to re-derive the frames here, then compile. '
+      + 'A direction with no imported clip cannot be re-derived at all — re-import the character to bring its clips across. '
+      + 'The imported runtime atlases remain available in the asset library.',
+      { status: 409, code: 'LEGACY_IMPORTED_WALK_SET' },
+    );
   }
+}
 
-  // Every hashed input is read exactly once: verify the bytes in memory and
-  // hand those same bytes to the compiler, so the pixels compiled are
-  // provably the pixels verified (no re-read between check and use). Paths
-  // come from server-owned manifests but still route through the record-dir
-  // confinement gate (resolveSpriteAssetPath) per the paths.js contract.
-  const readVerified = async (relPath, expectedSha, label) => {
-    const bytes = await readFile(resolveSpriteAssetPath(recordId, relPath)).catch(() => null);
-    if (!bytes || sha256Buffer(bytes) !== expectedSha) {
-      throw compileError(`${label} no longer matches its recorded sha256`);
-    }
-    return bytes;
-  };
-
+async function loadValidatedTrackSets(recordId, registryRows, primary, animationTracks, readVerified) {
   const dir = spriteDir(recordId);
   const loaded = {};
   for (const row of registryRows) {
@@ -302,19 +296,7 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
       || JSON.stringify(set.directionOrder) !== JSON.stringify(directions)) {
       throw compileError(`${row.label} set manifest is not a finalized ${row.directional ? 'directional' : 'single-row'} set`);
     }
-    if (row.id === WALK_TRACK) {
-      const stale = importedWalkDirections(set);
-      if (stale.length || isSourcePipelinePath(set.selectionPath)) {
-        const which = stale.length ? `${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'}` : 'This walk set is';
-        throw new ServerError(
-          `${which} still packaged by the source pipeline, whose per-frame images were not imported — PortOS cannot compile from them. `
-          + 'Reopen each such direction and reprocess it from its imported clip to re-derive the frames here, then compile. '
-          + 'A direction with no imported clip cannot be re-derived at all — re-import the character to bring its clips across. '
-          + 'The imported runtime atlases remain available in the asset library.',
-          { status: 409, code: 'LEGACY_IMPORTED_WALK_SET' },
-        );
-      }
-    }
+    if (row.id === WALK_TRACK) assertPortOSWalkSet(set);
     // validate each set before its run graph
     await readVerified(set.selectionPath, set.selectionSha256, `${row.label} selection file`);
     loaded[row.id] = {
@@ -326,7 +308,10 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
       directions,
     };
   }
+  return loaded;
+}
 
+async function verifyLockedReferences(recordId, record, primary, readVerified) {
   const referenceManifest = await loadManifest(recordId);
   const chromaKey = resolveChromaKey({ manifest: referenceManifest, record });
   if (!chromaKey) throw compileError('Reference manifest has no frozen chroma key');
@@ -355,108 +340,107 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
       bytes: await readVerified(main.path, main.sha256, 'Locked main reference'),
     };
   }
+  return { referenceManifest, chromaKey, anchors, mainReference };
+}
 
+async function verifyRunReference(recordId, anchorSha256, row, direction, sourceKind, { mainReference, referenceManifest, anchors }) {
+  const lockedRef = sourceKind === 'main'
+    ? (mainReference || lockedMainFor(referenceManifest))
+    : anchors[direction];
+  const refLabel = sourceKind === 'main' ? 'main reference' : `${direction} anchor`;
+  if (!lockedRef?.path) {
+    throw compileError(
+      `${row.label} (${direction}) references a ${refLabel} that is not locked — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
+    );
+  }
+  const currentSha256 = lockedRef.sha256
+    || await sha256File(resolveSpriteAssetPath(recordId, lockedRef.path)).catch(() => null);
+  if (anchorSha256 !== currentSha256) {
+    throw compileError(
+      `${row.label} (${direction}) was rendered from an older ${refLabel} — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
+    );
+  }
+}
+
+async function verifyTrackRunGraph(recordId, track, row, animationTracks, references, readVerified) {
   // Two passes per track: agree on shape using the small manifests first, then
   // read and hash every frame. A malformed row therefore fails before the
   // expensive pixel graph is loaded.
-  for (const row of registryRows) {
-    const track = loaded[row.id];
-    if (!track) continue;
-    const sourceKind = sourceReferenceFor(row.id, animationTracks);
-    const pendingRuns = {};
-    const rows = [];
-    for (const direction of track.directions) {
-      const entry = track.set.directions?.[direction];
-      if (!entry || entry.status !== 'approved') {
-        throw compileError(`${row.label} direction ${direction} is not approved`);
-      }
-      // evidence chain is ordered per facing
-      const manifestBytes = await readVerified(
-        entry.runManifest,
-        entry.runManifestSha256,
-        `${row.label} run manifest for ${direction}`,
-      );
-      let manifest;
-      try {
-        manifest = JSON.parse(manifestBytes);
-      } catch {
-        manifest = null;
-      }
-      const manifestTrackMatches = row.id === WALK_TRACK
-        ? (!manifest?.track || manifest.track === row.id)
-        : manifest?.track === row.id;
-      if (!manifest || !manifestTrackMatches || manifest.direction !== direction) {
-        throw compileError(`${row.label} run manifest for ${direction} is unreadable or mislabeled`);
-      }
-      if (typeof manifest.anchorSha256 === 'string' && manifest.anchorSha256.trim()) {
-        const lockedRef = sourceKind === 'main'
-          ? (mainReference || lockedMainFor(referenceManifest))
-          : anchors[direction];
-        const refLabel = sourceKind === 'main' ? 'main reference' : `${direction} anchor`;
-        if (!lockedRef?.path) {
-          throw compileError(
-            `${row.label} (${direction}) references a ${refLabel} that is not locked — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
-          );
-        }
-        const currentSha256 = lockedRef.sha256
-          || await sha256File(resolveSpriteAssetPath(recordId, lockedRef.path)).catch(() => null);
-        if (manifest.anchorSha256 !== currentSha256) {
-          throw compileError(
-            `${row.label} (${direction}) was rendered from an older ${refLabel} — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
-          );
-        }
-      }
-      pendingRuns[direction] = { entry, manifest };
-      rows.push({
-        direction,
-        frameCount: (manifest.frames || []).length,
-        declaredFrameCount: manifest.frameCount,
-        fps: manifest.frameRate,
-      });
+  const sourceKind = sourceReferenceFor(row.id, animationTracks);
+  const pendingRuns = {};
+  const rows = [];
+  for (const direction of track.directions) {
+    const entry = track.set.directions?.[direction];
+    if (!entry || entry.status !== 'approved') {
+      throw compileError(`${row.label} direction ${direction} is not approved`);
     }
-    const uniform = resolveTrackUniformity(row.id, rows, {
-      tracks: animationTracks,
-      error: compileError,
-      defaultFps: LEGACY_MANIFEST_FPS[row.id],
-      expectedRows: track.directions.length,
+    // evidence chain is ordered per facing
+    const manifestBytes = await readVerified(
+      entry.runManifest,
+      entry.runManifestSha256,
+      `${row.label} run manifest for ${direction}`,
+    );
+    let manifest;
+    try {
+      manifest = JSON.parse(manifestBytes);
+    } catch {
+      manifest = null;
+    }
+    const manifestTrackMatches = row.id === WALK_TRACK
+      ? (!manifest?.track || manifest.track === row.id)
+      : manifest?.track === row.id;
+    if (!manifest || !manifestTrackMatches || manifest.direction !== direction) {
+      throw compileError(`${row.label} run manifest for ${direction} is unreadable or mislabeled`);
+    }
+    if (typeof manifest.anchorSha256 === 'string' && manifest.anchorSha256.trim()) {
+      await verifyRunReference(recordId, manifest.anchorSha256, row, direction, sourceKind, references);
+    }
+    pendingRuns[direction] = { entry, manifest };
+    rows.push({
+      direction,
+      frameCount: (manifest.frames || []).length,
+      declaredFrameCount: manifest.frameCount,
+      fps: manifest.frameRate,
     });
-    const runs = {};
-    for (const direction of track.directions) {
-      const { entry, manifest } = pendingRuns[direction];
-      // read-once frame verification
-      const { frameBytes } = await verifyPackagedFrames(recordId, manifest, {
-        bytes: true,
-        track: row.id,
-        tracks: animationTracks,
-      });
-      runs[direction] = {
-        runId: entry.runId,
-        manifestPath: entry.runManifest,
-        manifest,
-        frameBytes,
-      };
-    }
-    loaded[row.id] = {
-      ...track,
-      rows,
-      runs,
-      frameCount: uniform.frameCount,
-      fps: uniform.fps,
+  }
+  const uniform = resolveTrackUniformity(row.id, rows, {
+    tracks: animationTracks,
+    error: compileError,
+    defaultFps: LEGACY_MANIFEST_FPS[row.id],
+    expectedRows: track.directions.length,
+  });
+  const runs = {};
+  for (const direction of track.directions) {
+    const { entry, manifest } = pendingRuns[direction];
+    // read-once frame verification
+    const { frameBytes } = await verifyPackagedFrames(recordId, manifest, {
+      bytes: true,
+      track: row.id,
+      tracks: animationTracks,
+    });
+    runs[direction] = {
+      runId: entry.runId,
+      manifestPath: entry.runManifest,
+      manifest,
+      frameBytes,
     };
   }
-
-  const walk = loaded[WALK_TRACK];
-  const scanner = loaded[SCANNER_TRACK];
-  const ambient = loaded[AMBIENT_TRACK];
   return {
-    primaryTrackId: primary.id,
-    referenceManifest,
-    chromaKey,
-    anchors,
-    mainReference,
-    tracks: loaded,
-    // Legacy views remain additive compatibility fields for existing runtime
-    // pointers and consumers. The generic compiler itself reads `tracks`.
+    ...track,
+    rows,
+    runs,
+    frameCount: uniform.frameCount,
+    fps: uniform.fps,
+  };
+}
+
+// Legacy views are additive compatibility fields for existing runtime
+// pointers and consumers. The generic compiler itself reads `tracks`.
+function legacyTrackViews(tracks) {
+  const walk = tracks[WALK_TRACK];
+  const scanner = tracks[SCANNER_TRACK];
+  const ambient = tracks[AMBIENT_TRACK];
+  return {
     walkSet: walk?.set || null,
     walkSetPath: walk?.setPath || null,
     walkSetSha256: walk?.setSha256 || null,
@@ -470,6 +454,45 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
     walkFps: walk?.fps ?? null,
     scannerFrameCount: scanner?.frameCount ?? null,
     ambientFrameCount: ambient?.frameCount ?? null,
+  };
+}
+
+async function validateForCompileWithTracks(recordId, animationTracks) {
+  const record = await getRecord(recordId);
+  const primary = primaryTrackForKind(record?.kind, animationTracks);
+  const registryRows = tracksForKind(record?.kind, animationTracks);
+  if (!primary || !registryRows.length) {
+    throw compileError(`Sprite kind '${String(record?.kind)}' has no animation track to compile`);
+  }
+
+  // Every hashed input is read exactly once: verify the bytes in memory and
+  // hand those same bytes to the compiler, so the pixels compiled are
+  // provably the pixels verified (no re-read between check and use). Paths
+  // come from server-owned manifests but still route through the record-dir
+  // confinement gate (resolveSpriteAssetPath) per the paths.js contract.
+  const readVerified = async (relPath, expectedSha, label) => {
+    const bytes = await readFile(resolveSpriteAssetPath(recordId, relPath)).catch(() => null);
+    if (!bytes || sha256Buffer(bytes) !== expectedSha) {
+      throw compileError(`${label} no longer matches its recorded sha256`);
+    }
+    return bytes;
+  };
+
+  const loaded = await loadValidatedTrackSets(recordId, registryRows, primary, animationTracks, readVerified);
+  const references = await verifyLockedReferences(recordId, record, primary, readVerified);
+
+  for (const row of registryRows) {
+    const track = loaded[row.id];
+    if (track) {
+      loaded[row.id] = await verifyTrackRunGraph(recordId, track, row, animationTracks, references, readVerified);
+    }
+  }
+
+  return {
+    primaryTrackId: primary.id,
+    ...references,
+    tracks: loaded,
+    ...legacyTrackViews(loaded),
   };
 }
 
