@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
 import { compileSongSynth } from '../../../../server/lib/songSynth/songSynthLanguage.js';
 import { moduleSourceAsScript } from './synthFrame';
+import { acquireAudioSession } from '../../lib/audioContext.js';
 import { createSynthSession, renderSynthPeaks, validateSynthScore } from './synthPlayer';
 
 const SOURCE = 'const kick = sound("kick*4").gain(0.9);\nconst lead = note("c4 e4");\nexport default song({ bpm: 120, bars: 1 }, { kick, 0.5: { lead } });';
@@ -113,6 +114,7 @@ describe('createSynthSession', () => {
     expect(new Uint8Array(await session.record(0.1))).toEqual(new Uint8Array(before));
     session.setSilent([]);
     expect(audio.ports[0].postMessage).toHaveBeenLastCalledWith({ type: 'level', name: 'kick', level: 0.4 });
+    session.stop();
   });
 
   it('saves a take by rendering offline, without touching playback', async () => {
@@ -123,11 +125,72 @@ describe('createSynthSession', () => {
     expect(wav).toBeInstanceOf(ArrayBuffer);
     expect(wav.byteLength).toBe(44 + 24000 * 4);
     expect(session.isPlaying()).toBe(true);
+    session.stop();
   });
 
   it('explains a browser without AudioWorklet', async () => {
     const session = createSynthSession({ AudioContextCtor: undefined, WorkletNodeCtor: undefined });
     await expect(session.play(validateSynthScore(compiled()))).rejects.toThrow(/AudioWorklet/);
+  });
+});
+
+describe('Synth output on iOS Safari', () => {
+  beforeEach(() => { vi.stubGlobal('navigator', { audioSession: { type: 'auto' } }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('claims media playback before opening the audio graph, releases on pause, and resumes after interruption', async () => {
+    const audio = fakeAudio();
+    const session = createSynthSession(audio);
+    audio.context.audioWorklet.addModule.mockImplementation(async () => {
+      expect(navigator.audioSession.type).toBe('playback');
+    });
+    session.load(validateSynthScore(compiled()));
+    expect(navigator.audioSession.type).toBe('auto');
+    await session.play(validateSynthScore(compiled()));
+    expect(navigator.audioSession.type).toBe('playback');
+    await session.pause();
+    expect(navigator.audioSession.type).toBe('auto');
+    audio.context.state = 'interrupted';
+    await session.resume();
+    expect(audio.context.state).toBe('running');
+    expect(navigator.audioSession.type).toBe('playback');
+    session.stop();
+    expect(navigator.audioSession.type).toBe('auto');
+  });
+
+  it('leaves a Voice capture in charge and reacquires output when the capture ends', async () => {
+    const session = createSynthSession(fakeAudio());
+    const releaseCapture = acquireAudioSession('play-and-record');
+    await session.play(validateSynthScore(compiled()));
+    expect(navigator.audioSession.type).toBe('play-and-record');
+    releaseCapture();
+    expect(navigator.audioSession.type).toBe('playback');
+    session.stop();
+    expect(navigator.audioSession.type).toBe('auto');
+  });
+
+  it('releases its playback claim if opening the worklet fails', async () => {
+    const audio = fakeAudio();
+    audio.context.audioWorklet.addModule.mockRejectedValueOnce(new Error('Worklet unavailable'));
+    const session = createSynthSession(audio);
+    await expect(session.play(validateSynthScore(compiled()))).rejects.toThrow('Worklet unavailable');
+    expect(navigator.audioSession.type).toBe('auto');
+    expect(session.isPlaying()).toBe(false);
+    session.stop();
+  });
+
+  it('does not reacquire output if stopped while the worklet is opening', async () => {
+    const audio = fakeAudio();
+    const module = Promise.withResolvers();
+    audio.context.audioWorklet.addModule.mockReturnValueOnce(module.promise);
+    const session = createSynthSession(audio);
+    const starting = session.play(validateSynthScore(compiled()));
+    expect(navigator.audioSession.type).toBe('playback');
+    session.stop();
+    module.resolve();
+    await expect(starting).rejects.toThrow(/stopped/);
+    expect(navigator.audioSession.type).toBe('auto');
+    expect(session.isPlaying()).toBe(false);
   });
 });
 
