@@ -866,10 +866,12 @@ describe('REVIEW_UNAVAILABLE_REPORTING_NOTE', () => {
   // review that could not answer may also order a comment about it.
   const sectionsPath = 'services/promptSections/';
   const catalogPath = 'services/taskPromptDefaults/catalog/';
-  const sites = [sectionsPath, catalogPath].flatMap(dir => readdirSync(new URL('../' + dir, import.meta.url))
+  const reviewLifecyclePath = sectionsPath + 'reviewLifecycle/';
+  const sites = [sectionsPath, reviewLifecyclePath, catalogPath].flatMap(dir => readdirSync(new URL('../' + dir, import.meta.url))
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js')).map(file => dir + file));
   const requiredReferences = [
-    ...['completionCli.js', 'completionTui.js', 'completionPullRequest.js', 'reviewLifecycle.js'].map(file => sectionsPath + file),
+    ...['completionCli.js', 'completionTui.js', 'completionPullRequest.js'].map(file => sectionsPath + file),
+    reviewLifecyclePath + 'localReviewGuard.js',
     ...['guidance.js', 'planTask.js', 'claimJira.js'].map(file => catalogPath + file),
   ];
   // How a prompt bullet refers to a review that could not answer, including the
