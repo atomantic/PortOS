@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  catalogSizeBytes,
+  catalogSizeBytes, entryIdsForBackend, findCatalogEntryForInstalledModel,
   BACKENDS, isBackend, LOCAL_LLM_CATALOG, LOCAL_LLM_CATEGORIES, getCatalog, searchCatalog,
   mapModelToBackend, getOllamaImportSpec, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget
 } from './localLlmCatalog.js';
@@ -13,6 +13,43 @@ describe('localLlmCatalog', () => {
       expect(isBackend('lmstudio')).toBe(true);
       expect(isBackend('file')).toBe(false);
       expect(isBackend(undefined)).toBe(false);
+    });
+  });
+
+  describe('findCatalogEntryForInstalledModel', () => {
+    it.each(BACKENDS)('matches the full %s catalog projection for canonical IDs and aliases', (backend) => {
+      const entries = LOCAL_LLM_CATALOG.filter((entry) => entry[backend]);
+      const ids = entries.flatMap((entry) => entryIdsForBackend(entry, backend));
+      for (const id of ids) {
+        const normalizedVariant = backend === 'ollama'
+          ? ` ${id.toUpperCase()}${id.includes(':') ? '' : ':latest'} `
+          : ` ${id.toUpperCase()} `;
+        for (const model of [id, { id: normalizedVariant }]) {
+          const expected = getCatalog(backend, [model]).find((entry) => entry.installed);
+          expect(expected, id).toBeDefined();
+          expect(findCatalogEntryForInstalledModel(backend, model), id).toStrictEqual(expected);
+        }
+      }
+    });
+
+    it.each([
+      [{ id: 'Inkling-2-Mini:latest', format: 'gguf' }, 'inkling-2-mini'],
+      [{ id: 'Inkling-2-Mini:latest', format: 'mlx' }, 'inkling-2-mini-mlx'],
+      [{ id: 'inkling-2-mini' }, undefined],
+      [{ id: 'deepseek-r1:8b', family: 'qwen3' }, 'deepseek-r1-8b'],
+      [{ id: 'deepseek-r1:8b', family: 'llama' }, undefined],
+      [{ id: 'deepseek-r1:8b', family: 'unknown' }, undefined],
+      [{ id: 'gemma4:custom' }, undefined],
+    ])('preserves Ollama identity for %j', (model, key) => {
+      const expected = getCatalog('ollama', [model]).find((entry) => entry.installed);
+      expect(expected?.key).toBe(key);
+      expect(findCatalogEntryForInstalledModel('ollama', model)).toStrictEqual(expected);
+    });
+
+    it.each(['llama', 'mtplx', 'splash', 'slotstream'])('keeps %s outside the curated catalog', (backend) => {
+      const model = { id: 'lmstudio-community/Gemma-4-12B-it-GGUF' };
+      expect(getCatalog(backend, [model])).toEqual([]);
+      expect(findCatalogEntryForInstalledModel(backend, model)).toBeUndefined();
     });
   });
 

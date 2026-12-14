@@ -29,7 +29,7 @@ import { readPortosEnvValue, upsertPortosEnvLine } from '../lib/portosEnv.js'
 import { ServerError } from '../lib/errorHandler.js'
 import { assessDownloadPreflight, diskInsufficientError, DOWNLOAD_VERDICTS } from '../lib/downloadPreflight.js'
 import { compareSemver } from '../lib/versionUtils.js'
-import { getCatalog, isBackend, getOllamaImportSpec, catalogSizeBytes, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget } from '../lib/localLlmCatalog.js'
+import { findCatalogEntryForInstalledModel, isBackend, getOllamaImportSpec, catalogSizeBytes, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget } from '../lib/localLlmCatalog.js'
 import { LOCAL_LLM_PROVIDER_ID_BY_BACKEND } from '../lib/localLlmCapabilityBackends.js'
 import { recommendEditorialModel, isVisionModel, isVisionCapableCliProvider, isToolUseModel } from '../lib/localModelHeuristics.js'
 import { captureSystemCapabilities, withHardwareCompatibility } from '../lib/systemCapabilities.js'
@@ -178,7 +178,7 @@ function lmStudioBadgeCapabilities(m) {
  * identity. Unknown/custom models stay fail-open with an empty requirement set.
  */
 function annotateInstalledModel(backend, rawModel, normalizedModel, capabilities) {
-  const catalogEntry = getCatalog(backend, [rawModel]).find((entry) => entry.installed)
+  const catalogEntry = findCatalogEntryForInstalledModel(backend, rawModel)
   return withHardwareCompatibility(
     { ...normalizedModel, ...localModelSafety(catalogEntry?.repository || rawModel.id) },
     capabilities,
