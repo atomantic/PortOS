@@ -1,0 +1,22 @@
+# Internal documentation
+
+Engineering workflows for PortOS contributors and agents. See the [documentation index](../README.md) for user and operator guides.
+
+- [Hosted CI](GITHUB_ACTIONS.md), [local pregate](PREGATE.md), and [test memo](TEST_MEMO.md) cover test selection, verification, and result reuse.
+- [CoS GitHub CI wait](COS_GITHUB_CI_WAIT.md) covers hosted checks for claimed issues.
+- [Local review lifecycle](LOCAL_REVIEW_LIFECYCLE.md) and [CLI review outcomes](CLI_REVIEW_OUTCOMES.md) cover review continuity and orchestration.
+- [Repo-study mapping](product-surfaces-repo-study.md) maps external repositories onto PortOS features.
+
+## Auditing the repo
+
+- [Audit ledger](AUDIT_LEDGER.md) records structural proposals that were measured and declined, with what would re-open each.
+- `npm run audit:health` checks repository structure, including large files, module sprawl, boot paths, hygiene, bundles, and docs.
+- `npm run audit:fixes -- --days 10` uses the current checkout’s Git history to rank fix-heavy areas and files and find recurring file pairs. It folds tests with a matching source file into that file and counts feature commits that changed a Registry, Manifest, or Catalog file.
+- `npm run audit:runs -- --days 7` summarizes completed CoS runs in `data/cos/agents` by task type and outcome. Prompt sizes are in UTF-8 bytes. The repetition share measures bytes on nonblank lines whose trimmed text occurs at least three times in the largest prompt of each type.
+- `npm run audit:logs -- --days 3` summarizes timestamped stderr entries in `$PM2_HOME/logs` (default `~/.pm2/logs`). The attributed table shows the longest matching static source head and its candidate `file:line` locations from this checkout. The unattributed table uses redacted diagnostic shapes. Both show entry counts, first and last seen in UTC, and how many entries included a stack. Stack frames and untimestamped continuations fold into the preceding timestamped entry in the same file. The PM2 process table groups active and rotated files by process stem and shows entries in the window and untimestamped lines skipped before a timestamped entry. Process names outside the checked-in ecosystem use numbered placeholders.
+
+All four accept `--json` and run locally without model or network calls.
+
+## Local experiments
+
+Run `node scripts/voice-over-qc-shadow.js --native-port <port> --whisper-port <port> --model <model>` to compare the pipeline’s speech-to-text check with a local native-audio model on synthetic voice-over clips. Both endpoints must be on loopback. The script prints a JSON report.

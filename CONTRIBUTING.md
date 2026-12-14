@@ -63,7 +63,7 @@ npm test # Server, then client
 npm test --prefix server -- services/creativeDirector/videoAssembly.test.js
 ```
 
-Report focused runs as coverage of the selected tests. See [Pregate](docs/PREGATE.md)
+Report focused runs as coverage of the selected tests. See [Pregate](docs/internal/PREGATE.md)
 for the focused plan, coverage limits, and full CI plan.
 
 When invoking Vite or Vitest directly, pass `--configLoader native` to use
@@ -103,9 +103,9 @@ ordinary application role. Keep that role's existing privileges.
   `PORTOS_TEST_MEMO=off`, `--retry=0`) and file it only if it fails there or in
   hosted CI, citing that run, and write the acceptance against that environment,
   not "the full macOS suite". Unfiltered local runs queue for a shared slot
-  ([details](docs/PREGATE.md#shared-local-test-slots)).
+  ([details](docs/internal/PREGATE.md#shared-local-test-slots)).
 - Name the regression a test catches. Keep repository-wide scans in the
-  [structural guard runners](docs/GITHUB_ACTIONS.md#guard-selection-and-registration).
+  [structural guard runners](docs/internal/GITHUB_ACTIONS.md#guard-selection-and-registration).
 
 ## Submit a pull request
 

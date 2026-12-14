@@ -6,7 +6,7 @@
  * `--prune`, bounds the merged store with `pruneMemoStore` (dropping expired
  * entries, capping entries per test, and removing records/entries for deleted
  * test files). Used by `publish-merged-memo` in `.github/workflows/ci.yml`;
- * see docs/TEST_MEMO.md.
+ * see docs/internal/TEST_MEMO.md.
  */
 
 import { execFileSync } from 'node:child_process';

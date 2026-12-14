@@ -383,7 +383,7 @@ Update macOS and the MLX runtime if the panic persists.
 
 If CI Gate says `no runner was acquired`, GitHub never started the listed
 jobs. Main health requests failed-job reruns for the first two attempts on
-`main`. PortOS can request one rerun per published head in a [claim CI wait](COS_GITHUB_CI_WAIT.md).
+`main`. PortOS can request one rerun per published head in a [claim CI wait](internal/COS_GITHUB_CI_WAIT.md).
 For other runs, use **Re-run failed jobs** on the existing Actions run. If the
 run was cancelled midway, inspect the job steps and check for a newer run
 before rerunning. A cancelled job can retain a failed step in its log.

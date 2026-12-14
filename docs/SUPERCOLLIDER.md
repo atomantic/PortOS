@@ -74,7 +74,7 @@ digest and snapshot timestamps, check Debian advisories, verify each
 `InRelease` with a trusted Debian archive keyring and refresh
 `debian-inrelease.sha256`, tests and notice together. Bump
 `SUPERCOLLIDER_RUNTIME_VERSION` when changing a pin. The image-security
-workflow produces the SBOM and vulnerability scan. See [GitHub Actions](GITHUB_ACTIONS.md#runtime-image-security-runtime-image-securityyml).
+workflow produces the SBOM and vulnerability scan. See [GitHub Actions](internal/GITHUB_ACTIONS.md#runtime-image-security-runtime-image-securityyml).
 
 Run the opt-in live boundary suite after setup. CI runs it on native
 amd64 and arm64 Linux engines. Verify Docker Desktop on the intended host.

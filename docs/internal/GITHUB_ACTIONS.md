@@ -197,7 +197,7 @@ a recipe mismatch or an artifact older than 14 days.
 
 ## Release workflow
 
-Follow [the version-bump PR procedure](VERSIONING.md#creating-a-release).
+Follow [the version-bump PR procedure](../VERSIONING.md#creating-a-release).
 Release runs on pushes to `main` that change `package.json`. It compares
 the version with the first parent and finishes immediately when the version
 is unchanged. A rerun verifies an already published tag and skips publication.

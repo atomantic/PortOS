@@ -2,7 +2,7 @@ import { isCliReviewer } from '../../lib/reviewerConfig.js';
 import { localApiBaseUrl } from '../../lib/networkExposure.js';
 import { fileURLToPath } from 'node:url';
 
-export const CLI_REVIEW_OUTCOME_GUIDE = fileURLToPath(new URL('../../../docs/CLI_REVIEW_OUTCOMES.md', import.meta.url));
+export const CLI_REVIEW_OUTCOME_GUIDE = fileURLToPath(new URL('../../../docs/internal/CLI_REVIEW_OUTCOMES.md', import.meta.url));
 
 // These instructions are often built before the run has an id (claim blocks are
 // generated into the task description), so they carry a slot the prompt builder
