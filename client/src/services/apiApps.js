@@ -6,6 +6,8 @@
 import toast from '../components/ui/Toast';
 import { request, API_BASE } from './apiCore.js';
 
+const enc = encodeURIComponent;
+
 export { getApps } from './apiNavNames.js';
 
 export const createAppLaunchVideo = (id, body, options) => request(`/apps/${encodeURIComponent(id)}/launch-videos`, { method: 'POST', body: JSON.stringify(body), ...options });
@@ -16,12 +18,12 @@ export const getMotionToolkit = (options) => request('/html-composition/toolkit'
 
 export const installMotionSkills = (options) => request('/html-composition/toolkit/skills/install', { method: 'POST', ...options });
 
-export const getApp = (id, { includeQuality = false, ...options } = {}) => request(includeQuality ? `/apps/${id}?includeQuality=true` : `/apps/${id}`, options);
+export const getApp = (id, { includeQuality = false, ...options } = {}) => request(includeQuality ? `/apps/${enc(id)}?includeQuality=true` : `/apps/${enc(id)}`, options);
 export const getAppQualitySummaries = (options) => request('/apps/quality/summaries', options);
-export const getAppQualityHistory = (id, days, options) => request(`/apps/${id}/quality-history?days=${days}`, { silent: true, ...options });
+export const getAppQualityHistory = (id, days, options) => request(`/apps/${enc(id)}/quality-history?days=${days}`, { silent: true, ...options });
 // Per-lane outcome of filed audit issues (#12088); the table renders its own
 // unavailable state, so the wrapper is silent.
-export const getAppLaneHealth = (id, { refresh = false, ...options } = {}) => request(`/apps/${id}/lane-health${refresh ? '?refresh=1' : ''}`, { silent: true, ...options });
+export const getAppLaneHealth = (id, { refresh = false, ...options } = {}) => request(`/apps/${enc(id)}/lane-health${refresh ? '?refresh=1' : ''}`, { silent: true, ...options });
 // Land the app's numeric quality scores as `.quality.json` through an
 // immediately-merged pull request, so other PortOS installs running this app start
 // with the latest scores. Opt-in per app (`publishQualitySnapshot`) and
@@ -29,7 +31,7 @@ export const getAppLaneHealth = (id, { refresh = false, ...options } = {}) => re
 // default to silent.
 // Response: { success, published, reason?, hash?, path, prUrl?, prNumber? }.
 export const publishAppQualitySnapshot = (id, options = {}) =>
-  request(`/apps/${id}/quality-snapshot`, { method: 'POST', silent: true, ...options });
+  request(`/apps/${enc(id)}/quality-snapshot`, { method: 'POST', silent: true, ...options });
 // The Quality tab's weekly-schedule form. `get` returns the applicable checks,
 // the repo shapes that verdict came from, the cron expressions already spoken
 // for, and the plan the shipped defaults produce; `preview` re-plans an edited
@@ -37,19 +39,19 @@ export const publishAppQualitySnapshot = (id, options = {}) =>
 // All three are silent — the form renders its own errors and warnings inline.
 // `defaults` skips hydration from the app's saved overrides ("Reset to defaults").
 export const getAppQualitySchedule = (id, { defaults = false, ...options } = {}) =>
-  request(`/apps/${id}/quality-schedule${defaults ? '?defaults=1' : ''}`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/quality-schedule${defaults ? '?defaults=1' : ''}`, { silent: true, ...options });
 export const previewAppQualitySchedule = (id, body, options = {}) =>
-  request(`/apps/${id}/quality-schedule/preview`, { method: 'POST', body: JSON.stringify(body), silent: true, ...options });
+  request(`/apps/${enc(id)}/quality-schedule/preview`, { method: 'POST', body: JSON.stringify(body), silent: true, ...options });
 export const applyAppQualitySchedule = (id, body, options = {}) =>
-  request(`/apps/${id}/quality-schedule/apply`, { method: 'POST', body: JSON.stringify(body), silent: true, ...options });
+  request(`/apps/${enc(id)}/quality-schedule/apply`, { method: 'POST', body: JSON.stringify(body), silent: true, ...options });
 // Managed checkout topology: returns sanitized local/fork/upstream revision
 // state without exposing machine-local repo paths.
 export const getAppRepositorySources = (id, options = {}) =>
-  request(`/apps/${id}/repository-sources`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/repository-sources`, { silent: true, ...options });
 // Fast-forward the app's configured GitHub fork from canonical
 // upstream. The server deliberately refuses divergence and never forces.
 export const syncAppRepositoryFork = (id, options = {}) =>
-  request(`/apps/${id}/repository-sources/sync-fork`, {
+  request(`/apps/${enc(id)}/repository-sources/sync-fork`, {
     method: 'POST',
     silent: true,
     ...options,
@@ -57,19 +59,19 @@ export const syncAppRepositoryFork = (id, options = {}) =>
 // Reverse lookup (#2991): sprite records whose publishBinding.appId targets this
 // app. Read-only; the caller owns a .catch fallback, so default to silent.
 export const getAppSpriteBindings = (id, options) =>
-  request(`/apps/${id}/sprite-bindings`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/sprite-bindings`, { silent: true, ...options });
 // Resolves what the app's `workTracker` field ('auto' or explicit) actually
 // points to: { configured, resolved, host, forge, source }. Read-only — the
 // caller (EditAppDrawer) owns its own .catch fallback, so default to silent.
 export const getAppWorkTracker = (id, options) =>
-  request(`/apps/${id}/work-tracker`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/work-tracker`, { silent: true, ...options });
 // Work items a `/do:next` run could claim, from whichever tracker the app
 // resolves to: { tracker, items: [{ ref, title, url? }], reason, transient }.
 // `issueAuthorFilter` previews a filter other than the app's configured one.
 // Read-only; the /do:next drawer owns its own error UI, so default to silent.
 export const getAppWorkItems = (id, { issueAuthorFilter } = {}, options) => {
   const qs = issueAuthorFilter ? `?issueAuthorFilter=${encodeURIComponent(issueAuthorFilter)}` : '';
-  return request(`/apps/${id}/work-items${qs}`, { silent: true, ...options });
+  return request(`/apps/${enc(id)}/work-items${qs}`, { silent: true, ...options });
 };
 // The reviewers a `/do:next` claim will ACTUALLY run for this app, resolved
 // server-side through the claim-work task metadata layered OVER the install-wide
@@ -83,7 +85,7 @@ export const getAppWorkItems = (id, { issueAuthorFilter } = {}, options) => {
 // the latter can't see the override and so shows reviewers the run won't use.
 // Read-only; callers own their fallback, so default to silent.
 export const getAppClaimReviewers = (id, options) =>
-  request(`/apps/${id}/claim-reviewers`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/claim-reviewers`, { silent: true, ...options });
 // Every OPEN issue on the forge this app's git origin points at (GitHub via gh,
 // GitLab via glab): { forge, fullName, issues: [{ number, title, body, labels,
 // assignees, author, url, createdAt, updatedAt }], reason, transient }. Backs the
@@ -91,12 +93,12 @@ export const getAppClaimReviewers = (id, options) =>
 // `issueContext` so the agent does not fetch the same issue content again.
 // Read-only; the tab owns its own error UI, so default to silent.
 export const getAppIssues = (id, options) =>
-  request(`/apps/${id}/issues`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/issues`, { silent: true, ...options });
 // Every OPEN PR/MR on the app's GitHub/GitLab origin, including review/check
 // state and any active PortOS resolve action. The tab owns its error UI, so
 // default to silent.
 export const getAppPullRequests = (id, options) =>
-  request(`/apps/${id}/pull-requests`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/pull-requests`, { silent: true, ...options });
 // ADVISORY ONLY: score one issue or PR against the app checkout's own PRD.md /
 // GOALS.md with the local entailment scorer, and get back a verdict plus the
 // clause it was scored against. Nothing branches on the answer — it is rendered
@@ -105,7 +107,7 @@ export const getAppPullRequests = (id, options) =>
 // explicit operator action in the same request. The caller owns its own error
 // UI (an uninstalled scorer is an ordinary answer here), so default to silent.
 export const scoreAppScopeAdherence = (id, change, options = {}) =>
-  request(`/apps/${id}/scope-adherence`, {
+  request(`/apps/${enc(id)}/scope-adherence`, {
     method: 'POST',
     body: JSON.stringify(change),
     silent: true,
@@ -121,7 +123,7 @@ export const scoreAppScopeAdherence = (id, change, options = {}) =>
 // `reviewerMaxRounds`, `reviewerModels`, `reviewerEfforts`). Left blank it
 // resolves the install's active provider and Code Review Defaults.
 export const resolveAppPullRequest = (id, number, settings = {}, options = {}) =>
-  request(`/apps/${id}/pull-requests/${encodeURIComponent(number)}/resolve`, {
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/resolve`, {
     method: 'POST',
     body: JSON.stringify(settings),
     silent: true,
@@ -137,7 +139,7 @@ export const resolveAppPullRequest = (id, number, settings = {}, options = {}) =
 // queues a `pr-reviewer` run, whose reviewers come from that scheduled task's
 // own stages, so a `reviewMode` sent here would be a setting nothing applies.
 export const reviewAppPullRequest = (id, number, settings = {}, options = {}) =>
-  request(`/apps/${id}/pull-requests/${encodeURIComponent(number)}/review`, {
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/review`, {
     method: 'POST',
     body: JSON.stringify(settings),
     silent: true,
@@ -150,7 +152,7 @@ export const reviewAppPullRequest = (id, number, settings = {}, options = {}) =>
 // mode and reviewer override included; untouched, the run resolves the install's
 // Code Review Defaults when the prompt is built.
 export const doReviewAppPullRequest = (id, number, settings = {}, options = {}) =>
-  request(`/apps/${id}/pull-requests/${encodeURIComponent(number)}/do-review`, {
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/do-review`, {
     method: 'POST',
     body: JSON.stringify(settings),
     silent: true,
@@ -161,7 +163,7 @@ export const doReviewAppPullRequest = (id, number, settings = {}, options = {}) 
 // request, not a promise: the server keeps a long-lived head (a `main → release`
 // request) and answers with the `deletedBranch` it actually did.
 export const mergeAppPullRequest = (id, number, { method, deleteBranch, expectedHeadSha } = {}, options = {}) =>
-  request(`/apps/${id}/pull-requests/${encodeURIComponent(number)}/merge`, {
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/merge`, {
     method: 'POST',
     body: JSON.stringify({ method, deleteBranch, expectedHeadSha }),
     silent: true,
@@ -171,15 +173,15 @@ export const mergeAppPullRequest = (id, number, { method, deleteBranch, expected
 // app's own forge host (the server derives it — never sent). Kickoff returns
 // `{ jobId }`; the device code and outcome stream over SSE (`useForgeScopeRefresh`).
 export const startAppForgeRefresh = (id, scopes, options = {}) =>
-  request(`/apps/${id}/forge-auth/refresh`, {
+  request(`/apps/${enc(id)}/forge-auth/refresh`, {
     method: 'POST',
     body: JSON.stringify({ scopes }),
     ...options,
   });
 export const appForgeRefreshEventsUrl = (id, jobId) =>
-  `/api/apps/${id}/forge-auth/refresh/${encodeURIComponent(jobId)}/events`;
+  `/api/apps/${enc(id)}/forge-auth/refresh/${encodeURIComponent(jobId)}/events`;
 export const cancelAppForgeRefresh = (id, jobId, options = {}) =>
-  request(`/apps/${id}/forge-auth/refresh/${encodeURIComponent(jobId)}/cancel`, {
+  request(`/apps/${enc(id)}/forge-auth/refresh/${encodeURIComponent(jobId)}/cancel`, {
     method: 'POST',
     ...options,
   });
@@ -188,12 +190,12 @@ export const cancelAppForgeRefresh = (id, jobId, options = {}) =>
 // updateApp (the `layeredIntelligence` key routes to the merge helper server-
 // side). Caller owns its own .catch fallback, so default to silent.
 export const getAppLayeredIntelligence = (id, options) =>
-  request(`/apps/${id}/layered-intelligence`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/layered-intelligence`, { silent: true, ...options });
 // Read-only LI proposal-outcome dashboard data (#2689): merge-rate stats, the
 // rejection-reason tally, and a capped recent list. The panel owns its own error
 // UI, so default to silent.
 export const getAppLayeredIntelligenceOutcomes = (id, options) =>
-  request(`/apps/${id}/layered-intelligence/outcomes`, { silent: true, ...options });
+  request(`/apps/${enc(id)}/layered-intelligence/outcomes`, { silent: true, ...options });
 export const createApp = (data, options) => request('/apps', {
   method: 'POST',
   ...options,
@@ -202,7 +204,7 @@ export const createApp = (data, options) => request('/apps', {
 // Partial update — the server shallow-merges, so a body carrying one slice (e.g.
 // `{ jira }` from the JIRA tab) leaves every other field untouched. Pass
 // `{ silent: true }` when the caller renders its own error UI.
-export const updateApp = (id, data, options = {}) => request(`/apps/${id}`, {
+export const updateApp = (id, data, options = {}) => request(`/apps/${enc(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
@@ -213,14 +215,14 @@ export const deleteApp = (id, { acknowledgeWorktrees = false, ...options } = {})
 
 // App actions
 export const launchNativeApp = (id, options = {}) =>
-  request(`/apps/${id}/native-launch`, { method: 'POST', ...options });
+  request(`/apps/${enc(id)}/native-launch`, { method: 'POST', ...options });
 
 export const startApp = (id, options = {}) =>
-  request(`/apps/${id}/start`, { method: 'POST', ...options });
-export const stopApp = (id) => request(`/apps/${id}/stop`, { method: 'POST' });
+  request(`/apps/${enc(id)}/start`, { method: 'POST', ...options });
+export const stopApp = (id) => request(`/apps/${enc(id)}/stop`, { method: 'POST' });
 export const restartApp = (id, options = {}) =>
-  request(`/apps/${id}/restart`, { method: 'POST', ...options });
-export const upgradeAppTls = (id, body) => request(`/apps/${id}/upgrade-tls`, {
+  request(`/apps/${enc(id)}/restart`, { method: 'POST', ...options });
+export const upgradeAppTls = (id, body) => request(`/apps/${enc(id)}/upgrade-tls`, {
   method: 'POST',
   body: JSON.stringify(body),
   silent: true  // caller shows custom toasts (ALREADY_EXISTS steers to overwrite button)
@@ -268,26 +270,26 @@ export function handleSelfRestart({ targetOrigin = null } = {}) {
 // detail view owns its own inline warning UI); the fix call's caller shows
 // custom success/error toasts.
 export const getAppViteHostStatus = (id, host) =>
-  request(`/apps/${id}/vite-host-check?host=${encodeURIComponent(host || '')}`, { silent: true });
-export const fixAppViteHosts = (id, body) => request(`/apps/${id}/fix-vite-hosts`, {
+  request(`/apps/${enc(id)}/vite-host-check?host=${encodeURIComponent(host || '')}`, { silent: true });
+export const fixAppViteHosts = (id, body) => request(`/apps/${enc(id)}/fix-vite-hosts`, {
   method: 'POST',
   body: JSON.stringify(body),
   silent: true
 });
-export const archiveApp = (id) => request(`/apps/${id}/archive`, { method: 'POST' });
-export const unarchiveApp = (id) => request(`/apps/${id}/unarchive`, { method: 'POST' });
-export const openAppInEditor = (id) => request(`/apps/${id}/open-editor`, { method: 'POST' });
-export const openAppFolder = (id) => request(`/apps/${id}/open-folder`, { method: 'POST' });
+export const archiveApp = (id) => request(`/apps/${enc(id)}/archive`, { method: 'POST' });
+export const unarchiveApp = (id) => request(`/apps/${enc(id)}/unarchive`, { method: 'POST' });
+export const openAppInEditor = (id) => request(`/apps/${enc(id)}/open-editor`, { method: 'POST' });
+export const openAppFolder = (id) => request(`/apps/${enc(id)}/open-folder`, { method: 'POST' });
 // The server resolves the real .xcworkspace/.xcodeproj name and opens it on the
 // machine Xcode runs on — so this works from a phone, and a missing project
 // comes back as a real error instead of a silent `xcode://` no-op.
-export const openAppInXcode = (id, options = {}) => request(`/apps/${id}/open-xcode`, { method: 'POST', ...options });
-export const refreshAppConfig = (id) => request(`/apps/${id}/refresh-config`, { method: 'POST' });
+export const openAppInXcode = (id, options = {}) => request(`/apps/${enc(id)}/open-xcode`, { method: 'POST', ...options });
+export const refreshAppConfig = (id) => request(`/apps/${enc(id)}/refresh-config`, { method: 'POST' });
 // `options` lets a caller suppress request()'s auto-toast with `{ silent: true }`
 // when it already renders its own error UI.
-export const buildApp = (id, options = {}) => request(`/apps/${id}/build`, { method: 'POST', ...options });
-export const getAppTaskTypes = (id, options = {}) => request(`/apps/${id}/task-types`, options);
-export const toggleAllAppTaskTypes = (id, enabled, options = {}) => request(`/apps/${id}/task-types/all`, {
+export const buildApp = (id, options = {}) => request(`/apps/${enc(id)}/build`, { method: 'POST', ...options });
+export const getAppTaskTypes = (id, options = {}) => request(`/apps/${enc(id)}/task-types`, options);
+export const toggleAllAppTaskTypes = (id, enabled, options = {}) => request(`/apps/${enc(id)}/task-types/all`, {
   method: 'PUT',
   body: JSON.stringify({ enabled }),
   ...options
@@ -295,28 +297,28 @@ export const toggleAllAppTaskTypes = (id, enabled, options = {}) => request(`/ap
 // `intervalMs` / `providerId` / `model` are the per-app scheduling fields for
 // handler-backed task types (layered-intelligence). Sent only when defined so
 // existing callers (enabled/interval-only toggles) are unaffected.
-export const updateAppTaskTypeOverride = (id, taskType, { enabled, interval, intervalMs, providerId, model, taskMetadata } = {}, options = {}) => request(`/apps/${id}/task-types/${taskType}`, {
+export const updateAppTaskTypeOverride = (id, taskType, { enabled, interval, intervalMs, providerId, model, taskMetadata } = {}, options = {}) => request(`/apps/${enc(id)}/task-types/${enc(taskType)}`, {
   method: 'PUT',
   body: JSON.stringify({ enabled, interval, intervalMs, providerId, model, taskMetadata }),
   ...options
 });
-export const bulkUpdateAppTaskTypeOverride = (taskType, { enabled }, options = {}) => request(`/apps/bulk-task-type/${taskType}`, {
+export const bulkUpdateAppTaskTypeOverride = (taskType, { enabled }, options = {}) => request(`/apps/bulk-task-type/${enc(taskType)}`, {
   method: 'PUT',
   body: JSON.stringify({ enabled }),
   ...options
 });
-export const detectAppIcon = (id) => request(`/apps/${id}/detect-icon`, { method: 'POST' });
+export const detectAppIcon = (id) => request(`/apps/${enc(id)}/detect-icon`, { method: 'POST' });
 
-export const installXcodeScripts = (id, scripts) => request(`/apps/${id}/xcode-scripts/install`, {
+export const installXcodeScripts = (id, scripts) => request(`/apps/${enc(id)}/xcode-scripts/install`, {
   method: 'POST',
   body: JSON.stringify({ scripts })
 });
-export const getAppDocuments = (id, options) => request(`/apps/${id}/documents`, options);
+export const getAppDocuments = (id, options) => request(`/apps/${enc(id)}/documents`, options);
 // Document paths are repo-relative and may be nested (`docs/decisions/x.md`), so
 // encode per segment — encodeURIComponent on the whole path would escape the
 // separators the wildcard route splits on.
 const documentPath = (id, filename) =>
-  `/apps/${id}/documents/${String(filename).split('/').map(encodeURIComponent).join('/')}`;
+  `/apps/${enc(id)}/documents/${String(filename).split('/').map(encodeURIComponent).join('/')}`;
 export const getAppDocument = (id, filename, options) => request(documentPath(id, filename), options);
 export const saveAppDocument = (id, filename, content, commitMessage, options) =>
   request(documentPath(id, filename), {
@@ -324,4 +326,4 @@ export const saveAppDocument = (id, filename, content, commitMessage, options) =
     method: 'PUT',
     body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })
   });
-export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${id}/agents?limit=${limit}`, options);
+export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${enc(id)}/agents?limit=${limit}`, options);

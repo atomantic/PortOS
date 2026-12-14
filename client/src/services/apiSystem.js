@@ -6,6 +6,8 @@
 import { request, API_BASE, throwApiError } from './apiCore.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 
+const enc = encodeURIComponent;
+
 export {
   getShellBootstrap,
   getSystemBuild,
@@ -468,9 +470,9 @@ export const deleteRetiredData = (operationId) =>
 // Data Manager
 export const getDataOverview = ({ refresh = false, ...options } = {}) =>
   request(`/data${refresh ? '?refresh=1' : ''}`, options);
-export const getDataCategory = (key, options = {}) => request(`/data/${key}${options.measure ? '?measure=1' : ''}`, options);
-export const archiveDataCategory = (key, opts) => request(`/data/${key}/archive`, { method: 'POST', body: JSON.stringify(opts || {}) });
-export const purgeDataCategory = (key, opts, options = {}) => request(`/data/${key}`, {
+export const getDataCategory = (key, options = {}) => request(`/data/${enc(key)}${options.measure ? '?measure=1' : ''}`, options);
+export const archiveDataCategory = (key, opts) => request(`/data/${enc(key)}/archive`, { method: 'POST', body: JSON.stringify(opts || {}) });
+export const purgeDataCategory = (key, opts, options = {}) => request(`/data/${enc(key)}`, {
   method: 'DELETE',
   body: JSON.stringify(opts || {}),
   ...options,
@@ -478,7 +480,7 @@ export const purgeDataCategory = (key, opts, options = {}) => request(`/data/${k
 export const getDataBackups = (options) => request('/data/backups', options);
 export const getRetiredFeatureData = (options) => request('/data/retired', options);
 export const removeRetiredFeatureData = (featureId, options = {}) => request(`/data/retired/${encodeURIComponent(featureId)}`, { method: 'DELETE', ...options });
-export const deleteDataBackup = (filename) => request(`/data/backups/${filename}`, { method: 'DELETE' });
+export const deleteDataBackup = (filename) => request(`/data/backups/${enc(filename)}`, { method: 'DELETE' });
 
 
 // Telegram
@@ -537,7 +539,7 @@ export const registerTool = (data, options) => request('/tools', {
   body: JSON.stringify(data),
   ...options
 });
-export const updateTool = (id, data, options) => request(`/tools/${id}`, {
+export const updateTool = (id, data, options) => request(`/tools/${enc(id)}`, {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
