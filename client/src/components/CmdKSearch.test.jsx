@@ -1119,7 +1119,7 @@ describe('CmdKSearch bundled navigation and shell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await openPalette();
     searchFor('theme');
-    expect(optionFor('Switch to dark theme')).toBeInTheDocument();
+    await waitFor(() => expect(optionFor('Switch to dark theme')).toBeInTheDocument());
     searchFor('themes');
     fireEvent.click(optionFor('Choose theme'));
     expect(screen.getByRole('button', { name: 'Back to commands' })).toHaveFocus();

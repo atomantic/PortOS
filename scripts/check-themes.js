@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -162,6 +162,27 @@ async function main() {
   for (const effect of THEME_EFFECTS) {
     assert(css.includes(`data-port-theme-effects~="${effect}"`), `index.css has no shared block for effect ${effect}`);
   }
+
+  const stylesDir = join(repoRoot, 'client/src/styles/themes');
+  const lazySheets = await readdir(stylesDir);
+  const families = new Set(Object.values(THEMES).map(theme => theme.family));
+  // Classic uses the shared rules; the Kestrel night fallback is eager and
+  // Kestrel Dawn's extra rule belongs to the day sheet.
+  families.delete('classic');
+  families.delete(THEMES[DEFAULT_THEME_ID].family);
+  const sheetNames = [...families, 'day'];
+  assert.deepEqual(lazySheets.sort(), sheetNames.map(name => `${name}.css`).sort(), 'Unexpected lazy theme sheets');
+  for (const name of sheetNames) {
+    const sheet = await readFile(join(stylesDir, `${name}.css`), 'utf8');
+    const scopedSelectors = name === 'day'
+      ? ['data-port-theme-mode="day"']
+      : [
+          `data-port-theme-family="${name}"`,
+          ...Object.values(THEMES).filter(theme => theme.family === name).map(theme => `data-port-theme="${theme.id}"`),
+        ];
+    assert(scopedSelectors.some(selector => sheet.includes(selector)), `${name}.css has no rules scoped to its themes`);
+  }
+  assert(!css.includes('data-port-theme-mode="day"'), 'Day overrides must stay out of index.css');
 
   console.log(`Theme contract OK: ${THEME_IDS.join(', ')}`);
 }
