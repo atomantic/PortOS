@@ -2,11 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import MusicCodeStudio, { STUDIO_STORAGE_KEY, codeSongTitle } from './MusicCodeStudio';
+import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack, getTrack } from '../../services/apiTracks.js';
 
 const panel = vi.hoisted(() => ({ props: null }));
 
+vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 vi.mock('./CodePanel', () => ({
+  supportsCodeLanguage: (language) => ['synth', 'walzer', 'tonejs'].includes(language),
   default: (props) => {
     panel.props = props;
     return (
@@ -15,6 +18,7 @@ vi.mock('./CodePanel', () => ({
         <span data-testid="demo">{String(props.loadDemo)}</span>
         <span data-testid="description">{props.description}</span>
         {props.briefField}
+        {props.songLink}
       </div>
     );
   },
@@ -35,6 +39,7 @@ const renderAt = (path) => render(
   <MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/music/:tab" element={<><LocationDisplay /><MusicCodeStudio /></>} />
+      <Route path="/music/code/:id/:trackId/:renderId" element={<><LocationDisplay /><MusicCodeStudio /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><MusicCodeStudio /></>} />
     </Routes>
   </MemoryRouter>,
@@ -66,14 +71,45 @@ describe('<MusicCodeStudio>', () => {
   });
 
   it('loads the exact take and passes its recorded language and code to the editor', async () => {
-    const song = { title: 'Daily Synth Sketch', language: 'synth', code: 'saved sketch source', trackId: 'track-1' };
+    const song = { title: 'Daily Synth Sketch', language: 'synth', code: 'saved sketch source', trackId: 'track-1', renderId: 'take-1' };
     getTrack.mockResolvedValue({ title: song.title, renders: [
       { id: 'take-other', codeProvenance: { language: 'tonejs', source: 'other source' } },
       { id: 'take-1', codeProvenance: { language: song.language, source: song.code } },
     ] });
-    renderAt('/music/code/synth?trackId=track-1&renderId=take-1');
+    renderAt('/music/code/synth/track-1/take-1');
     await waitFor(() => expect(panel.props.remixSong).toEqual(song));
     expect(getTrack).toHaveBeenCalledWith('track-1', { silent: true });
+  });
+
+  it('updates the address from a library selection, copies the exact take, and clears it for a new track', async () => {
+    renderAt('/music/code/synth');
+    act(() => panel.props.onSongLoaded({ title: 'Saved song', trackId: 'track-1', renderId: 'take-2', language: 'synth' }, 'synth'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/code/synth/track-1/take-2'));
+    expect(getTrack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy track link' }));
+    expect(copyToClipboard).toHaveBeenCalledWith(`${window.location.origin}/music/code/synth/track-1/take-2`, 'Track link copied');
+    act(() => panel.props.onSongLoaded({ title: '', trackId: null }, 'synth'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code\/synth$/));
+    expect(screen.queryByRole('button', { name: 'Copy track link' })).toBeNull();
+  });
+
+  it('upgrades an old remix URL using the recorded language without reloading the editor', async () => {
+    getTrack.mockResolvedValue({ title: 'Old waltz', renders: [{ id: 'take-1', codeProvenance: { language: 'walzer', source: 'score' } }] });
+    renderAt('/music/code/tonejs?trackId=track-1&renderId=take-1');
+    await waitFor(() => expect(panel.props.remixSong).toBeTruthy());
+    act(() => panel.props.onSongLoaded({ ...panel.props.remixSong, language: 'synth' }, 'synth'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code\/synth\/track-1\/take-1$/));
+    expect(getTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a way back when the linked take is gone', async () => {
+    getTrack.mockResolvedValue({ renders: [] });
+    renderAt('/music/code/synth/track-1/deleted');
+    expect(await screen.findByText('Could not load this take.')).toBeInTheDocument();
+    expect(panel.props.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Code studio' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code$/));
+    expect(panel.props.disabled).toBe(false);
   });
 
   it('leaves the editor alone and shows a notice when an older take has no stored code', async () => {

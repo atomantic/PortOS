@@ -112,6 +112,7 @@ describe('App.jsx route ranking', () => {
     ['/shell/iterm', '/shell/iterm'],
     ['/shell/iterm/s1', '/shell/iterm/:itermSessionId'],
     ['/shell/s1', '/shell/:sessionId'],
+    ['/music/code/synth/track-1/take-1', '/music/code/:id/:trackId/:renderId'],
     ['/catalog/casting', '/catalog/casting'],
     ['/catalog/character/c1', '/catalog/:type/:id'],
     ['/casting/c1', '/casting/:id/:tab?'],

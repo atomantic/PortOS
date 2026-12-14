@@ -43,10 +43,10 @@ export const TABS = buildPageNavTabs(getPageNavTabs('music'), TAB_PRESENTATION, 
 
 const VALID = new Set(TABS.map((t) => t.id));
 
-export default function Music() {
+export default function Music({ code = false }) {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const active = tab || 'generate';
+  const active = code ? 'code' : tab || 'generate';
   // Unknown tab → redirect to the default rather than render an empty shell.
   if (!VALID.has(active)) return <Navigate to="/music/generate" replace />;
 
