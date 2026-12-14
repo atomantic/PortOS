@@ -26,9 +26,7 @@ import { setAIToolkit as setProviderStatusToolkit } from '../provider/providerSt
 import { setAIToolkit as setRunnerToolkit, executeCliRun as executeCliRunFixed, serializeRunDeletion } from '../runner.js';
 import { setAIToolkit as setPromptsToolkit } from '../promptService.js';
 import { executeTuiRun as executeTuiRunFixed } from '../tuiPromptRunner.js';
-import { initAutoFixer } from '../autoFixer.js';
 import { initTaskLearning } from '../taskLearning.js';
-import { initSpawner } from '../subAgentSpawner.js';
 import { onProvidersSaved as onProvidersSavedForGraph } from '../provider/providerGraph.js';
 import { rememberProviderBillingClasses } from '../provider/providerBillingClasses.js';
 import { reportRetiredModelPins } from '../modelPinAuditNotifier.js';
@@ -37,7 +35,6 @@ import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache
 import { initFallbackChain } from '../provider/providerFallbackChain.js';
 import { localCachedModelIds } from '../localCachedModels.js';
 import { logFailureWithStack as logBootstrapFailure } from '../../lib/failureLogging.js';
-import { preRouteStorageSteps } from './storagePhase.js';
 
 /**
  * Pre-route boot. Everything a route handler may depend on being ready the
@@ -127,8 +124,15 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
   // Under the boot smoke (#8343) the steps that would start local-LLM backends,
   // the auto-fixer, or the CoS spawner (runner connection + agent recovery) are
   // no-ops — see SMOKE_BOOT_DISABLED_STEPS.
+  const { preRouteStorageSteps } = await import('./storagePhase.js');
   const smokeBoot = isSmokeBoot();
   if (smokeBoot) console.log('🧪 Smoke boot: startup jobs, agent recovery, and external integrations are disabled');
+  // Resolve both workers before the sequence so listener registration stays
+  // synchronous and only spawner readiness runs in the background.
+  const [{ initAutoFixer }, { initSpawner }] = smokeBoot ? [{}, {}] : await Promise.all([
+    import('../autoFixer.js'),
+    import('../subAgentSpawner.js'),
+  ]);
   return runPreRouteSequence(gateStepsForSmokeBoot({
     ...preRouteStorageSteps({ serverDir, dataDir, smokeBoot, exit }),
 
