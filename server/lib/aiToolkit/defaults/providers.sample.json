@@ -1381,6 +1381,7 @@
       "type": "api",
       "endpoint": "http://localhost:1234/v1",
       "apiKey": "lm-studio",
+      "lmstudioBacked": true,
       "models": [],
       "defaultModel": null,
       "timeout": 300000,
@@ -1409,6 +1410,7 @@
       "type": "api",
       "endpoint": "http://127.0.0.1:8000/v1",
       "apiKey": "",
+      "mtplxBacked": true,
       "models": [
         "mtplx-qwen38-27b-optimized-speed"
       ],
