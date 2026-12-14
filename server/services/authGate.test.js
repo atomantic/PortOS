@@ -1813,8 +1813,15 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
   });
 });
 
-describe('host-control on integration and host-probing reads (#23136)', () => {
+describe('host-control on private-data and host-probing reads (#23134, #23136)', () => {
   const paths = [
+    '/api/messages/thread/example-account/example-thread',
+    '/api/imessage/conversations/example-chat/events',
+    '/api/signal/conversations',
+    '/api/calendar/agenda',
+    '/api/contacts/suggest-tribe',
+    '/api/tribe/people/example-person/memories',
+    '/api/search',
     '/api/github/repos',
     '/api/github/secrets',
     '/api/github/status',
@@ -1886,11 +1893,13 @@ describe('host-control on integration and host-probing reads (#23136)', () => {
 
     const auth = await import('./auth.js');
     const operator = await auth.setPassword({ newPassword: 'example-password' });
-    const agent = await auth.createSession({ label: 'agent' });
+    const { resolveAgentApiEnv } = await import('./agent/agentApiAuth.js');
+    const { PORTOS_API_TOKEN } = await resolveAgentApiEnv();
+    expect(PORTOS_API_TOKEN).toBeTruthy();
     const remote = await buildApp('192.0.2.10');
     for (const path of paths) {
       expect((await request(remote).get(path).set('Cookie', `portos_auth=${operator.token}`)).status, path).toBe(204);
-      expect((await request(remote).get(path).set('Authorization', `Bearer ${agent.token}`)).status, path).toBe(204);
+      expect((await request(remote).get(path).set('Authorization', `Bearer ${PORTOS_API_TOKEN}`)).status, path).toBe(204);
     }
   });
 });
