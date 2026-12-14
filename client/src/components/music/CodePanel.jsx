@@ -30,7 +30,7 @@
 
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
+import { Code2, Download, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import FavoritePhrases from './studio/FavoritePhrases';
 import SectionEditor, { BlankScore } from './studio/SectionEditor';
@@ -46,7 +46,8 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { clamp, formatTimecode } from '../../lib/formatters';
+import { clamp, formatCount, formatTimecode } from '../../lib/formatters';
+import { downloadBlob } from '../../lib/downloadBlob.js';
 import SuperColliderStage from './SuperColliderStage';
 import { findStudioSections } from './studio/studioCode';
 import StudioDeck from './studio/StudioDeck';
@@ -497,6 +498,8 @@ export default function CodePanel({
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
   // Until the length field is typed in, a score song's take is as long as the song.
   const lengthTypedRef = useRef(false);
+  const [writeError, setWriteError] = useState('');
+  const [downloadableSource, setDownloadableSource] = useState(null);
   const [writing, setWriting] = useState(null); // 'fresh' | 'revise' | null
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -540,7 +543,7 @@ export default function CodePanel({
   // A soundtrack's track is created on the first save, so viewing never makes one.
   const ensureTrackId = async () => {
     if (trackId || createdTrackRef.current) return trackId || createdTrackRef.current;
-    const id = await resolveTrackId?.().catch((err) => { toast.error(err?.message || 'Could not create the soundtrack track'); return null; });
+    const id = await resolveTrackId?.().catch((err) => { toast.error(err?.message || 'Could not create the track'); return null; });
     if (id) {
       createdTrackRef.current = id;
       saveContextRef.current = { ...saveContextRef.current, trackId: id };
@@ -579,6 +582,7 @@ export default function CodePanel({
   }, [draftId]);
 
   function replaceCode(next, { target = language, clearHistory = false, typing = false, notify = true } = {}) {
+    setWriteError('');
     const switching = target !== languageRef.current;
     frame.reset({ switching, typing });
     score.reset({ clearHistory: switching || clearHistory, typing });
@@ -651,8 +655,10 @@ export default function CodePanel({
     const target = loadLibrarySong(remixSong, '', false);
     if (target) onRemixLoaded?.(target);
   }, [remixSong, busy]);
-  // A new track is the starter template, untitled and on no saved track, so its first take makes one.
-  const startNewTrack = () => loadLibrarySong({ title: '', language: 'synth', code: SONG_SYNTH_TEMPLATE }, 'Started a new track. Press Play to hear it.');
+  // Start in the selected language, without reusing the saved track's identity.
+  const startNewTrack = () => loadLibrarySong({
+    title: '', language, code: isScoreEngine ? SONG_SYNTH_TEMPLATE : '',
+  }, isScoreEngine ? 'Started a new track. Press Play to hear it.' : 'Started a new track. Describe it or enter code.');
 
   // A demo link (`/music/code/synth?demo=1`) opens that language with its demo
   // loaded; a link that names no language with a demo gets the PortOS Synth one.
@@ -665,6 +671,7 @@ export default function CodePanel({
   const write = async (mode) => {
     if (briefOverLimit || (mode === 'revise' && codeOverLimit)) return;
     if (!brief) { toast.error('Write the musical description first'); return; }
+    setWriteError('');
     setWriting(mode);
     const res = await writeMusicCode({
       ...(description.trim() ? { description: description.trim() } : {}),
@@ -678,10 +685,22 @@ export default function CodePanel({
       providerId: providerId || undefined,
       model: model || undefined,
       effort: effort || undefined,
-    }, { silent: true }).catch((err) => { toast.error(err?.message || 'Could not write the music code'); return null; });
+    }, { silent: true }).catch((err) => {
+      if (mountedRef.current) setWriteError(err?.message || 'Could not write the music code.');
+      return null;
+    });
     if (!mountedRef.current) return;
     setWriting(null);
-    if (!res?.code) return;
+    if (!res) return;
+    if (typeof res.code !== 'string' || !res.code.trim()) {
+      setWriteError('The model returned no code. Try Write again.');
+      return;
+    }
+    if (res.exceedsEditorLimit || isTextOverLimit(res.code, MUSIC_CODE_MAX)) {
+      setDownloadableSource({ code: res.code, language });
+      return;
+    }
+    setDownloadableSource(null);
     if (synthStudio && hasCode) score.audition(mode, res.code);
     else replaceCode(res.code);
   };
@@ -771,6 +790,25 @@ export default function CodePanel({
     <WriteButtons write={write} writing={writing} hasCode={hasCode} constrained={constrained} canRevise={canRevise}
       codeOverLimit={codeOverLimit} disabled={locked || briefOverLimit || !brief || filmTooLong || instructions.length > 4000} />
   );
+  const writeFeedback = (
+    <>
+      {writeError && <p role="alert" className="text-sm text-port-error">{writeError}</p>}
+      {downloadableSource && (
+        <div className="space-y-1">
+          <p role="status" className="text-sm text-port-text-muted">
+            The full result exceeds the editor’s {formatCount(MUSIC_CODE_MAX)}-character limit.
+            The editor is unchanged. Download the source to keep working on it.
+          </p>
+          <button type="button" className={GHOST_BTN}
+            onClick={() => downloadBlob(downloadableSource.code,
+              downloadableSource.language === 'supercollider' ? 'generated-track.scd' : 'generated-track.js', 'text/plain')}>
+            <Download className="h-4 w-4" />
+            <span>Download generated source</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
   const sentInput = (
     <InputPreviews description={description} lyrics={lyrics} scene={scene} language={language} fixedLengthSec={fixedLengthSec}
       score={score} synthStudio={synthStudio} code={code} enabled={!!brief && !filmTooLong} />
@@ -778,7 +816,7 @@ export default function CodePanel({
   // The studio keeps the AI in one compact block above the code; the panel spreads it over the top.
   const aiBlock = studio ? (
     <div className="space-y-2">
-      {briefField}
+      {typeof briefField === 'function' ? briefField({ hasCode, locked, serverRendered }) : briefField}
       {synthStudio && guidanceField}
       {synthStudio && <Composer score={score} busy={busy} disabled={disabled} code={code}
         writing={writing} brief={brief} filmTooLong={filmTooLong} write={write} />}
@@ -786,6 +824,7 @@ export default function CodePanel({
         {writeButtons}
         <div className="min-w-0">{providerPicker}</div>
       </div>
+      {writeFeedback}
       {sentInput}
     </div>
   ) : (
@@ -799,6 +838,7 @@ export default function CodePanel({
         {providerPicker}
       </div>
       {writeButtons}
+      {writeFeedback}
       {sentInput}
     </>
   );

@@ -184,7 +184,7 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
                       <Plus className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-white">New track</span>
-                        <span className="block truncate text-xs text-gray-500">Start from a PortOS Synth template</span>
+                        <span className="block truncate text-xs text-gray-500">Start in the selected language</span>
                       </span>
                     </button>
                   </div>

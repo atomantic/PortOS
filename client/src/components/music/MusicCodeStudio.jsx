@@ -17,7 +17,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from '../.
 import CodePanel, { supportsCodeLanguage } from './CodePanel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { FIELD_CLASS, GHOST_BTN } from './designerStyles';
+import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS } from './designerStyles';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
@@ -93,6 +93,7 @@ export default function MusicCodeStudio() {
   // Use the take's recorded language and identity, not the URL's language hint.
   const onSongLoaded = (song, editorLanguage) => {
     creationRef.current = null;
+    setBrief('');
     setTrackId(song?.trackId || null);
     setSongTitle(song?.title || '');
     const path = song?.trackId && song.renderId ? savedCodeSongPath(song.language, song.trackId, song.renderId) : null;
@@ -106,7 +107,7 @@ export default function MusicCodeStudio() {
     setSongPath(null);
     navigate(`/music/code/${next}`, { replace: true });
   };
-  const newTrackTitle = songTitle || codeSongTitle(brief);
+  const newTrackTitle = songTitle.trim() || codeSongTitle(brief);
 
   return (
     <section className="w-full p-2">
@@ -123,17 +124,33 @@ export default function MusicCodeStudio() {
           </button>
         )}
         starter={scoreStarter(state?.synthStarter)}
-        briefField={(
-          <LimitedTextarea autoSize
-            id="music-code-brief"
-            aria-label="Ask for a change to this track"
-            value={brief}
-            onChange={(event) => setBrief(event.target.value)}
-            rows={1}
-            limit={BRIEF_MAX}
-            placeholder="Ask for a change to this track…"
-            className={FIELD_CLASS}
-          />
+        briefField={({ hasCode, locked, serverRendered }) => (
+          <>
+            {!trackId && (
+              <label className="block">
+                <span className={LABEL_CLASS}>Track title (optional)</span>
+                <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)}
+                  placeholder={codeSongTitle(brief)} maxLength={TITLE_MAX} disabled={locked} className={FIELD_CLASS} />
+              </label>
+            )}
+            <LimitedTextarea autoSize
+              id="music-code-brief"
+              aria-label={trackId ? 'Ask for a change to this track' : 'Describe the track you want to create'}
+              value={brief}
+              onChange={(event) => setBrief(event.target.value)}
+              rows={1}
+              limit={BRIEF_MAX}
+              disabled={locked}
+              placeholder={trackId ? 'Ask for a change to this track…' : 'Describe the track you want to create…'}
+              className={FIELD_CLASS}
+            />
+            {!trackId && hasCode && (
+              <p className="text-xs text-port-text-muted">
+                {serverRendered ? 'Render a preview, then choose Save as take to add this track to your library.'
+                  : 'Choose Save as take to add this track to your library.'}
+              </p>
+            )}
+          </>
         )}
         trackId={trackId}
         draftKey={DRAFT_KEY}
@@ -141,7 +158,7 @@ export default function MusicCodeStudio() {
         resolveTrackId={ensureTrack}
         description={brief}
         briefOverLimit={isTextOverLimit(brief, BRIEF_MAX)}
-        title={trackId ? '' : (songTitle || (brief.trim() ? codeSongTitle(brief) : ''))}
+        title={trackId ? '' : newTrackTitle}
         providerId={selection.providerId}
         model={selection.model}
         effort={selection.effort}
