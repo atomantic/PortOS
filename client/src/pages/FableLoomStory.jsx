@@ -388,11 +388,11 @@ export default function FableLoomStory({ view = 'graph' }) {
     setJob(targetNode.id, 'video', { jobId: null, status: 'submitting', progress: 0 });
     const queued = await generateVideo(buildFableLoomVideoRequest({
       loom, episodeId, node: targetNode,
-    })).catch((err) => {
+    }), { silent: true }).catch((err) => {
       setJob(targetNode.id, 'video', {
         jobId: null, status: 'failed', progress: 0, error: err.message || 'Could not start the render',
       });
-      toast.error(`Could not start scene video: ${err.message || 'Render request failed'}`);
+      if (!err.toasted) toast.error(`Could not start scene video: ${err.message || 'Render request failed'}`);
       return null;
     });
     if (!queued) return null;

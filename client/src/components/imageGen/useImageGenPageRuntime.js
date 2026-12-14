@@ -148,6 +148,11 @@ export function useImageGenPageRuntime() {
   // The remedy kind whose installer is open (see RuntimeRemedyModals), or null.
   const [runtimeInstallKind, setRuntimeInstallKind] = useState(null);
   const [generating, setGenerating] = useState(false);
+  // Hold the submit guard through the POST. An acknowledged run can accept queued work.
+  const submittingRef = useRef(false);
+  const queueingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [queueing, setQueueing] = useState(false);
   // The displayed queued run can be cancelled while its acknowledgement is pending.
   const [canCancel, setCanCancel] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -427,9 +432,16 @@ export function useImageGenPageRuntime() {
     setCanCancel(true);
     setStreamProgress({ progress: 0 });
     let submitted;
+    submittingRef.current = true;
+    setSubmitting(true);
     return startRun(async () => {
-      submitted = await submitGenerationPayload();
-      return submitted.data;
+      try {
+        submitted = await submitGenerationPayload();
+        return submitted.data;
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }, (data) => ({
       onAcknowledged: (ack) => setJobId(ack.jobId),
       onStage: (message) => setStage({ name: message.stage, detail: message.detail }),
@@ -469,20 +481,27 @@ export function useImageGenPageRuntime() {
   };
 
   const queueAdditional = async (count = 1) => {
-    if (count < 1) return;
-    const submissions = Array.from({ length: count }, () => (
-      submitGenerationPayload().then(({ data }) => data).catch((generationError) => generationError)
-    ));
-    const results = await Promise.all(submissions);
-    const queued = results.filter((result) => result && !(result instanceof Error)).length;
-    const failed = results.length - queued;
-    if (queued > 0) toast.success(count === 1 ? 'Queued' : `Queued ${queued}`);
-    if (failed > 0) toast.error(`${failed} job(s) failed to queue`);
+    if (count < 1 || queueingRef.current) return;
+    queueingRef.current = true;
+    setQueueing(true);
+    try {
+      const submissions = Array.from({ length: count }, () => (
+        submitGenerationPayload().then(({ data }) => data).catch((generationError) => generationError)
+      ));
+      const results = await Promise.all(submissions);
+      const queued = results.filter((result) => result && !(result instanceof Error)).length;
+      const failed = results.length - queued;
+      if (queued > 0) toast.success(count === 1 ? 'Queued' : `Queued ${queued}`);
+      if (failed > 0) toast.error(`${failed} job(s) failed to queue`);
+    } finally {
+      queueingRef.current = false;
+      setQueueing(false);
+    }
   };
 
   const handleGenerate = async (event) => {
     event?.preventDefault?.();
-    if (derived.submitBlock.disabled) return;
+    if (derived.submitBlock.disabled || submittingRef.current || queueingRef.current) return;
     if (remoteTargetActive) {
       // A peer's capacity window lapses on the clock, so re-check it at submit time.
       const fresh = backend.remoteTarget.verify();
@@ -598,6 +617,7 @@ export function useImageGenPageRuntime() {
       handleCancel,
       canCancel,
       generating,
+      submitPending: submitting || queueing,
       statusMsg,
       errorMeta,
       progress,
