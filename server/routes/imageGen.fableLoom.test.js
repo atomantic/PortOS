@@ -8,7 +8,7 @@ import {
   mediaJobQueue,
   getSettings,
   app,
-} from './imageGen.testFixtures.js';
+} from './fixtures/imageGen.testFixtures.js';
 import { createHash } from 'node:crypto';
 import { basename, join as pathJoin } from 'path';
 import { pinPlatform, request } from '../lib/testHelper.js';

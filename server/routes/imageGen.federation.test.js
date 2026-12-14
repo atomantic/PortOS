@@ -7,7 +7,7 @@ import {
   getSettings,
   prepareRemoteMediaJob,
   app,
-} from './imageGen.testFixtures.js';
+} from './fixtures/imageGen.testFixtures.js';
 import { join as pathJoin } from 'path';
 import { request } from '../lib/testHelper.js';
 

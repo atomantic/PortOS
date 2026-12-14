@@ -12,7 +12,7 @@ import {
   getSettings,
   findOrCreateUniverseCollection,
   app,
-} from './imageGen.testFixtures.js';
+} from './fixtures/imageGen.testFixtures.js';
 import { basename, join as pathJoin } from 'path';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { AGY_IMAGEGEN_DEFAULT_MODEL } from '../lib/imageGenCapabilities.js';

@@ -9,7 +9,7 @@ import {
   imageGen,
   mediaJobQueue,
   app,
-} from './imageGen.testFixtures.js';
+} from './fixtures/imageGen.testFixtures.js';
 import { join as pathJoin } from 'path';
 import { tmpdir } from 'os';
 import { request } from '../lib/testHelper.js';

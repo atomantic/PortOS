@@ -15,7 +15,7 @@ import {
   mediaJobQueue,
   getSettings,
   app,
-} from './imageGen.testFixtures.js';
+} from './fixtures/imageGen.testFixtures.js';
 import { basename, join as pathJoin } from 'path';
 import { tmpdir } from 'os';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
