@@ -75,7 +75,7 @@ vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }))
 vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn() }));
 vi.mock('../services/goalFidelityCalibration.js', () => ({ reportGoalFidelityFalsePositive: vi.fn() }));
 
-import { addTask, approveTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, updateTask } from '../services/cos/cosTaskStore.js';
+import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
 import { getTaskView as readTaskView } from '../services/cos/cosTaskViews.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
@@ -1025,5 +1025,94 @@ describe('POST /api/cos/tasks/slashdo — plan-task overrideContext (#21386)', (
 
     const [event] = await listUserActions({ type: 'cos.task.create' });
     expect(event.payload.prompt).toBe(taskData.prompt);
+  });
+});
+
+
+describe('CoS task challenge routes', () => {
+  const challengePath = '/api/cos/tasks/task-1/challenge';
+  const resolvePath = `${challengePath}/resolve`;
+  const dispute = { reason: 'The test covers the reported behavior', evidence: 'See the regression case', reviewer: 'codex' };
+  const verdict = { outcome: 'upheld', note: 'Confirmed by inspection', resolvedBy: 'operator' };
+  const recheck = { backend: 'ollama', diff: '+ test case' };
+
+  it('parks a task challenge with its evidence and reviewer', async () => {
+    const task = { id: 'task-1', status: 'challenged' };
+    challengeTask.mockResolvedValueOnce(task);
+    const res = await request(buildApp()).post(challengePath).send(dispute);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(task);
+    expect(challengeTask).toHaveBeenCalledExactlyOnceWith('task-1', dispute);
+  });
+
+  it('rejects an empty challenge reason before calling the store', async () => {
+    const res = await request(buildApp()).post(challengePath).send({ ...dispute, reason: ' ' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(challengeTask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['CHALLENGE_EXHAUSTED', 409],
+    ['CHALLENGE_BUDGET_EXHAUSTED', 409],
+    ['CANNOT_CHALLENGE_COMPLETED', 409],
+    ['NOT_FOUND', 404],
+    [undefined, 400],
+  ])('maps challenge error %s to HTTP %i', async (code, status) => {
+    challengeTask.mockResolvedValueOnce({ error: 'Challenge refused', code });
+    const res = await request(buildApp()).post(challengePath).send(dispute);
+    expect(res.status).toBe(status);
+    expect(res.body.code).toBe(code ?? 'CHALLENGE_FAILED');
+  });
+
+  it('resolves a challenge with an explicit verdict', async () => {
+    const task = { id: 'task-1', status: 'pending' };
+    resolveTaskChallenge.mockResolvedValueOnce(task);
+    const res = await request(buildApp()).post(resolvePath).send(verdict);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(task);
+    expect(resolveTaskChallenge).toHaveBeenCalledExactlyOnceWith('task-1', verdict);
+    expect(resolveTaskChallengeWithRecheck).not.toHaveBeenCalled();
+  });
+
+  it('routes an automatic recheck to the reviewer-backed resolver', async () => {
+    const result = { id: 'task-1', status: 'blocked' };
+    resolveTaskChallengeWithRecheck.mockResolvedValueOnce(result);
+    const payload = { recheck, resolvedBy: 'operator' };
+    const res = await request(buildApp()).post(resolvePath).send(payload);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(resolveTaskChallengeWithRecheck).toHaveBeenCalledExactlyOnceWith('task-1', payload);
+    expect(resolveTaskChallenge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['neither decision', {}],
+    ['both decisions', { ...verdict, recheck }],
+    ['a CLI reviewer', { recheck: { ...recheck, backend: 'codex' } }],
+  ])('rejects %s before resolving a challenge', async (_name, body) => {
+    const res = await request(buildApp()).post(resolvePath).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(resolveTaskChallenge).not.toHaveBeenCalled();
+    expect(resolveTaskChallengeWithRecheck).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NOT_FOUND', 404],
+    ['NOT_CHALLENGED', 409],
+    [undefined, 400],
+  ])('maps manual resolution error %s to HTTP %i', async (code, status) => {
+    resolveTaskChallenge.mockResolvedValueOnce({ error: 'Could not resolve challenge', code });
+    const res = await request(buildApp()).post(resolvePath).send(verdict);
+    expect(res.status).toBe(status);
+    expect(res.body.code).toBe(code ?? 'RESOLVE_FAILED');
+  });
+
+  it('returns 502 when the reviewer recheck fails', async () => {
+    resolveTaskChallengeWithRecheck.mockResolvedValueOnce({ error: 'Reviewer unavailable', code: 'RECHECK_FAILED' });
+    const res = await request(buildApp()).post(resolvePath).send({ recheck });
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('RECHECK_FAILED');
   });
 });
