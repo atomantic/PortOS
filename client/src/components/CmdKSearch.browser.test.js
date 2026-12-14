@@ -35,10 +35,16 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
             import { createRoot } from 'react-dom/client';
             import { MemoryRouter, useLocation } from '/src/lib/router/index.js';
             import CmdKSearch from '/src/components/CmdKSearch.jsx';
+            import Modal from '/src/components/ui/Modal.jsx';
             import '/src/index.css';
             function Probe() { return React.createElement('output', null, useLocation().pathname); }
+            const showModal = new URLSearchParams(location.search).has('modal');
             createRoot(document.getElementById('root')).render(
-              React.createElement(MemoryRouter, null, React.createElement('button', { id: 'opener' }, 'Open'), React.createElement(CmdKSearch), React.createElement(Probe))
+              React.createElement(MemoryRouter, null,
+                React.createElement('button', { id: 'opener' }, 'Open'),
+                showModal && React.createElement(Modal, { open: true, highPriority: true, ariaLabel: 'Confirmation' },
+                  React.createElement('button', null, 'Confirm action')),
+                React.createElement(CmdKSearch), React.createElement(Probe))
             );
           `;
         },
@@ -55,6 +61,27 @@ describe.skipIf(!chrome)('command palette viewport and keyboard layout', () => {
     ({ browser, origin } = fixture);
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  it('puts the open palette above a high-priority modal for pointer and keyboard input', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: { nav: [], actions: [], features: [] } }));
+      await page.goto(`${origin}palette-test?modal`);
+      const confirm = page.getByRole('button', { name: 'Confirm action' });
+      await confirm.focus();
+      await page.keyboard.press('ControlOrMeta+k');
+      const input = page.getByRole('combobox', { name: 'Command palette' });
+      // Trial click waits for the input to receive pointer events through the stacked backdrops.
+      await input.click({ trial: true });
+      await page.keyboard.press('Tab');
+      expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Escape');
+      await input.waitFor({ state: 'detached' });
+      expect(await confirm.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
 
   it.each([{ width: 756, height: 412 }, { width: 667, height: 320 }, { width: 1440, height: 1000 }])(
     'keeps active results visible at $width x $height and preserves dispatch and capture',

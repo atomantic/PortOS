@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { RECENT_KEY } from '../lib/navWorkingSet.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
+import { FocusTrapParent } from '../hooks/useFocusTrap.js';
 
 const copyToClipboard = vi.hoisted(() => vi.fn());
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard }));
@@ -27,7 +28,10 @@ const toast = vi.hoisted(() => {
   return mock;
 });
 
-vi.mock('../services/apiCore.js', () => ({ search: (...args) => search(...args) }));
+vi.mock('../services/apiCore.js', async (original) => ({
+  ...await original(),
+  search: (...args) => search(...args),
+}));
 vi.mock('../services/apiAuth.js', () => ({
   getAuthStatus: (...args) => getAuthStatus(...args),
   logoutWithPassword: (...args) => logoutWithPassword(...args),
@@ -54,12 +58,26 @@ vi.mock('../services/apiDashboard.js', () => ({
 vi.mock('../services/apiCatalog.js', () => ({ listCatalogIngredients: (...args) => listCatalogIngredients(...args) }));
 
 vi.mock('./ui/Toast', () => ({ default: toast }));
+vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}) }));
+
+const themePickerParent = vi.fn();
+vi.mock('./ThemePickerPanel.jsx', async (original) => {
+  const { default: ThemePickerPanel } = await original();
+  return {
+    default: function ThemePickerWithFocusParent() {
+      themePickerParent(useContext(FocusTrapParent)?.current);
+      return <ThemePickerPanel />;
+    },
+  };
+});
 
 import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 import { ThemeProvider } from './ThemeContext.jsx';
 import SidebarContext from './SidebarContext.jsx';
 import CmdKSearch from './CmdKSearch.jsx';
 import Drawer from './Drawer.jsx';
+import MediaLightbox from './media/MediaLightbox.jsx';
+import Modal from './ui/Modal.jsx';
 
 const NAV = [
   { id: 'nav.dashboard', path: '/', label: 'Dashboard', section: 'Home', aliases: [], keywords: [] },
@@ -103,6 +121,7 @@ beforeEach(() => {
   runPaletteAction.mockReset();
   runPaletteAction.mockResolvedValue({ ok: true });
   copyToClipboard.mockClear();
+  themePickerParent.mockClear();
   toast.mockReset();
   toast.success.mockReset();
   toast.error.mockReset();
@@ -637,7 +656,7 @@ describe('CmdKSearch dialog accessibility', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('closes only the palette on the first Escape when opened over a Drawer', async () => {
+  it('closes only the palette on the first Escape even when focus is in the underlying Drawer', async () => {
     const user = userEvent.setup();
     const Harness = () => {
       const [open, setOpen] = useState(true);
@@ -655,6 +674,8 @@ describe('CmdKSearch dialog accessibility', () => {
     control.focus();
     await user.keyboard('{Meta>}k{/Meta}');
     await screen.findByRole('dialog', { name: 'Command palette' });
+    control.focus();
+    expect(control).toHaveFocus();
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument());
@@ -663,6 +684,59 @@ describe('CmdKSearch dialog accessibility', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument());
+  });
+
+  it('traps Tab above a high-priority Modal and restores focus after Escape', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Modal open highPriority onClose={onClose} ariaLabel="Confirmation">
+          <button type="button">Confirm action</button>
+        </Modal>
+        <CmdKSearch />
+      </MemoryRouter>,
+    );
+    const control = screen.getByRole('button', { name: 'Confirm action' });
+    expect(control).toHaveFocus();
+    await user.keyboard('{Meta>}k{/Meta}');
+    const input = await screen.findByRole('combobox', { name: 'Command palette' });
+    expect(input).toHaveFocus();
+
+    await user.tab();
+    expect(input).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(input).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(control).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('shields the MediaLightbox window listener until the palette closes', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const item = { kind: 'image', key: 'image:frame.png', filename: 'frame.png', previewUrl: '/data/images/frame.png' };
+    render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={onClose} />
+        <CmdKSearch />
+      </MemoryRouter>,
+    );
+    await user.keyboard('{Meta>}k{/Meta}');
+    const input = await screen.findByRole('combobox', { name: 'Command palette' });
+    expect(input).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('opens when the shared command-palette event is dispatched', async () => {
@@ -1050,6 +1124,7 @@ describe('CmdKSearch bundled navigation and shell', () => {
     fireEvent.click(optionFor('Choose theme'));
     expect(screen.getByRole('button', { name: 'Back to commands' })).toHaveFocus();
     const midnight = await screen.findByRole('button', { name: 'Use Classic Midnight mode' });
+    expect(themePickerParent).toHaveBeenLastCalledWith(screen.getByRole('dialog', { name: 'Command palette' }));
     fireEvent.click(midnight);
     expect(midnight).toHaveAttribute('aria-pressed', 'true');
     fireEvent.keyDown(midnight, { key: 'Escape' });

@@ -29,6 +29,8 @@ vi.mock('../services/apiCatalog.js', () => ({
 import CmdKSearchGate from './CmdKSearchGate.jsx';
 import KeyboardHelpGate from './KeyboardHelpGate.jsx';
 import ThemeSwitcherGate from './ThemeSwitcherGate.jsx';
+import PasswordRiskModal from './PasswordRiskModal.jsx';
+import { PasswordRiskBlocksWelcome } from './PasswordRiskWarning.jsx';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
 
 beforeEach(() => {
@@ -57,6 +59,34 @@ describe('lazy shell overlay gates (#17007)', () => {
     act(() => openCmdKSearch());
     expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
     await act(async () => {});
+  });
+
+  it('releases palette focus and blocks both open triggers while the password warning is active', async () => {
+    const shell = (required) => (
+      <MemoryRouter>
+        <PasswordRiskBlocksWelcome.Provider value={required}>
+          {required && <PasswordRiskModal accepted={false} />}
+          <CmdKSearchGate />
+        </PasswordRiskBlocksWelcome.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(shell(false));
+    act(() => openCmdKSearch());
+    expect(await screen.findByRole('combobox', { name: 'Command palette' })).toHaveFocus();
+
+    rerender(shell(true));
+    const checkbox = screen.getByRole('checkbox');
+    expect(checkbox).toHaveFocus();
+    fireEvent.keyDown(checkbox, { key: 'k', metaKey: true });
+    act(() => openCmdKSearch());
+    fireEvent.keyDown(checkbox, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(checkbox).toHaveFocus();
+
+    rerender(shell(false));
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    act(() => openCmdKSearch());
+    expect(await screen.findByRole('combobox', { name: 'Command palette' })).toHaveFocus();
   });
 
   it('mounts KeyboardHelp lazily on ? and closes on Escape', async () => {
