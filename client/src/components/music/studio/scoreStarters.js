@@ -1,3 +1,4 @@
+import { SONG_SYNTH_LIMITS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { hashString } from '../../../lib/hashString';
 
 /** Pass only a seed or numeric timing data between workspaces, never generated source or a production brief. */
@@ -47,10 +48,11 @@ export function scoreStarter(input) {
   if (!input) return null;
   const { kind, seed, seconds, hits } = input;
   if (['characters', 'places', 'ambient'].includes(kind) && Number.isInteger(seed) && seed >= 0 && seed <= 2 ** 31) return theme(kind, seed);
-  if (!['shots', 'animation'].includes(kind) || !Array.isArray(hits) || !Number.isFinite(seconds) || seconds < 0.8 || seconds > 512) return null;
+  if (!['shots', 'animation'].includes(kind) || !Array.isArray(hits) || !Number.isFinite(seconds) || seconds < 0.8) return null;
   const cues = [...new Set(hits.filter((time) => Number.isFinite(time) && time >= 0 && time < seconds).map((time) => Number(time.toFixed(6))))].sort((a, b) => a - b);
   if (!cues.length || cues.length > 1024) return null;
   const bars = Math.max(1, Math.round(seconds / 2));
+  if (bars > SONG_SYNTH_LIMITS.bars || bars * 3 + cues.length * 2 > SONG_SYNTH_LIMITS.notes) return null;
   const title = kind === 'shots' ? 'Shot transitions' : 'Animation accents';
   const code = `import { chord, song, sound } from "portos-synth";
 

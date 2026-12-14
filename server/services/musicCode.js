@@ -26,12 +26,12 @@ import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { isLocalInstanceEndpoint } from '../lib/localEndpoint.js';
 import { SPLASH_ORIGIN } from '../lib/splashRuntime.js';
-import { readFile } from 'fs/promises';
+import { open, readFile } from 'fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
 import { readSuperColliderPreview } from './superColliderRender.js';
 import { publishMusicTake } from './musicTakePublication.js';
-import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
+import { MUSIC_CODE_MAX, SYNTH_WAV_RATE } from '../lib/musicCodeLimits.js';
 export { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 
 const CODE_ENGINE = 'code';
@@ -144,7 +144,7 @@ Compose real music: a memorable melody, a bassline that moves, harmony, and perc
 /** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
-  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. There is no audio model, no DAW and no samples.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
+  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. Use the supplied score and any measured mix report. Never claim to have listened. Only reuse local sample IDs already in the score.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
 
 Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
 
@@ -257,14 +257,33 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
   return { language, code, llm: { provider: run.provider?.id || provider.id, model: ranModel } };
 }
 
+// Large uploads stay on disk. Only the Synth worker's exact PCM layout
+// is accepted here, so duration can be verified from a fixed-size header.
+async function inspectSynthFile({ path, size }) {
+  const file = await open(path, 'r');
+  const header = Buffer.alloc(44);
+  const { bytesRead } = await file.read(header, 0, 44, 0).finally(() => file.close());
+  if (bytesRead !== 44 || size <= 44 || size % 4 !== 0
+    || header.toString('latin1', 0, 4) !== 'RIFF' || header.readUInt32LE(4) !== size - 8
+    || header.toString('latin1', 8, 16) !== 'WAVEfmt ' || header.readUInt32LE(16) !== 16
+    || header.readUInt16LE(20) !== 1 || header.readUInt16LE(22) !== 2
+    || header.readUInt32LE(24) !== SYNTH_WAV_RATE || header.readUInt32LE(28) !== SYNTH_WAV_RATE * 4
+    || header.readUInt16LE(32) !== 4 || header.readUInt16LE(34) !== 16
+    || header.toString('latin1', 36, 40) !== 'data' || header.readUInt32LE(40) !== size - 44) {
+    throw new ServerError('Expected a complete 48 kHz stereo Synth WAV.', { status: 400, code: 'MUSIC_CODE_TAKE_NOT_WAV' });
+  }
+  return { durationMs: (size - 44) * 1000 / (SYNTH_WAV_RATE * 4), sampleRate: SYNTH_WAV_RATE, channels: 2 };
+}
+
 /**
- * Land a browser-recorded WAV (a Buffer) in the shared music library and make
+ * Land a browser-recorded WAV (a Buffer or a staged Synth file) in the shared music library and make
  * it the track's active take.
  */
 export async function saveCodeTakeToTrack({
-  trackId, wav, prompt, title, codeLanguage, codeSource, runtimeVersion, seed, tempoBpm,
+  trackId, wav, wavFile, prompt, title, codeLanguage, codeSource, runtimeVersion, seed, tempoBpm,
 }) {
-  const durationMs = wavDurationMs(wav);
+  const staged = wavFile && await inspectSynthFile(wavFile);
+  const durationMs = staged?.durationMs ?? wavDurationMs(wav);
   if (!durationMs) {
     throw new ServerError('The take must be a PCM WAV file', { status: 400, code: 'MUSIC_CODE_TAKE_NOT_WAV' });
   }
@@ -274,10 +293,11 @@ export async function saveCodeTakeToTrack({
   const durationSec = Math.max(1, Math.round(durationMs / 1000));
   const codeProvenance = codeTakeProvenance({
     language: codeLanguage, source: codeSource, runtimeVersion, seed, tempoBpm,
-  }, { durationSec, measured: measureWavAudio(wav) });
+  }, { durationSec, measured: staged ?? measureWavAudio(wav) });
   const { track: updated, filename } = await publishMusicTake({
     trackId,
     wav,
+    wavPath: wavFile?.path,
     take: {
       prompt: prompt || track.prompt,
       engine: CODE_ENGINE,

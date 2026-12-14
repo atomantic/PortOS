@@ -34,3 +34,18 @@ it('keeps an independent declaration only, with its neighbors and original song 
   expect(isolateLane(source, changed, 'unknown')).toBeNull();
   expect(isolateLane(source, changed.replace('g4");', 'g4"); previous();'), 'lead')).toBeNull();
 });
+
+it('protects the group, modulation and sample identity without comparing decoded PCM', () => {
+  const before = structuredClone(original);
+  before.tracks[0].layers[0].sample = { id: 'a'.repeat(64) };
+  const after = structuredClone(before);
+  before.tracks[0].layers[0].pcm = new Float32Array(4);
+  const scope = { locked: ['lead'] };
+  expect(checkRevision(before, after, scope)).toBe('');
+  after.groups = [{ volume: 0 }];
+  expect(checkRevision(before, after, scope)).toMatch(/groups/);
+  delete after.groups;
+  after.tracks[0].layers[0].sample.id = 'b'.repeat(64);
+  expect(checkRevision(before, after, scope)).toMatch(/locked/);
+  expect(checkRevision(before, after, { locked: [], range: [1, 2] })).toMatch(/outside/);
+});

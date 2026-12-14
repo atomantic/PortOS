@@ -62,6 +62,7 @@ import { readFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { SYNTH_WAV_MAX_BYTES } from '../lib/musicCodeLimits.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration } from '../lib/ffmpeg.js';
@@ -83,8 +84,8 @@ import { saveCodeTakeToTrack, saveSuperColliderTakeToTrack } from '../services/m
 const router = Router();
 
 // Reuse the pipeline audio stage's multipart upload contract (50MB, audio MIME).
-const musicUpload = uploadSingle('track', {
-  limits: { fileSize: MUSIC_UPLOAD_MAX_BYTES },
+const audioUpload = (fileSize) => uploadSingle('track', {
+  limits: { fileSize },
   fileFilter: (_req, file, cb) => {
     if (isSupportedMusicUpload(file)) {
       cb(null, true);
@@ -96,6 +97,9 @@ const musicUpload = uploadSingle('track', {
     }
   },
 });
+
+const musicUpload = audioUpload(MUSIC_UPLOAD_MAX_BYTES);
+const codeUpload = audioUpload(SYNTH_WAV_MAX_BYTES);
 
 // Run a multipart route's pre-import checks. A rejection deletes the temp
 // upload first, so a refused request can't strand the file in os.tmpdir().
@@ -262,12 +266,20 @@ router.post('/:id/waveform/render', asyncHandler(async (req, res) => {
   res.json(await renderWaveSketchToTrack({ trackId: req.params.id, ...body }));
 }));
 
-router.post('/:id/code/render', musicUpload, asyncHandler(async (req, res) => {
+router.post('/:id/code/render', codeUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('No recorded take uploaded', { status: 400, code: 'TRACK_AUDIO_MISSING_FILE' });
-  // Read the temp upload before validating so a rejected body can't strand it.
-  const wav = await readFile(req.file.path).finally(() => unlink(req.file.path).catch(() => {}));
-  const body = validateRequest(codeRenderSchema, req.body ?? {});
-  res.json(await saveCodeTakeToTrack({ trackId: req.params.id, wav, ...body }));
+  const body = await checkBeforeImport(req, () => validateRequest(codeRenderSchema, req.body ?? {}));
+  const { path, size } = req.file;
+  const save = async () => {
+    if (size > MUSIC_UPLOAD_MAX_BYTES) {
+      if (body.codeLanguage !== 'synth' || !body.codeSource?.trim()) {
+        throw new ServerError('Large takes require PortOS Synth source.', { status: 413, code: 'TRACK_AUDIO_TOO_LARGE' });
+      }
+      return saveCodeTakeToTrack({ trackId: req.params.id, ...body, wavFile: { path, size } });
+    }
+    return saveCodeTakeToTrack({ trackId: req.params.id, ...body, wav: await readFile(path) });
+  };
+  res.json(await save().finally(() => unlink(path).catch(() => {})));
 }));
 
 router.post('/:id/supercollider/take', asyncHandler(async (req, res) => {

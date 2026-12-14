@@ -284,6 +284,7 @@ export default function StudioDeck({
   onEditWindows = null,
   canEditWindows = null,
   onLocate = null,
+  visual = false,
   onLoop = null,
 }) {
   const preview = useMemo(() => {
@@ -638,7 +639,7 @@ export default function StudioDeck({
                         style={{ backgroundColor: color }}
                       />
                       {onLocate ? (
-                        <button type="button" className="truncate rounded border border-port-border px-1 py-0.5 font-mono text-xs hover:text-port-accent" title={`Go to ${lane.name} in code`} onClick={() => onLocate(lane.name)}>{lane.name}</button>
+                        <button type="button" className="truncate rounded border border-port-border px-1 py-0.5 font-mono text-xs hover:text-port-accent" title={visual ? `Edit ${lane.name}` : `Go to ${lane.name} in code`} onClick={() => onLocate(lane.name)}>{lane.name}</button>
                       ) : <span className="truncate font-mono text-xs text-gray-200" title={lane.name}>{lane.name}</span>}
                       {lane.intensity !== null && (
                         <span className="shrink-0 font-mono text-[10px] text-gray-500" title="Plays from this intensity up">

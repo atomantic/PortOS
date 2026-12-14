@@ -23,6 +23,9 @@ it('generates a stable, editable theme from a seed with no canon prose', () => {
 });
 
 it('aligns accents to shots or whole animation frames and excludes end markers', () => {
+  const long = score({ kind: 'animation', seconds: 1200, hits: [0, 1199] });
+  expect(long.seconds).toBe(1200);
+  expect(long.tracks[0].layers[0].notes.at(-1).t).toBe(1199);
   const shots = score(shotCues({ scenes: [{ startSec: 0, endSec: 1.32 }, { startSec: 1.32, endSec: 5.1 }] }));
   expect(shots.seconds).toBeCloseTo(5.1);
   expect(shots.tracks[0].layers[0].notes.map((n) => n.t)).toEqual([0, 1.32]);

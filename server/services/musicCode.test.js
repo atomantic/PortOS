@@ -66,6 +66,21 @@ describe('musicCode Strudel prompt', () => {
 });
 
 describe('musicCode PortOS Synth prompt', () => {
+  it('shows the exact revision sent with measurements and visual edits', async () => {
+    const current = 'export default song({bpm:90,bars:4},{keys:note("c4")});\n// @synth-studio {"patches":[{"track":"keys","layer":0,"voice":{"blend":0.4}}]}';
+    const guidance = 'A · -18 LUFS · -3.5 dBTP estimated. Soften oscillator two.';
+    const input = { language: 'synth', description: 'Gentle keys', current, guidance };
+    const { sentPrompt, promptAdditions } = previewMusicCodePrompt(input);
+    expect(promptAdditions).toContainEqual(expect.objectContaining({ id: 'guidance', text: guidance }));
+    expect(sentPrompt).toContain(current);
+    expect(sentPrompt).toContain(guidance);
+    const edited = current.replace('0.4', '0.2');
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'composer' }, selectedModel: 'test' });
+    runPromptThroughProvider.mockResolvedValueOnce({ text: edited });
+    await expect(writeMusicCode(input)).resolves.toMatchObject({ code: edited });
+    expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ prompt: sentPrompt }));
+  });
+
   it('sends the whole language reference and a compile error only when one is sent', () => {
     const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
       language: 'synth',

@@ -47,7 +47,7 @@ export const codeShape = z.object({
   lyrics: z.string().trim().max(20000).optional(),
   // The script of an animation the piece scores, and that film's length.
   scene: z.string().max(20000).optional().transform(blankToUndefined),
-  durationSec: z.number().int().min(1).max(600).optional(),
+  durationSec: z.number().int().min(1).optional(),
   // The code in the editor, to revise. It is prompt input for an authorized
   // authoring provider; playback uses the language's separate render boundary.
   current: z.string().max(MUSIC_CODE_MAX).optional().transform(blankToUndefined),
@@ -55,7 +55,9 @@ export const codeShape = z.object({
   compileError: z.string().max(2000).optional().transform(blankToUndefined),
   language: z.enum(MUSIC_CODE_LANGUAGES).optional().default('strudel'),
   ...designerPickerShape,
-}).omit({ template: true });
+}).omit({ template: true }).refine(body => body.language === 'synth' || body.durationSec === undefined || body.durationSec <= 600, {
+  message: 'Choose at most 600 seconds for this language.', path: ['durationSec'],
+});
 
 export const codeSchema = codeShape.refine((body) => !!body.description || !!body.scene, {
   message: 'description is required', path: ['description'],

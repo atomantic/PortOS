@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { findFfmpeg } from '../lib/ffmpeg.js';
@@ -597,6 +597,25 @@ describe('tracks routes', () => {
       tracks.listTracks.mockResolvedValueOnce([{ id: 'track-1', renders: [{ ...take, id: 'render-1' }] }]);
       const library = await request(app).get('/api/tracks/code-songs?language=synth');
       expect(library.body.items).toMatchObject([{ trackId: 'track-1', renderId: 'render-1', tempoBpm: 120 }]);
+    });
+
+    it('publishes a five-minute Synth WAV beyond the normal upload limit with the original source', async () => {
+      tracks.getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
+      const dataBytes = 48000 * 4 * 300;
+      const long = Buffer.alloc(44 + dataBytes);
+      wav.copy(long, 0, 0, 44);
+      long.writeUInt32LE(36 + dataBytes, 4);
+      long.writeUInt32LE(48000, 24);
+      long.writeUInt32LE(48000 * 4, 28);
+      long.writeUInt32LE(dataBytes, 40);
+      const source = 'export default song({ bpm: 120, bars: 150 }, { keys: note("d4") });';
+      const result = await post(multipart(long, { codeLanguage: 'synth', codeSource: source }));
+      expect(result.status).toBe(200);
+      expect(result.body.durationSec).toBe(300);
+      expect((await stat(join(musicDir, result.body.filename))).size).toBe(long.length);
+      expect(tracks.appendActiveTake.mock.calls.at(-1)[1].codeProvenance).toMatchObject({
+        source, settings: { durationSec: 300, sampleRate: 48000, channels: 2 },
+      });
     });
 
     it('rejects an upload that is not a PCM WAV, or no upload at all', async () => {

@@ -7,8 +7,28 @@ Open **Music → Code → PortOS Synth** (`/music/code/synth`). Search for the *
 - Drag across the ruler in either direction to loop whole bars. **L** starts a four-bar loop at the playhead or clears the current loop. The first and last bar selectors also allow a one-bar loop. Space toggles playback, the arrow keys move by bar, and Home returns to the start. These shortcuts yield to text inputs.
 - **M** mutes and **S** solos. Multiple solos can play together. Mute takes precedence. Select a lane name to find its declaration in the code. Collapse the spectrum to make more room.
 - **Capture mix** stores the current faders and intensity for this session. Adjust them, then use **Swap mix** to compare. Saving a take includes the faders, intensity and source effects. Mute, solo and loop selection affect listening only.
-- **Export stems** renders one full-length 48 kHz stereo WAV per click for arrangements up to 120 seconds. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
+- **Export stems** renders one full-length 48 kHz stereo WAV per click for the full arrangement. Synth takes default to the exact song length. Type a shorter length for an excerpt or a longer length to repeat. Each WAV needs about 11 MiB per minute and must fit in browser memory and a single RIFF file. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
 - **Arrangement** lists passages worth hearing again. It compares note attacks, pitches and activity. A shared bass register can be an intentional doubling. Listen before deciding to change it.
+
+## Perform a remix
+
+Start playback and open **Live remix**. Choose a layer and drag a dial vertically or use the arrow keys. Echo and Room feed the delay and reverb. Heat saturates the part. Mid drive colors the middle band. Move the Level and Width levers or switch Mono bass and Bit crush on and off.
+
+Changes initially affect monitoring only. **Record moves** captures the current overrides and subsequent gestures against the performed bar grid, including tempo changes. **Finish pass** holds the last settings. **Replay pass** auditions from the song or loop start. **Discard / reset** restores the song. **Apply pass to song** replaces timed lanes for the controls you touched in one undoable revision. Open **Timed automation** to edit points or interpolation. Use **Save as take** to store the result in the library. Apply or discard before switching layers or editing the song. Each lane supports 1,024 points within the song source budget.
+
+## Shape a sound
+
+Under the piano roll instrument controls, use **Phonemes** to put consonants around a vowel. Consonant length is in seconds. These are synthetic syllables. Route the lane through **Vocoder** on a different layer to articulate a bright, sustained chord. The 16 frequency bands follow the dry source before its effects and fader. Setting source volume to zero keeps the modulation. Setting note gain to zero silences it.
+
+```js
+const mouth = note("d3 f3 ~ a3").sound("sawtooth").onset("sh k").vowel("a i").coda("n s").volume(0);
+const choir = chord("<Dm7 Bbmaj7>").voicing("d4").sound("sawtooth").vocode("mouth", 0.92).vocair(0.1);
+export default song({ bpm: 96, bars: 8 }, { mouth, choir });
+```
+
+Choose **modal** under Sound and adjust **Physical models** to hit metal, skin, wood or glass. Strike position, hardness, ring time and inharmonicity shape each new hit. Choose **reed** to vary breath and bore on sustained notes. Try **coin**, **ceramic**, **hollowWood**, **wind** and **syllable** in Load instrument.
+
+Under **Three-band width and drive**, set the two crossover frequencies in Hz. Try lowwidth 0, highwidth 1.3 and middrive 0.35. Bias makes the drive asymmetric, sag reduces drive on loud peaks, and wander varies the tone over time. These controls also work on mix groups. At neutral width and zero drive the three bands reconstruct the input.
 
 ## Develop a phrase
 
@@ -24,9 +44,31 @@ In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click o
 - **Sections** uses one-based, inclusive source bars. Name, duplicate and reorder sections, or append a loop. Tempo moves from the first BPM to the ending BPM in per-bar steps. Changing beats stretches each source bar. Section boundaries cut off held notes, while effects can ring across them. The ruler follows the resulting performance. Edit the original notes once to change all their repeats.
 - The final `// @synth-studio` line carries visual edits and arrangements. The first `// PortOS mix` line on a non-default take carries the saved faders and intensity. Keep both lines when copying a song. If a source change invalidates a note override, undo it and reset the layer before changing the pattern.
 
+## Work with the visual studio
+
+Choose **Collapse code editor** to give the lanes the whole width. Click a lane name to open its piano roll. **Show code editor** brings the same source back. **Start a blank score** sets the title, tempo, meter, bars, seed and first lane. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture uses the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
+
+- **Note expression** uses fractions of the note duration. Bend moves in semitones, pressure scales amplitude and brightness moves the filter in octaves. Use note overrides to vary a single attack or timbre. For connected lines, choose legato articulation and raise glide.
+- **Instrument** loads a preset or saves one locally. Blend in the second oscillator, tune its interval, try sync or ring modulation, draw a cycle, or route the independent modulation envelope to the filter. Use a sine carrier for FM. Turn up velocity sensitivity to vary attack, filter and wavetable brightness.
+- **Pitch and formants** control how a note begins. Set scoop in semitones and scooptime in seconds. A negative scoop rises into the note. Choose vowel and vowelto for a transition over voweltime seconds. Throat moves the resonances in semitones while the played note stays in tune.
+- **Sampler** accepts local audio up to 32 MiB and two minutes. Microphone capture requires browser support and permission. Root is the MIDI pitch at original speed. Slice with start and end, reverse the slice, or vary grain size and stretch. The browser decodes to 48 kHz mono. The score records the content digest and source kind. Keep an exported original to relink in another browser or after clearing site storage. The server sketch renderer cannot resolve browser samples. Saved audio includes the audible result.
+- **Timed automation** takes offsets from the range start in performed bars, starting at zero. Choose a section or enter a range, set Repeat for a recurring pattern, click to place points, zoom and adjust values. Exponential segments require positive values. The Bézier handle controls the outgoing segment. Arm the write fader to capture movement during playback. Timed curves override the simpler whole-song curves inside their range. Drum parameters and unison count take effect on note attacks.
+- **Groove** adjusts timing, accent and a phrase crescendo. In **Sections**, transpose a repeated passage and change its dynamics without changing the theme.
+- **Mix groups** routes the entire lane through a shared bus. Layer sends go to room and hall before group processing. Group sends use the processed signal. Turn ratio above one for compression. Set bell frequency, Q and gain for EQ. Width scales the side channel and midgain adjusts the center.
+
+Room and hall each have a predelay in seconds before reflections arrive. Set fade to override the decay time derived from size. Enable **True peak limiting** for a 4× estimate of peaks between samples. It costs more CPU and leaves extra headroom for reconstruction.
+
+## Compare and refine
+
+Under **Listen & compare**, measure the current mix as A. Load a saved take, another mix or a local reference as B. Listen A and Listen B switch between synchronized, loudness-matched signals starting at the playhead. The shorter clip sets the common end. Snapshots stay fixed as you edit. **Edit take** loads a prior Synth source without changing saved audio.
+
+Measurements use gated K-weighted loudness, a 4× interpolated peak estimate, stereo correlation and approximate band levels. The loudness contour divides the recording into eight intervals. With two audible snapshots, the difference readout compares band levels after matching integrated loudness and estimates the difference in dynamic range from three-second windows. Local MP4 references work when the browser can decode their audio track. **Check masking** compares average band levels of unity-gain stems. Overlap is a listening cue and can occur even when instruments play at different times.
+
+**Add measurements to AI guidance** copies the displayed findings. Enter a musical brief, inspect **Revision input** and click **Revise code**. The model receives text and score settings, including any sample IDs. Audio stays out of the prompt. Listen to the proposal and measure again after keeping it. Measurements alone cannot judge the performance.
+
 ## Score another workspace
 
-Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Check the take length before saving when the timeline exceeds two minutes. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
+Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Synth can follow the full film length. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
 
 Character and place actions derive a local seed for a repeatable musical theme. The starter uses that number without copying descriptions into the song. Ambient sketches use a fresh seed and slowly vary filtering and gain over repeated loops.
 

@@ -8,3 +8,8 @@ export const MUSIC_CODE_LANGUAGES = Object.freeze(['strudel', 'tonejs', 'superco
 
 // Longest code the designer accepts, from the LLM or back from the editor.
 export const MUSIC_CODE_MAX = 20000;
+
+// The Synth worker writes one RIFF file with 48 kHz stereo 16-bit PCM.
+export const SYNTH_WAV_MAX_BYTES = 0xffffffff + 8;
+export const SYNTH_WAV_RATE = 48000;
+export const SYNTH_WAV_MAX_SECONDS = Math.round((SYNTH_WAV_MAX_BYTES - 44) / (SYNTH_WAV_RATE * 4));

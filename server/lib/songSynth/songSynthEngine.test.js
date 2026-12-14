@@ -155,6 +155,17 @@ describe('song synth engine', () => {
     expect(peak(faded, RATE * 1.9)).toBeLessThan(peak(plain, RATE * 1.9) * 0.2);
   });
 
+  it('renders directly to WAV or peaks without retaining full float channels', () => {
+    const score = scoreOf(SONG);
+    const options = { sampleRate: RATE, seconds: 1.23, fadeOut: 0.6, peakBuckets: 16 };
+    const { left, right, peaks } = renderSongSynth(score, options);
+    const direct = renderSongSynth(score, { ...options, output: 'wav' });
+    expect(direct.left).toBeNull();
+    expect(Buffer.from(direct.wav).equals(Buffer.from(encodeSongSynthWav(left, right, RATE)))).toBe(true);
+    expect(renderSongSynth(score, { ...options, output: 'peaks' })).toMatchObject({ left: null, right: null, peaks });
+    expect(() => renderSongSynth(score, { output: 'wav', seconds: 1e9 })).toThrow(/RIFF/);
+  });
+
   it('pictures each track as min/max peaks and encodes a stereo WAV', () => {
     const score = scoreOf(SONG);
     const { left, right, peaks } = renderSongSynth(score, { sampleRate: RATE, seconds: 1, peakBuckets: 16 });

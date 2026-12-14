@@ -3,13 +3,13 @@
  *
  * No imports and no platform APIs: the same code runs in an AudioWorklet for
  * live playback, in a worker for offline renders and lane pictures, and in
- * Node for tests. Every sound is synthesized (oscillators, noise, filters,
- * envelopes), so no sample files are fetched or shipped.
+ * Node for tests. Decoded local samples arrive with the score.
+ * The engine never fetches files.
  *
  * Signal path: each note is a voice (oscillators → filter → envelope → drive
- * → pan) summed into its part's bus (filters → phaser → chorus → tape wobble
- * → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
- * tracks plus one shared reverb sum into the master limiter.
+ * → pan) summed into its part's bus (vocoder → filters → phaser → chorus → tape wobble
+ * → multiband width and drive → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
+ * tracks, mix groups and shared reverbs sum into the master limiter.
  *
  * `score` must already be validated (`validateSongSynthScore`): the engine
  * trusts its shapes and ranges.
@@ -57,8 +57,162 @@ function signalValue(spec, bars) {
   return spec.exp ? spec.low * (spec.high / spec.low) ** unit : spec.low + (spec.high - spec.low) * unit;
 }
 
-const busValue = (setting, bars, fallback) => (
-  setting === undefined ? fallback : typeof setting === 'number' ? setting : signalValue(setting, bars)
+export function automationValue(lane, time, fallback) {
+  if (!lane || time < lane.from || time > lane.to) return fallback;
+  const x = lane.repeat ? (time - lane.from) % lane.repeat : time - lane.from;
+  const pts = lane.points;
+  let lo = 0;
+  let hi = pts.length - 1;
+  if (x <= pts[0][0]) return pts[0][1];
+  if (x >= pts[hi][0]) return pts[hi][1];
+  while (hi - lo > 1) {
+    const mid = (hi + lo) >> 1;
+    if (pts[mid][0] <= x) lo = mid;
+    else hi = mid;
+  }
+  const [start, a, tension = 0.5] = pts[lo];
+  const [end, b] = pts[hi];
+  let t = (x - start) / (end - start);
+  if (lane.shape === 'step') return a;
+  if (lane.shape === 'exp') return a * (b / a) ** t;
+  if (lane.shape === 'bezier') t = 2 * t * (1 - t) * tension + t * t;
+  return a + (b - a) * t;
+}
+
+// Motion belongs to the performed bar grid. Only the voice-local parameter
+// copy is mutable, so seeking, replay and a second render share the same score.
+function followMotion(v) {
+  const { layer, p, base, sampleRate, freq, unison } = v;
+  const m = layer.motion;
+  for (const key of layer.motionKeys) p[key] = automationValue(m[key], layer.bar, base[key]);
+  if (m.lpf) v.lpf = p.lpf ?? 20000;
+  if (m.lpq) v.lpq = 0.707 + (p.lpq ?? 0) * 0.5;
+  if (m.lpenv) v.lpenv = p.lpenv ?? 0;
+  if (m.lpdecay) v.fenvMul = decayCoef(p.lpdecay ?? 0.2, sampleRate) ** CONTROL;
+  if (m.lpattack) v.fenvInc = CONTROL / Math.max(1, (p.lpattack ?? 0) * sampleRate);
+  if (m.hpf && p.hpf) for (const state of v.hpFilters) tuneSvf(state, p.hpf, 0.707, sampleRate);
+  if (v.secondary && (m.cutoff2 || m.resonance2)) {
+    for (const state of v.secondary) tuneSvf(state, p.cutoff2 ?? freq, p.resonance2 ?? 0.707, sampleRate);
+  }
+  if (m.pan || m.detune || m.spread) {
+    const pan = p.pan ?? 0.5;
+    const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
+    const norm = 1 / Math.sqrt(unison);
+    for (let i = 0; i < unison; i += 1) {
+      const offset = unison === 1 ? 0 : i / (unison - 1) * 2 - 1;
+      const angle = clamp(pan + offset * spread * 0.5, 0, 1) * Math.PI / 2;
+      v.gainL[i] = Math.cos(angle) * norm;
+      v.gainR[i] = Math.sin(angle) * norm;
+      if (m.detune) v.inc[i] = freq * 2 ** (offset * (p.detune ?? 0.12) / 12) / sampleRate;
+    }
+    v.panL = Math.cos(pan * Math.PI / 2);
+    v.panR = Math.sin(pan * Math.PI / 2);
+  }
+  if (m.attack || m.velattack) v.attackInc = 1 / Math.max(1, (p.attack ?? 0.003) * (1 + (1 - (p.velocity ?? 1)) * (p.velattack ?? 0)) * sampleRate);
+  if (m.decay) v.decayMul = decayCoef(p.decay ?? 0.2, sampleRate);
+  if (m.release) v.releaseMul = decayCoef(p.release ?? 0.08, sampleRate);
+  if (m.sustain) v.sustain = p.sustain ?? 0.8;
+  if (m.fmdecay) v.fmMul = p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1;
+  if (m.fmh) v.fmInc = freq * (p.fmh ?? 2) / sampleRate;
+  if (m.glide) v.glideMul = Math.exp(-CONTROL / (Math.max(0.005, p.glide ?? 0) * 0.35 * sampleRate));
+  v.morph = p.morph ?? 0.5;
+  v.morphDepth = p.morphdepth ?? 0;
+  v.morphRate = (p.morphrate ?? 0.5) / sampleRate;
+  v.pw = p.pw ?? 0.5;
+  v.drive = p.drive ?? 0;
+  v.sub = p.sub ?? 0;
+  v.noise = p.noise ?? 0;
+  v.damping = p.damping ?? 0.18;
+  v.vibrato = p.vibrato ?? 0;
+  v.vibInc = ((p.vibrate ?? 5.5) * CONTROL) / sampleRate;
+  v.level = SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1);
+}
+
+function modulate(v) {
+  const { p, sampleRate, age, expression, routes, layer } = v;
+  const seconds = age / sampleRate;
+  const fraction = Math.min(1, age / v.gate);
+  const vel = p.velocity ?? 1;
+  const pressure = automationValue(expression?.pressure, fraction, 1);
+  let pitch = automationValue(expression?.bend, fraction, 0) + (p.drift ?? 0) * Math.sin(3.17 * seconds + v.noteTime * 7.7) * 0.3;
+  if (layer.motion?.tune) pitch += p.tune ?? 0;
+  let filter = automationValue(expression?.brightness, fraction, 0) + (vel - 1) * (p.velcut ?? 0);
+  let morph = (vel - 1) * (p.velmorph ?? 0);
+  let amp = pressure;
+  let pan = 0;
+  let blend = p.blend ?? 0;
+  let fm = p.fm ?? 0;
+  if (routes) {
+    const attack = p.modattack ?? 0.01;
+    const sustain = p.modsustain ?? 0;
+    const held = Math.min(seconds, v.gate / sampleRate);
+    const envelope = (held < attack ? held / attack : sustain + (1 - sustain) * Math.exp(-6.9 * (held - attack) / (p.moddecay ?? 0.4)))
+      * Math.exp(-6.9 * (seconds - held) / (p.modrelease ?? 0.1));
+    for (const route of routes) {
+      const x = route.amount * (route.source === 'envelope' ? envelope : route.source === 'velocity' ? vel :
+        route.source === 'lfo' ? Math.sin(TWO_PI * seconds * (p.modrate ?? 1)) : route.source === 'key' ? v.key : pressure);
+      if (route.target === 'pitch') pitch += x * 12;
+      if (route.target === 'filter') filter += x * 6;
+      if (route.target === 'amp') amp *= Math.max(0, 1 + x);
+      if (route.target === 'morph') morph += x;
+      if (route.target === 'blend') blend += x;
+      if (route.target === 'pan') pan += x;
+      if (route.target === 'fm') fm += x * 10;
+    }
+  }
+  v.balance = clamp(pan, -1, 1);
+  v.blend = clamp(blend, 0, 1);
+  v.fm = clamp(fm, 0, 30);
+  v.modMorph = clamp(v.modMorph + morph, -1, 1);
+  v.modAmp *= clamp(amp, 0, 4);
+  v.pitch *= 2 ** (clamp(pitch, -72, 72) / 12);
+  return clamp(filter, -12, 12);
+}
+
+function filterSample(state, input, mode) {
+  const low = runSvf(state, input);
+  if (mode === 'band') return state.band;
+  if (mode === 'high') return state.high;
+  if (mode === 'notch') return low + state.high;
+  return low;
+}
+
+function cycle(data, t) {
+  const at = t * data.length;
+  const i = Math.floor(at);
+  return data[i] + (data[(i + 1) % data.length] - data[i]) * (at - i);
+}
+
+function readSlice(v, position) {
+  const { pcm, sample } = v.layer;
+  const start = Math.floor(sample.start * pcm.length);
+  const end = Math.ceil(sample.end * pcm.length);
+  if (position < 0 || position >= end - start) return 0;
+  const at = sample.reverse ? Math.max(start, end - 1 - position) : start + position;
+  const i = Math.floor(at);
+  return pcm[i] + (pcm[Math.min(end - 1, i + 1)] - pcm[i]) * (at - i);
+}
+
+// Two overlapping Hann windows decouple playback speed from grain pitch.
+function sampled(v) {
+  const { stretch, grain } = v.layer.sample;
+  const rate = v.rate * v.pitch;
+  if (grain === 0 && stretch === 1) {
+    const value = readSlice(v, v.cursor);
+    v.cursor += rate;
+    return value;
+  }
+  const size = Math.max(32, Math.round((grain || 0.08) * v.sampleRate / 2)) * 2;
+  const phase = v.age % size;
+  const other = (phase + size / 2) % size;
+  const weight = 0.5 - 0.5 * Math.cos(TWO_PI * phase / size);
+  const speed = 48000 / v.sampleRate / stretch;
+  return weight * readSlice(v, (v.age - phase) * speed + phase * rate)
+    + (1 - weight) * readSlice(v, (v.age - other) * speed + other * rate);
+}
+
+export const busValue = (setting, bars, fallback) => (
+  setting === undefined ? fallback : typeof setting === 'number' ? setting : setting.points ? automationValue(setting, bars, busValue(setting.base, bars, fallback)) : signalValue(setting, bars)
 );
 
 // A state-variable filter (Simper's trapezoidal form): stable when swept fast.
@@ -133,12 +287,105 @@ function pluck(model, damping) {
   return current;
 }
 
+// A mallet impulse excites a finite set of damped normal modes. Strike position
+// suppresses modes at their nodes. Rotations preserve phase during pitch bends.
+const MODE_RATIOS = {
+  metal: [1, 1.47, 2.09, 2.56, 3.74, 4.19, 5.43, 6.79],
+  wood: [1, 2.76, 5.4, 8.93, 13.34, 18.64],
+  glass: [1, 2.32, 4.25, 6.63, 9.38, 12.56],
+  skin: [1, 1.59, 2.14, 2.3, 2.65, 2.92, 3.16, 3.5],
+};
+
+function makeModes(p, skipSeconds, step, rate) {
+  const hard = p.hardness ?? 0.6;
+  return MODE_RATIOS[p.material ?? 'metal'].map((ratio, i) => {
+    const partial = i + 1 + (ratio - i - 1) * (p.inharmonic ?? 1);
+    const time = (p.ringtime ?? 1.4) / (1 + i * (0.65 - hard * 0.55));
+    const gain = Math.sin(Math.PI * (i + 1) * (p.strike ?? 0.32)) * (0.25 + hard * 0.62) ** i;
+    const amplitude = gain * Math.exp(-6.9078 * skipSeconds / time);
+    const phase = TWO_PI * step * partial * skipSeconds * rate;
+    return { partial, decay: decayCoef(time, rate), re: amplitude * Math.cos(phase), im: amplitude * Math.sin(phase), step: 0, cos: 0, sin: 0 };
+  });
+}
+
+function strikeModes(modes, step) {
+  let out = 0;
+  for (const mode of modes) {
+    const rate = step * mode.partial;
+    if (mode.step !== rate) {
+      mode.step = rate;
+      mode.cos = Math.cos(TWO_PI * rate) * mode.decay;
+      mode.sin = Math.sin(TWO_PI * rate) * mode.decay;
+    }
+    const real = mode.re * mode.cos - mode.im * mode.sin;
+    mode.im = mode.im * mode.cos + mode.re * mode.sin;
+    mode.re = real;
+    if (rate < 0.48) out += mode.im * Math.min(1, (0.48 - rate) * 25);
+  }
+  return out * 0.72;
+}
+
+// Fractional-delay bore. A low-pass reflection and a nonlinear reed sustain
+// a pressure wave. The glottal pulse and turbulence feed the same resonator.
+function reedSample(v, phase, step) {
+  const reed = v.reed;
+  const { line, head } = reed;
+  const bore = v.p.bore ?? 0.5;
+  const breath = v.p.breath ?? 0.24;
+  const loss = 0.25 + bore * 0.7;
+  const delay = clamp(1 / step - (1 - loss) / loss, 2, line.length - 2);
+  const pos = (head - delay + line.length) % line.length;
+  const i = Math.floor(pos);
+  const back = line[i] + (line[(i + 1) % line.length] - line[i]) * (pos - i);
+  reed.reflection += (back - reed.reflection) * loss;
+  v.rng = (Math.imul(v.rng, 1664525) + 1013904223) >>> 0;
+  const turbulence = (v.rng / 2147483648 - 1) * breath * 0.42;
+  const air = Math.sin(TWO_PI * phase) * 0.22 + turbulence;
+  const pressure = Math.tanh(air + reed.reflection * (0.87 + 0.22 * bore));
+  line[head] = pressure;
+  reed.head = (head + 1) % line.length;
+  return pressure + turbulence * 0.32;
+}
+
+// Noise center, noise level, voicing and resonant center respectively.
+// Plosives close the voiced path before a brief burst, nasals keep pitch.
+const CONSONANT_SHAPES = {
+  s: [6900, 1.4, 0, 0], sh: [3200, 1.35, 0, 0], f: [4900, 0.82, 0, 0],
+  h: [1500, 0.7, 0.18, 0], z: [5600, 0.87, 0.35, 0], ch: [3600, 1.48, 0, 0],
+  t: [5700, 1.8, 0, 0], k: [2200, 1.72, 0, 0], p: [850, 2, 0, 0],
+  m: [800, 0.04, 0.07, 250], n: [1700, 0.08, 0.1, 340], l: [1650, 0.05, 0.35, 460],
+  r: [1500, 0.13, 0.3, 1150], w: [800, 0.07, 0.35, 370],
+};
+
+function makeConsonant(name, rate) {
+  const shape = CONSONANT_SHAPES[name];
+  if (!shape) return null;
+  const [freq, hiss, voiced, resonance] = shape;
+  const noise = makeSvf();
+  const formant = makeSvf();
+  tuneSvf(noise, freq, 1.3, rate);
+  tuneSvf(formant, resonance || freq, 3, rate);
+  return { noise, formant, hiss, voiced, resonance, burst: ['t', 'k', 'p', 'ch'].includes(name) };
+}
+
+function articulate(v, state, progress, excitation) {
+  v.rng = (Math.imul(v.rng, 1664525) + 1013904223) >>> 0;
+  runSvf(state.noise, v.rng / 2147483648 - 1);
+  const envelope = state.burst ? (progress < 0.23 ? 0 : Math.exp(-7 * (progress - 0.23))) : Math.sin(Math.PI * progress);
+  let sound = state.noise.band * state.hiss * envelope;
+  if (state.resonance) {
+    runSvf(state.formant, excitation);
+    sound += state.formant.band * 0.39;
+  }
+  return sound * (v.p.consonantgain ?? 1);
+}
+
 function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   const p = note.p || {};
   const sound = note.s;
   const supersaw = sound === 'supersaw';
   const wave = supersaw ? 'sawtooth' : sound;
-  const unison = Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
+  const unison = layer.sample || wave === 'reed' ? 1 : Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
   const detune = p.detune ?? (supersaw ? 0.22 : unison > 1 ? 0.12 : 0);
   const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
   const pan = p.pan ?? 0.5;
@@ -159,13 +406,24 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     gainL[u] = Math.cos(position * Math.PI * 0.5) * norm;
     gainR[u] = Math.sin(position * Math.PI * 0.5) * norm;
   }
-  const attack = p.attack ?? 0.003;
+  const attack = (p.attack ?? 0.003) * (1 + (1 - (p.velocity ?? 1)) * (p.velattack ?? 0));
   const sustain = p.sustain ?? 0.8;
-  const lpf = p.lpf ?? (p.lfofilter || p.envfilter ? 1500 : null);
+  const motion = layer.motion;
+  const modFilter = p.lfofilter || p.envfilter || p.velcut || note.expression?.brightness || layer.routes?.some((r) => r.target === 'filter');
+  const lpf = p.lpf ?? (modFilter || motion?.velcut || motion?.lfofilter || motion?.envfilter ? 1500 :
+    motion?.lpf || ['high', 'band', 'notch'].includes(p.ftype) ? 20000 : null);
   const ladder = p.ftype === 'ladder';
-  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq ? layer.lastFreq / freq : 1;
+  const linked = p.articulation === 'legato' && layer.lastEnd >= note.t - 1e-6;
+  const previous = layer.voices.at(-1);
+  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq && (p.articulation !== 'legato' || linked) ? layer.lastFreq / freq : 1;
   layer.lastFreq = freq;
+  layer.lastEnd = note.t + note.d;
   const voice = {
+    p, base: note.original ?? {}, layer, routes: layer.routes, expression: note.expression, key: (note.n ?? 60) / 127,
+    extended: p.scoop || layer.motion || layer.routes || note.expression || p.drift || p.velcut || p.velmorph,
+    freq, balance: 0, blend: p.blend ?? 0, second: new Float64Array(unison), feedback: 0,
+    rate: layer.sample ? 48000 / sampleRate * 2 ** (((note.n ?? 60) - layer.sample.root) / 12) : 1,
+    cursor: 0, secondary: p.cutoff2 || p.filter2 || p.resonate || motion?.cutoff2 || motion?.resonate ? [makeSvf(), makeSvf()] : null,
     kind: 'synth', wave, unison, inc, phase, gainL, gainR, delay, noteTime: note.t,
     level: SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1),
     stage: 0, env: 0, age: 0,
@@ -180,13 +438,16 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     fenvMul: decayCoef(p.lpdecay ?? 0.2, sampleRate) ** CONTROL,
     filters: lpf === null ? null : ladder ? [makeSvf(), makeSvf(), makeSvf(), makeSvf()] : [makeSvf(), makeSvf()],
     ladder,
-    hpf: p.hpf ?? null, hpFilters: p.hpf ? [makeSvf(), makeSvf()] : null,
+    hpf: p.hpf ?? null, hpFilters: p.hpf || motion?.hpf ? [makeSvf(), makeSvf()] : null,
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
     noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
+    modes: wave === 'modal' ? Array.from(inc, (step) => makeModes(p, skipSeconds, step, sampleRate)) : null,
+    reed: wave === 'reed' ? { line: new Float32Array(Math.ceil(sampleRate / 8) + 2), reflection: 0, head: 0 } : null,
+    initial: makeConsonant(p.onset, sampleRate), final: makeConsonant(p.coda, sampleRate),
     strings: wave === 'string' ? Array.from(inc, (step) => stringModel(1 / step, next)) : null,
     damping: p.damping ?? 0.18,
-    mod: p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
+    mod: motion || p.lfofilter || p.lfopitch || p.lfomorph || p.lfoamp || p.envpitch || p.envmorph || p.envfilter ? p : null,
     modAmp: 1, modMorph: 0,
     morph: p.morph ?? 0.5, morphDepth: p.morphdepth ?? 0, morphRate: (p.morphrate ?? 0.5) / sampleRate,
     pw: p.pw ?? 0.5,
@@ -199,7 +460,14 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     vibrato: p.vibrato ?? 0, vibPhase: 0, vibInc: ((p.vibrate ?? 5.5) * CONTROL) / sampleRate,
     control: 0, sampleRate,
   };
-  if (voice.hpFilters) for (const svf of voice.hpFilters) tuneSvf(svf, voice.hpf, 0.707, sampleRate);
+  if (voice.secondary) for (const svf of voice.secondary) tuneSvf(svf, p.cutoff2 ?? freq, p.resonance2 ?? (p.resonate ? 15 : 0.707), sampleRate);
+  if (previous?.kind === 'synth' && (linked || p.articulation === 'mono')) {
+    if (linked) voice.env = previous.env;
+    previous.gate = previous.age + Math.max(1, delay - previous.delay);
+    previous.releaseMul = decayCoef(0.008, sampleRate);
+  }
+  voice.cursor = skipSeconds * sampleRate * voice.rate;
+  if (voice.hpf) for (const svf of voice.hpFilters) tuneSvf(svf, voice.hpf, 0.707, sampleRate);
   if (voice.vowelFilters) voice.vowelFilters.forEach((svf, index) => tuneSvf(svf, voice.vowel[index], 9, sampleRate));
   if (skipSeconds > 0) {
     // A held note joined part-way (after a seek): start in its sustain.
@@ -216,6 +484,24 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
   return voice;
 }
 
+// The pitch transient is independent of the amplitude envelope and previous note.
+function scoopRatio(p, seconds) {
+  const left = Math.max(0, 1 - seconds / (p.scooptime ?? 0.16));
+  return 2 ** (p.scoop * left * left / 12);
+}
+
+function moveFormants(voice) {
+  const { p, sampleRate, vowel, vowelFilters } = voice;
+  const target = VOWEL_FORMANTS[p.vowelto] ?? vowel;
+  const t = Math.min(1, voice.age / (sampleRate * (p.voweltime ?? 0.25)));
+  const amount = t * t * (3 - 2 * t);
+  const scale = 2 ** ((p.throat ?? 0) / 12);
+  for (let i = 0; i < 3; i += 1) {
+    const freq = vowel[i] * (target[i] / vowel[i]) ** amount;
+    tuneSvf(vowelFilters[i], freq * scale, 9, sampleRate);
+  }
+}
+
 function renderSynthVoice(voice, left, right, frames) {
   let index = 0;
   if (voice.delay > 0) {
@@ -225,6 +511,7 @@ function renderSynthVoice(voice, left, right, frames) {
   }
   const { wave, unison, inc, phase, gainL, gainR, sampleRate } = voice;
   const filters = voice.filters;
+  if (voice.layer.motion) followMotion(voice);
   for (; index < frames; index += 1) {
     if (voice.control === 0) {
       voice.control = CONTROL;
@@ -233,6 +520,8 @@ function renderSynthVoice(voice, left, right, frames) {
         if (Math.abs(voice.glide - 1) < 1e-4) voice.glide = 1;
       }
       let pitch = voice.glide;
+      if (voice.p.scoop) pitch *= scoopRatio(voice.p, voice.age / sampleRate);
+      if (voice.vowelFilters && (voice.p.vowelto || voice.p.throat || voice.layer.motion?.throat)) moveFormants(voice);
       if (voice.vibrato > 0) {
         voice.vibPhase += voice.vibInc;
         const fade = Math.min(1, voice.age / (0.25 * sampleRate));
@@ -248,6 +537,10 @@ function renderSynthVoice(voice, left, right, frames) {
         voice.modAmp = 1 - Math.abs(mod.lfoamp ?? 0) * 0.5 + lfo * (mod.lfoamp ?? 0) * 0.5;
       }
       voice.pitch = pitch;
+      if (voice.extended) {
+        if (!mod) { voice.modMorph = 0; voice.modAmp = 1; }
+        cutoffShift += modulate(voice);
+      }
       if (filters) {
         if (voice.fenvRising) {
           voice.fenv += voice.fenvInc;
@@ -279,12 +572,17 @@ function renderSynthVoice(voice, left, right, frames) {
     let l = 0;
     let r = 0;
     for (let u = 0; u < unison; u += 1) {
-      const dt = inc[u] * pitch;
+      const dt = voice.extended ? Math.min(0.49, inc[u] * pitch) : inc[u] * pitch;
       let t = phase[u] + dt;
-      if (t >= 1) t -= 1;
+      const wrapped = t >= 1;
+      if (wrapped) t -= Math.floor(t);
       phase[u] = t;
       let sample;
-      if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
+      if (voice.layer.sample) sample = u === 0 ? sampled(voice) : 0;
+      else if (voice.layer.table) sample = cycle(voice.layer.table, t);
+      else if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
+      else if (voice.modes) sample = strikeModes(voice.modes[u], dt);
+      else if (voice.reed) sample = reedSample(voice, t, dt);
       else if (wave === 'string') sample = pluck(voice.strings[u], voice.damping);
       else if (wave === 'wavetable') {
         const morph = voice.morphDepth ? voice.morph + voice.morphDepth * Math.sin(TWO_PI * voice.age * voice.morphRate) : voice.morph;
@@ -307,11 +605,23 @@ function renderSynthVoice(voice, left, right, frames) {
       } else if (voice.fm > 0) {
         if (u === 0) {
           voice.fmPhase += voice.fmInc * pitch;
-          if (voice.fmPhase >= 1) voice.fmPhase -= 1;
+          if (voice.fmPhase >= 1) voice.fmPhase %= 1;
           voice.fmEnv *= voice.fmMul;
         }
-        sample = Math.sin(t * TWO_PI + voice.fm * voice.fmEnv * Math.sin(voice.fmPhase * TWO_PI));
+        voice.feedback = Math.sin(voice.fmPhase * TWO_PI + voice.feedback * (voice.p.fmfeedback ?? 0) * 3);
+        sample = Math.sin(t * TWO_PI + voice.fm * voice.fmEnv * voice.feedback);
       } else sample = Math.sin(t * TWO_PI);
+      const p = voice.p;
+      if (voice.blend || p.ring) {
+        const step = Math.min(0.49, dt * 2 ** ((p.interval ?? 0) / 12));
+        let b = (voice.second[u] + step) % 1;
+        if (wrapped && p.sync) b *= 1 - p.sync;
+        voice.second[u] = b;
+        const osc = p.osc2 === 'sawtooth' ? 2 * b - 1 - polyBlep(b, step) :
+          p.osc2 === 'triangle' ? 1 - 4 * Math.abs(b - 0.5) : p.osc2 === 'square' ?
+            (b < 0.5 ? 1 : -1) + polyBlep(b, step) - polyBlep((b + 0.5) % 1, step) : Math.sin(TWO_PI * b);
+        sample += (osc - sample) * voice.blend + sample * (osc - 1) * (p.ring ?? 0);
+      }
       l += sample * gainL[u];
       r += sample * gainR[u];
     }
@@ -326,11 +636,20 @@ function renderSynthVoice(voice, left, right, frames) {
       const hiss = (voice.rng / 2147483648 - 1) * voice.noise;
       l += hiss * voice.panL; r += hiss * voice.panR;
     }
+    const dryL = l;
+    const dryR = r;
     if (filters) {
-      l = runSvf(filters[0], l); r = runSvf(filters[1], r);
+      l = filterSample(filters[0], l, voice.p.ftype); r = filterSample(filters[1], r, voice.p.ftype);
       if (voice.ladder) { l = runSvf(filters[2], l); r = runSvf(filters[3], r); }
     }
-    if (voice.hpFilters) {
+    if (voice.secondary && (voice.p.cutoff2 || voice.p.filter2 || voice.p.resonate)) {
+      const parallel = voice.p.parallel ?? 0;
+      const mode = voice.p.resonate ? 'band' : voice.p.filter2;
+      const wet = voice.p.resonate ?? (1 - parallel * 0.5);
+      l += (filterSample(voice.secondary[0], l + (dryL - l) * parallel, mode) - l) * wet;
+      r += (filterSample(voice.secondary[1], r + (dryR - r) * parallel, mode) - r) * wet;
+    }
+    if (voice.hpFilters && voice.p.hpf) {
       runSvf(voice.hpFilters[0], l); l = voice.hpFilters[0].high;
       runSvf(voice.hpFilters[1], r); r = voice.hpFilters[1].high;
     }
@@ -340,14 +659,28 @@ function renderSynthVoice(voice, left, right, frames) {
       for (let f = 0; f < 3; f += 1) { runSvf(voice.vowelFilters[f], mid); formed += voice.vowelFilters[f].band * (f === 0 ? 1 : f === 1 ? 0.7 : 0.35); }
       l = formed * voice.panL * 0.6; r = formed * voice.panR * 0.6;
     }
+    if (voice.initial || voice.final) {
+      const span = Math.min(voice.gate * 0.4, (voice.p.consonant ?? 0.075) * sampleRate);
+      const opening = voice.age < span;
+      const closing = voice.age > voice.gate - span;
+      const state = opening ? voice.initial : closing ? voice.final : null;
+      if (state) {
+        const progress = clamp((opening ? voice.age : voice.age - voice.gate + span) / span, 0, 1);
+        const mix = Math.min(1, (opening ? 1 - progress : progress) * 3);
+        const sound = articulate(voice, state, progress, (dryL + dryR) * 0.5) * mix;
+        const voiced = 1 - mix * (1 - state.voiced);
+        l = l * voiced + sound * voice.panL;
+        r = r * voiced + sound * voice.panR;
+      }
+    }
     if (voice.drive > 0) {
       const amount = 1 + voice.drive * 7;
       const makeup = 1 / Math.tanh(amount * 0.6);
       l = Math.tanh(l * amount) * makeup * 0.6; r = Math.tanh(r * amount) * makeup * 0.6;
     }
     const amp = voice.env * voice.env * voice.level * voice.modAmp;
-    left[index] += l * amp;
-    right[index] += r * amp;
+    left[index] += l * amp * (1 - Math.max(0, voice.balance));
+    right[index] += r * amp * (1 + Math.min(0, voice.balance));
   }
   return true;
 }
@@ -363,7 +696,7 @@ function makeDrumVoice(note, sampleRate, delay) {
     kick: 0.45, snare: 0.22, clap: 0.28, hat: 0.05, openhat: 0.38, rim: 0.04, tom: 0.35, crash: 1.7, ride: 0.7, cowbell: 0.3, shaker: 0.07,
   };
   const voice = {
-    kind: 'drum', sound: note.s, delay, tune, sampleRate, noteTime: note.t,
+    p, kind: 'drum', sound: note.s, delay, tune, sampleRate, noteTime: note.t,
     level: (p.gain ?? 1) * (p.velocity ?? 1),
     panL: Math.cos(pan * Math.PI * 0.5) * 1.414, panR: Math.sin(pan * Math.PI * 0.5) * 1.414,
     age: 0, phase: 0, phase2: 0,
@@ -392,10 +725,11 @@ function renderDrumVoice(voice, left, right, frames) {
     index = voice.delay;
     voice.delay = 0;
   }
-  const { sound, sampleRate, tune } = voice;
+  const { sound, sampleRate } = voice;
   const dt = 1 / sampleRate;
   for (; index < frames; index += 1) {
     const t = voice.age * dt;
+    const tune = voice.p.scoop ? voice.tune * scoopRatio(voice.p, t) : voice.tune;
     voice.age += 1;
     voice.amp *= voice.ampMul;
     voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
@@ -457,12 +791,132 @@ function renderDrumVoice(voice, left, right, frames) {
 // ---------------------------------------------------------------------------
 // Part bus effects and the shared reverb.
 
+// The carrier keeps its stereo image. Each analysis band follows the absolute
+// modulator level and applies its envelope to the matching synthesis band.
+function makeVocoder(input, rate) {
+  const tuned = (freq, q) => {
+    const filter = makeSvf();
+    tuneSvf(filter, freq, q, rate);
+    return filter;
+  };
+  const bands = Array.from({ length: 16 }, (_, i) => {
+    const hz = 95 * (Math.min(rate * 0.41, 8400) / 95) ** (i / 15);
+    return { analysis: tuned(hz, 3.4), left: tuned(hz, 3.4), right: tuned(hz, 3.4), envelope: 0 };
+  });
+  return { input, bands, air: tuned(4700, 0.707) };
+}
+
+function vocodeBlock(layer, frames, bars, rate) {
+  const { input, bands, air } = layer.vocoder;
+  const { left, right, bus } = layer;
+  const wet = busValue(bus.vocoder, bars, 1);
+  const attack = 1 - Math.exp(-1 / (rate * busValue(bus.vocattack, bars, 0.006)));
+  const release = 1 - Math.exp(-1 / (rate * busValue(bus.vocrelease, bars, 0.067)));
+  const sibilance = busValue(bus.vocair, bars, 0);
+  for (let i = 0; i < frames; i += 1) {
+    runSvf(air, input[i]);
+    let l = air.high * sibilance;
+    let r = l;
+    for (const band of bands) {
+      runSvf(band.analysis, input[i]);
+      const value = Math.abs(band.analysis.band);
+      band.envelope += (value - band.envelope) * (value > band.envelope ? attack : release);
+      runSvf(band.left, left[i]);
+      runSvf(band.right, right[i]);
+      // Normalize the resonant synthesis peak before summing overlapping bands.
+      const gain = Math.min(3.5, band.envelope * 10) / 3.4;
+      l += band.left.band * gain;
+      r += band.right.band * gain;
+    }
+    left[i] += (l - left[i]) * wet;
+    right[i] += (r - right[i]) * wet;
+  }
+}
+
+const BAND_KEYS = ['low', 'mid', 'high'];
+const usesBands = (bus) => BAND_KEYS.some((key) => bus[key + 'width'] !== undefined || bus[key + 'drive'] !== undefined);
+function makeBands(bus) {
+  if (!usesBands(bus)) return null;
+  return {
+    lowL: 0, lowR: 0, bodyL: 0, bodyR: 0, follower: 0, phase: 0,
+    bands: BAND_KEYS.map((key) => ({ widthKey: key + 'width', driveKey: key + 'drive', prevL: 0, prevR: 0 })),
+  };
+}
+
+// Evaluate at the midpoint as well as the sample, removing the offset of
+// the biased transfer curve so an undriven band always stays silent.
+function colorBand(band, left, right, voltage, bias, zero) {
+  const side = (left - right) * 0.5 * (band.width - 1);
+  left += side;
+  right -= side;
+  const amount = band.amount;
+  band.l = left;
+  band.r = right;
+  if (amount > 0) {
+    const drive = 1 + voltage * amount;
+    const trim = 0.5 / Math.sqrt(drive);
+    const l = Math.tanh(left * drive + bias) + Math.tanh((left + band.prevL) * 0.5 * drive + bias);
+    const r = Math.tanh(right * drive + bias) + Math.tanh((right + band.prevR) * 0.5 * drive + bias);
+    band.l += amount * ((l - zero) * trim - left);
+    band.r += amount * ((r - zero) * trim - right);
+  }
+  band.prevL = left;
+  band.prevR = right;
+}
+
+function processBands(layer, frames, bars, rate) {
+  const { left, right, bus, color } = layer;
+  const [low, mid, high] = color.bands;
+  for (const band of color.bands) {
+    band.width = busValue(bus[band.widthKey], bars, 1);
+    band.amount = busValue(bus[band.driveKey], bars, 0);
+  }
+  const pole = (freq) => 1 - Math.exp(-TWO_PI * Math.min(freq, 0.45 * rate) / rate);
+  const bass = pole(busValue(bus.lowcross, bars, 180));
+  const top = pole(busValue(bus.highcross, bars, 3200));
+  const sag = busValue(bus.sag, bars, 0);
+  const wander = busValue(bus.wander, bars, 0);
+  const motion = wander * (Math.sin(color.phase) + 0.37 * Math.sin(color.phase * 4.71));
+  color.phase += TWO_PI * 0.37 * frames / rate;
+  const bias = busValue(bus.bias, bars, 0) * 0.78 + motion * 0.26;
+  const zero = 2 * Math.tanh(bias);
+  const attack = 1 - Math.exp(-1 / (rate * 0.008));
+  const release = 1 - Math.exp(-1 / (rate * 0.21));
+  for (let i = 0; i < frames; i += 1) {
+    const l = left[i];
+    const r = right[i];
+    const size = Math.max(Math.abs(l), Math.abs(r));
+    color.follower += (size - color.follower) * (size > color.follower ? attack : release);
+    const voltage = (15 + motion * 3) / (1 + sag * 6 * color.follower);
+    // Subtract the two low passes to form a complementary mid band.
+    color.lowL += bass * (l - color.lowL);
+    color.lowR += bass * (r - color.lowR);
+    color.bodyL += top * (l - color.bodyL);
+    color.bodyR += top * (r - color.bodyR);
+    colorBand(low, color.lowL, color.lowR, voltage, bias, zero);
+    colorBand(mid, color.bodyL - color.lowL, color.bodyR - color.lowR, voltage, bias, zero);
+    colorBand(high, l - color.bodyL, r - color.bodyR, voltage, bias, zero);
+    left[i] = low.l + mid.l + high.l;
+    right[i] = low.r + mid.r + high.r;
+  }
+}
+
+const makeDelay = (sampleRate) => ({
+  left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
+  write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
+});
+
 function makeLayer(spec, sampleRate) {
   const bus = spec.bus || {};
+  if (spec.sample && !spec.pcm?.length) throw new Error('Relink the local sample before playing.');
+
   const times = new Float64Array(spec.notes.length);
   spec.notes.forEach((note, index) => { times[index] = note.t; });
   const layer = {
-    notes: spec.notes, times, next: 0, voices: [], bus, lastFreq: 0,
+    sample: spec.sample, pcm: spec.pcm, routes: spec.routes, table: spec.table, motion: spec.motion, motionKeys: Object.keys(spec.motion ?? {}), bar: 0,
+    color: makeBands(bus),
+    eq: bus.eqgain === undefined ? null : [makeSvf(), makeSvf()], detector: 0,
+    notes: spec.notes, times, next: 0, voices: [], bus, originalBus: bus, lastFreq: 0,
     left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
     lp: bus.buslpf === undefined && bus.evolve === undefined ? null : [makeSvf(), makeSvf()],
     hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
@@ -470,10 +924,7 @@ function makeLayer(spec, sampleRate) {
     chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
     wow: bus.wow ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
     coarse: bus.coarse === undefined ? null : { count: 0, holdL: 0, holdR: 0 },
-    delay: bus.delay ? {
-      left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
-      write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
-    } : null,
+    delay: bus.delay ? makeDelay(sampleRate) : null,
     duckEnv: 0, duckAttack: 0, duckTrack: -1,
     cut: Math.round(typeof bus.cut === 'number' ? bus.cut : 0),
     transient: bus.transient === undefined ? null : { fast: 0, slow: 0 },
@@ -483,6 +934,7 @@ function makeLayer(spec, sampleRate) {
 
 function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
   const { left, right, bus } = layer;
+  if (layer.vocoder) vocodeBlock(layer, frames, bars, sampleRate);
   const depth = busValue(bus.evolve, bars, 0);
   const drift = depth ? depth * (Math.sin(layer.driftPhase + elapsedBars * layer.driftRate) + 1) * 0.5 : 0;
   if (layer.hp) {
@@ -579,6 +1031,7 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
       left[i] *= gain; right[i] *= gain;
     }
   }
+  if (layer.color) processBands(layer, frames, bars, sampleRate);
   const saturate = busValue(bus.saturate, bars, 0);
   if (saturate > 0) {
     // Driven into a soft clipper, then turned back down so more grit is not simply more level.
@@ -635,6 +1088,37 @@ function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars) {
       left[i] += echoL; right[i] += echoR;
     }
   }
+  if (layer.eq) {
+    const center = busValue(bus.eqfreq, bars, 1000);
+    const q = busValue(bus.eqq, bars, 1);
+    const gain = (10 ** (busValue(bus.eqgain, bars, 0) / 20) - 1) / q;
+    const [a, b] = layer.eq;
+    tuneSvf(a, center, q, sampleRate);
+    tuneSvf(b, center, q, sampleRate);
+    for (let i = 0; i < frames; i += 1) {
+      runSvf(a, left[i]); runSvf(b, right[i]);
+      left[i] += gain * a.band;
+      right[i] += gain * b.band;
+    }
+  }
+  if (bus.ratio !== undefined || bus.width !== undefined || bus.midgain !== undefined || bus.makeup !== undefined) {
+    const width = busValue(bus.width, bars, 1);
+    const midGain = 10 ** (busValue(bus.midgain, bars, 0) / 20);
+    const attack = 1 - Math.exp(-1 / (busValue(bus.compattack, bars, 0.01) * sampleRate));
+    const release = 1 - Math.exp(-1 / (busValue(bus.comprelease, bars, 0.15) * sampleRate));
+    const slope = 1 / busValue(bus.ratio, bars, 1) - 1;
+    const threshold = 10 ** (busValue(bus.threshold, bars, -18) / 20);
+    const makeup = 10 ** (busValue(bus.makeup, bars, 0) / 20);
+    for (let i = 0; i < frames; i += 1) {
+      const mid = (left[i] + right[i]) * 0.5 * midGain;
+      const side = (left[i] - right[i]) * 0.5 * width;
+      const peak = Math.abs(mid) + Math.abs(side);
+      layer.detector += (peak - layer.detector) * (peak > layer.detector ? attack : release);
+      const gain = makeup * (layer.detector > threshold ? (layer.detector / threshold) ** slope : 1);
+      left[i] = (mid + side) * gain;
+      right[i] = (mid - side) * gain;
+    }
+  }
   if (bus.volume !== undefined || bus.evolve !== undefined) {
     const gain = busValue(bus.volume, bars, 1) * (1 - 0.7 * drift);
     for (let i = 0; i < frames; i += 1) {
@@ -648,14 +1132,14 @@ const REVERB_LINES = [1087, 1283, 1447, 1663, 1871, 2053, 2311, 2539];
 
 function makeReverb(room, sampleRate) {
   const scale = (sampleRate / 44100) * (0.7 + room.size * 0.7);
-  const seconds = 0.5 + room.size * 4.2;
+  const seconds = room.fade ?? (0.5 + room.size * 4.2);
   const lines = REVERB_LINES.map((length) => {
     const size = Math.max(8, Math.round(length * scale));
     return { buffer: new Float32Array(size), at: 0, gain: 10 ** ((-3 * size) / (seconds * sampleRate)), damp: 0 };
   });
   return {
     lines, damping: 0.15 + room.damp * 0.6,
-    pre: new Float32Array(Math.max(1, Math.round(0.018 * sampleRate))), preAt: 0,
+    pre: new Float32Array(Math.round((room.predelay ?? 0.018) * sampleRate)), preAt: 0,
     inL: new Float32Array(BLOCK), inR: new Float32Array(BLOCK), reads: new Float32Array(REVERB_LINES.length),
   };
 }
@@ -665,10 +1149,13 @@ function runReverb(reverb, outL, outR, frames) {
   const count = lines.length;
   for (let i = 0; i < frames; i += 1) {
     const dry = (reverb.inL[i] + reverb.inR[i]) * 0.5;
-    const input = pre[reverb.preAt];
-    pre[reverb.preAt] = dry;
-    reverb.preAt += 1;
-    if (reverb.preAt >= pre.length) reverb.preAt = 0;
+    let input = dry;
+    if (pre.length) {
+      input = pre[reverb.preAt];
+      pre[reverb.preAt] = dry;
+      reverb.preAt += 1;
+      if (reverb.preAt >= pre.length) reverb.preAt = 0;
+    }
     let sum = 0;
     for (let k = 0; k < count; k += 1) {
       const line = lines[k];
@@ -693,6 +1180,30 @@ function runReverb(reverb, outL, outR, frames) {
 
 // ---------------------------------------------------------------------------
 // The engine.
+
+// Four-times peak estimate with a Hann-windowed sinc. The limiter can use
+// its existing stereo lookahead as history, with no new audio latency.
+const PEAK_TAPS = [0.25, 0.5, 0.75].map((fraction) => {
+  const taps = Array.from({ length: 24 }, (_, i) => {
+    const x = Math.PI * (i - 11 - fraction);
+    return Math.sin(x) / x * (0.5 + 0.5 * Math.cos(x / 12));
+  });
+  const total = taps.reduce((a, b) => a + b, 0);
+  return taps.map((value) => value / total);
+});
+
+export function interpolatedPeak(samples, at, circular = false) {
+  let peak = 0;
+  for (const taps of PEAK_TAPS) {
+    let sum = 0;
+    for (let i = 0; i < taps.length; i += 1) {
+      const pos = at + i;
+      sum += taps[i] * (samples[circular && pos >= samples.length ? pos - samples.length : pos] ?? 0);
+    }
+    peak = Math.max(peak, Math.abs(sum));
+  }
+  return peak;
+}
 
 const lowerBound = (times, value) => {
   let low = 0;
@@ -722,6 +1233,8 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let range = null;
   let tracks;
   let reverb;
+  let hall;
+  let groups;
   let position = 0;
   let loopCount = 0;
   let elapsedBars = 0;
@@ -740,6 +1253,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let aheadAt = 0;
   let limiterEnv = 0;
   let limiterGain = 1;
+  let peakHold = 0;
   const limiterRelease = Math.exp(-1 / (0.12 * sampleRate));
   const DEFAULT_CEILING = 0.89;
   let ceiling = DEFAULT_CEILING;
@@ -766,7 +1280,13 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   const spawn = (layer, note, delay, skipSeconds) => {
     if (layer.cut > 0 && skipSeconds === 0) chokeGroup(layer.cut, note.t);
     if (layer.voices.length >= MAX_VOICES_PER_LAYER) layer.voices.shift();
-    if (DRUM_SOUNDS.has(note.s)) {
+    if (layer.motion) {
+      const p = { ...note.p };
+      const onset = musicalPosition(note.t);
+      for (const key of layer.motionKeys) p[key] = automationValue(layer.motion[key], onset, p[key]);
+      note = { ...note, p, original: note.p };
+    }
+    if (!layer.sample && !layer.table && DRUM_SOUNDS.has(note.s)) {
       if (skipSeconds > 0) return;
       if (note.s === 'hat') for (const voice of layer.voices) if (voice.kind === 'drum' && voice.sound === 'openhat') voice.choke = 0.994;
       layer.voices.push(makeDrumVoice(note, sampleRate, delay));
@@ -777,8 +1297,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     score = next;
     loopFrames = Math.max(BLOCK, Math.round(score.seconds * sampleRate));
     const names = score.tracks.map((track) => track.name);
+    groups = (score.groups ?? []).map((bus) => makeLayer({ bus, notes: [] }, sampleRate));
     tracks = score.tracks.map((track, trackIndex) => ({
-      name: track.name,
+      name: track.name, group: groups[track.group],
       intensity: typeof track.intensity === 'number' ? track.intensity : null,
       gain: 0,
       onset: -1,
@@ -793,14 +1314,25 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         return made;
       }),
     }));
-    for (const track of tracks) track.gain = targetGain(track);
+    for (const track of tracks) {
+      track.gain = targetGain(track);
+      for (const layer of track.layers) {
+        if (!layer.bus.vocodeBy) continue;
+        const source = tracks[names.indexOf(layer.bus.vocodeBy)];
+        source.modulator ??= new Float32Array(BLOCK);
+        layer.vocoder = makeVocoder(source.modulator, sampleRate);
+      }
+    }
+    peakHold = 0;
     ceiling = typeof score.master?.ceiling === 'number' ? Math.min(0.999, 10 ** (score.master.ceiling / 20)) : DEFAULT_CEILING;
     const comp = score.master?.compressor;
     compressor = comp ? {
       threshold: comp.threshold, slope: 1 - 1 / comp.ratio, knee: comp.knee, makeup: 10 ** (comp.makeup / 20),
       attack: 1 - Math.exp(-1 / (comp.attack * sampleRate)), release: 1 - Math.exp(-1 / (comp.release * sampleRate)),
     } : null;
-    if (!reverb) reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
+    hall = groups.some((g) => g.bus.hall) || tracks.some((t) => t.layers.some((l) => l.bus.hall))
+      ? makeReverb(score.hall ?? { size: 0.94, damp: 0.3 }, sampleRate) : null;
+    reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
     engine.trackPeaks = new Float32Array(tracks.length);
   };
 
@@ -845,7 +1377,30 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
     mixL.fill(0, 0, frames); mixR.fill(0, 0, frames);
     reverb.inL.fill(0, 0, frames); reverb.inR.fill(0, 0, frames);
-    // Pass 2: voices → part bus → track → mix.
+    if (hall) { hall.inL.fill(0); hall.inR.fill(0); }
+    for (const group of groups) { group.left.fill(0); group.right.fill(0); }
+    // Collect dry modulation before processing any buses. A source can
+    // appear after its carrier, be muted or feed multiple carriers.
+    for (const track of tracks) {
+      const input = track.modulator;
+      if (input) input.fill(0, 0, frames);
+      for (const layer of track.layers) {
+        layer.bar = bars;
+        const { left, right, voices } = layer;
+        left.fill(0, 0, frames); right.fill(0, 0, frames);
+        let kept = 0;
+        for (let v = 0; v < voices.length; v += 1) {
+          const voice = voices[v];
+          const alive = voice.kind === 'drum' ? renderDrumVoice(voice, left, right, frames) : renderSynthVoice(voice, left, right, frames);
+          if (alive) { voices[kept] = voice; kept += 1; }
+        }
+        voices.length = kept;
+        if (input) {
+          for (let i = 0; i < frames; i += 1) input[i] += (left[i] + right[i]) * 0.5;
+        }
+      }
+    }
+    // Pass 3: part bus → track → mix.
     for (let t = 0; t < tracks.length; t += 1) {
       const track = tracks[t];
       trackL.fill(0, 0, frames); trackR.fill(0, 0, frames);
@@ -856,19 +1411,13 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       const to = Math.abs(target - from) < 1e-4 ? target : from + (target - from) * Math.min(1, rate);
       track.gain = to;
       for (const layer of track.layers) {
-        const { left, right, voices } = layer;
-        left.fill(0, 0, frames); right.fill(0, 0, frames);
-        let kept = 0;
-        for (let v = 0; v < voices.length; v += 1) {
-          const voice = voices[v];
-          const alive = voice.kind === 'drum' ? renderDrumVoice(voice, left, right, frames) : renderSynthVoice(voice, left, right, frames);
-          if (alive) { voices[kept] = voice; kept += 1; }
-        }
-        voices.length = kept;
+        const { left, right } = layer;
         runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1, elapsedBars);
+        const aux = busValue(layer.bus.hall, bars, 0) * to;
         const send = busValue(layer.bus.room, bars, 0) * to;
         for (let i = 0; i < frames; i += 1) {
           trackL[i] += left[i]; trackR[i] += right[i];
+          if (aux > 0) { hall.inL[i] += left[i] * aux; hall.inR[i] += right[i] * aux; }
           if (send > 0) { reverb.inL[i] += left[i] * send; reverb.inR[i] += right[i] * send; }
         }
       }
@@ -880,12 +1429,25 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         const gain = from + slope * (i + 1);
         const l = trackL[i] * gain;
         const r = trackR[i] * gain;
-        mixL[i] += l; mixR[i] += r;
-        const size = l < 0 ? -l : l;
+        if (track.group) { track.group.left[i] += l; track.group.right[i] += r; }
+        else { mixL[i] += l; mixR[i] += r; }
+        const size = Math.max(Math.abs(l), Math.abs(r));
         if (size > peak) peak = size;
       }
       engine.trackPeaks[t] = peak;
     }
+    for (const group of groups) {
+      runBus(group, frames, bars, sampleRate, -1, elapsedBars);
+      for (let i = 0; i < frames; i += 1) {
+        const l = group.left[i];
+        const r = group.right[i];
+        mixL[i] += l; mixR[i] += r;
+        reverb.inL[i] += l * (group.bus.room ?? 0);
+        reverb.inR[i] += r * (group.bus.room ?? 0);
+        if (hall) { hall.inL[i] += l * (group.bus.hall ?? 0); hall.inR[i] += r * (group.bus.hall ?? 0); }
+      }
+    }
+    if (hall) runReverb(hall, mixL, mixR, frames);
     runReverb(reverb, mixL, mixR, frames);
     const masterGain = score.master?.gain ?? 1;
     for (let i = 0; i < frames; i += 1) {
@@ -902,7 +1464,15 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
         l *= gain; r *= gain;
       }
       const size = Math.max(l < 0 ? -l : l, r < 0 ? -r : r);
-      limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
+      if (score.master?.truePeak) {
+        const start = (aheadAt + LOOKAHEAD - 24) % LOOKAHEAD;
+        const detected = Math.max(size, interpolatedPeak(aheadL, start, true), interpolatedPeak(aheadR, start, true));
+        // Hold through the delayed transient, with 0.3 dB reconstruction margin.
+        const level = detected * 1.035142;
+        if (level >= limiterEnv) { limiterEnv = level; peakHold = LOOKAHEAD; }
+        else if (peakHold > 0) peakHold -= 1;
+        else limiterEnv *= limiterRelease;
+      } else limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
       const wanted = limiterEnv > ceiling ? ceiling / limiterEnv : 1;
       limiterGain += (wanted - limiterGain) * (wanted < limiterGain ? 0.2 : 0.002);
       const outL = aheadL[aheadAt] * limiterGain;
@@ -952,6 +1522,18 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   engine.loops = () => loopCount;
   engine.setIntensity = (value) => { intensity = clamp(Number(value) || 0, 0, 1); };
   engine.intensity = () => intensity;
+  // A monitor pass overlays the bus only. Keep voices, playback clock and
+  // effect tails running while a control moves, and never mutate the score.
+  engine.setRemix = (name, index, values) => {
+    const layer = tracks.find((track) => track.name === name)?.layers[index];
+    if (!layer) return;
+    const bus = values ? { ...layer.originalBus, ...values } : layer.originalBus;
+    layer.bus = bus;
+    if (bus.delay) layer.delay ??= makeDelay(sampleRate);
+    else if (bus.delay === undefined) layer.delay = null;
+    layer.color ??= makeBands(bus);
+    if (!values && !usesBands(bus)) layer.color = null;
+  };
   engine.setTrackLevel = (name, level) => {
     if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, clamp(level, 0, 2));
     else levels.delete(name);
@@ -975,15 +1557,20 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
  * `peaks[track]` holds `peakBuckets` min/max pairs over one loop (the lane
  * picture) when `peakBuckets` is set. `levels` maps track names to fader
  * levels; `onProgress(seconds)` reports as the render advances; `fadeOut`
- * fades the last so many seconds to silence.
+ * fades the last so many seconds to silence. Use output "wav" or "peaks"
+ * to skip allocating two full-length float channels for long arrangements.
  */
 export function renderSongSynth(score, {
-  sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
+  output = 'channels', sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
 } = {}) {
   const engine = createSongSynthEngine(score, sampleRate, { intensity, levels });
   const frames = Math.max(1, Math.round(seconds * sampleRate));
-  const left = new Float32Array(frames);
-  const right = new Float32Array(frames);
+  const wav = output === 'wav' ? wavView(frames, sampleRate) : null;
+  const left = output === 'channels' ? new Float32Array(frames) : null;
+  const right = output === 'channels' ? new Float32Array(frames) : null;
+  // A hard cut adds a discontinuity after the limiter. Taper the last two
+  // filter lengths for true-peak exports, even when no musical fade was set.
+  const fadeFrames = Math.min(frames, Math.max(score.master?.truePeak ? 48 : 0, Math.round(fadeOut * sampleRate)));
   const trackCount = score.tracks.length;
   const chunk = 4096;
   const taps = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(chunk)) : null;
@@ -994,8 +1581,14 @@ export function renderSongSynth(score, {
   for (let done = 0; done < frames; done += chunk) {
     const count = Math.min(chunk, frames - done);
     engine.process(blockL, blockR, count, taps);
-    left.set(blockL.subarray(0, count), done);
-    right.set(blockR.subarray(0, count), done);
+    for (let i = Math.max(0, frames - fadeFrames - done); i < count; i += 1) {
+      const gain = 0.5 - 0.5 * Math.cos((Math.PI * (frames - done - i)) / fadeFrames);
+      blockL[i] *= gain;
+      blockR[i] *= gain;
+    }
+    if (wav) writeSamples(wav, blockL, blockR, count, done);
+    left?.set(blockL.subarray(0, count), done);
+    right?.set(blockR.subarray(0, count), done);
     if (onProgress && (done / chunk) % 32 === 0) onProgress(done / sampleRate);
     if (peaks) {
       for (let t = 0; t < trackCount; t += 1) {
@@ -1010,19 +1603,21 @@ export function renderSongSynth(score, {
       }
     }
   }
-  // A take that stops mid-song fades out instead of cutting off.
-  const fadeFrames = Math.min(frames, Math.round(Math.max(0, fadeOut) * sampleRate));
-  for (let i = 0; i < fadeFrames; i += 1) {
-    const gain = 0.5 - 0.5 * Math.cos((Math.PI * (fadeFrames - i)) / fadeFrames);
-    left[frames - fadeFrames + i] *= gain;
-    right[frames - fadeFrames + i] *= gain;
-  }
-  return { left, right, sampleRate, peaks };
+  return { left, right, sampleRate, peaks, wav: wav?.buffer };
 }
 
 /** 16-bit stereo PCM WAV bytes for two channels of floats. */
 export function encodeSongSynthWav(left, right, sampleRate) {
   const frames = Math.min(left.length, right.length);
+  const view = wavView(frames, sampleRate);
+  writeSamples(view, left, right, frames, 0);
+  return view.buffer;
+}
+
+function wavView(frames, sampleRate) {
+  if (!Number.isSafeInteger(frames) || 36 + frames * 4 > 0xffffffff) {
+    throw new Error('This take exceeds the RIFF WAV file size. Export a shorter take.');
+  }
   const buffer = new ArrayBuffer(44 + frames * 4);
   const view = new DataView(buffer);
   const text = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
@@ -1031,11 +1626,14 @@ export function encodeSongSynthWav(left, right, sampleRate) {
   view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 4, true);
   view.setUint16(32, 4, true); view.setUint16(34, 16, true);
   text(36, 'data'); view.setUint32(40, frames * 4, true);
+  return view;
+}
+
+function writeSamples(view, left, right, frames, start) {
   for (let i = 0; i < frames; i += 1) {
     const l = clamp(left[i], -1, 1);
     const r = clamp(right[i], -1, 1);
-    view.setInt16(44 + i * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
-    view.setInt16(46 + i * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+    view.setInt16(44 + (start + i) * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    view.setInt16(46 + (start + i) * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
   }
-  return buffer;
 }

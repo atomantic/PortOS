@@ -1,0 +1,111 @@
+/** Validate and apply expressive layer edits shared by the studio and prompt composer. */
+import { hashUnit, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
+
+export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
+export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
+export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm'];
+export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'duck', 'duckrelease', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
+export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
+
+function number(value, min, max) {
+  if (!Number.isFinite(value) || value < min || value > max) throw new Error('Expected a value between ' + min + ' and ' + max + '.');
+  return value;
+}
+
+function controls(data, specs) {
+  const result = {};
+  for (const [key, value] of Object.entries(data ?? {})) {
+    if (!Object.hasOwn(specs, key)) throw new Error('Unknown parameter ' + key);
+    const { values, min, max } = specs[key];
+    if (values && !values.includes(value)) throw new Error('Invalid ' + key);
+    result[key] = values ? value : number(value, min, max);
+  }
+  return result;
+}
+
+function curves(data, specs, length) {
+  const result = {};
+  for (const [key, lane] of Object.entries(data ?? {})) {
+    if (!Object.hasOwn(specs, key)) throw new Error('Invalid automation destination.');
+    if (!lane || typeof lane !== 'object' || Array.isArray(lane)) throw new Error('Expected a point lane.');
+    const { points, shape = 'linear', repeat = 0, from = 0, to = length } = lane;
+    if (!Array.isArray(points) || !points.length || points.length > 1024 || !['linear', 'bezier', 'exp', 'step'].includes(shape)) throw new Error('Check automation points and shape.');
+    const { min, max } = specs[key];
+    let previous = -1;
+    number(from, 0, length);
+    number(to, from, length);
+    number(repeat, 0, length);
+    result[key] = { shape, from, to, repeat, points: points.map(([x, y, tension = 0.5]) => {
+      if (x <= previous || (shape === 'exp' && y <= 0)) throw new Error('Use increasing times and positive exponential values.');
+      previous = number(x, 0, length);
+      return [x, number(y, min, max), number(tension, 0, 1)];
+    }) };
+  }
+  return result;
+}
+
+export function applyPerformance(score, settings) {
+  const { groups = [], hall } = settings;
+  if (!Array.isArray(groups) || groups.length > 8) throw new Error('Choose up to eight groups.');
+  if (groups.length) score.groups = groups.map((group) => {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) throw new Error('Invalid mix group.');
+    return controls(group, GROUP_CONTROLS);
+  });
+  if (hall) score.hall = { size: 0.94, damp: 0.3, ...controls(hall, {
+    size: { min: 0, max: 1 }, damp: { min: 0, max: 1 }, predelay: { min: 0, max: 0.5 }, fade: { min: 0.1, max: 12 },
+  }) };
+  for (const patch of settings.patches ?? []) {
+    const track = score.tracks.find(({ name }) => name === patch.track);
+    const layer = track.layers[patch.layer];
+    if (patch.intensity !== undefined) track.intensity = number(patch.intensity, 0, 1);
+    if (patch.group !== undefined) {
+      if (!Number.isInteger(patch.group)) throw new Error('Invalid group.');
+      track.group = number(patch.group, 0, groups.length - 1);
+    }
+    if (patch.duckBy) {
+      if (!score.tracks.some(({ name }) => name === patch.duckBy)) throw new Error('Unknown sidechain source.');
+      layer.bus.duckBy = patch.duckBy;
+    }
+    if (patch.table !== undefined) {
+      if (!Array.isArray(patch.table) || patch.table.length < 2 || patch.table.length > 256) throw new Error('Draw a cycle with 2–256 values.');
+      layer.table = patch.table.map((v) => number(v, -1, 1));
+    }
+    if (patch.sample) {
+      const { id, root = 60, start = 0, end = 1, reverse, stretch = 1, grain = 0, origin = 'import' } = patch.sample;
+      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !['import', 'recording'].includes(origin) || end <= start) throw new Error('Check sample ID and slice.');
+      layer.sample = { id, origin, reverse: reverse === true, root: number(root, 0, 127), start: number(start, 0, 1), end: number(end, 0, 1), stretch: number(stretch, 0.1, 8), grain: number(grain, 0, 1) };
+    }
+    if (patch.routes !== undefined) {
+      if (!Array.isArray(patch.routes) || patch.routes.length > 16) throw new Error('Use up to 16 modulation routes.');
+      layer.routes = patch.routes.map(({ source, target, amount }) => {
+        if (!MOD_SOURCES.includes(source) || !MOD_TARGETS.includes(target)) throw new Error('Invalid modulation route.');
+        return { source, target, amount: number(amount, -1, 1) };
+      });
+    }
+    if (patch.sample && patch.table) throw new Error('Choose either a sample or an oscillator table.');
+    const automation = curves(patch.automation, AUTOMATION, SONG_SYNTH_LIMITS.bars);
+    for (const [key, lane] of Object.entries(automation)) {
+      if (Object.hasOwn(bus, key)) layer.bus[key] = { ...lane, base: layer.bus[key] };
+      else (layer.motion ??= {})[key] = lane;
+    }
+    const { swing = 0, human = 0, accent = 0, grid = 4, quantize = 0, crescendo = 0 } = patch.groove ?? {};
+    controls(patch.groove, { swing: { min: 0, max: 0.8 }, human: { min: 0, max: 0.1 }, accent: { min: 0, max: 1 },
+      grid: { min: 1, max: 16 }, quantize: { min: 0, max: 1 }, crescendo: { min: -1, max: 1 } });
+    layer.nextIndex = layer.notes.length;
+    const step = 60 / score.bpm / grid;
+    layer.notes = layer.notes.filter((note) => {
+      const edit = patch.notes?.[note.studioIndex];
+      if (edit?.remove === true) return false;
+      if (edit?.expression) note.expression = curves(edit.expression, EXPRESSION, 1);
+      if (patch.groove) {
+        note.anchor = { at: edit?.at ?? note.t, pitch: edit?.pitch ?? note.n };
+        const i = Math.round(note.t / step);
+        const offset = quantize * (i * step - note.t) + (i % 2) * swing * step + human * (hashUnit(score.seed, note.studioIndex) * 2 - 1);
+        note.t = Math.max(0, Math.min(score.seconds - 0.001, note.t + offset));
+        note.p ??= {};
+        note.p.velocity = Math.min(2, (note.p.velocity ?? 1) * (1 + crescendo * note.t / score.seconds) * (i % grid ? 1 - accent : 1));
+      }
+      return true;
+    }).sort((a, b) => a.t - b.t);
+  }
+}

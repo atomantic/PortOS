@@ -10,18 +10,19 @@ import { PATHS, ensureDir } from '../lib/fileUtils.js';
 import { writeWavAudioFile } from '../lib/wavAudioFile.js';
 import * as tracks from './tracks/index.js';
 
-export async function publishMusicTake({ trackId, wav, take, patch = {} }) {
-  const stageDir = await mkdtemp(join(tmpdir(), 'portos-music-take-'));
+export async function publishMusicTake({ trackId, wav, wavPath, take, patch = {} }) {
+  const stageDir = wavPath ? null : await mkdtemp(join(tmpdir(), 'portos-music-take-'));
   try {
-    const filename = await writeWavAudioFile(wav, stageDir, `music-${randomUUID()}`);
+    const base = `music-${randomUUID()}`;
+    const filename = wavPath ? `${base}.wav` : await writeWavAudioFile(wav, stageDir, base);
     return await withBackupAssetPublication(async () => {
       await ensureDir(PATHS.music);
-      await copyFile(join(stageDir, filename), join(PATHS.music, filename), constants.COPYFILE_EXCL);
+      await copyFile(wavPath ?? join(stageDir, filename), join(PATHS.music, filename), constants.COPYFILE_EXCL);
       const published = { ...take, audioFilename: filename };
       const track = await tracks.appendActiveTake(trackId, published, ...(Object.keys(patch).length ? [patch] : []));
       return { track, filename };
     });
   } finally {
-    await rm(stageDir, { recursive: true, force: true });
+    if (stageDir) await rm(stageDir, { recursive: true, force: true });
   }
 }

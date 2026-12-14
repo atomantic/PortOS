@@ -1089,10 +1089,10 @@ describe('strudelFrame controller', () => {
     await act(async () => { toast.dismiss(); });
   });
 
-  it('saves an untouched score take at the exact song length, not the rounded one the field shows', async () => {
+  it.each([8.5, 180.25])('saves an untouched Synth take at its exact %s seconds', async (seconds) => {
     renderTrackCode.mockResolvedValue({ track: { id: 'new-track' }, filename: 'music-x.wav', durationSec: 4 });
     const whole = scoreHarness.score.seconds;
-    scoreHarness.score.seconds = 8.5;
+    scoreHarness.score.seconds = seconds;
     const resolveTrackId = vi.fn(async () => 'new-track');
     renderPanel({ trackId: null, resolveTrackId });
     fireEvent.click(screen.getByRole('button', { name: 'PortOS Synth' }));
@@ -1116,11 +1116,12 @@ describe('strudelFrame controller', () => {
       }));
     });
     await screen.findByRole('slider', { name: 'Song ruler' });
-    await waitFor(() => expect(screen.getByLabelText('Take length (sec)')).toHaveValue(9));
+    await waitFor(() => expect(screen.getByLabelText('Take length (sec)')).toHaveValue(Math.ceil(seconds)));
+    expect(screen.getByLabelText('Take length (sec)')).not.toHaveAttribute('max');
     scoreHarness.session.record.mockClear();
     scoreHarness.session.mix.mockReturnValueOnce({ intensity: 1, levels: { kick: 0.25 } });
     fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
-    expect(scoreHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function));
+    expect(scoreHarness.session.record).toHaveBeenCalledWith(seconds, expect.any(Function));
     await waitFor(() => expect(renderTrackCode).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save as take' })).toBeEnabled());
     expect(scoreHarness.session.record).toHaveBeenCalledBefore(resolveTrackId);
@@ -1207,4 +1208,16 @@ describe('strudelFrame controller', () => {
     expect(writeMusicCode.mock.calls[1][0].compileError).toBeUndefined();
     expect(writeMusicCode.mock.calls[1][0].current).toBeUndefined();
   });
+});
+
+it('expands the Synth workspace without unmounting or clearing the editor', () => {
+  render(<CodePanel layout="studio" initialLanguage="synth" loadDemo />);
+  const editor = screen.getByLabelText(/PortOS Synth code/i);
+  const code = editor.value;
+  fireEvent.click(screen.getByText('Collapse code editor'));
+  expect(editor).not.toBeVisible();
+  fireEvent.click(screen.getByText('Show code editor'));
+  expect(screen.getByLabelText(/PortOS Synth code/i)).toBe(editor);
+  expect(editor).toHaveValue(code);
+  cleanup();
 });

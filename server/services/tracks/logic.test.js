@@ -353,3 +353,11 @@ describe('sanitizeRender codeProvenance (#9414)', () => {
       .toMatchObject({ sourceHash: '', seed: null });
   });
 });
+
+it('retains the duration of a long Synth take through track readback', () => {
+  const render = { engine: 'code', audioFilename: 'long.wav', durationSec: 4000 };
+  const codeProvenance = { language: 'synth', source: 'song', settings: { durationSec: 4000 } };
+  const track = sanitizeTrack({ id: 't', title: 'Long', ...render, renders: [{ ...render, codeProvenance }] });
+  expect(track.durationSec).toBe(4000);
+  expect(track.renders[0]).toMatchObject({ durationSec: 4000, codeProvenance });
+});

@@ -11,20 +11,20 @@
  *          { id, error }
  */
 
-import { encodeSongSynthWav, renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
+import { renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
 
 self.onmessage = (event) => {
   const { id, kind, score, seconds, sampleRate, intensity, levels, buckets, fadeOut } = event.data || {};
   try {
     if (kind === 'peaks') {
-      const { peaks } = renderSongSynth(score, { sampleRate, peakBuckets: buckets });
+      const { peaks } = renderSongSynth(score, { sampleRate, output: 'peaks', peakBuckets: buckets });
       self.postMessage({ id, peaks }, peaks.map((lane) => lane.buffer));
       return;
     }
-    const rendered = renderSongSynth(score, {
+    const { wav } = renderSongSynth(score, {
+      output: 'wav',
       sampleRate, seconds, intensity, levels, fadeOut, onProgress: (progress) => self.postMessage({ id, progress }),
     });
-    const wav = encodeSongSynthWav(rendered.left, rendered.right, rendered.sampleRate);
     self.postMessage({ id, wav }, [wav]);
   } catch (err) {
     self.postMessage({ id, error: String(err?.message || err || 'The render failed') });

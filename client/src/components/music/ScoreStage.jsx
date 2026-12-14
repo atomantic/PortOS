@@ -14,6 +14,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { resolveSamples } from './studio/sampleBank';
 import { readMix } from './studio/studioMix';
 import { checkRevision } from './studio/composer';
 import useMounted from '../../hooks/useMounted';
@@ -101,6 +102,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       mix: () => sessionRef.current?.mix(),
       stem: (name) => sessionRef.current?.stem(name),
       setSilent: (names) => sessionRef.current?.setSilent(names),
+      setRemix: (name, layer, values) => sessionRef.current?.setRemix(name, layer, values),
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
       trackPeaks: () => sessionRef.current?.trackPeaks() ?? null,
@@ -146,7 +148,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       source: accepted?.source ?? '',
       peaks,
       canPlay: frameReady && !disabled && !!code.trim(),
-      info: `PortOS Synth ${SYNTH_VERSION} · built-in sounds`,
+      info: `PortOS Synth ${SYNTH_VERSION} · built-in sounds + local samples`,
       error: playError,
       playing,
       paused,
@@ -215,6 +217,10 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
             return;
           }
         }
+        if (validated.engineScore?.tracks?.some((track) => track.layers?.some((layer) => layer.sample))) {
+          await resolveSamples(validated.engineScore);
+          if (!mountedRef.current || requestIdRef.current !== pending.requestId || pending.code !== latestCode.current) return;
+        }
         if (!sessionRef.current) {
           sessionRef.current = mod.createSession();
           const mix = readMix(pending.code);
@@ -252,7 +258,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
           setPaused(false);
         }
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || requestIdRef.current !== pending.requestId || pending.code !== latestCode.current) return;
         const message = String(err?.message || err || 'Could not play the PortOS Synth song');
         setPlayError(message);
         setLoadingPlay(false);

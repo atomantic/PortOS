@@ -13,7 +13,6 @@ import {
 
 const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
 const SIGNAL_SHAPES = new Set(['sine', 'saw', 'tri', 'square', 'rand']);
-const NOTE_SECONDS_MAX = 120;
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const within = (value, min, max) => finite(value) && value >= min && value <= max;
@@ -66,6 +65,10 @@ function cleanBus(raw) {
       bus[name] = signal;
     }
   }
+  if (raw.vocodeBy !== undefined) {
+    if (typeof raw.vocodeBy !== 'string' || !raw.vocodeBy || raw.vocodeBy.length > SONG_SYNTH_LIMITS.name) return null;
+    bus.vocodeBy = raw.vocodeBy;
+  }
   if (typeof raw.duckBy === 'string' && raw.duckBy && raw.duckBy.length <= SONG_SYNTH_LIMITS.name) bus.duckBy = raw.duckBy;
   return bus;
 }
@@ -87,6 +90,7 @@ const COMPRESSOR_RANGES = {
 
 function cleanMaster(raw) {
   const master = { gain: within(raw?.gain, 0, 4) ? raw.gain : 1 };
+  if (raw?.truePeak === true) master.truePeak = true;
   if (within(raw?.ceiling, -24, 0)) master.ceiling = raw.ceiling;
   if (raw?.compressor && typeof raw.compressor === 'object') {
     master.compressor = {};
@@ -109,7 +113,8 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
   if (!Number.isInteger(raw.beats) || raw.beats < 1 || raw.beats > 16) return reject('The score has no usable beat count.');
   const barSeconds = (60 / raw.bpm) * raw.beats;
   const seconds = raw.bars * barSeconds;
-  if (seconds > SONG_SYNTH_LIMITS.seconds) return reject(`The song is longer than ${SONG_SYNTH_LIMITS.seconds} seconds.`);
+  // A legato factor of 16 may extend a held step beyond one loop.
+  const maxNoteSeconds = Math.max(120, seconds * 16);
   if (!Array.isArray(raw.tracks) || !raw.tracks.length || raw.tracks.length > SONG_SYNTH_LIMITS.tracks) return reject('The score has no usable tracks.');
 
   let layerCount = 0;
@@ -133,7 +138,7 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       const notes = [];
       for (const rawNote of rawLayer.notes) {
         if (!rawNote || typeof rawNote !== 'object' || !SOUNDS.has(rawNote.s)) return reject(`Track "${name}" uses a sound that is not built in.`);
-        if (!within(rawNote.t, 0, seconds) || !within(rawNote.d, 0, NOTE_SECONDS_MAX)) return reject(`Track "${name}" has a note outside the song.`);
+        if (!within(rawNote.t, 0, seconds) || !within(rawNote.d, 0, maxNoteSeconds)) return reject(`Track "${name}" has a note outside the song.`);
         if (rawNote.t >= seconds) continue;
         const note = { t: rawNote.t, d: Math.max(0.005, rawNote.d), s: rawNote.s };
         if (rawNote.n !== undefined) {
@@ -160,6 +165,14 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
     tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), ...(windows ? { windows } : {}), layers });
   }
 
+  for (const track of tracks) {
+    for (const { bus } of track.layers) {
+      if (bus.vocodeBy && (!names.has(bus.vocodeBy) || bus.vocodeBy === track.name)) {
+        return reject('Choose another existing lane as the vocoder source for "' + track.name + '".');
+      }
+    }
+  }
+
   return {
     ok: true,
     score: {
@@ -175,6 +188,8 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       seed: Number.isInteger(raw.seed) ? raw.seed : 1,
       master: cleanMaster(raw.master),
       room: {
+        ...(within(raw.room?.predelay, 0, 0.5) ? { predelay: raw.room.predelay } : {}),
+        ...(within(raw.room?.fade, 0.1, 12) ? { fade: raw.room.fade } : {}),
         size: within(raw.room?.size, 0, 1) ? raw.room.size : 0.5,
         damp: within(raw.room?.damp, 0, 1) ? raw.room.damp : 0.5,
       },

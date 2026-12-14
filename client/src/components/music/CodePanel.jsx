@@ -33,8 +33,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import FavoritePhrases from './studio/FavoritePhrases';
-import SectionEditor from './studio/SectionEditor';
+import SectionEditor, { BlankScore } from './studio/SectionEditor';
 import { scoreStarter } from './studio/scoreStarters';
+import { ImportSample } from './studio/StudioInputs';
+import TakeComparison from './studio/TakeComparison';
+import LiveRemix from './studio/LiveRemix';
 import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import CodeSongLibrary from './studio/CodeSongLibrary';
@@ -69,8 +72,7 @@ import useCodeFrame from './useCodeFrame';
 import useScoreStudio from './useScoreStudio';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
-// Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
-// music upload cap.
+// Real-time recording and SuperCollider keep their own two-minute budget.
 const TAKE_SEC = { MIN: 4, MAX: 120, DEFAULT: 30 };
 
 // Extract a 1-based line number from parser/runtime errors such as
@@ -137,8 +139,7 @@ const LANGUAGES = {
     placeholder: 'SynthDef(\\pad, { |out=0, freq=220, amp=0.15, gate=1|\n  var sig = Splay.ar(Saw.ar(freq * [1, 1.005]) * 0.3);\n  sig = sig * EnvGen.kr(Env.asr(0.5, 1, 1), gate, doneAction: 2);\n  Out.ar(out, sig * amp);\n}).add;\n\nPbind(\\instrument, \\pad, \\degree, Pseq([0, 2, 4, 7], inf), \\dur, 2)',
   },
   // Our own language and engine: compiled in a zero-network opaque-origin
-  // iframe (ScoreStage) and played by songSynthEngine.js in an AudioWorklet. Every sound is
-  // synthesized, so there is nothing to install.
+  // iframe (ScoreStage) and played by songSynthEngine.js in an AudioWorklet. Built-in sounds need no setup.
   synth: {
     label: 'PortOS Synth',
     docsUrl: null,
@@ -228,7 +229,7 @@ function FrameTransport({ frame, language, lang, hasCode, savePhase, studio, len
   );
 }
 
-function ScoreTransport({ score, busy, disabled, studio, code, editorRef, lengthField, loadDemoSong, saveButton, takeLength }) {
+function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, disabled, studio, code, editorRef, lengthField, loadDemoSong, saveButton, takeLength }) {
   const { songKey, setLoop, scorePlayback, shown, laneNames, editWindows, canEditWindows } = score;
   const lang = LANGUAGES.synth;
   return (
@@ -245,7 +246,9 @@ function ScoreTransport({ score, busy, disabled, studio, code, editorRef, length
         canPlay={!!scorePlayback?.canPlay}
         controls={scorePlayback?.controls}
         engineInfo={scorePlayback?.info ?? ''}
+        visual={visual}
         onLocate={(name) => {
+          if (visual) { onFocusLane(name); return; }
           const section = findStudioSections(shown, laneNames).find((item) => item.name === name);
           const editor = editorRef.current;
           if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
@@ -257,7 +260,11 @@ function ScoreTransport({ score, busy, disabled, studio, code, editorRef, length
       />
       <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
       {studio && scorePlayback?.engineScore && (
-        <StemAndAnalysis score={scorePlayback.engineScore} controls={scorePlayback.controls} disabled={busy || disabled || scorePlayback.source !== code} />
+        <>
+          <TakeComparison key={trackId || songKey} transportPlaying={scorePlayback.playing} trackId={trackId} source={scorePlayback.source} score={scorePlayback.engineScore} controls={scorePlayback.controls}
+            disabled={busy || disabled || scorePlayback.source !== code} onGuide={onGuide} onOpen={(next) => score.replaceSong(next)} />
+          <StemAndAnalysis score={scorePlayback.engineScore} controls={scorePlayback.controls} disabled={busy || disabled || scorePlayback.source !== code} />
+        </>
       )}
       <div className="flex flex-wrap items-end gap-2">
         {studio && <div className="w-28">{lengthField}</div>}
@@ -283,7 +290,7 @@ function ScoreTransport({ score, busy, disabled, studio, code, editorRef, length
       )}
       {!studio && (
         <p className="text-xs text-gray-500">
-          {`Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`}
+          {`Save renders ${takeLength}s from the accepted song.`}
         </p>
       )}
       </div>
@@ -400,7 +407,7 @@ function SaveTake({ isScoreEngine, score, frame, code, take, disabled, recordedS
   );
 }
 
-function ScoreTools({ score, code, starter, disabled, loadLibrarySong, children }) {
+function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLibrarySong, children }) {
   const { scorePlayback, loop, applyStudio } = score;
   const compiled = scorePlayback?.source === code && !scorePlayback.error;
   return (
@@ -412,15 +419,21 @@ function ScoreTools({ score, code, starter, disabled, loadLibrarySong, children 
           New ambient sketch
         </button>
       </div>
+      <BlankScore disabled={disabled} onLoad={loadLibrarySong} />
       <FavoritePhrases source={code} loop={loop} onLoad={loadLibrarySong}
         score={scorePlayback?.engineScore} disabled={disabled}
         canCapture={compiled} />
       {children}
       {compiled && scorePlayback.engineScore && (
         <>
+          <LiveRemix key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
+            controls={scorePlayback.controls} playing={scorePlayback.playing} disabled={disabled} />
           <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
             loop={loop} source={code} disabled={disabled} onChange={applyStudio} />
-          <StudioRoll score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={disabled} onChange={applyStudio} />
+          <StudioRoll key={focus?.name} focusLane={focus?.name} focusPart={focus?.part}
+            performed={scorePlayback.engineScore} controls={scorePlayback.controls} playing={scorePlayback.playing}
+            score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={disabled}
+            onChange={(source, name, part) => { onFocusLane(name, part); applyStudio(source); }} />
         </>
       )}
     </>
@@ -473,6 +486,10 @@ export default function CodePanel({
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
   const synthStudio = studio && language === 'synth';
+  const [collapsed, setCollapsed] = useState(false);
+  const [focus, setFocus] = useState(null);
+  const visual = synthStudio && collapsed;
+  const onFocusLane = (name, part = 0) => setFocus({ name, part });
   const [guidance, setGuidance] = useState('');
   // Raw field text, clamped only when used (same as the waveform panel).
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
@@ -491,12 +508,12 @@ export default function CodePanel({
   saveContextRef.current = { trackId: trackId || createdTrackRef.current, description, title, onRendered };
   const codeOverLimit = isTextOverLimit(code, MUSIC_CODE_MAX);
   const brief = description.trim() || scene.trim();
-  const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
+  const filmTooLong = language !== 'synth' && !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const hasCode = !!code.trim();
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
   const isScoreEngine = language === 'synth';
-  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, isScoreEngine ? 1 : TAKE_SEC.MIN, isScoreEngine ? Infinity : TAKE_SEC.MAX);
   const uploadTake = async (id, wav, durationSec, provenance = null) => {
     const { description: prompt, title: takeTitle, onRendered: done } = saveContextRef.current;
     setSavePhase('uploading');
@@ -535,7 +552,7 @@ export default function CodePanel({
     setSavePhase('recording');
   };
   const take = {
-    takeLength, fixedLengthSec, lengthTypedRef, limits: TAKE_SEC, savePhase, setSavePhase, setRecordedSec, beginRecording,
+    takeLength, fixedLengthSec, lengthTypedRef, savePhase, setSavePhase, setRecordedSec, beginRecording,
     saveContextRef, mountedRef, uploadTake, trackId: trackId || createdTrackRef.current, ensureTrackId, lang,
     saveBlocked: codeOverLimit || briefOverLimit || filmTooLong,
   };
@@ -565,7 +582,10 @@ export default function CodePanel({
     score.reset({ clearHistory: switching || clearHistory, typing });
     setCode(next);
     if (!typing) rememberCode(next, target);
+    if (switching || clearHistory) { setFocus(null); setGuidance(''); }
     if (switching) {
+      lengthTypedRef.current = false;
+      setLengthInput(String(TAKE_SEC.DEFAULT));
       setLanguage(target);
       if (notify) onLanguageChange?.(target);
     }
@@ -661,7 +681,7 @@ export default function CodePanel({
   const songSeconds = language === 'synth' ? scorePlayback?.score?.seconds : null;
   useEffect(() => {
     if (lengthTypedRef.current || !(songSeconds > 0)) return;
-    setLengthInput(String(clamp(Math.ceil(songSeconds), TAKE_SEC.MIN, TAKE_SEC.MAX)));
+    setLengthInput(String(Math.ceil(songSeconds)));
   }, [songSeconds]);
   const canSaveTo = !!trackId || !!resolveTrackId;
   const languagePicker = studio ? (
@@ -724,8 +744,8 @@ export default function CodePanel({
           <input
             id="music-code-length"
             type="number"
-            min={TAKE_SEC.MIN}
-            max={TAKE_SEC.MAX}
+            min={isScoreEngine ? 1 : TAKE_SEC.MIN}
+            max={isScoreEngine ? undefined : TAKE_SEC.MAX}
             value={lengthInput}
             onChange={(event) => {
               lengthTypedRef.current = true;
@@ -750,6 +770,7 @@ export default function CodePanel({
   const aiBlock = studio ? (
     <div className="space-y-2">
       {briefField}
+      {synthStudio && guidanceField}
       {synthStudio && <Composer score={score} busy={busy} disabled={disabled} code={code}
         writing={writing} brief={brief} filmTooLong={filmTooLong} write={write} />}
       <div className="flex flex-wrap items-center gap-2">
@@ -799,15 +820,21 @@ export default function CodePanel({
       )}
 
       <div className="@container">
-      <div className="grid gap-3 @4xl:grid-cols-2 @4xl:items-start">
-      <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
+      {synthStudio && <div className="mb-2 flex flex-wrap gap-2">
+        <button type="button" className={GHOST_BTN} aria-expanded={!visual} aria-controls="music-code-editor"
+          onClick={() => setCollapsed(!collapsed)}>{visual ? 'Show code editor' : 'Collapse code editor'}</button>
+        {visual && <span className="self-center text-xs">Select a lane name to edit its sound and notes.</span>}
+        {scorePlayback?.error?.includes('original sample') && <ImportSample onReady={() => { toast.success('Sample linked. Press Play to retry.'); }} />}
+      </div>}
+      <div className={visual ? 'grid grid-cols-1 gap-3 [&_[data-deck=transport]]:order-first [&_[data-deck=lanes]]:order-first' : 'grid gap-3 @4xl:grid-cols-2 @4xl:items-start'}>
+      <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine && !visual ? '@4xl:row-span-4' : ''}`}>
       {studio && languagePicker}
       {synthStudio ? (
-        <ScoreTools score={score} code={code} starter={starter} disabled={locked} loadLibrarySong={loadLibrarySong}>
+        <ScoreTools focus={focus} onFocusLane={onFocusLane} score={score} code={code} starter={starter} disabled={locked} loadLibrarySong={loadLibrarySong}>
           {aiBlock}
         </ScoreTools>
       ) : studio && aiBlock}
-      <div>
+      <div hidden={visual}>
         <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>
         <StudioEditor
           editorRef={editorRef}
@@ -841,7 +868,7 @@ export default function CodePanel({
           revision={variation?.active ? variation : null}
           code={shown}
           disabled={disabled}
-          onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
+          onErrorLine={(message) => { setCollapsed(false); selectErrorLine(editorRef.current, message); }}
           onPlayback={setScorePlayback}
         />
       )}
@@ -862,7 +889,12 @@ export default function CodePanel({
         />
         </div>
       ) : isScoreEngine ? (
-        <ScoreTransport score={score} studio={studio} code={code} editorRef={editorRef} busy={busy} disabled={disabled}
+        <ScoreTransport trackId={trackId || createdTrackRef.current} onGuide={(text) => {
+          const next = [guidance, text].filter(Boolean).join(' ');
+          if (next.length > 4000) { toast.error('Shorten guidance before adding measurements.'); return; }
+          setGuidance(next);
+          toast.success('Measurements added. Review guidance before revising.');
+        }} visual={visual} onFocusLane={onFocusLane} score={score} studio={studio} code={code} editorRef={editorRef} busy={busy} disabled={disabled}
           lengthField={lengthField} loadDemoSong={loadDemoSong} saveButton={saveButton} takeLength={takeLength} />
       ) : (
         <FrameTransport frame={frame} language={language} lang={lang} hasCode={hasCode} savePhase={savePhase}
