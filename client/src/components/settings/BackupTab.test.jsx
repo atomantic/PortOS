@@ -130,6 +130,8 @@ describe('BackupTab', () => {
       .mockReturnValueOnce(new Promise(resolve => { finishRestore = resolve; }));
     await renderTab();
 
+    const restoreDb = screen.getAllByRole('button', { name: 'Restore DB' });
+    const save = screen.getByRole('button', { name: 'Save' });
     const legacyRow = screen.getByText('Source: Legacy').closest('li');
     fireEvent.click(within(legacyRow).getByRole('button', { name: 'Restore files' }));
     const dialog = within(screen.getByRole('dialog', { name: /Restore files from snapshot.*snap-example/ }));
@@ -147,8 +149,8 @@ describe('BackupTab', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Restore 1 file(s)' }));
     expect(restoreBackup).toHaveBeenNthCalledWith(2, { ...request, dryRun: false }, { silent: true });
     expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: 'Restore DB' }).every(button => button.disabled)).toBe(true);
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(restoreDb.every(button => button.disabled)).toBe(true);
+    expect(save).toBeDisabled();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 

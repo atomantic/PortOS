@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from '../lib/router/index.js';
 import { clearSettled, retypeSettled, typeSettled } from '../test/settledInput';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
 
@@ -576,11 +576,14 @@ describe('StackerNews', () => {
     const interval = await findSeededInterval();
     await retypeSettled(user, interval, '20');
     expect(screen.getByText(/Unsaved changes to @art_steward/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check API identity' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Check browser identity' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+    const action = name => screen.getByText(name).closest('button');
+    const sync = action('Sync now');
+    expect(sync.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(action('Check API identity')).toBeDisabled();
+    expect(action('Check browser identity')).toBeDisabled();
+    expect(sync).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Save account' }));
-    expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+    expect(sync).toBeDisabled();
     await act(async () => save.resolve({ ...accounts[0], monitoringIntervalMinutes: 20 }));
     await findEnabledByRole('button', { name: 'Sync now' });
   });
@@ -646,12 +649,14 @@ describe('StackerNews', () => {
     const user = userEvent.setup();
     const save = deferred();
     api.updateStackerNewsAccount.mockReturnValue(save.promise);
-    renderPage('/stacker-news/a1/accounts?snAccount=edit&snAccountTab=monitoring');
+    const router = createMemoryRouter([{ path: '/stacker-news/:accountId/:tab', element: <StackerNews /> }], {
+      initialEntries: ['/stacker-news/a1/accounts?snAccount=edit&snAccountTab=monitoring'],
+    });
+    render(<RouterProvider router={router} />);
     const interval = await findSeededInterval();
     await retypeSettled(user, interval, '20');
     await user.click(screen.getByRole('button', { name: 'Save account' }));
-    // Selecting another account navigates by path, which drops the drawer params.
-    await user.click(screen.getByRole('button', { name: /Personal/ }));
+    await act(async () => router.navigate('/stacker-news/a2/accounts'));
     expect(await screen.findByRole('heading', { name: 'Settings and safety for @personal_stacker' })).toBeInTheDocument();
     await act(async () => save.resolve({ ...accounts[0], monitoringIntervalMinutes: 20 }));
     expect(screen.getByRole('heading', { name: 'Settings and safety for @personal_stacker' })).toBeInTheDocument();

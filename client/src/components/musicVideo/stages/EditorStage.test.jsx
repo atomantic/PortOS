@@ -48,8 +48,9 @@ describe('MusicVideo editor page', () => {
     // The shot opens in the slide-in drawer over the editor; the timeline keeps the page.
     const shot = screen.getByRole('dialog', { name: 'Shot 2' });
     await waitFor(() => expect(within(shot).getByRole('button', { name: 'Close shot' })).toBeInTheDocument());
-    expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: /^Open Shot 2/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('heading', { level: 3, name: 'Editor' })).toBeInTheDocument();
+    expect(timeline.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(clips[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Editor', { selector: 'h3' })).toBeInTheDocument();
 
     await act(async () => { fireEvent.click(within(shot).getByRole('button', { name: 'Close shot' })); });
     expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);

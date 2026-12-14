@@ -107,7 +107,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const pendingActionIds = useRef(new Set());
   const resultRefs = useRef([]);
 
-  useFocusTrap(open, modalRef, { initialFocusRef: inputRef, highPriority: true });
+  useFocusTrap(open, modalRef, { initialFocusRef: inputRef, highPriority: true, isolateBackground: true });
   useScrollLock(open);
 
   // Layout records every route visit in the shared sidebar working set. Refresh

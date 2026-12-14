@@ -1,10 +1,13 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 
 import useFocusTrap from './useFocusTrap.js';
 import { noPointerFocusSurfaceProps } from '../lib/a11yKeyboard.js';
+import Modal from '../components/ui/Modal.jsx';
+import OverflowMenu from '../components/ui/OverflowMenu.jsx';
+import toast, { Toaster } from '../components/ui/Toast.jsx';
 
 afterEach(cleanup);
 
@@ -73,6 +76,113 @@ function Harness({ active }) {
 }
 
 describe('useFocusTrap', () => {
+  it('isolates the app and late body siblings while keeping toast announcements available', async () => {
+    const { container, rerender } = render(<button>Open dialog</button>);
+    container.id = 'root';
+    const opener = screen.getByRole('button', { name: 'Open dialog' });
+    opener.focus();
+    const view = open => (
+      <>
+        <button>Open dialog</button>
+        {createPortal(<Toaster />, document.body)}
+        <Modal open={open} ariaLabel="Single dialog"><button>Dismiss dialog</button></Modal>
+      </>
+    );
+    rerender(view(true));
+    expect(container).toHaveAttribute('inert');
+    expect(container).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('dialog', { name: 'Single dialog' })).toContainElement(document.activeElement);
+    act(() => toast('Dialog notification', { id: 'focus-trap-test' }));
+    try {
+      expect(await screen.findByRole('status')).toHaveTextContent('Dialog notification');
+      const lateSibling = render(<button>Late background</button>).container;
+      await waitFor(() => expect(lateSibling).toHaveAttribute('inert'));
+      expect(lateSibling).toHaveAttribute('aria-hidden', 'true');
+
+      rerender(view(false));
+      expect(container).not.toHaveAttribute('inert');
+      expect(container).not.toHaveAttribute('aria-hidden');
+      expect(lateSibling).not.toHaveAttribute('inert');
+      expect(lateSibling).not.toHaveAttribute('aria-hidden');
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      act(() => toast.dismiss('focus-trap-test'));
+    }
+  });
+
+  it.each([false, true])('restores the parent of a nested portaled modal (initially open: %s)', initiallyOpen => {
+    const view = innerOpen => (
+      <Modal open ariaLabel="Outer dialog">
+        <button>Open inner</button>
+        <Modal open={innerOpen} ariaLabel="Inner dialog"><button>Inner action</button></Modal>
+      </Modal>
+    );
+    const { container, rerender } = render(view(initiallyOpen));
+    const outer = screen.getByText('Open inner').closest('[role="dialog"]');
+    if (!initiallyOpen) rerender(view(true));
+
+    expect(outer.parentElement).toHaveAttribute('inert');
+    expect(outer.parentElement).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('dialog', { name: 'Inner dialog' })).toContainElement(document.activeElement);
+
+    rerender(view(false));
+    expect(outer.parentElement).not.toHaveAttribute('inert');
+    expect(outer.parentElement).not.toHaveAttribute('aria-hidden');
+    expect(container).toHaveAttribute('inert');
+    expect(document.activeElement).toBe(within(outer).getByRole('button', { name: 'Open inner' }));
+  });
+
+  it('preserves existing attributes when a lower stacked modal closes first', () => {
+    const background = render(<p>Background</p>).container;
+    background.setAttribute('inert', 'existing');
+    background.setAttribute('aria-hidden', 'false');
+    const view = (lower, upper) => (
+      <>
+        <Modal open={lower} ariaLabel="Lower dialog"><button>Lower action</button></Modal>
+        <Modal open={upper} ariaLabel="Upper dialog"><button>Upper action</button></Modal>
+      </>
+    );
+    const { rerender } = render(view(true, false));
+    const lowerPortal = screen.getByRole('dialog', { name: 'Lower dialog' }).parentElement;
+    rerender(view(true, true));
+    expect(lowerPortal).toHaveAttribute('inert');
+    expect(lowerPortal).toHaveAttribute('aria-hidden', 'true');
+    expect(background).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(view(false, true));
+    expect(lowerPortal).not.toHaveAttribute('inert');
+    expect(lowerPortal).not.toHaveAttribute('aria-hidden');
+    expect(background).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('dialog', { name: 'Upper dialog' })).toContainElement(document.activeElement);
+
+    rerender(view(false, false));
+    expect(background).toHaveAttribute('inert', 'existing');
+    expect(background).toHaveAttribute('aria-hidden', 'false');
+  });
+
+  it('keeps a portaled menu available only while its owning modal is on top', () => {
+    const view = upper => (
+      <>
+        <Modal open ariaLabel="Menu dialog">
+          <OverflowMenu label="Actions" items={[{ id: 'action', label: 'Do action' }]} />
+        </Modal>
+        <Modal open={upper} ariaLabel="Upper dialog"><button>Upper action</button></Modal>
+      </>
+    );
+    const { rerender } = render(view(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+    const menu = screen.getByRole('menu', { name: 'Actions' });
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu).not.toHaveAttribute('inert');
+
+    rerender(view(true));
+    expect(menu).toHaveAttribute('inert');
+    expect(menu).toHaveAttribute('aria-hidden', 'true');
+    rerender(view(false));
+    expect(screen.getByRole('menu', { name: 'Actions' })).toBe(menu);
+    expect(menu).not.toHaveAttribute('inert');
+  });
+
   it('moves focus to the first focusable element on activation', () => {
     render(<Dialog active />);
     expect(document.activeElement).toBe(screen.getByText('first'));

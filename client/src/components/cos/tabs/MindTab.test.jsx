@@ -368,7 +368,7 @@ describe('MindTab', () => {
   it('restores event details from the URL and keeps the chat composer single-purpose', async () => {
     renderTab('/cos/mind?event=mind-message%3Amessage-1');
 
-    expect(await screen.findByRole('button', { name: /User input.*Review the next bounded slice\./ })).toHaveAttribute('aria-current', 'true');
+    expect((await screen.findByText('Review the next bounded slice.', { selector: 'button span' })).closest('button')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByTestId('mind-chat')).toHaveClass('flex');
     expect(screen.getByRole('dialog', { name: 'User input' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Input type')).not.toBeInTheDocument();
@@ -626,7 +626,7 @@ describe('MindTab', () => {
       { silent: true },
     );
 
-    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    await act(async () => socket.emitServer('connect'));
     await waitFor(() => expect(api.getPersistentMind).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-5-mini');
     expect(start).toBeDisabled();
@@ -656,7 +656,7 @@ describe('MindTab', () => {
     renderTab('/cos/mind?panel=settings');
 
     expect(await screen.findByText(/Waiting · next wake in/i)).toBeInTheDocument();
-    const wake = screen.getByRole('button', { name: /^Next wake .+ · .+ · Configure wake cadence$/ });
+    const wake = screen.getByText(/Configure wake cadence/).closest('button');
     expect(wake.querySelector('time')).toHaveAttribute('datetime', nextWakeAt);
     expect(document.querySelector(`time[datetime="${nextWakeAt}"]`)).toBeInTheDocument();
     const cadence = screen.getByLabelText('Wake cadence');
@@ -680,9 +680,9 @@ describe('MindTab', () => {
     }));
     renderTab('/cos/mind?panel=settings');
 
-    const lifecycle = within(await screen.findByRole('group', { name: 'Persistent mind lifecycle' }));
+    const lifecycle = within(await screen.findByLabelText('Persistent mind lifecycle'));
     for (const name of ['Start', 'Wake now']) {
-      const button = await lifecycle.findByRole('button', { name });
+      const button = await lifecycle.findByLabelText(name);
       expect(button).toBeDisabled();
       expect(button).toHaveAccessibleDescription(reason);
       fireEvent.click(button);
@@ -763,7 +763,7 @@ describe('MindTab', () => {
     api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
     renderTab('/cos/mind?panel=tools');
 
-    const start = await screen.findByRole('button', { name: 'Start' });
+    const start = await within(screen.getByLabelText('Persistent mind lifecycle')).findByLabelText('Start');
     await user.click(await screen.findByRole('checkbox', { name: 'Allow bounded PortOS reads' }));
     expect(start).toBeDisabled();
     expect(api.startPersistentMind).not.toHaveBeenCalled();
@@ -880,7 +880,7 @@ describe('MindTab', () => {
     expect((await screen.findAllByAltText('diagram.png')).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Attach images')).toBeDisabled();
     expect(screen.getByText(/Image attachments are unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', PROVIDERS_PAGE_PATH);
+    expect(within(screen.getByTestId('mind-chat')).getByText('Settings', { selector: 'a' })).toHaveAttribute('href', PROVIDERS_PAGE_PATH);
   });
 
   it('does not submit an IME composition commit key', async () => {

@@ -95,7 +95,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       if (!enabled) {
         await warning.waitFor();
         expect(await page.getByRole('dialog').count()).toBe(1);
-        await page.getByRole('button', { name: 'Getting started' }).waitFor();
+        await page.getByRole('button', { name: 'Getting started' }).waitFor({ state: 'hidden' });
         expect(presentations).toEqual([]);
         await warning.getByRole('checkbox').check();
         await warning.getByRole('button', { name: 'Accept risk and dismiss' }).click();

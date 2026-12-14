@@ -234,7 +234,11 @@ describe('BackupWidget snapshots', () => {
       .mockReturnValueOnce(new Promise(resolve => { finishRestore = resolve; }));
     renderWidget();
 
-    const filter = await openRestorePanel();
+    const snapshots = await screen.findByRole('button', { name: 'Snapshots' });
+    fireEvent.click(snapshots);
+    const restore = await screen.findByRole('button', { name: 'Restore' });
+    fireEvent.click(restore);
+    const filter = await screen.findByRole('textbox', { name: 'File restore folder (optional)' });
     fireEvent.change(filter, { target: { value: ' brain ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
 
@@ -255,8 +259,8 @@ describe('BackupWidget snapshots', () => {
     expect(filter).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Preview changes' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Snapshots' })).toBeDisabled();
+    expect(restore).toBeDisabled();
+    expect(snapshots).toBeDisabled();
 
     await act(async () => {
       finishRestore({ changedFiles: ['brain/example.json'] });

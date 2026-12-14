@@ -347,7 +347,9 @@ describe('MediaLightbox Escape cascade', () => {
     const inside = screen.getByRole('button', { name: 'Consumes keys' });
     fireEvent.keyDown(inside, { key: 'Escape' });
     fireEvent.keyDown(inside, { key: 'ArrowRight' });
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Outside' }), { key: 'ArrowRight' });
+    const outside = screen.getByText('Outside', { selector: 'button' });
+    expect(outside.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.keyDown(outside, { key: 'ArrowRight' });
     expect(onClose).not.toHaveBeenCalled();
     expect(onNext).not.toHaveBeenCalled();
 

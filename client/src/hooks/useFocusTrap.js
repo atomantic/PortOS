@@ -1,9 +1,12 @@
 /**
  * `useFocusTrap(active, containerRef, { initialFocusRef })` moves focus into a container on open and
  * traps Tab and Shift+Tab inside it.
+ *
+ * Set `isolateBackground` for modal surfaces that take the rest of the document
+ * out of interaction and browse order.
  */
 
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 import { pointerFocusSuppressedElement } from '../lib/a11yKeyboard.js';
 
 // Keyboard focus management for modal surfaces (dialogs, drawers, lightboxes).
@@ -20,19 +23,91 @@ import { pointerFocusSuppressedElement } from '../lib/a11yKeyboard.js';
 // trap handles it, after nested widgets have a chance to consume the key.
 // Share the live stack across module re-evaluation, as with the Escape stack.
 const trapsByDocument = (globalThis.__portos_focus_traps ??= new WeakMap());
+const portalAnchors = new WeakMap();
 
 // React ancestry keeps a nested dialog above its parent when both mount in the
 // same commit, including when the child renders in a portal.
 export const FocusTrapParent = createContext(null);
+
+// Positioning portals stay under <body>, but belong to the layer containing
+// their trigger. A menu behind a higher modal is isolated with its trigger.
+export function useFocusTrapPortalRef(anchorRef, portalRef) {
+  return useCallback(node => {
+    if (portalRef) portalRef.current = node;
+    if (node) portalAnchors.set(node, anchorRef);
+  }, [portalRef, anchorRef]);
+}
+
+function getActiveModal(stack, body, connected = true) {
+  return stack.findLast(({ container, isolateBackground }) =>
+    isolateBackground && (!connected || body.contains(container)));
+}
+
+function belongsToModal(trap, modal) {
+  return modal.container.contains(trap.container) || trap.parentRef === modal.containerRef;
+}
+
+function getActiveTrap({ stack, body }, connected = true) {
+  const modal = getActiveModal(stack, body, connected);
+  return stack.findLast((trap, index) =>
+    (!connected || body.contains(trap.container))
+    && (!modal || (index >= stack.indexOf(modal) && belongsToModal(trap, modal))));
+}
+
+function syncIsolation(state, moveFocus) {
+  const { body, stack, isolated } = state;
+  const modal = getActiveModal(stack, body);
+  const background = new Set();
+  if (modal) {
+    const allowed = stack.slice(stack.indexOf(modal))
+      .filter(trap => belongsToModal(trap, modal))
+      .map(trap => trap.container);
+    for (const child of body.children) {
+      const anchor = portalAnchors.get(child)?.current;
+      if (child.hasAttribute('data-focus-trap-exempt')
+        || allowed.some(container => child.contains(container) || (anchor && container.contains(anchor)))) continue;
+      background.add(child);
+    }
+    // Include portals mounted while the same modal remains open.
+    if (!state.observer) {
+      state.observer = new body.ownerDocument.defaultView.MutationObserver(() => syncIsolation(state));
+      state.observer.observe(body, { childList: true });
+    }
+  } else {
+    state.observer?.disconnect();
+    state.observer = null;
+  }
+
+  for (const [element, attributes] of isolated) {
+    if (background.has(element)) continue;
+    for (const [name, value] of Object.entries(attributes)) {
+      if (value === null) element.removeAttribute(name);
+      else element.setAttribute(name, value);
+    }
+    isolated.delete(element);
+  }
+  // Release the new layer before focusing it, and move focus out of the old
+  // layer before hiding it. Browsers may reject aria-hidden on a focused branch.
+  moveFocus?.(background);
+  for (const element of background) {
+    if (isolated.has(element)) continue;
+    isolated.set(element, {
+      inert: element.getAttribute('inert'),
+      'aria-hidden': element.getAttribute('aria-hidden'),
+    });
+    element.setAttribute('inert', '');
+    element.setAttribute('aria-hidden', 'true');
+  }
+}
 
 function getDocumentTraps(doc) {
   const existing = trapsByDocument.get(doc);
   if (existing) return existing;
   const stack = [];
   const onKeyDown = (event) => {
-    if (event.key === 'Tab' && !event.defaultPrevented) stack.at(-1)?.onTab(event);
+    if (event.key === 'Tab' && !event.defaultPrevented) getActiveTrap(state)?.onTab(event);
   };
-  const state = { stack, onKeyDown };
+  const state = { stack, onKeyDown, body: doc.body, isolated: new Map(), observer: null };
   doc.addEventListener('keydown', onKeyDown);
   trapsByDocument.set(doc, state);
   return state;
@@ -88,7 +163,9 @@ function getFocusable(container) {
   return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => isTabbable(el, container));
 }
 
-export default function useFocusTrap(active, containerRef, { initialFocusRef, highPriority = false } = {}) {
+export default function useFocusTrap(
+  active, containerRef, { initialFocusRef, highPriority = false, isolateBackground = false } = {},
+) {
   const parentRef = useContext(FocusTrapParent);
   // Capture the element to return focus to at the RENDER where `active` flips
   // true — before the dialog commits to the DOM and any child `autoFocus`
@@ -176,21 +253,19 @@ export default function useFocusTrap(active, containerRef, { initialFocusRef, hi
       (e.shiftKey ? last : first).focus();
     };
 
-    const { stack, onKeyDown } = getDocumentTraps(doc);
-    const trap = { container, parentRef, onTab, highPriority, focusInitial };
+    const state = getDocumentTraps(doc);
+    const { stack, onKeyDown } = state;
+    const trap = { container, containerRef, parentRef, onTab, highPriority, isolateBackground, focusInitial };
     const childIndex = stack.findIndex(layer =>
       (!highPriority && layer.highPriority)
       || (layer.highPriority === highPriority && (layer.parentRef === containerRef || container.contains(layer.container))));
-    if (childIndex < 0) {
-      stack.push(trap);
-      focusInitial();
-    } else {
-      stack.splice(childIndex, 0, trap);
-      const top = stack.at(-1);
-      if (top.highPriority && !top.container.contains(doc.activeElement)) top.focusInitial();
-    }
+    stack.splice(childIndex < 0 ? stack.length : childIndex, 0, trap);
+    const top = getActiveTrap(state);
+    syncIsolation(state, () => {
+      if (top === trap || (top?.highPriority && !top.container.contains(doc.activeElement))) top.focusInitial();
+    });
     return () => {
-      const wasTop = stack.at(-1) === trap;
+      const wasTop = getActiveTrap(state, false) === trap;
       stack.splice(stack.indexOf(trap), 1);
       if (stack.length === 0) {
         doc.removeEventListener('keydown', onKeyDown);
@@ -205,13 +280,17 @@ export default function useFocusTrap(active, containerRef, { initialFocusRef, hi
       // they were. Guard: it may have been removed from the DOM while open.
       // <body> is not a real target (nothing was focused at open) — focusing it
       // would blur whatever the caller just moved focus to, e.g. a trigger.
-      const top = stack.at(-1);
-      if (wasTop || !top?.highPriority) {
-        if (previouslyFocused && previouslyFocused !== doc.body && typeof previouslyFocused.focus === 'function') {
-          previouslyFocused.focus();
+      const next = getActiveTrap(state);
+      const nextModal = getActiveModal(stack, state.body);
+      syncIsolation(state, background => {
+        if (!wasTop && (next?.highPriority || nextModal)) return;
+        if (previouslyFocused && previouslyFocused !== doc.body
+          && ![...background].some(element => element.contains(previouslyFocused))) {
+          previouslyFocused.focus?.();
+          if (doc.activeElement === previouslyFocused) return;
         }
-        if (highPriority && top && !top.container.contains(doc.activeElement)) top.focusInitial();
-      }
+        if (next && (highPriority || nextModal) && !next.container.contains(doc.activeElement)) next.focusInitial();
+      });
     };
-  }, [active, containerRef, parentRef, highPriority]);
+  }, [active, containerRef, parentRef, highPriority, initialFocusRef, isolateBackground]);
 }

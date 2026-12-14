@@ -132,7 +132,7 @@ export default function MediaLightbox({
   useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange, starred }; });
   const videoRef = useRef(null);
   const overlayRef = useRef(null);
-  useFocusTrap(!!item, overlayRef);
+  useFocusTrap(!!item, overlayRef, { isolateBackground: true });
   useEscLayer(!!item, () => {
     if (refineOpen) { setRefineOpen(false); return; }
     if (promptFromOpen) { setPromptFromOpen(false); return; }

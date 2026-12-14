@@ -374,6 +374,8 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await page.getByRole('button', { name: 'Import pins', exact: true }).click();
       await vi.waitFor(() => expect(boards.a.items).toHaveLength(1));
       expect(boards.a.items[0].source).toBe(pinUrl);
+      const closeTools = page.getByRole('button', { name: 'Close board tools' });
+      if (await closeTools.isVisible()) await closeTools.click();
       const preview = page.getByRole('button', { name: /^Preview image 1/ });
       await preview.waitFor();
       for (const constrained of [false, true]) {

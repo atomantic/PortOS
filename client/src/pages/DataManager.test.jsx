@@ -305,6 +305,7 @@ describe('DataManager video file previews', () => {
     ] });
     render(<DataManager />);
     await screen.findAllByText('Videos');
+    const heading = screen.getByRole('heading', { name: 'Data Manager' });
     expandRow('Videos');
     const table = await screen.findByRole('table', { name: 'Videos contents' });
     fireEvent.click(within(table).getByRole('button', { name }));
@@ -312,9 +313,11 @@ describe('DataManager video file previews', () => {
     const video = modal.querySelector('video');
     expect(video).toHaveAttribute('src', path);
     expect(video).toHaveAttribute('controls');
-    expect(screen.getByRole('heading', { name: 'Data Manager' })).toBeInTheDocument();
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
     fireEvent.click(within(modal).getAllByRole('button', { name: 'Close', exact: true })[0]);
     expect(screen.queryByRole('dialog', { name })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Data Manager' })).toBe(heading);
     expect(within(table).getByRole('button', { name })).toBeInTheDocument();
   });
 });

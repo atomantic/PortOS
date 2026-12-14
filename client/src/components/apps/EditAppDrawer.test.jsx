@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useState } from 'react';
 import { getDatadogInstances } from '../../services/apiDatadog.js';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
@@ -242,12 +243,22 @@ describe('EditAppDrawer unsaved changes', () => {
 
   it.each([false, true])('navigates to the JIRA tab only after any required confirmation (dirty: %s)', async (dirty) => {
     const onClose = vi.fn();
-    renderDrawer({ app: { ...APP, workTracker: 'jira' }, onClose }, (
-      <Routes>
-        <Route path="/apps/app-1/jira" element={<h1>JIRA board</h1>} />
-        <Route path="*" element={null} />
-      </Routes>
-    ));
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <MemoryRouter>
+          {open && <EditAppDrawer app={{ ...APP, workTracker: 'jira' }} onClose={() => {
+            onClose();
+            setOpen(false);
+          }} />}
+          <Routes>
+            <Route path="/apps/app-1/jira" element={<h1>JIRA board</h1>} />
+            <Route path="*" element={null} />
+          </Routes>
+        </MemoryRouter>
+      );
+    }
+    render(<Harness />);
     await openTab('Workflow');
     if (dirty) fireEvent.change(screen.getByLabelText('GitHub Account'), { target: { value: 'example-bot' } });
 
@@ -255,7 +266,7 @@ describe('EditAppDrawer unsaved changes', () => {
     fireEvent.click(jira);
     if (dirty) {
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.queryByRole('heading', { name: 'JIRA board' })).not.toBeInTheDocument();
+      expect(screen.queryByText('JIRA board')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
       expect(screen.getByLabelText('GitHub Account')).toHaveValue('example-bot');
       expect(onClose).not.toHaveBeenCalled();
