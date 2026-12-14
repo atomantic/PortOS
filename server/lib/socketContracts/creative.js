@@ -7,6 +7,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['poster'] } }, required: ['id'], additionalProperties: false },
 
   },
+  'tabletop:changed': {
+    direction: 'server-to-client',
+    summary: 'A tabletop game record was created, saved or deleted (including a render filed onto a component from any client); refetch it.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  },
   'mood-board:analyze': {
     direction: 'server-to-client',
     summary: 'Progress of a mood board analyze run (prompt-from-media over pins, then style compose) so a reopened board page can resume showing it.',

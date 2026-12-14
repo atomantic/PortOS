@@ -42,6 +42,9 @@ vi.mock('../services/promptRunner.js', () => ({
 const getDeck = vi.fn();
 vi.mock('../services/decks.js', () => ({ getDeck: (...args) => getDeck(...args) }));
 
+const emitToOperators = vi.fn();
+vi.mock('../services/socketIo.js', () => ({ emitToOperators: (...args) => emitToOperators(...args) }));
+
 const { default: routes } = await import('./tabletop.js');
 const { tabletopPrintDescription } = await import('../lib/tabletop/tabletopPrint.js');
 const { attachComponentRender, markComponentRenderTerminal } = await import('../services/tabletop/records.js');
@@ -88,6 +91,22 @@ describe('tabletop game records', () => {
 
     expect((await request(app()).delete(`/api/tabletop/${game.id}`)).body).toEqual({ id: game.id });
     expect((await request(app()).get(`/api/tabletop/${game.id}`)).status).toBe(404);
+  });
+
+  it('announces every save, including a render filed by the server, so an open editor can refetch', async () => {
+    const game = await createGame();
+    expect(emitToOperators).toHaveBeenLastCalledWith('tabletop:changed', { id: game.id });
+    const added = await request(app()).post(`/api/tabletop/${game.id}/components`).send({ components: [{ kind: 'card', name: 'Beacon', prompt: 'a beacon' }] });
+    const [component] = added.body.components;
+
+    emitToOperators.mockClear();
+    await attachComponentRender({ gameId: game.id, componentId: component.id, filename: 'job-9.png', jobId: 'job-9' });
+    expect(emitToOperators).toHaveBeenCalledExactlyOnceWith('tabletop:changed', { id: game.id });
+
+    emitToOperators.mockClear();
+    await request(app()).patch(`/api/tabletop/${game.id}`).send({ theme: 'fog' });
+    await request(app()).delete(`/api/tabletop/${game.id}`);
+    expect(emitToOperators.mock.calls).toEqual([['tabletop:changed', { id: game.id }], ['tabletop:changed', { id: game.id }]]);
   });
 
   it('refuses an inverted player range and unknown fields', async () => {
