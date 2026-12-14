@@ -28,7 +28,7 @@
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "node-pty": "1.2.0-beta.19",
     "pg": "8.23.1",
-    "playwright-core": "1.65.2",
+    "playwright-core": "1.66.0",
     "pm2": "7.1.4",
     "sharp": "0.35.6",
     "three": "0.187.0",
