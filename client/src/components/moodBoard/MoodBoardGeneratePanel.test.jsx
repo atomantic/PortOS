@@ -6,7 +6,7 @@ vi.mock('../../services/apiMoodBoard.js', () => ({
   generateMoodBoardImages: (...args) => mocks.generate(...args),
   getMoodBoardGeneration: (...args) => mocks.restore(...args),
 }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => mocks.getActiveProvider(...args),
 }));

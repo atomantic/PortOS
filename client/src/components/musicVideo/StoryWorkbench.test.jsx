@@ -14,7 +14,7 @@ const { getSettings, getActiveProvider } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/apiMusicVideo.js', () => api);
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../media/SentPromptPanel.jsx', () => ({ default: () => <p>Prompt available</p> }));
 
 const original = { id: 'mv-test', storySummary: '', storyboardId: 'sb-test', concept: { prompt: 'Original', style: 'Blue', subjects: [] }, treatment: null };

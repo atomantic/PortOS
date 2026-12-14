@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import PromptEnhancer from './PromptEnhancer';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
-import { getActiveProvider } from '../../services/apiProviders.js';
+import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import toast from '../ui/Toast';
 
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'openai', name: 'OpenAI' }),
 }));

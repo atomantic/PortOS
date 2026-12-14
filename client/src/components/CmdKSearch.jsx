@@ -169,7 +169,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     // The ref only flips to true after a SUCCESSFUL apply — if the fetch
     // fails or the user closes the palette before it resolves, the next
     // open will re-fetch instead of being stuck with empty nav/actions.
-    // NAV_COMMANDS is already bundled by App/Layout; request only server-side
+    // Navigation is bundled in this lazy palette; request only server-side
     // palette actions over HTTP (`actionsOnly: true`). If a response (e.g. a
     // test fixture) includes `nav`, honour it; otherwise use `BUNDLED_NAV`.
     getPaletteManifest({ actionsOnly: true, silent: true })

@@ -58,6 +58,17 @@ describe('shared providers snapshot', () => {
     await getProviders();
     expect(request.mock.calls.filter(([path]) => path === '/providers')).toHaveLength(3);
   });
+  it('refreshes the list and remembers a successfully saved execution selection', async () => {
+    const { saveExecutionOptionSelection } = await import('./apiProviders.js');
+    const { getCreatedExecutionSelection } = await import('./executionSelectionCache.js');
+    const selection = { id: 'example-selection' };
+    request.mockResolvedValueOnce({ providers: [] }).mockResolvedValueOnce(selection).mockResolvedValueOnce({ providers: [selection] });
+
+    await getProviders();
+    await expect(saveExecutionOptionSelection('example', 'example-model', {})).resolves.toEqual(selection);
+    expect(getCreatedExecutionSelection(selection.id)).toEqual(selection);
+    await expect(getProviders()).resolves.toEqual({ providers: [selection] });
+  });
 });
 
 describe('provider id paths', () => {

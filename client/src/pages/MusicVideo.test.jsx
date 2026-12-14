@@ -451,7 +451,14 @@ describe('MusicVideo open project synchronization', () => {
 
   it.each(['production event', 'rename reply'])('keeps a newer %s when an older reload resolves', async (source) => {
     const phase = createTestPhaseDiagnostics(onTestFailed);
-    await openProject(initial, 'produce', phase);
+    listMusicVideoProjects.mockResolvedValue([initial]);
+    getMusicVideoProject.mockResolvedValue(initial);
+    await phase('open-shots-project', async () => {
+      // The navigation cases below exercise entering Shots and selecting a scene.
+      renderMV(`/music-video/${initial.id}/produce/scene/${initial.scenes[0].sceneId}`);
+      await screen.findByRole('heading', { level: 2, name: initial.name });
+      expect(screen.getByRole('tab', { name: /^Shots/ })).toHaveAttribute('aria-selected', 'true');
+    });
     const resolveReload = await phase('register-project-reload', startReload);
     if (source === 'production event') {
       await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));

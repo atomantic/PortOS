@@ -8,7 +8,7 @@
 // shipping a literal `{page}` (#7419).
 //
 // Single source of truth for PortOS navigation. Consumed by the sidebar,
-// App.jsx redirects, and (via navSearchMetadata.js) voice/Cmd+K search.
+// legacy route redirects, and (via navSearchMetadata.js) voice/Cmd+K search.
 // Entry: { id, path, label, section, tabId?, tabGroup?, navGroup?, parentPath?, tabLabel?, previousPaths?, preservePreviousPathSuffix? }.
 // Search aliases and keywords live in `server/lib/navSearchMetadata.js` keyed by `id`.
 // See AGENTS.md "Command Palette & Voice Nav" for the contract.
@@ -19,11 +19,12 @@
 // `/*` covers a whole retired subtree). Bookmarks, stale palette history, and
 // links held by other installs all still say the old path, so a move that drops the redirect 404s them — and nothing else notices,
 // because every other guard here only looks at where a route points now. Declaring
-// the old path IS the redirect: App.jsx generates one redirect route per entry
-// (carrying the trailing segments, query and hash unless
+// the old path IS the redirect: the shell registers its route pattern and
+// loads its destination when matched (carrying trailing segments, query and hash unless
 // `preservePreviousPathSuffix: false`), and the sidebar migrates stored pins with
 // the same pattern match (client/src/lib/previousPaths.js).
 
+import { createNavRouteLookups } from '../../lib/navRouteLookups.js';
 import { PORTOS_APP_ID } from './appIdentity.js';
 import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
 
@@ -475,39 +476,14 @@ export const NAV_COMMANDS = RAW_NAV_COMMANDS.map((cmd) => {
   return feature ? { ...cmd, feature } : cmd;
 });
 
-// `tabId` marks the destinations that participate in their section's shared
-// child navigation. It deliberately lives beside the route's section and
-// label, rather than in a page component, so moving a destination between
-// sidebar sections moves its child-nav entry with it. Commands without a
-// `tabId` are still valid navigation destinations, but are nested drill-downs
-// or workflow overlays rather than section-level tabs.
-export const getSectionNavTabs = (section) => NAV_COMMANDS
-  .filter((command) => command.section === section && command.tabId && !command.tabGroup)
-  .sort((a, b) => (a.navGroup || '').localeCompare(b.navGroup || '') || a.label.localeCompare(b.label) || a.path.localeCompare(b.path))
-  .map(({ tabId, label, path, feature, navGroup }) => ({
-    id: tabId,
-    label,
-    to: path,
-    ...(feature ? { feature } : {}),
-    ...(navGroup ? { navGroup } : {}),
-  }));
-
-// Grouped section navigation is derived from the same tab records as the flat
-// section bar. A group is presentation metadata, never a route or a second
-// destination list. Groups and their destinations are alphabetized so the
-// desktop navigator, expanded sidebar, and mobile row share one stable order.
-export const getSectionNavGroups = (section) => {
-  const groups = new Map();
-  getSectionNavTabs(section).forEach((tab) => {
-    if (!tab.navGroup) return;
-    const groupTabs = groups.get(tab.navGroup) || [];
-    groupTabs.push(tab);
-    groups.set(tab.navGroup, groupTabs);
-  });
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([label, tabs]) => ({ label, tabs }));
-};
+export const {
+  getSectionNavTabs,
+  getSectionNavGroups,
+  getSectionNavTabForPath,
+  getNavCommandForPath,
+  getNavSectionForPath,
+  getNavPageForPath,
+} = createNavRouteLookups(NAV_COMMANDS);
 
 // `tabGroup` marks the destinations that make up ONE page's own local tab bar
 // (Brain, Calendar, CoS, Digital Twin, Goals, Insights, Media Gen, MeatSpace,
@@ -529,75 +505,6 @@ export const getPageNavTabs = (group) => NAV_COMMANDS
     to: path,
     ...(feature ? { feature } : {}),
   }));
-
-export const getSectionNavTabForPath = (section, pathname) => {
-  const normalizedPath = normalizedNavPath(pathname);
-  const tabs = getSectionNavTabs(section);
-  return tabs.find((tab) => normalizedNavPath(tab.to) === normalizedPath)
-    || [...tabs]
-      .sort((a, b) => normalizedNavPath(b.to).length - normalizedNavPath(a.to).length)
-      .find((tab) => pathContainsNavRoute(normalizedPath, normalizedNavPath(tab.to)));
-};
-
-const normalizedNavPath = (pathname) => {
-  const barePath = String(pathname || '').split(/[?#]/)[0];
-  if (!barePath || barePath === '/') return '/';
-  return barePath.replace(/\/+$/, '');
-};
-
-const pathContainsNavRoute = (pathname, routePath) => (
-  pathname === routePath || pathname.startsWith(`${routePath}/`)
-);
-
-// Every command with its path pre-normalized, longest path first — so a route
-// lookup is one `.find()` down a fixed list instead of a normalize-filter-sort
-// of the whole manifest per call. `NAV_COMMANDS` is frozen at module load and
-// never mutated, so this cannot go stale.
-//
-// Longest-first IS the match rule: it keeps a drill-down (`/models/llms/abuse`)
-// on itself rather than on the parent whose prefix it also shares.
-const NAV_COMMANDS_BY_SPECIFICITY = NAV_COMMANDS
-  .map((command) => ({ command, routePath: normalizedNavPath(command.path) }))
-  .sort((a, b) => b.routePath.length - a.routePath.length);
-
-// The most specific command that OWNS a routed path, or `undefined`. `predicate`
-// narrows the candidate set; both exports below are this walk plus a projection,
-// so the ranking rule lives in exactly one place.
-const navCommandForPath = (pathname, predicate) => {
-  const normalizedPath = normalizedNavPath(pathname);
-  return NAV_COMMANDS_BY_SPECIFICITY
-    .find(({ command, routePath }) => predicate(command) && pathContainsNavRoute(normalizedPath, routePath))
-    ?.command;
-};
-
-export const getNavCommandForPath = (pathname) => navCommandForPath(pathname, () => true);
-
-// Find the section whose tab owns a routed page, intentionally ignoring workflow
-// commands such as `/ai/fleet` that do not carry a `tabId`.
-export const getNavSectionForPath = (pathname) => (
-  navCommandForPath(pathname, (command) => command.tabId && !command.tabGroup)?.section || null
-);
-
-// The page a route belongs to, as a user reads it in the UI: `label` is the tab
-// name ("Runtimes"), `breadcrumb` is how the sidebar path to it is spoken and
-// written ("Models → Runtimes").
-//
-// Readiness copy derives its wording from here rather than hardcoding a
-// breadcrumb beside each link, because the two drifted apart the moment a page
-// moved: every local runtime's "start it from Models → LLMs" hint kept naming
-// the LLMs page after its runtime controls became a sibling tab (#7414). A hint
-// that links to `manageUrl` now NAMES whatever page that route resolves to, so
-// the next move re-words all of them.
-//
-// Unlike the section lookup this considers drill-downs too, so a nested view
-// reports its own page. Returns `null` for a blank path or one no command
-// declares — callers drop the clause rather than inventing a page name.
-export const getNavPageForPath = (pathname) => {
-  if (normalizedNavPath(pathname) === '/') return null;
-  const command = navCommandForPath(pathname, () => true);
-  if (!command) return null;
-  return { label: command.label, section: command.section, breadcrumb: `${command.section} → ${command.label}` };
-};
 
 export const PROVIDERS_PAGE_BREADCRUMB = getNavPageForPath(PROVIDERS_PAGE_PATH)?.breadcrumb ?? 'the Providers page';
 export const ABUSE_GUARD_PAGE_BREADCRUMB = getNavPageForPath(ABUSE_GUARD_PAGE_PATH)?.breadcrumb ?? 'the Abuse Guard page';

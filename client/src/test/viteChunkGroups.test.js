@@ -92,15 +92,21 @@ const assertRouteClosures = (outDir, preloads) => {
   expect(files.length).toBeLessThanOrEqual(3 * lazy.size);
   // Under HTTP/1.1 each file a route loads costs a request (largest: ~190).
   const extraFiles = (entry) => [...closure(entry)].filter((file) => !initial.has(file)).length;
-  const lazyBytes = (entry) =>
-    [...closure(entry)].filter((file) => !initial.has(file)).reduce((sum, file) => sum + sizes.get(file), 0);
+  const lazyBytes = (entry, include) =>
+    [...closure(entry)].filter((file) => !initial.has(file) && include(file)).reduce((sum, file) => sum + sizes.get(file), 0);
   const widest = Math.max(...[...lazy].map(extraFiles));
   expect(widest).toBeLessThanOrEqual(250);
   // A small page with no media/provider UI must not inherit unrelated chunks via
   // a merged helper (Security measured 15 KB; the old merge rule made it 263 KB, #21585).
   const security = files.find((file) => file.startsWith('Security-') && lazy.has(file));
   expect(security, 'Security').toBeDefined();
-  expect(lazyBytes(security)).toBeLessThan(60_000);
+  // The common icon chunk is a deliberate shared download. Bound it separately
+  // from route code so this budget still catches unrelated application helpers.
+  const isSharedIconChunk = (file) => file.startsWith('icons-lazy-');
+  expect(lazyBytes(security, (file) => !isSharedIconChunk(file))).toBeLessThan(60_000);
+  expect(lazyBytes(security, isSharedIconChunk)).toBeLessThan(70_000);
+  expect(lazyBytes(security, () => true)).toBeLessThan(90_000);
+  expect(files.filter((file) => file.startsWith('_portos-icon_'))).toEqual([]);
   expect(files.some(file => file.startsWith('vendor-charts-'))).toBe(false);
   expect(reachCount('vendor-three-')).toBeLessThanOrEqual(30);
   expect(reachCount('vendor-term-')).toBeLessThanOrEqual(3);

@@ -9,7 +9,7 @@ const { proposeMusicVideoArtGuides, getSettings, getActiveProvider } = vi.hoiste
 }));
 vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...await importOriginal(), proposeMusicVideoArtGuides }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...await importOriginal(), getSettings }));
-vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...await importOriginal(), getActiveProvider }));
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({ ...await importOriginal(), getActiveProvider }));
 
 const draft = { cast: '', environments: 'Old stage', visualLanguage: '', motionLanguage: '', storyboard: [] };
 const project = (storySummary) => ({ id: 'example-project', scenes: [], lyricCues: [], storySummary, productionReview: { draft } });

@@ -38,7 +38,7 @@ vi.mock('../services/apiPipeline.js', () => ({
   getPipelineManuscriptCompletenessStatus: api.getPipelineManuscriptCompletenessStatus,
   pipelineManuscriptCompletenessSseUrl: api.pipelineManuscriptCompletenessSseUrl,
 }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => api.getActiveProvider(...args),
 }));

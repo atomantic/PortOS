@@ -6,8 +6,7 @@ import DocumentTitleContext from './components/DocumentTitleContext.js';
 import InstanceAppIconContext from './components/InstanceAppIconContext.js';
 import { FullWidthMain, PaddedMain } from './components/PageShell';
 import { getSettings, updateSettings } from './services/apiAppShell.js';
-import { NAV_COMMANDS } from '../../server/lib/navManifest.js';
-import { previousPathRedirects, previousPathTarget } from './lib/previousPaths';
+import { PREVIOUS_PATHS } from './lib/navShell.js';
 import PageLoader from './components/PageLoader';
 import useFeatureUsageBeacon from './components/featureUsage/useFeatureUsageBeacon';
 import { readShellBootstrap } from './services/shellBootstrap.js';
@@ -166,21 +165,13 @@ const PipelineExport = lazyWithReload(() => import('./pages/PipelineExport'));
 const PipelineIssue = lazyWithReload(() => import('./pages/PipelineIssue'));
 const EidoverseGuest = lazyWithReload(() => import('./pages/EidoverseGuest'));
 const Login = lazyWithReload(() => import('./pages/Login'));
+const PreviousPathRedirect = lazyWithReload(() => import('./components/PreviousPathRedirect.jsx'));
 const NotFound = lazyWithReload(() => import('./pages/NotFound'));
 
 // Preserve query string + hash on a hand-written redirect.
 function RedirectWithSearch({ to }) {
   const { search, hash, state } = useLocation();
   return <Navigate to={`${to}${search}${hash}`} state={state} replace />;
-}
-
-// Generated from NAV_COMMANDS so a moved page's old path redirects by being
-// declared beside the page (`previousPaths`), with no second table here.
-const PREVIOUS_PATH_REDIRECTS = previousPathRedirects(NAV_COMMANDS);
-
-function PreviousPathRedirect({ from, to, preserveSuffix }) {
-  const { pathname, search, hash, state } = useLocation();
-  return <Navigate to={previousPathTarget({ from, to, preserveSuffix }, { pathname, search, hash })} state={state} replace />;
 }
 
 // Canon page was folded into Universe Builder; redirect the old sub-route to
@@ -560,10 +551,10 @@ const routeContent = (
           <Route path="writers-room/works/:workId" element={<WritersRoom />} />
         </Route>
         {/* One redirect per NAV_COMMANDS[].previousPaths entry (server/lib/navManifest.js):
-            declaring the old path when a page moves IS its redirect. Only redirects
+            patterns participate in route ranking; destinations load only on a match. Only redirects
             with their own logic are written by hand below. */}
-        {PREVIOUS_PATH_REDIRECTS.map((redirect) => (
-          <Route key={redirect.from} path={redirect.from.slice(1)} element={<PreviousPathRedirect {...redirect} />} />
+        {PREVIOUS_PATHS.map((from) => (
+          <Route key={from} path={from.slice(1)} element={<PreviousPathRedirect from={from} />} />
         ))}
         <Route path="ai/new" element={<RedirectWithSearch to="/ai/presets/new" />} />
         <Route path="ai/harnesses/:harnessId/connections" element={<HarnessConnectionsRedirect />} />
