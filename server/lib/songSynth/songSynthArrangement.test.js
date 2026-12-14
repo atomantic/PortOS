@@ -23,3 +23,12 @@ it('maps repeated source bars to tempo and meter changes through playback and lo
 it.each([{ bpm: 0 }, { beats: 1.5 }, { name: null }, { to: 3 }, { from: 2 }])('refuses an invalid section %j', (patch) => {
   expect(build([{ ...theme, ...patch }]).ok).toBe(false);
 });
+
+it('keeps long notes and late cues through a full-length arrangement', () => {
+  const source = 'export default song({bpm:60,bars:300},{pad:note("d3").slow(50),end:sound("tom").atSeconds([1199])});';
+  const section = { name: 'Full', from: 0, to: 300 };
+  const { score } = validateStudioScore(compileSongSynth(source), writeStudio(source, { sections: [section, section] }));
+  expect(score.seconds).toBe(2400);
+  expect(score.tracks[0].layers[0].notes[0].d).toBe(200);
+  expect(score.tracks[1].layers[0].notes.map(note => note.t)).toEqual([1199, 2399]);
+});

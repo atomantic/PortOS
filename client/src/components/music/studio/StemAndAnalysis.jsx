@@ -37,14 +37,12 @@ export default function StemAndAnalysis({ score, controls, disabled }) {
       <details className="rounded border border-port-border p-2">
         <summary className="cursor-pointer">Export stems · 48 kHz stereo WAV</summary>
         <p className="my-2 text-gray-400">One full-length lane at unity level with its effects. Mix and audition controls are ignored.</p>
-        {score.seconds > 120 ? <p>Shorten the arrangement to 120 seconds or less to export stems.</p> : (
-          <div className="flex flex-wrap gap-1">
-            {score.tracks.map(({ name }, index) => (
-              <button type="button" className={`${GHOST_BTN} max-w-full break-all`} disabled={!!rendering || disabled}
-                onClick={() => exportStem(name, index)} key={name}>{rendering === name ? 'Rendering…' : name}</button>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap gap-1">
+          {score.tracks.map(({ name }, index) => (
+            <button type="button" className={`${GHOST_BTN} max-w-full break-all`} disabled={!!rendering || disabled}
+              onClick={() => exportStem(name, index)} key={name}>{rendering === name ? 'Rendering…' : name}</button>
+          ))}
+        </div>
       </details>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatCount, clamp } from '../../lib/formatters';
+import { formatCount } from '../../lib/formatters';
 import { mixSource } from './studio/studioMix';
 import { composerGuidance } from './studio/composer';
 import toast from '../ui/Toast';
@@ -9,7 +9,7 @@ import { MUSIC_CODE_MAX } from '../../../../server/lib/musicCodeLimits.js';
 const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
 
 export default function useScoreStudio({ code, language, synthStudio, disabled, guidance, replaceCode, take }) {
-  const { takeLength, fixedLengthSec, lengthTypedRef, limits, setSavePhase, setRecordedSec, beginRecording,
+  const { takeLength, fixedLengthSec, lengthTypedRef, setSavePhase, setRecordedSec, beginRecording,
     saveContextRef, mountedRef, uploadTake, trackId, ensureTrackId, saveBlocked, lang } = take;
   // Bumped when the code changes by something other than typing (blur, an AI
   // edit, a loaded song), so the score stage recompiles and the lanes follow.
@@ -72,7 +72,7 @@ export default function useScoreStudio({ code, language, synthStudio, disabled, 
     // exact length, because rendering past the end would wrap into the opening bars.
     const songLength = Number(playback.score.seconds);
     const seconds = fixedLengthSec
-      || (!lengthTypedRef.current && songLength > 0 ? clamp(songLength, limits.MIN, limits.MAX) : takeLength);
+      || (!lengthTypedRef.current && songLength > 0 ? songLength : takeLength);
     beginRecording(seconds);
     // Capture the player in the same turn as mixSource. Resolving a new
     // track first would let fader changes reach only the WAV.

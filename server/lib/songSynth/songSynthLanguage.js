@@ -17,8 +17,8 @@
 export const SONG_SYNTH_VERSION = '1.6.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
-  bars: 256,
-  seconds: 900,
+  // Bound the expanded grid, including silent bars, just like note expansion.
+  bars: 60000,
   tracks: 32,
   layers: 64,
   notes: 60000,
@@ -475,7 +475,7 @@ function makePart(leaves) {
     },
     atSeconds: (times) => {
       if (!Array.isArray(times) || times.length > 1024 || !times.length
-        || !Array.from(times).every((t) => isNumber(t) && t >= 0 && t < SONG_SYNTH_LIMITS.seconds)) fail('Use 1–1024 nonnegative cue times in seconds.');
+        || !Array.from(times).every((t) => isNumber(t) && t >= 0)) fail('Use 1–1024 nonnegative cue times in seconds.');
       return each(() => ({ cueTimes: [...times] }));
     },
     groove: (name, amount = 1) => {
@@ -866,7 +866,6 @@ export function song(options, tracks) {
   if (!Number.isInteger(beats) || beats < 1 || beats > 16) fail('song(): beats (per bar) is a whole number from 1 to 16.');
   const barSeconds = (60 / bpm) * beats;
   const seconds = bars * barSeconds;
-  if (seconds > SONG_SYNTH_LIMITS.seconds) fail(`song(): the loop is ${Math.round(seconds)}s; the limit is ${SONG_SYNTH_LIMITS.seconds}s.`);
   const seed = Number.isInteger(options.seed) ? options.seed : 1;
   const loop = options.loop !== false;
 

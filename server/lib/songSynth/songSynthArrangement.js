@@ -2,7 +2,7 @@
 import { SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
 
 export function arrangeScore(score, sections) {
-  if (!Array.isArray(sections) || !sections.length || sections.length > SONG_SYNTH_LIMITS.bars) throw new Error('Choose 1–256 sections.');
+  if (!Array.isArray(sections) || !sections.length || sections.length > 256) throw new Error('Choose 1–256 sections.');
   const times = [0];
   const tempos = [];
   const meters = [];
@@ -12,14 +12,13 @@ export function arrangeScore(score, sections) {
     const { from, to, bpm = score.bpm, endBpm = bpm, beats = score.beats, name } = section;
     if (typeof name !== 'string' || !name.trim() || name.length > 64) throw new Error('Give each section a short name.');
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to > score.bars
-      || tempos.length + to - from > SONG_SYNTH_LIMITS.bars) throw new Error('Check the source bars and 256-bar arrangement limit.');
+      || tempos.length + to - from > SONG_SYNTH_LIMITS.bars) throw new Error('Check the source bars and arrangement grid size.');
     if (![bpm, endBpm].every((n) => Number.isFinite(n) && n >= 30 && n <= 300)
       || !Number.isInteger(beats) || beats < 1 || beats > 16) throw new Error('Use 30–300 BPM and 1–16 beats per bar.');
     plan.push({ name, start: tempos.length, from, to });
     for (let i = from; i < to; i += 1) {
       const tempo = bpm + (endBpm - bpm) * ((i - from) / Math.max(1, to - from - 1));
       seconds += 60 * beats / tempo;
-      if (seconds > SONG_SYNTH_LIMITS.seconds) throw new Error('Arrangement exceeds the song duration limit.');
       times.push(seconds);
       tempos.push(tempo);
       meters.push(beats);
@@ -45,7 +44,7 @@ export function arrangeScore(score, sections) {
             const at = Math.max(bar, note.t / score.barSeconds);
             const t = timeAt(start + at - from);
             const stop = timeAt(start + Math.min(to, at + note.d / score.barSeconds) - from);
-            notes.push({ ...note, t, d: Math.max(0.005, Math.min(120, stop - t)) });
+            notes.push({ ...note, t, d: Math.max(0.005, stop - t) });
           }
         }
       }

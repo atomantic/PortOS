@@ -54,7 +54,7 @@
  * manifest as `music` assets.
  */
 
-import { MUSIC_CODE_MAX } from '../../lib/musicCodeLimits.js';
+import { MUSIC_CODE_MAX, SYNTH_WAV_MAX_SECONDS } from '../../lib/musicCodeLimits.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { sanitizeChiptuneScore } from '../../lib/chiptuneScore.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
@@ -75,10 +75,10 @@ const RENDER_SOURCE_RE = /^[a-z0-9-]{1,40}$/;
 
 const RENDER_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
-function sanitizeDuration(v) {
+function sanitizeDuration(v, engine) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   const s = Math.round(v);
-  if (s < DURATION_MIN_SEC || s > DURATION_MAX_SEC) return null;
+  if (s < DURATION_MIN_SEC || s > (engine === 'code' ? SYNTH_WAV_MAX_SECONDS : DURATION_MAX_SEC)) return null;
   return s;
 }
 
@@ -115,7 +115,7 @@ function sanitizeCodeProvenance(raw) {
     runtimeVersion: trimTo(raw.runtimeVersion, 40),
     policyVersion: trimTo(String(raw.policyVersion ?? ''), 40),
     settings: {
-      durationSec: posInt(settings.durationSec, DURATION_MAX_SEC),
+      durationSec: posInt(settings.durationSec, raw.language === 'synth' ? SYNTH_WAV_MAX_SECONDS : DURATION_MAX_SEC),
       sampleRate: posInt(settings.sampleRate, 384000),
       channels: posInt(settings.channels, 64),
       tempoBpm: posInt(settings.tempoBpm, 1000),
@@ -160,7 +160,7 @@ export function sanitizeRender(raw) {
     executionProfile: trimTo(raw.executionProfile, EXECUTION_PROFILE_MAX),
     source: isStr(raw.source) && RENDER_SOURCE_RE.test(raw.source) ? raw.source : '',
     ...(sunoSongId ? { sunoSongId } : {}),
-    durationSec: sanitizeDuration(raw.durationSec),
+    durationSec: sanitizeDuration(raw.durationSec, raw.engine),
     createdAt: isStr(raw.createdAt) && raw.createdAt ? raw.createdAt : new Date().toISOString(),
     ...(codeProvenance ? { codeProvenance } : {}),
     ...sent,
@@ -197,7 +197,7 @@ export function sanitizeTrack(raw) {
   const prompt = isStr(raw.prompt) ? raw.prompt.slice(0, PROMPT_MAX) : '';
   const engine = trimTo(raw.engine, ENGINE_MAX);
   const modelId = trimTo(raw.modelId, MODEL_ID_MAX);
-  const durationSec = sanitizeDuration(raw.durationSec);
+  const durationSec = sanitizeDuration(raw.durationSec, raw.engine);
   // Empty string = no audio attached yet; never null so the shape is stable.
   const audioFilename = trimTo(raw.audioFilename, AUDIO_FILENAME_MAX);
 

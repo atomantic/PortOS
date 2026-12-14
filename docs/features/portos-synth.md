@@ -7,7 +7,7 @@ Open **Music → Code → PortOS Synth** (`/music/code/synth`). Search for the *
 - Drag across the ruler in either direction to loop whole bars. **L** starts a four-bar loop at the playhead or clears the current loop. The first and last bar selectors also allow a one-bar loop. Space toggles playback, the arrow keys move by bar, and Home returns to the start. These shortcuts yield to text inputs.
 - **M** mutes and **S** solos. Multiple solos can play together. Mute takes precedence. Select a lane name to find its declaration in the code. Collapse the spectrum to make more room.
 - **Capture mix** stores the current faders and intensity for this session. Adjust them, then use **Swap mix** to compare. Saving a take includes the faders, intensity and source effects. Mute, solo and loop selection affect listening only.
-- **Export stems** renders one full-length 48 kHz stereo WAV per click for arrangements up to 120 seconds. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
+- **Export stems** renders one full-length 48 kHz stereo WAV per click for the full arrangement. Synth takes default to the exact song length. Type a shorter length for an excerpt or a longer length to repeat. Each WAV needs about 11 MiB per minute and must fit in browser memory and a single RIFF file. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
 - **Arrangement** lists passages worth hearing again. It compares note attacks, pitches and activity. A shared bass register can be an intentional doubling. Listen before deciding to change it.
 
 ## Develop a phrase
@@ -26,7 +26,7 @@ In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click o
 
 ## Score another workspace
 
-Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Check the take length before saving when the timeline exceeds two minutes. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
+Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Synth can follow the full film length. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
 
 Character and place actions derive a local seed for a repeatable musical theme. The starter uses that number without copying descriptions into the song. Ambient sketches use a fresh seed and slowly vary filtering and gain over repeated loops.
 

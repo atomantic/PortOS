@@ -79,6 +79,15 @@ describe('createSynthSession', () => {
     expect(session.isPlaying()).toBe(false);
   });
 
+  it('exports a complete three-minute stem', async () => {
+    const session = createSynthSession(fakeAudio());
+    const data = compiled();
+    data.score.bars = 90;
+    session.load(validateSynthScore(data));
+    const stem = await session.stem('lead');
+    expect(stem.byteLength).toBe(44 + 48000 * 180 * 4);
+  });
+
   it('exports an isolated full-length lane without any sound from the other first attack', async () => {
     const session = createSynthSession(fakeAudio());
     const data = compiled();

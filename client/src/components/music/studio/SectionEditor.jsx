@@ -4,7 +4,7 @@ import { arrangeScore } from '../../../../../server/lib/songSynth/songSynthArran
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 
 const fields = [
-  ['from', 'First bar', 1, 256], ['to', 'Last bar', 1, 256],
+  ['from', 'First bar', 1], ['to', 'Last bar', 1],
   ['bpm', 'BPM', 30, 300], ['endBpm', 'End BPM', 30, 300], ['beats', 'Beats', 1, 16],
 ];
 

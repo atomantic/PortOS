@@ -69,8 +69,7 @@ import useCodeFrame from './useCodeFrame';
 import useScoreStudio from './useScoreStudio';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
-// Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
-// music upload cap.
+// Real-time recording and SuperCollider keep their own two-minute budget.
 const TAKE_SEC = { MIN: 4, MAX: 120, DEFAULT: 30 };
 
 // Extract a 1-based line number from parser/runtime errors such as
@@ -283,7 +282,7 @@ function ScoreTransport({ score, busy, disabled, studio, code, editorRef, length
       )}
       {!studio && (
         <p className="text-xs text-gray-500">
-          {`Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`}
+          {`Save renders ${takeLength}s from the accepted song.`}
         </p>
       )}
       </div>
@@ -491,12 +490,12 @@ export default function CodePanel({
   saveContextRef.current = { trackId: trackId || createdTrackRef.current, description, title, onRendered };
   const codeOverLimit = isTextOverLimit(code, MUSIC_CODE_MAX);
   const brief = description.trim() || scene.trim();
-  const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
+  const filmTooLong = language !== 'synth' && !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const hasCode = !!code.trim();
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
   const isScoreEngine = language === 'synth';
-  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+  const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, isScoreEngine ? 1 : TAKE_SEC.MIN, isScoreEngine ? Infinity : TAKE_SEC.MAX);
   const uploadTake = async (id, wav, durationSec, provenance = null) => {
     const { description: prompt, title: takeTitle, onRendered: done } = saveContextRef.current;
     setSavePhase('uploading');
@@ -535,7 +534,7 @@ export default function CodePanel({
     setSavePhase('recording');
   };
   const take = {
-    takeLength, fixedLengthSec, lengthTypedRef, limits: TAKE_SEC, savePhase, setSavePhase, setRecordedSec, beginRecording,
+    takeLength, fixedLengthSec, lengthTypedRef, savePhase, setSavePhase, setRecordedSec, beginRecording,
     saveContextRef, mountedRef, uploadTake, trackId: trackId || createdTrackRef.current, ensureTrackId, lang,
     saveBlocked: codeOverLimit || briefOverLimit || filmTooLong,
   };
@@ -566,6 +565,8 @@ export default function CodePanel({
     setCode(next);
     if (!typing) rememberCode(next, target);
     if (switching) {
+      lengthTypedRef.current = false;
+      setLengthInput(String(TAKE_SEC.DEFAULT));
       setLanguage(target);
       if (notify) onLanguageChange?.(target);
     }
@@ -661,7 +662,7 @@ export default function CodePanel({
   const songSeconds = language === 'synth' ? scorePlayback?.score?.seconds : null;
   useEffect(() => {
     if (lengthTypedRef.current || !(songSeconds > 0)) return;
-    setLengthInput(String(clamp(Math.ceil(songSeconds), TAKE_SEC.MIN, TAKE_SEC.MAX)));
+    setLengthInput(String(Math.ceil(songSeconds)));
   }, [songSeconds]);
   const canSaveTo = !!trackId || !!resolveTrackId;
   const languagePicker = studio ? (
@@ -724,8 +725,8 @@ export default function CodePanel({
           <input
             id="music-code-length"
             type="number"
-            min={TAKE_SEC.MIN}
-            max={TAKE_SEC.MAX}
+            min={isScoreEngine ? 1 : TAKE_SEC.MIN}
+            max={isScoreEngine ? undefined : TAKE_SEC.MAX}
             value={lengthInput}
             onChange={(event) => {
               lengthTypedRef.current = true;

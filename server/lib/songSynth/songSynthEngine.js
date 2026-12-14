@@ -975,15 +975,18 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
  * `peaks[track]` holds `peakBuckets` min/max pairs over one loop (the lane
  * picture) when `peakBuckets` is set. `levels` maps track names to fader
  * levels; `onProgress(seconds)` reports as the render advances; `fadeOut`
- * fades the last so many seconds to silence.
+ * fades the last so many seconds to silence. Use output "wav" or "peaks"
+ * to skip allocating two full-length float channels for long arrangements.
  */
 export function renderSongSynth(score, {
-  sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
+  output = 'channels', sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
 } = {}) {
   const engine = createSongSynthEngine(score, sampleRate, { intensity, levels });
   const frames = Math.max(1, Math.round(seconds * sampleRate));
-  const left = new Float32Array(frames);
-  const right = new Float32Array(frames);
+  const wav = output === 'wav' ? wavView(frames, sampleRate) : null;
+  const left = output === 'channels' ? new Float32Array(frames) : null;
+  const right = output === 'channels' ? new Float32Array(frames) : null;
+  const fadeFrames = Math.min(frames, Math.round(Math.max(0, fadeOut) * sampleRate));
   const trackCount = score.tracks.length;
   const chunk = 4096;
   const taps = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(chunk)) : null;
@@ -994,8 +997,14 @@ export function renderSongSynth(score, {
   for (let done = 0; done < frames; done += chunk) {
     const count = Math.min(chunk, frames - done);
     engine.process(blockL, blockR, count, taps);
-    left.set(blockL.subarray(0, count), done);
-    right.set(blockR.subarray(0, count), done);
+    for (let i = Math.max(0, frames - fadeFrames - done); i < count; i += 1) {
+      const gain = 0.5 - 0.5 * Math.cos((Math.PI * (frames - done - i)) / fadeFrames);
+      blockL[i] *= gain;
+      blockR[i] *= gain;
+    }
+    if (wav) writeSamples(wav, blockL, blockR, count, done);
+    left?.set(blockL.subarray(0, count), done);
+    right?.set(blockR.subarray(0, count), done);
     if (onProgress && (done / chunk) % 32 === 0) onProgress(done / sampleRate);
     if (peaks) {
       for (let t = 0; t < trackCount; t += 1) {
@@ -1010,19 +1019,21 @@ export function renderSongSynth(score, {
       }
     }
   }
-  // A take that stops mid-song fades out instead of cutting off.
-  const fadeFrames = Math.min(frames, Math.round(Math.max(0, fadeOut) * sampleRate));
-  for (let i = 0; i < fadeFrames; i += 1) {
-    const gain = 0.5 - 0.5 * Math.cos((Math.PI * (fadeFrames - i)) / fadeFrames);
-    left[frames - fadeFrames + i] *= gain;
-    right[frames - fadeFrames + i] *= gain;
-  }
-  return { left, right, sampleRate, peaks };
+  return { left, right, sampleRate, peaks, wav: wav?.buffer };
 }
 
 /** 16-bit stereo PCM WAV bytes for two channels of floats. */
 export function encodeSongSynthWav(left, right, sampleRate) {
   const frames = Math.min(left.length, right.length);
+  const view = wavView(frames, sampleRate);
+  writeSamples(view, left, right, frames, 0);
+  return view.buffer;
+}
+
+function wavView(frames, sampleRate) {
+  if (!Number.isSafeInteger(frames) || 36 + frames * 4 > 0xffffffff) {
+    throw new Error('This take exceeds the RIFF WAV file size. Export a shorter take.');
+  }
   const buffer = new ArrayBuffer(44 + frames * 4);
   const view = new DataView(buffer);
   const text = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
@@ -1031,11 +1042,14 @@ export function encodeSongSynthWav(left, right, sampleRate) {
   view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 4, true);
   view.setUint16(32, 4, true); view.setUint16(34, 16, true);
   text(36, 'data'); view.setUint32(40, frames * 4, true);
+  return view;
+}
+
+function writeSamples(view, left, right, frames, start) {
   for (let i = 0; i < frames; i += 1) {
     const l = clamp(left[i], -1, 1);
     const r = clamp(right[i], -1, 1);
-    view.setInt16(44 + i * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
-    view.setInt16(46 + i * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+    view.setInt16(44 + (start + i) * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    view.setInt16(46 + (start + i) * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
   }
-  return buffer;
 }

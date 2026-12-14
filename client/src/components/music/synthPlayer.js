@@ -11,7 +11,7 @@
  */
 
 import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
-import { encodeSongSynthWav, renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
+import { renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
 import { validateStudioScore } from '../../../../server/lib/songSynth/songSynthStudio.js';
 import { songSynthPreview } from '../../../../server/lib/songSynth/songSynthScore.js';
 import { moduleSourceAsScript } from './synthFrame';
@@ -115,14 +115,13 @@ export async function renderSynthWav(engineScore, { seconds, intensity = SYNTH_D
   const request = { kind: 'wav', score: engineScore, seconds, sampleRate: RENDER_SAMPLE_RATE, intensity, levels, fadeOut };
   const fromWorker = renderInWorker(request, onProgress);
   if (fromWorker) return fromWorker;
-  const rendered = renderSongSynth(engineScore, { ...request, onProgress });
-  return encodeSongSynthWav(rendered.left, rendered.right, rendered.sampleRate);
+  return renderSongSynth(engineScore, { ...request, output: 'wav', onProgress }).wav;
 }
 
 /** Per-track waveform peaks over one loop: a Float32Array of min/max pairs per track. */
 export async function renderSynthPeaks(engineScore, buckets) {
   const request = { kind: 'peaks', score: engineScore, sampleRate: 22050, buckets };
-  return renderInWorker(request) || renderSongSynth(engineScore, { sampleRate: 22050, peakBuckets: buckets }).peaks;
+  return renderInWorker(request) || renderSongSynth(engineScore, { sampleRate: 22050, output: 'peaks', peakBuckets: buckets }).peaks;
 }
 
 /**
@@ -303,8 +302,8 @@ export function createSynthSession({
     mix: () => ({ intensity, levels: Object.fromEntries(levels) }),
     stem: (name) => {
       const score = loaded?.engineScore;
-      if (!score || score.seconds > 120 || !score.tracks.some((track) => track.name === name)) {
-        throw new Error('Select a lane in an arrangement up to 120 seconds.');
+      if (!score || !score.tracks.some((track) => track.name === name)) {
+        throw new Error('Select a lane to export.');
       }
       // Keep silent tracks running for sidechain triggers and cut groups.
       return renderSynthWav(score, {

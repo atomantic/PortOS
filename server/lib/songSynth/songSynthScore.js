@@ -13,7 +13,6 @@ import {
 
 const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
 const SIGNAL_SHAPES = new Set(['sine', 'saw', 'tri', 'square', 'rand']);
-const NOTE_SECONDS_MAX = 120;
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const within = (value, min, max) => finite(value) && value >= min && value <= max;
@@ -109,7 +108,8 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
   if (!Number.isInteger(raw.beats) || raw.beats < 1 || raw.beats > 16) return reject('The score has no usable beat count.');
   const barSeconds = (60 / raw.bpm) * raw.beats;
   const seconds = raw.bars * barSeconds;
-  if (seconds > SONG_SYNTH_LIMITS.seconds) return reject(`The song is longer than ${SONG_SYNTH_LIMITS.seconds} seconds.`);
+  // A legato factor of 16 may extend a held step beyond one loop.
+  const maxNoteSeconds = Math.max(120, seconds * 16);
   if (!Array.isArray(raw.tracks) || !raw.tracks.length || raw.tracks.length > SONG_SYNTH_LIMITS.tracks) return reject('The score has no usable tracks.');
 
   let layerCount = 0;
@@ -133,7 +133,7 @@ export function validateSongSynthScore(raw, includeStudioIndex = false) {
       const notes = [];
       for (const rawNote of rawLayer.notes) {
         if (!rawNote || typeof rawNote !== 'object' || !SOUNDS.has(rawNote.s)) return reject(`Track "${name}" uses a sound that is not built in.`);
-        if (!within(rawNote.t, 0, seconds) || !within(rawNote.d, 0, NOTE_SECONDS_MAX)) return reject(`Track "${name}" has a note outside the song.`);
+        if (!within(rawNote.t, 0, seconds) || !within(rawNote.d, 0, maxNoteSeconds)) return reject(`Track "${name}" has a note outside the song.`);
         if (rawNote.t >= seconds) continue;
         const note = { t: rawNote.t, d: Math.max(0.005, rawNote.d), s: rawNote.s };
         if (rawNote.n !== undefined) {
