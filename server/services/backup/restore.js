@@ -85,6 +85,11 @@ async function reconcileLiveFileRestore(subdirFilter, ownerRefreshes) {
       ? [{ label: 'Brain cache invalidation', run: invalidateBrainCaches }]
       : []),
     { label: 'settings reload', run: () => settingsReload },
+    ...(touchesDirectory(subdirFilter, 'media-collections')
+      ? [{ label: 'media collections cache invalidation', run: async () => {
+        const { invalidateMediaCollectionCache } = await import('../mediaCollections/collectionStore.js');
+        invalidateMediaCollectionCache();
+      } }] : []),
     ...(restoresMedia && !usesFileEscapeHatch()
       ? [{ label: 'media index rebuild', run: async () => {
         const { reconcileMediaAssets } = await import('../mediaAssetIndex/db.js');

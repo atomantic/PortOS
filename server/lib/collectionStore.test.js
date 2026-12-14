@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync } from 'fs';
+import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync, utimesSync, renameSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { createCollectionStore, verifyCollectionVersions } from './collectionStore.js';
-import { atomicWrite } from './fileUtils.js';
+import * as fileUtils from './fileUtils.js';
+import * as fileRevisionCache from './fileRevisionCache.js';
 
 // Defer one tick so we can interleave per-id queue assertions.
 const tick = () => new Promise((r) => setImmediate(r));
@@ -16,6 +17,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -106,7 +108,7 @@ describe('config slot convention', () => {
       const current = await store.loadTypeIndex();
       const runs = Array.isArray(current.config?.runs) ? [...current.config.runs] : [];
       runs.push(run);
-      await atomicWrite(store.typeIndexPath(), {
+      await fileUtils.atomicWrite(store.typeIndexPath(), {
         schemaVersion: current.schemaVersion,
         type: current.type,
         config: { ...(current.config || {}), runs },
@@ -353,6 +355,110 @@ describe('loadAllResult (#2728)', () => {
   });
 });
 
+describe('bulk read cache', () => {
+  const makeStore = () => createCollectionStore({ dir, type: 'widgets', schemaVersion: 1, cacheBulkReads: true });
+
+  it('reuses the sanitized record without reading JSON and protects nested snapshots', async () => {
+    const sanitizeRecord = vi.fn(record => ({ ...record, name: record.name.trim() }));
+    const store = createCollectionStore({ dir, type: 'widgets', schemaVersion: 1, cacheBulkReads: true, sanitizeRecord });
+    await store.saveOne('a', { name: ' Example ', items: [{ ref: 'image.png' }] });
+    const read = vi.spyOn(fileUtils, 'readJSONFile');
+    const first = await store.loadAllResult();
+    expect(() => { first.records[0].items[0].ref = 'changed.png'; }).toThrow(TypeError);
+    first.records.pop();
+    expect(await store.loadAllResult()).toEqual({ records: [{ name: 'Example', items: [{ ref: 'image.png' }] }], failedIds: [] });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(sanitizeRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes for external changes to mtime, size or inode independently', async () => {
+    const store = makeStore();
+    await store.saveOne('a', { name: 'aaa' });
+    const path = store.recordPath('a');
+    const earlier = new Date('2026-01-01T00:00:00Z');
+    const later = new Date('2026-01-02T00:00:00Z');
+    utimesSync(path, earlier, earlier);
+    expect(await store.loadAll()).toEqual([{ name: 'aaa' }]);
+
+    writeFileSync(path, '{"name":"bbb"}');
+    utimesSync(path, later, later);
+    expect(await store.loadAll()).toEqual([{ name: 'bbb' }]);
+
+    writeFileSync(path, '{"name":"longer"}');
+    utimesSync(path, later, later);
+    expect(await store.loadAll()).toEqual([{ name: 'longer' }]);
+
+    writeFileSync(`${path}.new`, '{"name":"newest"}');
+    utimesSync(`${path}.new`, later, later);
+    renameSync(`${path}.new`, path);
+    expect(await store.loadAll()).toEqual([{ name: 'newest' }]);
+  });
+
+  it('evicts after writes, deletes and external directory removal even when the revision matches', async () => {
+    vi.spyOn(fileRevisionCache, 'fileRevision').mockResolvedValue('same-revision');
+    const store = makeStore();
+    await store.saveOneNow('a', { name: 'first' });
+    expect(await store.loadAll()).toEqual([{ name: 'first' }]);
+    await store.saveOneNow('a', { name: 'second' });
+    expect(await store.loadAll()).toEqual([{ name: 'second' }]);
+
+    await store.deleteOneNow('a');
+    mkdirSync(store.recordDir('a'));
+    writeFileSync(store.recordPath('a'), '{"name":"third"}');
+    expect(await store.loadAll()).toEqual([{ name: 'third' }]);
+
+    rmSync(store.recordDir('a'), { recursive: true });
+    expect(await store.loadAll()).toEqual([]);
+    mkdirSync(store.recordDir('a'));
+    writeFileSync(store.recordPath('a'), '{"name":"fourth"}');
+    expect(await store.loadAll()).toEqual([{ name: 'fourth' }]);
+  });
+
+  it('does not keep a corrupt read when the same revision can be read successfully later', async () => {
+    vi.spyOn(fileRevisionCache, 'fileRevision').mockResolvedValue('same-revision');
+    const store = makeStore();
+    mkdirSync(store.recordDir('a'));
+    writeFileSync(store.recordPath('a'), 'bad');
+    expect(await store.loadAllResult()).toEqual({ records: [], failedIds: ['a'] });
+    writeFileSync(store.recordPath('a'), '{"name":"fixed"}');
+    expect(await store.loadAllResult()).toEqual({ records: [{ name: 'fixed' }], failedIds: [] });
+  });
+
+  it('caps cold and changed reads at sixteen across overlapping scans', async () => {
+    const store = makeStore();
+    const ids = Array.from({ length: 40 }, (_, i) => `widget-${i}`);
+    await Promise.all(ids.map(id => store.saveOne(id, { id })));
+    const originalRead = fileUtils.readJSONFile;
+    let active = 0;
+    let peak = 0;
+    const read = vi.spyOn(fileUtils, 'readJSONFile').mockImplementation(async (...args) => {
+      active += 1;
+      peak = Math.max(active, peak);
+      try {
+        await tick();
+        return await originalRead(...args);
+      } finally {
+        active -= 1;
+      }
+    });
+    const scan = async (changed) => {
+      const [first, second] = await Promise.all([store.loadAllResult(), store.loadAllResult()]);
+      expect(second).toEqual(first);
+      expect(first.failedIds).toEqual([]);
+      expect(first.records.map(record => record.id).sort()).toEqual([...ids].sort());
+      expect(first.records.every(record => Boolean(record.changed) === changed)).toBe(true);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(read).toHaveBeenCalledTimes(ids.length);
+    };
+    await scan(false);
+    await Promise.all(ids.map(id => store.saveOne(id, { id, changed: true })));
+    peak = 0;
+    read.mockClear();
+    await scan(true);
+  });
+});
+
 describe('per-id write queue', () => {
   it('two saves to the same id serialize in submission order', async () => {
     const store = createCollectionStore({ dir, type: 'widgets', schemaVersion: 1 });
@@ -524,7 +630,7 @@ describe('unreadable type index (#7261)', () => {
     const store = createCollectionStore({ dir, type: 'widgets', schemaVersion: 3 });
     writeFileSync(indexPath(), TRUNCATED);
     await expect(store.loadTypeIndex()).rejects.toThrow();
-    await atomicWrite(indexPath(), { schemaVersion: 3, type: 'widgets', config: { settings: { obsidianVaultId: 'vault-1' } } });
+    await fileUtils.atomicWrite(indexPath(), { schemaVersion: 3, type: 'widgets', config: { settings: { obsidianVaultId: 'vault-1' } } });
     const saved = await store.saveTypeIndex({ config: { extra: true } });
     expect(saved.schemaVersion).toBe(3);
     expect(saved.config.settings.obsidianVaultId).toBe('vault-1');
