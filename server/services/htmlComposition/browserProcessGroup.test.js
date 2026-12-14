@@ -55,7 +55,10 @@ it.each([
 
 it('fails closed when process observation is unavailable without exposing output', async () => {
   observation.read.mockRejectedValue(new Error('/private/command'));
-  await expect(drainBrowserProcessGroup(group, 500, 100)).rejects.toThrow(/^Composition browser group observation failed \(groupSignalError=none, groupFailedSignal=none, groupFailedPhase=none\)$/);
+  await expect(drainBrowserProcessGroup(group, 500, 100)).rejects.toMatchObject({
+    code: 'GROUP_OBSERVATION_FAILED',
+    message: 'Composition browser group observation failed (groupSignalError=none, groupFailedSignal=none, groupFailedPhase=none)',
+  });
   expect(signal).not.toHaveBeenCalled();
 });
 
@@ -63,9 +66,10 @@ it('reports deadline exhaustion when the bounded process observation times out',
   observation.read.mockImplementationOnce((_file, _args, { timeout }) => new Promise((_, reject) => {
     setTimeout(() => reject(Object.assign(new Error('/private/command'), { killed: true, signal: 'SIGTERM' })), timeout);
   }));
-  const verdict = expect(drainBrowserProcessGroup(group, 100, 25)).rejects.toThrow(
-    /^Composition browser group cleanup exceeded its deadline \(groupSignalError=none, groupFailedSignal=none, groupFailedPhase=none\)$/,
-  );
+  const verdict = expect(drainBrowserProcessGroup(group, 100, 25)).rejects.toMatchObject({
+    code: 'GROUP_DRAIN_DEADLINE',
+    message: 'Composition browser group cleanup exceeded its deadline (groupSignalError=none, groupFailedSignal=none, groupFailedPhase=none)',
+  });
   await vi.advanceTimersByTimeAsync(100);
   await verdict;
   expect(observation.read).toHaveBeenCalledExactlyOnceWith('ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='],
@@ -82,14 +86,16 @@ it('rejects within the retained deadline if accepted signals do not stop writers
   expect(signal.mock.calls).toEqual([[-group, 'SIGTERM'], [-group, 'SIGKILL']]);
 });
 
-it.each(['EPERM', '/private/code'])('retains signal failure %s until the deadline without signaling again', async code => {
+it.each([
+  ['EPERM', 'EPERM', 'SIGKILL', [[-group, 'SIGTERM'], [-group, 'SIGKILL']]],
+  ['/private/code', 'other', 'SIGTERM', [[-group, 'SIGTERM']]],
+])('retains signal failure %s after any eligible escalation', async (code, expected, failedSignal, calls) => {
   observation.read.mockResolvedValue(snapshot(`23456 ${group} S`));
   signal.mockImplementation(() => { throw Object.assign(new Error('/private/path'), { code }); });
-  const expected = code === 'EPERM' ? 'EPERM' : 'other';
-  const verdict = expect(drainBrowserProcessGroup(group, 100, 25)).rejects.toThrow(`Composition browser group cleanup exceeded its deadline (groupSignalError=${expected}, groupFailedSignal=SIGTERM, groupFailedPhase=drain)`);
+  const verdict = expect(drainBrowserProcessGroup(group, 100, 25)).rejects.toThrow(`Composition browser group cleanup exceeded its deadline (groupSignalError=${expected}, groupFailedSignal=${failedSignal}, groupFailedPhase=drain)`);
   await vi.advanceTimersByTimeAsync(100);
   await verdict;
-  expect(signal).toHaveBeenCalledExactlyOnceWith(-group, 'SIGTERM');
+  expect(signal.mock.calls).toEqual(calls);
 });
 
 it.each(['SIGTERM', 'SIGKILL'])('requires observed quiescence after failed %s, preserving one safe diagnostic', async failedSignal => {
@@ -100,8 +106,8 @@ it.each(['SIGTERM', 'SIGKILL'])('requires observed quiescence after failed %s, p
     return true;
   });
   let settled = false;
-  const drain = drainBrowserProcessGroup(group, 500, 25).then(() => { settled = true; });
-  await vi.advanceTimersByTimeAsync(75);
+  const drain = drainBrowserProcessGroup(group, 500, 100).then(() => { settled = true; });
+  await vi.advanceTimersByTimeAsync(failedSignal === 'SIGTERM' ? 75 : 175);
   expect(settled).toBe(false);
   expect(signal).toHaveBeenCalledTimes(failedSignal === 'SIGTERM' ? 1 : 2);
   observation.read.mockResolvedValue(snapshot(`23456 ${group} Z`));
@@ -142,7 +148,7 @@ it('still signals a live member beside exiting ones', async () => {
   expect(signal).toHaveBeenCalledExactlyOnceWith(-group, 'SIGTERM');
 });
 
-it('carries a shutdown failure into draining without another group signal', async () => {
+it('keeps the shutdown refusal when the group quiesces before escalation is needed', async () => {
   const state = { error: 'none' };
   signal.mockImplementation(() => { throw Object.assign(new Error('/private'), { code: 'EPERM' }); });
   signalBrowserProcessGroup(group, 'SIGTERM', state, 'shutdown');
@@ -154,6 +160,33 @@ it('carries a shutdown failure into draining without another group signal', asyn
   await drain;
   expect(signal).toHaveBeenCalledTimes(1);
   expect(state).toMatchObject({ error: 'EPERM', failedSignal: 'SIGTERM', failedPhase: 'shutdown' });
+});
+
+it('escalates after an initial shutdown TERM refusal and still waits for the owned group to quiesce', async () => {
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const state = { error: 'none' };
+  signal.mockImplementationOnce(() => { throw Object.assign(new Error('/private'), { code: 'EPERM' }); });
+  signalBrowserProcessGroup(group, 'SIGTERM', state, 'shutdown');
+  observation.read.mockResolvedValue(snapshot(`23456 ${group} S`));
+  let settled = false;
+  const drain = drainBrowserProcessGroup(group, 500, 100, state).then(() => { settled = true; });
+  await vi.advanceTimersByTimeAsync(99);
+  expect(signal).toHaveBeenCalledExactlyOnceWith(-group, 'SIGTERM');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(signal.mock.calls).toEqual([[-group, 'SIGTERM'], [-group, 'SIGKILL']]);
+  expect(settled).toBe(false);
+  observation.read.mockResolvedValue(snapshot());
+  await vi.advanceTimersByTimeAsync(25);
+  await drain;
+  expect(state).toMatchObject({ kill: 'accepted', error: 'none', failedSignal: 'none', failedPhase: 'none' });
+  expect(warning).not.toHaveBeenCalled();
+});
+
+it('refuses escalation after an initial shutdown TERM refusal when the leader identity changed', async () => {
+  const state = { error: 'EPERM', failedSignal: 'SIGTERM', failedPhase: 'shutdown' };
+  observation.read.mockResolvedValue(snapshot(`${group} ${group} S`));
+  await expect(drainBrowserProcessGroup(group, 500, 100, state)).rejects.toMatchObject({ code: 'GROUP_IDENTITY_CHANGED' });
+  expect(signal).not.toHaveBeenCalled();
 });
 
 it.each(['observation', 'reuse'])('retains inherited failure when %s becomes unsafe', async kind => {
