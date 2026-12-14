@@ -107,3 +107,26 @@ it('creates reusable links and prevents ambiguous targets before saving', () => 
   click('Save mappings to song');
   expect(load(onChange.mock.calls[0][0]).macros[0]).toMatchObject({ name: 'Distance', targets: [{ track: 'bass' }, { track: 'pad' }] });
 });
+
+it('performs, records and resets mix-group linked controls', () => {
+  const settings = {
+    groups: [{ name: 'Keys', buslpf: 4000 }],
+    patches: [{ track: 'pad', layer: 0, group: 0 }],
+    macros: [{ name: 'Bus Sweep', targets: [{ group: 0, key: 'buslpf', low: 500, high: 4500 }] }],
+  };
+  const code = writeStudio('export default song({bpm:120,bars:4},{bass:note("f2"),pad:note("c4")});', settings);
+  const score = load(code);
+  const controls = { setRemix: vi.fn(), setGroupRemix: vi.fn(), position: vi.fn(() => 2), seek: vi.fn() };
+  const onChange = vi.fn();
+  render(<LiveRemix playing source={code} {...{ score, controls, onChange }} />);
+  click('Record moves');
+  turn('Perform Bus Sweep', '0.75');
+  expect(controls.setGroupRemix).toHaveBeenCalledWith(0, { buslpf: 3500 });
+  controls.position.mockReturnValue(4);
+  click('Finish pass');
+  click('Apply pass to song');
+  const next = readStudio(onChange.mock.calls[0][0]);
+  expect(next.groups[0].automation.buslpf.points[0][1]).toBe(3500);
+  click('Discard / reset');
+  expect(controls.setGroupRemix).toHaveBeenLastCalledWith(0, null);
+});

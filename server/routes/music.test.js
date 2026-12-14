@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 
 // Mock the music-gen service's engine registry and readiness probes. Generation
 // itself is queued through mediaJobQueue and never runs inside this route.
@@ -495,7 +496,7 @@ describe('music routes', () => {
 
     it('rejects a missing description, oversize editor code, or an unknown language', async () => {
       const missing = await request(app).post('/api/music/code').send({});
-      const oversize = await request(app).post('/api/music/code').send({ description: 'x', current: 'x'.repeat(20001) });
+      const oversize = await request(app).post('/api/music/code').send({ description: 'x', current: 'x'.repeat(MUSIC_CODE_MAX + 1) });
       const language = await request(app).post('/api/music/code').send({ description: 'x', language: 'python' });
       expect([missing.status, oversize.status, language.status]).toEqual([400, 400, 400]);
       expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
@@ -507,7 +508,7 @@ describe('music routes', () => {
       expect(empty.status).toBe(502);
       expect(empty.body.code).toBe('MUSIC_CODE_EMPTY');
 
-      promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text: 'x'.repeat(20001) });
+      promptRunner.runPromptThroughProvider.mockResolvedValueOnce({ text: 'x'.repeat(MUSIC_CODE_MAX + 1) });
       const long = await request(app).post('/api/music/code').send({ description: 'x' });
       expect(long.status).toBe(502);
       expect(long.body.code).toBe('MUSIC_CODE_TOO_LONG');

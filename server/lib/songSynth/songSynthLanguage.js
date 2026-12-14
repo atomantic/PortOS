@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.12.0';
+export const SONG_SYNTH_VERSION = '1.13.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -338,9 +338,9 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   strike: numberControl(0.01, 0.99), hardness: numberControl(0, 1), ringtime: numberControl(0.03, 12),
   inharmonic: numberControl(0, 1), breath: numberControl(0, 1), bore: numberControl(0, 1),
   osc2: enumControl(['sine', 'triangle', 'sawtooth', 'square']),
-  blend: numberControl(0, 1), interval: numberControl(-36, 36), sync: numberControl(0, 1),
+  blend: numberControl(0, 1), interval: numberControl(-36, 36), detune2: numberControl(-1, 1), sync: numberControl(0, 1),
   ring: numberControl(0, 1), drift: numberControl(0, 1), fmfeedback: numberControl(0, 1),
-  velcut: numberControl(-6, 6), velattack: numberControl(0, 1), velmorph: numberControl(-1, 1),
+  velcut: numberControl(-6, 6), velattack: numberControl(0, 1), velmorph: numberControl(-1, 1), keytrack: numberControl(-1, 2),
   articulation: enumControl(['poly', 'legato', 'mono']),
   filter2: enumControl(['low', 'high', 'band', 'notch']), cutoff2: numberControl(20, 20000),
   resonance2: numberControl(0, 20), parallel: numberControl(0, 1), resonate: numberControl(0, 1),
@@ -348,7 +348,7 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   modsustain: numberControl(0, 1), modrelease: numberControl(0.001, 20),
   morph: numberControl(0, 1), morphdepth: numberControl(0, 1), morphrate: numberControl(0, 30),
   damping: numberControl(0, 1),
-  modrate: numberControl(0, 30), lfofilter: numberControl(-6, 6), lfopitch: numberControl(-12, 12),
+  modrate: numberControl(0, 30), lfodelay: numberControl(0, 4), lfofilter: numberControl(-6, 6), lfopitch: numberControl(-12, 12),
   lfomorph: numberControl(-1, 1), lfoamp: numberControl(-1, 1), envpitch: numberControl(-12, 12),
   envmorph: numberControl(-1, 1), envfilter: numberControl(-6, 6),
   gain: numberControl(0, 4),
@@ -381,6 +381,7 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   glide: numberControl(0, 2),
   vibrato: numberControl(0, 2),
   vibrate: numberControl(0.1, 20),
+  vibdelay: numberControl(0, 4),
   tune: numberControl(-36, 36),
 });
 
@@ -407,6 +408,7 @@ export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   vocoder: numberControl(0, 1), vocattack: numberControl(0.001, 0.2), vocrelease: numberControl(0.005, 1), vocair: numberControl(0, 1),
   ...SONG_SYNTH_MASTER_CONTROLS,
   eqfreq: numberControl(20, 20000), eqq: numberControl(0.2, 12), eqgain: numberControl(-18, 18),
+  eq2freq: numberControl(20, 20000), eq2q: numberControl(0.2, 12), eq2gain: numberControl(-18, 18),
   threshold: numberControl(-60, 0), ratio: numberControl(1, 20), compattack: numberControl(0.001, 1),
   comprelease: numberControl(0.005, 2), makeup: numberControl(-12, 24),
   width: numberControl(0, 2), midgain: numberControl(-24, 12), hall: numberControl(0, 1),
@@ -425,6 +427,8 @@ export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   delaytime: numberControl(0.001, 2),
   delaysync: numberControl(1 / 64, 2),
   delayfeedback: numberControl(0, 0.95),
+  delaytone: numberControl(0, 1),
+  delayping: numberControl(0, 1),
   room: numberControl(0, 1),
   duck: numberControl(0, 1),
   duckrelease: numberControl(0.01, 2),
@@ -479,7 +483,7 @@ const emptyLeaf = (mode, tree) => ({
   mode, tree, speed: 1, shift: 0, swing: null, windows: null, struct: null, arp: null,
   adds: [], legato: 1, humanize: 0, chance: 1, octave: null, voicing: null, rootOctave: null,
   controls: {}, bus: {}, duckBy: null, sound: mode === 'sound' ? null : 'sawtooth',
-  nudge: null, accents: [], rates: [], intensity: null, room: {},
+  nudge: null, accents: [], rates: [], intensity: null, room: {}, routes: [], echo: null,
 });
 
 // "5:0.2" is the same as two values: several sound methods take their values either way.
@@ -605,6 +609,25 @@ function makePart(leaves) {
     roomdim: (hz) => (isNumber(hz) && hz <= 0 ? part : part.roomlp(hz)),
     roomfade: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, fade: clampNumber(seconds, 0.1, 12) } })) : fail('.roomfade() takes a number.')),
     roompredelay: (seconds) => (isNumber(seconds) ? each((leaf) => ({ room: { ...leaf.room, predelay: clampNumber(seconds, 0, 0.5) } })) : fail('.roompredelay() takes a number.')),
+    roommod: (amount) => (isNumber(amount) ? each((leaf) => ({ room: { ...leaf.room, mod: clampNumber(amount, 0, 1) } })) : fail('.roommod() takes a number.')),
+    roomlowcut: (hz) => (isNumber(hz) ? each((leaf) => ({ room: { ...leaf.room, lowcut: clampNumber(hz, 0, 2000) } })) : fail('.roomlowcut() takes a number.')),
+    roomshimmer: (amount) => (isNumber(amount) ? each((leaf) => ({ room: { ...leaf.room, shimmer: clampNumber(amount, 0, 0.7) } })) : fail('.roomshimmer() takes a number.')),
+    /** Expressive modulation matrix route: `.route("pressure", "filter", 0.5)` or `.route("lfo", "pw", 0.35)`. */
+    route: (source, target, amount = 0.5) => {
+      if (!['envelope', 'velocity', 'lfo', 'key', 'pressure'].includes(source)
+        || !['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm', 'pw', 'resonance', 'drive'].includes(target)
+        || !isNumber(amount)) fail('.route() takes a modulation source, target and numeric amount (-1..1).');
+      const entry = { source, target, amount: clampNumber(amount, -1, 1) };
+      return each((leaf) => {
+        if (leaf.routes.length >= 16) fail('Use up to 16 modulation routes per part.');
+        return { routes: [...leaf.routes, entry] };
+      });
+    },
+    /** Tempo-following echo timing: `.echo("beat", 0.75)` or `.echo("bar", 0.1875)`. */
+    echo: (unit, amount) => {
+      if (!['beat', 'bar'].includes(unit) || !isNumber(amount)) fail('.echo() takes "beat" or "bar" and a length (1/64..4).');
+      return each(() => ({ echo: { unit, amount: clampNumber(amount, 1 / 64, 4) } }));
+    },
     adsr: (attack, decay, sustain, release) => part.attack(attack).decay(decay).sustain(sustain).release(release),
     vocode: (source, amount = 1) => {
       if (typeof source !== 'string' || !source.trim()) fail('.vocode() needs a modulator track name.');
@@ -969,22 +992,34 @@ export function song(options, tracks) {
       }));
       total += notes.length;
       if (total > SONG_SYNTH_LIMITS.notes) fail(`song(): more than ${SONG_SYNTH_LIMITS.notes} notes.`);
-      return { bus: busSettings(leaf, barSeconds), notes };
+      return {
+        bus: busSettings(leaf, barSeconds),
+        notes,
+        ...(leaf.routes.length ? { routes: leaf.routes } : {}),
+        ...(leaf.echo ? { echo: leaf.echo } : {}),
+      };
     }),
   }));
 
   const master = options.master && typeof options.master === 'object' ? options.master : {};
   const room = options.room && typeof options.room === 'object' ? options.room : {};
+  const hallOption = options.hall && typeof options.hall === 'object' ? options.hall : null;
   // Reverb shape asked for on parts: the largest room and the darkest tone win; song options override both.
   const asked = named.flatMap((track) => track.part.__part.map((leaf) => leaf.room));
+  const REVERB_EXTRAS = [['predelay', 0, 0.5], ['fade', 0.1, 12], ['mod', 0, 1], ['lowcut', 0, 2000], ['shimmer', 0, 0.7]];
   const timing = {};
-  for (const [name, min, max] of [['predelay', 0, 0.5], ['fade', 0.1, 12]]) {
+  for (const [name, min, max] of REVERB_EXTRAS) {
     const requests = asked.map((item) => item[name]).filter(isNumber);
     if (isNumber(room[name])) timing[name] = clampNumber(room[name], min, max);
     else if (requests.length) timing[name] = Math.max(...requests);
   }
   const askedSize = asked.reduce((most, item) => (item.size === undefined ? most : Math.max(most ?? 0, item.size)), null);
   const askedDamp = asked.reduce((most, item) => (item.damp === undefined ? most : Math.max(most ?? 0, item.damp)), null);
+  const hall = hallOption ? {
+    ...Object.fromEntries(REVERB_EXTRAS.filter(([name]) => isNumber(hallOption[name])).map(([name, min, max]) => [name, clampNumber(hallOption[name], min, max)])),
+    size: isNumber(hallOption.size) ? clampNumber(hallOption.size, 0, 1) : 0.94,
+    damp: isNumber(hallOption.damp) ? clampNumber(hallOption.damp, 0, 1) : 0.3,
+  } : null;
   return {
     format: 'portos-song-synth',
     version: 1,
@@ -1002,6 +1037,7 @@ export function song(options, tracks) {
       size: isNumber(room.size) ? clampNumber(room.size, 0, 1) : askedSize ?? 0.5,
       damp: isNumber(room.damp) ? clampNumber(room.damp, 0, 1) : askedDamp ?? 0.5,
     },
+    ...(hall ? { hall } : {}),
     tracks: scoreTracks,
   };
 }
