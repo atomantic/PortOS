@@ -144,6 +144,8 @@ export function creditsOutroPrefill({ project = null, track = null, artist = nul
  * Fade in from black. The exit fade is optional.
  */
 function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage = null }) {
+  // Everything below is nested on purpose: the render page inlines this function by toString(),
+  // so every helper it calls has to live inside its body.
   const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
   const D = Math.max(1, Number(durationSec) || 10);
   const c = credits || {};
@@ -154,7 +156,9 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
   const isPrint = style === 'snapshot-print';
   const textCol = c.textColor || (isPrint ? '#1b1815' : '#f4efe6');
   const labelCol = c.labelColor || (isPrint ? '#6c6257' : '#b9b2a6');
-  const bgCol = c.backgroundColor || (style === 'analog-16mm' ? '#0b0907' : style === 'mtv-broadcast' ? '#080b12' : '#000000');
+  const bgCol = c.backgroundColor || ({ 'analog-16mm': '#0b0907', 'mtv-broadcast': '#080b12' }[style] || '#000000');
+  const minDim = Math.min(width, height);
+  const SOCIAL_ROW_UNITS = 2.08;
 
   const hexRgb = (hex) => {
     const cleanHex = String(hex || '#f5b038').replace('#', '');
@@ -166,8 +170,6 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     const fallback = { title: '"Playfair Display", Georgia, "Times New Roman", serif', body: '"Helvetica Neue", Arial, sans-serif', mono: 'monospace' };
     return `"${CREDITS_OUTRO_FONTS[choice].family}", ${fallback[choice] || 'sans-serif'}`;
   };
-  const titleFace = c.titleFont || (style === 'mtv-broadcast' ? 'mono' : 'title');
-  const bodyFace = c.bodyFont || (style === 'mtv-broadcast' || style === 'analog-16mm' ? 'mono' : 'body');
   const weightFor = (choice, weight) => choice === 'body' ? weight : CREDITS_OUTRO_FONTS[choice].weight;
   const clean = (v) => (typeof v === 'string' ? v.trim() : '');
   const roundRectPath = (rx, ry, rw, rh, r) => {
@@ -184,15 +186,16 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
     ctx.closePath();
   };
-
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = bgCol;
-  ctx.fillRect(0, 0, width, height);
+  const glowFill = (cx, cy, r0, cy1, r1, stops) => {
+    const glow = ctx.createRadialGradient(cx, cy, r0, cx, cy1, r1);
+    for (const [at, col] of stops) glow.addColorStop(at, col);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+  };
 
   // Optional background still with gentle Ken Burns drift and dark atmospheric scrim.
-  if (bgImage && bgImage.naturalWidth > 0 && bgImage.naturalHeight > 0) {
+  const paintBgImage = () => {
+    if (!(bgImage && bgImage.naturalWidth > 0 && bgImage.naturalHeight > 0)) return;
     ctx.save();
     const drift = 1.02 + 0.04 * p;
     const scale = Math.max(width / bgImage.naturalWidth, height / bgImage.naturalHeight) * drift;
@@ -206,103 +209,91 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     scrim.addColorStop(1, 'rgba(0,0,0,0.88)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, width, height);
-  }
+  };
 
   // Style backdrops & framing chrome.
-  const minDim = Math.min(width, height);
-  if (style === 'analog-16mm') {
-    // Warm optical corner light leak drifting gently across the darkroom card.
-    const glowX = width * (0.12 + 0.04 * Math.sin(p * Math.PI));
-    const glowY = height * (0.18 + 0.03 * Math.cos(p * Math.PI));
-    const glow = ctx.createRadialGradient(glowX, glowY, 0, glowX, glowY, width * 0.62);
-    glow.addColorStop(0, `rgba(${accentRgb},0.22)`);
-    glow.addColorStop(0.45, `rgba(${accentRgb},0.07)`);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
+  const backdrops = {
+    'analog-16mm': () => {
+      // Warm optical corner light leak drifting gently across the darkroom card.
+      const glowX = width * (0.12 + 0.04 * Math.sin(p * Math.PI));
+      const glowY = height * (0.18 + 0.03 * Math.cos(p * Math.PI));
+      glowFill(glowX, glowY, 0, glowY, width * 0.62, [[0, `rgba(${accentRgb},0.22)`], [0.45, `rgba(${accentRgb},0.07)`], [1, 'rgba(0,0,0,0)']]);
 
-    // Subtle 16mm sprocket rails along left and right edges.
-    const railW = Math.round(width * 0.046);
-    const holeW = Math.round(railW * 0.44);
-    const holeH = Math.round(holeW * 1.45);
-    const step = Math.round(holeH * 1.95);
-    ctx.fillStyle = 'rgba(244,239,230,0.08)';
-    for (let sy = Math.round(height * 0.06); sy < height * 0.94 - holeH; sy += step) {
-      roundRectPath(Math.round((railW - holeW) / 2), sy, holeW, holeH, 4);
+      // Subtle 16mm sprocket rails along left and right edges.
+      const railW = Math.round(width * 0.046);
+      const holeW = Math.round(railW * 0.44);
+      const holeH = Math.round(holeW * 1.45);
+      const step = Math.round(holeH * 1.95);
+      ctx.fillStyle = 'rgba(244,239,230,0.08)';
+      for (let sy = Math.round(height * 0.06); sy < height * 0.94 - holeH; sy += step) {
+        roundRectPath(Math.round((railW - holeW) / 2), sy, holeW, holeH, 4);
+        ctx.fill();
+        roundRectPath(width - railW + Math.round((railW - holeW) / 2), sy, holeW, holeH, 4);
+        ctx.fill();
+      }
+      // Thin inner archival frame border & corner edge markings.
+      const insetX = Math.round(railW * 1.35);
+      const insetY = Math.round(height * 0.065);
+      ctx.strokeStyle = `rgba(${accentRgb},0.28)`;
+      ctx.lineWidth = Math.max(1, minDim / 720);
+      ctx.strokeRect(insetX, insetY, width - insetX * 2, height - insetY * 2);
+      ctx.font = `500 ${Math.round(minDim * 0.017)}px ${fontStack('mono')}`;
+      ctx.fillStyle = `rgba(${accentRgb},0.55)`;
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      ctx.fillText('16MM · 24FPS', insetX + 14, insetY - 10);
+      ctx.textAlign = 'right';
+      ctx.fillText('ROLL END · FIN', width - insetX - 14, insetY - 10);
+    },
+    'mtv-broadcast': () => {
+      glowFill(width * 0.25, height * 0.5, 0, height * 0.5, width * 0.72, [[0, `rgba(${accentRgb},0.16)`], [1, 'rgba(0,0,0,0)']]);
+      // Faint retro broadcast scanlines.
+      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      const gap = Math.max(3, Math.round(height / 180));
+      for (let sy = 0; sy < height; sy += gap) ctx.fillRect(0, sy, width, 1);
+      const padX = Math.round(width * 0.075);
+      const padY = Math.round(height * 0.085);
+      ctx.font = `500 ${Math.round(minDim * 0.018)}px ${fontStack('mono')}`;
+      ctx.fillStyle = 'rgba(244,239,230,0.45)';
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'right';
+      ctx.fillText('STEREO · FIN', width - padX, padY);
+    },
+    'snapshot-print': () => {
+      const cardW = Math.round(width * 0.78);
+      const cardH = Math.round(height * 0.8);
+      const cardX = Math.round((width - cardW) / 2);
+      const cardY = Math.round((height - cardH) / 2);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = Math.round(minDim * 0.06);
+      ctx.shadowOffsetY = Math.round(minDim * 0.018);
+      ctx.fillStyle = c.backgroundColor && c.backgroundColor !== '#000000' ? c.backgroundColor : '#f4ece0';
+      roundRectPath(cardX, cardY, cardW, cardH, Math.round(minDim * 0.012));
       ctx.fill();
-      roundRectPath(width - railW + Math.round((railW - holeW) / 2), sy, holeW, holeH, 4);
-      ctx.fill();
-    }
-    // Thin inner archival frame border & corner edge markings.
-    const insetX = Math.round(railW * 1.35);
-    const insetY = Math.round(height * 0.065);
-    ctx.strokeStyle = `rgba(${accentRgb},0.28)`;
-    ctx.lineWidth = Math.max(1, minDim / 720);
-    ctx.strokeRect(insetX, insetY, width - insetX * 2, height - insetY * 2);
-    ctx.font = `500 ${Math.round(minDim * 0.017)}px ${fontStack('mono')}`;
-    ctx.fillStyle = `rgba(${accentRgb},0.55)`;
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillText('16MM · 24FPS', insetX + 14, insetY - 10);
-    ctx.textAlign = 'right';
-    ctx.fillText('ROLL END · FIN', width - insetX - 14, insetY - 10);
-  } else if (style === 'mtv-broadcast') {
-    const glow = ctx.createRadialGradient(width * 0.25, height * 0.5, 0, width * 0.25, height * 0.5, width * 0.72);
-    glow.addColorStop(0, `rgba(${accentRgb},0.16)`);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
-    // Faint retro broadcast scanlines.
-    ctx.fillStyle = 'rgba(255,255,255,0.025)';
-    const gap = Math.max(3, Math.round(height / 180));
-    for (let sy = 0; sy < height; sy += gap) ctx.fillRect(0, sy, width, 1);
-    const padX = Math.round(width * 0.075);
-    const padY = Math.round(height * 0.085);
-    ctx.font = `500 ${Math.round(minDim * 0.018)}px ${fontStack('mono')}`;
-    ctx.fillStyle = 'rgba(244,239,230,0.45)';
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'right';
-    ctx.fillText('STEREO · FIN', width - padX, padY);
-  } else if (style === 'snapshot-print') {
-    const cardW = Math.round(width * 0.78);
-    const cardH = Math.round(height * 0.8);
-    const cardX = Math.round((width - cardW) / 2);
-    const cardY = Math.round((height - cardH) / 2);
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.65)';
-    ctx.shadowBlur = Math.round(minDim * 0.06);
-    ctx.shadowOffsetY = Math.round(minDim * 0.018);
-    ctx.fillStyle = c.backgroundColor && c.backgroundColor !== '#000000' ? c.backgroundColor : '#f4ece0';
-    roundRectPath(cardX, cardY, cardW, cardH, Math.round(minDim * 0.012));
-    ctx.fill();
-    ctx.restore();
-    // Subtle inner archival hairline + corner crop marks.
-    const inner = Math.round(minDim * 0.028);
-    ctx.strokeStyle = `rgba(${accentRgb},0.48)`;
-    ctx.lineWidth = Math.max(1, minDim / 720);
-    ctx.strokeRect(cardX + inner, cardY + inner, cardW - inner * 2, cardH - inner * 2);
-  } else if (style === 'festival-poster') {
-    const glow = ctx.createRadialGradient(width / 2, height * 0.35, 0, width / 2, height * 0.5, width * 0.65);
-    glow.addColorStop(0, `rgba(${accentRgb},0.14)`);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
-    const oX = Math.round(width * 0.06);
-    const oY = Math.round(height * 0.075);
-    const iGap = Math.round(minDim * 0.014);
-    ctx.strokeStyle = `rgba(${accentRgb},0.35)`;
-    ctx.lineWidth = Math.max(1, minDim / 720);
-    ctx.strokeRect(oX, oY, width - oX * 2, height - oY * 2);
-    ctx.strokeStyle = 'rgba(244,239,230,0.16)';
-    ctx.strokeRect(oX + iGap, oY + iGap, width - (oX + iGap) * 2, height - (oY + iGap) * 2);
-  }
+      ctx.restore();
+      // Subtle inner archival hairline + corner crop marks.
+      const inner = Math.round(minDim * 0.028);
+      ctx.strokeStyle = `rgba(${accentRgb},0.48)`;
+      ctx.lineWidth = Math.max(1, minDim / 720);
+      ctx.strokeRect(cardX + inner, cardY + inner, cardW - inner * 2, cardH - inner * 2);
+    },
+    'festival-poster': () => {
+      glowFill(width / 2, height * 0.35, 0, height * 0.5, width * 0.65, [[0, `rgba(${accentRgb},0.14)`], [1, 'rgba(0,0,0,0)']]);
+      const oX = Math.round(width * 0.06);
+      const oY = Math.round(height * 0.075);
+      const iGap = Math.round(minDim * 0.014);
+      ctx.strokeStyle = `rgba(${accentRgb},0.35)`;
+      ctx.lineWidth = Math.max(1, minDim / 720);
+      ctx.strokeRect(oX, oY, width - oX * 2, height - oY * 2);
+      ctx.strokeStyle = 'rgba(244,239,230,0.16)';
+      ctx.strokeRect(oX + iGap, oY + iGap, width - (oX + iGap) * 2, height - (oY + iGap) * 2);
+    },
+  };
 
-  // Vector icon painter for social badges (YouTube, X, Instagram, TikTok, Suno, Web).
-  const drawSocialIcon = (platform, cx, cy, sz, col) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    const r = sz / 2;
-    if (platform === 'youtube') {
+  // Vector icons for social badges, drawn centered on the translated origin (sz = icon size, r = half of it).
+  const socialIcons = {
+    youtube: (sz) => {
       const rw = sz * 1.24;
       const rh = sz * 0.86;
       roundRectPath(-rw / 2, -rh / 2, rw, rh, rh * 0.28);
@@ -315,7 +306,8 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       ctx.closePath();
       ctx.fillStyle = '#ffffff';
       ctx.fill();
-    } else if (platform === 'x') {
+    },
+    x: (sz, col, r) => {
       // Crisp geometric X mark (double-bar primary diagonal + secondary stroke).
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(1.5, sz * 0.11);
@@ -329,7 +321,8 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       ctx.moveTo(d * 0.88, -d);
       ctx.lineTo(-d * 0.88, d);
       ctx.stroke();
-    } else if (platform === 'instagram') {
+    },
+    instagram: (sz, col, r) => {
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(1.5, sz * 0.1);
       roundRectPath(-r * 0.82, -r * 0.82, sz * 0.82, sz * 0.82, r * 0.38);
@@ -341,7 +334,8 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       ctx.arc(r * 0.44, -r * 0.44, r * 0.1, 0, Math.PI * 2);
       ctx.fillStyle = col;
       ctx.fill();
-    } else if (platform === 'tiktok') {
+    },
+    tiktok: (sz, col, r) => {
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(1.6, sz * 0.12);
       ctx.lineCap = 'round';
@@ -353,7 +347,8 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       ctx.lineTo(r * 0.12, -r * 0.68);
       ctx.quadraticCurveTo(r * 0.22, -r * 0.3, r * 0.62, -r * 0.26);
       ctx.stroke();
-    } else if (platform === 'suno') {
+    },
+    suno: (sz, col) => {
       ctx.fillStyle = col;
       const heights = [0.38, 0.72, 1, 0.68, 0.4];
       const bw = Math.max(2, sz * 0.12);
@@ -364,7 +359,8 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
         roundRectPath(-totalW / 2 + i * (bw + gap), -bh / 2, bw, bh, bw / 2);
         ctx.fill();
       });
-    } else {
+    },
+    web: (sz, col, r) => {
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(1.4, sz * 0.09);
       ctx.beginPath();
@@ -377,32 +373,44 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       ctx.moveTo(-r * 0.74, 0);
       ctx.lineTo(r * 0.74, 0);
       ctx.stroke();
-    }
+    },
+  };
+  const drawSocialIcon = (platform, cx, cy, sz, col) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    (socialIcons[platform] || socialIcons.web)(sz, col, sz / 2);
     ctx.restore();
   };
 
   // The block, top to bottom, in units of `px` (the role size).
-  const items = [];
-  const title = clean(c.title);
-  const artist = c.showPerformer === false ? '' : clean(c.artist);
-  if (title) items.push({ kind: 'title', text: c.quoteTitle === false ? title : `“${title}”`, h: 2.6 });
-  if (artist) items.push({ kind: 'by', text: 'PERFORMED BY', h: 1.5 }, { kind: 'artist', text: artist.toUpperCase(), h: 2 });
-  const lines = Array.isArray(c.lines) ? c.lines : [];
-  const cells = lines.map((line) => [
-    ...(clean(line.role) ? [{ kind: 'role', text: clean(line.role).toUpperCase(), h: 1.5 }] : []),
-    ...clean(line.name).split('\n').filter(Boolean).map((text) => ({ kind: 'name', text, h: 1.9 })),
-  ]);
-  const socials = (Array.isArray(c.socials) ? c.socials : []).filter((s) => s && clean(s.handle));
-  if (items.length && cells.length) items.push({ kind: 'gap', h: 1.6 });
-  cells.forEach((cell, i) => {
-    if (i) items.push({ kind: 'gap', h: 1.1 });
-    items.push(...cell);
-  });
-  const footer = clean(c.footer);
-  if (socials.length) items.push({ kind: 'gap', h: 1.5 }, { kind: 'socials', socials, h: 2.1 });
-  if (footer) items.push({ kind: 'gap', h: 1.6 }, { kind: 'footer', text: footer, h: 1.4 });
+  const buildBlock = () => {
+    const blockItems = [];
+    const title = clean(c.title);
+    const artist = c.showPerformer === false ? '' : clean(c.artist);
+    if (title) blockItems.push({ kind: 'title', text: c.quoteTitle === false ? title : `“${title}”`, h: 2.6 });
+    if (artist) blockItems.push({ kind: 'by', text: 'PERFORMED BY', h: 1.5 }, { kind: 'artist', text: artist.toUpperCase(), h: 2 });
+    const blockCells = (Array.isArray(c.lines) ? c.lines : []).map((line) => [
+      ...(clean(line.role) ? [{ kind: 'role', text: clean(line.role).toUpperCase(), h: 1.5 }] : []),
+      ...clean(line.name).split('\n').filter(Boolean).map((text) => ({ kind: 'name', text, h: 1.9 })),
+    ]);
+    const blockSocials = (Array.isArray(c.socials) ? c.socials : []).filter((s) => s && clean(s.handle));
+    const blockFooter = clean(c.footer);
+    if (blockItems.length && blockCells.length) blockItems.push({ kind: 'gap', h: 1.6 });
+    blockCells.forEach((cell, i) => {
+      if (i) blockItems.push({ kind: 'gap', h: 1.1 });
+      blockItems.push(...cell);
+    });
+    if (blockSocials.length) blockItems.push({ kind: 'gap', h: 1.5 }, { kind: 'socials', socials: blockSocials, h: 2.1 });
+    if (blockFooter) blockItems.push({ kind: 'gap', h: 1.6 }, { kind: 'footer', text: blockFooter, h: 1.4 });
+    return { items: blockItems, cells: blockCells, socials: blockSocials, footer: blockFooter };
+  };
+  const { items, cells, socials, footer } = buildBlock();
+  const head = items.filter((item) => item.kind === 'title' || item.kind === 'by' || item.kind === 'artist');
+  const foot = footer ? { kind: 'footer', text: footer, h: 1.4 } : null;
 
   const fontFor = (kind, px) => {
+    const titleFace = c.titleFont || (style === 'mtv-broadcast' ? 'mono' : 'title');
+    const bodyFace = c.bodyFont || (style === 'mtv-broadcast' || style === 'analog-16mm' ? 'mono' : 'body');
     const size = (v) => `${Math.floor(px * v * 100) / 100}px`;
     if (kind === 'title') return `${weightFor(titleFace, 700)} ${size(2.15)} ${fontStack(titleFace)}`;
     if (kind === 'social') return `500 ${size(0.95)} ${fontStack('mono')}`;
@@ -417,37 +425,56 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     return ctx.measureText(item.text).width + chars * px * tracking(item.kind);
   };
 
-  const paintSocialsRow = (list, anchorX, centerY, px, align = 'center') => {
-    if (!list.length) return;
-    ctx.save();
+  // Social pills in rows no wider than `maxW`: a row that would overrun starts a new one, and a
+  // single handle too long for a row is cut with an ellipsis.
+  const layoutSocials = (list, px, maxW) => {
     ctx.font = fontFor('social', px);
     const iconSz = Math.max(14, px * 0.95);
     const padX = px * 0.72;
     const iconGap = px * 0.45;
-    const pillH = px * 1.68;
     const gapX = px * 0.75;
-    const pills = list.map((s) => {
-      const label = clean(s.handle);
-      const textW = ctx.measureText(label).width;
-      return { platform: s.platform, label, w: padX * 2 + iconSz * 1.15 + iconGap + textW };
-    });
-    const totalW = pills.reduce((sum, pill) => sum + pill.w, 0) + Math.max(0, pills.length - 1) * gapX;
-    let curX = align === 'left' ? anchorX : anchorX - totalW / 2;
-    const topY = centerY - pillH / 2;
-    for (const pill of pills) {
-      roundRectPath(curX, topY, pill.w, pillH, pillH / 2);
-      ctx.fillStyle = isPrint ? 'rgba(27,24,21,0.06)' : 'rgba(244,239,230,0.07)';
-      ctx.fill();
-      ctx.strokeStyle = isPrint ? 'rgba(27,24,21,0.22)' : `rgba(${accentRgb},0.38)`;
-      ctx.lineWidth = Math.max(1, minDim / 720);
-      ctx.stroke();
-      drawSocialIcon(pill.platform, curX + padX + iconSz * 0.55, centerY, iconSz, textCol);
-      ctx.fillStyle = textCol;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(pill.label, curX + padX + iconSz * 1.15 + iconGap, centerY + px * 0.04);
-      curX += pill.w + gapX;
+    const room = Math.max(0, maxW - (padX * 2 + iconSz * 1.15 + iconGap));
+    const rows = [];
+    for (const s of list) {
+      let label = clean(s.handle);
+      let textW = ctx.measureText(label).width;
+      while (textW > room && label.length > 1) {
+        label = `${label.slice(0, -2).trimEnd()}…`;
+        textW = ctx.measureText(label).width;
+      }
+      const pill = { platform: s.platform, label, w: padX * 2 + iconSz * 1.15 + iconGap + textW };
+      let row = rows[rows.length - 1];
+      if (!row || row.w + gapX + pill.w > maxW) rows.push(row = { pills: [], w: -gapX });
+      row.pills.push(pill);
+      row.w += gapX + pill.w;
     }
+    return { rows, iconSz, padX, iconGap, gapX, pillH: px * 1.68 };
+  };
+  // Block height in `px` units for a socials block whose first row costs `base`.
+  const socialsUnits = (base, px, maxW) => (socials.length ? base + (layoutSocials(socials, px, maxW).rows.length - 1) * SOCIAL_ROW_UNITS : 0);
+
+  const paintSocialsRow = (list, anchorX, centerY, px, align, maxW) => {
+    if (!list.length) return;
+    ctx.save();
+    const { rows, iconSz, padX, iconGap, gapX, pillH } = layoutSocials(list, px, maxW);
+    rows.forEach((row, rowIndex) => {
+      const rowY = centerY + rowIndex * px * SOCIAL_ROW_UNITS;
+      let curX = align === 'left' ? anchorX : anchorX - row.w / 2;
+      for (const pill of row.pills) {
+        roundRectPath(curX, rowY - pillH / 2, pill.w, pillH, pillH / 2);
+        ctx.fillStyle = isPrint ? 'rgba(27,24,21,0.06)' : 'rgba(244,239,230,0.07)';
+        ctx.fill();
+        ctx.strokeStyle = isPrint ? 'rgba(27,24,21,0.22)' : `rgba(${accentRgb},0.38)`;
+        ctx.lineWidth = Math.max(1, minDim / 720);
+        ctx.stroke();
+        drawSocialIcon(pill.platform, curX + padX + iconSz * 0.55, rowY, iconSz, textCol);
+        ctx.fillStyle = textCol;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pill.label, curX + padX + iconSz * 1.15 + iconGap, rowY + px * 0.04);
+        curX += pill.w + gapX;
+      }
+    });
     ctx.restore();
   };
 
@@ -485,14 +512,51 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
     ctx.globalAlpha = 1;
   };
 
-  if (style === 'mtv-broadcast' && c.layout === 'grid') {
+  // The shared grid fit: measure the header, footer and every cell at a reference size, then pick the
+  // column count whose text size is largest while the block stays inside `availW` x `safeH` (wrapped
+  // social rows are re-counted at the final size). Returns { px, cols, rowHeights, units, empty }.
+  const fitGrid = ({ availW, maxCols, minRow, namePad, trailingGap, ruleUnits, footUnits, socialsBase, pxCap }) => {
+    const per = (item) => (item ? measure(item, 100) / 100 : 0);
+    const headUnits = head.reduce((sum, item) => sum + item.h, 0);
+    const headWide = Math.max(0, ...head.map(per), per(foot));
+    const cellWide = Math.max(0, ...cells.flatMap((cell) => cell.map(per)));
+    const ROW_GAP = 1.1;
+    const minCols = Math.min(2, maxCols);
+    let best = null;
+    for (let cols = minCols; cols <= maxCols; cols++) {
+      const rowsN = cells.length ? Math.ceil(cells.length / cols) : 0;
+      const rowHeights = Array.from({ length: rowsN }, (_, row) => Math.max(minRow, ...cells.slice(row * cols, (row + 1) * cols)
+        .map((cell) => cell.reduce((sum, item) => sum + item.h, cell[0]?.kind === 'name' ? namePad : 0))));
+      const fixed = headUnits + (head.length && (rowsN || socials.length) ? ruleUnits : 0) + rowHeights.reduce((sum, h) => sum + h, 0)
+        + (trailingGap ? rowsN : Math.max(0, rowsN - 1)) * ROW_GAP + (foot ? footUnits : 0);
+      const fits = [safeH / Math.max(1, fixed + socialsUnits(socialsBase, 1, availW)), pxCap];
+      if (headWide > 0) fits.push(availW / headWide);
+      if (cellWide > 0) fits.push((availW / cols) * 0.9 / cellWide);
+      let size = Math.min(...fits);
+      // Wrapping only ever removes rows as the text shrinks, so one correction settles it.
+      const units = fixed + socialsUnits(socialsBase, size, availW);
+      if (units * size > safeH) size = safeH / units;
+      const empty = rowsN * cols - cells.length;
+      const tie = best && Math.abs(size - best.px) < 1e-6;
+      if (!best || size > best.px + 1e-6 || (tie && empty < best.empty)) {
+        best = { px: size, cols, rowHeights, units: fixed + socialsUnits(socialsBase, size, availW), empty };
+      }
+    }
+    return best;
+  };
+
+  const layoutMtvGrid = () => {
     // Editorial left-aligned broadcast lockup echoing the MTV lower-third opening card.
     const leftX = Math.round(width * 0.13);
+    const availW = width - leftX * 2;
     const barW = Math.max(4, Math.round(width * 0.0045));
-    const head = items.filter((item) => item.kind === 'title' || item.kind === 'by' || item.kind === 'artist');
-    const foot = footer ? { kind: 'footer', text: footer, h: 1.4 } : null;
-    const px = Math.min(minDim / 28, safeH / Math.max(8, head.length * 2.5 + 8.5));
-    const blockH = (head.reduce((s, it) => s + it.h, 0) + (cells.length ? 5.6 : 0) + (socials.length ? 3.2 : 0) + (foot ? 2.6 : 0)) * px;
+    const best = fitGrid({
+      availW, maxCols: Math.max(1, Math.min(3, cells.length)), minRow: 0, namePad: 0, trailingGap: true,
+      ruleUnits: 1.5, footUnits: 2.6, socialsBase: 2.9, pxCap: minDim / 28,
+    });
+    const px = best.px;
+    const colW = availW / best.cols;
+    const blockH = best.units * px;
     let y = Math.round((height - blockH) / 2);
     // Vertical cobalt/accent broadcast bar beside the entire lockup.
     ctx.fillStyle = accent;
@@ -506,58 +570,29 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       drawTitleRule(leftX, y + px * 0.45, Math.round(width * 0.16), 'left');
       y += px * 1.5;
     }
-    if (cells.length) {
-      const cols = Math.min(3, cells.length);
-      const colW = (width * 0.74) / cols;
-      const rowsN = Math.ceil(cells.length / cols);
-      for (let row = 0; row < rowsN; row++) {
-        const rowCells = cells.slice(row * cols, (row + 1) * cols);
-        let rowMaxH = 0;
-        rowCells.forEach((cell, col) => {
-          const cx = leftX + col * colW;
-          let top = y;
-          for (const item of cell) {
-            paint(item, cx, top + item.h * px * 0.72, px, 'left');
-            top += item.h * px;
-          }
-          rowMaxH = Math.max(rowMaxH, top - y);
-        });
-        y += rowMaxH + px * 1.1;
-      }
-    }
+    best.rowHeights.forEach((rowHeight, row) => {
+      cells.slice(row * best.cols, (row + 1) * best.cols).forEach((cell, col) => {
+        let top = y;
+        for (const item of cell) {
+          paint(item, leftX + col * colW, top + item.h * px * 0.72, px, 'left');
+          top += item.h * px;
+        }
+      });
+      y += (rowHeight + 1.1) * px;
+    });
     if (socials.length) {
       y += px * 0.5;
-      paintSocialsRow(socials, leftX, y + px * 0.9, px, 'left');
-      y += px * 2.4;
+      paintSocialsRow(socials, leftX, y + px * 0.9, px, 'left', availW);
+      y += socialsUnits(2.4, px, availW) * px;
     }
     if (foot) paint(foot, leftX, y + px * 1.1, px, 'left');
-  } else if (c.layout === 'grid') {
-    const head = items.filter((item) => item.kind === 'title' || item.kind === 'by' || item.kind === 'artist');
-    const foot = footer ? { kind: 'footer', text: footer, h: 1.4 } : null;
-    const per = (item) => (item ? measure(item, 100) / 100 : 0);
-    const headUnits = head.reduce((sum, item) => sum + item.h, 0);
-    const headWide = Math.max(0, ...head.map(per), per(foot));
-    const cellWide = Math.max(0, ...cells.flatMap((cell) => cell.map(per)));
-    const CELL_H = 3.4;
-    const ROW_GAP = 1.1;
-    const maxCols = Math.max(1, Math.min(cells.length, height > width ? 2 : 4));
-    const minCols = Math.min(2, maxCols);
-    const socialsUnits = socials.length ? 3.2 : 0;
-    let best = null;
-    for (let cols = minCols; cols <= maxCols; cols++) {
-      const rowsN = cells.length ? Math.ceil(cells.length / cols) : 0;
-      const rowHeights = Array.from({ length: rowsN }, (_, row) => Math.max(CELL_H, ...cells.slice(row * cols, (row + 1) * cols)
-        .map((cell) => cell.reduce((sum, item) => sum + item.h, cell[0]?.kind === 'name' ? 0.75 : 0))));
-      const units = headUnits + (head.length && rowsN ? 1.8 : 0) + rowHeights.reduce((sum, h) => sum + h, 0)
-        + Math.max(0, rowsN - 1) * ROW_GAP + socialsUnits + (foot ? 2 + foot.h : 0);
-      const fits = [safeH / Math.max(1, units), minDim / 30];
-      if (headWide > 0) fits.push(safeW / headWide);
-      if (cellWide > 0) fits.push((safeW / cols) * 0.9 / cellWide);
-      const size = Math.min(...fits);
-      const empty = rowsN * cols - cells.length;
-      const tie = best && Math.abs(size - best.px) < 1e-6;
-      if (!best || size > best.px + 1e-6 || (tie && empty < best.empty)) best = { px: size, cols, rowHeights, units, empty };
-    }
+  };
+
+  const layoutGrid = () => {
+    const best = fitGrid({
+      availW: safeW, maxCols: Math.max(1, Math.min(cells.length, height > width ? 2 : 4)), minRow: 3.4, namePad: 0.75,
+      trailingGap: false, ruleUnits: 1.8, footUnits: 2 + 1.4, socialsBase: 3.2, pxCap: minDim / 30,
+    });
     const px = best.px;
     let y = (height - best.units * px) / 2;
     for (const item of head) {
@@ -579,28 +614,30 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
           top += item.h * px;
         }
       });
-      y += (rowHeight + (row < best.rowHeights.length - 1 ? ROW_GAP : 0)) * px;
+      y += (rowHeight + (row < best.rowHeights.length - 1 ? 1.1 : 0)) * px;
     });
     if (socials.length) {
-      paintSocialsRow(socials, width / 2, y + 1.8 * px, px);
-      y += socialsUnits * px;
+      paintSocialsRow(socials, width / 2, y + 1.8 * px, px, 'center', safeW);
+      y += socialsUnits(3.2, px, safeW) * px;
     }
     if (foot) paint(foot, width / 2, y + 2 * px + foot.h * px * 0.72, px);
-  } else {
-    const unitsTall = items.reduce((sum, item) => sum + item.h, 0);
+  };
+
+  const layoutRoll = () => {
     let px = minDim / 34;
     const wordy = items.filter((item) => item.text);
     const widest = Math.max(1, ...wordy.map((item) => measure(item, px)));
     if (widest > safeW) px *= safeW / widest;
-    const blockH = unitsTall * px;
-    const rolls = blockH > safeH;
-    const top = rolls
+    const socialsItem = items.find((item) => item.kind === 'socials');
+    if (socialsItem) socialsItem.h = socialsUnits(2.1, px, safeW);
+    const blockH = items.reduce((sum, item) => sum + item.h, 0) * px;
+    const top = blockH > safeH
       ? height - (height + blockH) * clamp(t / D)
       : (height - blockH) / 2;
     let y = top;
     for (const item of items) {
       if (item.kind === 'socials') {
-        paintSocialsRow(item.socials, width / 2, y + item.h * px * 0.5, px);
+        paintSocialsRow(item.socials, width / 2, y + px * 1.05, px, 'center', safeW);
         y += item.h * px;
         continue;
       }
@@ -610,14 +647,29 @@ function drawCreditsOutro(ctx, { width, height, t, durationSec, credits, bgImage
       paint(item, width / 2, base, px);
       if (item.kind === 'title') drawTitleRule(width / 2, y + px * 0.15, Math.round(px * 5));
     }
-  }
+  };
 
-  const dark = Math.max(1 - clamp(t / fadeIn), c.fadeOut === false ? 0 : clamp((t - (D - fadeOut)) / fadeOut));
-  if (dark > 0) {
+  const paintFades = () => {
+    const dark = Math.max(1 - clamp(t / fadeIn), c.fadeOut === false ? 0 : clamp((t - (D - fadeOut)) / fadeOut));
+    if (dark <= 0) return;
     ctx.globalAlpha = dark;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-  }
+  };
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = bgCol;
+  ctx.fillRect(0, 0, width, height);
+  paintBgImage();
+  backdrops[style]?.();
+
+  if (style === 'mtv-broadcast' && c.layout === 'grid') layoutMtvGrid();
+  else if (c.layout === 'grid') layoutGrid();
+  else layoutRoll();
+
+  paintFades();
   ctx.restore();
 }
 

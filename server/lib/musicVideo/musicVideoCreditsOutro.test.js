@@ -151,4 +151,90 @@ describe('credits ending', () => {
       expect(drawn.some((d) => d.text === '@example_x'), style).toBe(true);
     }
   });
+
+  describe('frame bounds', () => {
+    // A recording 2D context whose text width follows the font size, so a shrunk layout measures smaller.
+    const recorder = () => {
+      const texts = [];
+      const points = [];
+      const stack = [];
+      let offset = { x: 0, y: 0 };
+      const state = {
+        font: '10px sans-serif', textAlign: 'left',
+        measureText: (text) => ({ width: text.length * parseFloat(/(\d+(?:\.\d+)?)px/.exec(state.font)[1]) * 0.6 }),
+        fillText: (text, x, y) => {
+          const w = state.measureText(text).width;
+          const left = state.textAlign === 'center' ? x - w / 2 : state.textAlign === 'right' ? x - w : x;
+          texts.push({ text, left, right: left + w, y });
+        },
+        save: () => stack.push(offset),
+        restore: () => { offset = stack.pop() || offset; },
+        translate: (x, y) => { offset = { x: offset.x + x, y: offset.y + y }; },
+        moveTo: (x, y) => points.push({ x: x + offset.x, y: y + offset.y }),
+        lineTo: (x, y) => points.push({ x: x + offset.x, y: y + offset.y }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+      };
+      const ctx = new Proxy(state, { get: (target, key) => (key in target ? target[key] : () => {}), set: (target, key, value) => { target[key] = value; return true; } });
+      return { ctx, texts, points };
+    };
+    const credit = (extra) => normalizeCreditsOutro({ enabled: true, layout: 'grid', ...extra });
+    const lines = Array.from({ length: 14 }, (_, i) => ({ role: `Role number ${i}`, name: `A fairly long credited name ${i}\nSecond name ${i}` }));
+
+    it('keeps a 14-line mtv-broadcast grid with a long title and handles inside the safe area', () => {
+      for (const [width, height] of [[1280, 720], [1080, 1920]]) {
+        const { ctx, texts } = recorder();
+        const record = credit({
+          style: 'mtv-broadcast', title: 'An exceptionally long song title that keeps going and going', artist: 'Example Artist',
+          lines, footer: '© 2026 Example Artist and a long footer line',
+          socials: [{ platform: 'x', handle: '@example_one' }, { platform: 'web', handle: 'example.com/a/long/path' }],
+        });
+        drawCreditsOutro(ctx, { width, height, t: 5, durationSec: 10, credits: record });
+        const body = texts.filter((d) => d.text !== 'STEREO · FIN');
+        expect(body.filter((d) => d.text.startsWith('Second name'))).toHaveLength(14);
+        const safeW = width * 0.78;
+        const safeH = height * 0.76;
+        for (const d of body) {
+          expect(d.left, `${d.text} @${width}`).toBeGreaterThanOrEqual((width - safeW) / 2 - 1);
+          expect(d.right, `${d.text} @${width}`).toBeLessThanOrEqual((width + safeW) / 2 + 1);
+          expect(d.y, `${d.text} @${width}`).toBeGreaterThanOrEqual((height - safeH) / 2 - 1);
+          expect(d.y, `${d.text} @${width}`).toBeLessThanOrEqual((height + safeH) / 2 + 1);
+        }
+      }
+    });
+
+    it('wraps six social handles into rows that stay inside the safe width at 9:16', () => {
+      const socials = ['youtube', 'x', 'instagram', 'tiktok', 'suno', 'web'].map((platform, i) => ({ platform, handle: `@example_handle_number_${i}_long` }));
+      for (const layout of ['grid', 'roll']) {
+        for (const style of ['classic', 'mtv-broadcast']) {
+          const { ctx, texts, points } = recorder();
+          drawCreditsOutro(ctx, { width: 1080, height: 1920, t: 5, durationSec: 10, credits: credit({ layout, style, title: 'Example', socials }) });
+          const handles = texts.filter((d) => d.text.startsWith('@example_handle'));
+          expect(handles, `${layout} ${style}`).toHaveLength(6);
+          const safeW = 1080 * 0.78;
+          const pillPoints = points.filter((pt) => pt.y > 0 && pt.y < 1920);
+          for (const edge of [...handles.flatMap((d) => [d.left, d.right]), ...pillPoints.map((pt) => pt.x)]) {
+            expect(edge, `${layout} ${style}`).toBeGreaterThanOrEqual((1080 - safeW) / 2 - 1);
+            expect(edge, `${layout} ${style}`).toBeLessThanOrEqual((1080 + safeW) / 2 + 1);
+          }
+          expect(new Set(handles.map((d) => Math.round(d.y))).size, `${layout} ${style}`).toBeGreaterThan(1);
+        }
+      }
+    });
+
+    it('cuts a single handle wider than the frame instead of overrunning it', () => {
+      const { ctx, texts } = recorder();
+      drawCreditsOutro(ctx, { width: 1080, height: 1920, t: 5, durationSec: 10, credits: credit({ socials: [{ platform: 'web', handle: 'x'.repeat(60) }] }) });
+      const handle = texts.find((d) => d.text.startsWith('xxx'));
+      expect(handle.text.endsWith('…')).toBe(true);
+      expect(handle.right).toBeLessThanOrEqual(1080 * 0.89);
+    });
+
+    it('stays self-contained when inlined by toString(), as the render page does', () => {
+      const { ctx, texts } = recorder();
+      const fonts = { title: { family: 'T', weight: '700' }, body: { family: 'B', weight: '100 900' }, condensed: { family: 'C', weight: '700' }, mono: { family: 'M', weight: '500' } };
+      const inlined = runInNewContext(`(() => { const CREDITS_OUTRO_FONTS = ${JSON.stringify(fonts)}; ${drawCreditsOutro.toString()}; return drawCreditsOutro; })()`);
+      inlined(ctx, { width: 1280, height: 720, t: 5, durationSec: 10, credits: credit({ style: 'mtv-broadcast', title: 'Example', lines, socials: [{ platform: 'x', handle: '@a' }] }) });
+      expect(texts.some((d) => d.text === '@a')).toBe(true);
+    });
+  });
 });
