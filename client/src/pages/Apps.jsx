@@ -28,6 +28,7 @@ import { formatCount } from '../lib/formatters';
 import { getAppTypeLabel, isNonPm2App } from '../components/apps/constants';
 
 const APP_EVENTS = ['apps:changed'];
+const APP_LIST_EVENTS = [...APP_EVENTS, 'processes:changed'];
 
 const fetchAppList = async ({ signal }) => {
   const data = await getApps({ signal, silent: true });
@@ -60,7 +61,37 @@ export default function Apps() {
   const menuTriggerRefs = useRef({});
   const menuTriggerRef = (id) => (menuTriggerRefs.current[id] ||= { current: null });
 
-  const { data, loading, error: loadError, refetch: fetchApps, updateData: setApps } = useSocketResource(fetchAppList, { events: APP_EVENTS });
+  const processSignatures = useRef(new Map());
+  const { data, loading, error: loadError, refetch: fetchApps, updateData: setApps } = useSocketResource(fetchAppList, {
+    namespace: 'processes',
+    events: APP_LIST_EVENTS,
+    matchesEvent: (frame, event) => {
+      if (event !== 'processes:changed') return true;
+      if (!Array.isArray(frame?.appIds) || !frame.appIds.length) return false;
+      const { processes } = frame;
+      if (processes !== null && !Array.isArray(processes)) return false;
+      const appIds = new Set(frame.appIds);
+      const byName = new Map(processes?.map(process => [process.name, process]));
+      // A transition can land during the initial list read, before we know the
+      // configured names. Still deduplicate telemetry-only frames in that window.
+      const candidates = data ?? frame.appIds.map(id => ({ id }));
+      const initialNames = data ? [] : [...byName.keys()].sort();
+      let changed = false;
+      for (const app of candidates) {
+        if (app.archived || app.lifecycle || isNonPm2App(app) || !appIds.has(app.id)) continue;
+        // Match the status inputs used by /api/apps. Telemetry and processes
+        // outside this app's PM2 home or configured names cannot change the row.
+        const signature = JSON.stringify(processes === null ? null : (app.pm2ProcessNames ?? initialNames).map(name => {
+          const process = byName.get(name);
+          return [process?.status, process?.restartEvidence?.kind === 'errored'];
+        }));
+        if (processSignatures.current.get(app.id) === signature) continue;
+        processSignatures.current.set(app.id, signature);
+        changed = true;
+      }
+      return changed;
+    },
+  });
   const { data: qualityByApp, loading: qualityLoading } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
   const apps = data ?? [];
   const retry = async () => {
