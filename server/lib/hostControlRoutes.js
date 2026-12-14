@@ -24,8 +24,9 @@
  *
  * Reads stay open unless listed in HOST_CONTROL_GET_ROUTES: a GET that streams
  * live capture, reveals sealed records, exports private archives or host listings,
- * steers or reads the signed-in managed browser, or runs a process per request. A GET that only
- * needs host control for part of its answer checks `requestHasHostControl` in
+ * exposes private communications or search results, steers or reads the signed-in
+ * managed browser, or runs a process per request. A GET that only needs host
+ * control for part of its answer checks `requestHasHostControl` in
  * its handler instead (GET /api/browser strips page and download listings).
  * The socket twin is HOST_CONTROL_SOCKET_EVENTS in lib/socketAccessPolicy.js; voice and
  * palette tools that reach these operations without HTTP carry `hostControl: true`.
@@ -47,8 +48,39 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/brain/workbench/providers',
   'GET /api/brain/workbench/drafts',
   'GET /api/brain/workbench/drafts/:draftId',
-  // Listing Slack channels may reconnect the bridge with its stored OAuth session.
+  // Messages, calendar, contacts and Tribe contain the operator's private records (#23134).
+  'GET /api/messages/accounts',
   'GET /api/messages/accounts/:id/bridge/slack/channels',
+  'GET /api/messages/inbox',
+  'GET /api/messages/drafts',
+  'GET /api/messages/selectors',
+  'GET /api/messages/thread/:accountId/:threadId',
+  'GET /api/messages/debug/token-status',
+  'GET /api/messages/:accountId/:messageId',
+  'GET /api/imessage/status',
+  'GET /api/imessage/conversations',
+  'GET /api/imessage/conversations/:chatKey/events',
+  'GET /api/imessage/blocklist',
+  'GET /api/imessage/stats',
+  'GET /api/signal/status',
+  'GET /api/signal/conversations',
+  'GET /api/signal/blocklist',
+  'GET /api/calendar/accounts',
+  'GET /api/calendar/agenda',
+  'GET /api/calendar/events',
+  'GET /api/calendar/google/auth/status',
+  'GET /api/calendar/review/:date',
+  'GET /api/calendar/debug/token-status',
+  'GET /api/contacts/status',
+  'GET /api/contacts/suggest-tribe',
+  'GET /api/tribe/people',
+  'GET /api/tribe/care',
+  'GET /api/tribe/duplicate-identifiers',
+  'GET /api/tribe/outreach',
+  'GET /api/tribe/people/:id/touchpoints',
+  'GET /api/tribe/people/:id/memories',
+  // Cross-source search includes private Brain, memory, Tribe and Obsidian records.
+  'GET /api/search',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
   'GET /api/media/video',
   'GET /api/media/audio',
