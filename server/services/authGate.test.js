@@ -1239,6 +1239,74 @@ describe('paired peer credential (#8356)', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps managed credential metadata and mutations owner-only (#23133)', async () => {
+    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const { errorMiddleware } = await import('../lib/errorHandler.js');
+    const { remoteRequestHandler } = await import('../lib/requestOrigin.js');
+    const { createManagedUntrustedAdminRoutes } = await import('../routes/managedUntrustedAdmin.js');
+    const { createManagedVisitorAdminRoutes } = await import('../routes/managedVisitorAdmin.js');
+    const auth = await import('./auth.js');
+    const app = express();
+    app.use(authGate, hostControlRouteGate, express.json());
+    const store = {
+      listCredentials: vi.fn(async () => []),
+      provision: vi.fn(async () => ({ appId: 'example-app' })),
+      revoke: vi.fn(async () => ({ revoked: true })),
+    };
+    const untrustedPath = '/api/managed-untrusted-admin';
+    const visitorPath = '/api/managed-visitor-admin';
+    app.use(untrustedPath, createManagedUntrustedAdminRoutes(() => store));
+    app.use(visitorPath, createManagedVisitorAdminRoutes(() => store));
+    app.post('/api/commands/execute', (_req, res) => res.json({}));
+    app.use(errorMiddleware);
+    const remote = remoteRequestHandler(app);
+    const checkAdmin = async (caller, target, headers, expectedStatus) => {
+      for (const [path, body] of [
+        [untrustedPath, { sources: ['social-message'], ttlDays: 1 }],
+        [visitorPath, { individualIds: ['example-individual'], worldIds: ['example-world'], ttlMs: 60000 }],
+      ]) {
+        const credentialPath = `${path}/example-app/credential`;
+        for (const [method, call] of [
+          ['GET', request(target).get(path)],
+          ['HEAD', request(target).head(path)],
+          ['POST', request(target).post(credentialPath).send(body)],
+          ['DELETE', request(target).delete(credentialPath)],
+        ]) {
+          const response = await withHeaders(call, headers);
+          expect(response.status, `${caller} ${method} ${path}`).toBe(expectedStatus);
+        }
+      }
+    };
+    const appCredentials = ['mu1_', 'mv1_'].map(prefix => ({ Authorization: `Bearer ${prefix}${'a'.repeat(64)}` }));
+    writePeers([pairedPeer()]);
+    const peer = await peerHeaders();
+
+    await checkAdmin('remote', remote, {}, 403);
+    await checkAdmin('peer on local transport', app, peer, 403);
+    const visitorBearer = appCredentials[1].Authorization;
+    expect((await request(app).post('/api/commands/execute').set('Authorization', visitorBearer)).body.code)
+      .toBe('HOST_CONTROL_FORBIDDEN');
+    for (const headers of appCredentials) await checkAdmin('managed app with auth off', app, headers, 403);
+    await checkAdmin('local owner', app, {}, 200);
+
+    const { token: owner } = await auth.setPassword({ newPassword: 'example-password' });
+    const { PORTOS_API_TOKEN: agent } = await (await import('./agent/agentApiAuth.js')).resolveAgentApiEnv();
+    const { token: agentKey } = await auth.createSession({ label: 'agent-key' });
+    for (const [caller, token] of [['agent', agent], ['agent-key', agentKey]]) {
+      expect(token).toBeTruthy();
+      const headers = { Authorization: `Bearer ${token}` };
+      await checkAdmin(caller, remote, headers, 403);
+      expect((await withHeaders(request(remote).post('/api/commands/execute'), headers)).status).toBe(200);
+    }
+    await checkAdmin('paired peer with auth on', remote, peer, 403);
+    for (const headers of appCredentials) await checkAdmin('managed app with auth on', app, headers, 403);
+    await checkAdmin('owner session', remote, { Cookie: `portos_auth=${owner}` }, 200);
+
+    expect(store.listCredentials).toHaveBeenCalledTimes(8);
+    expect(store.provision).toHaveBeenCalledTimes(4);
+    expect(store.revoke).toHaveBeenCalledTimes(4);
+  });
+
   it('authenticates federation reads and pushes as method "peer" but never host control or a session', async () => {
     const auth = await import('./auth.js');
     const { token } = await auth.setPassword({ newPassword: 'example-password' });

@@ -43,6 +43,9 @@ import { escapeRegExp } from './textUtils.js';
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/system/gpu-quiet-hours',
+  // Managed credential inventory includes private scopes and app identifiers.
+  'GET /api/managed-untrusted-admin',
+  'GET /api/managed-visitor-admin',
   'GET /api/review/required-ci-migrations/:id',
   // Workbench retains private idea snapshots, provider choices and exact prompts.
   'GET /api/brain/workbench/providers',
