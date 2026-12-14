@@ -150,7 +150,12 @@ describe('MusicVideo section layers (#8985)', () => {
 
     await openStage('produce', false);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open Shot 2' })));
-    const layer = document.getElementById('mv-scene-s2-layer');
+    // The shot card host is lazy-loaded, so its layer control mounts after the click settles.
+    const layer = await waitFor(() => {
+      const el = document.getElementById('mv-scene-s2-layer');
+      expect(el).not.toBeNull();
+      return el;
+    });
     fireEvent.change(layer, { target: { value: 'card' } });
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's2', { visualLayer: 'card' }, { silent: true }));
     const cardText = await screen.findByLabelText('Card text');

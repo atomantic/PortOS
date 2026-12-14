@@ -1,9 +1,10 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
 import Drawer from '../../Drawer';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
-import ShotCardHost, { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/ShotCardHost.jsx';
+import { lazyWithReload } from '../../../lib/lazyWithReload.js';
+import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
 import { reorderedSceneIds, timelineShots } from '../../../lib/musicVideoTimeline.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
@@ -13,6 +14,8 @@ import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdO
 import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
 import { uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
+
+const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 
 const WIDE_EDITOR_WIDTH = 900;
 
@@ -188,8 +191,10 @@ export default function EditorStage({ board }) {
       <Drawer open={!!activeScene} size="xl" onClose={closeShot} title={activeScene ? shotName(activeScene) : 'Shot'}
         closeLabel="Close shot" showHeader={false}>
         {activeScene && (
-          <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
-            onClose={closeShot} onOpenShot={openShot} />
+          <Suspense fallback={null}>
+            <ShotCardHost catalog={catalog} board={board} sceneId={activeScene.sceneId} storyboard={storyboard} onStoryboard={setStoryboard}
+              onClose={closeShot} onOpenShot={openShot} />
+          </Suspense>
         )}
       </Drawer>
     </div>

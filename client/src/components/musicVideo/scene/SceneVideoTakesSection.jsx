@@ -1,13 +1,12 @@
 import LtxVideoDecoderSelect from '../../videoGen/LtxVideoDecoderSelect.jsx';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Clapperboard, Eraser, Maximize2, Scissors, Shuffle, Video } from '../../icons';
 import { musicVideoUpscaleSettings } from '../../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { trimMusicVideoClipToShot } from '../../../services/apiMusicVideo.js';
 import { shotClipTrimRefusal } from '../../../../../server/lib/musicVideo/musicVideoClipTrim.js';
-import VideoEraseDrawer from '../../media/VideoEraseDrawer.jsx';
-import VideoUpscaleDrawer from '../../media/VideoUpscaleDrawer.jsx';
+import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import toast from '../../ui/Toast';
 import { shotDownloadBasis } from '../../../../../server/lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
@@ -41,6 +40,9 @@ import SharedTakeOffers from '../SharedTakeOffers.jsx';
 import ShotDownload from '../shot/ShotDownload.jsx';
 import { ScenePromptField, SceneSpeakerField } from './ScenePromptField.jsx';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
+
+const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
+const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
 
 function SceneClipMediaPreview({
   scene, project, layer, posterSrc, index, aspect, sourceWindow,
@@ -268,14 +270,14 @@ function useShotUpscale({ project, scene, media, takes, actions }) {
   const defaults = musicVideoUpscaleSettings(project?.videoSettings, media.falEnabled);
   const disabled = pending || takes.busy || media.settingsSaving || media.upscaleJobs.length > 0;
   const drawer = item ? (
-    <VideoUpscaleDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }}
+    <Suspense fallback={null}><VideoUpscaleDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }}
       defaultMethod={defaults.upscaleMethod} defaultTargetResolution={defaults.upscaleTargetResolution}
       onQueued={(job) => actions.onUpscaleQueued?.(job.jobId, scene.sceneId)}
       onUpscaled={(_video, updated) => {
         if (updated) actions.onApplySaved?.(scene.sceneId, {
           videoHistoryId: updated.videoHistoryId, takes: updated.takes, lastFailure: updated.lastFailure ?? null,
         });
-      }} />
+      }} /></Suspense>
   ) : null;
   return { canUpscale, pending, disabled, openUpscale, drawer };
 }
@@ -312,7 +314,7 @@ function useShotErase({ project, scene, media, takes }) {
   const { item, pending, open: openErase, close } = useSelectedClipItem(canErase, scene.videoHistoryId);
   const disabled = pending || takes.busy || media.settingsSaving || !!media.generatingVideo;
   const drawer = item ? (
-    <VideoEraseDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }} />
+    <Suspense fallback={null}><VideoEraseDrawer item={item} onClose={close} musicVideo={{ projectId: project.id, sceneId: scene.sceneId }} /></Suspense>
   ) : null;
   return { canErase, pending, disabled, openErase, drawer };
 }
