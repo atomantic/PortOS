@@ -52,6 +52,25 @@ describe('pinned oMLX bundle', () => {
     await expect(omlxRelease({ ...host, macVersion: '14.9' })).resolves.toBeNull();
   });
 
+  it('treats an incomplete marker or missing CLI as uninstalled unless strict mode is requested', async () => {
+    const f = await fixture();
+    await rm(f.oldCli);
+    await expect(readInstalledOmlxVersion(f.root)).resolves.toBeNull();
+    await expect(readInstalledOmlxVersion(f.root, { strict: true })).rejects.toThrow('managed oMLX installation is incomplete');
+    await writeFile(join(f.root, 'active-version'), 'invalid\n');
+    await expect(readInstalledOmlxVersion(f.root)).resolves.toBeNull();
+    await expect(readInstalledOmlxVersion(f.root, { strict: true })).rejects.toThrow('managed oMLX installation is incomplete');
+  });
+
+  it('reinstalls when the active marker points to a missing CLI', async () => {
+    const f = await fixture();
+    await rm(f.oldCli);
+    await expect(readInstalledOmlxVersion(f.root)).resolves.toBeNull();
+    await expect(installPinnedOmlx(f)).resolves.toBe(OMLX_VERSION);
+    await expect(readInstalledOmlxVersion(f.root)).resolves.toBe(OMLX_VERSION);
+    expect(f.download).toHaveBeenCalledOnce();
+  });
+
   it('stages and proves a new bundle before activation without touching persistent state', async () => {
     const f = await fixture();
     f.checkHealth.mockImplementation(async () => expect(await readInstalledOmlxVersion(f.root)).toBe('0.8.4'));
