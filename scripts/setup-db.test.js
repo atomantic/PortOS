@@ -68,11 +68,12 @@ describe('native setup inherited endpoint', () => {
 // imports execute, no install .env is read, and no database can be contacted.
 const KEG_PSQL = '/opt/homebrew/opt/postgresql@17/bin/psql';
 
-async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady = true, running = true, hostBinding = '127.0.0.1', hostPort = 5561, dotEnv = {}, exportedMode, exportedEnv = {}, hostAuth = 'ok', pgMissing = false, platform = 'linux', runningVersionNum = '170012', psqlOnPath = true, kegPsql = false } = {}) {
+async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady = true, running = true, hostBinding = '127.0.0.1', hostPort = 5561, dotEnv = {}, exportedMode, exportedEnv = {}, hostAuth = 'ok', pgMissing = false, platform = 'linux', runningVersionNum = '170012', psqlOnPath = true, kegPsql = false, cellarVersion } = {}) {
   const clients = [];
   const savedEnv = { PGMODE: mode, EXAMPLE_SETTING: 'preserved', ...dotEnv };
   const initialEnv = { ...savedEnv };
   const calls = [];
+  const resolvedPaths = [];
   const childOptions = [];
   const errors = [];
   const logs = [];
@@ -100,6 +101,10 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
       },
       parseEnvFile: () => savedEnv,
       existsSync: (candidate) => kegPsql && candidate === KEG_PSQL,
+      realpathSync: (candidate) => {
+        resolvedPaths.push(candidate);
+        return cellarVersion ? `/opt/homebrew/Cellar/postgresql@17/${cellarVersion}` : candidate;
+      },
       upsertEnvKey: (_path, key, value) => { savedEnv[key] = value; },
       createInterface: () => { throw new Error('Setup must not prompt to switch backends'); },
       resolveBashBinary: () => 'bash',
@@ -116,8 +121,9 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
         const isPsql = command === 'psql' || command === KEG_PSQL;
         if (command === 'psql' && !psqlOnPath) throw Object.assign(new Error('spawnSync psql ENOENT'), { code: 'ENOENT' });
         if (command === KEG_PSQL && !kegPsql) throw Object.assign(new Error('spawnSync keg psql ENOENT'), { code: 'ENOENT' });
-        if (isPsql && args.includes('SHOW server_version_num')) return `${provisioned ? '170012' : runningVersionNum}\n`;
-        if (isPsql) return nativeReady || provisioned ? '1\n' : '';
+        if (isPsql && args.at(-1).startsWith("SELECT current_setting('server_version_num') ")) {
+          return nativeReady || provisioned ? `${provisioned ? '170012' : runningVersionNum}\n` : '';
+        }
         if (invocation === 'brew --prefix postgresql@17') return '/opt/homebrew/opt/postgresql@17\n';
         if (invocation === '/opt/homebrew/opt/postgresql@17/bin/pg_config --version') return 'PostgreSQL 17.12 (Homebrew)\n';
         if (command === 'bash' && args[1] === 'setup-native') {
@@ -151,7 +157,7 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
     });
   }
   const childEnvs = childOptions.map((options) => options?.env);
-  return { clients, exitCode, calls, childEnvs, errors, logs, container, volumeRecords, recreations };
+  return { clients, exitCode, calls, resolvedPaths, childEnvs, errors, logs, container, volumeRecords, recreations };
 }
 
 describe('setup preserves the selected database', () => {
@@ -322,12 +328,28 @@ describe('setup preserves the selected database', () => {
   // libraries; the fast path must hand that to setup-native (which restarts it).
   it.each([
     ['170011', true],
+    ['170013', true],
     ['170012', false],
+    ['180001', false],
   ])('on macOS, a running server at %s against an installed 17.12 runs setup-native: %s', async (runningVersionNum, expectSetup) => {
     const result = await runSetup({ mode: 'native', nativeReady: true, platform: 'darwin', runningVersionNum });
     expect(result.exitCode).toBe(0);
     expect(result.calls.some((call) => call.includes('setup-native'))).toBe(expectSetup);
+    expect(result.calls.filter(([command]) => command === 'psql')).toHaveLength(expectSetup ? 2 : 1);
+    expect(result.calls).toContainEqual(['brew', '--prefix', 'postgresql@17']);
   });
+  it.each([['170012', false], ['170011', true]])(
+    'uses the resolved keg for version detection with running version %s', async (runningVersionNum, stale) => {
+      const result = await runSetup({
+        mode: 'native', platform: 'darwin', psqlOnPath: false, kegPsql: true, cellarVersion: '17.12_1', runningVersionNum,
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.resolvedPaths).toEqual([dirname(dirname(KEG_PSQL))]);
+      expect(result.calls.map(([command]) => command)).toEqual(stale ? [KEG_PSQL, 'bash', KEG_PSQL] : [KEG_PSQL]);
+      expect(result.calls[0].at(-1)).toContain("'[1]'::vector IS NOT NULL");
+    },
+  );
+
   // Homebrew's postgresql@17 keeps psql off PATH on macOS. With only the keg
   // binary present, the probe must use it (not bare 'psql') so both the fast
   // path and the post-setup-native verification pass instead of exiting 1.
@@ -338,7 +360,9 @@ describe('setup preserves the selected database', () => {
     const result = await runSetup({ mode: 'native', platform: 'darwin', psqlOnPath: false, kegPsql: true, ...overrides });
     expect(result.exitCode).toBe(0);
     expect(result.calls.filter(([command]) => command === 'psql')).toHaveLength(0);
-    expect(result.calls.some(([command]) => command === KEG_PSQL)).toBe(true);
+    expect(result.calls.map(([command]) => command)).toEqual(expectSetup
+      ? [KEG_PSQL, 'bash', KEG_PSQL]
+      : [KEG_PSQL, join(dirname(KEG_PSQL), 'pg_config')]);
     expect(result.calls.some((call) => call.includes('setup-native'))).toBe(expectSetup);
   });
   // Pairs with server/test/guards/repo/ecosystemEnv.test.js "mode precedence matches setup" (#10758).
