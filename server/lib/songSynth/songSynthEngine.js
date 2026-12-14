@@ -834,21 +834,24 @@ function vocodeBlock(layer, frames, bars, rate) {
 }
 
 const BAND_KEYS = ['low', 'mid', 'high'];
-const usesBands = (bus) => BAND_KEYS.some((key) => bus[key + 'width'] !== undefined || bus[key + 'drive'] !== undefined);
+const usesBands = (bus) => BAND_KEYS.some((key) => bus[key + 'width'] !== undefined || bus[key + 'drive'] !== undefined || bus[key + 'trim'] !== undefined);
 function makeBands(bus) {
   if (!usesBands(bus)) return null;
   return {
     lowL: 0, lowR: 0, bodyL: 0, bodyR: 0, follower: 0, phase: 0,
-    bands: BAND_KEYS.map((key) => ({ widthKey: key + 'width', driveKey: key + 'drive', prevL: 0, prevR: 0 })),
+    bands: BAND_KEYS.map((key) => ({ widthKey: key + 'width', driveKey: key + 'drive', trimKey: key + 'trim', prevL: 0, prevR: 0 })),
   };
 }
 
 // Evaluate at the midpoint as well as the sample, removing the offset of
 // the biased transfer curve so an undriven band always stays silent.
 function colorBand(band, left, right, voltage, bias, zero) {
-  const side = (left - right) * 0.5 * (band.width - 1);
-  left += side;
-  right -= side;
+  if (band.width !== 1) {
+    const mid = (left + right) * 0.5;
+    const side = (left - right) * 0.5 * band.width;
+    left = mid + side;
+    right = mid - side;
+  }
   const amount = band.amount;
   band.l = left;
   band.r = right;
@@ -860,6 +863,8 @@ function colorBand(band, left, right, voltage, bias, zero) {
     band.l += amount * ((l - zero) * trim - left);
     band.r += amount * ((r - zero) * trim - right);
   }
+  band.l *= band.gain;
+  band.r *= band.gain;
   band.prevL = left;
   band.prevR = right;
 }
@@ -869,6 +874,7 @@ function processBands(layer, frames, bars, rate) {
   const [low, mid, high] = color.bands;
   for (const band of color.bands) {
     band.width = busValue(bus[band.widthKey], bars, 1);
+    band.gain = 10 ** (busValue(bus[band.trimKey], bars, 0) / 20);
     band.amount = busValue(bus[band.driveKey], bars, 0);
   }
   const pole = (freq) => 1 - Math.exp(-TWO_PI * Math.min(freq, 0.45 * rate) / rate);
@@ -1257,6 +1263,7 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   const limiterRelease = Math.exp(-1 / (0.12 * sampleRate));
   const DEFAULT_CEILING = 0.89;
   let ceiling = DEFAULT_CEILING;
+  let masterBus;
   let compressor = null;
   let compEnv = 0;
   const engine = { trackPeaks: new Float32Array(0) };
@@ -1325,6 +1332,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
     peakHold = 0;
     ceiling = typeof score.master?.ceiling === 'number' ? Math.min(0.999, 10 ** (score.master.ceiling / 20)) : DEFAULT_CEILING;
+    const bus = { ...score.master };
+    for (const [key, lane] of Object.entries(score.master?.automation ?? {})) bus[key] = { ...lane, base: bus[key] };
+    masterBus = { bus, left: mixL, right: mixR, color: makeBands(bus) };
     const comp = score.master?.compressor;
     compressor = comp ? {
       threshold: comp.threshold, slope: 1 - 1 / comp.ratio, knee: comp.knee, makeup: 10 ** (comp.makeup / 20),
@@ -1449,7 +1459,9 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     }
     if (hall) runReverb(hall, mixL, mixR, frames);
     runReverb(reverb, mixL, mixR, frames);
-    const masterGain = score.master?.gain ?? 1;
+    // Shape the returns too, while letting the limiter see every boost.
+    if (masterBus.color) processBands(masterBus, frames, bars, sampleRate);
+    const masterGain = (score.master?.gain ?? 1) * busValue(masterBus.bus.volume, bars, 1);
     for (let i = 0; i < frames; i += 1) {
       let l = mixL[i] * masterGain;
       let r = mixR[i] * masterGain;

@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.9.0';
+export const SONG_SYNTH_VERSION = '1.10.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -384,20 +384,34 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
   tune: numberControl(-36, 36),
 });
 
-/** Per-part settings that run for the whole song: a number or a signal. */
-export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
-  vocoder: numberControl(0, 1), vocattack: numberControl(0.001, 0.2), vocrelease: numberControl(0.005, 1), vocair: numberControl(0, 1),
+// Shared before the master compressor and on individual parts and mix groups.
+export const SONG_SYNTH_MASTER_CONTROLS = Object.freeze({
+  volume: numberControl(0, 2),
+  lowtrim: numberControl(-18, 12), midtrim: numberControl(-18, 12), hightrim: numberControl(-18, 12),
   lowcross: numberControl(40, 800), highcross: numberControl(900, 12000),
   lowwidth: numberControl(0, 2), midwidth: numberControl(0, 2), highwidth: numberControl(0, 2),
   lowdrive: numberControl(0, 1), middrive: numberControl(0, 1), highdrive: numberControl(0, 1),
   bias: numberControl(-1, 1), sag: numberControl(0, 1), wander: numberControl(0, 1),
+});
+
+export function masterTone(master) {
+  const out = {};
+  for (const [key, spec] of Object.entries(SONG_SYNTH_MASTER_CONTROLS)) {
+    if (isNumber(master?.[key])) out[key] = clampNumber(master[key], spec.min, spec.max);
+  }
+  return out;
+}
+
+/** Per-part settings that run for the whole song: a number or a signal. */
+export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
+  vocoder: numberControl(0, 1), vocattack: numberControl(0.001, 0.2), vocrelease: numberControl(0.005, 1), vocair: numberControl(0, 1),
+  ...SONG_SYNTH_MASTER_CONTROLS,
   eqfreq: numberControl(20, 20000), eqq: numberControl(0.2, 12), eqgain: numberControl(-18, 18),
   threshold: numberControl(-60, 0), ratio: numberControl(1, 20), compattack: numberControl(0.001, 1),
   comprelease: numberControl(0.005, 2), makeup: numberControl(-12, 24),
   width: numberControl(0, 2), midgain: numberControl(-24, 12), hall: numberControl(0, 1),
   buslpf: numberControl(20, 20000),
   bushpf: numberControl(10, 16000),
-  volume: numberControl(0, 2),
   evolve: numberControl(0, 1),
   busq: numberControl(0, 20),
   chorus: numberControl(0, 1),
@@ -869,7 +883,7 @@ const busSettings = (leaf, barSeconds) => {
 };
 
 const masterSettings = (master) => {
-  const out = { gain: isNumber(master.gain) ? clampNumber(master.gain, 0, 4) : 1 };
+  const out = { ...masterTone(master), gain: isNumber(master.gain) ? clampNumber(master.gain, 0, 4) : 1 };
   if (master.truePeak === true) out.truePeak = true;
   if (isNumber(master.ceiling)) out.ceiling = clampNumber(master.ceiling, -24, 0);
   const comp = master.compressor;

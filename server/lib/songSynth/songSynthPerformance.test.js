@@ -230,3 +230,31 @@ it('previews an overlay without restarting voices or changing the saved mix', ()
   expect(engine.position()).toBeCloseTo(0.3);
   expect(score.tracks[0].layers[0].bus).toEqual({});
 });
+
+it('shapes the master after reverb and schedules moves against the performed tempo', () => {
+  const parts = { effects: { room: 0.6 }, voice: { pan: 0 } };
+  const original = render(parts);
+  expect(render(parts, { master: { lowtrim: 0, midtrim: 0, hightrim: 0, lowwidth: 1 } })).toEqual(original);
+  const { score } = check(parts, {
+    sections: [{ name: 'Fast', from: 0, to: 2, bpm: 240 }],
+    master: { lowwidth: 0, midwidth: 0, highwidth: 0, automation: { volume: { from: 1, points: [[0, 0]] } } },
+  });
+  const { left, right } = renderSongSynth(score, { sampleRate: 12000 });
+  expect(energy(left.slice(9000, 12000))).toBeGreaterThan(0.01);
+  expect(left).toEqual(right);
+  expect(energy(left.slice(12300))).toBe(0);
+  expect(check({}, { master: { automation: { volume: { points: [[0, 3]] } } } }).ok).toBe(false);
+  expect(check({}, { master: { automation: { duck: { points: [[0, 1]] } } } }).ok).toBe(false);
+});
+
+it('bounds master band trims and applies the same gain at the part, group or master', () => {
+  const parts = 'v:note("c2").sound("sine")';
+  const code = 'export default song({bpm:120,bars:1,master:{lowtrim:-60,lowcross:600}},{' + parts + '});';
+  const { score } = validateStudioScore(compileSongSynth(code), code);
+  expect(score.master.lowtrim).toBe(-18);
+  const trimmed = renderSongSynth(score, { sampleRate: 16000, seconds: 1 }).left;
+  expect(energy(trimmed)).toBeLessThan(energy(synthAudio(parts).left) * 0.05);
+  const tone = { lowtrim: -3, midtrim: 2, hightrim: -4 };
+  expect(render({ effects: tone })).toEqual(render({}, { master: tone }));
+  expect(render({ group: 0 }, { groups: [tone] })).toEqual(render({}, { master: tone }));
+});

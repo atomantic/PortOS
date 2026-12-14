@@ -142,7 +142,10 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
       </details>
       <MotionEditor data={draft.automation} onChange={(automation) => update({ automation })} score={performed} playing={playing} controls={controls} />
       <Automation patch={draft} update={update} />
-      <MixerRack settings={{ ...settings, ...global }} score={score} draft={draft} update={update} change={(delta) => changeGlobal({ ...global, ...delta })} />
+      <MixerRack settings={{ ...settings, ...global }} score={score} draft={draft} update={update} change={(delta) => changeGlobal({ ...global, ...delta })}>
+        <MotionEditor master data={(global.master ?? settings.master)?.automation} score={performed} playing={playing} controls={controls}
+          onChange={(automation) => changeGlobal({ ...global, master: { ...(global.master ?? settings.master), automation } })} />
+      </MixerRack>
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 bg-port-bg py-2">
         {draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1) && <p role="alert">Move the sample end after its start.</p>}
         <button type="button" className={PRIMARY_BTN} disabled={!dirty || (draft.sample && (draft.sample.start ?? 0) >= (draft.sample.end ?? 1))} onClick={() => apply(draft, global)}>Apply to song</button>

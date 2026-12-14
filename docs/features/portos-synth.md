@@ -2,6 +2,8 @@
 
 Open **Music → Code → PortOS Synth** (`/music/code/synth`). Search for the **Neon Arcade** demo, choose **New track**, or try **New ambient sketch**. Press Play. All three work locally without a model. A library song saves its next take on the same track. A new sketch creates a track on first save.
 
+Three more built-in songs demonstrate the sound controls. Search for **Relay Choir** and turn up the tongue lane to hear the vocoder input. In **Glass Orchard**, change the fruit lane from glass to metal while keeping its five-beat pattern. Use **Fault Current** to try a live mid-drive pass over the bass and inspect the room automation on the arch lane. Each opens as editable source and has no sample dependencies.
+
 ## Work by ear
 
 - Drag across the ruler in either direction to loop whole bars. **L** starts a four-bar loop at the playhead or clears the current loop. The first and last bar selectors also allow a one-bar loop. Space toggles playback, the arrow keys move by bar, and Home returns to the start. These shortcuts yield to text inputs.
@@ -29,6 +31,16 @@ export default song({ bpm: 96, bars: 8 }, { mouth, choir });
 Choose **modal** under Sound and adjust **Physical models** to hit metal, skin, wood or glass. Strike position, hardness, ring time and inharmonicity shape each new hit. Choose **reed** to vary breath and bore on sustained notes. Try **coin**, **ceramic**, **hollowWood**, **wind** and **syllable** in Load instrument.
 
 Under **Three-band width and drive**, set the two crossover frequencies in Hz. Try lowwidth 0, highwidth 1.3 and middrive 0.35. Bias makes the drive asymmetric, sag reduces drive on loud peaks, and wander varies the tone over time. These controls also work on mix groups. At neutral width and zero drive the three bands reconstruct the input.
+
+### Shape the full mix
+
+Open **Mix groups · spaces · master → Master tone and automation**. The three bands now include lowtrim, midtrim and hightrim in dB on parts, groups and the master. The master stage includes both reverb returns before compression and limiting. Start with lowwidth 0 to center the bass, then adjust lowcross in Hz. Width, trim and drive are independent. Master volume multiplies gain, so a timed volume fade can silence the returns too.
+
+Use **Master automation** to draw a fade or record it during playback. Apply the edit, then save a take. A composer can set static values on the song master and put moves on the final studio line. For example, this eight-bar mix opens the top band and fades through the final bar.
+
+```js
+// @synth-studio {"master":{"hightrim":1.5,"automation":{"volume":{"points":[[0,1],[7,1],[8,0]]}}}}
+```
 
 ## Develop a phrase
 
