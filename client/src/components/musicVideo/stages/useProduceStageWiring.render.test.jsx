@@ -84,8 +84,8 @@ describe('MusicVideo clip timing saves', () => {
 
 describe('MusicVideo musical timeline', () => {
   it('renders waveform, beat evidence, legend, and the detected rhythmic window', async () => {
-    await openProject(PROJECT_ANALYZED, 'produce');
-    expect(screen.getByRole('img', { name: /audio waveform overview with 4 beats and 1 downbeats/i })).toBeTruthy();
+    await renderProjectStage(PROJECT_ANALYZED, 'produce');
+    expect(await screen.findByRole('img', { name: /audio waveform overview with 4 beats and 1 downbeats/i })).toBeTruthy();
     expect(screen.getByText(/waveform, sections, and 4\/4 beat-grid assumption/i)).toBeTruthy();
     expect(screen.getByText(/detected near 0:40\.00–1:10\.00/i)).toBeTruthy();
     expect(screen.getByLabelText('Timeline legend')).toBeTruthy();
@@ -123,7 +123,7 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's1', { endSec: 7 }, { silent: true }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open Shot 2' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Next shot' })));
     const legacyPlayers = cardPlayers();
     expect(legacyPlayers).toHaveLength(1);
     expect(legacyPlayers[0]).toHaveAttribute('src', '/data/videos/h2.mp4');
@@ -191,10 +191,10 @@ it('reloads persisted shots when a one-tap render repair fails partway through',
   expect(updateMusicVideoScene).toHaveBeenNthCalledWith(1, project.id, 's1', { holdLastFrame: true }, expect.anything());
   expect(updateMusicVideoScene).toHaveBeenNthCalledWith(2, project.id, 's2', { holdLastFrame: true }, expect.anything());
   await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith(project.id, { silent: true }));
-  await openStage('produce');
+  await openStage('produce', false);
   fireEvent.click(await screen.findByRole('button', { name: 'Open Shot 1' }));
   expect(await screen.findByRole('checkbox', { name: /Hold last frame/ })).toBeChecked();
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Shot 2' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Next shot' }));
   await waitFor(() => expect(screen.getByRole('checkbox', { name: /Hold last frame/ })).not.toBeChecked());
 });
 
@@ -283,7 +283,7 @@ describe('MusicVideo media lightbox (#3718)', () => {
   it('opens the lightbox from a ?preview= deep link on mount', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     await act(async () => { renderMV('/music-video/mv-1?preview=image%3Aimg1'); });
-    expect(screen.getByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeInTheDocument();
+    expect(screen.getByText(PROJECT_WITH_CLIP.name, { selector: 'h2' })).toBeInTheDocument();
     const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
     expect(dialog.getAttribute('aria-label')).toMatch(/img1|image:img1/);
   });
@@ -476,7 +476,7 @@ describe('Code video storyboard approval gating on Produce stage (#15723)', () =
     };
 
     // Default readiness (storyboard: { approved: true })
-    await openProject(codeProject, 'produce');
+    await renderProjectStage(codeProject, 'produce');
     const generateBtn = await screen.findByRole('button', { name: /Generate code video/ });
     await waitFor(() => expect(generateBtn).toBeEnabled());
     expect(screen.queryByText('Approve the storyboard first')).toBeNull();
@@ -496,7 +496,7 @@ describe('Code video storyboard approval gating on Produce stage (#15723)', () =
         proof: { approved: false, problems: [] },
       },
     };
-    await openProject(unapprovedProject, 'produce');
+    await renderProjectStage(unapprovedProject, 'produce');
     const unapprovedBtn = await screen.findByRole('button', { name: /Generate code video/ });
     await waitFor(() => expect(unapprovedBtn).toBeDisabled());
     expect(await screen.findByText('Approve the storyboard first')).toBeTruthy();
@@ -512,8 +512,8 @@ it('shares Done between editor, board and sheet, and accepts remote changes afte
   expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', project.scenes[0].sceneId, { shotSheet: { checked: true } }, { silent: true });
   await act(async () => settle(await savedSceneReplies(project)(project.id, project.scenes[0].sceneId, { shotSheet: { checked: true } })));
   expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
-  expect(within(screen.getByLabelText('Storyboard thumbnails')).getByRole('button', { name: 'Open Shot 1' })).toHaveClass('border-port-success');
   fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
+  expect(within(screen.getByLabelText('Storyboard thumbnails')).getByRole('button', { name: 'Open Shot 1' })).toHaveClass('border-port-success');
   fireEvent.click(screen.getByText('Shot sheet'));
   expect(screen.getByRole('checkbox', { name: 'Shot 1 done' })).toBeChecked();
   fireEvent.click(screen.getAllByRole('button', { name: 'Open Shot 1' }).find(button => button.closest('tr')));

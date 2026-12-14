@@ -3,7 +3,7 @@ import {
   installMusicVideoPageHooks, MV_ROUTES, openSettings, PROJECT_WITH_CLIP, pushSocket, savedProjectEdits, savedSceneReplies,
 } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from '../../lib/router/index.js';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { getMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene } from '../../services/apiMusicVideo.js';
 import socket from '../../services/socket.js';
 
@@ -22,13 +22,10 @@ const project = { ...PROJECT_WITH_CLIP, updatedAt: '2026-01-01T00:00:00Z' };
 const boardPath = '/music-video/mv-1/board';
 const shotPath = '/music-video/mv-1/produce/scene/s1';
 
-function HistoryBack() {
-  const navigate = useNavigate();
-  return <button onClick={() => navigate(-1)}>Browser back</button>;
-}
-
 function renderWorkspace(path = shotPath) {
-  return render(<MemoryRouter initialEntries={[path]}><HistoryBack />{MV_ROUTES}</MemoryRouter>);
+  const router = createMemoryRouter([{ path: '*', element: MV_ROUTES }], { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 const shotPrompt = () => screen.findByRole('textbox', { name: 'Clip prompt' });
@@ -56,17 +53,17 @@ it('shows the pending project read, then recovers a failed read on the requested
 
 it('restores the same shot inspector on browser back after a stage change', async () => {
   getMusicVideoProject.mockResolvedValue(project);
-  renderWorkspace();
+  const router = renderWorkspace();
   expect(await shotPrompt()).toHaveValue(project.scenes[0].prompt);
 
-  fireEvent.click(screen.getByRole('tab', { name: /^Storyboard/ }));
+  await act(async () => router.navigate(boardPath));
   const panel = await screen.findByRole('tabpanel', { name: 'Storyboard' });
   expect(await within(panel).findByText('Start the storyboard')).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Clip prompt' })).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+  await act(async () => router.navigate(-1));
   expect(await shotPrompt()).toHaveValue(project.scenes[0].prompt);
-  expect(screen.getByRole('tab', { name: /^Shots/ })).toHaveAttribute('aria-selected', 'true');
+  expect(router.state.location.pathname).toBe(shotPath);
   expect(getMusicVideoProject).toHaveBeenCalledTimes(1);
 });
 
@@ -87,7 +84,7 @@ it('accepts pushed project changes while keeping a typed shot draft until its bl
 
   getMusicVideoProject.mockResolvedValueOnce(fresh);
   await pushSocket('music-video:project:changed', { id: project.id, origin: 'other-tab' });
-  expect(await screen.findByRole('heading', { level: 2, name: fresh.name })).toBeInTheDocument();
+  expect(await screen.findByText(fresh.name, { selector: 'h2' })).toBeInTheDocument();
   expect(prompt).toHaveValue('Local draft before blur');
 
   const duringSave = {
@@ -108,7 +105,7 @@ it('accepts pushed project changes while keeping a typed shot draft until its bl
 
   getMusicVideoProject.mockResolvedValueOnce(duringSave);
   await pushSocket('music-video:project:changed', { id: project.id, origin: 'other-tab' });
-  expect(await screen.findByRole('heading', { level: 2, name: duringSave.name })).toBeInTheDocument();
+  expect(await screen.findByText(duringSave.name, { selector: 'h2' })).toBeInTheDocument();
   expect(await shotPrompt()).toHaveValue('Local draft before blur');
   await act(async () => finishSave());
 

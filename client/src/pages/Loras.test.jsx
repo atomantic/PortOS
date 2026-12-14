@@ -581,8 +581,9 @@ describe('Loras Civitai auth recovery through preflight', () => {
     fireEvent.click(confirmation().getByRole('button', { name: 'Clear key' }));
 
     await waitFor(() => expect(clearCivitaiAuth).toHaveBeenCalledExactlyOnceWith({ silent: true }));
+    await waitFor(() => expect(dialog.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument());
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(await screen.findByRole('button', { name: 'Key (env)' })).toBeInTheDocument();
-    expect(dialog.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
   });
 
   it('routes a preflight CIVITAI_AUTH rejection into the key-entry modal, not a generic error', async () => {
@@ -621,7 +622,8 @@ describe('Loras suggestion card busy state', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Quick install' }));
     // Preview resolved (the confirm modal opened) — the card must still read
     // "Installing…", not have reverted to "Quick install" already.
-    expect(await screen.findByRole('button', { name: 'Installing…' })).toBeInTheDocument();
+    const installing = await screen.findByText('Installing…', { selector: 'button' });
+    expect(installing.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
 
     await clickStartDownload();
     expect(await screen.findByRole('button', { name: 'Installing…' })).toBeInTheDocument();

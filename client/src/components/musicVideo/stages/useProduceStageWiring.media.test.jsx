@@ -306,6 +306,7 @@ describe('MusicVideo project video renderer', () => {
     })));
 
     // Switching model clears the resolution pin — its alphabet is per model.
+    fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
     await openSettings('Project');
     fireEvent.change(await screen.findByLabelText('fal.ai cutaway model'), {
       target: { value: 'fal-ai/kling-video/v3/pro/image-to-video' },
@@ -400,7 +401,7 @@ describe('MusicVideo project video renderer', () => {
           ? { ...scene, finalApproval: approved ? finalApprovalPatch(project.scenes[0], true).patch.finalApproval : null } : scene));
         return { scenes: scenes.filter((scene) => sceneIds.includes(scene.sceneId)), counts: { draft: 1, approved: approved ? 1 : 0, final: 0, missing: 0 }, edit: editResult(scenes, sceneIds) };
       });
-      await openProject(project, 'produce');
+      await renderProjectStage(project, 'produce');
       fireEvent.click(within(await screen.findByLabelText('Storyboard thumbnails')).getByRole('button', { name: /Opening/ }));
       fireEvent.click(await screen.findByLabelText(/Approve for final/));
       await waitFor(() => expect(approveMusicVideoFinal).toHaveBeenCalledWith('mv-1', { sceneIds: ['s1'], approved: true }, { silent: true }));
@@ -461,10 +462,9 @@ describe('MusicVideo project video renderer', () => {
       const second = { ...first, sceneId: 's2', order: 1, startSec: 10, endSec: 14, label: 'Second' };
       const moved = [{ ...first, endSec: 10.042 }, { ...second, startSec: 10.042 }];
       moveMusicVideoSceneStart.mockResolvedValue({ scene: moved[1], previous: moved[0], edit: editResult(moved) });
-      await openProject({ ...PROJECT_NO_CLIP, scenes: [first, second] }, 'produce');
+      await renderProjectStage({ ...PROJECT_NO_CLIP, scenes: [first, second] }, 'produce', 's2');
 
-      await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Open Shot 2/ })));
-      const input = screen.getByLabelText('Start frame');
+      const input = await screen.findByLabelText('Start frame');
       expect(input.value).toBe('240');
       const row = input.closest('div');
       expect(within(row).getByTestId('start-frame-time').textContent).toMatch(/^0:10\.00 · 24 fps · the shot before ends here/);
@@ -823,7 +823,7 @@ describe('take decisions then shot edits keep the takes as the server holds them
       });
       await act(() => vi.dynamicImportSettled());
       await pastSettle();
-      expect(screen.getByRole('heading', { level: 2, name: catalogBoard.name })).toBeInTheDocument();
+      expect(screen.getByText(catalogBoard.name, { selector: 'h2' })).toBeInTheDocument();
       expect(checkinReads()).toBe(1);
       expect(previewImagePrompt).not.toHaveBeenCalled();
       await showCatalogFrames();

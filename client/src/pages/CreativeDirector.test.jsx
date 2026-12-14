@@ -150,8 +150,8 @@ describe('Video workspace draft creation', () => {
     cdApi.listCreativeDirectorProjects.mockResolvedValue([{ id: 'existing-project', name: 'Existing project', status: 'draft', workspace: 'video' }]);
     cdApi.createCreativeDirectorProject.mockResolvedValue({ id: 'new-draft', name: 'Example short', workspace: 'video', status: 'draft' });
     render(<MemoryRouter initialEntries={['/creative-director']}><CreativeDirector /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'New video draft' }));
-    expect(screen.getByRole('link', { name: 'Open Existing project' })).toHaveAttribute('href', '/creative-director/existing-project/overview');
+    expect(await screen.findByRole('link', { name: 'Open Existing project' })).toHaveAttribute('href', '/creative-director/existing-project/overview');
+    await user.click(screen.getByRole('button', { name: 'New video draft' }));
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     await user.type(screen.getByLabelText('Name'), 'Example short');
     await user.type(screen.getByRole('textbox', { name: 'Brief' }), 'A traveler returns home.');

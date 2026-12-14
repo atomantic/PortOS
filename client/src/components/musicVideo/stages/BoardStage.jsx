@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
@@ -131,7 +131,8 @@ export default function BoardStage({ board }) {
     if (!open) focusAfterNavigation.current = { target: 'thumbnail', sceneId };
     onToggleSceneExpand?.(sceneId, open);
   };
-  useLayoutEffect(() => {
+  // The drawer releases the thumbnail's inert ancestor during effect cleanup.
+  useEffect(() => {
     const pending = focusAfterNavigation.current;
     if (!pending) return;
     const target = pending.target === 'thumbnail' ? thumbnailsRef.current.get(pending.sceneId) || thumbnailsRef.current.values().next().value

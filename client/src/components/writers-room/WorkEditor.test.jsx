@@ -431,6 +431,7 @@ describe('WorkEditor async buffer ownership (#9738)', () => {
     await act(async () => { fireEvent.click(screen.getByLabelText('Work menu')); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Polish/ })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stub polish refresh' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
   };
 
   it('keeps edits made during the polish refresh GET and moves the baseline to the server body', async () => {
@@ -534,11 +535,13 @@ describe('Writers Room metadata and draft transition safety', () => {
     const pending = deferred();
     setWritersRoomActiveDraft.mockReturnValueOnce(pending.promise);
     const { area, router } = await renderPage();
+    const snapshot = screen.getByRole('button', { name: 'Snapshot' });
     await versions();
     fireEvent.click(screen.getByRole('button', { name: /v2/ }));
     fireEvent.click(screen.getByRole('button', { name: /v2/ }));
     expect(area).toHaveAttribute('readonly');
-    expect(screen.getByRole('button', { name: 'Snapshot' })).toBeDisabled();
+    expect(snapshot).toBeDisabled();
+    expect(snapshot.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Switching draft');
     fireEvent.change(area, { target: { value: 'Must not enter old draft' } });
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });

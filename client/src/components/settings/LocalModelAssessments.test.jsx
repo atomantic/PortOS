@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
@@ -1072,11 +1072,13 @@ describe('LocalModelAssessments — routable tuning-sweep drawer', () => {
   // Opening one clears the other's params, so the URL never accumulates a target
   // for a gate that is not on screen.
   it('drops a stale measure target from the URL when the sweep gate opens', async () => {
-    const user = userEvent.setup();
     await renderPanel('/models/performance?measureBackend=llama&measureModel=example-model.gguf');
 
     await screen.findByRole('dialog', { name: 'Measure this model' });
-    await user.click(await screen.findByRole('button', { name: 'Sweep tunings for example-model.gguf' }));
+    const sweep = await screen.findByLabelText('Sweep tunings for example-model.gguf');
+    expect(sweep.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    // Exercise the route handler with an already-present legacy measure parameter.
+    fireEvent.click(sweep);
 
     await waitFor(() => expect(currentUrl()).toBe(
       '/models/performance?sweepBackend=llama&sweepModel=example-model.gguf',
@@ -1099,20 +1101,20 @@ describe('LocalModelAssessments — focused task views and selected evidence', (
     }));
   });
 
-  it('keeps a legacy measurement drawer open while switching task views', async () => {
-    const user = userEvent.setup();
+  it('keeps a legacy measurement drawer open when the task route changes', async () => {
     await renderPanel('/models/performance?measureBackend=llama&measureModel=hf.co%2Fexample-org%2Fmodel%2FQ4_K_M');
 
     await screen.findByRole('dialog', { name: 'Measure this model' });
-    await user.click(screen.getByRole('tab', { name: 'Capabilities' }));
+    const tab = screen.getByText('Capabilities', { selector: '[role=tab] *' }).closest('[role=tab]');
+    expect(tab.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(tab);
 
     expect(currentUrl()).toBe('/models/performance/capabilities?measureBackend=llama&measureModel=hf.co%2Fexample-org%2Fmodel%2FQ4_K_M');
     expect(screen.getByRole('dialog', { name: 'Measure this model' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Capabilities' })).toHaveAttribute('aria-selected', 'true');
+    expect(tab).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('keeps legacy drawer params when selecting evidence', async () => {
-    const user = userEvent.setup();
+  it('keeps legacy drawer params in the evidence destination while the drawer is open', async () => {
     const entry = rankedEntry({
       backend: 'llama',
       modelId: 'hf.co/example-org/model/Q4_K_M',
@@ -1124,7 +1126,9 @@ describe('LocalModelAssessments — focused task views and selected evidence', (
     await renderPanel(`/models/performance${search}`);
 
     await screen.findByRole('dialog', { name: 'Measure this model' });
-    await user.click(screen.getByRole('link', { name: 'View evidence for hf.co/example-org/model/Q4_K_M' }));
+    const evidence = screen.getByLabelText('View evidence for hf.co/example-org/model/Q4_K_M');
+    expect(evidence.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(evidence);
 
     expect(currentUrl()).toBe(`${localModelAssessmentPath(entry)}${search}`);
     expect(screen.getByRole('dialog', { name: 'Measure this model' })).toBeInTheDocument();

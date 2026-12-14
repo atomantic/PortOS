@@ -424,8 +424,8 @@ describe('SyncDetailDrawer', () => {
   it('calls onClose when backdrop is clicked', () => {
     const onClose = vi.fn();
     render(<SyncDetailDrawer kind="mediaCollection" recordId={RECORD_ID} onClose={onClose} />);
-    // backdrop is the first fixed div
-    const backdrop = document.querySelector('[aria-hidden="true"]');
+    const backdrop = screen.getByRole('dialog').previousElementSibling;
+    expect(backdrop).not.toHaveAttribute('inert');
     fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalled();
   });
