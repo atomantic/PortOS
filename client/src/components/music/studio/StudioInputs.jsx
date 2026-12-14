@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { barIndex, barTime } from './scoreLanes';
-import { importSample, originalSample } from './sampleBank';
+import { importSample, sampleAudio } from './sampleBank';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { Parameters } from './SynthControls';
@@ -25,7 +25,34 @@ export function ImportSample({ onReady }) {
 const sampleSpecs = { root: { min: 0, max: 127 }, start: { min: 0, max: 1 }, end: { min: 0, max: 1 },
   stretch: { min: 0.1, max: 8 }, grain: { min: 0, max: 1 } };
 
-export function Sampler({ sample, update }) {
+function VocalPhrase({ phrase, change }) {
+  return <div className="grid min-w-0 gap-2">
+    <label>Lyrics
+      <textarea className={FIELD_CLASS} rows={2} maxLength={512} value={phrase.lyrics}
+        onChange={(e) => change({ lyrics: e.target.value })} />
+    </label>
+    <label>Vocal melody
+      <textarea className={FIELD_CLASS} rows={2} maxLength={2048} value={phrase.melody}
+        onChange={(e) => change({ melody: e.target.value })} />
+    </label>
+    <p>One MIDI pitch per syllable. Write 60@2 for two beats on C4, 0@.5 for half a beat of rest. Hold C4 in the roll for the full phrase.</p>
+    <div className="flex flex-wrap gap-2">
+      <label>Voice type
+        <select className={FIELD_CLASS} value={phrase.body} onChange={(e) => change({ body: e.target.value })}>
+          <option value="male">Male</option><option value="female">Female</option><option value="child">Child</option>
+        </select>
+      </label>
+      <label>Vocal BPM
+        <input className={FIELD_CLASS} type="number" min="40" max="240" value={phrase.bpm} onChange={(e) => change({ bpm: Number(e.target.value) })} />
+      </label>
+      <label>Vibrato (cents)
+        <input className={FIELD_CLASS} type="number" min="0" max="100" value={phrase.vibrato} onChange={(e) => change({ vibrato: Number(e.target.value) })} />
+      </label>
+    </div>
+  </div>;
+}
+
+export function Sampler({ sample, update, bpm }) {
   const recorder = useRef(null);
   const mounted = useMounted();
   const [recording, setRecording] = useState(false);
@@ -74,7 +101,14 @@ export function Sampler({ sample, update }) {
     }
   };
   return <details className="space-y-2">
-    <summary className="cursor-pointer py-2">Sampler · {sample ? sample.origin + ' ' + sample.id.slice(0, 10) : 'no sample'}</summary>
+    <summary className="cursor-pointer py-2">Sampler · {sample?.origin === 'chimera' ? 'Chimera voice' : sample ? sample.origin + ' ' + sample.id.slice(0, 10) : 'no sample'}</summary>
+    <p>Chimera sings on the PortOS host. The score keeps the lyrics and notes. Choose this lane as a vocoder source for a robotic voice.</p>
+    {sample?.origin === 'chimera'
+      ? <VocalPhrase phrase={sample.phrase} change={(fields) => update({ sample: { ...sample, phrase: { ...sample.phrase, ...fields } } })} />
+      : <button type="button" className={GHOST_BTN} onClick={() => update({ table: undefined, sample: { origin: 'chimera',
+        phrase: { lyrics: 'Moon light', melody: '60 57', body: 'male', bpm: Math.max(40, Math.min(240, bpm)), vibrato: 10 } } })}>
+        Use Chimera voice
+      </button>}
     <p>Mono · up to 2 minutes. Original audio stays in this browser. Transfer the original with the score to relink it elsewhere. Rendered takes include the sound.</p>
     <ImportSample onReady={(id) => set(id, 'import')} />
     {navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder && <button type="button" className={GHOST_BTN} onClick={capture}>{recording ? 'Stop recording' : 'Record microphone'}</button>}
@@ -85,8 +119,8 @@ export function Sampler({ sample, update }) {
       <div className="flex flex-wrap gap-1">
         <button type="button" className={GHOST_BTN} onClick={async () => {
           try {
-            const blob = await originalSample(sample.id);
-            downloadBlob(blob, sample.id + '.' + (blob.type.split('/')[1]?.split(';')[0] || 'audio'));
+            const blob = await sampleAudio(sample);
+            downloadBlob(blob, (sample.id ?? 'chimera') + '.' + (blob.type.split('/')[1]?.split(';')[0] || 'audio'));
           } catch (error) { toast.error(error.message); }
         }}>Export original</button>
         <button type="button" className={GHOST_BTN} onClick={() => update({ sample: undefined })}>Detach sample</button>

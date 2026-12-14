@@ -82,6 +82,23 @@ Choose **Collapse code editor** to give the lanes the whole width. Click a lane 
 
 Room and hall each have a predelay in seconds before reflections arrive. Set fade to override the decay time derived from size. Enable **True peak limiting** for a 4× estimate of peaks between samples. It costs more CPU and leaves extra headroom for reconstruction.
 
+### Optional Chimera vocals
+
+Use **Piano roll → Sampler → Use Chimera voice** to replace a layer's waveform with a sung phrase. Type lyrics and one MIDI pitch for each syllable. For example, try “Sea glass” with `60@.5 57@2`. Omit the length for one beat or enter `0@.5` for a half-beat rest. The phrase keeps its own tempo. Set vibrato in cents. Choose **Apply to song** and play. A mismatch reports how many syllables and notes the renderer counted.
+
+A C4 note triggers the whole phrase at its original pitch. Include the 120 ms pickup and a short release in the note length. A shorter note cuts the phrase. Use separate layers for different lines and repeat trigger notes for repeated lyrics. Each phrase allows 128 events and 60 seconds. For vocoding, select the voice lane as the source on a sustained sawtooth lane. Lower the voice lane's volume to hear the processed sound alone. Its gain still drives the vocoder.
+
+The score stores text and notes, so a browser playing it sends those to the PortOS host. The host renders locally and keeps up to eight recent phrases in memory. A saved WAV plays independently. Local sample imports and microphone recordings stay in their original browser.
+
+To enable this on the host, install Rust with Cargo and run the following as the account running PortOS. The optional [Chimera CLI](https://github.com/jamesondh/chimera-vocal-synth) locates pronunciation dictionaries relative to the build checkout. Leave that checkout in place.
+
+```sh
+git clone https://github.com/jamesondh/chimera-vocal-synth.git ~/.portos/chimera-vocal-synth
+cd ~/.portos/chimera-vocal-synth
+git checkout --detach f462be25751c2471ae0e6e8db2f51964cb44d848
+cargo build --locked --release -p chimera-cli
+```
+
 ## Compare and refine
 
 Under **Listen & compare**, measure the current mix as A. Load a saved take, another mix or a local reference as B. Listen A and Listen B switch between synchronized, loudness-matched signals starting at the playhead. The shorter clip sets the common end. Snapshots stay fixed as you edit. **Edit take** loads a prior Synth source without changing saved audio.

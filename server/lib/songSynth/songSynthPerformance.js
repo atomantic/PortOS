@@ -1,4 +1,5 @@
 /** Validate and apply expressive layer edits shared by the studio and prompt composer. */
+import { vocalNotes } from './songSynthVocal.js';
 import { hashUnit, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, SONG_SYNTH_VOICE_CONTROLS as voice, SONG_SYNTH_LIMITS } from './songSynthLanguage.js';
 
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
@@ -112,8 +113,12 @@ export function applyPerformance(score, settings) {
     }
     if (patch.sample) {
       const { id, root = 60, start = 0, end = 1, reverse, stretch = 1, grain = 0, origin = 'import' } = patch.sample;
-      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !['import', 'recording'].includes(origin) || end <= start) throw new Error('Check sample ID and slice.');
-      layer.sample = { id, origin, reverse: reverse === true, root: number(root, 0, 127), start: number(start, 0, 1), end: number(end, 0, 1), stretch: number(stretch, 0.1, 8), grain: number(grain, 0, 1) };
+      const phrase = patch.sample.phrase;
+      if (origin === 'chimera') {
+        if (!phrase || end <= start) throw new Error('Check Chimera phrase and slice.');
+        vocalNotes(phrase);
+      } else if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !['import', 'recording'].includes(origin) || end <= start) throw new Error('Check sample ID and slice.');
+      layer.sample = { ...(origin === 'chimera' ? { phrase } : { id }), origin, reverse: reverse === true, root: number(root, 0, 127), start: number(start, 0, 1), end: number(end, 0, 1), stretch: number(stretch, 0.1, 8), grain: number(grain, 0, 1) };
     }
     if (patch.routes !== undefined) {
       if (!Array.isArray(patch.routes) || patch.routes.length > 16) throw new Error('Use up to 16 modulation routes.');

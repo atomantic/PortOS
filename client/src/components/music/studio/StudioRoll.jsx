@@ -195,7 +195,7 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
         </select>
         <SoundRack {...{ draft, update, note, layer, score }} />
       </details>
-      <Sampler sample={draft.sample} update={update} />
+      <Sampler bpm={score.bpm} sample={draft.sample} update={update} />
       <details><summary className="cursor-pointer py-2">Groove · grid per beat · human timing in seconds</summary>
         <div className="flex flex-wrap gap-1">{Object.entries({ Straight: { grid: 4, quantize: 1 }, Shuffle: { grid: 2, swing: 0.33, accent: 0.12 }, Loose: { grid: 4, swing: 0.1, human: 0.012, accent: 0.2 } }).map(([label, groove]) =>
           <button type="button" key={label} className={GHOST_BTN} onClick={() => update({ groove })}>{label}</button>)}</div>

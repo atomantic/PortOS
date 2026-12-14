@@ -132,3 +132,17 @@ it('maps performed MIDI to source pitch and time, clipping across a section chan
     expect(score.engineScore.tracks[0].layers[0].notes).toContainEqual(expect.objectContaining({ n: 72, t: 0.5, d: 0.5 }));
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('writes editable Chimera lyrics and a timed melody to a portable sample', () => {
+  const source = 'export default song({bpm:96,bars:2},{voice:note("c4").slow(2)});';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  render(<StudioRoll score={load(source)} source={source} onChange={onChange} />);
+  fireEvent.click(screen.getByText(/Piano roll · instrument/));
+  fireEvent.click(screen.getByText('Use Chimera voice'));
+  fireEvent.change(screen.getByLabelText('Lyrics'), { target: { value: 'Come home' } });
+  fireEvent.change(screen.getByLabelText('Vocal melody'), { target: { value: '52@.5 50' } });
+  fireEvent.click(screen.getByText('Apply to song'));
+  const sample = load(onChange.mock.calls[0][0]).tracks[0].layers[0].sample;
+  expect(sample).toMatchObject({ origin: 'chimera', phrase: { lyrics: 'Come home', melody: '52@.5 50', bpm: 96 } });
+});
